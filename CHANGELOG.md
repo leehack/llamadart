@@ -1,10 +1,6 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
-## Unreleased
-
-- Block llama.cpp GPU loads on Android when an Imagination PowerVR proprietary Vulkan device is registered, as for Qualcomm: `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU attempts fall back to CPU with a warning.
-
 ## 0.23.0
 
 - Add `GenerationParams.dryMultiplier`, `dryBase`, `dryAllowedLength`, `dryPenaltyLastN` and `drySequenceBreakers` (DRY repetition penalty) for native llama.cpp, reported by `LlamaEngineCapabilities.samplerControls`; WebGPU and LiteRT-LM reject them. Native llama.cpp rejects a `dryAllowedLength` at or above the DRY window (capped at the context size) and settings that can exhaust a token allow-list with `LlamaArgumentException`, and a failure inside DRY sampler setup becomes `LlamaInferenceException` instead of ending the process (`llamadart-native` v1.1.0-1 and later).
