@@ -171,8 +171,8 @@ never falls back to another device:
   no LiteRT-LM runtime.
 - `npu` is LiteRT-LM on Android only.
 
-Android llama.cpp refuses GPU loads when a Qualcomm proprietary Vulkan
-device is registered, including loads that prefer another GPU backend.
+Android llama.cpp refuses GPU loads when a Qualcomm or Imagination (PowerVR)
+proprietary Vulkan device is registered, including loads that prefer another GPU backend.
 `ComputeDevice.gpu` throws `LlamaUnsupportedException`. A GPU attempt under
 `ComputeDevice.auto` falls back to CPU and logs a warning.
 See the [Android Vulkan driver check](../platforms/known-platform-issues#android).

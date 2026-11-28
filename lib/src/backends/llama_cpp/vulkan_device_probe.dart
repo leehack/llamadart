@@ -61,6 +61,14 @@ final class VulkanDeviceFacts {
   bool get isQualcommProprietary =>
       vendorId == 0x5143 && name.startsWith('Adreno (TM) ');
 
+  /// The Imagination proprietary PowerVR driver.
+  ///
+  /// The probe ABI does not expose the Vulkan driver ID, so this matches
+  /// Imagination's vendor ID and the `PowerVR` device-name prefix of the
+  /// Pixel 11 (Tensor G6) logs.
+  bool get isImaginationProprietary =>
+      vendorId == 0x1010 && name.startsWith('PowerVR');
+
   /// Whether ggml-vulkan can drive the device.
   ///
   /// ggml-vulkan registers no device when the loader is below Vulkan 1.2
