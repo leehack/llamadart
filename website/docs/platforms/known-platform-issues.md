@@ -248,6 +248,15 @@ feature. For which runtime supports which feature, see the
   the normal Vulkan checks.
   See [issue #2348](https://github.com/leehack/llamadart/issues/2348).
 
+  The same refusal covers the Imagination proprietary PowerVR driver, matched
+  by vendor `0x1010` and a device name starting with `PowerVR`. On a Pixel 11
+  (Tensor G6, PowerVR C-Series CXTP-48-1536 MC1, Android 17) Qwen3.5 Q4_K_M,
+  Q8_0 and Q4_0 produced unrelated or blank output, and Gemma 4 E2B aborted
+  at `mul_mat_vec_bf16_f32_f32` pipeline creation. Disabling cooperative
+  matrix and integer dot product restored Qwen3.5 output. Mali devices such
+  as the Pixel 9 Pro are unaffected. See
+  [llama.cpp#28502](https://github.com/ggml-org/llama.cpp/issues/28502).
+
   Embeddings on a Pixel 8a (Tensor G3, Mali-G715, Android 14) with native
   `v0.9.0` (llama.cpp `cd959bae9`) and EmbeddingGemma 2 Q8_0 were slower on
   Vulkan than on the CPU, and the vectors matched the CPU. Warm medians for 9 /

@@ -162,8 +162,8 @@ class ModelParams {
   /// `LlamaLogLevel.warn` record, and throws the GPU error if the CPU fails
   /// too. [validate] rejects a device that contradicts [preferredBackend],
   /// [gpuLayers], [mainGpu] or [liteRtLmBackend].
-  /// Android llama.cpp refuses GPU loads when a Qualcomm proprietary Vulkan
-  /// device is registered. [ComputeDevice.gpu] throws, and a GPU attempt under
+  /// Android llama.cpp refuses GPU loads when a Qualcomm or Imagination
+  /// proprietary Vulkan device is registered. [ComputeDevice.gpu] throws, and a GPU attempt under
   /// [ComputeDevice.auto] falls back to the CPU with a warning.
   final ComputeDevice device;
 
