@@ -74,7 +74,8 @@ File writeSyntheticModernBertGguf(
 /// [uint32Metadata] adds keys the architecture loader ignores. [bosText]
 /// replaces the text of the `<s>` token. [tokenizerModel] replaces the
 /// default `llama` vocabulary type. [int32ArrayMetadata] adds int32 array
-/// keys such as `tokenizer.ggml.suppress_tokens`.
+/// keys such as `tokenizer.ggml.suppress_tokens`. [byteFallback] false drops
+/// the `<0xXX>` byte tokens, leaving only `▁`, `a` and `b` as text tokens.
 File writeSyntheticLlamaGguf(
   String path, {
   String architecture = 'llama',
@@ -86,19 +87,21 @@ File writeSyntheticLlamaGguf(
   bool? causalAttention,
   String? bosText,
   String tokenizerModel = 'llama',
+  bool byteFallback = true,
   int contextLength = 1024,
   int seed = 0,
 }) {
   final arch = architecture;
   final random = math.Random(seed);
+  final tokens = [
+    for (final (i, t) in (byteFallback ? _tokens : _plainTokens).indexed)
+      if (i == 1 && bosText != null) bosText else t,
+  ];
   return _writeGguf(
     path,
     arch: arch,
     tokenizerModel: tokenizerModel,
-    tokens: [
-      for (final (i, t) in _tokens.indexed)
-        if (i == 1 && bosText != null) bosText else t,
-    ],
+    tokens: tokens,
     metadata: {
       if (eosTokenId != null)
         'tokenizer.ggml.eos_token_id': _GgufValue.uint32(eosTokenId),
@@ -120,7 +123,7 @@ File writeSyntheticLlamaGguf(
         key: _GgufValue.int32s(value),
     },
     tensors: {
-      'token_embd.weight': _weights(random, [_embd, _tokens.length]),
+      'token_embd.weight': _weights(random, [_embd, tokens.length]),
       'output_norm.weight': _ones([_embd]),
       'blk.0.attn_norm.weight': _ones([_embd]),
       'blk.0.attn_q.weight': _weights(random, [_embd, _embd]),
@@ -240,6 +243,8 @@ final _tokens = <String>[
     '<0x${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}>',
 ];
 
+final _plainTokens = <String>['<unk>', '<s>', '</s>', '▁', 'a', 'b'];
+
 (List<int>, List<double>) _weights(math.Random random, List<int> shape) => (
   shape,
   [
@@ -269,10 +274,15 @@ File _writeGguf(
       List<double>.filled(tokens.length, 0),
     ),
     'tokenizer.ggml.token_type': _GgufValue.int32s([
-      2,
-      3,
-      3,
-      for (var byte = 0; byte < 256; byte++) 6,
+      for (final (i, token) in tokens.indexed)
+        if (i == 0)
+          2
+        else if (i < 3)
+          3
+        else if (token.startsWith('<0x'))
+          6
+        else
+          1,
     ]),
   };
 
