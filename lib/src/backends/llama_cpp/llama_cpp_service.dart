@@ -1151,6 +1151,16 @@ class LlamaCppService {
         normalized.contains('qwen_qwen3.5-0.8b');
   }
 
+  // A descriptor has no file name for [shouldForceCpuProjectorForAndroid], so
+  // the GGUF's own names stand in for it.
+  bool _modelNameKeepsProjectorOnCpu(int modelHandle) =>
+      const ['general.name', 'general.basename'].any(
+        (key) => shouldForceCpuProjectorForAndroid(
+          _getModelMetadataValue(modelHandle, key),
+          isAndroid: _isAndroid,
+        ),
+      );
+
   // --- Core Methods ---
 
   /// Sets the log level for the Llama.cpp library.
@@ -2192,7 +2202,9 @@ class LlamaCppService {
     final handle = _getHandle();
     _models[handle] = model;
     _loraAdapters[handle] = {};
-    _modelToMtmdUseGpu[handle] = mtmdUseGpu;
+    _modelToMtmdUseGpu[handle] =
+        mtmdUseGpu &&
+        !(descriptor != null && _modelNameKeepsProjectorOnCpu(handle));
     if (_moeExpertPlacementProblem(model, modelParams, gpuLayers)
         case final problem?) {
       freeModel(handle);

@@ -337,8 +337,8 @@ try {
   `LlamaUnsupportedException`; so does a `v1.1.0` runtime override, which
   lacks the loader. It never reports success without it.
 - The model has no file name, so the Android workaround that keeps the
-  projector of a Qwen3.5-0.8B file on the CPU, which keys on that name, does
-  not apply: load such a model by path on Android.
+  projector of a Qwen3.5-0.8B file on the CPU reads the GGUF's `general.name`
+  and `general.basename` instead.
 - A projector, LoRA adapters and a draft model stay path-based: add the
   projector with `loadMultimodalProjector(path)` after the load and give
   `ModelParams.loras` as paths.
