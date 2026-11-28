@@ -148,6 +148,24 @@ void main() {
     });
   }
 
+  test('rejects a descriptor the 32-bit runtime would truncate or refuse, '
+      'before starting a worker', () async {
+    final backend = NativeLlamaBackend();
+    addTearDown(backend.dispose);
+
+    for (final fd in [-1, 0x80000000, (1 << 32) + 8]) {
+      await expectLater(
+        backend.modelLoadFromFileDescriptor(fd, _params),
+        throwsA(
+          isA<LlamaArgumentException>()
+              .having((error) => error.name, 'name', 'fileDescriptor')
+              .having((error) => error.invalidValue, 'value', fd),
+        ),
+        reason: '$fd',
+      );
+    }
+  });
+
   test('rejects params of another runtime before starting a worker', () async {
     final backend = NativeLlamaBackend();
     addTearDown(backend.dispose);
