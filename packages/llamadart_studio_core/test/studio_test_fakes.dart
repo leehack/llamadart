@@ -330,6 +330,7 @@ class DummyPlaygroundPort implements StudioPlaygroundPort {
 }
 
 class FakeSpeculativeFallbackBackend implements LlamaBackend {
+  bool rejectSpeculative = true;
   final List<bool> recordedSpeculativeFlags = <bool>[];
   bool _ready = false;
 
@@ -372,7 +373,7 @@ class FakeSpeculativeFallbackBackend implements LlamaBackend {
     List<LlamaContentPart>? parts,
   }) async* {
     recordedSpeculativeFlags.add(params.speculativeDecoding);
-    if (params.speculativeDecoding) {
+    if (params.speculativeDecoding && rejectSpeculative) {
       throw LlamaUnsupportedException(
         'Bundled MTP speculative decoding requires the model to be loaded with loadMtp.',
       );

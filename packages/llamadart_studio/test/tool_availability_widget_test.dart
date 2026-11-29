@@ -97,6 +97,41 @@ void main() {
     }
   }
 
+  for (final workspace in [StudioWorkspace.chat, StudioWorkspace.coding]) {
+    testWidgets('${workspace.name} shows the fallback on the affected reply', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1050, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final inference = _SpeculativeInference();
+      final deps = await buildTestDeps(inferencePort: inference);
+      addTearDown(deps.dispose);
+      await deps.shellController.selectWorkspace(workspace);
+      await tester.pumpWidget(_app(deps, workspace));
+      await tester.pumpAndSettle();
+
+      final send = workspace == StudioWorkspace.chat
+          ? deps.chatController.sendMessage
+          : deps.codingController.sendCodingPrompt;
+      await send('First question');
+      await tester.pumpAndSettle();
+      final notice = find.textContaining(
+        'This reply fell back to plain decoding because MTP could not start.',
+      );
+      expect(notice, findsOneWidget);
+      expect(
+        find.textContaining('A compatible external drafter is required.'),
+        findsOneWidget,
+      );
+
+      inference.fallback = false;
+      await send('Second question');
+      await tester.pumpAndSettle();
+      expect(notice, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('long tool names and reasons remain usable with large text', (
     tester,
   ) async {
@@ -172,4 +207,19 @@ class _AvailabilityInference extends FakeInferencePort {
           ),
         ),
       ]);
+}
+
+class _SpeculativeInference extends FakeInferencePort {
+  bool fallback = true;
+
+  @override
+  Stream<StudioTurnEvent> streamTurn(StudioTurnRequest request) async* {
+    if (fallback) {
+      yield const StudioSpeculativeFallbackEvent(
+        StudioSpeculativeMode.mtp,
+        hint: 'A compatible external drafter is required.',
+      );
+    }
+    yield* super.streamTurn(request);
+  }
 }

@@ -17,6 +17,7 @@ class NotebookState {
     this.lastSearchElapsedMs,
     this.notebookQuestion = '',
     this.notebookAnswerText = '',
+    this.speculativeFallbackNotice = '',
     this.isAnsweringNotebook = false,
     this.isTranscribingNote = false,
     this.notebookAnswerSources = const <NoteSearchHit>[],
@@ -58,6 +59,9 @@ class NotebookState {
 
   /// Grounded streaming/completed Notebook Q&A response.
   final String notebookAnswerText;
+
+  /// Decoding fallback notice for the current grounded answer.
+  final String speculativeFallbackNotice;
 
   /// Whether Notebook Q&A is actively streaming from the local model.
   final bool isAnsweringNotebook;
@@ -132,6 +136,7 @@ class NotebookState {
     int? lastSearchElapsedMs,
     String? notebookQuestion,
     String? notebookAnswerText,
+    String? speculativeFallbackNotice,
     bool? isAnsweringNotebook,
     bool? isTranscribingNote,
     List<NoteSearchHit>? notebookAnswerSources,
@@ -156,6 +161,8 @@ class NotebookState {
       lastSearchElapsedMs: lastSearchElapsedMs ?? this.lastSearchElapsedMs,
       notebookQuestion: notebookQuestion ?? this.notebookQuestion,
       notebookAnswerText: notebookAnswerText ?? this.notebookAnswerText,
+      speculativeFallbackNotice:
+          speculativeFallbackNotice ?? this.speculativeFallbackNotice,
       isAnsweringNotebook: isAnsweringNotebook ?? this.isAnsweringNotebook,
       isTranscribingNote: isTranscribingNote ?? this.isTranscribingNote,
       notebookAnswerSources:

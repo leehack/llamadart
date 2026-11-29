@@ -645,6 +645,20 @@ class DirectLlamaInferencePort
                   ? ThinkingBudget(maxTokens: effectiveBudgetTokens)
                   : null,
             );
+            final mode = request.settings.speculativeMode;
+            final gemma4Gguf =
+                snapshot.activeDescriptor?.format == ModelFormat.gguf &&
+                snapshot.metadata['general.architecture'] == 'gemma4';
+            yield StudioSpeculativeFallbackEvent(
+              mode,
+              hint: mode == StudioSpeculativeMode.mtp && gemma4Gguf
+                  ? 'Standard Gemma 4 target GGUFs lack embedded MTP layers and '
+                        'need a compatible external drafter, such as '
+                        'unsloth/gemma-4-E2B-it-GGUF/mtp-gemma-4-E2B-it.gguf for E2B. '
+                        'On Pixel 9 Pro, Gemma 4 E2B measured 15.7 tok/s with '
+                        'plain decoding and 10.5–13.2 tok/s with MTP.'
+                  : null,
+            );
             continue;
           }
           if (roundGeneratedTokens == 0 &&

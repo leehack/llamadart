@@ -597,6 +597,8 @@ void main() {
 
         final backend = FakeSpeculativeFallbackBackend();
         final port = DirectLlamaInferencePort(backend: backend);
+        addTearDown(() => tempDir.delete(recursive: true));
+        addTearDown(port.dispose);
         final descriptor = StudioModelDescriptor(
           id: 'test-gemma-4',
           name: 'Test Gemma 4',
@@ -624,24 +626,28 @@ void main() {
 
         // Text-only turn: first call requests speculative decoding, backend
         // throws LlamaUnsupportedException, port retries cleanly without it.
-        final textOnlyEvents = await port
-            .streamTurn(
-              StudioTurnRequest(
-                history: <StudioMessage>[
-                  StudioMessage(
-                    id: 'u1',
-                    role: StudioRole.user,
-                    text: 'hi',
-                    createdAt: DateTime.utc(2026, 1, 1),
-                  ),
-                ],
-                settings: settings,
-                systemPrompt: '',
-              ),
-            )
-            .toList();
+        final textRequest = StudioTurnRequest(
+          history: <StudioMessage>[
+            StudioMessage(
+              id: 'u1',
+              role: StudioRole.user,
+              text: 'hi',
+              createdAt: DateTime.utc(2026, 1, 1),
+            ),
+          ],
+          settings: settings,
+          systemPrompt: '',
+        );
+        final textOnlyEvents = await port.streamTurn(textRequest).toList();
 
         expect(backend.recordedSpeculativeFlags, <bool>[true, false]);
+        final fallback = textOnlyEvents
+            .whereType<StudioSpeculativeFallbackEvent>()
+            .single;
+        expect(fallback.requestedMode, StudioSpeculativeMode.mtp);
+        expect(fallback.hint, contains('external drafter'));
+        expect(fallback.hint, contains('15.7 tok/s'));
+        expect(textOnlyEvents.first, same(fallback));
         final completed = textOnlyEvents
             .whereType<StudioTurnCompletedEvent>()
             .single
@@ -689,14 +695,33 @@ void main() {
             .toList();
 
         expect(backend.recordedSpeculativeFlags, <bool>[false]);
+        expect(
+          multimodalHistoryEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
+        );
         final multimodalCompleted = multimodalHistoryEvents
             .whereType<StudioTurnCompletedEvent>()
             .single
             .result;
         expect(multimodalCompleted.text, 'hello');
 
-        await port.dispose();
-        await tempDir.delete(recursive: true);
+        backend
+          ..recordedSpeculativeFlags.clear()
+          ..rejectSpeculative = false;
+        final supportedEvents = await port.streamTurn(textRequest).toList();
+        expect(backend.recordedSpeculativeFlags, <bool>[true]);
+        expect(
+          supportedEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
+        );
+        expect(
+          supportedEvents
+              .whereType<StudioTurnCompletedEvent>()
+              .single
+              .result
+              .text,
+          'hello',
+        );
       },
     );
   });

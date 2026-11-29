@@ -557,6 +557,7 @@ class ChatWorkspaceController {
     final toolCalls = <StudioToolInvocation>[];
     var tokens = 0;
     StudioTurnResult? finalResult;
+    String? speculativeFallbackNotice;
 
     final needsAutoLoad =
         !_inference.runtimeStore.state.isReady && _ensureModelReady != null;
@@ -664,6 +665,8 @@ class ChatWorkspaceController {
                 elapsedMs: turnWatch.elapsedMilliseconds,
                 immediate: true,
               );
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent(:final notices):
               if (_store.state.activeConversationId != conversation.id) break;
               _store.update(
@@ -714,6 +717,7 @@ class ChatWorkspaceController {
         thinkingDurationMs: finalResult?.thinkingDurationMs,
         toolCalls: finalResult?.toolInvocations ?? toolCalls,
         transcript: finalResult?.transcript ?? const [],
+        speculativeFallbackNotice: speculativeFallbackNotice,
         metrics:
             finalResult?.metrics ??
             StudioTurnMetrics(
@@ -753,6 +757,9 @@ class ChatWorkspaceController {
         text: partialText.isNotEmpty ? partialText : cleanError,
         thinkingText: thinkingBuf.isEmpty ? null : thinkingBuf.toString(),
         toolCalls: toolCalls,
+        speculativeFallbackNotice: partialText.isEmpty
+            ? null
+            : speculativeFallbackNotice,
         isError: partialText.isEmpty,
         createdAt: DateTime.now(),
       );

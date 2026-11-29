@@ -519,6 +519,7 @@ class CodingWorkspaceController {
     final toolCalls = <StudioToolInvocation>[];
     var tokens = 0;
     StudioTurnResult? finalResult;
+    String? speculativeFallbackNotice;
 
     final needsAutoLoad =
         !_inference.runtimeStore.state.isReady && _ensureModelReady != null;
@@ -642,6 +643,8 @@ class CodingWorkspaceController {
                 turnWatch.elapsedMilliseconds,
                 immediate: true,
               );
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent(:final notices):
               _store.update(
                 (s) => s.copyWith(toolAvailabilityNotices: notices),
@@ -685,6 +688,7 @@ class CodingWorkspaceController {
         thinkingDurationMs: finalResult?.thinkingDurationMs,
         toolCalls: finalResult?.toolInvocations ?? toolCalls,
         transcript: finalResult?.transcript ?? const [],
+        speculativeFallbackNotice: speculativeFallbackNotice,
         metrics:
             finalResult?.metrics ??
             StudioTurnMetrics(
@@ -713,6 +717,9 @@ class CodingWorkspaceController {
         text: partial.isNotEmpty ? partial : errText,
         thinkingText: thinkingBuf.isEmpty ? null : thinkingBuf.toString(),
         toolCalls: toolCalls,
+        speculativeFallbackNotice: partial.isEmpty
+            ? null
+            : speculativeFallbackNotice,
         isError: partial.isEmpty,
         createdAt: DateTime.now(),
       );

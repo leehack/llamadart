@@ -251,6 +251,13 @@ class _MessageTurnCardState extends State<MessageTurnCard> {
                     );
                   },
             ),
+            if (msg.speculativeFallbackNotice case final notice?) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                notice,
+                style: TextStyle(fontSize: 12, color: palette.textSecondary),
+              ),
+            ],
             if (msg.attachments.isNotEmpty) ...<Widget>[
               const SizedBox(height: 10),
               Wrap(
