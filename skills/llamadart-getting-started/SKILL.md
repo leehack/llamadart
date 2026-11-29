@@ -192,8 +192,12 @@ interface does not establish backend/model support; read `await engine.capabilit
   `ModelParams.liteRtLmBackend` and `LiteRtLmBackendPreference` are
   deprecated. Keep `contextSize` no larger than the app needs: memory grows
   with it.
-- A load throws `LlamaUnsupportedException` naming every `ModelParams` field
-  the model's runtime would ignore: `liteRtLm*` fields on a GGUF model,
+- Native LiteRT-LM uses `numberOfThreads` and `prefillChunkSize` only on CPU,
+  including an automatic CPU retry. `dispatchLibDir` applies only on NPU.
+  An explicit `device` that conflicts with `prefillChunkSize` or
+  `dispatchLibDir` throws `LlamaUnsupportedException` at load.
+- A load throws `LlamaUnsupportedException` naming unsupported runtime
+  settings such as `liteRtLm*` fields on a GGUF model,
   llama.cpp tuning such as `batchSize` on a `.litertlm` model,
   `preferMemory64`, `modelBytesHint` or `jsBackedModelStaging` off the Web.
   LiteRT-LM accepts `loadMtp: true` only on WebGPU with a drafter-bearing

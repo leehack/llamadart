@@ -313,11 +313,11 @@ deprecated until 1.0.
 | `device` | `ComputeDevice.auto` (default), `cpu`, `gpu`, or `npu` (Android). `auto` uses `cpu` when `gpuLayers` is `0`, otherwise it maps `preferredBackend`. |
 | `ModelParams.liteRtLmBackend` | Deprecated until 1.0: use `device`. Under `device: auto` it still selects the LiteRT-LM backend alone. |
 | `activationDataType` | Activation type override: `float32`, `float16`, `int16`, or `int8`. Forwarded to `litert_lm_engine_settings_set_activation_data_type`. |
-| `prefillChunkSize` | Prefill chunk size for CPU dynamic models. Must be positive. |
+| `prefillChunkSize` | Positive prefill chunk size for dynamic models. Used on CPU only, including an automatic CPU retry. An explicit `gpu` or `npu` device rejects it at load. |
 | `parallelFileSectionLoading` | `false` disables parallel `.litertlm` file-section loading, for diagnostics. `null` keeps parallel loading. |
-| `dispatchLibDir` | LiteRT dispatch library directory for Android NPU deployments. Must be non-empty. |
+| `dispatchLibDir` | Non-empty LiteRT dispatch library directory for Android NPU deployments. Used on NPU only. An explicit `cpu` or `gpu` device rejects it at load. |
 | `cacheDir`, `maxProgramCacheBytes` | Runtime cache directory and GPU program cache size cap; see [LiteRT-LM cache directory](#litert-lm-cache-directory). |
-| `numberOfThreads` | Generation thread count; `0` keeps automatic selection. |
+| `numberOfThreads` | CPU generation thread count, including on an automatic CPU retry. `0` keeps the runtime default. GPU and NPU ignore it. |
 | `embeddingEngine` | `true` selects the separate LiteRT-LM embedding engine, qualified on CPU on macOS, iOS and Android arm64, Linux x64 and arm64, and Windows x64; defaults to `false`, not `null`. See [Embeddings](../guides/embeddings). |
 | `loras` | Native LiteRT-LM text LoRA is unsupported by the current advanced engine, including initial adapters. Use a compatible llama.cpp model/adapter pair; see [LoRA platform support](../guides/lora-adapters#platform-notes). |
 
