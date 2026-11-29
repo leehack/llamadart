@@ -26,6 +26,53 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test(
+    'pairs generic projectors only within their repository and revision',
+    () async {
+      final manager = DefaultModelDownloadManager.appPrivate(
+        cacheDirectory: root.path,
+      );
+      Future<String> cache(
+        String repo,
+        String filename, {
+        String revision = 'main',
+      }) async {
+        final source = ModelSource.url(
+          Uri.parse(
+            'https://huggingface.co/example/$repo/resolve/$revision/$filename?download=true',
+          ),
+        );
+        final file = await _writeCacheFile(root, source);
+        await manager.ensureModel(
+          source,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+        );
+        return file.path;
+      }
+
+      final alpha = await cache('alpha', 'Alpha-Q4_K_M.gguf');
+      final alphaProjector = await cache('alpha', 'mmproj-F16.gguf');
+      final beta = await cache('beta', 'Beta-Q4_K_M.gguf');
+      final betaProjector = await cache('beta', 'mmproj-F16.gguf');
+      final weightsOnly = await cache('weights-only', 'Third-Q4_K_M.gguf');
+      final pinned = await cache('alpha', 'Pinned-Q4_K_M.gguf', revision: 'v1');
+
+      final result = await scanner.scan();
+      final models = {
+        for (final model in result.standaloneModels) model.sourceUri: model,
+      };
+      expect(models.keys, unorderedEquals([alpha, beta, weightsOnly, pinned]));
+      expect(models[alpha]!.projectorCompanion?.sourceUri, alphaProjector);
+      expect(models[beta]!.projectorCompanion?.sourceUri, betaProjector);
+      expect(models[alpha]!.supportsVision, isTrue);
+      expect(models[beta]!.supportsVision, isTrue);
+      expect(models[weightsOnly]!.projectorCompanion, isNull);
+      expect(models[pinned]!.projectorCompanion, isNull);
+      expect(models[weightsOnly]!.supportsVision, isFalse);
+      expect(models[pinned]!.supportsVision, isFalse);
+    },
+  );
+
   for (final model in CuratedModelCatalog.models) {
     final primary = model.primarySource(isWeb: false);
     if (!primary.isRemote) continue;

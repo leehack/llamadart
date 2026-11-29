@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
@@ -164,6 +165,16 @@ class _IoLocalModelScanner implements LocalModelScanner {
             a.filename.toLowerCase().compareTo(b.filename.toLowerCase()),
       );
 
+    final repositoryByPath = <String, (String, String)>{};
+    final projectors = <LocalScannedModelFile>[];
+    for (final file in discovered) {
+      final lower = file.filename.toLowerCase();
+      if (!lower.endsWith('.gguf')) continue;
+      if (lower.contains('mmproj')) projectors.add(file);
+      final repository = await _cachedHuggingFaceRepository(file);
+      if (repository != null) repositoryByPath[file.path] = repository;
+    }
+
     for (final candidate in sortedCandidates) {
       final lower = candidate.filename.toLowerCase();
       if (claimedCuratedFilenames.contains(lower)) {
@@ -172,8 +183,25 @@ class _IoLocalModelScanner implements LocalModelScanner {
       if (_isAuxiliaryOrDraftFile(lower)) {
         continue;
       }
+      final repository = repositoryByPath[candidate.path];
+      final sameRepository = [
+        if (repository != null)
+          for (final projector in projectors)
+            if (repositoryByPath[projector.path] == repository) projector,
+      ];
+      final projector =
+          _findProjectorForModelName(candidate.filename, sameRepository) ??
+          (sameRepository.length == 1 ? sameRepository.single : null) ??
+          _findProjectorForModelName(
+            candidate.filename,
+            byLowerName.values.where(
+              (file) =>
+                  repository == null || repositoryByPath[file.path] == null,
+            ),
+          );
       final descriptor = _classifyStandaloneModel(
         file: candidate,
+        proj: projector,
         byLowerName: byLowerName,
         allFiles: discovered,
       );
@@ -282,6 +310,39 @@ class _IoLocalModelScanner implements LocalModelScanner {
     return false;
   }
 
+  static Future<(String, String)?> _cachedHuggingFaceRepository(
+    LocalScannedModelFile file,
+  ) async {
+    try {
+      final metadata = File(p.join(p.dirname(file.path), 'metadata.json'));
+      final json = jsonDecode(await metadata.readAsString());
+      if (json is! Map<String, Object?> || json['file_name'] != file.filename) {
+        return null;
+      }
+      final key = json['source_canonical_key'];
+      if (key is! String) return null;
+      if (key.startsWith('hf://')) {
+        final source = ModelSource.parse(key);
+        return (source.repoId!, source.revision!);
+      }
+      final uri = Uri.tryParse(key.startsWith('url:') ? key.substring(4) : key);
+      if (uri == null ||
+          (uri.scheme != 'https' && uri.scheme != 'http') ||
+          uri.host != 'huggingface.co') {
+        return null;
+      }
+      final segments = uri.pathSegments;
+      if (segments.length < 5 || segments[2] != 'resolve') return null;
+      return ('${segments[0]}/${segments[1]}', segments[3]);
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   static LocalScannedModelFile? _resolveCompanionFile({
     required StudioModelCompanionAsset companion,
     required LocalScannedModelFile primaryFile,
@@ -330,7 +391,10 @@ class _IoLocalModelScanner implements LocalModelScanner {
         }
       }
       // Match family stem (e.g., Qwen3.5-0.8B -> Qwen3.5-0.8B-mmproj-F16.gguf).
-      return _findProjectorForModelName(primaryFile.filename, byLowerName);
+      return _findProjectorForModelName(
+        primaryFile.filename,
+        byLowerName.values,
+      );
     }
 
     return null;
@@ -338,14 +402,14 @@ class _IoLocalModelScanner implements LocalModelScanner {
 
   static LocalScannedModelFile? _findProjectorForModelName(
     String primaryFilename,
-    Map<String, LocalScannedModelFile> byLowerName,
+    Iterable<LocalScannedModelFile> files,
   ) {
     final stem = _familyStem(primaryFilename.toLowerCase());
     if (stem.isEmpty) {
       return null;
     }
-    for (final entry in byLowerName.entries) {
-      final candidate = entry.key;
+    for (final file in files) {
+      final candidate = file.filename.toLowerCase();
       if (!candidate.endsWith('.gguf') || !candidate.contains('mmproj')) {
         continue;
       }
@@ -353,7 +417,7 @@ class _IoLocalModelScanner implements LocalModelScanner {
       if (normalizedCandidate.contains(stem) ||
           (stem.startsWith('ultravox') &&
               normalizedCandidate.contains('ultravox'))) {
-        return entry.value;
+        return file;
       }
     }
     return null;
@@ -361,6 +425,7 @@ class _IoLocalModelScanner implements LocalModelScanner {
 
   static StudioModelDescriptor? _classifyStandaloneModel({
     required LocalScannedModelFile file,
+    required LocalScannedModelFile? proj,
     required Map<String, LocalScannedModelFile> byLowerName,
     required List<LocalScannedModelFile> allFiles,
   }) {
@@ -377,7 +442,6 @@ class _IoLocalModelScanner implements LocalModelScanner {
 
     // 1. Speech TTS
     if (lower.contains('tts')) {
-      final proj = _findProjectorForModelName(file.filename, byLowerName);
       return StudioModelDescriptor(
         id: id,
         name: prettyName,
@@ -438,7 +502,6 @@ class _IoLocalModelScanner implements LocalModelScanner {
         );
       }
 
-      final proj = _findProjectorForModelName(file.filename, byLowerName);
       return StudioModelDescriptor(
         id: id,
         name: prettyName,
@@ -548,7 +611,6 @@ class _IoLocalModelScanner implements LocalModelScanner {
     // 6. Embedding models
     if (lower.contains('embed')) {
       final isGemma2 = lower.contains('embeddinggemma-2');
-      final proj = _findProjectorForModelName(file.filename, byLowerName);
       return StudioModelDescriptor(
         id: id,
         name: prettyName,
@@ -586,7 +648,6 @@ class _IoLocalModelScanner implements LocalModelScanner {
     if (lower.endsWith('.tflite') || lower.endsWith('-web.litertlm')) {
       return null;
     }
-    final proj = _findProjectorForModelName(file.filename, byLowerName);
     final hasVision =
         proj != null || lower.contains('-vl') || lower.contains('vlm');
     final hasAudio =

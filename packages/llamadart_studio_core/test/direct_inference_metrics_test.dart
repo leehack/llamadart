@@ -12,13 +12,9 @@ const _settings = StudioSettings(thinkingEnabled: false, toolsEnabled: true);
 const _answer = ['The first batch. ', 'The second batch.'];
 
 void main() {
-  Future<List<StudioTurnEvent>> runTurn(
-    _MetricsBackend backend, {
-    StudioSettings settings = _settings,
-    ToolDefinition? tool,
-    void Function(StudioRuntimeSnapshot)? onLoaded,
-    void Function(StudioRuntimeSnapshot)? onCompleted,
-  }) async {
+  Future<(DirectLlamaInferencePort, ResolvedModelAssets)> createPort(
+    _MetricsBackend backend,
+  ) async {
     final directory = await Directory.systemTemp.createTemp('studio_metrics_');
     addTearDown(() => directory.delete(recursive: true));
     final filename = backend.runtime == LlamaRuntime.liteRtLm
@@ -29,21 +25,31 @@ void main() {
     ).writeAsString('GGUF');
     final port = DirectLlamaInferencePort(backend: backend);
     addTearDown(port.dispose);
-    await port.loadModel(
-      assets: ResolvedModelAssets(
-        descriptor: StudioModelDescriptor(
-          id: 'test',
-          name: 'Test',
-          description: 'Scripted metrics model',
-          category: StudioModelCategory.chat,
-          filename: filename,
-          sourceUri: file.path,
-        ),
-        primarySource: ModelSource.path(file.path),
+    final assets = ResolvedModelAssets(
+      descriptor: StudioModelDescriptor(
+        id: 'test',
+        name: 'Test',
+        description: 'Scripted metrics model',
+        category: StudioModelCategory.chat,
+        filename: filename,
+        sourceUri: file.path,
       ),
-      settings: settings,
-      isWeb: false,
+      primarySource: ModelSource.path(file.path),
     );
+    return (port, assets);
+  }
+
+  Future<List<StudioTurnEvent>> runTurn(
+    _MetricsBackend backend, {
+    StudioSettings settings = _settings,
+    ToolDefinition? tool,
+    void Function(StudioRuntimeSnapshot)? onLoaded,
+    void Function(StudioRuntimeSnapshot)? onCompleted,
+    void Function(DirectLlamaInferencePort)? beforeTurn,
+  }) async {
+    final (port, assets) = await createPort(backend);
+    await port.loadModel(assets: assets, settings: settings, isWeb: false);
+    beforeTurn?.call(port);
     expect(port.engine.runtime, backend.runtime);
     onLoaded?.call(port.runtimeStore.state);
     final events = await port
@@ -66,6 +72,73 @@ void main() {
     onCompleted?.call(port.runtimeStore.state);
     return events;
   }
+
+  test('clears the previous report at the start of a failing reload', () async {
+    final backend = _LoadReportingBackend();
+    final (port, assets) = await createPort(backend);
+    await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+    expect(port.runtimeStore.state.loadReport, isNotNull);
+    final loading = port.runtimeStore.stream.firstWhere(
+      (snapshot) => snapshot.phase == StudioEnginePhase.loading,
+    );
+    backend.failLoad = true;
+    await expectLater(
+      port.loadModel(assets: assets, settings: _settings, isWeb: false),
+      throwsA(isA<LlamaException>()),
+    );
+    expect((await loading).loadReport, isNull);
+    expect(port.runtimeStore.state.phase, StudioEnginePhase.error);
+    expect(port.runtimeStore.state.loadReport, isNull);
+  });
+
+  test(
+    'unload clears the report and Auto-Tune if the engine is already unloaded',
+    () async {
+      final (port, assets) = await createPort(_LoadReportingBackend());
+      await port.loadModel(
+        assets: assets,
+        settings: _settings,
+        isWeb: false,
+        autoTunedFromContextSize: 8192,
+      );
+      await port.engine.unloadModel();
+      expect(port.isEngineReady, isFalse);
+      expect(port.runtimeStore.state.loadReport, isNotNull);
+      expect(port.runtimeStore.state.autoTunedFromContextSize, 8192);
+
+      await port.unloadModel();
+
+      expect(port.runtimeStore.state.phase, StudioEnginePhase.unloaded);
+      expect(port.runtimeStore.state.loadReport, isNull);
+      expect(port.runtimeStore.state.autoTunedFromContextSize, isNull);
+    },
+  );
+
+  test(
+    'post-turn probe cannot publish a report to a non-ready snapshot',
+    () async {
+      final backend = _LoadReportingBackend();
+      await runTurn(
+        backend,
+        beforeTurn: (port) {
+          backend.onPostTurnProbe = () {
+            // Studio lifecycle operations drain the turn before publishing a
+            // new phase. Inject the interleaving at the report-probe boundary.
+            final store =
+                port.runtimeStore as StateStore<StudioRuntimeSnapshot>;
+            store.set(
+              const StudioRuntimeSnapshot(phase: StudioEnginePhase.unloaded),
+            );
+          };
+        },
+        onCompleted: (snapshot) {
+          expect(snapshot.isReady, isFalse);
+          expect(snapshot.loadReport, isNull);
+        },
+      );
+      expect(backend.probes, 2);
+    },
+  );
 
   test(
     'refreshes the provisional load report when the first turn settles',
@@ -196,12 +269,21 @@ class _LoadReportingBackend extends _MetricsBackend
 
   final bool failProbe;
   int probes = 0;
+  bool failLoad = false;
+  void Function()? onPostTurnProbe;
+
+  @override
+  Future<int> modelLoad(String path, ModelParams params) {
+    if (failLoad) throw StateError('Scripted model load failure');
+    return super.modelLoad(path, params);
+  }
 
   @override
   Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
     probes++;
     if (failProbe) throw StateError('Load-report probe unavailable');
     final provisional = runs == 0;
+    if (!provisional) onPostTurnProbe?.call();
     return LlamaLoadReport(
       runtime: runtime,
       requestedDevice: ComputeDevice.auto,

@@ -1,10 +1,15 @@
 part of 'session_inspector_panel.dart';
 
 class _AppliedConfigurationCard extends StatefulWidget {
-  const _AppliedConfigurationCard({required this.runtime, required this.isWeb});
+  const _AppliedConfigurationCard({
+    required this.runtime,
+    required this.isWeb,
+    required this.requestedContextSize,
+  });
 
   final StudioRuntimeSnapshot runtime;
   final bool isWeb;
+  final int? requestedContextSize;
 
   @override
   State<_AppliedConfigurationCard> createState() =>
@@ -25,6 +30,14 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
     final report = runtime.loadReport;
     final contextSize = report?.contextSize ?? runtime.resolvedContextSize;
     final autoTunedFrom = runtime.autoTunedFromContextSize;
+    final requestedContext =
+        widget.requestedContextSize ?? runtime.resolvedContextSize;
+    final runtimeCapped =
+        contextSize != null &&
+        requestedContext != null &&
+        contextSize < requestedContext;
+    final autoTuned =
+        autoTunedFrom != null && autoTunedFrom != requestedContext;
     final gpuLayers = report?.gpuLayers ?? runtime.resolvedGpuLayers;
     final rows = <(String, String)>[
       ('Backend', report?.backendName ?? runtime.backendName),
@@ -35,9 +48,11 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
       if (contextSize != null)
         (
           'Context',
-          autoTunedFrom != null && autoTunedFrom != contextSize
-              ? '$contextSize · Auto-Tune from $autoTunedFrom'
-              : '$contextSize',
+          [
+            '$contextSize',
+            if (runtimeCapped) 'Runtime cap from $requestedContext',
+            if (autoTuned) 'Auto-Tune from $autoTunedFrom',
+          ].join(' · '),
         ),
       if (gpuLayers != null) ('GPU layer target', '$gpuLayers'),
     ];

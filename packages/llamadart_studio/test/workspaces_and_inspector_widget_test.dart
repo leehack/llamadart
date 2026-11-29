@@ -52,7 +52,7 @@ void main() {
     expect(find.text('Threads (decode / batch)'), findsOneWidget);
     expect(find.text('4 / 8'), findsOneWidget);
     expect(find.text('Context'), findsOneWidget);
-    expect(find.text('2048 · Auto-Tune from 8192'), findsOneWidget);
+    expect(find.text('2048 · Runtime cap from 8192'), findsOneWidget);
     expect(find.text('GPU layer target'), findsOneWidget);
     expect(find.text('0'), findsOneWidget);
     expect(
@@ -92,7 +92,7 @@ void main() {
           'Backend: CPU',
           'Device: Auto → CPU',
           'Threads (decode / batch): 4 / 8',
-          'Context: 2048 · Auto-Tune from 8192',
+          'Context: 2048 · Runtime cap from 8192',
           'GPU layer target: 0',
           '- GPU device refused. Vulkan is disabled on PowerVR Rogue GE8320 due to driver instability.',
           '- GPU memory fit adjusted the load. The requested configuration exceeded available GPU memory.',
@@ -150,6 +150,24 @@ void main() {
       );
     },
   );
+
+  testWidgets('Hardware separates Auto-Tune from a subsequent runtime cap', (
+    tester,
+  ) async {
+    await showHardware(
+      tester,
+      appliedConfigurationFixture.copyWith(
+        resolvedContextSize: 2048,
+        loadedEngineSignature: const StudioSettings().engineLoadSignature(
+          isWeb: false,
+        ),
+      ),
+    );
+    expect(
+      find.text('2048 · Runtime cap from 4096 · Auto-Tune from 8192'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('Hardware shows snapshot values when the engine has no report', (
     tester,
