@@ -38,6 +38,7 @@ import '../../core/template/tool_call_grammar_utils.dart';
 import '../../hook/native_release_pins.dart';
 import '../../platform/io/ios_simulator.dart';
 import 'build_identity.dart';
+import 'context_threadpool_api.dart';
 import 'decision_head.dart';
 import 'exit_teardown_api.dart';
 import 'ggml_graph_api.dart';
@@ -479,16 +480,36 @@ class LlamaCppService {
     llama_context_params params,
   ) {
     final owner = _nativeOwner;
-    if (owner == null) return _calls.createContext(model, params);
-    final context = owner.api.createContext(owner.token, model, params);
-    if (context == nullptr) {
-      _calls.failures.throwIfCaught(
-        'llama_init_from_model',
-        LlamaContextException.new,
-        windowsFreeOnly: [model],
-      );
+    final Pointer<llama_context> context;
+    if (owner == null) {
+      context = _calls.createContext(model, params);
+    } else {
+      context = owner.api.createContext(owner.token, model, params);
+      if (context == nullptr) {
+        _calls.failures.throwIfCaught(
+          'llama_init_from_model',
+          LlamaContextException.new,
+          windowsFreeOnly: [model],
+        );
+      }
     }
+    if (context != nullptr) _attachContextThreadpool(context);
     return context;
+  }
+
+  // The pools take their size from the thread counts the context was
+  // created with, so this runs after creation and before the first decode. A
+  // refusal leaves the context on ggml's per-compute pool, which works.
+  void _attachContextThreadpool(Pointer<llama_context> context) {
+    final status = _calls.attachContextThreadpool(context);
+    if (status == null || status == ContextThreadpoolStatus.attached) return;
+    final detail = status == ContextThreadpoolStatus.failed
+        ? _calls.failures.barrier?.caughtException()
+        : null;
+    LlamaLogger.instance.debug(
+      'llama_cpp_service: no persistent CPU threadpool for the context '
+      '(${status.name}${detail == null ? '' : ': $detail'})',
+    );
   }
 
   final void Function() _backendInit;
