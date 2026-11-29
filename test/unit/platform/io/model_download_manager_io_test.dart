@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -1709,6 +1710,178 @@ void main() {
       expect(File(entry.filePath).readAsStringSync(), 'eventual-model');
     });
 
+    group('download retry budget', () {
+      const mebibyte = 1024 * 1024;
+      final payload = Uint8List(8 * mebibyte);
+      for (var i = 0; i < 8; i++) {
+        payload.fillRange(i * mebibyte, (i + 1) * mebibyte, i);
+      }
+      late DefaultModelDownloadManager manager;
+      late ModelSource source;
+      late _DownloadRetryClock clock;
+
+      setUp(() {
+        manager = DefaultModelDownloadManager(
+          defaultCacheDirectory: tempDir.path,
+        );
+        source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+        clock = _DownloadRetryClock();
+        server.payload = payload;
+        server.disconnectAfterBytes = mebibyte;
+        server.disconnectRequests = 8;
+        server.supportRanges = true;
+      });
+
+      test('resets after advancing the retained Range offset', () async {
+        final entry = await clock.run(
+          () => manager.ensureModel(
+            source,
+            options: ModelLoadOptions(maxRetries: 3),
+          ),
+        );
+
+        expect(server.rangeHistory, [
+          null,
+          for (var i = 1; i < 8; i++) 'bytes=${i * mebibyte}-',
+        ]);
+        expect(server.lastIfRange, server.etag);
+        expect(server.requestCount, 8);
+        expect(
+          sha256.convert(File(entry.filePath).readAsBytesSync()),
+          sha256.convert(payload),
+        );
+        clock.expectDelays([1, 1, 1, 1, 1, 1, 1]);
+      });
+
+      for (final scenario in [
+        'ignored Range',
+        'resume disabled',
+        'no validator',
+      ]) {
+        test(
+          'exhausts the budget when the same prefix is sent with $scenario',
+          () async {
+            server.supportRanges = scenario != 'ignored Range';
+            if (scenario == 'no validator') server.etag = null;
+
+            await expectLater(
+              clock.run(
+                () => manager.ensureModel(
+                  source,
+                  options: ModelLoadOptions(
+                    resume: scenario != 'resume disabled',
+                    maxRetries: 3,
+                  ),
+                ),
+              ),
+              throwsA(isA<LlamaModelException>()),
+            );
+
+            expect(server.requestCount, 4);
+            expect(server.rangeHistory, [
+              null,
+              for (var i = 0; i < 3; i++)
+                if (scenario == 'ignored Range') 'bytes=$mebibyte-' else null,
+            ]);
+          },
+        );
+      }
+
+      test('a restart does not lower the retained high-water mark', () async {
+        server.ignoreRangeOnRequest = 3;
+        await expectLater(
+          clock.run(
+            () => manager.ensureModel(
+              source,
+              options: ModelLoadOptions(maxRetries: 2),
+            ),
+          ),
+          throwsA(isA<LlamaModelException>()),
+        );
+
+        expect(server.rangeHistory, [
+          null,
+          'bytes=$mebibyte-',
+          'bytes=${2 * mebibyte}-',
+          'bytes=$mebibyte-',
+        ]);
+        clock.expectDelays([1, 1, 2]);
+      });
+
+      test('skips all retries and delays when maxRetries is zero', () async {
+        await expectLater(
+          clock.run(
+            () => manager.ensureModel(
+              source,
+              options: ModelLoadOptions(maxRetries: 0),
+            ),
+          ),
+          throwsA(isA<LlamaModelException>()),
+        );
+
+        expect(server.requestCount, 1);
+        expect(clock.delays, isEmpty);
+      });
+
+      test(
+        'backs off with jitter and a cap between refused attempts',
+        () async {
+          server.failuresBeforeSuccess = 8;
+          server.failureStatusCode = HttpStatus.serviceUnavailable;
+          clock.onDelay = (_) =>
+              expect(server.requestCount, clock.delays.length);
+
+          await expectLater(
+            clock.run(
+              () => manager.ensureModel(
+                source,
+                options: ModelLoadOptions(maxRetries: 7),
+              ),
+            ),
+            throwsA(
+              isA<LlamaModelException>().having(
+                (error) => error.details,
+                'HTTP status',
+                HttpStatus.serviceUnavailable,
+              ),
+            ),
+          );
+
+          expect(server.requestCount, 8);
+          clock.expectDelays([1, 2, 4, 8, 16, 30, 30]);
+        },
+      );
+
+      test(
+        'cancellation interrupts a pending backoff and cancels its timer',
+        () async {
+          server.failuresBeforeSuccess = 3;
+          clock.hold = true;
+          final cancelToken = ModelDownloadCancelToken();
+          final settled = clock
+              .run(
+                () => manager.ensureModel(
+                  source,
+                  options: ModelLoadOptions(cancelToken: cancelToken),
+                ),
+              )
+              .then<Object>((entry) => entry, onError: (Object error) => error);
+
+          await Future.any([clock.firstDelay.future, settled]);
+          expect(clock.delays, hasLength(1));
+          expect(clock.pending?.isActive, isTrue);
+          cancelToken.cancel();
+
+          expect(
+            await settled.timeout(const Duration(seconds: 2)),
+            isA<LlamaStateException>(),
+          );
+          expect(clock.pending?.isActive, isFalse);
+          expect(server.requestCount, 1);
+        },
+      );
+    });
+
     for (final location in [
       'ftp://alice:RedirectPassword@cdn.example.com/m.gguf?X-Amz-Signature=RedirectSignature',
       'http://[invalid/m.gguf?token=RedirectSignature',
@@ -2564,9 +2737,12 @@ class _ModelHttpFixture {
   StackTrace? _handlerStackTrace;
   List<int> payload = utf8.encode('model-bytes');
   bool supportRanges = false;
+  int? ignoreRangeOnRequest;
   String? etag = '"fixture-v1"';
   int failuresBeforeSuccess = 0;
   int failureStatusCode = HttpStatus.internalServerError;
+  int? disconnectAfterBytes;
+  int disconnectRequests = 0;
   Uri? redirectTo;
   int requestCount = 0;
   int activeRequests = 0;
@@ -2670,15 +2846,21 @@ class _ModelHttpFixture {
       }
 
       if (requestNumber <= failuresBeforeSuccess) {
-        request.response.statusCode = failureStatusCode;
+        request.response
+          ..persistentConnection = false
+          ..statusCode = failureStatusCode;
         await request.response.close();
         return;
       }
 
       final range = requestRange;
-      if (supportRanges && range != null && range.startsWith('bytes=')) {
+      var start = 0;
+      if (supportRanges &&
+          requestNumber != ignoreRangeOnRequest &&
+          range != null &&
+          range.startsWith('bytes=')) {
         final startText = range.substring('bytes='.length).split('-').first;
-        final start = int.parse(startText);
+        start = int.parse(startText);
         if (start >= payload.length) {
           request.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
           request.response.headers.set(
@@ -2694,16 +2876,76 @@ class _ModelHttpFixture {
           HttpHeaders.contentRangeHeader,
           'bytes $start-${payload.length - 1}/${payload.length}',
         );
-        request.response.headers.contentLength = payload.length - start;
-        request.response.add(payload.sublist(start));
       } else {
         request.response.statusCode = HttpStatus.ok;
-        request.response.headers.contentLength = payload.length;
-        request.response.add(payload);
       }
+      request.response.contentLength = payload.length - start;
+      final disconnect = disconnectAfterBytes;
+      if (disconnect != null) {
+        request.response.persistentConnection = false;
+        if (requestNumber <= disconnectRequests &&
+            start + disconnect < payload.length) {
+          final socket = await request.response.detachSocket();
+          try {
+            socket.add(payload.sublist(start, start + disconnect));
+            await socket.flush();
+            await socket.close();
+          } finally {
+            socket.destroy();
+          }
+          return;
+        }
+      }
+      request.response.add(payload.sublist(start));
       await request.response.close();
     } finally {
       activeRequests -= 1;
+    }
+  }
+}
+
+class _DownloadRetryClock {
+  final delays = <Duration>[];
+  final firstDelay = Completer<Duration>();
+  void Function(Duration)? onDelay;
+  bool hold = false;
+  Timer? pending;
+
+  Future<T> run<T>(Future<T> Function() download) => runZoned(
+    download,
+    zoneSpecification: ZoneSpecification(
+      createTimer: (self, parent, zone, duration, callback) {
+        // The loopback server closes each connection, so there is no idle
+        // timer here. Connection and response timeouts are 30 s or longer.
+        if (duration < const Duration(milliseconds: 500) ||
+            duration >= const Duration(seconds: 30)) {
+          return parent.createTimer(zone, duration, callback);
+        }
+        delays.add(duration);
+        onDelay?.call(duration);
+        if (!firstDelay.isCompleted) firstDelay.complete(duration);
+        final timer = parent.createTimer(
+          zone,
+          hold ? const Duration(days: 1) : Duration.zero,
+          callback,
+        );
+        if (hold) {
+          pending = timer;
+          addTearDown(timer.cancel);
+        }
+        return timer;
+      },
+    ),
+  );
+
+  void expectDelays(List<int> nominalSeconds) {
+    expect(delays, hasLength(nominalSeconds.length));
+    for (var i = 0; i < nominalSeconds.length; i++) {
+      final ceiling = nominalSeconds[i] * 1000;
+      expect(
+        delays[i].inMilliseconds,
+        inInclusiveRange(ceiling * 4 ~/ 5, ceiling - 1),
+      );
     }
   }
 }

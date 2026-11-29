@@ -411,6 +411,14 @@ partial file has a validator (`ETag` or `Last-Modified`); otherwise it
 restarts from byte zero. A server that answers a Range
 request with `200 OK` also restarts it from byte zero.
 
+**Automatic retries.** For transient failures, native downloads wait with
+cancellable exponential backoff and jitter. The delay starts at a nominal
+one second, doubles after each retry without progress, and stays below 30
+seconds. `maxRetries` bounds consecutive retries without progress. The
+budget resets only when a failed attempt leaves a resumable offset beyond
+the furthest one reached so far. Restarting from byte zero does not reset
+it. Set `maxRetries: 0` to disable automatic retries and backoff.
+
 **Locking.** Stable-cache operations are serialized per cache entry across
 `DefaultModelDownloadManager` instances, isolates and processes that share a
 cache root, such as two apps using `sharedCache()`, apps granted the same
