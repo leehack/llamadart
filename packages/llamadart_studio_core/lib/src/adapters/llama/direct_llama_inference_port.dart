@@ -15,6 +15,7 @@ import '../../ports/engine_lease_port.dart';
 import '../../ports/inference_port.dart';
 import '../../ports/model_storage_port.dart';
 import '../../reactive/state_store.dart';
+import '../../services/discovery/system_memory_reader.dart';
 import '../../services/mcp/mcp_tool_schema_adapter.dart';
 import '../../services/studio_tool_registry.dart';
 
@@ -29,12 +30,15 @@ class DirectLlamaInferencePort
     LlamaBackend? backend,
     ModelDownloadManager? downloadManager,
     StudioToolCatalog? toolCatalog,
-  }) : _engine = LlamaEngine(
+    SystemMemoryReader systemMemoryReader = readSystemMemory,
+  }) : _systemMemoryReader = systemMemoryReader,
+       _engine = LlamaEngine(
          backend ?? LlamaBackend.withTextHistory(),
          modelDownloadManager: downloadManager,
        ),
        _toolCatalog = toolCatalog ?? StudioToolRegistry();
 
+  final SystemMemoryReader _systemMemoryReader;
   final LlamaEngine _engine;
   final StudioToolCatalog _toolCatalog;
   final StateStore<StudioRuntimeSnapshot> _runtimeStore =
@@ -119,6 +123,13 @@ class DirectLlamaInferencePort
     if (_isDisposed) {
       return;
     }
+    final ram = _safeSystemMemory();
+    _runtimeStore.update(
+      (StudioRuntimeSnapshot s) => s.copyWith(
+        systemRamTotalBytes: ram.totalBytes,
+        systemRamAvailableBytes: ram.availableBytes,
+      ),
+    );
     try {
       final devices = await _engine.listGpuDevices();
       final vram = await _engine.getVramInfo();
@@ -244,6 +255,7 @@ class DirectLlamaInferencePort
           _engine.getResolvedGpuLayers,
         );
         final vram = await _safeVram();
+        final ram = _safeSystemMemory();
         final devices = await _safeDevices();
         final metadata = await _safeMetadata();
         final perf = await _safePerf();
@@ -263,6 +275,8 @@ class DirectLlamaInferencePort
             ),
             vramTotalBytes: vram.total,
             vramFreeBytes: vram.free,
+            systemRamTotalBytes: ram.totalBytes,
+            systemRamAvailableBytes: ram.availableBytes,
             gpuDevices: devices,
             metadata: _selectDisplayMetadataHelper(metadata),
             perfContext: perf,
@@ -308,6 +322,7 @@ class DirectLlamaInferencePort
       );
       await _engine.unloadModel();
       final vram = await _safeVram();
+      final ram = _safeSystemMemory();
       _runtimeStore.update(
         (StudioRuntimeSnapshot s) => StudioRuntimeSnapshot(
           phase: StudioEnginePhase.unloaded,
@@ -315,6 +330,8 @@ class DirectLlamaInferencePort
           gpuDevices: s.gpuDevices,
           vramTotalBytes: vram.total,
           vramFreeBytes: vram.free,
+          systemRamTotalBytes: ram.totalBytes,
+          systemRamAvailableBytes: ram.availableBytes,
         ),
       );
     });

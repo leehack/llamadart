@@ -53,6 +53,7 @@ export 'src/services/conversation_codec.dart';
 export 'src/services/discovery/hugging_face_discovery_service.dart';
 export 'src/services/discovery/local_model_scanner.dart';
 export 'src/services/discovery/memory_fit_estimator.dart';
+export 'src/services/discovery/system_memory_reader.dart';
 export 'src/services/lifecycle_coordinator.dart';
 export 'src/services/mcp/mcp_config_store.dart';
 export 'src/services/mcp/mcp_manager.dart';

@@ -423,6 +423,14 @@ class ModelHubController {
       cacheTypeV: settings.cacheTypeV,
       vramFreeBytes: runtime.vramFreeBytes,
       vramTotalBytes: runtime.vramTotalBytes,
+      projectorSizeBytes: descriptor.projectorCompanion?.sizeBytes ?? 0,
+      systemRamAvailableBytes: runtime.systemRamAvailableBytes,
+      systemRamTotalBytes: runtime.systemRamTotalBytes,
+      sharedSystemMemory:
+          isMobile ||
+          !runtime.gpuDevices.any(
+            (device) => device.type == GpuDeviceType.discreteGpu,
+          ),
       minRamGb: descriptor.minRamGb,
       isWeb: isWeb,
     );

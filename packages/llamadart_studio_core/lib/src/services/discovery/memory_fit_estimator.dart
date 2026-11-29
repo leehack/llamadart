@@ -44,7 +44,7 @@ class MemoryFitAssessment {
   /// Overall fit classification.
   final MemoryFitStatus status;
 
-  /// Estimated model weights + KV cache + compute buffer bytes.
+  /// Estimated model weights + projector + KV cache + compute buffer bytes.
   final int estimatedTotalBytes;
 
   /// Suggested GPU layer offload count (`99` = all layers, `0` = CPU only).
@@ -74,6 +74,14 @@ abstract final class MemoryFitEstimator {
 
   /// Estimates memory fit and safe load parameters for a model of
   /// [modelSizeBytes] at [requestedContextSize].
+  ///
+  /// [projectorSizeBytes] is the multimodal projector, loaded next to the
+  /// weights. When [sharedSystemMemory] is set (the GPU draws on host RAM, as
+  /// on phones and integrated GPUs) and the host reports its memory, the
+  /// budget is the smaller of the reported VRAM and host RAM: the larger of
+  /// [systemRamAvailableBytes] and half of [systemRamTotalBytes], because
+  /// Android's low-memory killer frees cached apps before it kills the
+  /// foreground one. Unreported RAM (`0`) leaves the VRAM-only budget.
   static MemoryFitAssessment evaluate({
     required int modelSizeBytes,
     required int requestedContextSize,
@@ -81,6 +89,10 @@ abstract final class MemoryFitEstimator {
     required KvCacheType cacheTypeV,
     int vramFreeBytes = 0,
     int vramTotalBytes = 0,
+    int projectorSizeBytes = 0,
+    int systemRamAvailableBytes = 0,
+    int systemRamTotalBytes = 0,
+    bool sharedSystemMemory = false,
     int minRamGb = 2,
     bool isWeb = false,
   }) {
@@ -94,7 +106,8 @@ abstract final class MemoryFitEstimator {
     final kvBytes = (clampedRequestedCtx * 131072 * sizeScale * kvFactor)
         .round();
     final overheadBytes = 256 * _mib;
-    final totalEstimated = modelSizeBytes + kvBytes + overheadBytes;
+    final weightBytes = modelSizeBytes + math.max<int>(0, projectorSizeBytes);
+    final totalEstimated = weightBytes + kvBytes + overheadBytes;
 
     if (isWeb) {
       // WebGPU browsers typically cap single ArrayBuffers / wasm heaps around
@@ -133,7 +146,13 @@ abstract final class MemoryFitEstimator {
       );
     }
 
-    final effectiveBudget = vramFreeBytes > 0 ? vramFreeBytes : vramTotalBytes;
+    final vramBudget = vramFreeBytes > 0 ? vramFreeBytes : vramTotalBytes;
+    final ramBudget = sharedSystemMemory
+        ? math.max(systemRamAvailableBytes, systemRamTotalBytes ~/ 2)
+        : 0;
+    final effectiveBudget = vramBudget > 0 && ramBudget > 0
+        ? math.min(vramBudget, ramBudget)
+        : math.max(vramBudget, ramBudget);
     if (effectiveBudget <= 0 || modelSizeBytes <= 0) {
       return MemoryFitAssessment(
         status: minRamGb >= 24
@@ -156,7 +175,7 @@ abstract final class MemoryFitEstimator {
       );
     }
 
-    if (modelSizeBytes <= usableVram) {
+    if (weightBytes <= usableVram) {
       // Weights fit, but requested context pushes KV over usable VRAM.
       final shrunkCtx = math.max(2048, (clampedRequestedCtx ~/ 2));
       return MemoryFitAssessment(
@@ -168,7 +187,7 @@ abstract final class MemoryFitEstimator {
       );
     }
 
-    final ratio = usableVram / modelSizeBytes;
+    final ratio = usableVram / weightBytes;
     if (ratio >= 0.35) {
       final partialLayers = math.max(8, math.min(48, (ratio * 40).round()));
       return MemoryFitAssessment(
