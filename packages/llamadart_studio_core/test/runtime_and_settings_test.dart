@@ -203,14 +203,14 @@ void main() {
     });
 
     test('flags Gemma 4 E2B with its projector on a shared-memory phone', () {
-      // Weights + projector are ~5 GB; the phone reports 8 GB of RAM, about
-      // 3 GB of it available, and a unified-memory figure far above that.
+      // The phone reports 8 GiB of RAM, about 3 GiB available, and a
+      // unified-memory figure far above that.
       MemoryFitAssessment evaluate({
         int systemRamAvailableBytes = 3 * _gib,
         int systemRamTotalBytes = 8 * _gib,
         bool sharedSystemMemory = true,
       }) => MemoryFitEstimator.evaluate(
-        modelSizeBytes: 4029586368,
+        modelSizeBytes: 3043932288,
         projectorSizeBytes: 985654080,
         requestedContextSize: 8192,
         cacheTypeK: KvCacheType.f16,
@@ -318,12 +318,11 @@ void main() {
         );
         await shell.initialize();
         final storage = FakeStudioStoragePort();
+        const availableRamBytes = 7312723968;
         final inference = _RuntimeSeededInferencePort(
           const StudioRuntimeSnapshot(
-            vramTotalBytes: 12 * _gib,
-            vramFreeBytes: 12 * _gib,
-            systemRamTotalBytes: 8 * _gib,
-            systemRamAvailableBytes: 5 * _gib,
+            systemRamTotalBytes: 12 * _gib,
+            systemRamAvailableBytes: availableRamBytes,
           ),
         );
         ModelHubController hub({required bool isMobile}) => ModelHubController(
@@ -346,23 +345,40 @@ void main() {
         });
 
         final phone = mobileHub.evaluateFit(gemma);
-        expect(phone.status, MemoryFitStatus.hybridCpuGpu);
-        expect(phone.availableVramBytes, 5 * _gib);
-        final weightsOnly = StudioModelDescriptor(
-          id: gemma.id,
-          name: gemma.name,
-          description: gemma.description,
-          category: gemma.category,
-          filename: gemma.filename,
-          sourceUri: gemma.sourceUri,
-          sizeBytes: gemma.sizeBytes,
-          preset: gemma.preset,
+        final expected = MemoryFitEstimator.evaluate(
+          modelSizeBytes: 3043932288,
+          projectorSizeBytes: 985654080,
+          requestedContextSize: 8192,
+          cacheTypeK: KvCacheType.f16,
+          cacheTypeV: KvCacheType.f16,
+          systemRamTotalBytes: 12 * _gib,
+          systemRamAvailableBytes: availableRamBytes,
+          sharedSystemMemory: true,
+          minRamGb: gemma.minRamGb,
         );
         expect(
-          phone.estimatedTotalBytes -
-              mobileHub.evaluateFit(weightsOnly).estimatedTotalBytes,
-          gemma.projectorCompanion!.sizeBytes,
+          (
+            phone.estimatedTotalBytes,
+            phone.status,
+            phone.recommendedContextSize,
+          ),
+          (expected.estimatedTotalBytes, MemoryFitStatus.fitsInVram, 8192),
         );
+        final qwen = CuratedModelCatalog.byId('qwen3.8-27b-ud-q4-k-xl')!;
+        expect(qwen.sizeBytes, 17659407264 + 927607488);
+        expect(qwen.projectorCompanion?.sizeBytes, 927607488);
+
+        inference.seed(
+          const StudioRuntimeSnapshot(
+            vramTotalBytes: 12 * _gib,
+            vramFreeBytes: 12 * _gib,
+            systemRamTotalBytes: 8 * _gib,
+            systemRamAvailableBytes: 5 * _gib,
+          ),
+        );
+        final smallerPhone = mobileHub.evaluateFit(gemma);
+        expect(smallerPhone.status, MemoryFitStatus.tightMemory);
+        expect(smallerPhone.availableVramBytes, 5 * _gib);
         // Desktop before the first load: no devices are registered yet, which
         // must not read as "shared memory".
         final unprobed = desktopHub.evaluateFit(gemma);
@@ -390,7 +406,7 @@ void main() {
 
         inference.seed(probed(GpuDeviceType.integratedGpu));
         final integrated = desktopHub.evaluateFit(gemma);
-        expect(integrated.status, MemoryFitStatus.hybridCpuGpu);
+        expect(integrated.status, MemoryFitStatus.tightMemory);
         expect(integrated.availableVramBytes, 5 * _gib);
 
         inference.seed(probed(GpuDeviceType.discreteGpu));
@@ -422,7 +438,7 @@ void main() {
         );
         expect(
           mobileHub.evaluateFit(gemma).status,
-          MemoryFitStatus.hybridCpuGpu,
+          MemoryFitStatus.tightMemory,
         );
 
         inference.seed(
