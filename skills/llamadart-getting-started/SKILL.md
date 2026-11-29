@@ -120,6 +120,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   `thinkingBudgetMultiEnd`. Native `mtp` stays advertised for
   external drafts; in-file MTP needs an MTP head and `loadMtp: true`. Other
   draft strategies need `draftModel` or throw `LlamaArgumentException` at start.
+  Catch `LlamaSpeculativeDecodingUnsupportedException` when native llama.cpp
+  cannot initialize the speculative session. Its `strategies` identify the
+  attempted strategies. It extends `LlamaUnsupportedException`.
 - KV-state save/load is not an exact generation checkpoint. On native
   llama.cpp, an exact restored prompt with prefix reuse re-evaluates its final
   token; scores and continuation may differ from full-prompt evaluation. The

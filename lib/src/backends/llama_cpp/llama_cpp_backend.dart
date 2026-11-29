@@ -176,6 +176,11 @@ class NativeLlamaBackend
         );
       case WorkerErrorKind.inference:
         return LlamaInferenceException(response.message);
+      case WorkerErrorKind.speculativeDecodingUnsupported:
+        return LlamaSpeculativeDecodingUnsupportedException(
+          response.message,
+          strategies: response.speculativeDecodingStrategies,
+        );
       case WorkerErrorKind.unsupported:
         return LlamaUnsupportedException(response.message);
       case WorkerErrorKind.state:
