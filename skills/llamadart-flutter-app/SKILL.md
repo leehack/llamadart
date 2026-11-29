@@ -114,7 +114,9 @@ or shipping runtimes the app does not use.
   `setModel` that path.
 - Do not cancel downloads on every app pause or screen lock. Downloads are
   foreground Dart HTTP requests; a later session resumes from the `.part`
-  file when the server allows it. For background downloads, run an Android
+  file when the server allows it. Native transient failures use cancellable
+  exponential backoff. `maxRetries` limits consecutive retries without
+  advancing the retained resume offset. For background downloads, run an Android
   or iOS platform executor and hand its finished file to
   `DefaultModelDownloadManager.importDownloadedFile(source, filePath, ...)`,
   which verifies it (`expectedBytes`, `ModelLoadOptions.sha256`) and moves it
@@ -462,7 +464,7 @@ Render `snapshot.stage` (`resolving`, `checkingCache`, `downloading`,
 `verifying`, `ready`, `failed`, `cancelled`), `snapshot.fraction` and the
 redacted `snapshot.errorMessage`; source and redirect URL credentials are
 removed from failure diagnostics and cancellation messages, including known
-secrets repeated in the model filename. Transient I/O failures retain retry behavior.
+secrets repeated in the model filename.
 Load the returned path with
 `engine.setModel(LlamaModel(ModelSource.path(path)))`.
 
