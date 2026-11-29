@@ -686,6 +686,41 @@ void main() {
       expect(fdApiVersion(), Platform.isWindows ? 0 : 1);
     });
 
+    test('v1.1.0-2 threadpool wrappers are declared and exported', () {
+      final source = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      const declarations = {
+        'llama_dart_threadpool_api_version':
+            '@ffi.Native<ffi.Uint32Function()>()'
+            'externalintllama_dart_threadpool_api_version();',
+        'llama_dart_context_attach_threadpool':
+            '@ffi.Native<ffi.Int32Function(ffi.Pointer<llama_context>,'
+            'ffi.Uint32)>()'
+            'externalintllama_dart_context_attach_threadpool('
+            'ffi.Pointer<llama_context>ctx,intpoll,);',
+      };
+      for (final entry in declarations.entries) {
+        expect(
+          _nativeDeclaration(source, entry.key),
+          entry.value,
+          reason: entry.key,
+        );
+      }
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(
+        wrapper,
+        isNotNull,
+        reason: 'Expected the llama.cpp wrapper library.',
+      );
+      _expectDynamicLibraryExports(wrapper!, declarations.keys);
+      final apiVersion = ffi.DynamicLibrary.open(wrapper.path)
+          .lookupFunction<ffi.Uint32 Function(), int Function()>(
+            'llama_dart_threadpool_api_version',
+          );
+      expect(apiVersion(), 1);
+    });
+
     test('model fd status wire values match the published header', () {
       const statuses = [
         llama_dart_model_fd_status.LLAMA_DART_MODEL_FD_STATUS_SUCCESS,

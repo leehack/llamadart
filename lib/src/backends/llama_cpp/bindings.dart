@@ -6327,6 +6327,12 @@ external bool llama_dart_cancel_flag_abort_callback(ffi.Pointer<ffi.Void> data);
 @ffi.Native<ffi.Void Function()>()
 external void llama_dart_clear_last_error();
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_context>, ffi.Uint32)>()
+external int llama_dart_context_attach_threadpool(
+  ffi.Pointer<llama_context> ctx,
+  int poll,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_context>, llama_batch)>()
 external int llama_dart_decode(
   ffi.Pointer<llama_context> ctx,
@@ -7122,6 +7128,9 @@ external int llama_dart_state_seq_set_data_ext(
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<llama_context>)>()
 external void llama_dart_synchronize(ffi.Pointer<llama_context> ctx);
+
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_threadpool_api_version();
 
 @ffi.Native<
   ffi.Int32 Function(
