@@ -4,18 +4,24 @@ library;
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:mirrors';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/isolate_shutdown_releases.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
 import 'package:llamadart/src/backends/llama_cpp/model_fd_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/config/gpu_backend.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 import '../../../support/posix_file_descriptors.dart';
+import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
 
 const _params = ModelParams(
@@ -387,4 +393,233 @@ void main() {
 
     expect(calls, ['owner', 'refused']);
   });
+
+  group('Android CPU projector rule on a model with no file name', () {
+    final gpuParams = _params.copyWith(
+      gpuLayers: ModelParams.maxGpuLayers,
+      preferredBackend: GpuBackend.vulkan,
+    );
+
+    // Placement is faked as Vulkan so the load keeps its GPU layers on any
+    // host; the real load runs on the CPU.
+    LlamaCppService androidVulkanService({required bool android}) {
+      final realFd = ModelFdApi.tryResolve()!;
+      final calls = RecordingExitTeardown(
+        ExitTeardownApi.tryResolve(isWindows: false)!,
+      );
+      final realLoad = calls.real.modelLoadFromFile;
+      calls.modelLoad = (file, params) {
+        params.devices = nullptr;
+        params.n_gpu_layers = 0;
+        return realLoad(file, params);
+      };
+      final service = _VulkanService(
+        isAndroid: android,
+        objectCalls: LlamaCppObjectCalls.tracked(
+          calls.api,
+          modelFdResolver: () => ModelFdApi(
+            load: (fd, size, params, out) {
+              params.devices = nullptr;
+              params.n_gpu_layers = 0;
+              return realFd.load(fd, size, params, out);
+            },
+            ownerLoad: realFd.ownerLoad,
+          ),
+        ),
+      )..initializeBackend();
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    bool projectorUsesGpu(LlamaCppService service, int handle) {
+      final owner = reflectClass(LlamaCppService).owner as LibraryMirror;
+      final uses =
+          reflect(service)
+                  .getField(MirrorSystem.getSymbol('_modelToMtmdUseGpu', owner))
+                  .reflectee
+              as Map<int, bool>;
+      return uses[handle]!;
+    }
+
+    bool loadedProjectorUsesGpu({
+      bool android = true,
+      Map<String, String> metadata = const {},
+      bool byDescriptor = true,
+      void Function(File file)? patch,
+    }) {
+      final file = writeSyntheticLlamaGguf(
+        '${dir.path}/anonymous.gguf',
+        stringMetadata: metadata,
+      );
+      patch?.call(file);
+      final service = androidVulkanService(android: android);
+      if (!byDescriptor) {
+        return projectorUsesGpu(
+          service,
+          service.loadModel(file.path, gpuParams),
+        );
+      }
+      final fd = openReadOnlyDescriptor(file.path);
+      try {
+        return projectorUsesGpu(
+          service,
+          service.loadModelFromDescriptor(fd, gpuParams),
+        );
+      } finally {
+        closeDescriptor(fd);
+      }
+    }
+
+    for (final (publisher, metadata) in <(String, Map<String, String>)>[
+      (
+        'unsloth',
+        {
+          'general.name': 'Qwen3.5-0.8B',
+          'general.basename': 'Qwen3.5-0.8B',
+          'general.size_label': '0.8B',
+        },
+      ),
+      (
+        'ggml-org',
+        {
+          'general.name': 'Qwen3.5 0.8B',
+          'general.basename': 'Qwen3.5',
+          'general.size_label': '0.8B',
+        },
+      ),
+      ('a name alone', {'general.name': 'Qwen3.5-0.8B'}),
+      ('a basename alone', {'general.basename': 'Qwen3.5-0.8B'}),
+      ('an underscored name', {'general.name': 'Qwen_Qwen3.5_0.8B'}),
+      (
+        'a basename and size label with another name',
+        {
+          'general.name': 'Edge Assistant',
+          'general.basename': 'Qwen3.5',
+          'general.size_label': '0.8B',
+        },
+      ),
+    ]) {
+      test('keeps the projector on the CPU for $publisher metadata', () {
+        expect(loadedProjectorUsesGpu(metadata: metadata), isFalse);
+      });
+    }
+
+    for (final (label, metadata) in <(String, Map<String, String>)>[
+      (
+        'Qwen3.5 2B',
+        {
+          'general.name': 'Qwen3.5 2B',
+          'general.basename': 'Qwen3.5',
+          'general.size_label': '2B',
+        },
+      ),
+      (
+        'Qwen3.5 9B',
+        {
+          'general.name': 'Qwen3.5-9B',
+          'general.basename': 'Qwen3.5-9B',
+          'general.size_label': '9B',
+        },
+      ),
+      ('Qwen3.5 10.8B', {'general.name': 'Qwen3.5 10.8B'}),
+      ('Llama 3.2 3B', {'general.name': 'Llama-3.2-3B'}),
+      (
+        'a 0.8B model of another family',
+        {
+          'general.name': 'Gemma 0.8B',
+          'general.basename': 'Gemma',
+          'general.size_label': '0.8B',
+        },
+      ),
+    ]) {
+      test('leaves $label on the GPU', () {
+        expect(loadedProjectorUsesGpu(metadata: metadata), isTrue);
+      });
+    }
+
+    test('leaves a descriptor model without names on the GPU', () {
+      expect(loadedProjectorUsesGpu(), isTrue);
+    });
+
+    test('leaves a Qwen3.5-0.8B descriptor model on the GPU off Android', () {
+      expect(
+        loadedProjectorUsesGpu(
+          android: false,
+          metadata: {'general.name': 'Qwen3.5-0.8B'},
+        ),
+        isTrue,
+      );
+    });
+
+    test('leaves a path-loaded model to the file-name rule', () {
+      expect(
+        loadedProjectorUsesGpu(
+          metadata: {'general.name': 'Qwen3.5-0.8B'},
+          byDescriptor: false,
+        ),
+        isTrue,
+      );
+    });
+
+    for (final android in [true, false]) {
+      test('a name that is not UTF-8 matches nothing and still loads '
+          '(Android: $android)', () {
+        expect(
+          loadedProjectorUsesGpu(
+            android: android,
+            metadata: {'general.name': 'QQ'},
+            patch: (file) {
+              final bytes = file.readAsBytesSync();
+              final at = _indexOf(bytes, 'QQ'.codeUnits);
+              expect(at, isNonNegative);
+              bytes.setRange(at, at + 2, [0xC3, 0x28]);
+              file.writeAsBytesSync(bytes);
+            },
+          ),
+          isTrue,
+        );
+      });
+    }
+  });
+}
+
+int _indexOf(List<int> bytes, List<int> pattern) {
+  for (var i = 0; i + pattern.length <= bytes.length; i++) {
+    var match = true;
+    for (var j = 0; j < pattern.length && match; j++) {
+      match = bytes[i + j] == pattern[j];
+    }
+    if (match) return i;
+  }
+  return -1;
+}
+
+class _VulkanService extends LlamaCppService {
+  _VulkanService({super.isAndroid, super.objectCalls})
+    : super(
+        deviceTypes: (_) => [
+          ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+        ],
+        registeredDevices: () => [
+          GgmlDeviceEntry(
+            name: 'Vulkan0',
+            registry: 'Vulkan',
+            type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+          ),
+        ],
+        backendDevices: (_) => null,
+        vulkanDeviceProbe: () => VulkanDeviceProbe.devices([
+          VulkanDeviceFacts(
+            name: 'Mali-G715',
+            deviceType: 1,
+            instanceApiVersion: VulkanDeviceFacts.vulkan12,
+            apiVersion: VulkanDeviceFacts.vulkan12,
+            subgroupSize: 32,
+          ),
+        ]),
+        linuxVulkanProbe: () => null,
+      );
+
+  @override
+  List<String> getBackendInfo() => const ['CPU', 'Vulkan (injected registry)'];
 }
