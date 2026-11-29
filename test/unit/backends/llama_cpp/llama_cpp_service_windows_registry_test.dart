@@ -55,7 +55,7 @@ void main() {
             'message',
             allOf(
               contains('ModelSplitMode.row'),
-              contains('CPU (CPU)'),
+              contains('CUDA0 (CUDA)'),
               contains('split buffer'),
               contains('ModelSplitMode.layer'),
             ),
@@ -84,8 +84,8 @@ void main() {
 }
 
 /// The callbacks are native function pointers bound by the production binder,
-/// not overrides of the row-split probe. Real CPU pointers keep a bypassed
-/// fallback safe; the recording loader stops before native model construction.
+/// not overrides of the row-split probe. The recording loader keeps the
+/// stand-in GPU out of native model construction.
 final class _RegistryFixture {
   _RegistryFixture({
     bool procExported = true,
@@ -171,13 +171,13 @@ final class _RegistryFixture {
       ),
       registeredDevices: () => [
         GgmlDeviceEntry(
-          name: 'CPU',
-          registry: 'CPU',
-          description: 'test CPU',
-          type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_CPU.value,
+          name: 'CUDA0',
+          registry: 'CUDA',
+          type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
           device: cpu,
         ),
       ],
+      backendDevices: (_) => [cpu],
       modelLoadAllocator: allocator,
     );
     addTearDown(service.dispose);
@@ -225,7 +225,7 @@ final class _RegistryFixture {
     service.loadModel(
       model,
       ModelParams(
-        preferredBackend: GpuBackend.cpu,
+        preferredBackend: GpuBackend.cuda,
         gpuLayers: 0,
         splitMode: splitMode,
       ),

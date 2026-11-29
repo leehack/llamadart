@@ -335,16 +335,7 @@ void main() {
     fit.fittedLayers = 0;
     start();
     service.loadModel(model, params());
-    final cpuDevice = _invokePrivate<List<ggml_backend_dev_t>>(
-      service,
-      '_resolvePreferredDevices',
-      [GpuBackend.cpu],
-    ).single;
-    expect(recorder.loadDevices.single, [cpuDevice.address]);
-    expect(
-      recorder.loadDevices.single,
-      isNot(contains(_cuda(0).device!.address)),
-    );
+    expect(recorder.loadDevices, [<int>[]]);
     expect(recorder.loadGpuLayers, [0]);
     final report = service.getGpuMemoryFitReport()!;
     expect(report.outcome, GpuMemoryFitOutcome.cpu);
@@ -672,16 +663,4 @@ void _setBackendModuleDirectory(LlamaCppService service, String directory) {
     MirrorSystem.getSymbol('_backendModuleDirectory', owner),
     directory,
   );
-}
-
-T _invokePrivate<T>(
-  LlamaCppService service,
-  String method,
-  List<Object?> args,
-) {
-  final owner = reflectClass(LlamaCppService).owner as LibraryMirror;
-  return reflect(
-        service,
-      ).invoke(MirrorSystem.getSymbol(method, owner), args).reflectee
-      as T;
 }
