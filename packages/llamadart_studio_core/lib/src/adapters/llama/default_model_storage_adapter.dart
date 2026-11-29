@@ -124,6 +124,7 @@ class DefaultStudioModelStorageAdapter
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     _interrupted.remove(descriptor.id);
     final primary = descriptor.primarySource(isWeb: isWeb);
@@ -224,6 +225,7 @@ class DefaultStudioModelStorageAdapter
               stage: verifying
                   ? ModelDownloadTaskStage.verifying
                   : ModelDownloadTaskStage.downloading,
+              userInitiated: userInitiated,
               receivedBytes: received,
               totalBytes: total,
               fraction: total > 0
@@ -249,6 +251,7 @@ class DefaultStudioModelStorageAdapter
         StudioModelDownloadProgress(
           modelId: descriptor.id,
           stage: ModelDownloadTaskStage.checkingCache,
+          userInitiated: userInitiated,
           totalBytes: totalExpected,
           statusLabel: 'Checking cache for ${descriptor.filename}...',
         ),
@@ -276,6 +279,7 @@ class DefaultStudioModelStorageAdapter
         StudioModelDownloadProgress(
           modelId: descriptor.id,
           stage: ModelDownloadTaskStage.ready,
+          userInitiated: userInitiated,
           receivedBytes: completedBytes,
           totalBytes: completedBytes,
           fraction: 1.0,
@@ -304,6 +308,7 @@ class DefaultStudioModelStorageAdapter
               descriptor,
               isWeb: isWeb,
               bearerToken: bearerToken,
+              userInitiated: userInitiated,
             );
           }
           _emit(
@@ -313,6 +318,7 @@ class DefaultStudioModelStorageAdapter
               receivedBytes: completedBytes + partialBytes,
               errorMessage: error.toString(),
               interrupted: interrupted,
+              userInitiated: userInitiated,
             ),
           );
         }

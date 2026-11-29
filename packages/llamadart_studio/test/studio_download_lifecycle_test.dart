@@ -11,16 +11,16 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
-  testWidgets('Android keeps the screen on until all downloads settle', (
+  testWidgets('two pinned files keep the service alive through verification', (
     tester,
   ) async {
     const channel = MethodChannel('llamadart_studio/model_downloads');
     final messenger = tester.binding.defaultBinaryMessenger;
-    final calls = <bool>[];
+    final calls = <Map<Object?, Object?>>[];
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'setActive');
-      calls.add(call.arguments as bool);
+      calls.add(call.arguments as Map<Object?, Object?>);
       return null;
     });
     addTearDown(() {
@@ -34,33 +34,141 @@ void main() {
 
     storage.emitProgress(
       const StudioModelDownloadProgress(
-        modelId: 'first',
+        modelId: 'cache-verification',
+        stage: ModelDownloadTaskStage.verifying,
+        userInitiated: true,
+      ),
+    );
+    await tester.pump();
+    expect(calls.single, _activity(true, 1));
+    storage.emitProgress(
+      const StudioModelDownloadProgress(
+        modelId: 'cache-verification',
+        stage: ModelDownloadTaskStage.ready,
+      ),
+    );
+    await tester.pump();
+    calls.clear();
+
+    for (final (stage, bytes) in const [
+      (ModelDownloadTaskStage.downloading, 25),
+      (ModelDownloadTaskStage.verifying, 50),
+      (ModelDownloadTaskStage.downloading, 75),
+      (ModelDownloadTaskStage.verifying, 100),
+      (ModelDownloadTaskStage.ready, 100),
+    ]) {
+      storage.emitProgress(
+        StudioModelDownloadProgress(
+          modelId: 'pinned-model-with-companion',
+          stage: stage,
+          receivedBytes: bytes,
+          totalBytes: 100,
+          userInitiated: true,
+        ),
+      );
+      await tester.pump();
+    }
+    expect(calls.map((call) => call['count']), <int>[1, 1, 1, 1, 0]);
+    expect(calls.map((call) => call['hasDownloadingTransfer']), <bool>[
+      true,
+      false,
+      true,
+      false,
+      false,
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Android tracks and cancels active user-started transfers', (
+    tester,
+  ) async {
+    const channel = MethodChannel('llamadart_studio/model_downloads');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <Object?>[];
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'setActive');
+      calls.add(call.arguments);
+      return null;
+    });
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    final storage = ControllableDownloadStoragePort();
+    final deps = await buildTestDeps(isMobile: true, storagePort: storage);
+    addTearDown(deps.dispose);
+    await _mountShell(tester, deps);
+    expect(calls, isEmpty);
+
+    storage.emitProgress(
+      const StudioModelDownloadProgress(
+        modelId: 'automatic',
         stage: ModelDownloadTaskStage.downloading,
+        receivedBytes: 10,
+        totalBytes: 100,
       ),
     );
     storage.emitProgress(
       const StudioModelDownloadProgress(
-        modelId: 'second',
+        modelId: 'first',
         stage: ModelDownloadTaskStage.checkingCache,
+        userInitiated: true,
       ),
     );
     await tester.pump();
-    expect(calls, <bool>[true]);
+    expect(calls, <Object?>[_activity(true, 0)]);
 
     storage.emitProgress(
       const StudioModelDownloadProgress(
         modelId: 'first',
-        stage: ModelDownloadTaskStage.ready,
+        stage: ModelDownloadTaskStage.downloading,
+        receivedBytes: 20,
+        totalBytes: 100,
+        userInitiated: true,
       ),
     );
     storage.emitProgress(
       const StudioModelDownloadProgress(
         modelId: 'second',
-        stage: ModelDownloadTaskStage.verifying,
+        stage: ModelDownloadTaskStage.downloading,
+        userInitiated: true,
       ),
     );
     await tester.pump();
-    expect(calls, <bool>[true]);
+    expect(calls, <Object?>[
+      _activity(true, 0),
+      _activity(true, 1, percent: 20, hasDownloadingTransfer: true),
+      _activity(true, 2, hasDownloadingTransfer: true),
+    ]);
+
+    await _sendAndroidAction(tester, channel, 'timedOut');
+    expect(
+      deps.modelHubController.state.downloadsByModelId['first']!.interrupted,
+      isTrue,
+    );
+    expect(
+      deps
+          .modelHubController
+          .state
+          .downloadsByModelId['automatic']!
+          .interrupted,
+      isFalse,
+    );
+    expect(storage.cancelledModelIds, isEmpty);
+
+    storage.emitProgress(
+      const StudioModelDownloadProgress(
+        modelId: 'first',
+        stage: ModelDownloadTaskStage.verifying,
+        userInitiated: true,
+      ),
+    );
+    await tester.pump();
+    expect(calls.last, _activity(true, 2, hasDownloadingTransfer: true));
+
+    await _sendAndroidAction(tester, channel, 'cancel');
+    expect(storage.cancelledModelIds, <String>['first', 'second']);
 
     storage.emitProgress(
       const StudioModelDownloadProgress(
@@ -69,8 +177,49 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(calls, <bool>[true, false]);
+    expect(calls.last, _activity(true, 1));
+    for (final id in <String>['automatic', 'first']) {
+      storage.emitProgress(
+        StudioModelDownloadProgress(
+          modelId: id,
+          stage: ModelDownloadTaskStage.ready,
+        ),
+      );
+    }
+    await tester.pump();
+    expect(calls.last, _activity(false, 0));
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('non-Android Studio sends no download channel calls', (
+    tester,
+  ) async {
+    const channel = MethodChannel('llamadart_studio/model_downloads');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    final storage = ControllableDownloadStoragePort();
+    final deps = await buildTestDeps(isMobile: true, storagePort: storage);
+    addTearDown(deps.dispose);
+    await _mountShell(tester, deps);
+    storage.emitProgress(
+      const StudioModelDownloadProgress(
+        modelId: 'user-transfer',
+        stage: ModelDownloadTaskStage.downloading,
+        userInitiated: true,
+      ),
+    );
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(calls, isEmpty);
   });
 
   testWidgets('resuming Studio retries an interruption from the background', (
@@ -99,6 +248,28 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }
+
+Map<String, Object?> _activity(
+  bool keepScreenOn,
+  int count, {
+  int? percent,
+  bool hasDownloadingTransfer = false,
+}) => <String, Object?>{
+  'keepScreenOn': keepScreenOn,
+  'count': count,
+  'percent': percent,
+  'hasDownloadingTransfer': hasDownloadingTransfer,
+};
+
+Future<void> _sendAndroidAction(
+  WidgetTester tester,
+  MethodChannel channel,
+  String method,
+) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+  channel.name,
+  channel.codec.encodeMethodCall(MethodCall(method)),
+  null,
+);
 
 Future<void> _mountShell(WidgetTester tester, StudioDependencies deps) =>
     tester.pumpWidget(

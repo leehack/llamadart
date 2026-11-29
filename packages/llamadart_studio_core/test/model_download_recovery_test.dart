@@ -212,6 +212,98 @@ void main() {
     );
   });
 
+  test(
+    'timeout keeps the transfer running and a retry inherits its origin',
+    () async {
+      final timers = <_RetryTimer>[];
+      final hub = createHub(timers);
+      final release = Completer<void>();
+      manager.download = (source, options, report) async {
+        report!(
+          const ModelDownloadProgress(receivedBytes: 1024, totalBytes: 10000),
+        );
+        if (manager.calls == 1) {
+          await release.future;
+          expect(options.cancelToken!.isCancelled, isFalse);
+          await manager.savePartial(source, 1024);
+          throw _transportError();
+        }
+        return manager.entry(source);
+      };
+
+      final failed = startFailing(hub);
+      try {
+        await _deliverProgress();
+        final original = hub.state.downloadsByModelId[_model.id]!;
+        expect(original.isUserTransfer, isTrue);
+        expect(original.interrupted, isFalse);
+        hub.markDownloadServiceTimedOut();
+        final afterTimeout = hub.state.downloadsByModelId[_model.id]!;
+        expect(afterTimeout.isUserTransfer, isTrue);
+        expect(afterTimeout.interrupted, isTrue);
+        expect(afterTimeout.receivedBytes, 1024);
+        await hub.resumeInterruptedDownloads();
+        expect(manager.calls, 1);
+        expect(timers, isEmpty);
+      } finally {
+        release.complete();
+        await failed;
+      }
+
+      expect(events.last.interrupted, isTrue);
+      expect(events.last.userInitiated, isTrue);
+      expect(timers, hasLength(1));
+      await hub.resumeInterruptedDownloads();
+      await _deliverProgress();
+      expect(manager.calls, 2);
+      expect(events.where((event) => event.isUserTransfer), hasLength(2));
+      expect(hub.state.downloadsByModelId[_model.id]!.interrupted, isFalse);
+      expect(
+        hub.state.downloadsByModelId[_model.id]!.stage,
+        ModelDownloadTaskStage.ready,
+      );
+    },
+  );
+
+  test(
+    'implicit activation and cache checks stay outside user transfers',
+    () async {
+      final hub = createHub(<_RetryTimer>[]);
+      manager.download = (source, options, report) async {
+        report!(
+          const ModelDownloadProgress(receivedBytes: 1, totalBytes: 10000),
+        );
+        report(
+          const ModelDownloadProgress(receivedBytes: 10000, totalBytes: 10000),
+        );
+        return manager.entry(source);
+      };
+
+      await hub.activateChatModel(_model);
+      await _deliverProgress();
+      expect(events.where((event) => event.isUserTransfer), isEmpty);
+      expect(
+        events.where(
+          (event) => event.stage == ModelDownloadTaskStage.downloading,
+        ),
+        hasLength(1),
+      );
+      events.clear();
+
+      await hub.downloadModel(_model);
+      await _deliverProgress();
+      expect(
+        events.map((event) => (event.stage, event.isUserTransfer)),
+        <(ModelDownloadTaskStage, bool)>[
+          (ModelDownloadTaskStage.checkingCache, false),
+          (ModelDownloadTaskStage.downloading, true),
+          (ModelDownloadTaskStage.verifying, true),
+          (ModelDownloadTaskStage.ready, false),
+        ],
+      );
+    },
+  );
+
   test('the IO manager resumes a dropped body at its saved range', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final requests = <String?>[];

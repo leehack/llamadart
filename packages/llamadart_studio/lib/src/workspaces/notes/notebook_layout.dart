@@ -254,7 +254,10 @@ extension _NotebookLayout on _NotebookWorkspaceViewState {
                             ),
                             onPressed: isBusy
                                 ? null
-                                : () => deps.notebookController.loadLabModel(m),
+                                : () => deps.notebookController.loadLabModel(
+                                    m,
+                                    userInitiated: true,
+                                  ),
                           );
                         }).toList(),
                       );

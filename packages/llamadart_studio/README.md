@@ -106,6 +106,12 @@ compatibility. Local model acceptance tests are opt-in and require explicit mode
 paths; see the `local_*_acceptance_test.dart` files under `test/` and
 `integration_test/` in the two Studio packages for their inputs.
 
+On Android, a download you start in Studio can keep receiving model data with
+the screen off or while you use another app. Allow notifications to see
+progress and cancel from the notification shade. Swiping Studio out of Recents
+ends the transfer. See the [Android download checks](../../website/docs/maintainers/feature-validation.md#studio-android-model-downloads)
+for the service timeout and recovery behavior.
+
 ## Qualification scope
 
 The [production acceptance matrix](doc/production-readiness.md) defines the

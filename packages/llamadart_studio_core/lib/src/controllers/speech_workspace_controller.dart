@@ -249,7 +249,10 @@ class SpeechWorkspaceController {
   ];
 
   /// Downloads and loads [descriptor] as the active TTS model.
-  Future<void> loadTtsModel(StudioModelDescriptor descriptor) async {
+  Future<void> loadTtsModel(
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = false,
+  }) async {
     if (_disposed) return;
     final generation = _generation;
     final tts = _tts;
@@ -269,7 +272,11 @@ class SpeechWorkspaceController {
       ),
     );
     try {
-      final assets = await _storage.ensureDownloaded(descriptor, isWeb: isWeb);
+      final assets = await _storage.ensureDownloaded(
+        descriptor,
+        isWeb: isWeb,
+        userInitiated: userInitiated,
+      );
       await _runtimeLock.synchronized(() async {
         if (!_isCurrent(generation)) return;
         final caps = await tts.loadTtsModel(assets: assets, isWeb: isWeb);
@@ -296,7 +303,10 @@ class SpeechWorkspaceController {
   }
 
   /// Downloads and loads [descriptor] as the active STT model.
-  Future<void> loadSttModel(StudioModelDescriptor descriptor) async {
+  Future<void> loadSttModel(
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = false,
+  }) async {
     if (_disposed) return;
     final generation = _generation;
     final stt = _stt;
@@ -316,7 +326,11 @@ class SpeechWorkspaceController {
       ),
     );
     try {
-      final assets = await _storage.ensureDownloaded(descriptor, isWeb: isWeb);
+      final assets = await _storage.ensureDownloaded(
+        descriptor,
+        isWeb: isWeb,
+        userInitiated: userInitiated,
+      );
       await _runtimeLock.synchronized(() async {
         if (!_isCurrent(generation)) return;
         final caps = await stt.loadSttModel(assets: assets, isWeb: isWeb);

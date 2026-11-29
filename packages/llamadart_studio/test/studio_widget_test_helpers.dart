@@ -57,6 +57,7 @@ class FakeStoragePort implements StudioModelStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     return ResolvedModelAssets(
       descriptor: descriptor,
@@ -586,6 +587,7 @@ class ControllableDownloadStoragePort extends FakeStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) {
     final completer = Completer<ResolvedModelAssets>();
     _downloadCompleter = completer;

@@ -93,6 +93,7 @@ class _DelayedStorage extends FakeStudioStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     await preparation.future;
     return super.ensureDownloaded(

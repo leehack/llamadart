@@ -417,7 +417,10 @@ class _StudioTopBar extends StatelessWidget {
       unawaited(
         runModelLoadAction(
           pillContext,
-          () => deps.modelHubController.activateChatModel(chosen),
+          () => deps.modelHubController.activateChatModel(
+            chosen,
+            userInitiated: true,
+          ),
         ),
       );
     }
