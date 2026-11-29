@@ -19,6 +19,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_platform.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:llamadart/src/core/engine/chat_template_renderer.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
@@ -7704,6 +7705,27 @@ void main() {
       service.dispose();
     }
   }
+
+  test('native chat accepts thinking-only assistant history', () async {
+    final (history, _) = await nativeChatPayload(const [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'What is 2+2?'),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.assistant,
+        content: [LlamaThinkingContent('Add two and two.')],
+      ),
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Try again.'),
+    ]);
+
+    expect(
+      () => LiteRtLmV1ConversationSettings(messages: history),
+      returnsNormally,
+    );
+    expect(history?.last, {
+      'role': 'assistant',
+      'content': '',
+      'reasoning_content': 'Add two and two.',
+    });
+  });
 
   const weatherCall = LlamaToolCallContent(
     id: 'call_0',
