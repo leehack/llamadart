@@ -28,6 +28,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Applied configuration'), findsOneWidget);
+    final clipboard = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clipboard.add(call.arguments);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.byTooltip('Copy configuration'));
+    await tester.pump();
+    expect(
+      clipboard.single,
+      containsPair('text', contains('Context: 2048 · Runtime cap from 8192')),
+    );
     final more = find.text('+1 more');
     await tester.scrollUntilVisible(
       more,

@@ -69,7 +69,15 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
                 ],
               ),
               if (runtime.isReady)
-                _AppliedConfigurationCard(runtime: runtime, isWeb: deps.isWeb),
+                _AppliedConfigurationCard(
+                  runtime: runtime,
+                  isWeb: deps.isWeb,
+                  requestedContextSize:
+                      runtime.loadedEngineSignature ==
+                          settings.engineLoadSignature(isWeb: deps.isWeb)
+                      ? (settings.contextSize > 0 ? settings.contextSize : 4096)
+                      : null,
+                ),
               if (hasUnappliedChanges) ...<Widget>[
                 const SizedBox(height: 8),
                 StudioPillBadge(

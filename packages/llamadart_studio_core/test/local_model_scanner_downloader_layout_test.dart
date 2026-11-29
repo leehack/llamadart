@@ -17,6 +17,27 @@ void main() {
   final e2b = CuratedModelCatalog.byId(_e2bId)!;
   final e4b = CuratedModelCatalog.byId(_e4bId)!;
 
+  Future<String> cache(
+    String repoId,
+    String filename, {
+    String revision = 'main',
+  }) async {
+    final manager = DefaultModelDownloadManager.appPrivate(
+      cacheDirectory: root.path,
+    );
+    final source = ModelSource.url(
+      Uri.parse(
+        'https://huggingface.co/$repoId/resolve/$revision/$filename?download=true',
+      ),
+    );
+    final file = await _writeCacheFile(root, source);
+    await manager.ensureModel(
+      source,
+      options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+    );
+    return file.path;
+  }
+
   setUp(() async {
     root = await Directory.systemTemp.createTemp('studio_downloader_layout_');
     scanner = LocalModelScanner(defaultRoots: <String>[root.path]);
@@ -25,6 +46,57 @@ void main() {
   tearDown(() async {
     await root.delete(recursive: true);
   });
+
+  test(
+    'pairs generic projectors only within their repository and revision',
+    () async {
+      final alpha = await cache('example/alpha', 'Alpha-Q4_K_M.gguf');
+      final alphaProjector = await cache('example/alpha', 'mmproj-F16.gguf');
+      final beta = await cache('example/beta', 'Beta-Q4_K_M.gguf');
+      final betaProjector = await cache('example/beta', 'mmproj-F16.gguf');
+      final weightsOnly = await cache(
+        'example/weights-only',
+        'Third-Q4_K_M.gguf',
+      );
+      final pinned = await cache(
+        'example/alpha',
+        'Pinned-Q4_K_M.gguf',
+        revision: 'v1',
+      );
+
+      final result = await scanner.scan();
+      final models = {
+        for (final model in result.standaloneModels) model.sourceUri: model,
+      };
+      expect(models.keys, unorderedEquals([alpha, beta, weightsOnly, pinned]));
+      expect(models[alpha]!.projectorCompanion?.sourceUri, alphaProjector);
+      expect(models[beta]!.projectorCompanion?.sourceUri, betaProjector);
+      expect(models[alpha]!.supportsVision, isTrue);
+      expect(models[beta]!.supportsVision, isTrue);
+      expect(models[weightsOnly]!.projectorCompanion, isNull);
+      expect(models[pinned]!.projectorCompanion, isNull);
+      expect(models[weightsOnly]!.supportsVision, isFalse);
+      expect(models[pinned]!.supportsVision, isFalse);
+    },
+  );
+
+  for (final (description, projectorRepo, revision) in [
+    ('another repository', 'b/Foo-VL', 'main'),
+    ('another revision', 'a/Foo-VL', 'v1'),
+  ]) {
+    test('keeps a family-named projector from $description', () async {
+      final weights = await cache('a/Foo-VL', 'Foo-VL-7B-Q4_K_M.gguf');
+      final projector = await cache(
+        projectorRepo,
+        'mmproj-Foo-VL-7B-f16.gguf',
+        revision: revision,
+      );
+
+      final model = (await scanner.scan()).standaloneModels.single;
+      expect(model.sourceUri, weights);
+      expect(model.projectorCompanion?.sourceUri, projector);
+    });
+  }
 
   for (final model in CuratedModelCatalog.models) {
     final primary = model.primarySource(isWeb: false);
