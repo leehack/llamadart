@@ -190,15 +190,8 @@ class _IoLocalModelScanner implements LocalModelScanner {
             if (repositoryByPath[projector.path] == repository) projector,
       ];
       final projector =
-          _findProjectorForModelName(candidate.filename, sameRepository) ??
-          (sameRepository.length == 1 ? sameRepository.single : null) ??
-          _findProjectorForModelName(
-            candidate.filename,
-            byLowerName.values.where(
-              (file) =>
-                  repository == null || repositoryByPath[file.path] == null,
-            ),
-          );
+          _findProjectorForModelName(candidate.filename, byLowerName.values) ??
+          (sameRepository.length == 1 ? sameRepository.single : null);
       final descriptor = _classifyStandaloneModel(
         file: candidate,
         proj: projector,

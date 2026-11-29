@@ -18,14 +18,20 @@ import 'test_io_helper.dart';
 void main() {
   Future<void> showHardware(
     WidgetTester tester,
-    StudioRuntimeSnapshot snapshot,
-  ) async {
+    StudioRuntimeSnapshot snapshot, {
+    int? contextSize,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(1360, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final deps = await buildTestDeps(
       inferencePort: FakeInferencePort(snapshot: snapshot),
     );
     addTearDown(deps.dispose);
+    if (contextSize != null) {
+      await deps.shellController.updateSettings(
+        (settings) => settings.copyWith(contextSize: contextSize),
+      );
+    }
     await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
     await tester.pumpAndSettle();
   }
@@ -162,6 +168,24 @@ void main() {
           isWeb: false,
         ),
       ),
+    );
+    expect(
+      find.text('2048 · Runtime cap from 4096 · Auto-Tune from 8192'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Hardware uses the 4096 load default for context zero', (
+    tester,
+  ) async {
+    const settings = StudioSettings(contextSize: 0);
+    await showHardware(
+      tester,
+      appliedConfigurationFixture.copyWith(
+        resolvedContextSize: 2048,
+        loadedEngineSignature: settings.engineLoadSignature(isWeb: false),
+      ),
+      contextSize: settings.contextSize,
     );
     expect(
       find.text('2048 · Runtime cap from 4096 · Auto-Tune from 8192'),
