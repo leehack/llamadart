@@ -11,15 +11,19 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
 import 'studio_widget_test_helpers.dart';
 
-class _UnavailableStorage extends FakeStoragePort {
+class _UnavailableStorage extends EmptyCacheStoragePort {
+  final userDownloads = <String>[];
+
   @override
   Future<ResolvedModelAssets> ensureDownloaded(
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
     bool userInitiated = false,
-  }) async =>
-      throw LlamaUnsupportedException('Runtime unavailable on this host.');
+  }) async {
+    if (userInitiated) userDownloads.add(descriptor.id);
+    throw LlamaUnsupportedException('Runtime unavailable on this host.');
+  }
 }
 
 void main() {
@@ -51,16 +55,19 @@ void main() {
   });
 
   for (final modelId in <String>[
+    'qwen3.5-0.8b-q4-k-m',
     'sdxs-512-q8_0',
     'qwen3-tts-1.7b-base-q4-k-m',
     'qwen3-asr-0.6b-q8-0',
+    'bge-reranker-v2-m3-q8-0',
   ]) {
     testWidgets('Model Hub reports failed load honestly for $modelId', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1280, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final deps = await buildTestDeps(storagePort: _UnavailableStorage());
+      final storage = _UnavailableStorage();
+      final deps = await buildTestDeps(storagePort: storage);
       addTearDown(deps.dispose);
       final descriptor = CuratedModelCatalog.models.firstWhere(
         (m) => m.id == modelId,
@@ -80,11 +87,12 @@ void main() {
         descriptor.name,
       );
       await tester.pumpAndSettle();
-      final load = find.widgetWithText(FilledButton, 'Load').first;
+      final load = find.byKey(Key('activate_model_$modelId'));
       await tester.ensureVisible(load);
       await tester.pumpAndSettle();
       await tester.tap(load);
       await tester.pumpAndSettle();
+      expect(storage.userDownloads, <String>[modelId]);
       expect(
         find.textContaining('Failed to load ${descriptor.name}:'),
         findsOneWidget,
@@ -96,6 +104,31 @@ void main() {
       );
     });
   }
+
+  testWidgets('Chat starter Download and Retry both mark the transfer', (
+    tester,
+  ) async {
+    final storage = _UnavailableStorage();
+    final inference = FakeInferencePort();
+    await inference.unloadModel();
+    final deps = await buildTestDeps(
+      storagePort: storage,
+      inferencePort: inference,
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    expect(storage.userDownloads, isEmpty);
+
+    await tester.tap(find.byKey(const Key('chat_download_starter_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('retry_chat_model_load')));
+    await tester.pumpAndSettle();
+    expect(storage.userDownloads, <String>[
+      'qwen3.5-0.8b-q4-k-m',
+      'qwen3.5-0.8b-q4-k-m',
+    ]);
+  });
 
   testWidgets('Model search follows accessibility text updates', (
     tester,
