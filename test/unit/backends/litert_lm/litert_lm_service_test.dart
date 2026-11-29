@@ -4176,11 +4176,55 @@ void main() {
       expect(records.single.error, same(gpuError));
     }
 
+    test('explicit GPU ignores the LiteRT-LM thread count', () async {
+      if (skipWithoutGpu()) return;
+      const params = ModelParams(device: ComputeDevice.gpu, numberOfThreads: 4);
+      final gpu = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(clientFactory: () => gpu);
+      addTearDown(service.dispose);
+
+      final model = await service.loadModel(modelFile.path, params);
+      await startEngine(service, gpu, model, params);
+
+      expect(gpu.lastBackend, 'gpu');
+      expect(gpu.lastNumberOfThreads, isNull);
+    });
+
+    test('auto GPU ignores tuning for other LiteRT-LM backends', () async {
+      if (skipWithoutGpu()) return;
+      const params = LiteRtLmModelParams(
+        preferredBackend: GpuBackend.metal,
+        numberOfThreads: 4,
+        prefillChunkSize: 128,
+        dispatchLibDir: '/vendor/litert-dispatch',
+      );
+      final gpu = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(clientFactory: () => gpu);
+      addTearDown(service.dispose);
+
+      final model = await service.loadModel(modelFile.path, params);
+      await startEngine(service, gpu, model, params);
+
+      expect(gpu.lastBackend, 'gpu');
+      expect(gpu.lastNumberOfThreads, isNull);
+      expect(gpu.lastPrefillChunkSize, isNull);
+      expect(gpu.lastDispatchLibDir, isNull);
+      expect(service.getActiveBackendName(), 'LiteRT-LM gpu');
+      expect(records, isEmpty);
+    });
+
     for (final (name, params) in [
-      ('the platform default', const ModelParams()),
+      (
+        'the platform default',
+        const LiteRtLmModelParams(numberOfThreads: 4, prefillChunkSize: 128),
+      ),
       (
         'a GPU preferredBackend hint',
-        const ModelParams(preferredBackend: GpuBackend.metal),
+        const LiteRtLmModelParams(
+          preferredBackend: GpuBackend.metal,
+          numberOfThreads: 4,
+          prefillChunkSize: 128,
+        ),
       ),
     ]) {
       test('a GPU engine that fails to start under $name runs on the CPU '
@@ -4208,8 +4252,12 @@ void main() {
 
           expect(nextClient, 2);
           expect(gpu.lastBackend, 'gpu');
+          expect(gpu.lastNumberOfThreads, isNull);
+          expect(gpu.lastPrefillChunkSize, isNull);
           expect(gpu.disposeCount, 1);
           expect(cpu.lastBackend, 'cpu');
+          expect(cpu.lastNumberOfThreads, 4);
+          expect(cpu.lastPrefillChunkSize, 128);
           expect(cpu.lastVisionBackend, isNull);
           expect(cpu.lastAudioBackend, isNull);
           expect(service.getActiveBackendName(), 'LiteRT-LM cpu');
@@ -7510,12 +7558,50 @@ void main() {
       );
       expect(fakeClient.lastPrefillChunkSize, 128);
       expect(fakeClient.lastParallelFileSectionLoading, isFalse);
-      expect(fakeClient.lastDispatchLibDir, '/vendor/litert-dispatch');
+      expect(fakeClient.lastDispatchLibDir, isNull);
       expect(fakeClient.lastNumberOfThreads, 4);
     } finally {
       service.dispose();
     }
   });
+
+  for (final (params, option, requiredDevice) in [
+    (
+      const LiteRtLmModelParams(device: ComputeDevice.gpu, prefillChunkSize: 8),
+      'prefillChunkSize',
+      'CPU',
+    ),
+    (
+      const ModelParams(
+        device: ComputeDevice.cpu,
+        liteRtLmDispatchLibDir: '/vendor/litert-dispatch',
+      ),
+      'liteRtLmDispatchLibDir',
+      'NPU',
+    ),
+  ]) {
+    test('explicit ${params.device.name} rejects $option at load', () async {
+      final service = LiteRtLmService(
+        clientFactory: () => fail('Engine initialization must stay lazy.'),
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(
+        service.loadModel(modelFile.path, params),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains(option),
+              contains(requiredDevice),
+              contains(params.device.name),
+            ),
+          ),
+        ),
+      );
+    });
+  }
 
   test('passes native chat messages and tools to the client', () async {
     final fakeClient = _FakeLiteRtLmRuntimeClient();

@@ -199,6 +199,12 @@ or a CPU preference), an engine-create failure throws `LlamaModelException`
 without a second attempt. Under `cpu`, an engine the runtime cannot create
 throws `LlamaModelException` at that first call. Windows arm64 has no LiteRT-LM runtime.
 
+For native LiteRT-LM, `numberOfThreads` applies only to the CPU, including a
+CPU retry under `auto`. `LiteRtLmModelParams.prefillChunkSize` applies only to
+CPU, and `dispatchLibDir` applies only to NPU. An explicit `device` that
+conflicts with either LiteRT-LM option throws `LlamaUnsupportedException` at
+load. Automatic selection applies each option only on the corresponding backend.
+
 `ModelParams.validate()`, which every `LlamaEngine` load calls before any
 download, throws `LlamaArgumentException` when `device` contradicts another
 field: `cpu` with a GPU `preferredBackend`, `gpu` or `npu` with a CPU or BLAS
