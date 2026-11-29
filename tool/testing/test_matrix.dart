@@ -563,7 +563,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         '--benchmark-max-tokens 32 --draft-token-max 1',
     useWhen:
         'Quick manual inspection of plain and MTP output or a reported MTP '
-        'error before the llama-cpp-mtp-benchmark row. Not run in CI.',
+        'error before the llama-cpp-speculative-benchmark row. Not run in CI.',
   ),
   TestMatrixRow(
     id: 'gguf-chat-features-smoke',

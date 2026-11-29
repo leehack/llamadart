@@ -200,7 +200,7 @@ For native llama.cpp, Unsloth's Gemma 4 E2B target GGUFs ship with a separate
 `gemma4-assistant` drafter. Pass it as
 `SpeculativeDecodingConfig.mtp(draftModel: ModelSource.path(...))`.
 Use `loadMtp` only for MTP tensors embedded in the target GGUF.
-[Gemma 4 E2B drafter](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/main/mtp-gemma-4-E2B-it.gguf).
+See the [Gemma 4 E2B drafter](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/main/mtp-gemma-4-E2B-it.gguf).
 
 Leave MTP off by default for Gemma 4 E2B on Android. In the November 29, 2026
 DDP Pixel runs, llama.cpp CPU warm decode with four threads fell from 15.7 to

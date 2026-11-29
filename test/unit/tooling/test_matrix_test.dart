@@ -18,6 +18,7 @@ void main() {
     expect(row.command, contains('> --draft-model-path <'));
     expect(row.covers, contains('external drafter'));
     expect(row.useWhen, contains('manual inspection'));
+    expect(row.useWhen, contains('llama-cpp-speculative-benchmark'));
 
     final scenario = buildLocalE2eScenarios().singleWhere(
       (scenario) => scenario.name == row.id,
