@@ -5,20 +5,45 @@ import 'package:llamadart/llamadart.dart';
 import '../../domain/studio_model_descriptor.dart';
 import '../../ports/model_storage_port.dart';
 import '../../services/discovery/local_model_scanner.dart';
+import 'model_partial_bytes_stub.dart'
+    if (dart.library.io) 'model_partial_bytes_io.dart';
 
 /// Default [StudioModelStoragePort] backed by `llamadart`'s
 /// [DefaultModelDownloadManager], [LocalModelScanner], and cooperative
 /// [ModelDownloadCancelToken]s.
-class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
+class DefaultStudioModelStorageAdapter
+    implements StudioResumableModelStoragePort {
   /// Creates a [DefaultStudioModelStorageAdapter].
   DefaultStudioModelStorageAdapter({
     ModelDownloadManager? downloadManager,
     LocalModelScanner? localScanner,
+    DateTime Function()? now,
   }) : _manager = downloadManager ?? DefaultModelDownloadManager.auto(),
-       _scanner = localScanner ?? LocalModelScanner();
+       _scanner = localScanner ?? LocalModelScanner(),
+       _now = now ?? DateTime.now;
 
   final ModelDownloadManager _manager;
   final LocalModelScanner _scanner;
+  final DateTime Function() _now;
+  final Map<String, DateTime> _lastDownloadEvent = <String, DateTime>{};
+  final Map<String, Future<ResolvedModelAssets> Function()> _interrupted =
+      <String, Future<ResolvedModelAssets> Function()>{};
+
+  static const _progressInterval = Duration(milliseconds: 100);
+  static final _permanentFailure = RegExp(
+    r"^Checksum mismatch for |^Failed to download .*: (?:the server's TLS "
+    r'certificate|the TLS handshake)',
+  );
+  static final _socketInterruption = RegExp(
+    r'^(?:HttpException: )*SocketException: (?:Failed host lookup: |'
+    r'Connection (?:reset by peer|timed out|closed)\b|'
+    r'Broken pipe\b|Software caused connection abort\b)',
+  );
+  static final _httpInterruption = RegExp(
+    r'^(?:HttpException: )+(?:Connection closed (?:while receiving data|'
+    r'before (?:full header|full body|response|data) was received)|'
+    r'Timed out waiting for download (?:response headers|data))\b',
+  );
   final Map<String, ModelDownloadCancelToken> _activeTokens =
       <String, ModelDownloadCancelToken>{};
   final StreamController<StudioModelDownloadProgress> _progressController =
@@ -100,6 +125,7 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
     required bool isWeb,
     String? bearerToken,
   }) async {
+    _interrupted.remove(descriptor.id);
     final primary = descriptor.primarySource(isWeb: isWeb);
     if (isWeb) {
       // On WebGPU, engines stream remote URLs directly via browser Fetch/Cache.
@@ -162,6 +188,61 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
 
     final totalExpected = descriptor.effectiveSizeBytes(isWeb: false);
     var completedBytes = 0;
+    var currentSource = primary;
+
+    Future<ModelCacheEntry> ensureFile(
+      ModelSource source,
+      String filename,
+      String? sha256,
+    ) async {
+      currentSource = source;
+      var reportedEnd = false;
+      final entry = await _manager.ensureModel(
+        source,
+        options: ModelLoadOptions(
+          sha256: sha256,
+          bearerToken: bearerToken,
+          cancelToken: cancelToken,
+        ),
+        onProgress: (ModelDownloadProgress progress) {
+          if (cancelToken.isCancelled) return;
+          final fileTotal = progress.totalBytes;
+          final fileComplete =
+              fileTotal != null &&
+              fileTotal > 0 &&
+              progress.receivedBytes == fileTotal;
+          if (fileComplete && reportedEnd) return;
+          reportedEnd = fileComplete;
+          final verifying = fileComplete && sha256 != null;
+          final received = completedBytes + progress.receivedBytes;
+          final total = totalExpected > 0
+              ? totalExpected
+              : completedBytes + (fileTotal ?? 0);
+          _emit(
+            StudioModelDownloadProgress(
+              modelId: descriptor.id,
+              stage: verifying
+                  ? ModelDownloadTaskStage.verifying
+                  : ModelDownloadTaskStage.downloading,
+              receivedBytes: received,
+              totalBytes: total,
+              fraction: total > 0
+                  ? (received / total).clamp(0.0, 1.0)
+                  : progress.fraction,
+              statusLabel: verifying
+                  ? 'Verifying SHA-256 for $filename...'
+                  : 'Downloading $filename...',
+            ),
+            finalBytes: fileComplete,
+          );
+        },
+      );
+      if (cancelToken.isCancelled) {
+        throw LlamaStateException('Model download cancelled.');
+      }
+      completedBytes += entry.bytes ?? 0;
+      return entry;
+    }
 
     try {
       _emit(
@@ -173,65 +254,19 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
         ),
       );
 
-      final primaryEntry = await _manager.ensureModel(
+      final primaryEntry = await ensureFile(
         primary,
-        options: ModelLoadOptions(
-          sha256: descriptor.sha256,
-          bearerToken: bearerToken,
-          cancelToken: cancelToken,
-        ),
-        onProgress: (ModelDownloadProgress p) {
-          final received = completedBytes + p.receivedBytes;
-          final total = totalExpected > 0 ? totalExpected : (p.totalBytes ?? 0);
-          _emit(
-            StudioModelDownloadProgress(
-              modelId: descriptor.id,
-              stage: ModelDownloadTaskStage.downloading,
-              receivedBytes: received,
-              totalBytes: total,
-              fraction: total > 0
-                  ? (received / total).clamp(0.0, 1.0)
-                  : p.fraction,
-              statusLabel: 'Downloading ${descriptor.filename}...',
-            ),
-          );
-        },
+        descriptor.filename,
+        descriptor.sha256,
       );
-      completedBytes += primaryEntry.bytes ?? 0;
 
       final resolvedCompanions = <String, ModelSource>{};
       for (final companion in descriptor.companions) {
-        if (cancelToken.isCancelled) {
-          throw LlamaStateException('Model download cancelled.');
-        }
-        final compSource = companion.toModelSource(isWeb: false);
-        final compEntry = await _manager.ensureModel(
-          compSource,
-          options: ModelLoadOptions(
-            sha256: companion.sha256,
-            bearerToken: bearerToken,
-            cancelToken: cancelToken,
-          ),
-          onProgress: (ModelDownloadProgress p) {
-            final received = completedBytes + p.receivedBytes;
-            final total = totalExpected > 0
-                ? totalExpected
-                : (completedBytes + (p.totalBytes ?? 0));
-            _emit(
-              StudioModelDownloadProgress(
-                modelId: descriptor.id,
-                stage: ModelDownloadTaskStage.downloading,
-                receivedBytes: received,
-                totalBytes: total,
-                fraction: total > 0
-                    ? (received / total).clamp(0.0, 1.0)
-                    : p.fraction,
-                statusLabel: 'Downloading ${companion.filename}...',
-              ),
-            );
-          },
+        final compEntry = await ensureFile(
+          companion.toModelSource(isWeb: false),
+          companion.filename,
+          companion.sha256,
         );
-        completedBytes += compEntry.bytes ?? 0;
         resolvedCompanions[companion.role] = ModelSource.path(
           compEntry.filePath,
         );
@@ -257,16 +292,31 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
         companionSources: resolvedCompanions,
       );
     } catch (error) {
-      final isCancelled = cancelToken.isCancelled;
-      _emit(
-        StudioModelDownloadProgress(
-          modelId: descriptor.id,
-          stage: isCancelled
-              ? ModelDownloadTaskStage.cancelled
-              : ModelDownloadTaskStage.failed,
-          errorMessage: error.toString(),
-        ),
-      );
+      if (!cancelToken.isCancelled) {
+        final interrupted =
+            currentSource.isRemote && _isTransportInterruption(error);
+        final partialBytes = interrupted
+            ? await readModelPartialBytes(_manager, currentSource)
+            : 0;
+        if (!cancelToken.isCancelled) {
+          if (interrupted) {
+            _interrupted[descriptor.id] = () => ensureDownloaded(
+              descriptor,
+              isWeb: isWeb,
+              bearerToken: bearerToken,
+            );
+          }
+          _emit(
+            StudioModelDownloadProgress(
+              modelId: descriptor.id,
+              stage: ModelDownloadTaskStage.failed,
+              receivedBytes: completedBytes + partialBytes,
+              errorMessage: error.toString(),
+              interrupted: interrupted,
+            ),
+          );
+        }
+      }
       rethrow;
     } finally {
       if (identical(_activeTokens[descriptor.id], cancelToken)) {
@@ -276,7 +326,13 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
   }
 
   @override
+  Future<ResolvedModelAssets?> resumeInterruptedDownload(
+    String modelId,
+  ) async => _interrupted.remove(modelId)?.call();
+
+  @override
   void cancelDownload(String modelId) {
+    _interrupted.remove(modelId);
     _activeTokens.remove(modelId)?.cancel();
     _emit(
       StudioModelDownloadProgress(
@@ -292,6 +348,7 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
   }) async {
+    _interrupted.remove(descriptor.id);
     if (isWeb) {
       return;
     }
@@ -336,12 +393,36 @@ class DefaultStudioModelStorageAdapter implements StudioModelStoragePort {
       token.cancel();
     }
     _activeTokens.clear();
+    _interrupted.clear();
+    _lastDownloadEvent.clear();
     await _progressController.close();
   }
 
-  void _emit(StudioModelDownloadProgress progress) {
-    if (!_progressController.isClosed) {
-      _progressController.add(progress);
+  static bool _isTransportInterruption(Object error) {
+    if (error is! LlamaModelException ||
+        _permanentFailure.hasMatch(error.message)) {
+      return false;
     }
+    // The IO manager wraps exhausted IO retries in redacted exception text.
+    final Object? details = error.details;
+    return details is String &&
+        (_socketInterruption.hasMatch(details) ||
+            _httpInterruption.hasMatch(details));
+  }
+
+  void _emit(StudioModelDownloadProgress progress, {bool finalBytes = false}) {
+    if (_progressController.isClosed) return;
+    if (progress.stage == ModelDownloadTaskStage.downloading) {
+      final now = _now();
+      final last = _lastDownloadEvent[progress.modelId];
+      if (!finalBytes && last != null) {
+        final elapsed = now.difference(last);
+        if (!elapsed.isNegative && elapsed < _progressInterval) return;
+      }
+      _lastDownloadEvent[progress.modelId] = now;
+    } else {
+      _lastDownloadEvent.remove(progress.modelId);
+    }
+    _progressController.add(progress);
   }
 }

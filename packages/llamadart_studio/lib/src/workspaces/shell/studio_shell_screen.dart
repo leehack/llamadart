@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 // Keep Material types compatible with flutter_markdown (see README).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -44,6 +45,13 @@ class StudioShellScreen extends StatefulWidget {
 class _StudioShellScreenState extends State<StudioShellScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   AppLifecycleListener? _lifecycleListener;
+  ModelHubController? _modelHub;
+  StreamSubscription<bool>? _downloadActivity;
+  bool _downloadsActive = false;
+
+  static const _downloadsChannel = MethodChannel(
+    'llamadart_studio/model_downloads',
+  );
   bool _usesInlineInspector = false;
 
   @override
@@ -55,7 +63,21 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final modelHub = StudioScope.of(context).modelHubController;
+    if (!identical(_modelHub, modelHub)) {
+      _modelHub?.pauseDownloadResumes();
+      _modelHub = modelHub;
+      _onLifecycleState(WidgetsBinding.instance.lifecycleState);
+      unawaited(_downloadActivity?.cancel());
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        _setDownloadsActive(_hasActiveDownload(modelHub.state));
+        _downloadActivity = modelHub.store
+            .select(_hasActiveDownload)
+            .listen(_setDownloadsActive);
+      }
+    }
     _lifecycleListener ??= AppLifecycleListener(
+      onStateChange: _onLifecycleState,
       onExitRequested: () async {
         final deps = StudioScope.of(context);
         if (!await deps.shellController.prepareWorkspaceExit()) {
@@ -67,10 +89,30 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
     );
   }
 
+  void _onLifecycleState(AppLifecycleState? state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_modelHub?.resumeInterruptedDownloads());
+    } else {
+      _modelHub?.pauseDownloadResumes();
+    }
+  }
+
+  static bool _hasActiveDownload(ModelHubState state) =>
+      state.downloadsByModelId.values.any((progress) => progress.isActive);
+
+  void _setDownloadsActive(bool active) {
+    if (active == _downloadsActive) return;
+    _downloadsActive = active;
+    unawaited(_downloadsChannel.invokeMethod<void>('setActive', active));
+  }
+
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     _lifecycleListener?.dispose();
+    _modelHub?.pauseDownloadResumes();
+    unawaited(_downloadActivity?.cancel());
+    _setDownloadsActive(false);
     super.dispose();
   }
 

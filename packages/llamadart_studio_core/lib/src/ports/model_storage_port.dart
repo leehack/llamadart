@@ -15,6 +15,7 @@ class StudioModelDownloadProgress {
     this.fraction,
     this.statusLabel,
     this.errorMessage,
+    this.interrupted = false,
   });
 
   /// Target model identifier.
@@ -24,6 +25,8 @@ class StudioModelDownloadProgress {
   final ModelDownloadTaskStage stage;
 
   /// Received bytes across primary + companion files.
+  ///
+  /// On interruption this counts completed files and the saved partial file.
   final int receivedBytes;
 
   /// Expected total bytes when known.
@@ -37,6 +40,9 @@ class StudioModelDownloadProgress {
 
   /// Actionable error message when [stage] is `failed`.
   final String? errorMessage;
+
+  /// Whether a transport interruption left this download eligible for retry.
+  final bool interrupted;
 
   /// Whether this download task is actively running.
   bool get isActive =>
@@ -118,4 +124,11 @@ abstract interface class StudioModelStoragePort {
 
   /// Releases internal controllers and streams.
   Future<void> dispose();
+}
+
+/// Storage that can restart its last interrupted request for a model.
+abstract interface class StudioResumableModelStoragePort
+    implements StudioModelStoragePort {
+  /// Retries the interrupted request, or returns null if it was superseded.
+  Future<ResolvedModelAssets?> resumeInterruptedDownload(String modelId);
 }
