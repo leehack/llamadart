@@ -483,3 +483,9 @@ malformed or from an unsupported schema version, the manager rebuilds the
 sidecar without a network request, so `cacheOnly` survives metadata damage. A
 missing file or a failed length or checksum check counts as a cache miss, and
 cache-reusing policies download again.
+
+For an app-private manager, a successful SHA-256 check can leave a verification
+marker next to the cached file. With the entry lock held, later loads reuse it
+when the expected digest, file size and timestamps match. A missing, invalid or
+outdated marker triggers a full SHA-256 check. Shared roots and per-load cache
+directory overrides always run the full check for SHA-256-pinned entries.
