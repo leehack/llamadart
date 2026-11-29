@@ -89,12 +89,18 @@ class _DelayedReloadInference extends FakeInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     if (++loads == 2) {
       entered.complete();
       await release.future;
     }
-    await super.loadModel(assets: assets, settings: settings, isWeb: isWeb);
+    await super.loadModel(
+      assets: assets,
+      settings: settings,
+      isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
+    );
   }
 }
 

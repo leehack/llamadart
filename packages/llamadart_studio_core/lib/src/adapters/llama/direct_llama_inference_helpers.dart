@@ -72,6 +72,14 @@ extension _DirectLlamaInferenceHelpers on DirectLlamaInferencePort {
       return null;
     }
   }
+
+  Future<LlamaLoadReport?> _safeLoadReport() async {
+    try {
+      return await _engine.getLoadReport();
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 List<LlamaContentPart> _toUserPartsHelper(StudioMessage message) {

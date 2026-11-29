@@ -23,6 +23,7 @@ class _DelayedInferencePort extends FakeInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     loadCalls++;
     _loadingRuntime.set(

@@ -29,6 +29,7 @@ class FakeInferencePort implements StudioInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {}
 
   @override
@@ -74,6 +75,7 @@ class UnloadedThenReadyInferencePort implements StudioInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     if (refuseLoad) {
       throw LlamaStateException('Refused load');
@@ -84,6 +86,7 @@ class UnloadedThenReadyInferencePort implements StudioInferencePort {
         activeDescriptor: assets.descriptor,
         activeModelLabel: assets.descriptor.name,
         backendName: 'Metal',
+        autoTunedFromContextSize: autoTunedFromContextSize,
       ),
     );
   }

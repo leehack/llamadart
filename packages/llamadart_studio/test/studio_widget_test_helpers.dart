@@ -7,6 +7,35 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio/llamadart_studio.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
+const appliedConfigurationFixture = StudioRuntimeSnapshot(
+  phase: StudioEnginePhase.ready,
+  activeModelLabel: 'Qwen3.5 0.8B Instruct',
+  backendName: 'Vulkan',
+  resolvedContextSize: 8192,
+  resolvedGpuLayers: 99,
+  autoTunedFromContextSize: 8192,
+  loadReport: LlamaLoadReport(
+    runtime: LlamaRuntime.llamaCpp,
+    requestedDevice: ComputeDevice.auto,
+    device: ComputeDevice.cpu,
+    backendName: 'CPU',
+    gpuLayers: 0,
+    contextSize: 2048,
+    threads: 4,
+    threadsBatch: 8,
+    adjustments: [
+      LlamaLoadAdjustment(
+        kind: LlamaLoadAdjustmentKind.gpuDeviceRefused,
+        message: 'Vulkan is disabled on PowerVR Rogue GE8320 due to driver instability.',
+      ),
+      LlamaLoadAdjustment(
+        kind: LlamaLoadAdjustmentKind.gpuMemoryFit,
+        message: 'The requested configuration exceeded available GPU memory.',
+      ),
+    ],
+  ),
+);
+
 class FakeStoragePort implements StudioModelStoragePort {
   final StreamController<StudioModelDownloadProgress> _progress =
       StreamController<StudioModelDownloadProgress>.broadcast();
@@ -88,16 +117,17 @@ class FakeStoragePort implements StudioModelStoragePort {
 }
 
 class FakeInferencePort implements StudioInferencePort {
-  final StateStore<StudioRuntimeSnapshot> _runtime =
-      StateStore<StudioRuntimeSnapshot>(
-        const StudioRuntimeSnapshot(
-          phase: StudioEnginePhase.ready,
-          activeModelLabel: 'Qwen3 4B Instruct (Q4_K_M)',
-          backendName: 'Metal',
-          vramTotalBytes: 16 * 1024 * 1024 * 1024,
-          vramFreeBytes: 12 * 1024 * 1024 * 1024,
-        ),
-      );
+  FakeInferencePort({
+    StudioRuntimeSnapshot snapshot = const StudioRuntimeSnapshot(
+      phase: StudioEnginePhase.ready,
+      activeModelLabel: 'Qwen3 4B Instruct (Q4_K_M)',
+      backendName: 'Metal',
+      vramTotalBytes: 16 * 1024 * 1024 * 1024,
+      vramFreeBytes: 12 * 1024 * 1024 * 1024,
+    ),
+  }) : _runtime = StateStore<StudioRuntimeSnapshot>(snapshot);
+
+  final StateStore<StudioRuntimeSnapshot> _runtime;
 
   @override
   ReadOnlyStore<StudioRuntimeSnapshot> get runtimeStore => _runtime;
@@ -110,12 +140,16 @@ class FakeInferencePort implements StudioInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     _runtime.set(
       _runtime.state.copyWith(
         phase: StudioEnginePhase.ready,
         activeDescriptor: assets.descriptor,
         activeModelLabel: assets.descriptor.name,
+        autoTunedFromContextSize: autoTunedFromContextSize,
+        clearAutoTunedFromContextSize: autoTunedFromContextSize == null,
+        clearLoadReport: true,
         loadedEngineSignature: settings.engineLoadSignature(isWeb: isWeb),
       ),
     );
@@ -135,6 +169,8 @@ class FakeInferencePort implements StudioInferencePort {
         phase: StudioEnginePhase.unloaded,
         clearActiveDescriptor: true,
         clearActiveModelLabel: true,
+        clearAutoTunedFromContextSize: true,
+        clearLoadReport: true,
         clearLoadedEngineSignature: true,
       ),
     );

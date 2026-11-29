@@ -190,10 +190,14 @@ abstract interface class StudioInferencePort {
   Future<void> refreshHardwareDiagnostics();
 
   /// Loads [assets] using [settings] onto the target host.
+  ///
+  /// [autoTunedFromContextSize] records the input size when Studio's memory
+  /// estimate changed the context for this load.
   Future<void> loadModel({
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   });
 
   /// Loads a custom local path or remote URL directly.
