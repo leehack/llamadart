@@ -7,6 +7,9 @@ import 'package:ffi/ffi.dart';
 
 import '../../core/exceptions.dart';
 
+/// Hashes model downloads, with a replaceable entry point for IO tests.
+Future<String> Function(File) modelDownloadFileSha256 = modelFileSha256;
+
 /// Verifies file contents off the caller isolate, using system SHA-256 on Apple.
 ///
 /// The portable implementation remains available when system symbols are absent.

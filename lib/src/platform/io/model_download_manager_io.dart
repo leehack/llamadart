@@ -23,6 +23,7 @@ const String _lockDirectoryName = '.locks';
 const String _removalLockFileName = '.removal.lock';
 const String _strayRemovalDirectoryName = '.removal';
 const int _metadataSchemaVersion = 1;
+const int _verifiedMarkerSchemaVersion = 1;
 
 /// Native file-backed package-managed model download manager.
 class DefaultModelDownloadManager implements ModelDownloadManager {
@@ -36,7 +37,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// `getApplicationCacheDirectory()` returns). The default is resolved the
   /// first time the manager needs it.
   DefaultModelDownloadManager({String? defaultCacheDirectory})
-    : _explicitDefaultCacheDirectory = defaultCacheDirectory;
+    : _explicitDefaultCacheDirectory = defaultCacheDirectory,
+      _trustsVerifiedMarkers = false;
+
+  DefaultModelDownloadManager._appPrivate(String cacheDirectory)
+    : _explicitDefaultCacheDirectory = cacheDirectory,
+      _trustsVerifiedMarkers = true;
 
   /// Creates a manager using the recommended cache root for the current platform.
   ///
@@ -95,18 +101,22 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
 
     if (effectivePlatform.isMobile) {
-      return DefaultModelDownloadManager.appPrivate(
-        cacheDirectory:
-            _mobileAppPrivateCacheDirectory(
-              effectivePlatform,
-              appPrivateCacheDirectory: appPrivateCacheDirectory,
-              androidAppPrivateCacheDirectory: androidAppPrivateCacheDirectory,
-              iosAppPrivateCacheDirectory: iosAppPrivateCacheDirectory,
-            ) ??
-            _defaultImplicitCacheDirectoryFor(
-              effectivePlatform,
-              namespace: namespace,
-            ),
+      final privateDirectory = _mobileAppPrivateCacheDirectory(
+        effectivePlatform,
+        appPrivateCacheDirectory: appPrivateCacheDirectory,
+        androidAppPrivateCacheDirectory: androidAppPrivateCacheDirectory,
+        iosAppPrivateCacheDirectory: iosAppPrivateCacheDirectory,
+      );
+      if (privateDirectory != null) {
+        return DefaultModelDownloadManager.appPrivate(
+          cacheDirectory: privateDirectory,
+        );
+      }
+      return DefaultModelDownloadManager(
+        defaultCacheDirectory: _defaultImplicitCacheDirectoryFor(
+          effectivePlatform,
+          namespace: namespace,
+        ),
       );
     }
 
@@ -164,7 +174,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   factory DefaultModelDownloadManager.appPrivate({
     required String cacheDirectory,
   }) {
-    return DefaultModelDownloadManager(defaultCacheDirectory: cacheDirectory);
+    return DefaultModelDownloadManager._appPrivate(cacheDirectory);
   }
 
   /// Creates a manager rooted at a user-selected model library directory.
@@ -205,6 +215,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   static String? globalCacheDirectory;
 
   final String? _explicitDefaultCacheDirectory;
+  final bool _trustsVerifiedMarkers;
+
+  bool _usesVerifiedMarkers(ModelLoadOptions options) =>
+      _trustsVerifiedMarkers && options.cacheDirectory == null;
 
   /// Default cache root used when [ModelLoadOptions.cacheDirectory] is absent.
   late final String defaultCacheDirectory =
@@ -373,7 +387,11 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     // Hashed before any lock: a multi-gigabyte digest would otherwise hold the
     // entry lock, which an App Group container makes a suspension risk.
     String? verifiedSha256;
+    FileStat? beforeHash;
     if (options.sha256 != null) {
+      if (_usesVerifiedMarkers(options)) {
+        beforeHash = await downloaded.stat();
+      }
       final actual = await _sha256File(downloaded);
       if (actual != options.sha256) {
         throw LlamaModelException(
@@ -405,7 +423,19 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       await _createCacheDirectory(cacheDir);
       return _withEntryLock(cacheDir, options, (locked) async {
         await checkDirectory();
-        await _moveIntoEntry(downloaded, finalFile, bytes);
+        final verifiedStat = locked
+            ? await _unchangedVerifiedStat(downloaded, beforeHash)
+            : null;
+        await _deleteIfExists(_verifiedMarkerFile(finalFile));
+        final renamed = await _moveIntoEntry(downloaded, finalFile, bytes);
+        if (renamed) {
+          await _tryWriteVerifiedMarker(
+            finalFile,
+            verifiedStat,
+            verifiedSha256,
+            renamed: true,
+          );
+        }
         if (locked) {
           final partFile = File('${finalFile.path}.part');
           await _adoptOrphanedAttempts(cacheDir, finalFile, partFile);
@@ -429,14 +459,14 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     });
   }
 
-  Future<void> _moveIntoEntry(
+  Future<bool> _moveIntoEntry(
     File downloaded,
     File finalFile,
     int bytes,
   ) async {
     try {
       await _replaceFile(downloaded, finalFile);
-      return;
+      return true;
     } on FileSystemException {
       if (!await downloaded.exists()) {
         rethrow;
@@ -457,6 +487,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       );
     }
     await _deleteIfExists(downloaded);
+    return false;
   }
 
   /// [ownsPartFiles] is true while this call holds the entry's cross-process
@@ -477,6 +508,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     final finalFile = File(path.join(cacheDir.path, source.fileName));
     final partFile = File('${finalFile.path}.part');
     final metadataFile = File(path.join(cacheDir.path, _metadataFileName));
+    final useVerifiedMarkers = ownsPartFiles && _usesVerifiedMarkers(options);
 
     if (cachePolicy != ModelCachePolicy.refresh &&
         cachePolicy != ModelCachePolicy.noCache) {
@@ -485,6 +517,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         metadataFile,
         finalFile,
         options,
+        useVerifiedMarkers: useVerifiedMarkers,
       );
       if (cached != null) {
         return cached;
@@ -542,6 +575,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         finalFile,
         attemptFile,
         onProgress,
+        useVerifiedMarkers: useVerifiedMarkers,
       );
     } catch (_) {
       await _movePartFile(attemptFile, partFile);
@@ -1145,8 +1179,17 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelSource source,
     File metadataFile,
     File finalFile,
-    ModelLoadOptions options,
-  ) async {
+    ModelLoadOptions options, {
+    required bool useVerifiedMarkers,
+  }) async {
+    Future<ModelCacheEntry?> recover() => _recoverMetadataEntry(
+      source,
+      metadataFile,
+      finalFile,
+      options,
+      useVerifiedMarkers: useVerifiedMarkers,
+    );
+
     try {
       if (await FileSystemEntity.type(finalFile.path, followLinks: false) !=
           FileSystemEntityType.file) {
@@ -1160,30 +1203,25 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         return null;
       }
       if (metadataType == FileSystemEntityType.notFound) {
-        return await _recoverMetadataEntry(
-          source,
-          metadataFile,
-          finalFile,
-          options,
-        );
+        return await recover();
       }
     } on FileSystemException {
-      return _recoverMetadataEntry(source, metadataFile, finalFile, options);
+      return recover();
     } on IOException {
-      return _recoverMetadataEntry(source, metadataFile, finalFile, options);
+      return recover();
     }
 
     final ModelCacheEntry entry;
     try {
       entry = await _readMetadata(metadataFile);
     } on FormatException {
-      return _recoverMetadataEntry(source, metadataFile, finalFile, options);
+      return recover();
     } on ArgumentError {
-      return _recoverMetadataEntry(source, metadataFile, finalFile, options);
+      return recover();
     } on FileSystemException {
-      return _recoverMetadataEntry(source, metadataFile, finalFile, options);
+      return recover();
     } on IOException {
-      return _recoverMetadataEntry(source, metadataFile, finalFile, options);
+      return recover();
     }
 
     // The stored path is not compared: an iOS app update moves the app's
@@ -1199,6 +1237,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       metadataFile,
       entry,
       options,
+      useVerifiedMarkers: useVerifiedMarkers,
     );
     if (!verification.isValid) {
       return null;
@@ -1239,13 +1278,15 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelSource source,
     File metadataFile,
     File finalFile,
-    ModelLoadOptions options,
-  ) async {
+    ModelLoadOptions options, {
+    required bool useVerifiedMarkers,
+  }) async {
     try {
       final verifiedSha256 = await _verifyRecoveredFile(
         finalFile,
         metadataFile,
         options,
+        useVerifiedMarkers: useVerifiedMarkers,
       );
       if (options.sha256 != null && verifiedSha256 == null) {
         return null;
@@ -1272,19 +1313,33 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File finalFile,
     File metadataFile,
     ModelCacheEntry entry,
-    ModelLoadOptions options,
-  ) async {
+    ModelLoadOptions options, {
+    required bool useVerifiedMarkers,
+  }) async {
     try {
-      final actualBytes = await finalFile.length();
+      final storedSha256 = entry.sha256;
+      final expectedSha256 = options.sha256;
+      final pin = expectedSha256 ?? storedSha256;
+      final stat = useVerifiedMarkers && pin != null
+          ? await finalFile.stat()
+          : null;
+      if (stat != null && stat.type != FileSystemEntityType.file) {
+        return (isValid: false, bytes: null, sha256: null);
+      }
+      final actualBytes = stat?.size ?? await finalFile.length();
       final recordedBytes = entry.bytes;
       if (recordedBytes != null && actualBytes != recordedBytes) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return (isValid: false, bytes: null, sha256: null);
       }
-      final storedSha256 = entry.sha256;
-      final expectedSha256 = options.sha256;
-      if (storedSha256 == null && expectedSha256 == null) {
+      if (pin == null) {
         return (isValid: true, bytes: actualBytes, sha256: null);
+      }
+      if (stat != null &&
+          recordedBytes == actualBytes &&
+          (storedSha256 == null || storedSha256 == pin) &&
+          await _matchesVerifiedMarker(finalFile, stat, pin)) {
+        return (isValid: true, bytes: actualBytes, sha256: pin);
       }
       final actual = await _sha256File(finalFile);
       if ((storedSha256 != null && actual != storedSha256) ||
@@ -1292,6 +1347,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return (isValid: false, bytes: null, sha256: null);
       }
+      await _tryWriteVerifiedMarker(finalFile, stat, actual);
       return (isValid: true, bytes: actualBytes, sha256: actual);
     } on FileSystemException {
       await _deleteIfExists(metadataFile);
@@ -1305,18 +1361,21 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   Future<String?> _verifyRecoveredFile(
     File finalFile,
     File metadataFile,
-    ModelLoadOptions options,
-  ) async {
+    ModelLoadOptions options, {
+    required bool useVerifiedMarkers,
+  }) async {
     try {
       final expectedSha256 = options.sha256;
       if (expectedSha256 == null) {
         return null;
       }
+      final beforeHash = useVerifiedMarkers ? await finalFile.stat() : null;
       final actual = await _sha256File(finalFile);
       if (actual != expectedSha256) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return null;
       }
+      await _tryWriteVerifiedMarker(finalFile, beforeHash, actual);
       return actual;
     } on FileSystemException {
       await _deleteIfExists(metadataFile);
@@ -1331,8 +1390,78 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File finalFile,
     File metadataFile,
   ) async {
+    await _deleteIfExists(_verifiedMarkerFile(finalFile));
     await _deleteIfExists(finalFile);
     await _deleteIfExists(metadataFile);
+  }
+
+  Future<bool> _matchesVerifiedMarker(
+    File finalFile,
+    FileStat stat,
+    String pin,
+  ) async {
+    if (stat.size <= 0) {
+      return false;
+    }
+    final marker = _verifiedMarkerFile(finalFile);
+    try {
+      if (await FileSystemEntity.type(marker.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          await marker.length() > 512) {
+        return false;
+      }
+      final data = jsonDecode(await marker.readAsString());
+      return data is Map<String, Object?> &&
+          data['schema_version'] is int &&
+          data['schema_version'] == _verifiedMarkerSchemaVersion &&
+          data['sha256'] == pin &&
+          data['bytes'] is int &&
+          data['bytes'] == stat.size &&
+          data['modified_ms'] is int &&
+          data['modified_ms'] == stat.modified.millisecondsSinceEpoch &&
+          data['changed_ms'] is int &&
+          data['changed_ms'] == stat.changed.millisecondsSinceEpoch &&
+          await _unchangedVerifiedStat(finalFile, stat) != null;
+    } on FormatException {
+      return false;
+    } on IOException {
+      return false;
+    }
+  }
+
+  Future<void> _tryWriteVerifiedMarker(
+    File finalFile,
+    FileStat? verifiedStat,
+    String? sha256, {
+    bool renamed = false,
+  }) async {
+    if (verifiedStat == null || sha256 == null) {
+      return;
+    }
+    final marker = _verifiedMarkerFile(finalFile);
+    final temp = File('${marker.path}.${_newAttemptId()}.tmp');
+    try {
+      final stat = await _unchangedVerifiedStat(
+        finalFile,
+        verifiedStat,
+        renamed: renamed,
+      );
+      if (stat == null) {
+        return;
+      }
+      final data = <String, Object?>{
+        'schema_version': _verifiedMarkerSchemaVersion,
+        'sha256': sha256,
+        'bytes': stat.size,
+        'modified_ms': stat.modified.millisecondsSinceEpoch,
+        'changed_ms': stat.changed.millisecondsSinceEpoch,
+      };
+      await temp.writeAsString(jsonEncode(data), flush: true);
+      await temp.rename(marker.path);
+    } on IOException {
+      // A failed marker write must not turn a verified file into a cache miss.
+      await _deleteIfExists(temp);
+    }
   }
 
   Future<ModelCacheEntry> _download(
@@ -1340,8 +1469,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelLoadOptions options,
     File finalFile,
     File? partFile,
-    ModelDownloadProgressCallback? onProgress,
-  ) async {
+    ModelDownloadProgressCallback? onProgress, {
+    bool useVerifiedMarkers = false,
+  }) async {
     final uri = source.resolvedUri;
     if (uri == null) {
       throw LlamaModelException('Remote model source has no resolved URL.');
@@ -1358,6 +1488,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           finalFile,
           partFile,
           onProgress,
+          useVerifiedMarkers: useVerifiedMarkers,
         );
       } on LlamaStateException {
         rethrow;
@@ -1390,6 +1521,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File? partFile,
     ModelDownloadProgressCallback? onProgress, {
     int restartDepth = 0,
+    required bool useVerifiedMarkers,
   }) async {
     // Bound the restart recursion (validator-mismatch / HTTP 416 restarts) so a
     // server that keeps flapping its validator cannot drive unbounded recursion
@@ -1511,6 +1643,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
             partFile,
             onProgress,
             restartDepth: restartDepth + 1,
+            useVerifiedMarkers: useVerifiedMarkers,
           );
         }
       } else if (existingBytes > 0 && statusCode == HttpStatus.ok) {
@@ -1534,6 +1667,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           partFile,
           onProgress,
           restartDepth: restartDepth + 1,
+          useVerifiedMarkers: useVerifiedMarkers,
         );
       } else if (statusCode != HttpStatus.ok) {
         throw LlamaModelException(
@@ -1606,7 +1740,11 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       }
 
       String? verifiedSha256;
+      FileStat? verifiedStat;
       if (options.sha256 != null) {
+        final beforeHash = useVerifiedMarkers
+            ? await downloadFile.stat()
+            : null;
         final actual = await _sha256File(downloadFile);
         if (actual != options.sha256) {
           await _deleteIfExists(downloadFile);
@@ -1620,8 +1758,16 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           );
         }
         verifiedSha256 = actual;
+        verifiedStat = await _unchangedVerifiedStat(downloadFile, beforeHash);
       }
+      await _deleteIfExists(_verifiedMarkerFile(finalFile));
       await _replaceFile(downloadFile, finalFile);
+      await _tryWriteVerifiedMarker(
+        finalFile,
+        verifiedStat,
+        verifiedSha256,
+        renamed: true,
+      );
       if (partMetadataFile != null) {
         await _deleteIfExists(partMetadataFile);
       }
@@ -2247,7 +2393,29 @@ void _validateResumeValidator(
 }
 
 Future<String> _sha256File(File file) async {
-  return modelFileSha256(file);
+  return modelDownloadFileSha256(file);
+}
+
+File _verifiedMarkerFile(File file) => File('${file.path}.verified.json');
+
+Future<FileStat?> _unchangedVerifiedStat(
+  File file,
+  FileStat? before, {
+  bool renamed = false,
+}) async {
+  if (before == null ||
+      before.type != FileSystemEntityType.file ||
+      before.size <= 0) {
+    return null;
+  }
+  final after = await file.stat();
+  // POSIX rename can update ctime even though the file contents stay intact.
+  return after.type == FileSystemEntityType.file &&
+          after.size == before.size &&
+          after.modified == before.modified &&
+          (renamed || after.changed == before.changed)
+      ? after
+      : null;
 }
 
 Future<int> _entrySize(ModelCacheEntry entry) async {
