@@ -116,8 +116,7 @@ List<GgmlDeviceEntry> selectModelDevices({
 /// or [splitMode] is not row.
 ///
 /// Mirrors `make_gpu_buft_list` (`src/llama-model.cpp`): in row split mode
-/// llama.cpp fails the load of a model device, the CPU of a CPU list
-/// included, whose backend registry does not export
+/// llama.cpp fails the load of a model device whose backend does not export
 /// `ggml_backend_split_buffer_type`. [hasSplitBufferType] probes that.
 String? rowSplitUnsupportedReason({
   required int splitMode,
