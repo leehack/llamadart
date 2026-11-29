@@ -1673,7 +1673,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
+          isA<LlamaSpeculativeDecodingUnsupportedException>().having(
             (error) => error.message,
             'message',
             allOf(
@@ -1695,7 +1695,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
+          isA<LlamaSpeculativeDecodingUnsupportedException>().having(
             (error) => error.message,
             'message',
             isNot(contains('MTP layers')),
@@ -1712,7 +1712,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
+          isA<LlamaSpeculativeDecodingUnsupportedException>().having(
             (error) => error.message,
             'message',
             isNot(contains('MTP layers')),
@@ -1731,7 +1731,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>()
+          isA<LlamaSpeculativeDecodingUnsupportedException>()
               .having(
                 (error) => error.message,
                 'message',

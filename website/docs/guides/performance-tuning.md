@@ -185,6 +185,10 @@ in production.
   (a Pixel 9 Pro and an Apple M4 Max).
 - Native llama.cpp: pass `speculativeDecodingConfig`. The legacy
   `speculativeDecoding: true` flag without a config runs `ngram-mod`.
+  When the native runtime cannot initialize a speculative session for the
+  model and context, generation throws
+  `LlamaSpeculativeDecodingUnsupportedException`. Its `strategies` field
+  identifies the attempted strategies. It extends `LlamaUnsupportedException`.
 - WebGPU: the same configs, with bridge assets whose
   `getCompletionCapabilities()` reports the strategy. `draftModel` is a remote
   `ModelSource` whose URL the runtime fetches, the n-gram cache paths are

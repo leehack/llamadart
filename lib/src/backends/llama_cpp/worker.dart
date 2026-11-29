@@ -48,6 +48,13 @@ ErrorResponse _toErrorResponse(Object error) {
   if (error is LlamaInferenceException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.inference);
   }
+  if (error is LlamaSpeculativeDecodingUnsupportedException) {
+    return ErrorResponse(
+      error.message,
+      kind: WorkerErrorKind.speculativeDecodingUnsupported,
+      speculativeDecodingStrategies: error.strategies,
+    );
+  }
   if (error is LlamaUnsupportedException) {
     return ErrorResponse(error.message, kind: WorkerErrorKind.unsupported);
   }

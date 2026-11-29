@@ -1100,6 +1100,9 @@ enum WorkerErrorKind {
   /// A requested operation is unavailable in the active native runtime.
   unsupported,
 
+  /// A speculative-decoding session could not initialize.
+  speculativeDecodingUnsupported,
+
   /// The engine was not in a state that permits the operation.
   state,
 
@@ -1145,6 +1148,7 @@ class ErrorResponse {
     this.gpuMemoryFitReport,
     this.transcriptLimit,
     this.partialTranscript,
+    this.speculativeDecodingStrategies = const [],
     this.details,
   });
 
@@ -1163,6 +1167,9 @@ class ErrorResponse {
 
   /// Normalized transcript produced before truncation.
   final String? partialTranscript;
+
+  /// Resolved strategies for a speculative-decoding initialization failure.
+  final List<SpeculativeDecodingStrategy> speculativeDecodingStrategies;
 
   /// Detail of the original exception, kept apart from [message].
   final Object? details;
