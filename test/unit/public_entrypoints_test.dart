@@ -190,6 +190,7 @@ const _appNames = <String>{
   'LlamaRuntimeSetupReport',
   'LlamaRuntimeSetupRuntime',
   'collectLlamaRuntimeSetupReport',
+  'LlamaSpeculativeDecodingUnsupportedException',
   'LlamaSpeechException',
   'LlamaSpeechTranscriptLimit',
   'LlamaSpeechTranscriptTruncatedException',
