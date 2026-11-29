@@ -171,6 +171,20 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// re-downloadable models, or an application-support directory when the app
   /// owns the platform backup/no-backup policy. This avoids cross-app storage
   /// claims on mobile while still deduping model downloads within the app.
+  ///
+  /// Use a directory only your app can write. Other apps can write to Android
+  /// app-specific external storage on API level 10 and earlier.
+  ///
+  /// This cache trusts a verified marker for matching SHA-256-pinned files
+  /// while holding the cache entry lock. The marker relies on trustworthy
+  /// timestamps and a real file change time. It cannot detect clock or ctime
+  /// tampering, changes hidden by filesystems such as vfat or exFAT, or
+  /// same-size rewrites with restored mtime on Windows, where
+  /// [FileStat.changed] is the creation time. It also cannot detect bit rot
+  /// that leaves metadata intact or changes between verification and loading.
+  ///
+  /// Shared and user-selected caches and per-load cache directory overrides
+  /// always hash the full file for pinned entries.
   factory DefaultModelDownloadManager.appPrivate({
     required String cacheDirectory,
   }) {

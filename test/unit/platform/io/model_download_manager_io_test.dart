@@ -13,10 +13,11 @@ import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/download/model_download_controller.dart';
 import 'package:llamadart/src/core/models/download/model_download_manager_base.dart';
 import 'package:llamadart/src/core/models/model_load_options.dart';
+import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:llamadart/src/platform/io/mobile_app_cache_directory.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
-import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
@@ -1398,6 +1399,19 @@ void main() {
       File markerFor(ModelCacheEntry entry) =>
           File('${entry.filePath}.verified.json');
 
+      Future<void> editMetadata(
+        ModelCacheEntry entry,
+        void Function(Map<String, dynamic>) edit,
+      ) async {
+        final metadata = File(
+          path.join(path.dirname(entry.filePath), 'metadata.json'),
+        );
+        final data =
+            jsonDecode(await metadata.readAsString()) as Map<String, dynamic>;
+        edit(data);
+        await metadata.writeAsString(jsonEncode(data));
+      }
+
       Future<ModelCacheEntry> download() => manager.ensureModel(
         source,
         options: ModelLoadOptions(sha256: digest),
@@ -1428,6 +1442,7 @@ void main() {
       for (final (field, replacement) in <(String, Object)>[
         ('bytes', 1),
         ('modified_ms', 1),
+        ('changed_ms', 1),
         ('sha256', List.filled(64, '0').join()),
         ('schema_version', 2),
       ]) {
@@ -1446,6 +1461,169 @@ void main() {
           expect(hashedPaths, hasLength(2));
         });
       }
+
+      test('re-hashes when cache metadata has no recorded length', () async {
+        final first = await download();
+        await editMetadata(first, (data) => data.remove('bytes'));
+
+        expect((await cached()).bytes, first.bytes);
+        expect(hashedPaths, [isNot(first.filePath), first.filePath]);
+      });
+
+      test(
+        'rejects a stored pin that disagrees with the caller and marker',
+        () async {
+          final first = await download();
+          await editMetadata(first, (data) {
+            data['sha256'] = sha256.convert([0]).toString();
+          });
+
+          await expectLater(
+            cached(pin: digest),
+            throwsA(isA<LlamaStateException>()),
+          );
+          expect(hashedPaths, [isNot(first.filePath), first.filePath]);
+        },
+      );
+
+      test(
+        're-hashes without the entry lock and leaves the marker alone',
+        () async {
+          final first = await download();
+          final marker = markerFor(first);
+          final previousStat = await marker.stat();
+          final previousLocker = modelCacheEntryLocker;
+          addTearDown(() => modelCacheEntryLocker = previousLocker);
+          modelCacheEntryLocker =
+              (lockPath, {required throwIfCancelled}) async => null;
+
+          expect((await cached()).sha256, digest);
+          expect(hashedPaths, [isNot(first.filePath), first.filePath]);
+          expect((await marker.stat()).changed, previousStat.changed);
+        },
+      );
+
+      test(
+        're-hashes when the file changes during marker validation',
+        () async {
+          final first = await download();
+          final file = File(first.filePath);
+          final marker = markerFor(first);
+          final original = await file.stat();
+          final system = IOOverrides.current ?? _SystemIO();
+          var intercepted = false;
+
+          await expectLater(
+            IOOverrides.runZoned(
+              cached,
+              createFile: (filePath) {
+                if (filePath != marker.path || intercepted) {
+                  return system.createFile(filePath);
+                }
+                intercepted = true;
+                return _FileAfterRead(marker, () async {
+                  await file.writeAsBytes(List.filled(original.size, 0));
+                  await file.setLastModified(
+                    original.modified.add(const Duration(seconds: 2)),
+                  );
+                });
+              },
+            ),
+            throwsA(isA<LlamaStateException>()),
+          );
+          expect(hashedPaths, [isNot(first.filePath), first.filePath]);
+        },
+      );
+
+      final skipChangeTimeTests = Platform.isWindows
+          ? 'Dart reports creation time as FileStat.changed on Windows.'
+          : false;
+
+      for (final throughHardlink in [false, true]) {
+        test('rejects a same-size rewrite with restored mtime'
+            '${throughHardlink ? ' through a hardlink' : ''}', () async {
+          // Link before verification so the link creation cannot invalidate
+          // the marker on its own.
+          final File writePath;
+          final ModelCacheEntry first;
+          if (throughHardlink) {
+            final incoming = File(path.join(tempDir.path, 'incoming.gguf'));
+            await incoming.writeAsBytes(server.payload);
+            writePath = File(path.join(tempDir.path, 'model-hardlink'));
+            final link = await Process.run('ln', [
+              incoming.path,
+              writePath.path,
+            ]);
+            expect(link.exitCode, 0, reason: '${link.stderr}');
+            first = await manager.importDownloadedFile(
+              source,
+              incoming.path,
+              options: ModelLoadOptions(sha256: digest),
+            );
+          } else {
+            first = await download();
+            writePath = File(first.filePath);
+          }
+
+          expect(await markerFor(first).exists(), isTrue);
+          final file = File(first.filePath);
+          final original = await file.stat();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await writePath.writeAsBytes(List.filled(original.size, 0));
+          await writePath.setLastModified(original.modified);
+          final changed = await file.stat();
+          expect(changed.size, original.size);
+          expect(changed.modified, original.modified);
+          if (changed.changed == original.changed) {
+            markTestSkipped('The test volume did not report a change time.');
+            return;
+          }
+
+          await expectLater(cached(), throwsA(isA<LlamaStateException>()));
+          expect(hashedPaths, [isNot(first.filePath), first.filePath]);
+        }, skip: skipChangeTimeTests);
+      }
+
+      test(
+        'rejects a copied marker when size and mtime match the other entry',
+        () async {
+          final first = await download();
+          final original = await File(first.filePath).stat();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final otherSource = ModelSource.url(
+            server.modelUri.replace(query: 'other=true'),
+            fileName: source.fileName,
+          );
+          server.payload = List.filled(original.size, 0);
+          final second = await manager.ensureModel(otherSource);
+          expect(second.filePath, isNot(first.filePath));
+          final otherFile = File(second.filePath);
+          await otherFile.setLastModified(original.modified);
+          final otherStat = await otherFile.stat();
+          expect(otherStat.size, original.size);
+          expect(otherStat.modified, original.modified);
+          if (otherStat.changed == original.changed) {
+            markTestSkipped(
+              'The test volume did not distinguish change times.',
+            );
+            return;
+          }
+          await markerFor(first).copy(markerFor(second).path);
+
+          await expectLater(
+            manager.ensureModel(
+              otherSource,
+              options: ModelLoadOptions(
+                cachePolicy: ModelCachePolicy.cacheOnly,
+                sha256: digest,
+              ),
+            ),
+            throwsA(isA<LlamaStateException>()),
+          );
+          expect(hashedPaths, [isNot(first.filePath), second.filePath]);
+        },
+        skip: skipChangeTimeTests,
+      );
 
       test('re-hashes and rejects a changed caller pin', () async {
         final first = await download();
@@ -2073,6 +2251,67 @@ void main() {
         ]);
         clock.expectDelays([1, 1, 2]);
       });
+
+      for (final scenario in [
+        'ignored Range',
+        'resume disabled',
+        'HTTP 416',
+        'validator mismatch',
+      ]) {
+        test(
+          'exhausts the budget with growing restarted prefixes and $scenario',
+          () async {
+            const maxRetries = 2;
+            final recoversRange =
+                scenario == 'HTTP 416' || scenario == 'validator mismatch';
+            server.supportRanges = scenario != 'ignored Range';
+            server.rejectRanges = scenario == 'HTTP 416';
+            server.mismatchRangeValidator = scenario == 'validator mismatch';
+            server.disconnectAfterBytesForRequest = (requestNumber) =>
+                requestNumber.clamp(1, 6) * mebibyte;
+            server.disconnectRequests = 20;
+
+            await expectLater(
+              clock.run(
+                () => manager.ensureModel(
+                  source,
+                  options: ModelLoadOptions(
+                    resume: scenario != 'resume disabled',
+                    maxRetries: maxRetries,
+                  ),
+                ),
+              ),
+              throwsA(isA<LlamaModelException>()),
+            );
+
+            expect(clock.delays.length, lessThanOrEqualTo(maxRetries));
+            clock.expectDelays([1, 2]);
+            if (recoversRange) {
+              final recoveries = server.rangeHistory.whereType<String>().length;
+              expect(recoveries, maxRetries);
+              expect(
+                server.requestCount,
+                lessThanOrEqualTo(maxRetries + 1 + recoveries),
+              );
+              expect(server.rangeHistory, [
+                null,
+                'bytes=$mebibyte-',
+                null,
+                'bytes=${3 * mebibyte}-',
+                null,
+              ]);
+            } else {
+              expect(server.requestCount, maxRetries + 1);
+              expect(
+                server.rangeHistory,
+                scenario == 'ignored Range'
+                    ? [null, 'bytes=$mebibyte-', 'bytes=${2 * mebibyte}-']
+                    : [null, null, null],
+              );
+            }
+          },
+        );
+      }
 
       test('skips all retries and delays when maxRetries is zero', () async {
         await expectLater(
@@ -3003,11 +3242,14 @@ class _ModelHttpFixture {
   StackTrace? _handlerStackTrace;
   List<int> payload = utf8.encode('model-bytes');
   bool supportRanges = false;
+  bool rejectRanges = false;
+  bool mismatchRangeValidator = false;
   int? ignoreRangeOnRequest;
   String? etag = '"fixture-v1"';
   int failuresBeforeSuccess = 0;
   int failureStatusCode = HttpStatus.internalServerError;
   int? disconnectAfterBytes;
+  int Function(int requestNumber)? disconnectAfterBytesForRequest;
   int disconnectRequests = 0;
   Uri? redirectTo;
   int requestCount = 0;
@@ -3127,7 +3369,8 @@ class _ModelHttpFixture {
           range.startsWith('bytes=')) {
         final startText = range.substring('bytes='.length).split('-').first;
         start = int.parse(startText);
-        if (start >= payload.length) {
+        if (rejectRanges || start >= payload.length) {
+          request.response.persistentConnection = false;
           request.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
           request.response.headers.set(
             HttpHeaders.contentRangeHeader,
@@ -3137,6 +3380,11 @@ class _ModelHttpFixture {
           return;
         }
         request.response.statusCode = HttpStatus.partialContent;
+        if (mismatchRangeValidator) {
+          request.response
+            ..persistentConnection = false
+            ..headers.set(HttpHeaders.etagHeader, '"other-version"');
+        }
         request.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
         request.response.headers.set(
           HttpHeaders.contentRangeHeader,
@@ -3146,7 +3394,10 @@ class _ModelHttpFixture {
         request.response.statusCode = HttpStatus.ok;
       }
       request.response.contentLength = payload.length - start;
-      final disconnect = disconnectAfterBytes;
+      final disconnect = mismatchRangeValidator && start > 0
+          ? null
+          : disconnectAfterBytesForRequest?.call(requestNumber) ??
+                disconnectAfterBytes;
       if (disconnect != null) {
         request.response.persistentConnection = false;
         if (requestNumber <= disconnectRequests &&
@@ -3168,6 +3419,32 @@ class _ModelHttpFixture {
       activeRequests -= 1;
     }
   }
+}
+
+final class _SystemIO extends IOOverrides {}
+
+final class _FileAfterRead implements File {
+  _FileAfterRead(this._file, this._afterRead);
+
+  final File _file;
+  final Future<void> Function() _afterRead;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Future<int> length() => _file.length();
+
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) async {
+    final contents = await _file.readAsString(encoding: encoding);
+    await _afterRead();
+    return contents;
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('${invocation.memberName} on $path');
 }
 
 class _DownloadRetryClock {
