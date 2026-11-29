@@ -11,6 +11,7 @@ import 'engine_capabilities.dart';
 import 'llamadart_engine.dart';
 import 'engine_observation.dart';
 import 'engine_observer.dart';
+import 'load_report.dart';
 import 'generation_cancellation.dart';
 import 'generation_task.dart';
 import 'json_schema_chat_request.dart';
@@ -4387,6 +4388,21 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       return (candidate as BackendRuntimeDiagnostics).getResolvedGpuLayers();
     }
     return null;
+  }
+
+  /// Returns the configuration selected for the loaded model and context.
+  ///
+  /// Returns null when no model is loaded or the backend does not report its
+  /// load configuration. A deferred backend may return a provisional report.
+  /// Throws [LlamaStateException] after [dispose].
+  Future<LlamaLoadReport?> getLoadReport() async {
+    _throwIfDisposed();
+    final context = _contextHandle;
+    final candidate = backend;
+    if (!_isReady || context == null || candidate is! BackendLoadReporting) {
+      return null;
+    }
+    return (candidate as BackendLoadReporting).getLoadReport(context);
   }
 
   /// Returns what [ModelParams.gpuMemoryFit] did to the active model load, or

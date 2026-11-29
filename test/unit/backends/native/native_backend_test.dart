@@ -17,6 +17,7 @@ import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
 import 'package:llamadart/src/core/engine/engine_capabilities.dart';
 import 'package:llamadart/src/core/engine/engine_observer.dart';
+import 'package:llamadart/src/core/engine/load_report.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/llama_logging.dart';
@@ -1176,6 +1177,7 @@ void main() {
       expect(await backend.getAvailableBackends(), 'llama.cpp, LiteRT-LM');
       expect(await backend.getResolvedGpuLayers(), isNull);
       expect(await backend.getGpuMemoryFitReport(), isNull);
+      expect(await backend.getLoadReport(7), isNull);
       expect(await backend.getPerformanceContext(1), isNull);
       expect(backend.supportsEmbeddings, isFalse);
       expect(backend.supportsStatePersistence, isFalse);
@@ -1222,6 +1224,7 @@ void main() {
 
       expect(await backend.getAvailableBackends(), 'capability-backends');
       expect(await backend.getResolvedGpuLayers(), 123);
+      expect((await backend.getLoadReport(7))?.contextSize, 7);
       expect(
         (await backend.getGpuMemoryFitReport())?.outcome,
         GpuMemoryFitOutcome.unchanged,
@@ -2741,6 +2744,7 @@ class _CapabilityFakeBackend extends _FakeBackend
         BackendAvailability,
         BackendRuntimeDiagnostics,
         BackendGpuMemoryFitReporting,
+        BackendLoadReporting,
         BackendPerformanceDiagnostics,
         BackendEmbeddings,
         BackendEmbeddingsSupport,
@@ -2788,6 +2792,19 @@ class _CapabilityFakeBackend extends _FakeBackend
 
   @override
   Future<int?> getResolvedGpuLayers() async => 123;
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async =>
+      LlamaLoadReport(
+        runtime: LlamaRuntime.llamaCpp,
+        requestedDevice: ComputeDevice.auto,
+        device: ComputeDevice.cpu,
+        backendName: 'CPU',
+        gpuLayers: 0,
+        contextSize: contextHandle,
+        threads: 4,
+        threadsBatch: null,
+      );
 
   @override
   Future<GpuMemoryFitReport?> getGpuMemoryFitReport() async =>

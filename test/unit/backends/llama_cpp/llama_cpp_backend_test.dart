@@ -9,6 +9,7 @@ import 'dart:mirrors';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:llamadart/llamadart.dart' show ComputeDevice, LlamaLoadReport;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
@@ -918,6 +919,9 @@ void main() {
       expect(await backend.getBackendName(), 'CPU');
       expect(await backend.getAvailableBackends(), 'CPU, METAL');
       expect(await backend.getResolvedGpuLayers(), 12);
+      final load = await backend.getLoadReport(64);
+      expect(load?.contextSize, 64);
+      expect(load?.device, ComputeDevice.cpu);
       final fit = await backend.getGpuMemoryFitReport();
       expect(fit?.outcome, GpuMemoryFitOutcome.reduced);
       expect(fit?.gpuLayers, 14);
@@ -3144,6 +3148,21 @@ class _FakeWorkerHarness {
           message.sendPort.send(BackendInfoResponse('CPU, METAL'));
         case ResolvedGpuLayersRequest():
           message.sendPort.send(ResolvedGpuLayersResponse(12));
+        case LoadReportRequest():
+          message.sendPort.send(
+            LoadReportResponse(
+              LlamaLoadReport(
+                runtime: LlamaRuntime.llamaCpp,
+                requestedDevice: ComputeDevice.auto,
+                device: ComputeDevice.cpu,
+                backendName: 'CPU',
+                gpuLayers: 0,
+                contextSize: message.contextHandle,
+                threads: 4,
+                threadsBatch: null,
+              ),
+            ),
+          );
         case GpuMemoryFitReportRequest():
           message.sendPort.send(
             GpuMemoryFitReportResponse(

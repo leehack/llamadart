@@ -177,6 +177,12 @@ proprietary Vulkan device is registered, including loads that prefer another GPU
 `ComputeDevice.auto` falls back to CPU and logs a warning.
 See the [Android Vulkan driver check](../platforms/known-platform-issues#android).
 
+After a native load, `getLoadReport()` shows what automatic selection chose
+and records adjustments such as `platformDefaultCpu` for the Android llama.cpp
+CPU default or `gpuDeviceRefused` when the Vulkan driver guard forced CPU.
+The [load report](../configuration/runtime-parameters#inspect-the-selected-configuration)
+also reports a completed LiteRT-LM GPU-to-CPU retry.
+
 Native LiteRT-LM starts its runtime on the first call that needs it, such as
 the first generation or `tokenize`, so a GPU or NPU delegate that fails to
 start throws `LlamaUnsupportedException` there rather than from the load. The

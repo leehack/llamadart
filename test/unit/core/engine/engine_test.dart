@@ -1146,6 +1146,20 @@ class JsonSchemaThinkingMockBackend extends JsonSchemaMockBackend
   }
 }
 
+class _LoadReportingBackend extends MockLlamaBackend
+    implements BackendLoadReporting {
+  _LoadReportingBackend(this.report);
+
+  final LlamaLoadReport report;
+  int? reportContext;
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    reportContext = contextHandle;
+    return report;
+  }
+}
+
 void main() {
   late VideoProbeMockBackend backend;
   late LlamaEngine engine;
@@ -3005,6 +3019,7 @@ void main() {
         () => engine.listGpuDevices(),
         () => engine.getResolvedGpuLayers(),
         () => engine.getGpuMemoryFitReport(),
+        () => engine.getLoadReport(),
       ]) {
         await expectLater(
           operation(),
@@ -5495,6 +5510,37 @@ void main() {
     test('resolved gpu layers', () async {
       backend.resolvedGpuLayers = 24;
       expect(await engine.getResolvedGpuLayers(), 24);
+    });
+
+    test(
+      'load report follows the active context and clears on unload',
+      () async {
+        const report = LlamaLoadReport(
+          runtime: LlamaRuntime.llamaCpp,
+          requestedDevice: ComputeDevice.auto,
+          device: ComputeDevice.cpu,
+          backendName: 'CPU',
+          gpuLayers: 0,
+          contextSize: 2048,
+          threads: 4,
+          threadsBatch: null,
+        );
+        final reportingBackend = _LoadReportingBackend(report);
+        final reportingEngine = LlamaEngine(reportingBackend);
+        addTearDown(reportingEngine.dispose);
+
+        expect(await reportingEngine.getLoadReport(), isNull);
+        await reportingEngine.loadModel('qwen-test.gguf');
+        expect(await reportingEngine.getLoadReport(), same(report));
+        expect(reportingBackend.reportContext, reportingEngine.contextHandle);
+        await reportingEngine.unloadModel();
+        expect(await reportingEngine.getLoadReport(), isNull);
+      },
+    );
+
+    test('a loaded backend without load reporting returns null', () async {
+      await engine.loadModel('qwen-test.gguf');
+      expect(await engine.getLoadReport(), isNull);
     });
 
     test('GPU memory fit report', () async {

@@ -1,5 +1,6 @@
 import 'dart:isolate';
 
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
@@ -15,6 +16,24 @@ import '../../core/models/inference/embedding.dart';
 
 export '../worker_log_message.dart';
 export 'litert_lm_native_settlement.dart';
+
+/// Requests the load configuration for a LiteRT-LM context.
+final class LiteRtLmLoadReportRequest extends LiteRtLmWorkerRequest {
+  /// The context whose load configuration is requested.
+  final int contextHandle;
+
+  /// Creates a load report request.
+  LiteRtLmLoadReportRequest(super.sendPort, this.contextHandle);
+}
+
+/// The load configuration for the requested LiteRT-LM context.
+final class LiteRtLmLoadReportResponse {
+  /// The snapshot, or null when the context is unavailable.
+  final LlamaLoadReport? report;
+
+  /// Creates a load report response.
+  LiteRtLmLoadReportResponse(this.report);
+}
 
 /// Base class for LiteRT-LM worker requests.
 abstract class LiteRtLmWorkerRequest {

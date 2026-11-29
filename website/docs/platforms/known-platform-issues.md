@@ -258,6 +258,9 @@ feature. For which runtime supports which feature, see the
   run with native `v1.0.0-3`. A different PowerVR part, the DXT-48-1536 in
   Tensor G5, also produces garbled Vulkan output
   ([llama.cpp#28502](https://github.com/ggml-org/llama.cpp/issues/28502)).
+  After an automatic load falls back to CPU for this driver,
+  [`getLoadReport()`](../configuration/runtime-parameters#inspect-the-selected-configuration)
+  reports `gpuDeviceRefused` with the driver details.
 
   Embeddings on a Pixel 8a (Tensor G3, Mali-G715, Android 14) with native
   `v0.9.0` (llama.cpp `cd959bae9`) and EmbeddingGemma 2 Q8_0 were slower on

@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../core/engine/chat_template_renderer.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/json_schema_chat_request.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/llama_logger.dart';
@@ -202,6 +203,9 @@ class LiteRtLmService {
   bool _nativeResourcesQuarantined = false;
   bool _embeddingPreparing = false;
   bool _nativeInitializationPending = false;
+  bool _engineSettled = false;
+  LlamaLoadAdjustment? _gpuEngineFallback;
+  ComputeDevice _requestedDevice = ComputeDevice.auto;
 
   /// Native lifetime; failed Dart requests can still own live callbacks.
   LiteRtLmNativeSettlement get nativeSettlement => _nativeResourcesQuarantined
@@ -325,6 +329,8 @@ class LiteRtLmService {
     _modelLink = modelLink;
     _modelParams = params;
     _activeBackend = engineBackend;
+    _gpuEngineFallback = null;
+    _requestedDevice = params.device;
     _loadedBackend = resolvedBackend;
     _automaticBackend = automaticBackend;
     _activeSpeculativeDecoding = null;
@@ -354,6 +360,7 @@ class LiteRtLmService {
     _modelPath = null;
     _modelParams = null;
     _activeBackend = null;
+    _gpuEngineFallback = null;
     _loadedBackend = null;
     _activeSpeculativeDecoding = null;
     _workingAudioBackend = null;
@@ -442,6 +449,7 @@ class LiteRtLmService {
         maxInputLength: params.contextSize,
         numberOfThreads: params.numberOfThreads,
       );
+      _engineSettled = true;
       return _embedding = session;
     } catch (_) {
       _embeddingPreparing = false;
@@ -1381,6 +1389,48 @@ class LiteRtLmService {
     return liteRtLmAvailableNativeBackendsForCurrentPlatform();
   }
 
+  /// Returns the selected load configuration for [contextHandle].
+  LlamaLoadReport? getLoadReport(int contextHandle) {
+    final params = _modelParams;
+    final backend = _activeBackend;
+    if (_contextHandle != contextHandle || params == null || backend == null) {
+      return null;
+    }
+    final device = switch (backend) {
+      liteRtLmCpuBackend => ComputeDevice.cpu,
+      liteRtLmNpuBackend => ComputeDevice.npu,
+      _ => ComputeDevice.gpu,
+    };
+    return LlamaLoadReport(
+      runtime: LlamaRuntime.liteRtLm,
+      requestedDevice: _requestedDevice,
+      device: device,
+      backendName: getActiveBackendName(),
+      gpuLayers: getResolvedGpuLayers()!,
+      contextSize: getContextSize(contextHandle),
+      threads:
+          _engineSettled &&
+              device == ComputeDevice.cpu &&
+              params.numberOfThreads != 0
+          ? params.numberOfThreads
+          : null,
+      threadsBatch: null,
+      isProvisional: !_engineSettled,
+      adjustments: List.unmodifiable([
+        ?_gpuEngineFallback,
+        if (device == ComputeDevice.npu)
+          LlamaLoadAdjustment(
+            kind: LlamaLoadAdjustmentKind.devicePlacementUnverified,
+            message:
+                '${_engineSettled ? 'LiteRT-LM initialized with NPU selected' : 'LiteRT-LM selected NPU for initialization'}, '
+                'but the runtime does not confirm accelerator placement. '
+                'Inference may run on CPU '
+                '(https://github.com/leehack/llamadart/issues/2398).',
+          ),
+      ]),
+    );
+  }
+
   /// Returns the resolved GPU layer count analogue for LiteRT-LM.
   int? getResolvedGpuLayers() {
     final backend =
@@ -1458,6 +1508,7 @@ class LiteRtLmService {
     _modelPath = null;
     _modelParams = null;
     _activeBackend = null;
+    _gpuEngineFallback = null;
     _loadedBackend = null;
     _workingAudioBackend = null;
     _modelHandle = null;
@@ -1718,6 +1769,12 @@ class LiteRtLmService {
           Error.throwWithStackTrace(gpuError, gpuStackTrace);
         }
         engineBackend = liteRtLmCpuBackend;
+        _gpuEngineFallback = const LlamaLoadAdjustment(
+          kind: LlamaLoadAdjustmentKind.gpuEngineFallback,
+          message:
+              'LiteRT-LM could not create a GPU engine under '
+              'ComputeDevice.auto and initialized a CPU engine instead.',
+        );
       }
       created = true;
     } on LiteRtLmEngineCreateError catch (error, stackTrace) {
@@ -1771,6 +1828,7 @@ class LiteRtLmService {
     _activeVisionEnabled = resolvedVisionEnabled;
     _activeAudioEnabled = resolvedAudioEnabled;
     _activeBackend = engineBackend;
+    _engineSettled = true;
     return engine.client;
   }
 
@@ -2655,6 +2713,7 @@ class LiteRtLmService {
     _embedding = null;
     _client?.dispose();
     _client = null;
+    _engineSettled = false;
     _recreateClientAfterImageCancellation = false;
     _cacheLease?.release();
     _cacheLease = null;
