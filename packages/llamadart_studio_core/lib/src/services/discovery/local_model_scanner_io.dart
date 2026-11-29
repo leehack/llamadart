@@ -293,6 +293,19 @@ class _IoLocalModelScanner implements LocalModelScanner {
       return exact;
     }
 
+    // The download manager uses the source basename, which can be shared by
+    // different companions even when their catalog filenames are distinct.
+    final source = companion.toModelSource(isWeb: false);
+    if (source.isRemote) {
+      final cacheDirectoryName = source.cacheDirectoryName;
+      for (final file in allFiles) {
+        if (file.filename == source.fileName &&
+            p.basename(p.dirname(file.path)) == cacheDirectoryName) {
+          return file;
+        }
+      }
+    }
+
     if (companion.role == 'taesd') {
       return byLowerName['taesd.safetensors'] ??
           byLowerName['diffusion_pytorch_model.safetensors'];
