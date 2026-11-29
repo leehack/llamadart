@@ -1665,6 +1665,62 @@ void main() {
       );
     });
 
+    test('reports missing MTP layers when no draft model is supplied', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(),
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('MTP layers'),
+              contains('SpeculativeDecodingConfig.mtp(draftModel:'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('omits the MTP layer hint when an external drafter is supplied', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(
+              draftModelPath: 'draft.gguf',
+            ),
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('MTP layers')),
+          ),
+        ),
+      );
+    });
+
+    test('omits the MTP layer hint for n-gram-only speculation', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.ngramSimple(),
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('MTP layers')),
+          ),
+        ),
+      );
+    });
+
     test('reports DSpark native version skew as a typed failure', () {
       expect(
         () => service.debugThrowSpeculativeInitFailureForTesting(
