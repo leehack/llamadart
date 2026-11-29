@@ -424,8 +424,16 @@ class ModelHubController {
   MemoryFitAssessment evaluateFit(StudioModelDescriptor descriptor) {
     final runtime = _inference.runtimeStore.state;
     final settings = _shell.currentSettings;
+    final projectorSizeBytes = math.max(
+      0,
+      descriptor.projectorCompanion?.sizeBytes ?? 0,
+    );
+    final modelSizeBytes = math.max(
+      0,
+      descriptor.effectiveSizeBytes(isWeb: isWeb) - projectorSizeBytes,
+    );
     return MemoryFitEstimator.evaluate(
-      modelSizeBytes: descriptor.effectiveSizeBytes(isWeb: isWeb),
+      modelSizeBytes: modelSizeBytes,
       requestedContextSize: settings.autoTuneHardware
           ? descriptor.preset.contextSize
           : settings.contextSize,
@@ -433,7 +441,7 @@ class ModelHubController {
       cacheTypeV: settings.cacheTypeV,
       vramFreeBytes: runtime.vramFreeBytes,
       vramTotalBytes: runtime.vramTotalBytes,
-      projectorSizeBytes: descriptor.projectorCompanion?.sizeBytes ?? 0,
+      projectorSizeBytes: projectorSizeBytes,
       systemRamAvailableBytes: runtime.systemRamAvailableBytes,
       systemRamTotalBytes: runtime.systemRamTotalBytes,
       sharedSystemMemory: isMobile || _reportsOnlySharedMemoryDevices(runtime),

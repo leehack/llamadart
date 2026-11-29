@@ -230,7 +230,7 @@ abstract final class CuratedModelCatalog {
       filename: 'Qwen3.8-27B-UD-Q4_K_XL.gguf',
       sourceUri:
           'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-Q4_K_XL.gguf?download=true',
-      sizeBytes: 17659407264,
+      sizeBytes: 18587014752,
       sha256:
           '2a5f3565f39cf885103da591182c1266da64745737b42b452fd3e675369f1211',
       publisher: 'Unsloth',
