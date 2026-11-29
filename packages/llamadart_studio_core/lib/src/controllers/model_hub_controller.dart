@@ -157,11 +157,13 @@ class ModelHubController {
     this.autoLoadStarterOnFirstLaunch = false,
     HuggingFaceDiscoveryService? hfService,
     StudioModelCatalog modelCatalog = const CuratedStudioModelCatalog(),
+    Timer Function(Duration, void Function())? scheduleRetry,
   }) : _storage = deps.storagePort,
        _inference = deps.inferencePort,
        _shell = deps.shellController,
        _hf = hfService ?? HuggingFaceDiscoveryService(),
-       _catalog = modelCatalog {
+       _catalog = modelCatalog,
+       _scheduleRetry = scheduleRetry ?? Timer.new {
     _progressSub = _storage.progressStream.listen(_onDownloadProgress);
   }
 
@@ -170,6 +172,14 @@ class ModelHubController {
   final StudioModelHubSettingsPort _shell;
   final HuggingFaceDiscoveryService _hf;
   final StudioModelCatalog _catalog;
+  final Timer Function(Duration, void Function()) _scheduleRetry;
+
+  static const _retryDelay = Duration(seconds: 5);
+  static const _maxRetriesWithoutGrowth = 3;
+
+  final Map<String, _InterruptedDownload> _downloadAttempts =
+      <String, _InterruptedDownload>{};
+  bool _appResumed = false;
 
   /// Whether running in a browser/WebGPU host.
   final bool isWeb;
@@ -573,8 +583,49 @@ class ModelHubController {
     return resolved;
   }
 
-  /// Cancels an active download for [modelId].
+  /// Retries interrupted downloads now that the app is in the foreground.
+  Future<void> resumeInterruptedDownloads() async {
+    if (_disposed) return;
+    _appResumed = true;
+    await Future.wait(
+      _downloadAttempts.values.toList().map(_retryInterruptedDownload),
+    );
+  }
+
+  /// Defers automatic retries until the app returns to the foreground.
+  void pauseDownloadResumes() {
+    _appResumed = false;
+    for (final attempt in _downloadAttempts.values) {
+      attempt.timer?.cancel();
+      attempt.timer = null;
+    }
+  }
+
+  Future<void> _retryInterruptedDownload(_InterruptedDownload attempt) async {
+    if (!_appResumed ||
+        !attempt.pending ||
+        _disposed ||
+        !identical(_downloadAttempts[attempt.modelId], attempt)) {
+      return;
+    }
+    attempt.pending = false;
+    attempt.timer?.cancel();
+    attempt.timer = null;
+    attempt.retriesWithoutGrowth++;
+    final storage = _storage;
+    if (storage is! StudioResumableModelStoragePort) return;
+    attempt.startingRetry = true;
+    try {
+      final resolved = await storage.resumeInterruptedDownload(attempt.modelId);
+      if (resolved != null) await refreshCacheInventory();
+    } catch (_) {
+      // Storage reports failures on its progress stream.
+    }
+  }
+
+  /// Cancels an active or pending download for [modelId].
   void cancelDownload(String modelId) {
+    _downloadAttempts.remove(modelId)?.timer?.cancel();
     _storage.cancelDownload(modelId);
   }
 
@@ -832,6 +883,7 @@ class ModelHubController {
 
   /// Deletes cached files for [descriptor].
   Future<void> deleteCachedModel(StudioModelDescriptor descriptor) async {
+    _downloadAttempts.remove(descriptor.id)?.timer?.cancel();
     await _storage.removeCachedModel(descriptor, isWeb: isWeb);
     await refreshCacheInventory();
   }
@@ -849,6 +901,31 @@ class ModelHubController {
   }
 
   void _onDownloadProgress(StudioModelDownloadProgress progress) {
+    if (progress.interrupted && _storage is StudioResumableModelStoragePort) {
+      final attempt = _downloadAttempts.putIfAbsent(
+        progress.modelId,
+        () => _InterruptedDownload(progress.modelId),
+      );
+      if (progress.receivedBytes > attempt.persistedBytes) {
+        attempt.persistedBytes = progress.receivedBytes;
+        attempt.retriesWithoutGrowth = 0;
+      }
+      attempt.pending = attempt.retriesWithoutGrowth < _maxRetriesWithoutGrowth;
+      if (attempt.pending && _appResumed) {
+        attempt.timer ??= _scheduleRetry(_retryDelay, () {
+          unawaited(_retryInterruptedDownload(attempt));
+        });
+      }
+    } else if (progress.stage == ModelDownloadTaskStage.checkingCache) {
+      final attempt = _downloadAttempts[progress.modelId];
+      if (attempt != null && attempt.startingRetry) {
+        attempt.startingRetry = false;
+      } else {
+        _downloadAttempts.remove(progress.modelId)?.timer?.cancel();
+      }
+    } else if (!progress.isActive) {
+      _downloadAttempts.remove(progress.modelId)?.timer?.cancel();
+    }
     final updated = Map<String, StudioModelDownloadProgress>.of(
       _store.state.downloadsByModelId,
     )..[progress.modelId] = progress;
@@ -867,11 +944,24 @@ class ModelHubController {
   /// Disposes internal subscriptions and reactive stores.
   Future<void> dispose() async {
     _disposed = true;
+    pauseDownloadResumes();
+    _downloadAttempts.clear();
     _searchRequest++;
     _repoRequest++;
     await _progressSub?.cancel();
     await _store.dispose();
   }
+}
+
+class _InterruptedDownload {
+  _InterruptedDownload(this.modelId);
+
+  final String modelId;
+  int persistedBytes = 0;
+  int retriesWithoutGrowth = 0;
+  bool pending = false;
+  bool startingRetry = false;
+  Timer? timer;
 }
 
 /// Dependency bundle passed into [ModelHubController].

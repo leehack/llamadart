@@ -1477,9 +1477,13 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       throw LlamaModelException('Remote model source has no resolved URL.');
     }
 
-    Object? lastError;
-    for (var attempt = 0; attempt <= options.maxRetries; attempt += 1) {
+    var retries = 0;
+    var bestRetainedBytes = 0;
+    while (true) {
       _throwIfCancelled(options);
+      final attempt = _DownloadAttempt();
+      final LlamaModelException failure;
+      final StackTrace failureStack;
       try {
         return await _downloadOnce(
           source,
@@ -1488,29 +1492,35 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           finalFile,
           partFile,
           onProgress,
+          attempt,
           useVerifiedMarkers: useVerifiedMarkers,
         );
-      } on LlamaStateException {
-        rethrow;
-      } on LlamaModelException catch (error) {
-        lastError = error;
-        if (!_isRetryable(error) || attempt == options.maxRetries) {
-          rethrow;
-        }
-      } on IOException catch (error) {
-        lastError = error;
-        if (attempt == options.maxRetries) {
-          throw LlamaModelException(
-            'Failed to download ${_redactedSourceName(source)}.',
-            redactUrlSecrets('$error', sourceUrls: <String>['$uri']),
-          );
+      } on LlamaModelException catch (error, stack) {
+        if (!_isRetryable(error)) rethrow;
+        failure = error;
+        failureStack = stack;
+      } on IOException catch (error, stack) {
+        failure = LlamaModelException(
+          'Failed to download ${_redactedSourceName(source)}.',
+          redactUrlSecrets('$error', sourceUrls: <String>['$uri']),
+        );
+        failureStack = stack;
+      }
+
+      bestRetainedBytes = max(bestRetainedBytes, attempt.resumeOffset);
+      if (options.maxRetries > 0 && attempt.mayRetainProgress) {
+        final retainedBytes = (await partFile?.stat())?.size ?? 0;
+        if (retainedBytes > bestRetainedBytes) {
+          bestRetainedBytes = retainedBytes;
+          retries = 0;
         }
       }
+      if (retries == options.maxRetries) {
+        Error.throwWithStackTrace(failure, failureStack);
+      }
+      await _waitBeforeDownloadRetry(options, retries);
+      retries += 1;
     }
-    throw LlamaModelException(
-      'Failed to download ${_redactedSourceName(source)}.',
-      lastError,
-    );
   }
 
   Future<ModelCacheEntry> _downloadOnce(
@@ -1519,7 +1529,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     Uri uri,
     File finalFile,
     File? partFile,
-    ModelDownloadProgressCallback? onProgress, {
+    ModelDownloadProgressCallback? onProgress,
+    _DownloadAttempt attempt, {
     int restartDepth = 0,
     required bool useVerifiedMarkers,
   }) async {
@@ -1554,6 +1565,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         hasResumeValidator;
     if (canResumePartial) {
       existingBytes = await partFile.length();
+      if (restartDepth == 0) attempt.resumeOffset = existingBytes;
     } else {
       await _deleteIfExists(downloadFile);
       if (partMetadataFile != null) {
@@ -1625,6 +1637,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       final responsePartMetadata = _PartMetadata.fromResponse(response);
       final append =
           existingBytes > 0 && statusCode == HttpStatus.partialContent;
+      final rangeIgnored = existingBytes > 0 && statusCode == HttpStatus.ok;
       if (existingBytes > 0 && statusCode == HttpStatus.partialContent) {
         try {
           _validateContentRange(response, existingBytes, source);
@@ -1642,11 +1655,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
             finalFile,
             partFile,
             onProgress,
+            attempt,
             restartDepth: restartDepth + 1,
             useVerifiedMarkers: useVerifiedMarkers,
           );
         }
-      } else if (existingBytes > 0 && statusCode == HttpStatus.ok) {
+      } else if (rangeIgnored) {
         existingBytes = 0;
         await _deleteIfExists(downloadFile);
         if (partMetadataFile != null) {
@@ -1666,6 +1680,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           finalFile,
           partFile,
           onProgress,
+          attempt,
           restartDepth: restartDepth + 1,
           useVerifiedMarkers: useVerifiedMarkers,
         );
@@ -1678,6 +1693,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
 
       if (partMetadataFile != null) {
         await _writePartMetadata(partMetadataFile, responsePartMetadata);
+        // A restart can rewrite a prefix even when the response has a validator.
+        attempt.mayRetainProgress =
+            options.resume &&
+            responsePartMetadata.hasValidator &&
+            !rangeIgnored &&
+            restartDepth == 0;
       }
 
       final output = await downloadFile.open(
@@ -2185,6 +2206,11 @@ final class _EntryBusy implements Exception {
   const _EntryBusy();
 }
 
+final class _DownloadAttempt {
+  int resumeOffset = 0;
+  bool mayRetainProgress = false;
+}
+
 final RegExp _transientDirectoryName = RegExp(r'-[0-9a-f]{12}-nocache-\d+$');
 
 class _PartMetadata {
@@ -2279,6 +2305,34 @@ void _throwIfCancelled(ModelLoadOptions options) {
   if (options.cancelToken?.isCancelled ?? false) {
     throw LlamaStateException('Model download was cancelled.');
   }
+}
+
+final Random _downloadRetryJitter = Random();
+
+Future<void> _waitBeforeDownloadRetry(
+  ModelLoadOptions options,
+  int retries,
+) async {
+  _throwIfCancelled(options);
+  final ceilingMs = min(1 << min(retries, 5), 30) * 1000;
+  final delay = Duration(
+    milliseconds: ceilingMs - 1 - _downloadRetryJitter.nextInt(ceilingMs ~/ 5),
+  );
+  final done = Completer<void>();
+  final timer = Timer(delay, done.complete);
+  final token = options.cancelToken;
+  final unsubscribe = token == null
+      ? null
+      : listenForModelDownloadCancellation(token, () {
+          if (!done.isCompleted) done.complete();
+        });
+  try {
+    await done.future;
+  } finally {
+    timer.cancel();
+    unsubscribe?.call();
+  }
+  _throwIfCancelled(options);
 }
 
 // A handshake that the connection cut short can succeed on a retry, and so

@@ -137,7 +137,12 @@ class ModelLoadOptions {
   /// Whether interrupted native downloads may be resumed with HTTP Range.
   final bool resume;
 
-  /// Maximum retry attempts for native downloads.
+  /// Maximum consecutive retry attempts without progress for native downloads.
+  ///
+  /// The budget resets when a failed attempt advances the furthest retained,
+  /// resumable byte offset. A restart from byte zero does not reset it.
+  /// Retries use cancellable exponential backoff with jitter, starting at a
+  /// nominal one second and capped at 30 seconds. Zero disables retries.
   ///
   /// A TLS certificate or handshake failure is not retried; a connection
   /// that closes during the handshake, and a TLS error after it, are.

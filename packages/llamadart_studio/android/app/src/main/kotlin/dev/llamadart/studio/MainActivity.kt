@@ -3,6 +3,7 @@ package dev.llamadart.studio
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -12,6 +13,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val clipboardExecutor = Executors.newSingleThreadExecutor()
     private var clipboardChannel: MethodChannel? = null
+    private var downloadsChannel: MethodChannel? = null
     private var validationNpuHost: ValidationNpuHost? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -53,6 +55,26 @@ class MainActivity : FlutterActivity() {
             }
         }
         clipboardChannel = channel
+        downloadsChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "llamadart_studio/model_downloads",
+        ).also { downloads ->
+            downloads.setMethodCallHandler { call, result ->
+                if (call.method != "setActive") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                when (call.arguments as? Boolean) {
+                    true -> window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    false -> window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    null -> {
+                        result.error("invalid_argument", "Expected download activity as a boolean.", null)
+                        return@setMethodCallHandler
+                    }
+                }
+                result.success(null)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -60,6 +82,8 @@ class MainActivity : FlutterActivity() {
         validationNpuHost = null
         clipboardChannel?.setMethodCallHandler(null)
         clipboardChannel = null
+        downloadsChannel?.setMethodCallHandler(null)
+        downloadsChannel = null
         clipboardExecutor.shutdownNow()
         super.onDestroy()
     }
