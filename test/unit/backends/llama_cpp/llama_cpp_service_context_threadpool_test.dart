@@ -12,11 +12,13 @@ import 'package:llamadart/src/backends/llama_cpp/context_threadpool_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
+import 'package:llamadart/src/core/models/config/gpu_backend.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_decision_head.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -77,6 +79,7 @@ void main() {
         contextThreadpoolResolver: threadpool ?? () => null,
       ),
     )..initializeBackend();
+    addTearDown(service.dispose);
     return service;
   }
 
@@ -89,7 +92,6 @@ void main() {
   });
 
   tearDown(() {
-    service.dispose();
     for (final address in recorder.unfreed) {
       recorder.real.untrack(Pointer.fromAddress(address));
     }
@@ -179,6 +181,36 @@ void main() {
     final context = service.createContext(model, _params);
 
     expect(await _generate(service, context), BackendGenerationLimit.maxTokens);
+  });
+
+  test('accepts tensor split when loading a model on the CPU', () {
+    start();
+    final params = _params.copyWith(
+      preferredBackend: GpuBackend.cpu,
+      splitMode: ModelSplitMode.tensor,
+      numberOfThreadsBatch: 2,
+    );
+    service.loadModel('${dir.path}/model.gguf', params);
+
+    expect(service.getActiveBackendName(), 'CPU');
+  });
+
+  test('the real runtime does not select an extra CPU model device', () async {
+    final probe = await compileDartScriptWithBundledNativeAssets(
+      'test/support/cpu_model_load_probe.dart',
+    );
+    final result = await Process.run(Platform.resolvedExecutable, [
+      probe,
+      '${dir.path}/model.gguf',
+    ]);
+
+    final nativeLog = result.stderr as String;
+    expect(result.exitCode, 0, reason: nativeLog);
+    expect(nativeLog, contains('llama_model_loader: loaded meta data'));
+    expect(
+      nativeLog.split('\n').where((line) => line.contains('using device CPU')),
+      isEmpty,
+    );
   });
 
   for (final (name, status) in const [

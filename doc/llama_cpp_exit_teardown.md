@@ -81,6 +81,8 @@ is handled by the wrapper; Dart attaches nothing to it. A runtime without the
 exports keeps ggml's per-compute pool, and a refusal (`-1`, or `0` when the
 CPU backend has no pool exports) is logged at debug level and does not fail
 the context.
+CPU loads pass an empty device list because listing the CPU creates a second
+CPU backend that bypasses the attached pool.
 
 `lib/src/backends/llama_cpp/native_barrier_api.dart` holds the functions
 `v0.6.0-1` adds (`NativeBarrierApi`): the last-error accessors, and wrappers

@@ -297,7 +297,7 @@ void main() {
   );
 
   test('a draft of a row-split target on the CPU loads on the CPU in layer '
-      'mode, the only one llama.cpp allows a CPU list in', () {
+      'mode with an empty device list', () {
     start();
     const target = 7;
     // A host with no GPU backend loads such a target with no device list and
@@ -308,14 +308,7 @@ void main() {
     (_private(service, '_modelBackendNames') as Map<int, String>)[target] =
         'CPU';
     _loadDraft(service, target, model);
-    final cpu = _invokePrivate<List<ggml_backend_dev_t>>(
-      service,
-      '_resolvePreferredDevices',
-      [GpuBackend.cpu],
-    ).single;
-    expect(recorder.loadDevices, [
-      [cpu.address],
-    ]);
+    expect(recorder.loadDevices, [<int>[]]);
     expect(recorder.loadSplitModes, [ModelSplitMode.layer.llamaCppValue]);
     allocator.expectAllFreed();
   });
@@ -670,13 +663,18 @@ void main() {
     });
 
     test('on devices with split buffers goes on to the load', () {
-      start(splitBufferTypeProbe: (_) => true);
-      // llama.cpp's CPU backend has none, so its own check fails the load.
+      final gpu = _fake('CUDA0', 'CUDA', 0x1000);
+      start(
+        registeredDevices: () => [gpu],
+        backendDevices: (_) => [gpu.device!],
+        splitBufferTypeProbe: (_) => true,
+      );
+      recorder.fail = (name) => name == _load;
       expect(
         () => service.loadModel(
           model,
           const ModelParams(
-            preferredBackend: GpuBackend.cpu,
+            preferredBackend: GpuBackend.cuda,
             splitMode: ModelSplitMode.row,
           ),
         ),

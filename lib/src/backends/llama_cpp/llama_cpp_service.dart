@@ -2106,7 +2106,10 @@ class LlamaCppService {
             allocator: _modelLoadAllocator,
           );
     mparams.n_gpu_layers = gpuLayers;
-    mparams.split_modeAsInt = modelParams.splitMode.llamaCppValue;
+    mparams.split_modeAsInt = _splitModeForDevices(
+      modelParams.splitMode,
+      preferredDevices,
+    ).llamaCppValue;
     mparams.main_gpu = modelParams.mainGpu;
     applyModelParams(mparams, modelParams);
     applyMoeCacheModelParams(mparams, modelParams);
@@ -2164,8 +2167,8 @@ class LlamaCppService {
           if (preferredDevices != null) {
             _modelLoadAllocator.free(preferredDevices);
           }
-          // The CPU device alone: a GPU device with 0 layers still takes
-          // compute buffers on the GPU.
+          // Exclude GPU devices because even with 0 layers they take compute
+          // buffers on the GPU.
           preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
           mparams.devices = preferredDevices ?? nullptr;
           mparams.tensor_split = nullptr;
@@ -2614,16 +2617,15 @@ class LlamaCppService {
     );
   }
 
-  /// Throws [LlamaUnsupportedException] when [params] asks for row split and
-  /// a device the load passes in [listed], or llama.cpp selects without a
-  /// list, has no split buffer types, which llama.cpp would only find out
-  /// while it loads the model.
+  /// Rejects row split for an explicit CPU load or a selected device whose
+  /// lack of split buffer types llama.cpp would find out during model load.
   void _checkRowSplitSupported(
     ModelParams params,
     Pointer<ggml_backend_dev_t>? listed,
   ) {
     if (params.splitMode != ModelSplitMode.row) return;
     final registered = _registeredDevices();
+    final cpuOnly = listed?[0] == nullptr;
     final List<GgmlDeviceEntry> devices;
     if (listed == null) {
       devices = selectModelDevices(
@@ -2632,6 +2634,15 @@ class LlamaCppService {
         splitMode: params.splitMode.llamaCppValue,
         mainGpu: params.mainGpu,
       );
+    } else if (cpuOnly) {
+      final cpuType = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_CPU.value;
+      devices = [
+        registered.firstWhere(
+          (entry) => entry.type == cpuType,
+          orElse: () =>
+              GgmlDeviceEntry(name: 'CPU', type: cpuType, registry: ''),
+        ),
+      ];
     } else {
       final props = calloc<ggml_backend_dev_props>();
       try {
@@ -2649,7 +2660,9 @@ class LlamaCppService {
     final unsupported = rowSplitUnsupportedReason(
       splitMode: params.splitMode.llamaCppValue,
       devices: devices,
-      hasSplitBufferType: _splitBufferTypeProbeOverride ?? _hasSplitBufferType,
+      hasSplitBufferType:
+          _splitBufferTypeProbeOverride ??
+          (cpuOnly ? (_) => false : _hasSplitBufferType),
     );
     if (unsupported == null) return;
     throw LlamaUnsupportedException(
@@ -2658,6 +2671,17 @@ class LlamaCppService {
       'ModelSplitMode.layer, the default, to split the model by layers '
       'instead.',
     );
+  }
+
+  ModelSplitMode _splitModeForDevices(
+    ModelSplitMode requested,
+    Pointer<ggml_backend_dev_t>? listed,
+  ) {
+    // llama.cpp's tensor split needs a device for its meta backend.
+    if (requested == ModelSplitMode.tensor && listed?[0] == nullptr) {
+      return ModelSplitMode.layer;
+    }
+    return requested;
   }
 
   /// Whether the backend registry of [entry] exports
@@ -2988,9 +3012,7 @@ class LlamaCppService {
         );
     final draftBackend = effectiveBackend;
     final draftGpuLayers = targetResolvedGpuLayers;
-    // llama.cpp rejects a CPU device list in row mode. Layer mode places the
-    // same on the CPU, and no-list row mode would fail on any GPU registered
-    // since the target loaded.
+    // A draft following a row-split target on the CPU needs no split buffers.
     final draftSplitMode =
         targetOnCpu && targetModelParams.splitMode == ModelSplitMode.row
         ? ModelSplitMode.layer
@@ -3047,7 +3069,10 @@ class LlamaCppService {
       preferredDevices = _createDeviceList(placement.devices);
     }
     mparams.n_gpu_layers = draftGpuLayers;
-    mparams.split_modeAsInt = draftSplitMode.llamaCppValue;
+    mparams.split_modeAsInt = _splitModeForDevices(
+      draftSplitMode,
+      preferredDevices,
+    ).llamaCppValue;
     mparams.main_gpu = targetModelParams.mainGpu;
     applyModelParams(mparams, targetModelParams.copyWith(loadMtp: loadMtp));
     if (preferredDevices != null) {
@@ -4619,7 +4644,7 @@ class LlamaCppService {
 
   Pointer<ggml_backend_dev_t>? _createPreferredDeviceList(GpuBackend backend) {
     final devices = _resolvePreferredDevices(backend);
-    if (devices == null || devices.isEmpty) {
+    if (devices == null || (devices.isEmpty && backend != GpuBackend.cpu)) {
       return null;
     }
 
@@ -4633,13 +4658,9 @@ class LlamaCppService {
 
   List<ggml_backend_dev_t>? _resolvePreferredDevices(GpuBackend backend) {
     if (backend == GpuBackend.cpu) {
-      final cpuDev = _ggmlBackendDevByType(
-        ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_CPU,
-      );
-      if (cpuDev == nullptr) {
-        return null;
-      }
-      return [cpuDev];
+      // Listing the CPU creates a second CPU backend that bypasses the
+      // threadpool attached to llama.cpp's built-in CPU backend.
+      return const [];
     }
     final registryName = ggmlGpuRegistryName(backend);
     return registryName == null
