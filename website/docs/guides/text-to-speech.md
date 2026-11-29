@@ -51,7 +51,7 @@ before loading any file, and `capabilities` on an attached engine reports the
 same in `unsupportedReason`. Web drives Qwen3-TTS only.
 
 On Android, llama.cpp refuses GPU loads when the runtime registers a
-Qualcomm proprietary Vulkan device. A GPU attempt under automatic device
+Qualcomm or Imagination (PowerVR) proprietary Vulkan device. A GPU attempt under automatic device
 selection falls back to CPU with a warning, and `ComputeDevice.gpu` throws.
 On the Adreno 750 driver documented in
 [llamadart-native#79](https://github.com/leehack/llamadart-native/issues/79),

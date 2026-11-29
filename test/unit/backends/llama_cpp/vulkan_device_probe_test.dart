@@ -93,6 +93,29 @@ void main() {
       expect(fact(name: 'Mali-G715').isQualcommProprietary, isFalse);
     });
 
+    test('matches the Imagination driver family by vendor and device name', () {
+      VulkanDeviceFacts fact({
+        int vendor = 0x1010,
+        String name = 'PowerVR C-Series CXTP-48-1536 MC1',
+      }) => VulkanDeviceFacts(
+        name: name,
+        deviceType: 1,
+        instanceApiVersion: _version(1, 3),
+        apiVersion: _version(1, 3),
+        subgroupSize: 128,
+        vendorId: vendor,
+      );
+      expect(fact().isImaginationProprietary, isTrue);
+      expect(
+        fact(name: 'PowerVR B-Series BXS').isImaginationProprietary,
+        isTrue,
+      );
+      expect(fact(vendor: 0).isImaginationProprietary, isFalse);
+      expect(fact(vendor: 0x13b5).isImaginationProprietary, isFalse);
+      expect(fact(name: 'Mali-G715').isImaginationProprietary, isFalse);
+      expect(fact().isQualcommProprietary, isFalse);
+    });
+
     test('has the small matmul tile defect at every subgroup size '
         'ggml-vulkan mis-tiles', () {
       // ggml before 0.28.0 gives a warp 8 rows of the 32-row block only at a

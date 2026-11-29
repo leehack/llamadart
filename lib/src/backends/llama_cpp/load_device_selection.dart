@@ -189,7 +189,8 @@ VulkanDeviceFacts? vulkanFactsOf(
 }
 
 /// Decides what a model load does about Vulkan devices below Vulkan 1.2 or,
-/// on [isAndroid], devices using Qualcomm proprietary Vulkan drivers.
+/// on [isAndroid], devices using Qualcomm or Imagination proprietary Vulkan
+/// drivers.
 ///
 /// [usesGpu] is false for a load that offloads nothing, which never starts a
 /// device. [backendRegistry] is the ggml registry of an explicit GPU backend,
@@ -231,24 +232,31 @@ VulkanLoadDecision resolveVulkanLoadDecision({
   if (facts == null) return VulkanLoadDecision.unchanged;
 
   // Projector and decision-head GPU selection is independent of the model's
-  // list, so a registered Qualcomm Vulkan device can still be selected.
+  // list, so a registered unsafe Vulkan device can still be selected.
   if (isAndroid) {
     for (final device in devices.where((device) => device.isVulkan)) {
-      final affected = facts
-          .where(
-            (fact) =>
-                fact.name == device.description &&
-                fact.isIntegratedGpu == (device.type == _typeIgpu) &&
-                fact.isQualcommProprietary,
-          )
-          .firstOrNull;
-      if (affected != null) {
+      for (final fact in facts) {
+        if (fact.name != device.description ||
+            fact.isIntegratedGpu != (device.type == _typeIgpu)) {
+          continue;
+        }
+        final String? driver;
+        final String? defect;
+        if (fact.isQualcommProprietary) {
+          driver = 'Qualcomm proprietary Vulkan driver ${fact.driverVersion}';
+          defect = 'shader-compiler crashes and incorrect quantized results';
+        } else if (fact.isImaginationProprietary) {
+          driver = 'Imagination proprietary Vulkan driver';
+          defect =
+              'incorrect quantized results and Vulkan pipeline-creation '
+              'aborts';
+        } else {
+          continue;
+        }
         return VulkanLoadDecision._(
           unsupported:
-              '"${affected.name}" (${device.name}) on Android uses Qualcomm '
-              'proprietary Vulkan driver ${affected.driverVersion}. This '
-              'driver family has known llama.cpp Vulkan shader-compiler '
-              'crashes and incorrect quantized results',
+              '"${fact.name}" (${device.name}) on Android uses $driver. '
+              'This driver family has known llama.cpp Vulkan $defect',
         );
       }
     }

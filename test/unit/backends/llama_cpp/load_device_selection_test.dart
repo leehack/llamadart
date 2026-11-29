@@ -367,11 +367,37 @@ void main() {
       );
     });
 
+    test(
+      'refuses Android GPU loads when an Imagination driver is registered',
+      () {
+        const name = 'PowerVR C-Series CXTP-48-1536 MC1';
+        final powervr = _device('Vulkan0', type: _igpuType, description: name);
+        const bad = VulkanDeviceFacts(
+          name: name,
+          deviceType: 1,
+          instanceApiVersion: _vulkan13,
+          apiVersion: _vulkan13,
+          subgroupSize: 128,
+          vendorId: 0x1010,
+        );
+        expect(
+          decide([powervr], _facts([bad]), isAndroid: true, backend: 'Vulkan'),
+          refused('Imagination'),
+        );
+        expect(decide([powervr], _facts([bad])), unchanged());
+        expect(
+          decide([powervr], _facts([bad]), isAndroid: true, usesGpu: false),
+          unchanged(),
+        );
+      },
+    );
+
     test('leaves other Android drivers on their normal Vulkan path', () {
       for (final (name, vendor) in [
         ('Mali-G715', 0x13b5),
         ('Turnip Adreno (TM) 830', 0x5143),
         ('Adreno (TM) 830', 0),
+        ('PowerVR C-Series CXTP-48-1536 MC1', 0),
       ]) {
         final fact = VulkanDeviceFacts(
           name: name,
