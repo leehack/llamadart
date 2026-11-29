@@ -889,10 +889,12 @@ class DirectLlamaInferencePort
     // (for example on multimodal turns where native ThinkingBudget is disabled),
     // seamlessly run a non-thinking continuation pass so the user always gets
     // a visible answer right below the preserved thought block.
-    if (!_cancelRequested &&
+    final needsReasoningRecovery =
+        !_cancelRequested &&
         thinkingBuffer.isNotEmpty &&
         textBuffer.toString().trim().isEmpty &&
-        invocations.isEmpty) {
+        invocations.isEmpty;
+    if (needsReasoningRecovery) {
       reachedTokenLimit = false;
       final recoverySession = ChatSession(
         _engine,
@@ -973,9 +975,23 @@ class DirectLlamaInferencePort
 
     // Millisecond-resolution timers can finish at zero before metrics are built.
     final totalMs = math.max(1, stopwatch.elapsedMilliseconds);
-    final decodeMs = firstTokenMs != null
+    var decodeMs = firstTokenMs != null
         ? (totalMs - firstTokenMs).clamp(1, totalMs)
         : totalMs;
+    // LiteRT-LM reports only the latest generation, so a multi-pass turn
+    // cannot use this sample for its turn-wide metrics.
+    if (!_cancelRequested &&
+        round == 0 &&
+        !needsReasoningRecovery &&
+        capabilities.runtime == LlamaRuntime.liteRtLm &&
+        promptTokens == null &&
+        perf != null &&
+        perf.evalTokens > 0 &&
+        perf.evalMs.isFinite &&
+        perf.evalMs > 0) {
+      generatedTokens = perf.evalTokens;
+      decodeMs = math.max(1, perf.evalMs.round());
+    }
     final thinkingDuration = (thinkingStartMs != null && thinkingEndMs != null)
         ? (thinkingEndMs - thinkingStartMs).clamp(0, totalMs)
         : null;
