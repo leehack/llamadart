@@ -254,8 +254,10 @@ feature. For which runtime supports which feature, see the
   Q8_0 and Q4_0 produced unrelated or blank output, and Gemma 4 E2B aborted
   at `mul_mat_vec_bf16_f32_f32` pipeline creation. Disabling cooperative
   matrix and integer dot product restored Qwen3.5 output. Mali devices such
-  as the Pixel 9 Pro are unaffected. See
-  [llama.cpp#28502](https://github.com/ggml-org/llama.cpp/issues/28502).
+  as the Pixel 9 Pro are unaffected. These results are from a Pixel 11 device
+  run with native `v1.0.0-3`. A different PowerVR part, the DXT-48-1536 in
+  Tensor G5, also produces garbled Vulkan output
+  ([llama.cpp#28502](https://github.com/ggml-org/llama.cpp/issues/28502)).
 
   Embeddings on a Pixel 8a (Tensor G3, Mali-G715, Android 14) with native
   `v0.9.0` (llama.cpp `cd959bae9`) and EmbeddingGemma 2 Q8_0 were slower on
