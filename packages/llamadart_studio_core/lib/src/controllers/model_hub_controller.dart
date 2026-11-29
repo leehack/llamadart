@@ -578,17 +578,50 @@ class ModelHubController {
 
   /// Downloads [descriptor] into the package cache without loading it.
   Future<ResolvedModelAssets> downloadModel(
-    StudioModelDescriptor descriptor,
-  ) async {
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = true,
+  }) async {
     final resolved = await _storage.ensureDownloaded(
       descriptor,
       isWeb: isWeb,
+      userInitiated: userInitiated,
       bearerToken: _store.state.bearerToken.isEmpty
           ? null
           : _store.state.bearerToken,
     );
     await refreshCacheInventory();
     return resolved;
+  }
+
+  /// Marks ongoing user transfers when Android removes foreground protection.
+  ///
+  /// A retry still requires a transport failure from the storage port.
+  void markDownloadServiceTimedOut() {
+    if (_disposed) return;
+    final downloads = state.downloadsByModelId;
+    if (!downloads.values.any((progress) => progress.isUserTransfer)) return;
+    _store.update(
+      (s) => s.copyWith(
+        downloadsByModelId: downloads.map(
+          (id, progress) => MapEntry(
+            id,
+            progress.isUserTransfer
+                ? StudioModelDownloadProgress(
+                    modelId: progress.modelId,
+                    stage: progress.stage,
+                    receivedBytes: progress.receivedBytes,
+                    totalBytes: progress.totalBytes,
+                    fraction: progress.fraction,
+                    statusLabel: progress.statusLabel,
+                    errorMessage: progress.errorMessage,
+                    interrupted: true,
+                    userInitiated: true,
+                  )
+                : progress,
+          ),
+        ),
+      ),
+    );
   }
 
   /// Retries interrupted downloads now that the app is in the foreground.
@@ -642,6 +675,7 @@ class ModelHubController {
   Future<void> activateChatModel(
     StudioModelDescriptor descriptor, {
     bool applyModelPreset = true,
+    bool userInitiated = false,
   }) async {
     final wasQueued = _inFlightActivation != null;
     return _queueModelOperation(() async {
@@ -650,8 +684,11 @@ class ModelHubController {
           _inference.runtimeStore.state.isReady) {
         return;
       }
-      _retryLastLoad = () =>
-          activateChatModel(descriptor, applyModelPreset: applyModelPreset);
+      _retryLastLoad = () => activateChatModel(
+        descriptor,
+        applyModelPreset: applyModelPreset,
+        userInitiated: true,
+      );
       _store.update(
         (s) => s.copyWith(
           activatingDescriptor: descriptor,
@@ -662,6 +699,7 @@ class ModelHubController {
         await _performActivateChatModel(
           descriptor,
           applyModelPreset: applyModelPreset,
+          userInitiated: userInitiated,
         );
       } catch (error) {
         _store.update(
@@ -704,6 +742,7 @@ class ModelHubController {
   Future<void> _performActivateChatModel(
     StudioModelDescriptor descriptor, {
     required bool applyModelPreset,
+    required bool userInitiated,
   }) async {
     if (descriptor.id.startsWith('custom:')) {
       await _loadCustomModel(
@@ -715,7 +754,10 @@ class ModelHubController {
       );
       return;
     }
-    final assets = await downloadModel(descriptor);
+    final assets = await downloadModel(
+      descriptor,
+      userInitiated: userInitiated,
+    );
     if (_disposed) return;
     final fit = evaluateFit(descriptor);
 
@@ -909,7 +951,9 @@ class ModelHubController {
   }
 
   void _onDownloadProgress(StudioModelDownloadProgress progress) {
-    if (progress.interrupted && _storage is StudioResumableModelStoragePort) {
+    if (progress.stage == ModelDownloadTaskStage.failed &&
+        progress.interrupted &&
+        _storage is StudioResumableModelStoragePort) {
       final attempt = _downloadAttempts.putIfAbsent(
         progress.modelId,
         () => _InterruptedDownload(progress.modelId),

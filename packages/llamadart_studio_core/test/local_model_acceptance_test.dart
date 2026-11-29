@@ -26,6 +26,7 @@ class _LocalAcceptanceStorage extends FakeStudioStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     final path = paths[descriptor.id];
     if (path == null) throw StateError('No local acceptance model configured.');

@@ -47,6 +47,7 @@ class _ProfileStorage extends FakeStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async => ResolvedModelAssets(
     descriptor: descriptor,
     primarySource: ModelSource.path(path),

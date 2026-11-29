@@ -49,6 +49,7 @@ class _StagedModelStorage extends FakeStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     if (descriptor.id != 'qwen3.5-0.8b-q4-k-m') {
       throw StateError('Only the admitted staged model is available.');

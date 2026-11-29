@@ -129,12 +129,15 @@ class PlaygroundWorkspaceController {
   void cancelModelLoad() => _labModels.cancelModelLoad();
 
   /// Downloads and loads a dedicated Playground model.
-  Future<void> loadLabModel(StudioModelDescriptor descriptor) async {
+  Future<void> loadLabModel(
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = false,
+  }) async {
     _store.update(
       (PlaygroundWorkspaceState s) => s.copyWith(clearErrorMessage: true),
     );
     try {
-      await _labModels.loadLabModel(descriptor);
+      await _labModels.loadLabModel(descriptor, userInitiated: userInitiated);
     } catch (error) {
       _store.update(
         (PlaygroundWorkspaceState s) =>

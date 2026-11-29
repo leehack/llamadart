@@ -351,6 +351,7 @@ class _Storage extends FakeStudioStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     if (!downloadEntered.isCompleted) downloadEntered.complete();
     await downloadGate?.future;

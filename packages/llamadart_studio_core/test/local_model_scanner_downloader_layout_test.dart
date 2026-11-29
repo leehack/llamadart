@@ -1,0 +1,158 @@
+import 'dart:io';
+
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart_studio_core/llamadart_studio_core.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import 'studio_test_fakes.dart';
+
+const int _assetBytes = 2 * 1024 * 1024;
+const String _e2bId = 'gemma-4-e2b-it-q4-k-s';
+const String _e4bId = 'gemma-4-e4b-it-q4-k-s';
+
+void main() {
+  late Directory root;
+  late LocalModelScanner scanner;
+  final e2b = CuratedModelCatalog.byId(_e2bId)!;
+  final e4b = CuratedModelCatalog.byId(_e4bId)!;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('studio_downloader_layout_');
+    scanner = LocalModelScanner(defaultRoots: <String>[root.path]);
+  });
+
+  tearDown(() async {
+    await root.delete(recursive: true);
+  });
+
+  for (final model in CuratedModelCatalog.models) {
+    final primary = model.primarySource(isWeb: false);
+    if (!primary.isRemote) continue;
+
+    test('claims ${model.id} in the download manager layout', () async {
+      final primaryFile = await _writeCacheFile(root, primary);
+      final companionPaths = <String, String>{
+        for (final companion in model.companions)
+          companion.role: (await _writeCacheFile(
+            root,
+            companion.toModelSource(isWeb: false),
+          )).path,
+      };
+
+      final result = await scanner.scan();
+
+      expect(result.curatedAssetsById.keys, <String>[model.id]);
+      expect(result.standaloneModels, isEmpty);
+      final assets = result.curatedAssetsById[model.id]!;
+      expect(assets.primarySource.path, primaryFile.path);
+      expect(
+        assets.companionSources.map(
+          (role, source) => MapEntry(role, source.path),
+        ),
+        companionPaths,
+      );
+    });
+  }
+
+  test('Gemma 4 E2B and E4B claim their own cached projectors', () async {
+    final projectorPaths = <String, String>{};
+    for (final model in <StudioModelDescriptor>[e2b, e4b]) {
+      await _writeCacheFile(root, model.primarySource(isWeb: false));
+      final projector = model.companions.single.toModelSource(isWeb: false);
+      projectorPaths[model.id] = (await _writeCacheFile(root, projector)).path;
+    }
+
+    final result = await scanner.scan();
+
+    expect(
+      result.curatedAssetsById.keys,
+      unorderedEquals(<String>[_e2bId, _e4bId]),
+    );
+    expect(result.standaloneModels, isEmpty);
+    expect(
+      result.curatedAssetsById.map(
+        (id, assets) =>
+            MapEntry(id, assets.companionSources['projector']?.path),
+      ),
+      projectorPaths,
+    );
+  });
+
+  test('Gemma 4 E2B stays standalone with only the E4B projector', () async {
+    await _writeCacheFile(root, e2b.primarySource(isWeb: false));
+    await _writeCacheFile(
+      root,
+      e4b.companions.single.toModelSource(isWeb: false),
+    );
+
+    final result = await scanner.scan();
+
+    expect(result.curatedAssetsById, isEmpty);
+    final standalone = result.standaloneModels.single;
+    expect(standalone.id, 'local:gemma-4-e2b-it-q4_k_s.gguf');
+    expect(standalone.companions, isEmpty);
+  });
+
+  test(
+    'Model Hub keeps only the curated card for a managed Gemma 4 E2B download',
+    () async {
+      final manager = DefaultModelDownloadManager.appPrivate(
+        cacheDirectory: root.path,
+      );
+      for (final source in <ModelSource>[
+        e2b.primarySource(isWeb: false),
+        e2b.companions.single.toModelSource(isWeb: false),
+      ]) {
+        await _writeCacheFile(root, source);
+        await manager.ensureModel(
+          source,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+        );
+      }
+      final storage = DefaultStudioModelStorageAdapter(
+        downloadManager: manager,
+        localScanner: scanner,
+      );
+      addTearDown(storage.dispose);
+      final shell = StudioShellController(
+        keyValueStore: InMemoryKeyValueStore(),
+      );
+      addTearDown(shell.dispose);
+      await shell.initialize();
+      final inference = FakeInferencePort();
+      addTearDown(inference.dispose);
+      final hub = ModelHubController(
+        deps: StudioStorageAndInferenceDeps(
+          storagePort: storage,
+          inferencePort: inference,
+          shellController: shell,
+        ),
+        isWeb: false,
+        isMobile: false,
+      );
+      addTearDown(hub.dispose);
+
+      await hub.refreshCacheInventory();
+
+      expect(hub.state.cachedModelIds, contains(_e2bId));
+      expect(hub.state.cacheEntries, hasLength(2));
+      expect(hub.installedChatModels().single.id, _e2bId);
+      expect(hub.state.localModels, isEmpty);
+    },
+  );
+}
+
+Future<File> _writeCacheFile(Directory root, ModelSource source) async {
+  final file = File(
+    p.join(root.path, source.cacheDirectoryName, source.fileName),
+  );
+  await file.parent.create(recursive: true);
+  final handle = await file.open(mode: FileMode.write);
+  try {
+    await handle.truncate(_assetBytes);
+  } finally {
+    await handle.close();
+  }
+  return file;
+}

@@ -244,7 +244,10 @@ class _CodingWorkspaceViewState extends State<CodingWorkspaceView> {
       _modelLoadError = null;
     });
     try {
-      await deps.modelHubController.activateChatModel(model);
+      await deps.modelHubController.activateChatModel(
+        model,
+        userInitiated: true,
+      );
     } catch (error) {
       if (!mounted) {
         return;

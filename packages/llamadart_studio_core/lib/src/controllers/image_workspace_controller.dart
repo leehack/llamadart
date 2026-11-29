@@ -182,7 +182,10 @@ class ImageWorkspaceController {
   }
 
   /// Downloads and loads [descriptor] into the diffusion engine.
-  Future<void> loadModel(StudioModelDescriptor descriptor) async {
+  Future<void> loadModel(
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = false,
+  }) async {
     if (_disposed) return;
     final generation = _generation;
     _store.update(
@@ -193,7 +196,11 @@ class ImageWorkspaceController {
       ),
     );
     try {
-      final assets = await _storage.ensureDownloaded(descriptor, isWeb: isWeb);
+      final assets = await _storage.ensureDownloaded(
+        descriptor,
+        isWeb: isWeb,
+        userInitiated: userInitiated,
+      );
       await _runtimeLock.synchronized(() async {
         if (!_isCurrent(generation)) return;
         final caps = await _image.loadModel(assets: assets);
