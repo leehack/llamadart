@@ -28,6 +28,21 @@ final class _DescriptorBackend extends MockLlamaBackend
   }
 }
 
+final class _CheckingBackend extends _DescriptorBackend
+    implements BackendLoadCheck {
+  final List<ModelFormat?> checked = [];
+  bool rejects = false;
+
+  @override
+  String? checkLoad(ModelParams params, ModelFormat? format) {
+    checked.add(format);
+    if (rejects) {
+      throw LlamaUnsupportedException('unsupported for llama.cpp');
+    }
+    return null;
+  }
+}
+
 void main() {
   late _DescriptorBackend backend;
   late LlamaEngine engine;
@@ -123,6 +138,44 @@ void main() {
         );
       });
     }
+
+    for (final (name, params) in <(String, ModelParams)>[
+      (
+        'ComputeDevice.npu, which llama.cpp does not have',
+        const ModelParams(device: ComputeDevice.npu),
+      ),
+      ('LiteRT-LM model params', const LiteRtLmModelParams()),
+      (
+        'the LiteRT-LM embedding engine',
+        const ModelParams(liteRtLmEmbeddingEngine: true),
+      ),
+    ]) {
+      test('$name, as setModel rejects it', () {
+        return expectKept(
+          () => engine.setModelFromFileDescriptor(5, params: params),
+          isA<LlamaUnsupportedException>(),
+        );
+      });
+    }
+
+    test('what the backend rejects for a GGUF load', () async {
+      final checking = _CheckingBackend();
+      final checkingEngine = LlamaEngine(checking);
+      addTearDown(checkingEngine.dispose);
+      await checkingEngine.setModel(pathModel);
+      checking
+        ..checked.clear()
+        ..rejects = true;
+
+      await expectLater(
+        checkingEngine.setModelFromFileDescriptor(5),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(checking.checked, [ModelFormat.gguf]);
+      expect(checkingEngine.isReady, isTrue);
+      expect(checking.modelFreeCalls, 0);
+      expect(checking.loads, isEmpty);
+    });
 
     test('a negative size', () {
       return expectKept(

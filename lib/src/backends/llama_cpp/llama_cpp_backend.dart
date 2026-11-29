@@ -574,6 +574,15 @@ class NativeLlamaBackend
     ModelParams params, {
     int? size,
   }) async {
+    // The runtime takes an int32: a larger value would silently name another
+    // descriptor.
+    if (fileDescriptor < 0 || fileDescriptor > 0x7fffffff) {
+      throw LlamaArgumentException(
+        'The file descriptor must be between 0 and 2147483647.',
+        name: 'fileDescriptor',
+        invalidValue: fileDescriptor,
+      );
+    }
     checkModelParamsTypeFor(params, LlamaRuntime.llamaCpp);
     if (params.liteRtLmEmbeddingEngine) {
       throw LlamaUnsupportedException(

@@ -1360,8 +1360,9 @@ abstract class BackendFileDescriptorModelLoad {
   ///
   /// Throws `LlamaUnsupportedException` when the platform or the loaded
   /// runtime has no descriptor loader, `LlamaArgumentException` for a
-  /// descriptor that is not a regular readable file or a wrong [size], and
-  /// `LlamaModelException` when llama.cpp refuses the file.
+  /// descriptor that is negative, above 2147483647 (the runtime takes a
+  /// 32-bit descriptor), or not a regular readable file, or for a wrong
+  /// [size], and `LlamaModelException` when llama.cpp refuses the file.
   Future<int> modelLoadFromFileDescriptor(
     int fileDescriptor,
     ModelParams params, {
