@@ -15,6 +15,7 @@ import 'package:llamadart/src/core/models/download/model_download_manager_base.d
 import 'package:llamadart/src/core/models/model_load_options.dart';
 import 'package:llamadart/src/platform/io/mobile_app_cache_directory.dart';
 import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
+import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
@@ -1370,6 +1371,271 @@ void main() {
         ).readAsStringSync(),
         contains(expectedSha256),
       );
+    });
+
+    group('verified cache markers', () {
+      late DefaultModelDownloadManager manager;
+      late ModelSource source;
+      late String digest;
+      late List<String> hashedPaths;
+
+      setUp(() {
+        manager = DefaultModelDownloadManager.appPrivate(
+          cacheDirectory: tempDir.path,
+        );
+        source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+        server.payload = utf8.encode('checksummed-model');
+        digest = sha256.convert(server.payload).toString();
+        hashedPaths = [];
+        final originalHasher = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = originalHasher);
+        modelDownloadFileSha256 = (file) {
+          hashedPaths.add(file.path);
+          return originalHasher(file);
+        };
+      });
+
+      File markerFor(ModelCacheEntry entry) =>
+          File('${entry.filePath}.verified.json');
+
+      Future<ModelCacheEntry> download() => manager.ensureModel(
+        source,
+        options: ModelLoadOptions(sha256: digest),
+      );
+
+      Future<ModelCacheEntry> cached({String? pin}) => manager.ensureModel(
+        source,
+        options: ModelLoadOptions(
+          cachePolicy: ModelCachePolicy.cacheOnly,
+          sha256: pin,
+        ),
+      );
+
+      test('reuses the first full hash across managers', () async {
+        final first = await download();
+        expect(hashedPaths, hasLength(1));
+
+        manager = DefaultModelDownloadManager.appPrivate(
+          cacheDirectory: tempDir.path,
+        );
+        expect((await cached(pin: digest)).sha256, digest);
+        expect((await cached()).sha256, digest);
+        expect(hashedPaths, hasLength(1));
+        expect(await markerFor(first).exists(), isTrue);
+        expect(server.requestCount, 1);
+      });
+
+      for (final (field, replacement) in <(String, Object)>[
+        ('bytes', 1),
+        ('modified_ms', 1),
+        ('sha256', List.filled(64, '0').join()),
+        ('schema_version', 2),
+      ]) {
+        test('re-hashes when the marker has a different $field', () async {
+          final first = await download();
+          final marker = markerFor(first);
+          final contents =
+              jsonDecode(await marker.readAsString()) as Map<String, dynamic>;
+          contents[field] = replacement;
+          await marker.writeAsString(jsonEncode(contents));
+
+          expect((await cached(pin: digest)).sha256, digest);
+          expect(hashedPaths, hasLength(2));
+          expect(hashedPaths.last, first.filePath);
+          expect((await cached()).sha256, digest);
+          expect(hashedPaths, hasLength(2));
+        });
+      }
+
+      test('re-hashes and rejects a changed caller pin', () async {
+        final first = await download();
+        final newPin = sha256.convert(utf8.encode('new model')).toString();
+
+        await expectLater(
+          cached(pin: newPin),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(hashedPaths, hasLength(2));
+        expect(hashedPaths.last, first.filePath);
+        expect(await markerFor(first).exists(), isFalse);
+        expect(await File(first.filePath).exists(), isFalse);
+      });
+
+      test('rejects a truncated file before hashing', () async {
+        final first = await download();
+        await File(first.filePath).writeAsString('short');
+
+        await expectLater(cached(), throwsA(isA<LlamaStateException>()));
+        expect(hashedPaths, hasLength(1));
+        expect(await markerFor(first).exists(), isFalse);
+        expect(await File(first.filePath).exists(), isFalse);
+      });
+
+      test(
+        'does not publish a marker for a failed download checksum',
+        () async {
+          server.payload = utf8.encode('wrong-checksum');
+
+          await expectLater(download(), throwsA(isA<LlamaModelException>()));
+          expect(hashedPaths, hasLength(1));
+          final entryDir = Directory(
+            path.join(tempDir.path, source.cacheDirectoryName),
+          );
+          expect(await entryDir.list().toList(), isEmpty);
+        },
+      );
+
+      test('publishes a marker after a verified import by rename', () async {
+        final incoming = File(path.join(tempDir.path, 'incoming.gguf'));
+        await incoming.writeAsBytes(server.payload);
+        final entry = await manager.importDownloadedFile(
+          source,
+          incoming.path,
+          options: ModelLoadOptions(sha256: digest),
+        );
+
+        expect(await markerFor(entry).exists(), isTrue);
+        expect((await cached()).sha256, digest);
+        expect(hashedPaths, [incoming.path]);
+        expect(server.requestCount, 0);
+      });
+
+      test('rejects changed bytes of the same length', () async {
+        final first = await download();
+        final file = File(first.filePath);
+        final originalMtime = await file.lastModified();
+        await file.writeAsBytes(List.filled(server.payload.length, 0));
+        await file.setLastModified(
+          originalMtime.add(const Duration(seconds: 2)),
+        );
+
+        await expectLater(cached(), throwsA(isA<LlamaStateException>()));
+        expect(hashedPaths, hasLength(2));
+        expect(hashedPaths.last, first.filePath);
+        expect(await markerFor(first).exists(), isFalse);
+        expect(await file.exists(), isFalse);
+      });
+
+      test('re-hashes when the marker is missing or incomplete', () async {
+        final first = await download();
+        final marker = markerFor(first);
+        final previous = await marker.readAsString();
+        final temporary = File('${marker.path}.0123456789abcdef.tmp');
+        await temporary.writeAsString(previous);
+        await marker.delete();
+
+        expect((await cached()).sha256, digest);
+        expect(hashedPaths, hasLength(2));
+        await marker.writeAsString('{"schema_version":');
+
+        expect((await cached()).sha256, digest);
+        expect(hashedPaths, hasLength(3));
+        expect(jsonDecode(await marker.readAsString()), jsonDecode(previous));
+        expect((await cached()).sha256, digest);
+        expect(hashedPaths, hasLength(3));
+      });
+
+      test(
+        'marker publication failure leaves no partial published marker',
+        () async {
+          final first = await download();
+          final marker = markerFor(first);
+          await marker.delete();
+          final blocker = await Directory(marker.path).create();
+          await File(path.join(blocker.path, 'keep')).writeAsString('keep');
+
+          expect((await cached()).sha256, digest);
+          expect(hashedPaths, hasLength(2));
+          expect(
+            await FileSystemEntity.type(marker.path),
+            FileSystemEntityType.directory,
+          );
+          expect(
+            await marker.parent
+                .list()
+                .map((entry) => entry.path)
+                .any(
+                  (entryPath) =>
+                      entryPath.startsWith('${marker.path}.') &&
+                      entryPath.endsWith('.tmp'),
+                ),
+            isFalse,
+          );
+        },
+      );
+
+      test(
+        'unpins a refreshed entry and removes its verification marker',
+        () async {
+          final first = await download();
+          final marker = markerFor(first);
+          final previous = await marker.readAsString();
+          final refreshed = await manager.ensureModel(
+            source,
+            options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+          );
+
+          expect(refreshed.sha256, isNull);
+          expect(await marker.exists(), isFalse);
+          await marker.writeAsString(previous);
+          expect((await cached()).sha256, isNull);
+          expect(hashedPaths, hasLength(1));
+
+          await manager.remove(source.cacheKey);
+          expect(await marker.exists(), isFalse);
+        },
+      );
+
+      for (final rootKind in [
+        'shared',
+        'user-selected',
+        'per-load',
+        'auto-global',
+      ]) {
+        test('$rootKind root neither trusts nor writes markers', () async {
+          final first = await download();
+          final marker = markerFor(first);
+          final previous = await marker.readAsString();
+          final previousGlobal =
+              DefaultModelDownloadManager.globalCacheDirectory;
+          addTearDown(
+            () => DefaultModelDownloadManager.globalCacheDirectory =
+                previousGlobal,
+          );
+          DefaultModelDownloadManager.globalCacheDirectory = tempDir.path;
+          manager = switch (rootKind) {
+            'shared' => DefaultModelDownloadManager.sharedCache(
+              cacheDirectory: tempDir.path,
+            ),
+            'user-selected' => DefaultModelDownloadManager.userSelected(
+              cacheDirectory: tempDir.path,
+            ),
+            'auto-global' => DefaultModelDownloadManager.auto(
+              platform: ModelCachePlatform.android,
+            ),
+            _ => manager,
+          };
+          final options = ModelLoadOptions(
+            cachePolicy: ModelCachePolicy.cacheOnly,
+            cacheDirectory: rootKind == 'per-load' ? tempDir.path : null,
+            sha256: digest,
+          );
+          expect(
+            (await manager.ensureModel(source, options: options)).sha256,
+            digest,
+          );
+          expect(hashedPaths, hasLength(2));
+          expect(await marker.readAsString(), previous);
+
+          await marker.delete();
+          expect(
+            (await manager.ensureModel(source, options: options)).sha256,
+            digest,
+          );
+          expect(hashedPaths, hasLength(3));
+          expect(await marker.exists(), isFalse);
+        });
+      }
     });
 
     test('local paths holding %, # and ? resolve to the same file', () async {
