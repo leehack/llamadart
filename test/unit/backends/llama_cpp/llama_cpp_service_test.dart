@@ -1665,6 +1665,26 @@ void main() {
       );
     });
 
+    test('reports missing MTP layers when no draft model is supplied', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(),
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('MTP layers'),
+              contains('SpeculativeDecodingConfig.mtp(draftModel:'),
+            ),
+          ),
+        ),
+      );
+    });
+
     test('reports DSpark native version skew as a typed failure', () {
       expect(
         () => service.debugThrowSpeculativeInitFailureForTesting(

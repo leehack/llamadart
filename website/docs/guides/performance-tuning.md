@@ -196,6 +196,19 @@ in production.
 - On llama.cpp, native or WebGPU, speculative decoding is text-only and cannot
   be combined with `thinkingBudget` or `grammar`.
 
+For native llama.cpp, Unsloth's Gemma 4 E2B target GGUFs ship with a separate
+`gemma4-assistant` drafter. Pass it as
+`SpeculativeDecodingConfig.mtp(draftModel: ModelSource.path(...))`.
+Use `loadMtp` only for MTP tensors embedded in the target GGUF.
+[Gemma 4 E2B drafter](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/main/mtp-gemma-4-E2B-it.gguf).
+
+Leave MTP off by default for Gemma 4 E2B on Android. In the November 29, 2026
+DDP Pixel runs, llama.cpp CPU warm decode with four threads fell from 15.7 to
+13.2 tokens/s on Pixel 9 Pro, from 25.1 to 19.1 on Pixel 11, and from 17.2 to
+9.6 on Pixel 11 Pro with three draft tokens. LiteRT-LM CPU was also slower
+with MTP on all three phones. At three or more draft tokens, output can differ
+from plain greedy decoding. [DDP Pixel runs](https://github.com/leehack/llamadart/issues/2424).
+
 `(await engine.capabilities).speculativeDecodingStrategies` reports the
 strategies the loaded runtime runs.
 
@@ -204,7 +217,7 @@ strategies the loaded runtime runs.
 
 | Constructor | Upstream type | Draft model |
 | --- | --- | --- |
-| `mtp(...)` | `draft-mtp` | Optional `draftModel`; without it, load the target with `ModelParams(loadMtp: true)` |
+| `mtp(...)` | `draft-mtp` | `draftModel`, or a target with embedded MTP layers loaded with `ModelParams(loadMtp: true)` |
 | `draftSimple(...)` | `draft-simple` | `draftModel`; generation throws without one |
 | `draftEagle3(...)` | `draft-eagle3` | `draftModel`; generation throws without one |
 | `draftDflash(...)` | `draft-dflash` | `draftModel`; generation throws without one |

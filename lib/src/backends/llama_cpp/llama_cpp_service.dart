@@ -5612,6 +5612,15 @@ class LlamaCppService {
   LlamaUnsupportedException _speculativeInitFailure(
     _LlamaCppSpeculativeConfig config,
   ) {
+    if (config.usesMtp && config.draftModelPath == null) {
+      return LlamaUnsupportedException(
+        'llama.cpp speculative decoding (${config.typeNames}) could not '
+        'initialize for this model/context. Without an external drafter, '
+        'the target GGUF must contain compatible MTP layers. If it has no '
+        'usable MTP layers, provide a compatible external draft GGUF with '
+        'SpeculativeDecodingConfig.mtp(draftModel: ...).',
+      );
+    }
     final strategyHint = config.usesDspark
         ? 'DSpark requires leehack/llamadart-native@$_minimumDsparkNativeTag '
               'or a newer ABI-compatible native build with DSpark '

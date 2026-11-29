@@ -2094,8 +2094,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'gemma4-mtp-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Smoke-test Gemma 4 bundled MTP speculative decoding against a real '
-          'GGUF model.',
+          'Print plain and MTP results or the MTP error for Gemma 4 GGUF with '
+          'an external drafter.',
       requiresDevice: false,
       stepsBuilder: (context) {
         return [
