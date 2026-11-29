@@ -616,7 +616,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// available here. The model has no file name, so the Android workaround
   /// that keeps the projector of a Qwen3.5-0.8B file on the CPU reads the
   /// GGUF's `general.name` and `general.basename` instead. Like [setModel], a
-  /// failure leaves nothing loaded, and the old model is unloaded first.
+  /// failure leaves nothing loaded, and the old model is unloaded first, but
+  /// arguments [setModel] would reject before loading ([params] included) are
+  /// rejected before the old model is unloaded.
   ///
   /// Throws:
   /// - [LlamaUnsupportedException] on Windows, with a backend that cannot
@@ -693,6 +695,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         'LlamaBackend() on a native platform other than Windows, or load the '
         'model by path with setModel after copying it to a local file.',
       );
+    }
+    _rejectGgufLoadParams(params);
+    if (backend case final BackendLoadCheck check) {
+      check.checkLoad(params, ModelFormat.gguf);
     }
     if (params.loras.any((lora) => lora.source != null)) {
       throw LlamaUnsupportedException(
@@ -886,6 +892,23 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     );
   }
 
+  void _rejectGgufLoadParams(ModelParams params) {
+    if (params.device == ComputeDevice.npu) {
+      throw LlamaUnsupportedException(
+        'ComputeDevice.npu is not available for llama.cpp, which runs GGUF '
+        'models: only LiteRT-LM on Android has an NPU backend. Use '
+        'ComputeDevice.auto, cpu or gpu.',
+      );
+    }
+    checkModelParamsTypeFor(params, LlamaRuntime.llamaCpp);
+    if (params.liteRtLmEmbeddingEngine) {
+      throw LlamaUnsupportedException(
+        'ModelParams.liteRtLmEmbeddingEngine applies only to LiteRT-LM '
+        'models; llama.cpp GGUF models embed through their own context.',
+      );
+    }
+  }
+
   /// Throws [LlamaUnsupportedException] for what [setModel] can reject from
   /// its arguments alone, reading the model as [format]. Otherwise returns
   /// why the backend cannot tell before the load, or null when it checked.
@@ -905,19 +928,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       throw LlamaUnsupportedException(_liteRtLmProjectorUnsupportedReason);
     }
     if (model.projector != null) _requireMultimodalBackend();
-    if (params.device == ComputeDevice.npu && format == ModelFormat.gguf) {
-      throw LlamaUnsupportedException(
-        'ComputeDevice.npu is not available for llama.cpp, which runs GGUF '
-        'models: only LiteRT-LM on Android has an NPU backend. Use '
-        'ComputeDevice.auto, cpu or gpu.',
-      );
-    }
-    if (format != null) checkModelParamsTypeFor(params, format.runtime);
-    if (params.liteRtLmEmbeddingEngine && format == ModelFormat.gguf) {
-      throw LlamaUnsupportedException(
-        'ModelParams.liteRtLmEmbeddingEngine applies only to LiteRT-LM '
-        'models; llama.cpp GGUF models embed through their own context.',
-      );
+    if (format == ModelFormat.gguf) {
+      _rejectGgufLoadParams(params);
+    } else if (format != null) {
+      checkModelParamsTypeFor(params, format.runtime);
     }
     if (source.format case final declared?) _checkBackendLoads(declared);
     final unchecked = candidate is BackendLoadCheck

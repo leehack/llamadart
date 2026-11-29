@@ -503,6 +503,39 @@ void main() {
     });
   });
 
+  group('vocabulary without byte fallback', () {
+    // llama.cpp tokenizes the suffix of a multi-character breaker and throws
+    // std::out_of_range for a byte the SPM vocabulary has no token for; the
+    // native barrier turns that into a typed error instead of ending the
+    // process.
+    test('a multi-character breaker throws LlamaInferenceException', () async {
+      final dir = Directory.systemTemp.createTempSync('llamadart_dry_nobyte_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = writeSyntheticLlamaGguf(
+        '${dir.path}/model.gguf',
+        eosTokenId: _eos,
+        byteFallback: false,
+      ).path;
+      final engine = LlamaEngine(LlamaBackend());
+      addTearDown(engine.dispose);
+      await engine.loadModel(path, modelParams: _modelParams);
+
+      await expectLater(
+        engine.generate(
+          'ab',
+          params: _dry.copyWith(drySequenceBreakers: const ['az']),
+        ),
+        emitsError(
+          isA<LlamaInferenceException>().having(
+            (e) => e.message,
+            'message',
+            contains('llama_sampler_init_dry'),
+          ),
+        ),
+      );
+    });
+  });
+
   group('masked candidates', () {
     const abGrammar = 'root ::= "a"+';
     const budget = ThinkingBudget(
