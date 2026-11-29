@@ -291,10 +291,16 @@ class _FailingInference extends FakeInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     calls++;
     if (fail) throw StateError('Forced load failure');
-    await super.loadModel(assets: assets, settings: settings, isWeb: isWeb);
+    await super.loadModel(
+      assets: assets,
+      settings: settings,
+      isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
+    );
   }
 }
 
@@ -334,6 +340,7 @@ class _HeldLoadInference extends _ProgressInference {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     progress(assets.descriptor, null, 'Loading local model...');
     entered.complete();

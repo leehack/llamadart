@@ -94,6 +94,7 @@ class RecordingInferencePort implements StudioInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     final params = settings.toModelParams(
       format: assets.descriptor.format,
@@ -108,7 +109,12 @@ class RecordingInferencePort implements StudioInferencePort {
         'batch_threads': params.numberOfThreadsBatch,
     };
     diagnostics.record('load_requested', {'engine_options': options});
-    await delegate.loadModel(assets: assets, settings: settings, isWeb: isWeb);
+    await delegate.loadModel(
+      assets: assets,
+      settings: settings,
+      isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
+    );
     loadedSettings = settings;
     loadedEngineOptions = options;
     diagnostics.record('load_completed', {

@@ -16,6 +16,170 @@ import 'studio_widget_test_helpers.dart';
 import 'test_io_helper.dart';
 
 void main() {
+  Future<void> showHardware(
+    WidgetTester tester,
+    StudioRuntimeSnapshot snapshot,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1360, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final deps = await buildTestDeps(
+      inferencePort: FakeInferencePort(snapshot: snapshot),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Hardware reports and copies the applied configuration', (
+    tester,
+  ) async {
+    final clipboard = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clipboard.add(call.arguments);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await showHardware(tester, appliedConfigurationFixture);
+
+    expect(find.text('Applied configuration'), findsOneWidget);
+    expect(find.text('Backend'), findsOneWidget);
+    expect(find.text('CPU'), findsOneWidget);
+    expect(find.text('Device'), findsOneWidget);
+    expect(find.text('Auto → CPU'), findsOneWidget);
+    expect(find.text('Threads (decode / batch)'), findsOneWidget);
+    expect(find.text('4 / 8'), findsOneWidget);
+    expect(find.text('Context'), findsOneWidget);
+    expect(find.text('2048 · Auto-Tune from 8192'), findsOneWidget);
+    expect(find.text('GPU layer target'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+    expect(
+      find.textContaining('GPU device refused', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('PowerVR Rogue GE8320', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('exceeded available GPU memory', findRichText: true),
+      findsNothing,
+    );
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pump();
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Applied configuration:.*4 / 8', dotAll: true),
+        ),
+        findsOneWidget,
+      );
+    } finally {
+      semantics.dispose();
+    }
+
+    await tester.tap(find.byTooltip('Copy configuration'));
+    await tester.pump();
+    final platform = kIsWeb ? 'Web' : defaultTargetPlatform.name;
+    expect(clipboard, [
+      {
+        'text': <String>[
+          'Applied configuration',
+          'Runtime: llama.cpp',
+          'Platform: $platform',
+          'Backend: CPU',
+          'Device: Auto → CPU',
+          'Threads (decode / batch): 4 / 8',
+          'Context: 2048 · Auto-Tune from 8192',
+          'GPU layer target: 0',
+          '- GPU device refused. Vulkan is disabled on PowerVR Rogue GE8320 due to driver instability.',
+          '- GPU memory fit adjusted the load. The requested configuration exceeded available GPU memory.',
+        ].join('\n'),
+      },
+    ]);
+    await tester.tap(find.text('+1 more'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('exceeded available GPU memory', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'Hardware explains provisional LiteRT-LM and unverified NPU placement',
+    (tester) async {
+      await showHardware(
+        tester,
+        const StudioRuntimeSnapshot(
+          phase: StudioEnginePhase.ready,
+          activeModelLabel: 'Gemma',
+          loadReport: LlamaLoadReport(
+            runtime: LlamaRuntime.liteRtLm,
+            requestedDevice: ComputeDevice.npu,
+            device: ComputeDevice.npu,
+            backendName: 'LiteRT-LM (NPU)',
+            gpuLayers: 99,
+            contextSize: 2048,
+            threads: null,
+            threadsBatch: null,
+            isProvisional: true,
+            adjustments: [
+              LlamaLoadAdjustment(
+                kind: LlamaLoadAdjustmentKind.devicePlacementUnverified,
+                message: 'Inference may run on CPU (issue #2398).',
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(find.text('Pending first generation'), findsOneWidget);
+      expect(find.text('runtime default'), findsOneWidget);
+      expect(find.text('NPU'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'NPU placement is not confirmed',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('may run on CPU (issue #2398)', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Hardware shows snapshot values when the engine has no report', (
+    tester,
+  ) async {
+    await showHardware(
+      tester,
+      const StudioRuntimeSnapshot(
+        phase: StudioEnginePhase.ready,
+        activeModelLabel: 'Web model',
+        backendName: 'WebGPU',
+        resolvedContextSize: 4096,
+        resolvedGpuLayers: 99,
+        autoTunedFromContextSize: 4096,
+      ),
+    );
+    expect(find.text('Applied configuration'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('inspector_hardware_list')),
+        matching: find.text('WebGPU'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('4096'), findsOneWidget);
+    expect(find.text('99'), findsOneWidget);
+    expect(find.text('Threads (decode / batch)'), findsNothing);
+    expect(find.textContaining('Auto-Tune from'), findsNothing);
+    expect(find.text('Pending first generation'), findsNothing);
+  });
+
   testWidgets(
     'Model Hub, Speech Studio, and Image Studio workspaces render and run actions cleanly',
     (WidgetTester tester) async {

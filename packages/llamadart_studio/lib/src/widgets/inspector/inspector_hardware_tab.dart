@@ -68,33 +68,16 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  StudioPillBadge(
-                    label: 'Backend: ${runtime.backendName}',
-                    monospace: true,
-                  ),
-                  if (runtime.resolvedContextSize != null)
-                    StudioPillBadge(
-                      label: 'Context ${runtime.resolvedContextSize}',
-                      monospace: true,
-                    ),
-                  if (runtime.resolvedGpuLayers != null)
-                    StudioPillBadge(
-                      label: 'GPU layer target ${runtime.resolvedGpuLayers}',
-                      monospace: true,
-                    ),
-                  if (hasUnappliedChanges)
-                    StudioPillBadge(
-                      label: 'Reload required',
-                      icon: Icons.pending_actions_rounded,
-                      foreground: palette.amber,
-                    ),
-                ],
-              ),
+              if (runtime.isReady)
+                _AppliedConfigurationCard(runtime: runtime, isWeb: deps.isWeb),
+              if (hasUnappliedChanges) ...<Widget>[
+                const SizedBox(height: 8),
+                StudioPillBadge(
+                  label: 'Reload required',
+                  icon: Icons.pending_actions_rounded,
+                  foreground: palette.amber,
+                ),
+              ],
               if (vramRatio != null) ...<Widget>[
                 const SizedBox(height: 10),
                 Text(

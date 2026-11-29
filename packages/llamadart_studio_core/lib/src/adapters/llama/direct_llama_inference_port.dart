@@ -152,6 +152,7 @@ class DirectLlamaInferencePort
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     final projectorSource = assets.companionSources['projector'];
     await _loadInternal(
@@ -159,6 +160,7 @@ class DirectLlamaInferencePort
       model: LlamaModel(assets.primarySource, projector: projectorSource),
       settings: settings,
       isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
     );
   }
 
@@ -185,6 +187,7 @@ class DirectLlamaInferencePort
     required LlamaModel model,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) {
     return _lifecycleLock.synchronized(() async {
       await _cancelAndDrainActiveOperation();
@@ -194,6 +197,8 @@ class DirectLlamaInferencePort
           phase: StudioEnginePhase.loading,
           activeDescriptor: descriptor,
           activeModelLabel: descriptor.name,
+          clearLoadReport: true,
+          clearAutoTunedFromContextSize: true,
           clearLoadProgress: true,
           statusMessage: 'Initializing ${descriptor.name}...',
           clearErrorMessage: true,
@@ -259,6 +264,7 @@ class DirectLlamaInferencePort
         final devices = await _safeDevices();
         final metadata = await _safeMetadata();
         final perf = await _safePerf();
+        final loadReport = await _safeLoadReport();
 
         _runtimeStore.set(
           StudioRuntimeSnapshot(
@@ -270,6 +276,8 @@ class DirectLlamaInferencePort
             capabilities: capabilities,
             resolvedContextSize: resolvedCtx,
             resolvedGpuLayers: resolvedLayers,
+            loadReport: loadReport,
+            autoTunedFromContextSize: autoTunedFromContextSize,
             loadedEngineSignature: tunedSettings.engineLoadSignature(
               isWeb: isWeb,
             ),
@@ -307,6 +315,8 @@ class DirectLlamaInferencePort
             clearActiveDescriptor: true,
             clearActiveModelLabel: true,
             clearCapabilities: true,
+            clearLoadReport: true,
+            clearAutoTunedFromContextSize: true,
             clearLoadedEngineSignature: true,
             clearPerfContext: true,
             clearErrorMessage: true,
@@ -944,9 +954,13 @@ class DirectLlamaInferencePort
 
     stopwatch.stop();
     final perf = await _safePerf();
-    if (perf != null) {
+    // LiteRT-LM can settle on a different device during its first generation.
+    final loadReport = await _safeLoadReport();
+    if (perf != null || loadReport != null) {
       _runtimeStore.update(
-        (StudioRuntimeSnapshot s) => s.copyWith(perfContext: perf),
+        (StudioRuntimeSnapshot s) => s.isReady
+            ? s.copyWith(perfContext: perf, loadReport: loadReport)
+            : s,
       );
     }
 

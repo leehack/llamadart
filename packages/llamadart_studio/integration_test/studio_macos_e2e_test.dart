@@ -1163,6 +1163,7 @@ class _NoOpInferencePort implements StudioInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {}
 
   @override

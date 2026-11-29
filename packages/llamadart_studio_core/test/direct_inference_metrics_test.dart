@@ -16,6 +16,8 @@ void main() {
     _MetricsBackend backend, {
     StudioSettings settings = _settings,
     ToolDefinition? tool,
+    void Function(StudioRuntimeSnapshot)? onLoaded,
+    void Function(StudioRuntimeSnapshot)? onCompleted,
   }) async {
     final directory = await Directory.systemTemp.createTemp('studio_metrics_');
     addTearDown(() => directory.delete(recursive: true));
@@ -43,7 +45,8 @@ void main() {
       isWeb: false,
     );
     expect(port.engine.runtime, backend.runtime);
-    return port
+    onLoaded?.call(port.runtimeStore.state);
+    final events = await port
         .streamTurn(
           StudioTurnRequest(
             history: [
@@ -60,7 +63,47 @@ void main() {
           ),
         )
         .toList();
+    onCompleted?.call(port.runtimeStore.state);
+    return events;
   }
+
+  test(
+    'refreshes the provisional load report when the first turn settles',
+    () async {
+      await runTurn(
+        _LoadReportingBackend(),
+        onLoaded: (snapshot) {
+          expect(snapshot.loadReport?.isProvisional, isTrue);
+          expect(snapshot.loadReport?.device, ComputeDevice.gpu);
+        },
+        onCompleted: (snapshot) {
+          expect(snapshot.loadReport?.isProvisional, isFalse);
+          expect(snapshot.loadReport?.device, ComputeDevice.cpu);
+          expect(
+            snapshot.loadReport?.adjustments.single.kind,
+            LlamaLoadAdjustmentKind.gpuEngineFallback,
+          );
+        },
+      );
+    },
+  );
+
+  test(
+    'a failed load-report probe leaves load and generation usable',
+    () async {
+      final backend = _LoadReportingBackend(failProbe: true);
+      final events = await runTurn(
+        backend,
+        onLoaded: (snapshot) {
+          expect(snapshot.isReady, isTrue);
+          expect(snapshot.loadReport, isNull);
+        },
+        onCompleted: (snapshot) => expect(snapshot.loadReport, isNull),
+      );
+      expect(events.whereType<StudioTurnCompletedEvent>(), hasLength(1));
+      expect(backend.probes, 2);
+    },
+  );
 
   test(
     'LiteRT-LM uses evaluated tokens and decode time without usage',
@@ -145,6 +188,39 @@ void main() {
     expect(events.whereType<StudioThinkingDeltaEvent>(), hasLength(1));
     _expectChunkMetrics(events, 3);
   });
+}
+
+class _LoadReportingBackend extends _MetricsBackend
+    implements BackendLoadReporting {
+  _LoadReportingBackend({this.failProbe = false}) : super(evalMs: null);
+
+  final bool failProbe;
+  int probes = 0;
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    probes++;
+    if (failProbe) throw StateError('Load-report probe unavailable');
+    final provisional = runs == 0;
+    return LlamaLoadReport(
+      runtime: runtime,
+      requestedDevice: ComputeDevice.auto,
+      device: provisional ? ComputeDevice.gpu : ComputeDevice.cpu,
+      backendName: provisional ? 'GPU' : 'CPU',
+      gpuLayers: provisional ? ModelParams.maxGpuLayers : 0,
+      contextSize: 4096,
+      threads: provisional ? null : 4,
+      threadsBatch: null,
+      isProvisional: provisional,
+      adjustments: [
+        if (!provisional)
+          const LlamaLoadAdjustment(
+            kind: LlamaLoadAdjustmentKind.gpuEngineFallback,
+            message: 'GPU initialization failed. The CPU retry succeeded.',
+          ),
+      ],
+    );
+  }
 }
 
 StudioTurnMetrics _metrics(List<StudioTurnEvent> events) =>

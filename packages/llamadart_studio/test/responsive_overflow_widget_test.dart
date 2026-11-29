@@ -10,6 +10,45 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
+  testWidgets('Applied configuration wraps at 360 dp with large text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final deps = await buildTestDeps(
+      isMobile: true,
+      inferencePort: FakeInferencePort(snapshot: appliedConfigurationFixture),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toggle_inspector_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Applied configuration'), findsOneWidget);
+    final more = find.text('+1 more');
+    await tester.scrollUntilVisible(
+      more,
+      160,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('inspector_hardware_list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('exceeded available GPU memory', findRichText: true),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Zero RenderFlex overflows across all workspaces, inspector tabs, and modals from 320px to 1120px',
     (WidgetTester tester) async {
