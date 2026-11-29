@@ -587,7 +587,7 @@ void main() {
     });
 
     test(
-      'streamTurn falls back when backend throws LlamaUnsupportedException for speculative decoding and strips speculative on multimodal history',
+      'streamTurn reports only typed MTP failures and preserves silent retries',
       () async {
         final tempDir = await Directory.systemTemp.createTemp(
           'studio_spec_test_',
@@ -595,7 +595,12 @@ void main() {
         final dummyFile = File('${tempDir.path}/gemma-4-test.gguf')
           ..writeAsBytesSync(<int>[0x47, 0x47, 0x55, 0x46]);
 
-        final backend = FakeSpeculativeFallbackBackend();
+        final mtpFailure = LlamaSpeculativeDecodingUnsupportedException(
+          'Speculative session setup failed.',
+          strategies: [SpeculativeDecodingStrategy.mtp],
+        );
+        final backend = FakeSpeculativeFallbackBackend()
+          ..speculativeFailure = mtpFailure;
         final port = DirectLlamaInferencePort(backend: backend);
         addTearDown(() => tempDir.delete(recursive: true));
         addTearDown(port.dispose);
@@ -704,7 +709,7 @@ void main() {
 
         backend
           ..recordedSpeculativeFlags.clear()
-          ..rejectSpeculative = false;
+          ..speculativeFailure = null;
         final supportedEvents = await port.streamTurn(textRequest).toList();
         expect(backend.recordedSpeculativeFlags, <bool>[true]);
         expect(
@@ -720,10 +725,36 @@ void main() {
           'hello',
         );
 
+        for (final failure in [
+          LlamaUnsupportedException('Canonical JSON Schema is unsupported.'),
+          LlamaUnsupportedException(
+            'This native build lacks the speculative API.',
+          ),
+          LlamaSpeculativeDecodingUnsupportedException(
+            'Speculative session setup failed.',
+            strategies: [SpeculativeDecodingStrategy.ngramSimple],
+          ),
+        ]) {
+          backend
+            ..recordedSpeculativeFlags.clear()
+            ..speculativeFailure = failure;
+          final events = await port.streamTurn(textRequest).toList();
+          expect(backend.recordedSpeculativeFlags, <bool>[true, false]);
+          expect(
+            events.whereType<StudioSpeculativeFallbackEvent>(),
+            isEmpty,
+            reason: failure.message,
+          );
+          expect(
+            events.whereType<StudioTurnCompletedEvent>().single.result.text,
+            'hello',
+          );
+        }
+
         await port.unloadModel();
         backend
           ..architecture = 'qwen3'
-          ..rejectSpeculative = true;
+          ..speculativeFailure = mtpFailure;
         await port.loadModel(assets: assets, settings: settings, isWeb: false);
         final otherModelEvents = await port.streamTurn(textRequest).toList();
         final otherModelFallback = otherModelEvents
