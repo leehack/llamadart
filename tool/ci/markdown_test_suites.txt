@@ -8,6 +8,7 @@ test/unit/tooling/companion_release_workflow_scripts_test.dart
 test/unit/tooling/docs_changelog_drift_test.dart
 test/unit/tooling/docs_version_cut_test.dart
 test/unit/tooling/genkit_doc_floor_test.dart
+test/unit/tooling/genkit_llamadart_ceiling_pin_test.dart
 test/unit/tooling/genkit_package_staging_test.dart
 test/unit/tooling/genkit_release_routing_test.dart
 test/unit/tooling/hf_space_deploy_test.dart
