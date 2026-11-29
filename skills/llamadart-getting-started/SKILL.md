@@ -155,8 +155,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   `LlamaException`, copy the file into the app cache and `setModel` that path.
   A pipe from a streaming provider throws `LlamaArgumentException`, a split
   GGUF or a GGUF at an offset `LlamaModelException`; projectors, LoRA adapters
-  and `gpuMemoryFit` stay path-based, and the file-name-keyed Android
-  Qwen3.5-0.8B CPU-projector workaround does not apply.
+  and `gpuMemoryFit` stay path-based. The Android Qwen3.5-0.8B CPU-projector
+  workaround matches the GGUF's `general.name`, `general.basename` and
+  `general.size_label` instead of a file name.
 - `setModel` replaces the loaded model; do not call `unloadModel()` first.
   `unloadModel()` only frees the model without loading another. Neither
   queues: while a `setModel` runs, another `setModel` or an `unloadModel`
