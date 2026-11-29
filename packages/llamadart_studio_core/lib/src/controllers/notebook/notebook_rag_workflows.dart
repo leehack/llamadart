@@ -151,12 +151,15 @@ extension NotebookRagWorkflows on NotebookController {
       }
 
       watch.stop();
+      final answer = answerBuf.toString();
       _store.update(
         (NotebookState s) => s.copyWith(
           isAnsweringNotebook: false,
-          notebookAnswerText: answerBuf.toString(),
+          notebookAnswerText: answer,
           notebookAnswerElapsedMs: watch.elapsedMilliseconds,
-          speculativeFallbackNotice: speculativeFallbackNotice,
+          speculativeFallbackNotice: answer.trim().isEmpty
+              ? ''
+              : speculativeFallbackNotice,
         ),
       );
     } catch (error) {

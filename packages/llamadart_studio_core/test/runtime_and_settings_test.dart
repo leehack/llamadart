@@ -615,14 +615,11 @@ void main() {
           thinkingEnabled: true,
         );
 
-        await port.loadModel(
-          assets: ResolvedModelAssets(
-            descriptor: descriptor,
-            primarySource: ModelSource.parse(dummyFile.path),
-          ),
-          settings: settings,
-          isWeb: false,
+        final assets = ResolvedModelAssets(
+          descriptor: descriptor,
+          primarySource: ModelSource.parse(dummyFile.path),
         );
+        await port.loadModel(assets: assets, settings: settings, isWeb: false);
 
         // Text-only turn: first call requests speculative decoding, backend
         // throws LlamaUnsupportedException, port retries cleanly without it.
@@ -722,6 +719,18 @@ void main() {
               .text,
           'hello',
         );
+
+        await port.unloadModel();
+        backend
+          ..architecture = 'qwen3'
+          ..rejectSpeculative = true;
+        await port.loadModel(assets: assets, settings: settings, isWeb: false);
+        final otherModelEvents = await port.streamTurn(textRequest).toList();
+        final otherModelFallback = otherModelEvents
+            .whereType<StudioSpeculativeFallbackEvent>()
+            .single;
+        expect(otherModelFallback.requestedMode, StudioSpeculativeMode.mtp);
+        expect(otherModelFallback.hint, isNull);
       },
     );
   });

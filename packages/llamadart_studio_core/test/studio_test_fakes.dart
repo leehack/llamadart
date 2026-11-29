@@ -331,6 +331,7 @@ class DummyPlaygroundPort implements StudioPlaygroundPort {
 
 class FakeSpeculativeFallbackBackend implements LlamaBackend {
   bool rejectSpeculative = true;
+  String architecture = 'gemma4';
   final List<bool> recordedSpeculativeFlags = <bool>[];
   bool _ready = false;
 
@@ -400,7 +401,7 @@ class FakeSpeculativeFallbackBackend implements LlamaBackend {
 
   @override
   Future<Map<String, String>> modelMetadata(int modelHandle) async =>
-      const <String, String>{'general.architecture': 'gemma4'};
+      <String, String>{'general.architecture': architecture};
 
   @override
   Future<String> getBackendName() async => 'Metal';
