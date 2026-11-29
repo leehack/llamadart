@@ -883,6 +883,19 @@ version is at least 1): a `v1.1.0` override lacks them, keeps loading by path,
 and makes `LlamaEngine.setModelFromFileDescriptor` throw
 `LlamaUnsupportedException` naming `v1.1.0-1`.
 
+The `v1.1.0-2` wrapper rebuild also keeps the upstream commit, so admission is
+unchanged. It adds `llama_dart_threadpool_api_version` and
+`llama_dart_context_attach_threadpool`: a persistent ggml CPU threadpool for a
+context, which the wrapper frees after the context. The core attaches it
+right after it creates a context through the optional `ContextThreadpoolApi`
+probe (`lib/src/backends/llama_cpp/context_threadpool_api.dart`: both
+functions resolve and the version is at least 1). A `v1.1.0` or `v1.1.0-1`
+override lacks them and keeps ggml's per-compute pool, so it loads and
+generates as before, slowly on kernels where the fresh workers share a core.
+Admission and the Apple companion rule are the ones above: the pin moved from
+`v1.1.0-1` to `v1.1.0-2` without bumping a companion version, and the sync set
+the companion's next release for release prep.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

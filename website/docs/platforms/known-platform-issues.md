@@ -272,6 +272,15 @@ feature. For which runtime supports which feature, see the
   Keep `auto` or `cpu` on Android unless the app has validated Vulkan on its
   target devices.
 
+- Android llama.cpp CPU generation on Tensor G6 (Pixel 11 and 11 Pro, Linux
+  6.12) fell to about 4 tokens per second with a native runtime older than
+  `v1.1.0-2`: ggml started and joined a worker pool for every graph compute,
+  and the fresh workers of each compute stacked onto one core. From
+  `v1.1.0-2` llamadart gives each context a persistent pool, and the same
+  devices generate at about 55 tokens per second (Pixel 9 Pro: about 24 to
+  37). A custom `v1.1.0` or `v1.1.0-1` runtime override keeps the slow path.
+  See [llamadart-native#251](https://github.com/leehack/llamadart-native/pull/251).
+
 ## Vulkan and the web
 
 - Some Vulkan drivers crash in the cooperative-matrix path; see

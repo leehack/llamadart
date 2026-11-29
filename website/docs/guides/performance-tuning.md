@@ -72,7 +72,9 @@ const modelParams = LlamaCppModelParams(
   measuring. Set them explicitly under a container CPU limit (`docker --cpus`,
   `--cpuset-cpus`, Kubernetes CPU limits) or CPU affinity (`taskset`): Dart
   still reports the host's cores there, and more threads than usable cores
-  can make inference tens of times slower.
+  can make inference tens of times slower. From `llamadart-native` `v1.1.0-2`
+  each llama.cpp context keeps persistent CPU worker threads sized by these
+  counts for its lifetime, instead of starting a pool for every graph compute.
 - `batchSize` / `microBatchSize`: native decoder models start at the
   llama.cpp-aligned caps of `2048` and `512`. Lower `microBatchSize` first
   (for example to `256` or `128`) when memory or GPU stability is tight;
@@ -341,7 +343,7 @@ the same module's `Engine`, `Backend` and `SpeculativeDecodingMode` exports.
 
 DSpark (`SpeculativeDecodingConfig.draftDspark(draftModel: ...)`) is an
 experimental, opt-in llama.cpp external-draft strategy mapped to upstream
-`draft-dspark`. The default `v1.1.0-1` runtime supports it, including
+`draft-dspark`. The default `v1.1.0-2` runtime supports it, including
 speculators-format checkpoints. Native recurrent/hybrid target pairs such as
 LFM2 remain subject to the rollback restriction above. It is never
 selected automatically, and support still depends on the target, draft and

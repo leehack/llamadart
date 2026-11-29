@@ -6,6 +6,7 @@ import '../../core/exceptions.dart';
 import '../../hook/native_release_pins.dart';
 import '../isolate_shutdown_releases.dart';
 import 'bindings.dart';
+import 'context_threadpool_api.dart';
 import 'load_param_helpers.dart';
 import 'native_barrier_api.dart';
 import 'llama_cpp_raw_bindings.dart' as raw_bindings;
@@ -581,6 +582,33 @@ final class LlamaCppObjectCalls {
 
   final ModelFdApi? Function()? _modelFdResolver;
 
+  /// The persistent CPU threadpool, or `null` when the runtime lacks it or is
+  /// older than [ExitTeardownApi.minimumNativeRelease]: the pools belong to a
+  /// tracked context, so [upstream] has none. A runtime without it keeps
+  /// ggml's per-compute pool.
+  late final ContextThreadpoolApi? contextThreadpool = exit == null
+      ? null
+      : _contextThreadpoolResolver != null
+      ? _contextThreadpoolResolver()
+      : ContextThreadpoolApi.tryResolve(isWindows: failures.isWindows);
+
+  final ContextThreadpoolApi? Function()? _contextThreadpoolResolver;
+
+  /// Gives [context] persistent CPU threadpools sized from the thread counts
+  /// it was created with, and returns what the runtime reported.
+  ///
+  /// Returns `null` without the runtime support. Never throws for a refusal:
+  /// the context works without pools, only slower on some kernels.
+  ContextThreadpoolStatus? attachContextThreadpool(
+    Pointer<llama_context> context,
+  ) {
+    final api = contextThreadpool;
+    if (api == null) return null;
+    return ContextThreadpoolStatus.fromValue(
+      api.attachThreadpool(context, ContextThreadpoolApi.poll),
+    );
+  }
+
   /// [modelFd], or throws [LlamaUnsupportedException] naming the platform or
   /// runtime condition and the required native release.
   ModelFdApi requireModelFd() =>
@@ -1046,10 +1074,12 @@ final class LlamaCppObjectCalls {
     required this.adapterLoraInit,
     LlamaCppMixedBatchApi? Function()? mixedBatchResolver,
     ModelFdApi? Function()? modelFdResolver,
+    ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
   }) : _mixedBatchResolver = mixedBatchResolver,
        _modelFdResolver = modelFdResolver,
+       _contextThreadpoolResolver = contextThreadpoolResolver,
        _modelInputWidth = modelInputWidth ?? llama_model_n_embd_inp,
        _contextSequenceCapacity = contextSequenceCapacity ?? llama_n_ctx_seq;
 
@@ -1067,6 +1097,7 @@ final class LlamaCppObjectCalls {
     bool isWindows = false,
     LlamaCppMixedBatchApi? Function()? mixedBatchResolver,
     ModelFdApi? Function()? modelFdResolver,
+    ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
   }) {
@@ -1077,6 +1108,7 @@ final class LlamaCppObjectCalls {
       failures: failures,
       mixedBatchResolver: mixedBatchResolver,
       modelFdResolver: modelFdResolver,
+      contextThreadpoolResolver: contextThreadpoolResolver,
       modelInputWidth: modelInputWidth,
       contextSequenceCapacity: contextSequenceCapacity,
       loadModel: (path, params) {
@@ -1423,6 +1455,7 @@ final class LlamaCppObjectCalls {
     Pointer<NativeType> Function(String name)? symbol,
     LlamaCppMixedBatchApi? Function()? mixedBatchResolver,
     ModelFdApi? Function()? modelFdResolver,
+    ContextThreadpoolApi? Function()? contextThreadpoolResolver,
   }) {
     final exit = ExitTeardownApi.tryResolve(
       isWindows: isWindows,
@@ -1442,6 +1475,14 @@ final class LlamaCppObjectCalls {
           (symbol == null
               ? null
               : () => ModelFdApi.tryResolve(
+                  isWindows: isWindows,
+                  symbol: symbol,
+                )),
+      contextThreadpoolResolver:
+          contextThreadpoolResolver ??
+          (symbol == null
+              ? null
+              : () => ContextThreadpoolApi.tryResolve(
                   isWindows: isWindows,
                   symbol: symbol,
                 )),

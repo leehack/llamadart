@@ -68,6 +68,20 @@ all or nothing with their version export, and called through
 like any other. A runtime without them, or Windows, keeps loading by path and
 refuses a descriptor with `LlamaUnsupportedException`.
 
+`lib/src/backends/llama_cpp/context_threadpool_api.dart` holds the optional
+persistent CPU threadpool `v1.1.0-2` adds (`ContextThreadpoolApi`:
+`llama_dart_context_attach_threadpool` and its version export). The service
+calls it through `LlamaCppObjectCalls.attachContextThreadpool` right after
+each context it creates, owner-created or not, and before the first decode:
+the pools take the size of the thread counts the context was created with.
+The call is a guarded call in flight, and the wrapper frees the pools after
+the context in `llama_dart_exit_free`, owner release and teardown, so Dart
+never frees them. A draft context that `llama_dart_speculative_init` creates
+is handled by the wrapper; Dart attaches nothing to it. A runtime without the
+exports keeps ggml's per-compute pool, and a refusal (`-1`, or `0` when the
+CPU backend has no pool exports) is logged at debug level and does not fail
+the context.
+
 `lib/src/backends/llama_cpp/native_barrier_api.dart` holds the functions
 `v0.6.0-1` adds (`NativeBarrierApi`): the last-error accessors, and wrappers
 for the upstream functions the service used to call directly and that throw
@@ -291,7 +305,7 @@ control record until process termination. No guarantee covers arbitrary
 simultaneous parent/worker death. Token registration is separate from payload
 ownership.
 
-The pinned `v1.1.0-1` runtime supplies owner API v1 for this creation-time
+The pinned `v1.1.0-2` runtime supplies owner API v1 for this creation-time
 cleanup path. Capability resolution remains all-or-nothing: custom runtimes
 with absent, partial or unsupported owner APIs use the existing path and
 retain its creation-time gap rather than mixing ownership protocols.
