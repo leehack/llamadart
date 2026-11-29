@@ -307,36 +307,40 @@ void main() {
   });
 
   test('a worker owner attaches to the context it creates', () async {
-    final path = '${dir.path}/model.gguf';
-    final result = await Isolate.run(() {
-      final bootstrap = LlamaCppService.createOwnerBootstrap();
-      if (bootstrap == null) return <int>[-2];
-      final threads = <int>[];
-      final service = LlamaCppService(
-        isMacosX64: false,
-        objectCalls: LlamaCppObjectCalls.tracked(
-          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
-          contextThreadpoolResolver: () => ContextThreadpoolApi(
-            attachThreadpool: (context, poll) {
-              threads
-                ..add(poll)
-                ..add(llama_n_threads(context))
-                ..add(llama_n_threads_batch(context));
-              return 1;
-            },
-          ),
-        ),
-      )..initializeBackend();
-      service.installWorkerOwner(bootstrap.token.address);
-      final model = service.loadModel(path, _params);
-      service.createContext(model, _params);
-      service.dispose();
-      return threads;
-    });
+    final result = await _attachInOwnerIsolate('${dir.path}/model.gguf');
 
     expect(result, [50, 2, 3]);
   });
 }
+
+// A top-level function, so the isolate's closure holds nothing of the test
+// but the path: an enclosing service can own libraries that cannot cross an
+// isolate boundary on Linux and Windows.
+Future<List<int>> _attachInOwnerIsolate(String path) => Isolate.run(() {
+  final bootstrap = LlamaCppService.createOwnerBootstrap();
+  if (bootstrap == null) return <int>[-2];
+  final threads = <int>[];
+  final service = LlamaCppService(
+    isMacosX64: false,
+    objectCalls: LlamaCppObjectCalls.tracked(
+      ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+      contextThreadpoolResolver: () => ContextThreadpoolApi(
+        attachThreadpool: (context, poll) {
+          threads
+            ..add(poll)
+            ..add(llama_n_threads(context))
+            ..add(llama_n_threads_batch(context));
+          return 1;
+        },
+      ),
+    ),
+  )..initializeBackend();
+  service.installWorkerOwner(bootstrap.token.address);
+  final model = service.loadModel(path, _params);
+  service.createContext(model, _params);
+  service.dispose();
+  return threads;
+});
 
 Future<BackendGenerationLimit?> _generate(
   LlamaCppService service,

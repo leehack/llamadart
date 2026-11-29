@@ -2,6 +2,7 @@
 library;
 
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/context_threadpool_api.dart';
@@ -113,7 +114,9 @@ void main() {
     }
 
     test('binds the generated declarations of the bundled runtime', () {
-      final api = ContextThreadpoolApi.tryResolve();
+      final api = ContextThreadpoolApi.tryResolve(
+        isWindows: Platform.isWindows,
+      );
 
       expect(api, isNotNull);
       expect(api!.attachThreadpool(nullptr, ContextThreadpoolApi.poll), -1);
