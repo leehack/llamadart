@@ -484,8 +484,22 @@ sidecar without a network request, so `cacheOnly` survives metadata damage. A
 missing file or a failed length or checksum check counts as a cache miss, and
 cache-reusing policies download again.
 
-For an app-private manager, a successful SHA-256 check can leave a verification
-marker next to the cached file. With the entry lock held, later loads reuse it
-when the expected digest, file size and timestamps match. A missing, invalid or
-outdated marker triggers a full SHA-256 check. Shared roots and per-load cache
-directory overrides always run the full check for SHA-256-pinned entries.
+App-private caches trust a verified marker for a SHA-256-pinned file while
+holding the entry lock, if the digest, size, modification time and change time
+match. A missing, invalid or outdated marker triggers a full hash.
+
+Use `appPrivate()` only with a directory writable solely by your app. On
+Android, use internal storage (`filesDir` or `cacheDir`) for that isolation
+across API levels. Keep app-specific external storage out of this configuration.
+Other apps with write permission can modify files there on Android 9 (API 28)
+and earlier, and on Android 10 (API 29) when they have legacy storage access.
+[Android app-specific storage](https://developer.android.com/training/data-storage/app-specific) and
+[Android 10 legacy storage](https://developer.android.com/about/versions/11/privacy/storage#maintain-compatibility-with-android-10).
+
+Marker verification relies on trustworthy timestamps and a real change time
+(ctime). Clock or ctime tampering, filesystems without a real ctime such as
+vfat or exFAT, and Windows, where Dart's `FileStat.changed` is the creation
+time, can each hide a same-size rewrite with a restored modification time.
+The marker also cannot detect bit rot that leaves metadata intact or changes
+between verification and loading. Shared and user-selected roots and per-load
+cache directory overrides always hash the full file for SHA-256-pinned entries.
