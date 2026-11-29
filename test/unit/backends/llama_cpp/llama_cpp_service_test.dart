@@ -2511,10 +2511,9 @@ void main() {
         );
       });
 
-      // On a CPU-only host the model's GPU placement is written into the
-      // service, and the GPU device a load selects is the CPU device, so the
-      // head runs on the CPU while its context and scheduler still get the
-      // GPU choices.
+      // On a CPU-only host the tests inject the model's GPU placement and
+      // select the CPU device for the head, so the context and scheduler
+      // exercise the GPU choices with a real CPU backend.
       final offloaded = (
         offloadKqv: true,
         opOffload: true,
@@ -3493,10 +3492,7 @@ void main() {
 
             final model = android.loadModel(modelPath, params);
             if (cpu) {
-              expect(
-                recorder.loadDevices.single,
-                allOf(hasLength(1), isNot(contains(anyOf(0x1000, 0x1001)))),
-              );
+              expect(recorder.loadDevices.single, isEmpty);
             } else {
               expect(
                 recorder.loadDevices.single,
@@ -4471,7 +4467,7 @@ void main() {
         expect(simulatorWarnings(), isEmpty);
       });
 
-      test('auto lists only the CPU device for the load', () {
+      test('auto passes an empty device list for the CPU load', () {
         final recorder = RecordingExitTeardown(
           ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
         );
@@ -4483,15 +4479,7 @@ void main() {
 
         service.loadModel(modelPath, const ModelParams(contextSize: 512));
 
-        final cpuDevices = _invokePrivateForTesting<List<ggml_backend_dev_t>?>(
-          service,
-          '_resolvePreferredDevices',
-          [GpuBackend.cpu],
-        );
-        expect(cpuDevices, hasLength(1));
-        expect(recorder.loadDevices, [
-          [cpuDevices!.single.address],
-        ]);
+        expect(recorder.loadDevices, [<int>[]]);
       });
 
       test('gpu throws before loading, whatever the host or backend', () {
@@ -4742,7 +4730,7 @@ void main() {
         tempDir.deleteSync(recursive: true);
       });
 
-      test('auto loads on the CPU device only, with 0 GPU layers, a CPU '
+      test('auto loads on the CPU with 0 GPU layers, a CPU '
           'projector and no context offload', () {
         final recorder = RecordingExitTeardown(
           ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
@@ -4759,15 +4747,8 @@ void main() {
 
         expect(service.getActiveBackendName(), 'CPU');
         expect(service.getResolvedGpuLayers(), 0);
-        final cpuDevices = _invokePrivateForTesting<List<ggml_backend_dev_t>?>(
-          service,
-          '_resolvePreferredDevices',
-          [GpuBackend.cpu],
-        );
         expect(recorder.loadGpuLayers, [0]);
-        expect(recorder.loadDevices, [
-          [cpuDevices!.single.address],
-        ]);
+        expect(recorder.loadDevices, [<int>[]]);
         expect(
           _readPrivateForTesting<Map<int, bool>>(
             service,
