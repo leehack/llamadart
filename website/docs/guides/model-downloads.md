@@ -486,9 +486,15 @@ cache-reusing policies download again.
 
 App-private caches trust a verified marker for a SHA-256-pinned file while
 holding the entry lock, if the digest, size, modification time and change time
-match. A missing, invalid or outdated marker triggers a full hash. Use
-`appPrivate()` only with a directory writable solely by your app. Other apps
-can write to app-specific external storage on Android API level 10 and earlier.
+match. A missing, invalid or outdated marker triggers a full hash.
+
+Use `appPrivate()` only with a directory writable solely by your app. On
+Android, use internal storage (`filesDir` or `cacheDir`) for that isolation
+across API levels. Keep app-specific external storage out of this configuration.
+Other apps with write permission can modify files there on Android 9 (API 28)
+and earlier, and on Android 10 (API 29) when they have legacy storage access.
+[Android app-specific storage](https://developer.android.com/training/data-storage/app-specific) and
+[Android 10 legacy storage](https://developer.android.com/about/versions/11/privacy/storage#maintain-compatibility-with-android-10).
 
 Marker verification relies on trustworthy timestamps and a real change time
 (ctime). Clock or ctime tampering, filesystems without a real ctime such as

@@ -172,8 +172,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// owns the platform backup/no-backup policy. This avoids cross-app storage
   /// claims on mobile while still deduping model downloads within the app.
   ///
-  /// Use a directory only your app can write. Other apps can write to Android
-  /// app-specific external storage on API level 10 and earlier.
+  /// Use a directory only your app can write. On Android, use internal
+  /// storage (`filesDir` or `cacheDir`), which provides that isolation across
+  /// API levels. Keep app-specific external storage out of this configuration.
+  /// Other apps with write permission can modify files there on Android 9
+  /// (API 28) and earlier, and on Android 10 (API 29) when they have legacy
+  /// storage access.
   ///
   /// This cache trusts a verified marker for matching SHA-256-pinned files
   /// while holding the cache entry lock. The marker relies on trustworthy
