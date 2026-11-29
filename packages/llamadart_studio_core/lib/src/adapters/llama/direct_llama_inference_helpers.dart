@@ -36,6 +36,19 @@ extension _DirectLlamaInferenceHelpers on DirectLlamaInferencePort {
     }
   }
 
+  ({int totalBytes, int availableBytes}) _safeSystemMemory() {
+    try {
+      final memory = _systemMemoryReader();
+      if (memory != null) {
+        return (
+          totalBytes: memory.totalBytes,
+          availableBytes: memory.availableBytes,
+        );
+      }
+    } catch (_) {}
+    return (totalBytes: 0, availableBytes: 0);
+  }
+
   Future<List<GpuDeviceInfo>> _safeDevices() async {
     try {
       return await _engine.listGpuDevices();

@@ -8,6 +8,9 @@ import 'package:test/test.dart';
 
 import 'studio_test_fakes.dart';
 
+const int _mib = 1024 * 1024;
+const int _gib = 1024 * _mib;
+
 void main() {
   group('StateStore', () {
     test('deduplicates equal states and emits sliced updates', () async {
@@ -144,6 +147,360 @@ void main() {
       );
       expect(hybrid.status, MemoryFitStatus.hybridCpuGpu);
       expect(hybrid.recommendedGpuLayers, lessThan(99));
+    });
+
+    test('counts the multimodal projector in the footprint and the fit', () {
+      MemoryFitAssessment evaluate({int projectorSizeBytes = 0}) =>
+          MemoryFitEstimator.evaluate(
+            modelSizeBytes: 2 * _gib,
+            projectorSizeBytes: projectorSizeBytes,
+            requestedContextSize: 4096,
+            cacheTypeK: KvCacheType.f16,
+            cacheTypeV: KvCacheType.f16,
+            vramFreeBytes: 4 * _gib,
+          );
+
+      final withoutProjector = evaluate();
+      final withProjector = evaluate(projectorSizeBytes: 1200 * _mib);
+
+      expect(withoutProjector.status, MemoryFitStatus.fitsInVram);
+      expect(withProjector.status, MemoryFitStatus.tightMemory);
+      expect(
+        evaluate(projectorSizeBytes: -_gib).estimatedTotalBytes,
+        withoutProjector.estimatedTotalBytes,
+        reason: 'a negative projector size is ignored',
+      );
+      final hybrid = evaluate(projectorSizeBytes: 2 * _gib);
+      expect(
+        hybrid.status,
+        MemoryFitStatus.hybridCpuGpu,
+        reason: 'weights plus projector no longer fit in usable memory',
+      );
+      expect(hybrid.recommendedGpuLayers, 34);
+      expect(
+        withProjector.estimatedTotalBytes -
+            withoutProjector.estimatedTotalBytes,
+        1200 * _mib,
+      );
+    });
+
+    test('counts the projector on Web too', () {
+      MemoryFitAssessment evaluate({int projectorSizeBytes = 0}) =>
+          MemoryFitEstimator.evaluate(
+            modelSizeBytes: 3 * _gib ~/ 2,
+            projectorSizeBytes: projectorSizeBytes,
+            requestedContextSize: 2048,
+            cacheTypeK: KvCacheType.f16,
+            cacheTypeV: KvCacheType.f16,
+            isWeb: true,
+          );
+
+      expect(evaluate().status, MemoryFitStatus.fitsInVram);
+      expect(
+        evaluate(projectorSizeBytes: 1200 * _mib).status,
+        MemoryFitStatus.tightMemory,
+      );
+    });
+
+    test('flags Gemma 4 E2B with its projector on a shared-memory phone', () {
+      // Weights + projector are ~5 GB; the phone reports 8 GB of RAM, about
+      // 3 GB of it available, and a unified-memory figure far above that.
+      MemoryFitAssessment evaluate({
+        int systemRamAvailableBytes = 3 * _gib,
+        int systemRamTotalBytes = 8 * _gib,
+        bool sharedSystemMemory = true,
+      }) => MemoryFitEstimator.evaluate(
+        modelSizeBytes: 4029586368,
+        projectorSizeBytes: 985654080,
+        requestedContextSize: 8192,
+        cacheTypeK: KvCacheType.f16,
+        cacheTypeV: KvCacheType.f16,
+        vramFreeBytes: 12 * _gib,
+        systemRamAvailableBytes: systemRamAvailableBytes,
+        systemRamTotalBytes: systemRamTotalBytes,
+        sharedSystemMemory: sharedSystemMemory,
+      );
+
+      final phone = evaluate();
+      expect(phone.status, MemoryFitStatus.hybridCpuGpu);
+      expect(phone.availableVramBytes, 4 * _gib);
+
+      expect(
+        evaluate(systemRamAvailableBytes: 0, systemRamTotalBytes: 0).status,
+        MemoryFitStatus.fitsInVram,
+        reason: 'unreported RAM keeps the VRAM-only budget',
+      );
+      expect(
+        evaluate(sharedSystemMemory: false).status,
+        MemoryFitStatus.fitsInVram,
+        reason: 'a discrete GPU is not bounded by host RAM',
+      );
+      expect(
+        evaluate(
+          systemRamAvailableBytes: 11 * _gib,
+          systemRamTotalBytes: 16 * _gib,
+        ).status,
+        MemoryFitStatus.fitsInVram,
+      );
+    });
+
+    test('budgets against half of total RAM when available RAM is low', () {
+      final assessment = MemoryFitEstimator.evaluate(
+        modelSizeBytes: 2 * _gib,
+        requestedContextSize: 2048,
+        cacheTypeK: KvCacheType.f16,
+        cacheTypeV: KvCacheType.f16,
+        systemRamAvailableBytes: 1 * _gib,
+        systemRamTotalBytes: 8 * _gib,
+        sharedSystemMemory: true,
+      );
+
+      expect(assessment.status, MemoryFitStatus.fitsInVram);
+      expect(assessment.availableVramBytes, 4 * _gib);
+    });
+
+    test('classifies from host RAM alone when no VRAM is reported', () {
+      MemoryFitAssessment evaluate(int modelSizeBytes) =>
+          MemoryFitEstimator.evaluate(
+            modelSizeBytes: modelSizeBytes,
+            requestedContextSize: 4096,
+            cacheTypeK: KvCacheType.f16,
+            cacheTypeV: KvCacheType.f16,
+            systemRamAvailableBytes: 6 * _gib,
+            systemRamTotalBytes: 8 * _gib,
+            sharedSystemMemory: true,
+          );
+
+      expect(evaluate(1 * _gib).status, MemoryFitStatus.fitsInVram);
+      expect(evaluate(20 * _gib).status, MemoryFitStatus.exceedsMemory);
+    });
+
+    test('keeps the smaller of the VRAM and RAM budgets', () {
+      final assessment = MemoryFitEstimator.evaluate(
+        modelSizeBytes: 4 * _gib,
+        requestedContextSize: 2048,
+        cacheTypeK: KvCacheType.f16,
+        cacheTypeV: KvCacheType.f16,
+        vramFreeBytes: 3 * _gib,
+        systemRamAvailableBytes: 12 * _gib,
+        systemRamTotalBytes: 16 * _gib,
+        sharedSystemMemory: true,
+      );
+
+      expect(assessment.availableVramBytes, 3 * _gib);
+      expect(assessment.status, MemoryFitStatus.hybridCpuGpu);
+    });
+
+    test('parses /proc/meminfo', () {
+      final memory = parseProcMeminfo(
+        'MemTotal:        7976912 kB\n'
+        'MemFree:          183132 kB\n'
+        'MemAvailable:    3145728 kB\n',
+      );
+
+      expect(memory!.totalBytes, 7976912 * 1024);
+      expect(memory.availableBytes, 3 * _gib);
+      expect(
+        parseProcMeminfo('MemTotal: 1024 kB\n')!.availableBytes,
+        0,
+        reason: 'old kernels have no MemAvailable',
+      );
+      expect(parseProcMeminfo('MemFree: 1024 kB\n'), isNull);
+      expect(parseProcMeminfo(''), isNull);
+    });
+
+    test(
+      'Model Hub fit uses runtime RAM and the descriptor projector',
+      () async {
+        final gemma = CuratedModelCatalog.byId('gemma-4-e2b-it-q4-k-s')!;
+        final shell = StudioShellController(
+          keyValueStore: InMemoryKeyValueStore(),
+        );
+        await shell.initialize();
+        final storage = FakeStudioStoragePort();
+        final inference = _RuntimeSeededInferencePort(
+          const StudioRuntimeSnapshot(
+            vramTotalBytes: 12 * _gib,
+            vramFreeBytes: 12 * _gib,
+            systemRamTotalBytes: 8 * _gib,
+            systemRamAvailableBytes: 5 * _gib,
+          ),
+        );
+        ModelHubController hub({required bool isMobile}) => ModelHubController(
+          deps: StudioStorageAndInferenceDeps(
+            storagePort: storage,
+            inferencePort: inference,
+            shellController: shell,
+          ),
+          isWeb: false,
+          isMobile: isMobile,
+        );
+        final mobileHub = hub(isMobile: true);
+        final desktopHub = hub(isMobile: false);
+        addTearDown(() async {
+          await mobileHub.dispose();
+          await desktopHub.dispose();
+          await shell.dispose();
+          await storage.dispose();
+          await inference.dispose();
+        });
+
+        final phone = mobileHub.evaluateFit(gemma);
+        expect(phone.status, MemoryFitStatus.hybridCpuGpu);
+        expect(phone.availableVramBytes, 5 * _gib);
+        final weightsOnly = StudioModelDescriptor(
+          id: gemma.id,
+          name: gemma.name,
+          description: gemma.description,
+          category: gemma.category,
+          filename: gemma.filename,
+          sourceUri: gemma.sourceUri,
+          sizeBytes: gemma.sizeBytes,
+          preset: gemma.preset,
+        );
+        expect(
+          phone.estimatedTotalBytes -
+              mobileHub.evaluateFit(weightsOnly).estimatedTotalBytes,
+          gemma.projectorCompanion!.sizeBytes,
+        );
+        // Desktop before the first load: no devices are registered yet, which
+        // must not read as "shared memory".
+        final unprobed = desktopHub.evaluateFit(gemma);
+        expect(unprobed.status, MemoryFitStatus.fitsInVram);
+        expect(unprobed.availableVramBytes, 12 * _gib);
+
+        GpuDeviceInfo device(GpuDeviceType type) => GpuDeviceInfo(
+          backend: GpuBackend.vulkan,
+          mainGpu: 0,
+          name: 'Vulkan0',
+          description: type.name,
+          deviceId: '',
+          type: type,
+          memoryFreeBytes: 12 * _gib,
+          memoryTotalBytes: 12 * _gib,
+        );
+        StudioRuntimeSnapshot probed(GpuDeviceType type) =>
+            StudioRuntimeSnapshot(
+              vramTotalBytes: 12 * _gib,
+              vramFreeBytes: 12 * _gib,
+              systemRamTotalBytes: 8 * _gib,
+              systemRamAvailableBytes: 5 * _gib,
+              gpuDevices: <GpuDeviceInfo>[device(type)],
+            );
+
+        inference.seed(probed(GpuDeviceType.integratedGpu));
+        final integrated = desktopHub.evaluateFit(gemma);
+        expect(integrated.status, MemoryFitStatus.hybridCpuGpu);
+        expect(integrated.availableVramBytes, 5 * _gib);
+
+        inference.seed(probed(GpuDeviceType.discreteGpu));
+        final discrete = desktopHub.evaluateFit(gemma);
+        expect(discrete.status, MemoryFitStatus.fitsInVram);
+        expect(discrete.availableVramBytes, 12 * _gib);
+        expect(
+          mobileHub.evaluateFit(gemma).availableVramBytes,
+          5 * _gib,
+          reason: 'a phone is bounded by RAM whatever its GPU list says',
+        );
+
+        inference.seed(
+          StudioRuntimeSnapshot(
+            vramTotalBytes: 12 * _gib,
+            vramFreeBytes: 12 * _gib,
+            systemRamTotalBytes: 8 * _gib,
+            systemRamAvailableBytes: 5 * _gib,
+            gpuDevices: <GpuDeviceInfo>[
+              device(GpuDeviceType.integratedGpu),
+              device(GpuDeviceType.discreteGpu),
+            ],
+          ),
+        );
+        expect(
+          desktopHub.evaluateFit(gemma).availableVramBytes,
+          12 * _gib,
+          reason: 'one discrete GPU among the devices keeps the VRAM budget',
+        );
+        expect(
+          mobileHub.evaluateFit(gemma).status,
+          MemoryFitStatus.hybridCpuGpu,
+        );
+
+        inference.seed(
+          const StudioRuntimeSnapshot(
+            systemRamTotalBytes: 16 * _gib,
+            systemRamAvailableBytes: _gib ~/ 2,
+          ),
+        );
+        expect(mobileHub.evaluateFit(gemma).status, MemoryFitStatus.fitsInVram);
+      },
+    );
+
+    test('load and unload snapshots carry the current host RAM', () async {
+      final directory = Directory.systemTemp.createTempSync('studio_ram_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final modelPath = '${directory.path}/model.gguf';
+      File(modelPath).writeAsBytesSync(const <int>[0]);
+      var availableBytes = 3 * _gib;
+      final port = DirectLlamaInferencePort(
+        backend: FakeSpeculativeFallbackBackend(),
+        systemMemoryReader: () =>
+            SystemMemory(totalBytes: 8 * _gib, availableBytes: availableBytes),
+      );
+      addTearDown(port.dispose);
+
+      await port.loadModel(
+        assets: ResolvedModelAssets(
+          descriptor: StudioModelDescriptor(
+            id: 'ram',
+            name: 'RAM fixture',
+            description: 'Host RAM in load snapshots',
+            category: StudioModelCategory.chat,
+            filename: 'model.gguf',
+            sourceUri: modelPath,
+          ),
+          primarySource: ModelSource.path(modelPath),
+        ),
+        settings: const StudioSettings(),
+        isWeb: false,
+      );
+      expect(port.runtimeStore.state.isReady, isTrue);
+      expect(port.runtimeStore.state.systemRamTotalBytes, 8 * _gib);
+      expect(port.runtimeStore.state.systemRamAvailableBytes, 3 * _gib);
+
+      availableBytes = 2 * _gib;
+      await port.unloadModel();
+      expect(port.runtimeStore.state.phase, StudioEnginePhase.unloaded);
+      expect(port.runtimeStore.state.systemRamTotalBytes, 8 * _gib);
+      expect(port.runtimeStore.state.systemRamAvailableBytes, 2 * _gib);
+    });
+
+    test('DirectLlamaInferencePort publishes host RAM diagnostics', () async {
+      var reads = 0;
+      final port = DirectLlamaInferencePort(
+        backend: FakeSpeculativeFallbackBackend(),
+        systemMemoryReader: () {
+          reads++;
+          return const SystemMemory(
+            totalBytes: 8 * _gib,
+            availableBytes: 3 * _gib,
+          );
+        },
+      );
+      addTearDown(port.dispose);
+
+      await port.refreshHardwareDiagnostics();
+
+      expect(reads, 1);
+      expect(port.runtimeStore.state.systemRamTotalBytes, 8 * _gib);
+      expect(port.runtimeStore.state.systemRamAvailableBytes, 3 * _gib);
+
+      final failing = DirectLlamaInferencePort(
+        backend: FakeSpeculativeFallbackBackend(),
+        systemMemoryReader: () => throw const FileSystemException('denied'),
+      );
+      addTearDown(failing.dispose);
+      await failing.refreshHardwareDiagnostics();
+      expect(failing.runtimeStore.state.systemRamTotalBytes, 0);
     });
   });
 
@@ -602,4 +959,22 @@ void main() {
       },
     );
   });
+}
+
+class _RuntimeSeededInferencePort extends UnloadedThenReadyInferencePort {
+  _RuntimeSeededInferencePort(StudioRuntimeSnapshot initial)
+    : _store = StateStore<StudioRuntimeSnapshot>(initial);
+
+  final StateStore<StudioRuntimeSnapshot> _store;
+
+  void seed(StudioRuntimeSnapshot snapshot) => _store.set(snapshot);
+
+  @override
+  ReadOnlyStore<StudioRuntimeSnapshot> get runtimeStore => _store;
+
+  @override
+  Future<void> dispose() async {
+    await _store.dispose();
+    await super.dispose();
+  }
 }

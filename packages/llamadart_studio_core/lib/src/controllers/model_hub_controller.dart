@@ -423,10 +423,22 @@ class ModelHubController {
       cacheTypeV: settings.cacheTypeV,
       vramFreeBytes: runtime.vramFreeBytes,
       vramTotalBytes: runtime.vramTotalBytes,
+      projectorSizeBytes: descriptor.projectorCompanion?.sizeBytes ?? 0,
+      systemRamAvailableBytes: runtime.systemRamAvailableBytes,
+      systemRamTotalBytes: runtime.systemRamTotalBytes,
+      sharedSystemMemory: isMobile || _reportsOnlySharedMemoryDevices(runtime),
       minRamGb: descriptor.minRamGb,
       isWeb: isWeb,
     );
   }
+
+  // Backends register GPU devices only on the first model load, so an empty
+  // list on desktop means "not probed yet", not "no GPU".
+  static bool _reportsOnlySharedMemoryDevices(StudioRuntimeSnapshot runtime) =>
+      runtime.gpuDevices.isNotEmpty &&
+      !runtime.gpuDevices.any(
+        (device) => device.type == GpuDeviceType.discreteGpu,
+      );
 
   /// Updates the active category filter (`null` shows all categories).
   void selectCategory(StudioModelCategory? category) {

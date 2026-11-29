@@ -39,6 +39,8 @@ class StudioRuntimeSnapshot {
     this.loadedEngineSignature,
     this.vramTotalBytes = 0,
     this.vramFreeBytes = 0,
+    this.systemRamTotalBytes = 0,
+    this.systemRamAvailableBytes = 0,
     this.gpuDevices = const <GpuDeviceInfo>[],
     this.metadata = const <String, String>{},
     this.perfContext,
@@ -81,6 +83,12 @@ class StudioRuntimeSnapshot {
 
   /// Reported free VRAM/unified memory in bytes (`0` when unavailable).
   final int vramFreeBytes;
+
+  /// Host physical memory in bytes (`0` when the platform does not report it).
+  final int systemRamTotalBytes;
+
+  /// Host memory available without swapping in bytes (`0` when unreported).
+  final int systemRamAvailableBytes;
 
   /// Enumerated compute/GPU devices reported by the backend.
   final List<GpuDeviceInfo> gpuDevices;
@@ -153,6 +161,8 @@ class StudioRuntimeSnapshot {
     bool clearLoadedEngineSignature = false,
     int? vramTotalBytes,
     int? vramFreeBytes,
+    int? systemRamTotalBytes,
+    int? systemRamAvailableBytes,
     List<GpuDeviceInfo>? gpuDevices,
     Map<String, String>? metadata,
     BackendPerfContextData? perfContext,
@@ -188,6 +198,9 @@ class StudioRuntimeSnapshot {
           : (loadedEngineSignature ?? this.loadedEngineSignature),
       vramTotalBytes: vramTotalBytes ?? this.vramTotalBytes,
       vramFreeBytes: vramFreeBytes ?? this.vramFreeBytes,
+      systemRamTotalBytes: systemRamTotalBytes ?? this.systemRamTotalBytes,
+      systemRamAvailableBytes:
+          systemRamAvailableBytes ?? this.systemRamAvailableBytes,
       gpuDevices: gpuDevices ?? this.gpuDevices,
       metadata: metadata ?? this.metadata,
       perfContext: clearPerfContext ? null : (perfContext ?? this.perfContext),
