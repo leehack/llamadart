@@ -5,7 +5,7 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.1.0-1';
+const llamaCppTag = 'v1.1.0-2';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -16,7 +16,7 @@ const llamaCppTag = 'v1.1.0-1';
 /// `MAJOR.MINOR`, and its own minor's first release otherwise. The native pin
 /// sync sets it to the companion's next release whenever it moves the
 /// companion pin.
-const llamaCppAppleCompanionVersion = '0.23.0';
+const llamaCppAppleCompanionVersion = '0.23.1';
 
 /// Earlier `leehack/llamadart-native` tags that a published Apple llama.cpp
 /// companion pins and the build still accepts, each mapped to what its
@@ -34,8 +34,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.1.0-1':
-      '1908b2f5f489e66986e43a3a9747fcfeff98efb8be09e3d6c462af8d2a24ea59',
+  'v1.1.0-2':
+      '92ac759e524bb90231a2d8adf37cc77e2de4273442f2dabac99350505985f785',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -45,27 +45,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      'dd703c4558b7456f325e8a284613ab2d73948a521b889ff48e4bd4915bbaaf32',
+      '4fbb89ead912917740d08530512199e0477e8c74bca34a8a33d7eb39953a750e',
   'android-x64':
-      '167a52f3fc498b06c1166762ad524c29419b7dc936c14cd31f8643580d6fdf3e',
+      'e0bed6edde35c0995ea790f47fe5bcf855d22efa1fe7df49b35263b9118e1362',
   'ios-arm64':
-      'bc6c4917f58ba847d14a9dd083de3f6fd69d5e86590ef9a55178a2886fd99527',
+      'e932d4ec6e5eb0a469a151b1085a40ac3ef6a4e94c7056669dd19fccac1efd1f',
   'ios-arm64-sim':
-      '12a042b29e0991c0bde8f5efffaa9aa7d5ae7e4d6b60c1b292d910db5d0a0e76',
+      'b1a918e403f69d3a1ca4496e5ebbf89ff001fa8400369576e194a3f1271738e3',
   'ios-x86_64-sim':
-      'f9f43cd48566787ce3db608ec7281d1dcdfc7740baa7e1e39c350825a4174185',
+      'd398881b20140d493dec0c7bf56169493e2303bda53796e80b364c7adf363157',
   'linux-arm64':
-      '5e1e52549e010106b5e4d80fdcc125ff45ae3e7b070d3b025dead8ce4cfc2a65',
+      '424c24e5f5431fb4fe94fd9170f2d103ef3a7725d6a92a23ca839ce6d2653f76',
   'linux-x64':
-      'eab7b2c3d15981f23ee422e4346ae3922a1afdee5c2188a1a3c3c88011bc65c8',
+      '429a0c2ee828ff219941f29b329fd7b545763a90e04aaa8e8d3f964520921509',
   'macos-arm64':
-      '10aa4081876c8f5a5321219e94568bfaae795f405668221c6eda3ffebdccc301',
+      '4373b8798229a0a1144e328d00cab93f9875dd144b4e708aacdba66ebc83324d',
   'macos-x86_64':
-      'dac76f98bbba39ad8d1fd2c303a974192c54b265ddc222f963993c2daa77eb30',
+      'f397b7702fed7d6a860aaf186a618d03e47f3dc8c1a19f70f062acc7940c1f9e',
   'windows-arm64':
-      '8a740811729d1039ede309cdc61437cd76b40589e0fdeea4b9c53a1cb1538eaa',
+      '70caeeb10bf50460acd22dc56a78ce1c65e8bec15ad14ad05b1d349bb5dd1818',
   'windows-x64':
-      '371c091beacd630329244393854f4b961abb20c163e31f2006bdbb47083bcac4',
+      'd4d11db9a50cc57ffdf84410a4b69216e97324d8b9414b9adbe65a97c0b5d570',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -102,7 +102,7 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: 'bc731cde5de13deca6ac812a900fc924d56530dce17068e26164abeb29ea8926',
+    sha256: '458e5c44de99ece97f2f8f73cf7f142f7164f85ec6cc87778d403616f13f3c50',
   ),
 ];
 
