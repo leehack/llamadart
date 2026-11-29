@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -33,6 +34,8 @@ part 'studio_active_engines_dialog.dart';
 part 'studio_shell_sidebar.dart';
 part 'studio_shell_topbar.dart';
 
+typedef _DownloadActivity = ({bool keepScreenOn, int count, int? percent});
+
 /// Adaptive 3-zone cross-platform shell for `llamadart Studio`.
 class StudioShellScreen extends StatefulWidget {
   /// Creates a [StudioShellScreen].
@@ -46,8 +49,15 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   AppLifecycleListener? _lifecycleListener;
   ModelHubController? _modelHub;
-  StreamSubscription<bool>? _downloadActivity;
-  bool _downloadsActive = false;
+  StreamSubscription<_DownloadActivity>? _downloadActivity;
+  static const _idleDownloads = (keepScreenOn: false, count: 0, percent: null);
+  _DownloadActivity _lastDownloads = _idleDownloads;
+
+  static bool get _hasAndroidDownloadHost =>
+      !kIsWeb &&
+      (debugDefaultTargetPlatformOverride == null
+          ? Platform.isAndroid
+          : defaultTargetPlatform == TargetPlatform.android);
 
   static const _downloadsChannel = MethodChannel(
     'llamadart_studio/model_downloads',
@@ -58,6 +68,9 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
+    if (_hasAndroidDownloadHost) {
+      _downloadsChannel.setMethodCallHandler(_handleDownloadAction);
+    }
   }
 
   @override
@@ -69,11 +82,11 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
       _modelHub = modelHub;
       _onLifecycleState(WidgetsBinding.instance.lifecycleState);
       unawaited(_downloadActivity?.cancel());
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        _setDownloadsActive(_hasActiveDownload(modelHub.state));
+      if (_hasAndroidDownloadHost) {
+        _setDownloadActivity(_selectDownloadActivity(modelHub.state));
         _downloadActivity = modelHub.store
-            .select(_hasActiveDownload)
-            .listen(_setDownloadsActive);
+            .select(_selectDownloadActivity)
+            .listen(_setDownloadActivity);
       }
     }
     _lifecycleListener ??= AppLifecycleListener(
@@ -97,13 +110,54 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
     }
   }
 
-  static bool _hasActiveDownload(ModelHubState state) =>
-      state.downloadsByModelId.values.any((progress) => progress.isActive);
+  static _DownloadActivity _selectDownloadActivity(ModelHubState state) {
+    var keepScreenOn = false;
+    var count = 0;
+    var received = 0;
+    var total = 0;
+    var allTotalsKnown = true;
+    for (final progress in state.downloadsByModelId.values) {
+      keepScreenOn |= progress.isActive;
+      if (!progress.isUserTransfer) continue;
+      count++;
+      received += progress.receivedBytes;
+      total += progress.totalBytes;
+      allTotalsKnown &= progress.totalBytes > 0;
+    }
+    return (
+      keepScreenOn: keepScreenOn,
+      count: count,
+      percent: allTotalsKnown && total > 0
+          ? (received * 100 / total).round().clamp(0, 100)
+          : null,
+    );
+  }
 
-  void _setDownloadsActive(bool active) {
-    if (active == _downloadsActive) return;
-    _downloadsActive = active;
-    unawaited(_downloadsChannel.invokeMethod<void>('setActive', active));
+  void _setDownloadActivity(_DownloadActivity activity) {
+    if (activity == _lastDownloads) return;
+    _lastDownloads = activity;
+    unawaited(
+      _downloadsChannel.invokeMethod<void>('setActive', <String, Object?>{
+        'keepScreenOn': activity.keepScreenOn,
+        'count': activity.count,
+        'percent': activity.percent,
+      }),
+    );
+  }
+
+  Future<void> _handleDownloadAction(MethodCall call) async {
+    final hub = _modelHub;
+    if (hub == null) return;
+    switch (call.method) {
+      case 'cancel':
+        for (final progress in hub.state.downloadsByModelId.values) {
+          if (progress.isUserTransfer) hub.cancelDownload(progress.modelId);
+        }
+      case 'timedOut':
+        hub.markDownloadServiceTimedOut();
+      default:
+        throw MissingPluginException();
+    }
   }
 
   @override
@@ -111,8 +165,11 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     _lifecycleListener?.dispose();
     _modelHub?.pauseDownloadResumes();
-    unawaited(_downloadActivity?.cancel());
-    _setDownloadsActive(false);
+    if (_downloadActivity != null) {
+      unawaited(_downloadActivity?.cancel());
+      _downloadsChannel.setMethodCallHandler(null);
+      _setDownloadActivity(_idleDownloads);
+    }
     super.dispose();
   }
 

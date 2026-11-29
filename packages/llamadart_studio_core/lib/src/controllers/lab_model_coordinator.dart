@@ -170,7 +170,10 @@ class LabModelCoordinator {
   }
 
   /// Downloads and loads a dedicated [descriptor] (Embedding, Reranker, or Decision).
-  Future<void> loadLabModel(StudioModelDescriptor descriptor) async {
+  Future<void> loadLabModel(
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = false,
+  }) async {
     if (_disposed) return;
     final generation = _generation;
     _store.update(
@@ -178,7 +181,11 @@ class LabModelCoordinator {
           s.copyWith(loadingModel: descriptor, clearErrorMessage: true),
     );
     try {
-      await _loadDedicatedInternal(descriptor, generation);
+      await _loadDedicatedInternal(
+        descriptor,
+        generation,
+        userInitiated: userInitiated,
+      );
       if (!_isCurrent(generation)) return;
       _store.update((LabModelState s) => s.copyWith(clearLoadingModel: true));
     } catch (error) {
@@ -245,10 +252,15 @@ class LabModelCoordinator {
 
   Future<void> _loadDedicatedInternal(
     StudioModelDescriptor descriptor,
-    int generation,
-  ) async {
+    int generation, {
+    bool userInitiated = false,
+  }) async {
     if (!_isCurrent(generation)) return;
-    final assets = await _storage.ensureDownloaded(descriptor, isWeb: isWeb);
+    final assets = await _storage.ensureDownloaded(
+      descriptor,
+      isWeb: isWeb,
+      userInitiated: userInitiated,
+    );
     await _runtimeLock.synchronized(() async {
       if (!_isCurrent(generation)) return;
       if (_store.state.loadedLabModels.containsKey(descriptor.specialty)) {

@@ -16,6 +16,7 @@ class StudioModelDownloadProgress {
     this.statusLabel,
     this.errorMessage,
     this.interrupted = false,
+    this.userInitiated = false,
   });
 
   /// Target model identifier.
@@ -41,8 +42,16 @@ class StudioModelDownloadProgress {
   /// Actionable error message when [stage] is `failed`.
   final String? errorMessage;
 
-  /// Whether a transport interruption left this download eligible for retry.
+  /// Whether the transfer lost Android background protection or failed with
+  /// a transport interruption eligible for retry.
   final bool interrupted;
+
+  /// Whether an explicit download or retry action started this transfer.
+  final bool userInitiated;
+
+  /// Whether this user-started transfer is currently receiving model data.
+  bool get isUserTransfer =>
+      userInitiated && stage == ModelDownloadTaskStage.downloading;
 
   /// Whether this download task is actively running.
   bool get isActive =>
@@ -101,10 +110,14 @@ abstract interface class StudioModelStoragePort {
   });
 
   /// Ensures [descriptor] and all companions are downloaded and verified.
+  ///
+  /// Preserve [userInitiated] on transfer progress and automatic retries so
+  /// hosts can distinguish explicit actions from automatic model loading.
   Future<ResolvedModelAssets> ensureDownloaded(
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   });
 
   /// Cancels an active download for [modelId].

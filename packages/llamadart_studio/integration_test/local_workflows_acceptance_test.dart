@@ -35,6 +35,7 @@ class _LocalStorage extends FakeStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async {
     final path = paths[descriptor.id];
     if (path == null) {

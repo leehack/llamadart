@@ -17,6 +17,7 @@ class _UnavailableStorage extends FakeStoragePort {
     StudioModelDescriptor descriptor, {
     required bool isWeb,
     String? bearerToken,
+    bool userInitiated = false,
   }) async =>
       throw LlamaUnsupportedException('Runtime unavailable on this host.');
 }

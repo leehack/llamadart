@@ -466,7 +466,10 @@ class _EmptyChatHero extends StatelessWidget {
                                   runModelLoadAction(
                                     context,
                                     () => deps.modelHubController
-                                        .activateChatModel(starter),
+                                        .activateChatModel(
+                                          starter,
+                                          userInitiated: true,
+                                        ),
                                   ),
                                 ),
                                 icon: const Icon(

@@ -60,7 +60,10 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
     try {
       switch (descriptor.category) {
         case StudioModelCategory.chat:
-          await deps.modelHubController.activateChatModel(descriptor);
+          await deps.modelHubController.activateChatModel(
+            descriptor,
+            userInitiated: true,
+          );
           if (deps.shellController.state.activeWorkspace ==
               StudioWorkspace.models) {
             await deps.shellController.selectWorkspace(StudioWorkspace.chat);
@@ -68,7 +71,10 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
         case StudioModelCategory.speech:
           await deps.shellController.selectWorkspace(StudioWorkspace.speech);
           if (descriptor.supportsTextToSpeech) {
-            await deps.speechController.loadTtsModel(descriptor);
+            await deps.speechController.loadTtsModel(
+              descriptor,
+              userInitiated: true,
+            );
             final state = deps.speechController.state;
             if (state.errorMessage != null ||
                 state.activeTtsModel?.id != descriptor.id) {
@@ -77,7 +83,10 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
               );
             }
           } else {
-            await deps.speechController.loadSttModel(descriptor);
+            await deps.speechController.loadSttModel(
+              descriptor,
+              userInitiated: true,
+            );
             final state = deps.speechController.state;
             if (state.errorMessage != null ||
                 state.activeSttModel?.id != descriptor.id) {
@@ -88,7 +97,7 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
           }
         case StudioModelCategory.image:
           await deps.shellController.selectWorkspace(StudioWorkspace.image);
-          await deps.imageController.loadModel(descriptor);
+          await deps.imageController.loadModel(descriptor, userInitiated: true);
           final state = deps.imageController.state;
           if (state.errorMessage != null ||
               state.activeModel?.id != descriptor.id) {
@@ -100,7 +109,10 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
           await deps.shellController.selectWorkspace(
             StudioWorkspace.playground,
           );
-          await deps.labModelCoordinator.loadLabModel(descriptor);
+          await deps.labModelCoordinator.loadLabModel(
+            descriptor,
+            userInitiated: true,
+          );
       }
     } catch (error) {
       if (!context.mounted) return;

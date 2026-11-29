@@ -1,8 +1,11 @@
 package dev.llamadart.studio
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -14,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private val clipboardExecutor = Executors.newSingleThreadExecutor()
     private var clipboardChannel: MethodChannel? = null
     private var downloadsChannel: MethodChannel? = null
+    private var visible = false
     private var validationNpuHost: ValidationNpuHost? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -64,17 +68,49 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
-                when (call.arguments as? Boolean) {
-                    true -> window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    false -> window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    null -> {
-                        result.error("invalid_argument", "Expected download activity as a boolean.", null)
-                        return@setMethodCallHandler
-                    }
+                val keepScreenOn = call.argument<Boolean>("keepScreenOn")
+                val count = call.argument<Int>("count")
+                val percent = call.argument<Int>("percent")
+                if (keepScreenOn == null || count == null || count < 0 ||
+                    (percent != null && percent !in 0..100)
+                ) {
+                    result.error("invalid_argument", "Invalid download activity.", null)
+                    return@setMethodCallHandler
                 }
+                if (keepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                DownloadKeepAliveService.update(this, count, percent, visible)
+                if (count > 0 && visible) maybeRequestDownloadNotifications()
                 result.success(null)
             }
+            DownloadKeepAliveService.onCancel = { downloads.invokeMethod("cancel", null) }
+            DownloadKeepAliveService.onTimedOut = { downloads.invokeMethod("timedOut", null) }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        if (DownloadKeepAliveService.startIfActive(this)) maybeRequestDownloadNotifications()
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
+    private fun maybeRequestDownloadNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        ) return
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean(DOWNLOAD_NOTIFICATIONS_REQUESTED, false)) return
+        preferences.edit().putBoolean(DOWNLOAD_NOTIFICATIONS_REQUESTED, true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun onDestroy() {
@@ -84,6 +120,9 @@ class MainActivity : FlutterActivity() {
         clipboardChannel = null
         downloadsChannel?.setMethodCallHandler(null)
         downloadsChannel = null
+        DownloadKeepAliveService.onCancel = null
+        DownloadKeepAliveService.onTimedOut = null
+        DownloadKeepAliveService.update(this, 0, null, canStart = false)
         clipboardExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -133,6 +172,7 @@ class MainActivity : FlutterActivity() {
     private class ClipboardAttachmentTooLargeException : Exception()
 
     companion object {
+        private const val DOWNLOAD_NOTIFICATIONS_REQUESTED = "download_notifications_requested"
         private const val CLIPBOARD_CHANNEL = "llamadart_chat/clipboard"
         private const val MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024
         private val IMAGE_EXTENSIONS = setOf(

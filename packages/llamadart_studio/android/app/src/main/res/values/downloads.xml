@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_download_channel">Model downloads</string>
+    <plurals name="model_downloading">
+        <item quantity="one">Downloading %d model</item>
+        <item quantity="other">Downloading %d models</item>
+    </plurals>
+</resources>
