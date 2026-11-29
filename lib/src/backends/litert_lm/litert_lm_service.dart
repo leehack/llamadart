@@ -1588,6 +1588,7 @@ class LiteRtLmService {
           startTag: responseThinkingTags.startTag,
           endTag: responseThinkingTags.endTag,
         );
+        final usesCpu = engineBackend == liteRtLmCpuBackend;
         await client.initialize(
           modelPath: runtimeModelPath,
           backend: engineBackend,
@@ -1599,13 +1600,17 @@ class LiteRtLmService {
           speculativeDecoding: resolvedSpeculativeDecoding,
           minLogLevel: _liteRtLmMinLogLevel(_logLevel),
           activationDataType: modelParams.liteRtLmActivationDataType,
-          prefillChunkSize: modelParams.liteRtLmPrefillChunkSize,
+          prefillChunkSize: usesCpu
+              ? modelParams.liteRtLmPrefillChunkSize
+              : null,
           parallelFileSectionLoading:
               modelParams.liteRtLmParallelFileSectionLoading,
-          dispatchLibDir: modelParams.liteRtLmDispatchLibDir,
-          numberOfThreads: modelParams.numberOfThreads == 0
-              ? null
-              : modelParams.numberOfThreads,
+          dispatchLibDir: engineBackend == liteRtLmNpuBackend
+              ? modelParams.liteRtLmDispatchLibDir
+              : null,
+          numberOfThreads: usesCpu && modelParams.numberOfThreads != 0
+              ? modelParams.numberOfThreads
+              : null,
         );
         _nativeInitializationPending = false;
         return client;
@@ -2085,6 +2090,23 @@ class LiteRtLmService {
           web: false,
         ),
       );
+    }
+    final device = params.device;
+    if (device != ComputeDevice.auto) {
+      if (device != ComputeDevice.cpu &&
+          params.liteRtLmPrefillChunkSize != null) {
+        final option = liteRtLmOptionName(params, 'liteRtLmPrefillChunkSize');
+        throw LlamaUnsupportedException(
+          '$option requires the LiteRT-LM CPU backend, but device is ${device.name}.',
+        );
+      }
+      if (device != ComputeDevice.npu &&
+          params.liteRtLmDispatchLibDir != null) {
+        final option = liteRtLmOptionName(params, 'liteRtLmDispatchLibDir');
+        throw LlamaUnsupportedException(
+          '$option requires the LiteRT-LM NPU backend, but device is ${device.name}.',
+        );
+      }
     }
     if (params.loras.isNotEmpty) {
       final activeClient = _client;

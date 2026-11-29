@@ -393,6 +393,8 @@ class ModelParams {
   /// Set to 0 for automatic selection. On native llama.cpp that is 4, or the
   /// `Platform.numberOfProcessors` count when lower. That count ignores
   /// container CPU limits and CPU affinity, so set this explicitly under them.
+  /// Native LiteRT-LM uses this only on the CPU, including when an automatic
+  /// GPU attempt falls back to CPU.
   final int numberOfThreads;
 
   /// Number of threads to use for batch processing (n_threads_batch).
