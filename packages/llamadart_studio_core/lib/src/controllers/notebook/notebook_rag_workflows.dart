@@ -25,6 +25,7 @@ extension NotebookRagWorkflows on NotebookController {
       (NotebookState s) => s.copyWith(
         notebookQuestion: question,
         notebookAnswerText: '',
+        speculativeFallbackNotice: '',
         isAnsweringNotebook: true,
         notebookAnswerSources: const <NoteSearchHit>[],
         clearErrorMessage: true,
@@ -80,6 +81,7 @@ extension NotebookRagWorkflows on NotebookController {
           'Question: $question';
 
       final answerBuf = StringBuffer();
+      var speculativeFallbackNotice = '';
       final settings = _shell?.currentSettings ?? const StudioSettings();
       final stream = inference.streamTurn(
         StudioTurnRequest(
@@ -118,6 +120,8 @@ extension NotebookRagWorkflows on NotebookController {
                   ..clear()
                   ..write(finalText);
               }
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent():
             case StudioThinkingDeltaEvent():
             case StudioToolInvocationEvent():
@@ -147,11 +151,15 @@ extension NotebookRagWorkflows on NotebookController {
       }
 
       watch.stop();
+      final answer = answerBuf.toString();
       _store.update(
         (NotebookState s) => s.copyWith(
           isAnsweringNotebook: false,
-          notebookAnswerText: answerBuf.toString(),
+          notebookAnswerText: answer,
           notebookAnswerElapsedMs: watch.elapsedMilliseconds,
+          speculativeFallbackNotice: answer.trim().isEmpty
+              ? ''
+              : speculativeFallbackNotice,
         ),
       );
     } catch (error) {

@@ -135,6 +135,26 @@ sealed class StudioTurnEvent {
   const StudioTurnEvent();
 }
 
+/// A turn retried with speculative decoding disabled.
+final class StudioSpeculativeFallbackEvent extends StudioTurnEvent {
+  /// Creates a fallback notice for the requested decoding mode.
+  const StudioSpeculativeFallbackEvent(this.requestedMode, {this.hint});
+
+  /// Speculative mode requested for the turn.
+  final StudioSpeculativeMode requestedMode;
+
+  /// Optional guidance specific to the loaded model.
+  final String? hint;
+
+  /// Notice to display alongside the reply if the retry produces output.
+  String get notice {
+    final message =
+        'This reply fell back to plain decoding because ${requestedMode.label} could not start.';
+    final guidance = hint;
+    return guidance == null ? message : '$message $guidance';
+  }
+}
+
 /// Reports explicit tool admission changes before automatic inference retries.
 final class StudioToolAvailabilityEvent extends StudioTurnEvent {
   /// Creates an availability update for the current turn.

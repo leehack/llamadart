@@ -330,6 +330,10 @@ class DummyPlaygroundPort implements StudioPlaygroundPort {
 }
 
 class FakeSpeculativeFallbackBackend implements LlamaBackend {
+  LlamaUnsupportedException? speculativeFailure = LlamaUnsupportedException(
+    'Bundled MTP speculative decoding requires the model to be loaded with loadMtp.',
+  );
+  String architecture = 'gemma4';
   final List<bool> recordedSpeculativeFlags = <bool>[];
   bool _ready = false;
 
@@ -372,10 +376,9 @@ class FakeSpeculativeFallbackBackend implements LlamaBackend {
     List<LlamaContentPart>? parts,
   }) async* {
     recordedSpeculativeFlags.add(params.speculativeDecoding);
-    if (params.speculativeDecoding) {
-      throw LlamaUnsupportedException(
-        'Bundled MTP speculative decoding requires the model to be loaded with loadMtp.',
-      );
+    final failure = speculativeFailure;
+    if (params.speculativeDecoding && failure != null) {
+      throw failure;
     }
     yield utf8.encode('hello');
   }
@@ -399,7 +402,7 @@ class FakeSpeculativeFallbackBackend implements LlamaBackend {
 
   @override
   Future<Map<String, String>> modelMetadata(int modelHandle) async =>
-      const <String, String>{'general.architecture': 'gemma4'};
+      <String, String>{'general.architecture': architecture};
 
   @override
   Future<String> getBackendName() async => 'Metal';

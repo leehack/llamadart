@@ -519,6 +519,7 @@ class CodingWorkspaceController {
     final toolCalls = <StudioToolInvocation>[];
     var tokens = 0;
     StudioTurnResult? finalResult;
+    String? speculativeFallbackNotice;
 
     final needsAutoLoad =
         !_inference.runtimeStore.state.isReady && _ensureModelReady != null;
@@ -642,6 +643,8 @@ class CodingWorkspaceController {
                 turnWatch.elapsedMilliseconds,
                 immediate: true,
               );
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent(:final notices):
               _store.update(
                 (s) => s.copyWith(toolAvailabilityNotices: notices),
@@ -674,17 +677,27 @@ class CodingWorkspaceController {
 
       if (epoch != _workspaceEpoch) return;
       turnWatch.stop();
+      final replyText = finalResult?.text ?? textBuf.toString();
+      final replyThinking =
+          finalResult?.thinkingText ??
+          (thinkingBuf.isEmpty ? null : thinkingBuf.toString());
+      final replyTools = finalResult?.toolInvocations ?? toolCalls;
+      final hasReplyOutput =
+          replyText.trim().isNotEmpty ||
+          replyThinking?.trim().isNotEmpty == true ||
+          replyTools.isNotEmpty;
       final assistantMsg = StudioMessage(
         id: _nextId('code_ast'),
         parentId: userMsg.id,
         role: StudioRole.assistant,
-        text: finalResult?.text ?? textBuf.toString(),
-        thinkingText:
-            finalResult?.thinkingText ??
-            (thinkingBuf.isEmpty ? null : thinkingBuf.toString()),
+        text: replyText,
+        thinkingText: replyThinking,
         thinkingDurationMs: finalResult?.thinkingDurationMs,
-        toolCalls: finalResult?.toolInvocations ?? toolCalls,
+        toolCalls: replyTools,
         transcript: finalResult?.transcript ?? const [],
+        speculativeFallbackNotice: hasReplyOutput
+            ? speculativeFallbackNotice
+            : null,
         metrics:
             finalResult?.metrics ??
             StudioTurnMetrics(
@@ -713,6 +726,9 @@ class CodingWorkspaceController {
         text: partial.isNotEmpty ? partial : errText,
         thinkingText: thinkingBuf.isEmpty ? null : thinkingBuf.toString(),
         toolCalls: toolCalls,
+        speculativeFallbackNotice: partial.isEmpty
+            ? null
+            : speculativeFallbackNotice,
         isError: partial.isEmpty,
         createdAt: DateTime.now(),
       );

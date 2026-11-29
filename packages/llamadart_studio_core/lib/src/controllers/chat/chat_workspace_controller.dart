@@ -557,6 +557,7 @@ class ChatWorkspaceController {
     final toolCalls = <StudioToolInvocation>[];
     var tokens = 0;
     StudioTurnResult? finalResult;
+    String? speculativeFallbackNotice;
 
     final needsAutoLoad =
         !_inference.runtimeStore.state.isReady && _ensureModelReady != null;
@@ -664,6 +665,8 @@ class ChatWorkspaceController {
                 elapsedMs: turnWatch.elapsedMilliseconds,
                 immediate: true,
               );
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent(:final notices):
               if (_store.state.activeConversationId != conversation.id) break;
               _store.update(
@@ -703,17 +706,27 @@ class ChatWorkspaceController {
 
       if (_disposed || turnEpoch != _turnEpoch) return;
       turnWatch.stop();
+      final replyText = finalResult?.text ?? textBuf.toString();
+      final replyThinking =
+          finalResult?.thinkingText ??
+          (thinkingBuf.isEmpty ? null : thinkingBuf.toString());
+      final replyTools = finalResult?.toolInvocations ?? toolCalls;
+      final hasReplyOutput =
+          replyText.trim().isNotEmpty ||
+          replyThinking?.trim().isNotEmpty == true ||
+          replyTools.isNotEmpty;
       final assistantMsg = StudioMessage(
         id: _nextId('ast'),
         parentId: parentUserMessage.id,
         role: StudioRole.assistant,
-        text: finalResult?.text ?? textBuf.toString(),
-        thinkingText:
-            finalResult?.thinkingText ??
-            (thinkingBuf.isEmpty ? null : thinkingBuf.toString()),
+        text: replyText,
+        thinkingText: replyThinking,
         thinkingDurationMs: finalResult?.thinkingDurationMs,
-        toolCalls: finalResult?.toolInvocations ?? toolCalls,
+        toolCalls: replyTools,
         transcript: finalResult?.transcript ?? const [],
+        speculativeFallbackNotice: hasReplyOutput
+            ? speculativeFallbackNotice
+            : null,
         metrics:
             finalResult?.metrics ??
             StudioTurnMetrics(
@@ -753,6 +766,9 @@ class ChatWorkspaceController {
         text: partialText.isNotEmpty ? partialText : cleanError,
         thinkingText: thinkingBuf.isEmpty ? null : thinkingBuf.toString(),
         toolCalls: toolCalls,
+        speculativeFallbackNotice: partialText.isEmpty
+            ? null
+            : speculativeFallbackNotice,
         isError: partialText.isEmpty,
         createdAt: DateTime.now(),
       );
