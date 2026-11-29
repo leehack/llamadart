@@ -1,5 +1,6 @@
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
@@ -79,6 +80,7 @@ class NativeAutoBackend
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
+        BackendLoadReporting,
         BackendGenerationLimitReporting,
         BackendGenerationLimitSupport,
         BackendGenerationUsageReporting,
@@ -570,6 +572,15 @@ class NativeAutoBackend
       return (delegate as BackendGpuMemoryFitReporting).getGpuMemoryFitReport();
     }
     return Future<GpuMemoryFitReport?>.value(null);
+  }
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    final delegate = _delegate;
+    if (delegate is BackendLoadReporting) {
+      return (delegate as BackendLoadReporting).getLoadReport(contextHandle);
+    }
+    return null;
   }
 
   @override

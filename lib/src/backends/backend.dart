@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../core/decision/decision_question.dart';
 import '../core/engine/engine_capabilities.dart';
 import '../core/engine/engine_observer.dart';
+import '../core/engine/load_report.dart';
 import '../core/exceptions.dart';
 import '../core/models/inference/embedding.dart';
 import '../core/models/inference/reranking.dart';
@@ -382,6 +383,12 @@ abstract class BackendGpuMemoryFitReporting {
   /// The fit of the active model load, or null when it asked for none or the
   /// backend cannot fit.
   Future<GpuMemoryFitReport?> getGpuMemoryFitReport();
+}
+
+/// Optional reporting of the selected model and context configuration.
+abstract class BackendLoadReporting {
+  /// Returns the current report, or null if [contextHandle] cannot be reported.
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle);
 }
 
 /// Optional backend capability for reporting deferred native engine creation.

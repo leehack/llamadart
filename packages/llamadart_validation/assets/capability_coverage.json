@@ -333,6 +333,7 @@
         "api:LlamaEngine.getAvailableBackends",
         "api:LlamaEngine.getBackendName",
         "api:LlamaEngine.getContextSize",
+        "api:LlamaEngine.getLoadReport",
         "api:LlamaEngine.getMetadata",
         "api:LlamaEngine.getModelFileType",
         "api:LlamaEngine.getPerformanceContext",
@@ -354,12 +355,13 @@
         "capability:LlamaEngineCapabilities.backendName",
         "capability:LlamaEngineCapabilities.runtime",
         "capability:LlamaEngineCapabilities.unsupportedReason",
+        "matrix:Applied load configuration (getLoadReport)",
         "matrix:Operation observers",
         "matrix:Per-request usage"
       ],
       "exemption": {
         "id": "configuration-and-diagnostics",
-        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Inventory is not a claim of model/device qualification.",
+        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
         "issue": "https://github.com/leehack/llamadart/issues/1196"
       }
     },

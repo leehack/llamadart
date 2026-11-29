@@ -2309,6 +2309,7 @@ void main() {
       expect(await backend.getBackendName(), 'LiteRT-LM gpu');
       expect(await backend.getAvailableBackends(), 'cpu, gpu');
       expect(await backend.getResolvedGpuLayers(), 999);
+      expect((await backend.getLoadReport(7))?.contextSize, 7);
       expect(await backend.isGpuSupported(), isTrue);
       expect(await backend.getVramInfo(), (total: 4096, free: 1024));
 
@@ -3675,6 +3676,21 @@ class _FakeLiteRtLmWorker {
       case LiteRtLmAvailableBackendsRequest():
         message.sendPort.send(
           LiteRtLmBackendInfoResponse(availableBackendsResponse),
+        );
+      case LiteRtLmLoadReportRequest():
+        message.sendPort.send(
+          LiteRtLmLoadReportResponse(
+            api.LlamaLoadReport(
+              runtime: LlamaRuntime.liteRtLm,
+              requestedDevice: api.ComputeDevice.auto,
+              device: api.ComputeDevice.cpu,
+              backendName: 'LiteRT-LM cpu',
+              gpuLayers: 0,
+              contextSize: message.contextHandle,
+              threads: null,
+              threadsBatch: null,
+            ),
+          ),
         );
       case LiteRtLmResolvedGpuLayersRequest():
         message.sendPort.send(

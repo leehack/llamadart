@@ -186,6 +186,11 @@ llama.cpp refuses GPU loads when Android registers a Qualcomm or Imagination
 (PowerVR) proprietary Vulkan device. Automatic selection falls back to CPU
 with a warning.
 
+After loading on native llama.cpp or LiteRT-LM, use
+`await engine.getLoadReport()` for the selected device, configuration, and
+typed fallback reasons. LiteRT-LM reports a provisional selection until the
+deferred engine initializes. Web backends return `null`.
+
 A llama.cpp runtime older than ggml `0.28.0` (llamadart-native `v0.8.0`)
 limits native Qwen3.5 on Android Vulkan to ordinary text on some GPUs; the
 bundled runtime does not. See [Android Vulkan](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).

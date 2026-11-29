@@ -198,6 +198,7 @@ const params = LlamaCppModelParams(
 );
 // After loading: engine.getGpuMemoryFitReport()
 ```
+
 - `batchSize`: context logical batch size (`n_batch`). On native,
   decoder/generative models use the llama.cpp-aligned `min(n_ctx, 2048)`
   default when this is `0`. Native encoder-only models retain a full-context
@@ -298,6 +299,22 @@ otherwise the load rejects them before the runtime starts.
 
 For runtime LoRA control (`setLoraSource`, `removeLoraSource`, `clearLoras`), see
 [LoRA Adapters](../guides/lora-adapters).
+
+### Inspect the selected configuration
+
+After a native model load, `await engine.getLoadReport()` returns the requested
+and selected devices, backend name, resolved GPU layer setting, context size,
+thread counts, and typed adjustments. Use the adjustment kind for application
+logic and the message for display. An engine with no loaded model, or a Web or
+custom backend without load reporting, returns `null`.
+
+Native LiteRT-LM reports a provisional selection through deferred
+initialization, including an automatic GPU-to-CPU retry. Read the report again
+after a successful generation or tokenizer call to see the final selection.
+LiteRT-LM reports a thread count only when a nonzero count was applied to a CPU
+engine. It has no batch thread count. An NPU report includes
+`devicePlacementUnverified` because the runtime cannot confirm accelerator
+placement and inference may run on CPU ([#2398](https://github.com/leehack/llamadart/issues/2398)).
 
 ## LiteRT-LM runtime controls
 

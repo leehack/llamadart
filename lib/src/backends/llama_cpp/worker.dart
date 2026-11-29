@@ -830,6 +830,11 @@ void runLlamaWorkerForTesting(
             final layers = service.getResolvedGpuLayers();
             message.sendPort.send(ResolvedGpuLayersResponse(layers));
 
+          case LoadReportRequest():
+            message.sendPort.send(
+              LoadReportResponse(service.getLoadReport(message.contextHandle)),
+            );
+
           case GpuMemoryFitReportRequest():
             message.sendPort.send(
               GpuMemoryFitReportResponse(service.getGpuMemoryFitReport()),

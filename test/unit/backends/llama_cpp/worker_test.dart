@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:llamadart/llamadart.dart'
+    show ComputeDevice, LlamaLoadReport, LlamaRuntime;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/models/config/gpu_device_info.dart';
@@ -323,6 +325,21 @@ void main() {
         }
       },
     );
+
+    test('forwards the load report for the requested context', () async {
+      final worker = await _startWorkerInCurrentIsolate(_DecisionService());
+      try {
+        final response =
+            await _sendRequest(
+                  worker.sendPort,
+                  (port) => LoadReportRequest(port, 42),
+                )
+                as LoadReportResponse;
+        expect(response.report?.contextSize, 42);
+      } finally {
+        await _disposeWorker(worker);
+      }
+    });
 
     test('forwards the GPU memory fit report of the active model', () async {
       final worker = await _startWorkerInCurrentIsolate(_DecisionService());
@@ -2122,6 +2139,18 @@ class _DecisionService extends LlamaCppService {
 
   @override
   GpuMemoryFitReport? getGpuMemoryFitReport() => _decisionFitReport;
+
+  @override
+  LlamaLoadReport? getLoadReport(int contextHandle) => LlamaLoadReport(
+    runtime: LlamaRuntime.llamaCpp,
+    requestedDevice: ComputeDevice.auto,
+    device: ComputeDevice.cpu,
+    backendName: 'CPU',
+    gpuLayers: 0,
+    contextSize: contextHandle,
+    threads: 4,
+    threadsBatch: null,
+  );
 
   @override
   BackendDecisionCapabilities decisionCapabilities(int modelHandle) {

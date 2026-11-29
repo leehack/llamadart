@@ -437,6 +437,7 @@ Future<LlamaEngine> loadFittedToGpuMemory(String path) async {
   );
   final report = await engine.getGpuMemoryFitReport();
   print(report); // outcome, offloaded layers, free and projected bytes
+  print(await engine.getLoadReport()); // device, context, threads, adjustments
   return engine;
 }
 ```

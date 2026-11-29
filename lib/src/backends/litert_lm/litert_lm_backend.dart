@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/json_schema_chat_request.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/llama_logger.dart';
@@ -32,6 +33,7 @@ class LiteRtLmBackend
         BackendDirectMediaInput,
         BackendGrammarConstraintsSupport,
         BackendRuntimeDiagnostics,
+        BackendLoadReporting,
         BackendDeferredEngineCreation,
         BackendPerformanceDiagnostics,
         BackendGenerationCapabilitiesSupport,
@@ -772,6 +774,17 @@ class LiteRtLmBackend
       response,
       'available backend lookup',
     ).name;
+  }
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    final response = await _sendRequest(
+      (port) => LiteRtLmLoadReportRequest(port, contextHandle),
+    );
+    return _expect<LiteRtLmLoadReportResponse>(
+      response,
+      'load configuration lookup',
+    ).report;
   }
 
   @override

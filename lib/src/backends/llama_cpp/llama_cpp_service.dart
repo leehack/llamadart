@@ -13,6 +13,8 @@ import '../isolate_shutdown_releases.dart';
 import '../linux_vulkan_probe_io.dart';
 import '../windows_runtime_libraries.dart';
 import '../../core/decision/decision_decoder.dart';
+import '../../core/engine/engine_observer.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/image/image_model_classifier.dart';
 import '../../core/llama_logger.dart';
@@ -736,6 +738,7 @@ class LlamaCppService {
   final Map<int, ModelParams> _modelLoadParams = <int, ModelParams>{};
   final Map<int, GpuDevicePlacement> _modelPlacements =
       <int, GpuDevicePlacement>{};
+  final Map<int, List<LlamaLoadAdjustment>> _modelLoadAdjustments = {};
   final Map<int, GpuMemoryFitReport> _modelGpuMemoryFitReports =
       <int, GpuMemoryFitReport>{};
   final Map<int, int> _modelFittedContextSizes = <int, int>{};
@@ -2292,17 +2295,39 @@ class LlamaCppService {
       _modelsOnNoGpu.add(handle);
     }
     _activateModelReport(handle);
+    final adjustments = <LlamaLoadAdjustment>[];
+    void warn(LlamaLoadAdjustmentKind kind, String message) {
+      adjustments.add(LlamaLoadAdjustment(kind: kind, message: message));
+      LlamaLogger.instance.warning(message);
+    }
+
+    if (modelParams.device == ComputeDevice.auto &&
+        modelParams.preferredBackend == GpuBackend.auto &&
+        effectiveBackend == GpuBackend.cpu &&
+        resolveGpuLayerCount(modelParams.gpuLayers) != 0) {
+      adjustments.add(
+        const LlamaLoadAdjustment(
+          kind: LlamaLoadAdjustmentKind.platformDefaultCpu,
+          message:
+              'llama.cpp defaults to CPU on this platform when the '
+              'compute device and preferred backend are both automatic.',
+        ),
+      );
+    }
     if (fitReport != null) {
       final message = gpuMemoryFitLogMessage(fitReport);
       switch (fitReport.outcome) {
         case GpuMemoryFitOutcome.reduced || GpuMemoryFitOutcome.cpu:
-          LlamaLogger.instance.warning(message);
+          warn(LlamaLoadAdjustmentKind.gpuMemoryFit, message);
         case GpuMemoryFitOutcome.unchanged || GpuMemoryFitOutcome.skipped:
           LlamaLogger.instance.info(message);
       }
     }
     if (vulkan.unsupported case final unsupported?) {
-      LlamaLogger.instance.warning(
+      warn(
+        vulkan.refused
+            ? LlamaLoadAdjustmentKind.gpuDeviceRefused
+            : LlamaLoadAdjustmentKind.gpuDeviceExcluded,
         vulkan.refused
             ? '$unsupported, so the model loaded on $resolvedBackend with 0 '
                   'GPU layers.'
@@ -2312,7 +2337,8 @@ class LlamaCppService {
     }
     if (forcedCpuFallback) {
       final requested = effectiveBackend.name;
-      LlamaLogger.instance.warning(
+      warn(
+        LlamaLoadAdjustmentKind.gpuBackendUnavailable,
         'preferredBackend $requested was requested, but its backend module '
         'is not bundled for this platform, so the model loaded on '
         '$resolvedBackend with 0 GPU layers. To bundle it, add $requested to '
@@ -2321,7 +2347,8 @@ class LlamaCppService {
       );
     }
     if (unusableBackendModule) {
-      LlamaLogger.instance.warning(
+      warn(
+        LlamaLoadAdjustmentKind.gpuBackendUnavailable,
         'preferredBackend ${effectiveBackend.name} was requested, but its '
         'backend module failed to load or found no usable device, so the '
         'model loaded on $resolvedBackend with 0 GPU layers.',
@@ -2332,8 +2359,9 @@ class LlamaCppService {
       requestedBackend: modelParams.preferredBackend,
     );
     if (simulatorWarning != null) {
-      LlamaLogger.instance.warning(simulatorWarning);
+      warn(LlamaLoadAdjustmentKind.gpuBackendUnavailable, simulatorWarning);
     }
+    _modelLoadAdjustments[handle] = List.unmodifiable(adjustments);
     final intelWarning = macosX64MetalWarning(
       isMacosX64: _isMacosX64,
       resolvedGpuLayers: _activeResolvedGpuLayers,
@@ -4754,6 +4782,7 @@ class LlamaCppService {
     _modelsOnNoGpu.remove(modelHandle);
     _modelLoadParams.remove(modelHandle);
     _modelPlacements.remove(modelHandle);
+    _modelLoadAdjustments.remove(modelHandle);
     _modelGpuMemoryFitReports.remove(modelHandle);
     _modelFittedContextSizes.remove(modelHandle);
     final draftModelKeys = _modelToSpeculativeDraftModelKeys.remove(
@@ -9640,6 +9669,32 @@ class LlamaCppService {
     return _activeGpuMemoryFitReport;
   }
 
+  /// Returns the selected load configuration for [contextHandle].
+  LlamaLoadReport? getLoadReport(int contextHandle) {
+    final modelHandle = _contextToModel[contextHandle];
+    final contextParams = _contextParams[contextHandle];
+    final loadParams = _modelLoadParams[modelHandle];
+    if (modelHandle == null || contextParams == null || loadParams == null) {
+      return null;
+    }
+    final gpuLayers = _modelsOnNoGpu.contains(modelHandle)
+        ? 0
+        : _modelResolvedGpuLayers[modelHandle]!;
+    return LlamaLoadReport(
+      runtime: LlamaRuntime.llamaCpp,
+      requestedDevice: loadParams.device,
+      device: gpuLayers == 0 ? ComputeDevice.cpu : ComputeDevice.gpu,
+      backendName: _modelsOnNoGpu.contains(modelHandle)
+          ? _backendDisplayName('cpu')
+          : _modelResolvedBackends[modelHandle]!,
+      gpuLayers: gpuLayers,
+      contextSize: getContextSize(contextHandle),
+      threads: contextParams.n_threads,
+      threadsBatch: contextParams.n_threads_batch,
+      adjustments: _modelLoadAdjustments[modelHandle]!,
+    );
+  }
+
   /// Returns resolved GPU layers for the active model load.
   int? getResolvedGpuLayers() {
     if (_models.isEmpty) {
@@ -9822,6 +9877,7 @@ class LlamaCppService {
     _modelsOnNoGpu.clear();
     _modelLoadParams.clear();
     _modelPlacements.clear();
+    _modelLoadAdjustments.clear();
     _modelGpuMemoryFitReports.clear();
     _modelFittedContextSizes.clear();
     _activeGpuMemoryFitReport = null;

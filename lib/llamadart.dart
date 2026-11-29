@@ -50,6 +50,7 @@ export 'src/core/engine/engine.dart'
 export 'src/core/engine/engine_capabilities.dart';
 export 'src/core/engine/llamadart_engine.dart';
 export 'src/core/engine/engine_observer.dart';
+export 'src/core/engine/load_report.dart';
 export 'src/core/engine/load_check_report.dart'
     show LlamaLoadCheckReport, LlamaLoadCheckStatus;
 export 'src/core/engine/chat_session.dart'

@@ -253,7 +253,7 @@ void main() {
       ..overridePatterns = ['blk\\.1[5-9]\\.ffn_.*_exps']
       ..devices = [_device(free: 3 * _gib, projected: 2 * _gib)];
     start();
-    service.loadModel(model, params());
+    final handle = service.loadModel(model, params());
 
     final seen = fit.seen.single;
     expect(seen.layers, -1);
@@ -274,6 +274,11 @@ void main() {
     expect(service.getResolvedGpuLayers(), 14);
     expect(warnings(), hasLength(1));
     expect(warnings().single.message, contains('14 of 29'));
+    final context = service.createContext(handle, params());
+    final load = service.getLoadReport(context)!;
+    expect(load.gpuLayers, 14);
+    expect(load.adjustments.single.kind, LlamaLoadAdjustmentKind.gpuMemoryFit);
+    expect(load.adjustments.single.message, warnings().single.message);
     allocator.expectAllFreed();
   });
 

@@ -9,6 +9,7 @@ import '../backend.dart';
 import '../model_params_loras.dart';
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/config/gpu_backend.dart';
@@ -57,6 +58,7 @@ class NativeLlamaBackend
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
+        BackendLoadReporting,
         BackendGenerationLimitReporting,
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
@@ -1372,6 +1374,15 @@ class NativeLlamaBackend
     _dispatchRequest(rp, GpuMemoryFitReportRequest(rp.sendPort));
     final res = await _receiveResponse(rp);
     return (res as GpuMemoryFitReportResponse).report;
+  }
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    await _ensureIsolate();
+    final rp = _openResponsePort();
+    _dispatchRequest(rp, LoadReportRequest(rp.sendPort, contextHandle));
+    final response = await _receiveResponse(rp);
+    return (response as LoadReportResponse).report;
   }
 
   @override

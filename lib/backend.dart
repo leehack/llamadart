@@ -52,6 +52,7 @@ export 'src/backends/backend.dart'
         BackendLazyGrammarSupport,
         BackendPromptPenaltyGeneration,
         BackendLoadCheck,
+        BackendLoadReporting,
         BackendLoraSupport,
         BackendJsonSchemaChatGeneration,
         BackendJsonSchemaThinkingChatGeneration,

@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 
 import '../backend.dart';
@@ -19,6 +20,24 @@ import '../../core/models/diagnostics/model_file_type.dart';
 import '../worker_log_message.dart';
 
 export '../worker_log_message.dart';
+
+/// Requests the load report for a context.
+final class LoadReportRequest extends WorkerRequest {
+  /// The context whose load configuration is requested.
+  final int contextHandle;
+
+  /// Creates a load report request.
+  LoadReportRequest(super.sendPort, this.contextHandle);
+}
+
+/// The load configuration for the requested context.
+final class LoadReportResponse {
+  /// The snapshot, or null when the context is unavailable.
+  final LlamaLoadReport? report;
+
+  /// Creates a load report response.
+  LoadReportResponse(this.report);
+}
 
 /// Base class for all worker requests.
 abstract class WorkerRequest {
