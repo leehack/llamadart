@@ -7,7 +7,7 @@ ModelParams s24LiteRtPublicParams(
 }) => LiteRtLmModelParams(
   device: device,
   contextSize: 1024,
-  // CPU thread counts are invalid for GPU; auto fallback keeps automatic threads.
+  // The fixed qualifier keeps automatic CPU threads on the auto fallback.
   numberOfThreads: device == ComputeDevice.cpu ? 4 : 0,
   cacheDir: cacheDir,
 );
