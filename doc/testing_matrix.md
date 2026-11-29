@@ -154,7 +154,7 @@ Pick targeted rows based on the touched surface:
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
-| Speculative decoding, bundled MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`, `gemma4-mtp-smoke` |
+| Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
 | Chat template, parser, tools, thinking extraction | `template-parity`, `llama-cpp-chat-template-smoke`, `gguf-chat-features-smoke`, `litert-lm-chat-features-smoke`, `web-tool-choice-grammar` (Web LFM2), `web-bos-eos-prompt-tokens` (Web BOS/EOS prompts) |
@@ -683,7 +683,8 @@ dart run tool/testing/run_local_e2e.dart \
 
 dart run tool/testing/run_local_e2e.dart \
   --scenario gemma4-mtp-smoke \
-  --model-path models/gemma-4-e2b-mtp-Q4_K_M.gguf \
+  --model-path models/gemma-4-E2B-it-Q4_K_S.gguf \
+  --draft-model-path models/mtp-gemma-4-E2B-it.gguf \
   --benchmark-max-tokens 32 \
   --draft-token-max 1
 
@@ -774,10 +775,11 @@ optional image checks. Both GGUF and LiteRT-LM audio results report the encoded
 byte length and a stable SHA-256 fixture ID, but not the fixture path or raw
 audio bytes.
 
-`gemma4-mtp-smoke` is a fast correctness companion to
-`llama-cpp-speculative-benchmark`: it checks that bundled MTP still produces
-coherent Gemma 4 output before the fuller throughput and acceptance run. For MTP
-and n-gram *performance* numbers, use `llama-cpp-speculative-benchmark` with
+`gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
+`--draft-model-path`. Inspect the JSON for plain output and either MTP output
+or an MTP error. The command can exit successfully after reporting an MTP
+error, so use it for manual inspection. For MTP and n-gram performance
+numbers, use `llama-cpp-speculative-benchmark` with
 `--speculative-cases draft-mtp,ngram-simple`, which supersedes the older
 env-var-driven benchmark script. Like every `local-only` row, neither runs in CI.
 

@@ -9,7 +9,11 @@ import 'dart:mirrors';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:llamadart/llamadart.dart' show ComputeDevice, LlamaLoadReport;
+import 'package:llamadart/llamadart.dart'
+    show
+        ComputeDevice,
+        LlamaLoadReport,
+        LlamaSpeculativeDecodingUnsupportedException;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
@@ -1855,6 +1859,61 @@ void main() {
     expect(result.stdout, contains('DISPOSAL_COMPLETED'));
   }, skip: Platform.isWindows ? 'uses the POSIX usleep function' : false);
 
+  group('generation errors across the worker isolate', () {
+    late NativeLlamaBackend backend;
+
+    setUp(() async {
+      backend = NativeLlamaBackend(
+        workerEntrypoint: _speculativeInitFailureWorkerEntry,
+      );
+      addTearDown(backend.dispose);
+      await backend.getBackendName();
+    });
+
+    for (final (description, config) in const [
+      ('bundled MTP', SpeculativeDecodingConfig.mtp()),
+      (
+        'external MTP',
+        SpeculativeDecodingConfig.mtp(draftModelPath: 'draft.gguf'),
+      ),
+    ]) {
+      test('$description init failures retain their type', () async {
+        await expectLater(
+          backend
+              .generate(
+                1,
+                'hello',
+                GenerationParams(speculativeDecodingConfig: config),
+              )
+              .drain<void>(),
+          throwsA(
+            allOf(
+              isA<LlamaUnsupportedException>(),
+              isA<LlamaSpeculativeDecodingUnsupportedException>().having(
+                (error) => error.strategies,
+                'strategies',
+                [SpeculativeDecodingStrategy.mtp],
+              ),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('unrelated unsupported errors keep the base type', () async {
+      await expectLater(
+        backend.generate(1, 'hello', const GenerationParams()).drain<void>(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.runtimeType,
+            'exception type',
+            LlamaUnsupportedException,
+          ),
+        ),
+      );
+    });
+  });
+
   group('worker log forwarding', () {
     final records = <LlamaLogRecord>[];
 
@@ -2849,6 +2908,29 @@ Future<void> _waitForRecords(List<LlamaLogRecord> records, int count) async {
   final deadline = DateTime.now().add(const Duration(seconds: 5));
   while (records.length < count && DateTime.now().isBefore(deadline)) {
     await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
+void _speculativeInitFailureWorkerEntry(SendPort initialSendPort) {
+  runLlamaWorkerForTesting(initialSendPort, _SpeculativeInitFailureService());
+}
+
+class _SpeculativeInitFailureService extends _LoggingLlamaCppService {
+  @override
+  Stream<List<int>> generate(
+    int contextHandle,
+    String prompt,
+    GenerationParams params,
+    int cancelTokenAddress, {
+    bool countPromptTokensInPenalties = false,
+    List<LlamaContentPart>? parts,
+    void Function(BackendGenerationLimit limit)? onLimit,
+    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
+  }) async* {
+    if (params.resolvedSpeculativeDecodingConfig != null) {
+      debugThrowSpeculativeInitFailureForTesting(params);
+    }
+    throw LlamaUnsupportedException('missing reasoning-budget wrapper');
   }
 }
 

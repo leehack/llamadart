@@ -5609,9 +5609,19 @@ class LlamaCppService {
     throw _speculativeInitFailure(config);
   }
 
-  LlamaUnsupportedException _speculativeInitFailure(
+  LlamaSpeculativeDecodingUnsupportedException _speculativeInitFailure(
     _LlamaCppSpeculativeConfig config,
   ) {
+    if (config.usesMtp && config.draftModelPath == null) {
+      return LlamaSpeculativeDecodingUnsupportedException(
+        'llama.cpp speculative decoding (${config.typeNames}) could not '
+        'initialize for this model/context. Without an external drafter, '
+        'the target GGUF must contain compatible MTP layers. If it has no '
+        'usable MTP layers, provide a compatible external draft GGUF with '
+        'SpeculativeDecodingConfig.mtp(draftModel: ...).',
+        strategies: config.strategies,
+      );
+    }
     final strategyHint = config.usesDspark
         ? 'DSpark requires leehack/llamadart-native@$_minimumDsparkNativeTag '
               'or a newer ABI-compatible native build with DSpark '
@@ -5621,7 +5631,7 @@ class LlamaCppService {
         ? 'Verify that the external draft model is compatible with the target '
               'model. '
         : 'Verify that the selected strategy is compatible with this model. ';
-    return LlamaUnsupportedException(
+    return LlamaSpeculativeDecodingUnsupportedException(
       'llama.cpp speculative decoding (${config.typeNames}) is not available '
       'for this model/context. $strategyHint$draftHint'
       'Use a native libllamadart build that includes the llama-common generic '
@@ -5631,6 +5641,7 @@ class LlamaCppService {
       'ngram-mod, otherwise draftTokenMax/default; ngramSizeM for '
       'ngram-simple, ngram-map-k, or ngram-map-k4v) when the target '
       'architecture needs bounded rollback snapshots.',
+      strategies: config.strategies,
     );
   }
 
