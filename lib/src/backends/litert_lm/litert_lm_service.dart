@@ -2476,7 +2476,9 @@ class LiteRtLmService {
           ],
         };
       }
-      return Map<String, dynamic>.from(message.toJsonMultimodal());
+      final json = Map<String, dynamic>.from(message.toJsonMultimodal());
+      json['content'] ??= '';
+      return json;
     }
     if (message.role == LlamaChatRole.system) {
       throw UnsupportedError(
