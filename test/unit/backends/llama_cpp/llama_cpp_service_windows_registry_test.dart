@@ -55,7 +55,7 @@ void main() {
             'message',
             allOf(
               contains('ModelSplitMode.row'),
-              contains('Vulkan0 (Vulkan)'),
+              contains('CUDA0 (CUDA)'),
               contains('split buffer'),
               contains('ModelSplitMode.layer'),
             ),
@@ -171,8 +171,8 @@ final class _RegistryFixture {
       ),
       registeredDevices: () => [
         GgmlDeviceEntry(
-          name: 'Vulkan0',
-          registry: 'Vulkan',
+          name: 'CUDA0',
+          registry: 'CUDA',
           type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
           device: cpu,
         ),
@@ -225,7 +225,7 @@ final class _RegistryFixture {
     service.loadModel(
       model,
       ModelParams(
-        preferredBackend: GpuBackend.vulkan,
+        preferredBackend: GpuBackend.cuda,
         gpuLayers: 0,
         splitMode: splitMode,
       ),
