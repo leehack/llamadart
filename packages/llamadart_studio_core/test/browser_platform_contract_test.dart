@@ -192,6 +192,36 @@ void main() {
     },
   );
 
+  test('browser managed download reports no filesystem resume bytes', () async {
+    final storage = DefaultStudioModelStorageAdapter(
+      downloadManager: const _InterruptedBrowserDownloadManager(),
+    );
+    addTearDown(storage.dispose);
+    final failed = storage.progressStream.firstWhere(
+      (event) => event.stage == ModelDownloadTaskStage.failed,
+    );
+
+    // Exercise the managed download path with an injected browser manager.
+    await expectLater(
+      storage.ensureDownloaded(
+        const StudioModelDescriptor(
+          id: 'browser-download',
+          name: 'Browser download',
+          description: '',
+          category: StudioModelCategory.chat,
+          filename: 'fixture.gguf',
+          sourceUri: 'https://example.test/fixture.gguf',
+          sizeBytes: 1024,
+        ),
+        isWeb: false,
+      ),
+      throwsA(isA<LlamaModelException>()),
+    );
+    final progress = await failed;
+    expect(progress.interrupted, isTrue);
+    expect(progress.receivedBytes, 0);
+  });
+
   test('browser local model scanner never invents filesystem assets', () async {
     expect(LocalModelScanner.defaultDesktopRoots(), isEmpty);
     final scanner = LocalModelScanner(defaultRoots: ['/models']);
@@ -360,6 +390,25 @@ void main() {
           await transport.close();
         }, () => mock);
       },
+    );
+  }
+}
+
+class _InterruptedBrowserDownloadManager extends ThrowingModelDownloadManager {
+  const _InterruptedBrowserDownloadManager();
+
+  @override
+  Future<ModelCacheEntry> ensureModel(
+    ModelSource source, {
+    ModelLoadOptions options = ModelLoadOptions.defaults,
+    ModelDownloadProgressCallback? onProgress,
+  }) async {
+    onProgress?.call(
+      const ModelDownloadProgress(receivedBytes: 512, totalBytes: 1024),
+    );
+    throw LlamaModelException(
+      'Failed to download fixture.gguf.',
+      'HttpException: SocketException: Connection reset by peer',
     );
   }
 }
