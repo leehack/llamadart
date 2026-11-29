@@ -49,9 +49,11 @@ class StudioModelDownloadProgress {
   /// Whether an explicit download or retry action started this transfer.
   final bool userInitiated;
 
-  /// Whether this user-started transfer is currently receiving model data.
+  /// Whether the user-started transfer is receiving or verifying model data.
   bool get isUserTransfer =>
-      userInitiated && stage == ModelDownloadTaskStage.downloading;
+      userInitiated &&
+      (stage == ModelDownloadTaskStage.downloading ||
+          stage == ModelDownloadTaskStage.verifying);
 
   /// Whether this download task is actively running.
   bool get isActive =>

@@ -64,12 +64,13 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
 
 ## Studio Android model downloads
 
-Use an Android 16 Pixel 9 Pro emulator with room for the debug APK, the
-Qwen3.5-0.8B Q4_K_M Hugging Face model, and its projector. Build Studio with
-the package's pinned Flutter SDK. Record the APK revision, Android build, and
+Use an Android 16 Pixel 9 Pro emulator and a model with a SHA-256-pinned
+primary file and companion, such as Gemma 4 E2B. A paced two-file fixture with
+pinned hashes also covers the transfer lifecycle. Build Studio with the
+package's pinned Flutter SDK. Record the APK revision, Android build, and
 Studio UID. Start with an uncached model or a known partial file.
 
-1. Open Studio and tap **Download** for the starter model. On Android 13+,
+1. Open Studio and tap **Download & Load** for the model. On Android 13+,
    grant notifications when model bytes start arriving. Confirm the
    **Model downloads** notification shows progress and a **Cancel** action.
 2. While the `.part` file is growing, turn the screen off for 60 seconds.
@@ -78,12 +79,20 @@ Studio UID. Start with an uncached model or a known partial file.
    `InetDiagMessage` lines for the recorded UID. Require growing bytes and
    zero socket-destruction entries during each interval. Repeat with a build
    without the service and record the socket and byte evidence.
+   During a primary-to-companion transition, confirm the same foreground
+   service and locks survive hash verification and the companion advances
+   in the background.
 3. Use the notification's **Cancel** action. Repeat for a successful
    download and for a terminal transfer failure. Check
    `dumpsys activity services dev.llamadart.studio` for service removal and
    `dumpsys power` and `dumpsys wifi` for lock release. With notifications
    denied, check that the transfer still runs and Android lists the service
    under active apps.
+
+Studio starts the service only after a user-started transfer receives bytes
+while the app is visible. Backgrounding during a cache check or before the
+first response bytes can still interrupt the transfer. Hash verification keeps
+an existing service alive and never starts one on its own.
 
 Android 15 and later can time out the service. Studio releases the locks and
 lets the existing transfer continue if the connection survives. A recognized

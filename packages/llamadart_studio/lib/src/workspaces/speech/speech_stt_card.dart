@@ -74,6 +74,7 @@ extension _SpeechSttCardExtension on _SpeechWorkspaceViewState {
                     ? null
                     : () => deps.speechController.loadSttModel(
                         _selectedSttDescriptor!,
+                        userInitiated: true,
                       ),
                 child: Text(state.isLoadingStt ? 'Loading...' : 'Load'),
               ),

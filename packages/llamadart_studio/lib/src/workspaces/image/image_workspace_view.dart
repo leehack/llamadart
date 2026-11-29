@@ -260,6 +260,7 @@ class _ImageWorkspaceViewState extends State<ImageWorkspaceView> {
                                   ? null
                                   : () => deps.imageController.loadModel(
                                       _selectedCheckpoint!,
+                                      userInitiated: true,
                                     ),
                               child: Text(
                                 imageState.isLoadingModel

@@ -71,7 +71,9 @@ class MainActivity : FlutterActivity() {
                 val keepScreenOn = call.argument<Boolean>("keepScreenOn")
                 val count = call.argument<Int>("count")
                 val percent = call.argument<Int>("percent")
+                val hasDownloadingTransfer = call.argument<Boolean>("hasDownloadingTransfer")
                 if (keepScreenOn == null || count == null || count < 0 ||
+                    hasDownloadingTransfer == null || (count == 0 && hasDownloadingTransfer) ||
                     (percent != null && percent !in 0..100)
                 ) {
                     result.error("invalid_argument", "Invalid download activity.", null)
@@ -82,8 +84,8 @@ class MainActivity : FlutterActivity() {
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-                DownloadKeepAliveService.update(this, count, percent, visible)
-                if (count > 0 && visible) maybeRequestDownloadNotifications()
+                DownloadKeepAliveService.update(this, count, percent, hasDownloadingTransfer, visible)
+                if (hasDownloadingTransfer && visible) maybeRequestDownloadNotifications()
                 result.success(null)
             }
             DownloadKeepAliveService.onCancel = { downloads.invokeMethod("cancel", null) }
@@ -94,7 +96,7 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
-        if (DownloadKeepAliveService.startIfActive(this)) maybeRequestDownloadNotifications()
+        if (DownloadKeepAliveService.startIfDownloading(this)) maybeRequestDownloadNotifications()
     }
 
     override fun onStop() {
@@ -122,7 +124,7 @@ class MainActivity : FlutterActivity() {
         downloadsChannel = null
         DownloadKeepAliveService.onCancel = null
         DownloadKeepAliveService.onTimedOut = null
-        DownloadKeepAliveService.update(this, 0, null, canStart = false)
+        DownloadKeepAliveService.update(this, 0, null, hasDownloadingTransfer = false, canStart = false)
         clipboardExecutor.shutdownNow()
         super.onDestroy()
     }

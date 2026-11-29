@@ -153,10 +153,13 @@ class NotebookController {
 
   /// Downloads and loads a dedicated auxiliary model (e.g. EmbeddingGemma 2)
   /// and mirrors any failure onto [NotebookState.errorMessage].
-  Future<void> loadLabModel(StudioModelDescriptor descriptor) async {
+  Future<void> loadLabModel(
+    StudioModelDescriptor descriptor, {
+    bool userInitiated = false,
+  }) async {
     _store.update((NotebookState s) => s.copyWith(clearErrorMessage: true));
     try {
-      await _labModels.loadLabModel(descriptor);
+      await _labModels.loadLabModel(descriptor, userInitiated: userInitiated);
     } catch (error) {
       _store.update(
         (NotebookState s) =>

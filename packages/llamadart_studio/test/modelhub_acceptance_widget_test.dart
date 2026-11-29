@@ -12,7 +12,16 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 class _UnavailableStorage extends EmptyCacheStoragePort {
+  _UnavailableStorage({this.cachedModelId});
+
+  final String? cachedModelId;
   final userDownloads = <String>[];
+
+  @override
+  Future<bool> isCached(
+    StudioModelDescriptor descriptor, {
+    required bool isWeb,
+  }) async => descriptor.id == cachedModelId;
 
   @override
   Future<ResolvedModelAssets> ensureDownloaded(
@@ -128,6 +137,24 @@ void main() {
       'qwen3.5-0.8b-q4-k-m',
       'qwen3.5-0.8b-q4-k-m',
     ]);
+  });
+
+  testWidgets('the top-bar model picker records an explicit load', (
+    tester,
+  ) async {
+    const modelId = 'qwen3.5-0.8b-q4-k-m';
+    final storage = _UnavailableStorage(cachedModelId: modelId);
+    final deps = await buildTestDeps(storagePort: storage);
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    expect(storage.userDownloads, isEmpty);
+
+    await tester.tap(find.byKey(const Key('topbar_model_pill')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('quick_model_$modelId')));
+    await tester.pumpAndSettle();
+    expect(storage.userDownloads, <String>[modelId]);
   });
 
   testWidgets('Model search follows accessibility text updates', (

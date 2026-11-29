@@ -634,6 +634,7 @@ class _SpeechWorkspaceViewState extends State<SpeechWorkspaceView> {
                     ? null
                     : () => deps.speechController.loadTtsModel(
                         _selectedTtsDescriptor!,
+                        userInitiated: true,
                       ),
                 child: Text(state.isLoadingTts ? 'Loading...' : 'Load'),
               ),

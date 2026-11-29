@@ -10,13 +10,23 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 
 class DownloadKeepAliveService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private val wakeLockHandler = Handler(Looper.getMainLooper())
+    private val renewWakeLock = object : Runnable {
+        override fun run() {
+            val lock = wakeLock ?: return
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+            wakeLockHandler.postDelayed(this, WAKE_LOCK_RENEWAL_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,7 +74,8 @@ class DownloadKeepAliveService : Service() {
     private fun acquireLocks() {
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "llamadart:downloads")
-        wakeLock?.acquire()
+            .apply { setReferenceCounted(false) }
+        renewWakeLock.run()
         val wifi = applicationContext.getSystemService(WifiManager::class.java)
         @Suppress("DEPRECATION")
         val lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "llamadart:downloads")
@@ -73,6 +84,7 @@ class DownloadKeepAliveService : Service() {
     }
 
     private fun releaseLocks() {
+        wakeLockHandler.removeCallbacks(renewWakeLock)
         wifiLock?.takeIf { it.isHeld }?.release()
         wifiLock = null
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -119,23 +131,35 @@ class DownloadKeepAliveService : Service() {
         return builder.build()
     }
 
-    private data class DownloadStatus(val count: Int, val percent: Int?)
+    private data class DownloadStatus(
+        val count: Int,
+        val percent: Int?,
+        val hasDownloadingTransfer: Boolean,
+    )
 
     companion object {
         private const val TAG = "StudioDownloads"
         private const val CHANNEL_ID = "model_downloads"
         private const val NOTIFICATION_ID = 214
         private const val ACTION_CANCEL = "dev.llamadart.studio.CANCEL_DOWNLOADS"
+        private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
+        private const val WAKE_LOCK_RENEWAL_MS = 5 * 60 * 60 * 1000L
 
         // Activity updates and service callbacks share the Android main thread.
-        private var status = DownloadStatus(0, null)
+        private var status = DownloadStatus(0, null, false)
         private var running: DownloadKeepAliveService? = null
         private var startPending = false
         var onCancel: (() -> Unit)? = null
         var onTimedOut: (() -> Unit)? = null
 
-        fun update(context: Context, count: Int, percent: Int?, canStart: Boolean) {
-            val next = DownloadStatus(count, percent)
+        fun update(
+            context: Context,
+            count: Int,
+            percent: Int?,
+            hasDownloadingTransfer: Boolean,
+            canStart: Boolean,
+        ) {
+            val next = DownloadStatus(count, percent, hasDownloadingTransfer)
             val changed = status != next
             status = next
             val service = running
@@ -147,12 +171,12 @@ class DownloadKeepAliveService : Service() {
                         .notify(NOTIFICATION_ID, service.notification())
                 }
             } else if (canStart) {
-                startIfActive(context)
+                startIfDownloading(context)
             }
         }
 
-        fun startIfActive(context: Context): Boolean {
-            if (status.count == 0) return false
+        fun startIfDownloading(context: Context): Boolean {
+            if (!status.hasDownloadingTransfer) return false
             if (running == null && !startPending) {
                 try {
                     context.startForegroundService(Intent(context, DownloadKeepAliveService::class.java))

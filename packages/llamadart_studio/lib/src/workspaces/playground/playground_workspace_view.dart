@@ -502,7 +502,10 @@ class _PlaygroundWorkspaceViewState extends State<PlaygroundWorkspaceView> {
                                                 ? null
                                                 : () => deps
                                                       .playgroundController
-                                                      .loadLabModel(m),
+                                                      .loadLabModel(
+                                                        m,
+                                                        userInitiated: true,
+                                                      ),
                                           );
                                         }).toList(),
                                       );

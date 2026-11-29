@@ -11,7 +11,75 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
-  testWidgets('Android counts only user-started transfers receiving bytes', (
+  testWidgets('two pinned files keep the service alive through verification', (
+    tester,
+  ) async {
+    const channel = MethodChannel('llamadart_studio/model_downloads');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <Map<Object?, Object?>>[];
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'setActive');
+      calls.add(call.arguments as Map<Object?, Object?>);
+      return null;
+    });
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    final storage = ControllableDownloadStoragePort();
+    final deps = await buildTestDeps(isMobile: true, storagePort: storage);
+    addTearDown(deps.dispose);
+    await _mountShell(tester, deps);
+
+    storage.emitProgress(
+      const StudioModelDownloadProgress(
+        modelId: 'cache-verification',
+        stage: ModelDownloadTaskStage.verifying,
+        userInitiated: true,
+      ),
+    );
+    await tester.pump();
+    expect(calls.single, _activity(true, 1));
+    storage.emitProgress(
+      const StudioModelDownloadProgress(
+        modelId: 'cache-verification',
+        stage: ModelDownloadTaskStage.ready,
+      ),
+    );
+    await tester.pump();
+    calls.clear();
+
+    for (final (stage, bytes) in const [
+      (ModelDownloadTaskStage.downloading, 25),
+      (ModelDownloadTaskStage.verifying, 50),
+      (ModelDownloadTaskStage.downloading, 75),
+      (ModelDownloadTaskStage.verifying, 100),
+      (ModelDownloadTaskStage.ready, 100),
+    ]) {
+      storage.emitProgress(
+        StudioModelDownloadProgress(
+          modelId: 'pinned-model-with-companion',
+          stage: stage,
+          receivedBytes: bytes,
+          totalBytes: 100,
+          userInitiated: true,
+        ),
+      );
+      await tester.pump();
+    }
+    expect(calls.map((call) => call['count']), <int>[1, 1, 1, 1, 0]);
+    expect(calls.map((call) => call['hasDownloadingTransfer']), <bool>[
+      true,
+      false,
+      true,
+      false,
+      false,
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Android tracks and cancels active user-started transfers', (
     tester,
   ) async {
     const channel = MethodChannel('llamadart_studio/model_downloads');
@@ -70,8 +138,8 @@ void main() {
     await tester.pump();
     expect(calls, <Object?>[
       _activity(true, 0),
-      _activity(true, 1, 20),
-      _activity(true, 2),
+      _activity(true, 1, percent: 20, hasDownloadingTransfer: true),
+      _activity(true, 2, hasDownloadingTransfer: true),
     ]);
 
     await _sendAndroidAction(tester, channel, 'timedOut');
@@ -97,10 +165,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(calls.last, _activity(true, 1));
+    expect(calls.last, _activity(true, 2, hasDownloadingTransfer: true));
 
     await _sendAndroidAction(tester, channel, 'cancel');
-    expect(storage.cancelledModelIds, <String>['second']);
+    expect(storage.cancelledModelIds, <String>['first', 'second']);
 
     storage.emitProgress(
       const StudioModelDownloadProgress(
@@ -109,7 +177,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(calls.last, _activity(true, 0));
+    expect(calls.last, _activity(true, 1));
     for (final id in <String>['automatic', 'first']) {
       storage.emitProgress(
         StudioModelDownloadProgress(
@@ -181,12 +249,17 @@ void main() {
   });
 }
 
-Map<String, Object?> _activity(bool keepScreenOn, int count, [int? percent]) =>
-    <String, Object?>{
-      'keepScreenOn': keepScreenOn,
-      'count': count,
-      'percent': percent,
-    };
+Map<String, Object?> _activity(
+  bool keepScreenOn,
+  int count, {
+  int? percent,
+  bool hasDownloadingTransfer = false,
+}) => <String, Object?>{
+  'keepScreenOn': keepScreenOn,
+  'count': count,
+  'percent': percent,
+  'hasDownloadingTransfer': hasDownloadingTransfer,
+};
 
 Future<void> _sendAndroidAction(
   WidgetTester tester,

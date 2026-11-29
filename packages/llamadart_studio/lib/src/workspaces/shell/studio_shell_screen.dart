@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
 import '../../app/platform_file_helper.dart';
@@ -34,7 +35,12 @@ part 'studio_active_engines_dialog.dart';
 part 'studio_shell_sidebar.dart';
 part 'studio_shell_topbar.dart';
 
-typedef _DownloadActivity = ({bool keepScreenOn, int count, int? percent});
+typedef _DownloadActivity = ({
+  bool keepScreenOn,
+  int count,
+  int? percent,
+  bool hasDownloadingTransfer,
+});
 
 /// Adaptive 3-zone cross-platform shell for `llamadart Studio`.
 class StudioShellScreen extends StatefulWidget {
@@ -50,7 +56,12 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
   AppLifecycleListener? _lifecycleListener;
   ModelHubController? _modelHub;
   StreamSubscription<_DownloadActivity>? _downloadActivity;
-  static const _idleDownloads = (keepScreenOn: false, count: 0, percent: null);
+  static const _idleDownloads = (
+    keepScreenOn: false,
+    count: 0,
+    percent: null,
+    hasDownloadingTransfer: false,
+  );
   _DownloadActivity _lastDownloads = _idleDownloads;
 
   static bool get _hasAndroidDownloadHost =>
@@ -116,6 +127,7 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
     var received = 0;
     var total = 0;
     var allTotalsKnown = true;
+    var hasDownloadingTransfer = false;
     for (final progress in state.downloadsByModelId.values) {
       keepScreenOn |= progress.isActive;
       if (!progress.isUserTransfer) continue;
@@ -123,10 +135,13 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
       received += progress.receivedBytes;
       total += progress.totalBytes;
       allTotalsKnown &= progress.totalBytes > 0;
+      hasDownloadingTransfer |=
+          progress.stage == ModelDownloadTaskStage.downloading;
     }
     return (
       keepScreenOn: keepScreenOn,
       count: count,
+      hasDownloadingTransfer: hasDownloadingTransfer,
       percent: allTotalsKnown && total > 0
           ? (received * 100 / total).round().clamp(0, 100)
           : null,
@@ -141,6 +156,7 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
         'keepScreenOn': activity.keepScreenOn,
         'count': activity.count,
         'percent': activity.percent,
+        'hasDownloadingTransfer': activity.hasDownloadingTransfer,
       }),
     );
   }

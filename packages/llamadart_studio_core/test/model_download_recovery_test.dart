@@ -266,7 +266,7 @@ void main() {
   );
 
   test(
-    'implicit activation and cache and verification stages stay ineligible',
+    'implicit activation and cache checks stay outside user transfers',
     () async {
       final hub = createHub(<_RetryTimer>[]);
       manager.download = (source, options, report) async {
@@ -297,7 +297,7 @@ void main() {
         <(ModelDownloadTaskStage, bool)>[
           (ModelDownloadTaskStage.checkingCache, false),
           (ModelDownloadTaskStage.downloading, true),
-          (ModelDownloadTaskStage.verifying, false),
+          (ModelDownloadTaskStage.verifying, true),
           (ModelDownloadTaskStage.ready, false),
         ],
       );
