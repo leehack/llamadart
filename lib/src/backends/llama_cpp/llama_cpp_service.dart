@@ -1152,14 +1152,36 @@ class LlamaCppService {
   }
 
   // A descriptor has no file name for [shouldForceCpuProjectorForAndroid], so
-  // the GGUF's own names stand in for it.
-  bool _modelNameKeepsProjectorOnCpu(int modelHandle) =>
-      const ['general.name', 'general.basename'].any(
-        (key) => shouldForceCpuProjectorForAndroid(
-          _getModelMetadataValue(modelHandle, key),
-          isAndroid: _isAndroid,
-        ),
-      );
+  // the GGUF's names stand in for it. They are spelled "Qwen3.5-0.8B" by some
+  // publishers and "Qwen3.5 0.8B" (basename "Qwen3.5", size label "0.8B") by
+  // others, so spaces and underscores count as hyphens.
+  bool _modelNameKeepsProjectorOnCpu(int modelHandle) {
+    if (!_isAndroid) return false;
+    String? read(String key) {
+      try {
+        return _getModelMetadataValue(modelHandle, key);
+      } on FormatException {
+        // A name that is not UTF-8 matches nothing; it must not fail the load.
+        return null;
+      }
+    }
+
+    final name = read('general.name');
+    final basename = read('general.basename');
+    final sizeLabel = read('general.size_label');
+    return [
+      name,
+      basename,
+      if (basename != null && sizeLabel != null) '$basename-$sizeLabel',
+    ].any(
+      (candidate) =>
+          candidate != null &&
+          candidate
+              .toLowerCase()
+              .replaceAll(RegExp(r'[\s_]+'), '-')
+              .contains('qwen3.5-0.8b'),
+    );
+  }
 
   // --- Core Methods ---
 

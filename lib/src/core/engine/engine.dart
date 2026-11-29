@@ -615,10 +615,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// [ModelParams.gpuMemoryFit] measures the file by path and is not
   /// available here. The model has no file name, so the Android workaround
   /// that keeps the projector of a Qwen3.5-0.8B file on the CPU reads the
-  /// GGUF's `general.name` and `general.basename` instead. Like [setModel], a
-  /// failure leaves nothing loaded, and the old model is unloaded first, but
-  /// arguments [setModel] would reject before loading ([params] included) are
-  /// rejected before the old model is unloaded.
+  /// GGUF's `general.name`, `general.basename` and `general.size_label`
+  /// instead. Like [setModel], a failure leaves nothing loaded, and the old
+  /// model is unloaded first, but arguments [setModel] would reject before
+  /// loading ([params] included) are rejected before the old model is
+  /// unloaded.
   ///
   /// Throws:
   /// - [LlamaUnsupportedException] on Windows, with a backend that cannot
