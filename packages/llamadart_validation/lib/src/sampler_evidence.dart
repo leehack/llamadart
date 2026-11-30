@@ -1,3 +1,4 @@
+import 'case_catalog.dart';
 import 'manifest.dart';
 
 const _samplerModel =
@@ -121,15 +122,20 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
         recovery['stream_completed'] == true &&
         _text(recovery['content']);
   }
-  if (!const [
-        'G02.min_p',
-        'G03.repeat_penalty',
-        'G04.presence_penalty',
-        'G05.thinking_budget',
-      ].contains(id) ||
-      expected.values.any((flag) => flag != true) ||
+  if (expected.values.any((flag) => flag != true) ||
       record['model_sha256'] != profile.model['sha256'] ||
       record['config_hash'] != jsonHash(profile.effectiveConfig)) {
+    return false;
+  }
+  if (isNativeSamplerTokenCase(id)) {
+    return _validSamplerTokenEvidence(id, record, profile);
+  }
+  if (!const [
+    'G02.min_p',
+    'G03.repeat_penalty',
+    'G04.presence_penalty',
+    'G05.thinking_budget',
+  ].contains(id)) {
     return false;
   }
   final fixture = profile.fixtures['sampler_controls'] as Map;
@@ -189,6 +195,29 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
               rejection == 'LlamaInferenceException') &&
           record['recovery'] == (trials.last as Map)['output'];
   }
+}
+
+bool _validSamplerTokenEvidence(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+) {
+  if (profile.id != 'sampler-gguf-cpu' ||
+      record['capability_reported'] != true) {
+    return false;
+  }
+  final fixture = profile.fixtures['native_sampler_tokens'] as Map;
+  final (control, applied) = switch (id) {
+    'G06.frequency_penalty' => ('greedy', 'frequency'),
+    'G07.penalty_last_n' => ('frequency', 'short_history'),
+    'G08.logit_bias' => ('greedy', 'biased'),
+    _ => throw StateError('Unknown native sampler case: $id'),
+  };
+  final expected = canonicalJson(fixture[applied]);
+  return canonicalJson(record['control_tokens']) ==
+          canonicalJson(fixture[control]) &&
+      canonicalJson(record['applied_tokens']) == expected &&
+      canonicalJson(record['repeat_tokens']) == expected;
 }
 
 /// Whether every passing case that decoded the shared prompt greedily (the

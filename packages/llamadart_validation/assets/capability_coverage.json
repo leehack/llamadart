@@ -169,12 +169,15 @@
         "G02.min_p",
         "G03.repeat_penalty",
         "G04.presence_penalty",
-        "G05.thinking_budget"
+        "G05.thinking_budget",
+        "G06.frequency_penalty",
+        "G07.penalty_last_n",
+        "G08.logit_bias"
       ],
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "Catalog 15 binds greedy-equivalent Min-P, repetition and presence penalties, and raw-prompt thinking-budget forcing on CPU Stories15M, plus typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "Catalog 16 adds token baselines for native frequency penalties, penalty history windows and logit bias on CPU Stories15M. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",
@@ -453,11 +456,7 @@
         "capability:LlamaEngineCapabilities.samplerControls",
         "matrix:frequencyPenalty, penaltyLastN, logitBias"
       ],
-      "exemption": {
-        "id": "native-additional-sampler-controls",
-        "reason": "The sampler_controls pack has no cases for frequency penalties, penalty history windows or logit bias. Synthetic GGUF VM tests check deterministic generation and pre-decode validation; VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [

@@ -10,7 +10,17 @@ abstract interface class SamplerValidationEngine {
   Future<String> generateSampled(String prompt, GenerationParams params);
 }
 
-mixin _PublicSamplerValidation implements SamplerValidationEngine {
+/// Optional generation-time token records for the native sampler cases.
+abstract interface class SamplerTokenValidationEngine {
+  /// Returns the original stream's token records after raw generation ends.
+  Future<List<LlamaGeneratedTokenLogprobs>?> generateSampledTokens(
+    String prompt,
+    GenerationParams params,
+  );
+}
+
+mixin _PublicSamplerValidation
+    implements SamplerValidationEngine, SamplerTokenValidationEngine {
   LlamaEngine get _engine;
 
   @override
@@ -21,6 +31,16 @@ mixin _PublicSamplerValidation implements SamplerValidationEngine {
     String prompt,
     GenerationParams params,
   ) async => (await _engine.generate(prompt, params: params).toList()).join();
+
+  @override
+  Future<List<LlamaGeneratedTokenLogprobs>?> generateSampledTokens(
+    String prompt,
+    GenerationParams params,
+  ) async {
+    final stream = _engine.generate(prompt, params: params);
+    await stream.drain<void>();
+    return rawTokenLogprobs(stream);
+  }
 }
 
 extension _SamplerValidation on ValidationRunner {
@@ -120,6 +140,27 @@ extension _SamplerValidation on ValidationRunner {
     }
     evidence['model_sha256'] = profile.model['sha256'];
     evidence['config_hash'] = jsonHash(profile.effectiveConfig);
+    if (isNativeSamplerTokenCase(id)) {
+      final tokenSampler = engine;
+      if (tokenSampler is! SamplerTokenValidationEngine) {
+        return {
+          ...evidence,
+          'status': 'NOT_RUN',
+          'reason': 'sampler_token_adapter_unavailable',
+        };
+      }
+      await _observeSamplerTokens(
+        id,
+        tokenSampler as SamplerTokenValidationEngine,
+        capabilities,
+        base,
+        evidence,
+      );
+      return {
+        ...evidence,
+        'status': _validSampler(id, evidence, diagnostics) ? 'PASS' : 'FAIL',
+      };
+    }
     switch (id) {
       case 'G02.min_p':
         final seeds = (fixture['seeds'] as List).cast<int>();
@@ -192,6 +233,64 @@ extension _SamplerValidation on ValidationRunner {
       ...evidence,
       'status': _validSampler(id, evidence, diagnostics) ? 'PASS' : 'FAIL',
     };
+  }
+
+  Future<void> _observeSamplerTokens(
+    String id,
+    SamplerTokenValidationEngine sampler,
+    LlamaEngineCapabilities capabilities,
+    GenerationParams base,
+    Map<String, dynamic> evidence,
+  ) async {
+    final fixture = profile.fixtures['native_sampler_tokens'] as Map;
+    final prompt = fixture['prompt'] as String;
+    final greedy = base.copyWith(
+      maxTokens: fixture['max_tokens'] as int,
+      topLogprobs: 0,
+    );
+    final frequency = greedy.copyWith(
+      frequencyPenalty: fixture['frequency_penalty'] as double,
+    );
+    final (control, baseline, variant) = switch (id) {
+      'G06.frequency_penalty' => (
+        SamplerControl.frequencyPenalty,
+        greedy,
+        frequency,
+      ),
+      'G07.penalty_last_n' => (
+        SamplerControl.penaltyLastN,
+        frequency,
+        frequency.copyWith(penaltyLastN: fixture['penalty_last_n'] as int),
+      ),
+      'G08.logit_bias' => (
+        SamplerControl.logitBias,
+        greedy,
+        greedy.copyWith(
+          logitBias: {
+            fixture['bias_token'] as int: fixture['logit_bias'] as double,
+          },
+        ),
+      ),
+      _ => throw StateError('Unknown native sampler case: $id'),
+    };
+    final supported =
+        capabilities.supportsTokenLogprobs &&
+        capabilities.samplerControls.contains(control);
+    evidence['capability_reported'] = supported;
+    if (!supported) {
+      evidence['reason'] = 'required_sampler_token_capability_missing';
+      return;
+    }
+    Future<List<int>?> sampleIds(GenerationParams params) async {
+      final records = await _checked(
+        () => sampler.generateSampledTokens(prompt, params),
+      );
+      return records?.map((record) => record.sampled.token).toList();
+    }
+
+    evidence['control_tokens'] = await sampleIds(baseline);
+    evidence['applied_tokens'] = await sampleIds(variant);
+    evidence['repeat_tokens'] = await sampleIds(variant);
   }
 
   bool _validSampler(

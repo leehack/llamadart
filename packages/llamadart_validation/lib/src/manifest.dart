@@ -190,6 +190,7 @@ class ValidationProfile {
         (overrides is! Map ||
             overrides.entries.any(
               (entry) =>
+                  entry.key == 'native_sampler_tokens' ||
                   !validationFixtures.containsKey(entry.key) ||
                   entry.value is! Map ||
                   (const {
@@ -439,6 +440,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 16) resolved.remove('native_sampler_tokens');
     if (version < 15) resolved.remove('sampler_controls');
     if (version < 13) resolved.remove('next_token_scoring');
     if (version < 12) resolved.remove('tool_result_media');
@@ -648,6 +650,9 @@ class ValidationProfile {
     if (!id.startsWith('G')) return null;
     if (nativeReference) return 'outside_native_reference_scope';
     if (id == 'G01.capability') return null;
+    if (isNativeSamplerTokenCase(id) && this.id != 'sampler-gguf-cpu') {
+      return 'outside_locked_sampler_token_profile';
+    }
     if (runtime != 'gguf' || backend != 'cpu') {
       return 'outside_initial_native_cpu_sampler_scope';
     }

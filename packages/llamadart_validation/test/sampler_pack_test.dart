@@ -21,6 +21,11 @@ const caseIds = [
   'G04.presence_penalty',
   'G05.thinking_budget',
 ];
+const nativeControlCaseIds = [
+  'G06.frequency_penalty',
+  'G07.penalty_last_n',
+  'G08.logit_bias',
+];
 const greedy = ' Lily saw a ball. Lily saw a dog. Lily saw a cat.';
 const free = ' and she was very happy about it today';
 
@@ -38,7 +43,7 @@ ValidationProfile focused(String id) => ValidationProfile.fromJson(
 
 /// Word-level model of the public sampler semantics; [fault] breaks one.
 class SamplerEngine extends harness.FakeEngine
-    implements SamplerValidationEngine {
+    implements SamplerValidationEngine, SamplerTokenValidationEngine {
   String? fault;
   Map<String, bool> flags = {
     'penalty': true,
@@ -48,6 +53,37 @@ class SamplerEngine extends harness.FakeEngine
   };
   Map<String, dynamic> diagnosticsValue = {...cpuDiagnostics};
   var penalizedRuns = 0;
+
+  @override
+  Future<List<LlamaGeneratedTokenLogprobs>?> generateSampledTokens(
+    String prompt,
+    GenerationParams params,
+  ) async {
+    final fixture = profile().fixtures['native_sampler_tokens'] as Map;
+    expect(prompt, fixture['prompt']);
+    expect(params.maxTokens, 12);
+    expect(params.topLogprobs, 0);
+    expect(params.reusePromptPrefix, false);
+    expect([params.temp, params.topK, params.topP], [0, 0, 1]);
+    final key = switch (params) {
+      GenerationParams(logitBias: {2296: 8.0}) when fault != 'ignore_bias' =>
+        'biased',
+      GenerationParams(frequencyPenalty: 2.0, penaltyLastN: 8)
+          when fault != 'ignore_window' && fault != 'ignore_frequency' =>
+        'short_history',
+      GenerationParams(frequencyPenalty: 2.0)
+          when fault != 'ignore_frequency' =>
+        'frequency',
+      _ => 'greedy',
+    };
+    return [
+      for (final token in (fixture[key] as List).cast<int>())
+        LlamaGeneratedTokenLogprobs(
+          sampled: LlamaTokenLogprob(token: token, bytes: [], logprob: -1),
+          top: [],
+        ),
+    ];
+  }
 
   @override
   Future<Map<String, dynamic>> diagnostics() async => {...diagnosticsValue};
@@ -60,6 +96,12 @@ class SamplerEngine extends harness.FakeEngine
         supportsPresencePenalty: flags['presence_penalty']!,
         supportsMinP: flags['min_p']! || fault == 'reports_min_p',
         supportsThinkingBudget: flags['thinking_budget']!,
+        supportsTokenLogprobs: fault != 'missing_logprob_support',
+        samplerControls: {
+          SamplerControl.frequencyPenalty,
+          SamplerControl.penaltyLastN,
+          SamplerControl.logitBias,
+        },
       );
 
   @override
@@ -229,6 +271,21 @@ void main() {
     expect(catalogDeclaresCase('G01.capability', 15), true);
   });
 
+  test('new native sampler cases are absent from catalog 15', () {
+    final selected = profile();
+    const added = nativeControlCaseIds;
+    expect(selected.caseIds, containsAll(added));
+    expect(selected.caseIdsForCatalog(15), containsAll(caseIds));
+    expect(
+      selected.catalogForVersion(15)['fixtures'],
+      isNot(contains('native_sampler_tokens')),
+    );
+    for (final id in added) {
+      expect(catalogDeclaresCase(id, 15), false);
+      expect(selected.caseIdsForCatalog(15), isNot(contains(id)));
+    }
+  });
+
   test('catalog 14 keeps its original hashes', () {
     const hashes = {
       'tiny-gguf-cpu':
@@ -275,7 +332,7 @@ void main() {
     'complete model-free proof passes and the importer rechecks it',
     () async {
       final events = await runSampler();
-      for (final id in caseIds) {
+      for (final id in [...caseIds, ...nativeControlCaseIds]) {
         expect(
           record(events, id)['status'],
           'PASS',
@@ -310,6 +367,28 @@ void main() {
       expect(report(events).qualified, false, reason: entry.key);
     }
   });
+
+  test(
+    'token baselines fail when a native sampler option has no effect',
+    () async {
+      const failures = {
+        'ignore_frequency': ['G06.frequency_penalty', 'G07.penalty_last_n'],
+        'ignore_window': ['G07.penalty_last_n'],
+        'ignore_bias': ['G08.logit_bias'],
+        'missing_logprob_support': nativeControlCaseIds,
+      };
+      for (final entry in failures.entries) {
+        final events = await runSampler(fault: entry.key);
+        expect(
+          nativeControlCaseIds.where(
+            (id) => record(events, id)['status'] == 'FAIL',
+          ),
+          entry.value,
+          reason: entry.key,
+        );
+      }
+    },
+  );
 
   test('LiteRT must reject Min-P typed and recover', () async {
     final litert = focused('chat-litert-cpu');
@@ -398,6 +477,18 @@ void main() {
         (e) => e['untagged_rejection'] = 'accepted',
       ),
       'web host': ('G03.repeat_penalty', (e) => e['web'] = true),
+      'wrong frequency control': (
+        'G06.frequency_penalty',
+        (e) => e['control_tokens'] = e['applied_tokens'],
+      ),
+      'unchanged history window': (
+        'G07.penalty_last_n',
+        (e) => e['applied_tokens'] = e['repeat_tokens'] = e['control_tokens'],
+      ),
+      'unstable bias': (
+        'G08.logit_bias',
+        (e) => e['repeat_tokens'] = e['control_tokens'],
+      ),
     };
     for (final entry in mutations.entries) {
       final forged = copy(events);

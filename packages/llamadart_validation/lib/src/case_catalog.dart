@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 15;
+const int validationCatalogVersion = 16;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -103,6 +103,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'tool_result_media': toolResultMediaFixture,
   'next_token_scoring': nextTokenScoringFixture,
   'sampler_controls': samplerControlsFixture,
+  'native_sampler_tokens': nativeSamplerTokensFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -255,6 +256,7 @@ const extendedValidationCases = [
   ...toolResultMediaValidationCases,
   ...nextTokenScoringValidationCases,
   ...samplerControlValidationCases,
+  ...nativeSamplerTokenValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -275,7 +277,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    samplerControlValidationCases.any((definition) => definition.id == id)
+    isNativeSamplerTokenCase(id)
+    ? catalogVersion >= 16
+    : samplerControlValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 15
     : id == 'P05.identity'
     ? catalogVersion >= 14
@@ -847,11 +851,13 @@ const nextTokenScoringValidationCases = [
 ];
 
 /// Greedy and seeded generation settings for the public sampler controls.
+const _samplerPrompt =
+    'Once upon a time, there was a little girl named Lily. She loved to play with her ball.';
+
 /// Every case decodes with top-K and top-P disabled, so only the control under
 /// test differs from its greedy baseline.
 const samplerControlsFixture = <String, Object>{
-  'prompt':
-      'Once upon a time, there was a little girl named Lily. She loved to play with her ball.',
+  'prompt': _samplerPrompt,
   'max_tokens': 48,
   'seeds': [1, 2, 3, 4],
   'sampling_temperature': 1.5,
@@ -896,3 +902,79 @@ const samplerControlValidationCases = [
     ['sampler_controls'],
   ),
 ];
+
+/// Token IDs observed on the locked Stories15M CPU profile.
+const nativeSamplerTokensFixture = <String, Object>{
+  'prompt': _samplerPrompt,
+  'max_tokens': 12,
+  'frequency_penalty': 2.0,
+  'penalty_last_n': 8,
+  'bias_token': 2296,
+  'logit_bias': 8.0,
+  'greedy': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    304,
+    1708,
+    411,
+    902,
+  ],
+  'frequency': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    5377,
+    304,
+    1708,
+    411,
+    902,
+    8287,
+    297,
+  ],
+  'short_history': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    411,
+    902,
+    16823,
+    29889,
+  ],
+  'biased': [2296, 723, 3183, 372, 701, 297, 278, 4799, 322, 4380, 372, 29889],
+};
+
+/// Token-level sampler obligations introduced in catalog 16.
+const nativeSamplerTokenValidationCases = [
+  ValidationCaseDefinition(
+    'G06.frequency_penalty',
+    ['sampler_controls'],
+    ['native_sampler_tokens'],
+  ),
+  ValidationCaseDefinition(
+    'G07.penalty_last_n',
+    ['sampler_controls'],
+    ['native_sampler_tokens'],
+  ),
+  ValidationCaseDefinition(
+    'G08.logit_bias',
+    ['sampler_controls'],
+    ['native_sampler_tokens'],
+  ),
+];
+
+/// Whether this case uses generation-time sampled token IDs.
+bool isNativeSamplerTokenCase(String id) =>
+    nativeSamplerTokenValidationCases.any((definition) => definition.id == id);
