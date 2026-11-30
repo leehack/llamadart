@@ -20,11 +20,13 @@ control uses the exact exported Qwen template; the public route keeps its
 normal bundle/template selection. Speculation is off; the legacy default
 repetition penalty remains unapplied, matching the default service.
 
-The immutable profiles retain `threads: 4`. Explicit public CPU uses four
-threads; GPU ignores CPU thread counts, so public GPU and auto pass
-`numberOfThreads: 0` (automatic). The service converts zero to an unset native
-CPU-thread option. Auto therefore attempts GPU first; its CPU fallback also
-uses automatic threads. Native CPU controls keep their four-thread setting.
+The immutable profiles retain `threads: 4`. Explicit public CPU and native CPU
+controls use four threads. The qualifier passes `numberOfThreads: 0` for GPU
+and auto, which keeps the runtime default on a CPU fallback. Native LiteRT-LM
+applies a nonzero thread count only on CPU. The compiled fixture verifies
+that explicit GPU with zero or four threads reaches the native GPU guard, and
+that GPU with `prefillChunkSize` and CPU with `dispatchLibDir` throw
+`LlamaUnsupportedException` before any native engine attempt.
 
 ## Fixed case graph
 

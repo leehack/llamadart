@@ -17,20 +17,30 @@ Future<void> main(List<String> args) async {
     handler: (entry) => warnings.add(entry.message),
   );
   final device = switch (args[0]) {
-    'cpu' => ComputeDevice.cpu,
+    'cpu' || 'cpu-dispatch' => ComputeDevice.cpu,
     'auto' => ComputeDevice.auto,
     _ => ComputeDevice.gpu,
   };
-  var params = s24LiteRtPublicParams(device, cacheDir: args[3]);
-  if (args[0] == 'old-gpu') params = params.copyWith(numberOfThreads: 4);
+  final publicParams = s24LiteRtPublicParams(device, cacheDir: args[3]);
+  final params = switch (args[0]) {
+    'gpu-threads' => publicParams.copyWith(numberOfThreads: 4),
+    'gpu-prefill' => LiteRtLmModelParams(device: device, prefillChunkSize: 32),
+    'cpu-dispatch' => LiteRtLmModelParams(
+      device: device,
+      dispatchLibDir: '/fixture/dispatch',
+    ),
+    _ => publicParams,
+  };
   final service = LiteRtLmService(useTempCacheDir: false);
   Object? failure;
+  var loaded = false;
   var tokens = 0;
   try {
     if (!service.reportsFinishReasons()) {
       throw StateError('Default discovery did not select the v1 fixture');
     }
     final model = await service.loadModel(args[2], params);
+    loaded = true;
     tokens = (await service.tokenize(model, 'hello', false)).length;
   } on Object catch (error) {
     failure = error;
@@ -41,6 +51,7 @@ Future<void> main(List<String> args) async {
     jsonEncode({
       'route': args[0],
       'threads': params.numberOfThreads,
+      'loaded': loaded,
       'typed_unsupported': failure is LlamaUnsupportedException,
       'error': failure?.toString(),
       'attempts': count('public_engine_attempts'),

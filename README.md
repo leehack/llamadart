@@ -191,6 +191,8 @@ limits native Qwen3.5 on Android Vulkan to ordinary text on some GPUs; the
 bundled runtime does not. See [Android Vulkan](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).
 
 LiteRT-LM can also use GPU and, on compatible Android deployments, NPU.
+On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
+retry under automatic device selection.
 Android 12+ apps targeting API 31+ must request the optional vendor OpenCL
 library in their manifest; see [Android LiteRT-LM setup](https://llamadart.leehack.com/docs/getting-started/installation#android-litert-lm-setup).
 The opt-in llama.cpp `opencl` module on Android needs the same declaration;

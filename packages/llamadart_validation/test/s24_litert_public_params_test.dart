@@ -91,32 +91,47 @@ void main() {
     return row;
   }
 
-  test(
-    'old GPU CPU-thread option refuses before native engine creation',
-    () async {
-      final row = await run('old-gpu');
-      expect(row['typed_unsupported'], isTrue);
-      expect(row['error'], contains('CPU'));
-      expect(row['attempts'], 0);
-      expect(row['gpu_refusals'], 0);
-      expect(row['cpu_creates'], 0);
-    },
-  );
-
-  test('runner GPU options reach the distinct native owner guard', () async {
-    final row = await run('gpu');
-    expect(row['threads'], 0);
-    expect(row['typed_unsupported'], isTrue);
-    expect(
-      row['error'],
-      contains(
-        'Android GPU safety preflight refused the known fixture; use CPU.',
-      ),
+  for (final (route, threads) in [('gpu', 0), ('gpu-threads', 4)]) {
+    test(
+      'explicit GPU with $threads threads reaches the native guard',
+      () async {
+        final row = await run(route);
+        expect(row['threads'], threads);
+        expect(row['loaded'], isTrue);
+        expect(row['typed_unsupported'], isTrue);
+        expect(row['attempts'], 1);
+        expect(row['gpu_refusals'], 1);
+        expect(row['cpu_creates'], 0);
+        expect(
+          row['error'],
+          contains(
+            'Android GPU safety preflight refused the known fixture; use CPU.',
+          ),
+        );
+      },
     );
-    expect(row['attempts'], 1);
-    expect(row['gpu_refusals'], 1);
-    expect(row['cpu_creates'], 0);
-  });
+  }
+
+  for (final (route, option, backend, device) in [
+    ('gpu-prefill', 'prefillChunkSize', 'CPU', 'gpu'),
+    ('cpu-dispatch', 'dispatchLibDir', 'NPU', 'cpu'),
+  ]) {
+    test(
+      'explicit $device rejects $option before any native attempt',
+      () async {
+        final row = await run(route);
+        expect(row['loaded'], isFalse);
+        expect(row['typed_unsupported'], isTrue);
+        expect(
+          row['error'],
+          contains('$option requires the LiteRT-LM $backend'),
+        );
+        expect(row['attempts'], 0);
+        expect(row['gpu_refusals'], 0);
+        expect(row['cpu_creates'], 0);
+      },
+    );
+  }
 
   test(
     'runner auto options follow platform selection and preserve fallback',
