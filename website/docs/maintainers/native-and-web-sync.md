@@ -905,6 +905,13 @@ The next core minor uses a matching companion with a core floor of `0.24.0`,
 so the published `0.23.x` companions cannot resolve with it. Both earlier
 native tags remain available as explicit runtime overrides on supported paths.
 
+The `v1.1.0-4` rebuild retains the same upstream commit and adds the
+`llama_dart_file_sha256_api_version` and `llama_dart_file_sha256` exports. Only
+Android model-download verification calls them, through the optional probe in
+`lib/src/platform/io/model_file_sha256.dart` (API version 1). A runtime without
+them keeps portable hashing. Admission and the Apple compatibility exception are
+unchanged from `v1.1.0-3`.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are
