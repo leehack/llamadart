@@ -657,9 +657,15 @@ final class LlamaCppObjectCalls {
   final int Function(Pointer<llama_model>) _modelInputWidth;
 
   /// Whether this model can decode a prompt without an encoder pass.
+  ///
+  /// A runtime without the model shape queries cannot report this capability.
   bool supportsTokenPromptGeneration(Pointer<llama_model> model) {
     failures.ensureUsable(model, 'This model');
-    return llama_model_has_decoder(model) && !llama_model_has_encoder(model);
+    try {
+      return llama_model_has_decoder(model) && !llama_model_has_encoder(model);
+    } on ArgumentError {
+      return false;
+    }
   }
 
   /// Reads the vocabulary size and the model's suppress tokens, which
