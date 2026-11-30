@@ -255,6 +255,11 @@ abstract interface class StudioChatPrefixPreparation
   /// Whether the loaded model and backend can prepare a native text prefix.
   bool get supportsChatPrefixPreparation;
 
+  /// Whether the loaded model fell back to plain decoding because its
+  /// requested speculative mode is unsupported. Plain decoding reuses a
+  /// prepared prefix, so preparation is useful despite the speculative setting.
+  bool get speculativeFallbackActive;
+
   /// Prepares [systemPrompt] for the next turn. A null prompt cancels preparation.
   void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false});
 }
