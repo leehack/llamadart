@@ -73,6 +73,9 @@ class _Tree {
     helperExemptions: helpers,
   );
 
+  /// Evidence of [suite] as the exemption contract records it today.
+  Map<String, String> evidence(String suite) => readers().reach(suite).recorded;
+
   void close() => root.deleteSync(recursive: true);
 }
 
@@ -435,11 +438,7 @@ void main() {
       final tree = readerTree();
       expect(tree.problems(inventory: {suite}), isEmpty);
       expect(
-        tree.problems(
-          suites: {
-            suite: _exempt({helper: '.md'}),
-          },
-        ),
+        tree.problems(suites: {suite: _exempt(tree.evidence(suite))}),
         isEmpty,
       );
     });
@@ -457,9 +456,7 @@ void main() {
       expect(
         tree.problems(
           inventory: {suite},
-          suites: {
-            suite: _exempt({helper: '.md'}),
-          },
+          suites: {suite: _exempt(tree.evidence(suite))},
         ),
         [contains('listed in the inventory and exempt')],
       );
@@ -467,9 +464,7 @@ void main() {
 
     test('reports an exempt helper that gains a README read', () {
       final tree = readerTree();
-      final exempt = {
-        suite: _exempt({helper: '.md'}),
-      };
+      final exempt = {suite: _exempt(tree.evidence(suite))};
       tree.write(helper, "final a = File('a.md'); final b = File('README');");
       expect(tree.problems(suites: exempt), [
         allOf(contains('evidence changed'), contains('.md | README')),
@@ -488,9 +483,7 @@ void main() {
 
     test('reports an exempt suite whose evidence gained a file', () {
       final tree = readerTree();
-      final exempt = {
-        suite: _exempt({helper: '.md'}),
-      };
+      final exempt = {suite: _exempt(tree.evidence(suite))};
       tree
         ..write(helper, "import 'more.dart'; final a = File('a.md');")
         ..write('tool/more.dart', "final c = Directory('doc');");
@@ -501,9 +494,7 @@ void main() {
 
     test('reports renamed and deleted evidence files', () {
       final tree = readerTree();
-      final exempt = {
-        suite: _exempt({helper: '.md'}),
-      };
+      final exempt = {suite: _exempt(tree.evidence(suite))};
       tree
         ..write('tool/renamed.dart', "final a = File('a.md');")
         ..write(suite, "import '../tool/renamed.dart';")
@@ -520,8 +511,10 @@ void main() {
     });
 
     group('helper exemptions', () {
-      Map<String, Exemption> helpers([String tokens = 'listSync']) => {
-        'lib/walk.dart': _exempt({'lib/walk.dart': tokens}),
+      Map<String, Exemption> helpers(_Tree tree) => {
+        'lib/walk.dart': _exempt({
+          'lib/walk.dart': tree.readers().evidenceOf('lib/walk.dart'),
+        }),
       };
 
       _Tree walkTree() => _tree()
@@ -534,7 +527,7 @@ void main() {
           tree.problems(
             helpers: {
               'lib/walk.dart': _exempt({
-                'lib/walk.dart': 'listSync',
+                'lib/walk.dart': tree.readers().evidenceOf('lib/walk.dart'),
               }, reason: ' '),
             },
           ),
@@ -545,16 +538,17 @@ void main() {
       test('stop a helper counting as evidence while its tokens hold', () {
         final tree = walkTree();
         expect(tree.problems(), [contains(suite)]);
-        expect(tree.problems(helpers: helpers()), isEmpty);
+        expect(tree.problems(helpers: helpers(tree)), isEmpty);
       });
 
       test('report a helper that gains a README read', () {
-        final tree = walkTree()
-          ..write(
-            'lib/walk.dart',
-            "void w() { Directory.current.listSync(); File('README'); }",
-          );
-        expect(tree.problems(helpers: helpers()), [
+        final tree = walkTree();
+        final exempt = helpers(tree);
+        tree.write(
+          'lib/walk.dart',
+          "void w() { Directory.current.listSync(); File('README'); }",
+        );
+        expect(tree.problems(helpers: exempt), [
           allOf(
             contains('helper lib/walk.dart'),
             contains('README | listSync'),
@@ -562,17 +556,44 @@ void main() {
         ]);
       });
 
+      test('report a helper that adds a read reusing a recorded token', () {
+        final tree = walkTree();
+        final exempt = helpers(tree);
+        tree.write(
+          'lib/walk.dart',
+          'void w() { Directory.current.listSync(); '
+              "Directory('/other').listSync(); }",
+        );
+        expect(tree.problems(helpers: exempt), [
+          contains('helper lib/walk.dart: evidence changed'),
+        ]);
+      });
+
+      test('accept a helper edit that leaves its token lines alone', () {
+        final tree = walkTree();
+        final exempt = helpers(tree);
+        tree.write(
+          'lib/walk.dart',
+          '// moved\n'
+              'int unrelated() => 1;\n'
+              'void w() {   Directory.current.listSync();   }\n',
+        );
+        expect(tree.problems(helpers: exempt), isEmpty);
+      });
+
       test('report a renamed or deleted helper', () {
         final tree = walkTree()
           ..write('lib/walk2.dart', 'const x = 1;')
           ..write(suite, "import '../lib/walk2.dart';\nvoid main() {}")
           ..delete('lib/walk.dart');
-        expect(tree.problems(helpers: helpers()), [contains('no such file')]);
+        expect(tree.problems(helpers: helpers(tree)), [
+          contains('no such file'),
+        ]);
       });
 
       test('report a helper no suite reaches any more', () {
         final tree = walkTree()..write(suite, 'void main() {}');
-        expect(tree.problems(helpers: helpers()), [
+        expect(tree.problems(helpers: helpers(tree)), [
           contains('no suite reaches it'),
         ]);
       });
@@ -580,7 +601,7 @@ void main() {
       test('report a helper that names no Markdown any more', () {
         final tree = walkTree()..write('lib/walk.dart', 'void w() {}');
         expect(
-          tree.problems(helpers: helpers()),
+          tree.problems(helpers: helpers(tree)),
           contains(contains('names no Markdown')),
         );
       });
@@ -589,19 +610,39 @@ void main() {
         final tree = walkTree()
           ..write('test/b_test.dart', "import '../tool/new_reader.dart';")
           ..write('tool/new_reader.dart', "final a = File('README.md');");
-        expect(tree.problems(helpers: helpers()), [
+        expect(tree.problems(helpers: helpers(tree)), [
           allOf(contains('test/b_test.dart'), contains('new_reader.dart')),
         ]);
       });
+    });
+
+    test('reports an exempt suite whose helper reuses a recorded token', () {
+      final tree = readerTree();
+      final exempt = {suite: _exempt(tree.evidence(suite))};
+      expect(tree.problems(suites: exempt), isEmpty);
+      tree.write(helper, "final a = File('a.md'); final b = File('b.md');");
+      expect(tree.problems(suites: exempt), [
+        allOf(contains('evidence changed'), contains(helper)),
+      ]);
+      tree.write(helper, "final a = File('c.md');");
+      expect(tree.problems(suites: exempt), [contains('evidence changed')]);
+    });
+
+    test('keeps an exempt suite valid across edits to other lines', () {
+      final tree = readerTree();
+      final exempt = {suite: _exempt(tree.evidence(suite))};
+      tree.write(
+        helper,
+        "// note\nint other() => 2;\nfinal a =   File('a.md');\n",
+      );
+      expect(tree.problems(suites: exempt), isEmpty);
     });
 
     test('reports an exemption behind a gate the suite lacks', () {
       final tree = readerTree();
       expect(
         tree.problems(
-          suites: {
-            suite: _exempt({helper: '.md'}, gate: 'local-only'),
-          },
+          suites: {suite: _exempt(tree.evidence(suite), gate: 'local-only')},
         ),
         [contains('local-only tag')],
       );
@@ -612,9 +653,7 @@ void main() {
       );
       expect(
         tree.problems(
-          suites: {
-            suite: _exempt({helper: '.md'}, gate: 'local-only'),
-          },
+          suites: {suite: _exempt(tree.evidence(suite), gate: 'local-only')},
         ),
         isEmpty,
       );
@@ -633,9 +672,7 @@ void main() {
         );
         expect(
           tree.problems(
-            suites: {
-              suite: _exempt({helper: '.md'}, gate: 'local-only'),
-            },
+            suites: {suite: _exempt(tree.evidence(suite), gate: 'local-only')},
           ),
           [contains('local-only tag')],
           reason: annotation,
@@ -651,9 +688,7 @@ void main() {
       final readerSuite = readerTree();
       expect(
         readerSuite.problems(
-          suites: {
-            suite: _exempt({helper: '.md'}, reason: ' '),
-          },
+          suites: {suite: _exempt(readerSuite.evidence(suite), reason: ' ')},
         ),
         [contains('no reason')],
       );
@@ -664,9 +699,7 @@ void main() {
       expect(
         tree.problems(
           inventory: {suite},
-          suites: {
-            'test/gone_test.dart': _exempt({helper: '.md'}),
-          },
+          suites: {'test/gone_test.dart': _exempt(tree.evidence(suite))},
         ),
         [contains('not a root test suite')],
       );
@@ -677,7 +710,7 @@ void main() {
       expect(
         tree.problems(
           suites: {
-            suite: _exempt({helper: '.md | README'}),
+            suite: _exempt({helper: '.md | README @00000000'}),
           },
         ),
         [contains('evidence changed')],

@@ -154,9 +154,11 @@ tree repointed at the checkout without a token, or a callee dispatched by name
 across a process boundary. Three shapes found by audit also pass: a walk root
 handed to a helper in another file, since the root and the walk token must share
 a file; `Directory.fromUri(Uri.base)`, since `Uri.base` is not a root token; and
-a script directory held in a variable rather than a literal. Evidence records
-token types per file, so a new walk that reuses a token type already recorded
-for an exempt file is not detected. Discovery over-approximates reach, so every
+a script directory held in a variable rather than a literal. These, and any
+path or script built at runtime, need explicit classification: list the suite
+or exempt it after reading the code. A new read that reuses a recorded token is
+caught only through the line digest below; a read split across lines or hidden
+in a line without any token is not. Discovery over-approximates reach, so every
 exemption holds the evidence found today, not proof of absence. The runtime
 check behind it is a run with every tracked Markdown file outside `test/`
 removed; that run and any runtime tracing of exempt suites stay a manual audit
@@ -165,9 +167,12 @@ step ([#1670](https://github.com/leehack/llamadart/issues/1670)).
 **Exemption contract.** Each entry is `({reason, evidence, gate})`.
 
 - `evidence` maps every reached file with a token to its sorted tokens joined
-  by ` | `. The check compares it exactly, so a new file, a new token type, a renamed
-  or deleted file, or a helper that gains a `README` read fails until someone
-  re-reads the walk root or git call and updates the entry. Evidence is never
+  by ` | `, then ` @` and an FNV-1a digest of the file's token-bearing source
+  lines (comments dropped, whitespace collapsed, order ignored). The check
+  compares it exactly, so a new file, a new token type, a second read that
+  reuses a recorded token, a renamed or deleted file, or a helper that gains a
+  `README` read fails until someone re-reads the walk root or git call and
+  updates the entry. Edits to other lines keep the digest. Evidence is never
   inferred from emptiness.
 - A suite exemption needs a `reason` and evidence; one with none is stale. A
   suite cannot be both exempt and listed.
