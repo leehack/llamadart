@@ -63,6 +63,33 @@ void main() {
     }
   });
 
+  test(
+    'text preparation leaves an embedding engine alone',
+    () async {
+      var chatClientsCreated = 0;
+      final service = LiteRtLmService(
+        clientFactory: () {
+          chatClientsCreated++;
+          return _FakeLiteRtLmRuntimeClient();
+        },
+      );
+      addTearDown(service.dispose);
+      const params = ModelParams(
+        liteRtLmBackend: LiteRtLmBackendPreference.cpu,
+        liteRtLmEmbeddingEngine: true,
+      );
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+
+      await service.prepareTextChat(context, speculativeDecoding: true);
+
+      expect(chatClientsCreated, 0);
+    },
+    skip: liteRtLmNativeEmbeddingsQualifiedForAbi(liteRtLmGateAbi())
+        ? null
+        : 'LiteRT-LM embeddings are unqualified on this ABI',
+  );
+
   group('native JSON Schema admission', () {
     const params = ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.cpu);
     late _FakeLiteRtLmRuntimeClient client;
@@ -535,6 +562,40 @@ void main() {
         expect(creations, 1);
       },
     );
+
+    test('Gemma 4 schema admission uses the replacement text engine', () async {
+      final context = await load('gemma-4-E2B-it.litertlm');
+      final prepared = client;
+      final unused = prepared.generated.stream.drain<void>();
+      addTearDown(() async {
+        if (!prepared.generated.isClosed) await prepared.generated.close();
+        await unused;
+      });
+      await service.prepareTextChat(context, speculativeDecoding: true);
+
+      client = _FakeLiteRtLmRuntimeClient()
+        ..jsonSchemaSupport = true
+        ..finishReason = LiteRtLmFinishReason.stop;
+      final turn = service
+          .generateChat(
+            context,
+            user,
+            const GenerationParams(speculativeDecoding: false),
+          )
+          .toList();
+      await client.generateStarted.future;
+      client.generated.add('answer');
+      await client.generated.close();
+      expect(await turn, [utf8.encode('answer')]);
+      expect(prepared.disposeCount, 1);
+      expect(client.lastSpeculativeDecoding, isFalse);
+      final conversations = client.createConversationCount;
+
+      await service.prepareJsonSchemaChat();
+
+      expect(client.createConversationCount, conversations + 1);
+      expect(client.lastJsonSchemaConfig, isTrue);
+    });
 
     test('Gemma 4 thinking is re-admitted after an image turn recreates the '
         'client', () async {

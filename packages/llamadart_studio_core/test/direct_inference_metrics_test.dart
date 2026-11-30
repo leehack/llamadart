@@ -99,6 +99,7 @@ void main() {
       expect(port.runtimeStore.state.phase, StudioEnginePhase.error);
       expect(port.isEngineReady, isFalse);
       expect(backend.creations, 1);
+      expect(backend.frees, 1);
       backend.failCreation = false;
       await port.loadModel(assets: assets, settings: _settings, isWeb: false);
       expect(port.isEngineReady, isTrue);
@@ -148,6 +149,30 @@ void main() {
     },
   );
 
+  for (final (label, settings) in [
+    ('repetition', _settings.copyWith(penalty: 1.2)),
+    ('presence', _settings.copyWith(presencePenalty: 0.2)),
+  ]) {
+    test(
+      'explicit load prepares without MTP for a custom $label penalty',
+      () async {
+        final backend = _TextEngineBackend(supportsPenalties: true);
+        final (port, assets) = await createPort(backend);
+
+        await port.loadModel(
+          assets: assets,
+          settings: settings.copyWith(
+            speculativeMode: StudioSpeculativeMode.mtp,
+          ),
+          isWeb: false,
+        );
+
+        expect(backend.creations, 1);
+        expect(backend.activeSpeculation, isFalse);
+      },
+    );
+  }
+
   test(
     'a Send during initialization waits for and reuses the text engine',
     () async {
@@ -159,19 +184,20 @@ void main() {
         isWeb: false,
       );
       await backend.creationStarted.future;
-      expect(port.runtimeStore.state.phase, StudioEnginePhase.loading);
-      expect(
-        port.runtimeStore.state.statusMessage,
-        contains('LiteRT-LM text engine'),
-      );
-      expect(port.isEngineReady, isFalse);
-
+      final loading = port.runtimeStore.state;
+      final readyWhilePreparing = port.isEngineReady;
       final sent = port.streamTurn(greeting('')).toList();
       await Future<void>.delayed(Duration.zero);
-      expect(backend.runs, 0);
+      final runsWhilePreparing = backend.runs;
       backend.creationGate!.complete();
       await load;
-      expect((await sent).whereType<StudioTurnCompletedEvent>(), hasLength(1));
+      final events = await sent;
+
+      expect(loading.phase, StudioEnginePhase.loading);
+      expect(loading.statusMessage, contains('LiteRT-LM text engine'));
+      expect(readyWhilePreparing, isFalse);
+      expect(runsWhilePreparing, 0);
+      expect(events.whereType<StudioTurnCompletedEvent>(), hasLength(1));
       expect(backend.creations, 1);
     },
   );
@@ -189,10 +215,15 @@ void main() {
       await backend.creationStarted.future;
       final sent = port.streamTurn(greeting('')).toList();
       await Future<void>.delayed(Duration.zero);
+      final cancelsBefore = backend.cancels;
       port.cancelGeneration();
+      final cancelsWhilePreparing = backend.cancels - cancelsBefore;
       backend.creationGate!.complete();
       await load;
-      expect(await sent, isEmpty);
+      final events = await sent;
+
+      expect(cancelsWhilePreparing, 0);
+      expect(events, isEmpty);
       expect(backend.runs, 0);
       await port.streamTurn(greeting('')).drain<void>();
       expect(backend.creations, 1);
@@ -225,13 +256,16 @@ void main() {
           _ => port.dispose(),
         };
         await Future<void>.delayed(Duration.zero);
-        expect(port.isEngineReady, isFalse);
-        expect(backend.frees, 0);
+        final readyWhilePreparing = port.isEngineReady;
+        final freesWhilePreparing = backend.frees;
         if (action == 'switch') backend.failCreation = true;
         backend.creationGate!.complete();
         await initialLoad;
         await finish;
         await Future<void>.delayed(Duration.zero);
+
+        expect(readyWhilePreparing, isFalse);
+        expect(freesWhilePreparing, 0);
         if (action == 'switch') {
           expect(backend.creations, 2);
           expect(backend.loadedContext, 2048);
@@ -878,13 +912,19 @@ class _TextEngineBackend extends _MetricsBackend
     implements
         BackendTextChatPreparation,
         BackendGenerationCapabilitiesSupport {
-  _TextEngineBackend({super.runtime, this.supportsUrlLoading = false});
+  _TextEngineBackend({
+    super.runtime,
+    this.supportsUrlLoading = false,
+    this.supportsPenalties = false,
+  });
 
   @override
   final bool supportsUrlLoading;
+  final bool supportsPenalties;
   bool failCreation = false;
   int creations = 0;
   int frees = 0;
+  int cancels = 0;
   int? loadedContext;
   bool? activeSpeculation;
   final creationStarted = Completer<void>();
@@ -904,10 +944,17 @@ class _TextEngineBackend extends _MetricsBackend
   }
 
   @override
+  void cancelGeneration() {
+    cancels++;
+    super.cancelGeneration();
+  }
+
+  @override
   Future<BackendGenerationCapabilities> generationCapabilities() async =>
-      const BackendGenerationCapabilities(
+      BackendGenerationCapabilities(
         minP: false,
-        presencePenalty: false,
+        penalty: supportsPenalties,
+        presencePenalty: supportsPenalties,
         thinkingBudget: false,
         speculativeDecodingStrategies: {SpeculativeDecodingStrategy.mtp},
       );

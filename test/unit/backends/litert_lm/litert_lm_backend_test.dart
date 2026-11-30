@@ -39,6 +39,7 @@ void main() {
       final worker = _FakeLiteRtLmWorker(
         tokenizeResponse: const [],
         detokenizeResponse: '',
+        contextHandle: 7,
       );
       final backend = NativeAutoBackend(
         liteRtLmFactory: () =>
@@ -56,11 +57,17 @@ void main() {
         isEmpty,
       );
       await backend.prepareTextChat(context, speculativeDecoding: true);
-      final request = worker.requests
-          .whereType<LiteRtLmPrepareTextChatRequest>()
-          .single;
-      expect(request.contextHandle, context);
-      expect(request.speculativeDecoding, isTrue);
+      await backend.prepareTextChat(context, speculativeDecoding: false);
+      final requests = worker.requests
+          .whereType<LiteRtLmPrepareTextChatRequest>();
+      expect(requests.map((request) => request.contextHandle), [
+        context,
+        context,
+      ]);
+      expect(requests.map((request) => request.speculativeDecoding), [
+        true,
+        false,
+      ]);
       expect(worker.requests.whereType<LiteRtLmGenerateChatRequest>(), isEmpty);
       expect(worker.requests.whereType<LiteRtLmGenerateRequest>(), isEmpty);
     },
@@ -298,6 +305,28 @@ void main() {
       }
     },
   );
+
+  test('text preparation does not dispatch on an embedding backend', () async {
+    final worker = _FakeLiteRtLmWorker(
+      tokenizeResponse: const [],
+      detokenizeResponse: '',
+    );
+    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+    addTearDown(() async {
+      await backend.dispose();
+      worker.close();
+    });
+    const params = ModelParams(liteRtLmEmbeddingEngine: true);
+    final model = await backend.modelLoad('fake.litertlm', params);
+    final context = await backend.contextCreate(model, params);
+
+    await backend.prepareTextChat(context, speculativeDecoding: true);
+
+    expect(
+      worker.requests.whereType<LiteRtLmPrepareTextChatRequest>(),
+      isEmpty,
+    );
+  });
 
   late Directory tempDir;
   late File modelFile;
@@ -3557,6 +3586,7 @@ class _FakeLiteRtLmWorker {
   _FakeLiteRtLmWorker({
     required this.tokenizeResponse,
     required this.detokenizeResponse,
+    this.contextHandle = 1,
     this.chatTemplateResponse = '',
     this.holdGeneration = false,
     this.generationChunks = const <List<int>>[],
@@ -3578,6 +3608,7 @@ class _FakeLiteRtLmWorker {
 
   final List<int> tokenizeResponse;
   final String detokenizeResponse;
+  final int contextHandle;
   final String chatTemplateResponse;
   final bool holdGeneration;
   final List<List<int>> generationChunks;
@@ -3690,7 +3721,7 @@ class _FakeLiteRtLmWorker {
           LiteRtLmHandleResponse(1, reportsFinishReasons: reportsFinishReasons),
         );
       case LiteRtLmContextCreateRequest():
-        message.sendPort.send(LiteRtLmHandleResponse(1));
+        message.sendPort.send(LiteRtLmHandleResponse(contextHandle));
       case LiteRtLmTokenizeRequest():
         message.sendPort.send(LiteRtLmTokenizeResponse(tokenizeResponse));
       case LiteRtLmDetokenizeRequest():
