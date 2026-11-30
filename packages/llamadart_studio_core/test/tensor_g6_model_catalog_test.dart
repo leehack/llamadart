@@ -79,6 +79,45 @@ void main() {
     },
   );
 
+  test('custom loads must use the catalog entry for the G6 filename', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'studio_g6_custom_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final backend = _RecordingBackend();
+    final port = DirectLlamaInferencePort(
+      backend: backend,
+      tensorNpu: const StudioTensorNpu.available('/app/lib/arm64'),
+    );
+    addTearDown(port.dispose);
+    const filename = 'gemma-4-E2B-it_Google_Tensor_G6.litertlm';
+    final file = await File(
+      '${directory.path}/$filename',
+    ).writeAsString('Unverified');
+    await expectLater(
+      port.loadCustomSource(
+        descriptor: StudioModelDescriptor(
+          id: 'custom:${file.path}',
+          name: filename,
+          description: 'User-provided file',
+          category: StudioModelCategory.chat,
+          filename: filename,
+          sourceUri: file.path,
+        ),
+        settings: const StudioSettings(),
+        isWeb: false,
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          contains('verified Model Hub entry'),
+        ),
+      ),
+    );
+    expect(backend.modelParams, isNull);
+  });
+
   test(
     'wrong SoC, missing dispatch, generic model and Web refuse explicit NPU',
     () {

@@ -833,10 +833,7 @@ class ModelHubController {
       modelBytesHint: descriptor.effectiveSizeBytes(isWeb: isWeb),
       computeDevice: tensorModel
           ? ComputeDevice.npu
-          : current.activeModelId == CuratedModelCatalog.tensorG6Gemma.id &&
-                current.computeDevice == ComputeDevice.npu
-          ? ComputeDevice.auto
-          : current.computeDevice,
+          : _computeDeviceOutsideTensorBundle(current),
     );
 
     final fitContextSize = _fitContextSize(descriptor, nextSettings);
@@ -896,6 +893,12 @@ class ModelHubController {
     }
   }
 
+  ComputeDevice _computeDeviceOutsideTensorBundle(StudioSettings settings) =>
+      settings.activeModelId == CuratedModelCatalog.tensorG6Gemma.id &&
+          settings.computeDevice == ComputeDevice.npu
+      ? ComputeDevice.auto
+      : settings.computeDevice;
+
   /// Loads a custom local file path or remote URL directly into the Chat engine.
   Future<void> loadCustomModel({
     required String pathOrUrl,
@@ -952,6 +955,14 @@ class ModelHubController {
         modelIdOrPath: 'custom',
       );
       if (_disposed) return;
+      final current = _shell.currentSettings;
+      final computeDevice = _computeDeviceOutsideTensorBundle(current);
+      if (computeDevice != current.computeDevice) {
+        await _shell.updateSettings(
+          (settings) => settings.copyWith(computeDevice: computeDevice),
+        );
+        if (_disposed) return;
+      }
       await _inference.loadCustomSource(
         descriptor: descriptor,
         settings: _shell.currentSettings,

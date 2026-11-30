@@ -35,6 +35,11 @@ optional. The APK verifier checks exact dispatch and notice digests, AArch64,
 Verify the APK certificate against the expected Studio release certificate
 before installing on the qualification device.
 
+With the Android SDK configured, run `flutter pub get` from Studio and
+`gradle :app:testDebugUnitTest` from `android/` using the Gradle version in
+`gradle/wrapper/gradle-wrapper.properties`. These JVM tests use the staged
+dispatch bytes and simulate the Android host and system library loader.
+
 After device approval, run the following on the Pixel 11 Pro XL with the
 candidate from [#2398](https://github.com/leehack/llamadart/issues/2398).
 

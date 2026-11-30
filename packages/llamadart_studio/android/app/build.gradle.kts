@@ -62,6 +62,14 @@ val stageGoogleTensorDispatch = tasks.register<StageGoogleTensorDispatch>("stage
     assets.set(layout.buildDirectory.dir("generated/googleTensorDispatch/assets"))
 }
 
+val stagedDispatch = stageGoogleTensorDispatch.flatMap {
+    it.libraries.file("arm64-v8a/libLiteRtDispatch_GoogleTensor.so")
+}
+tasks.withType<Test>().configureEach {
+    inputs.file(stagedDispatch)
+    systemProperty("studio.tensorDispatch", stagedDispatch.get().asFile.absolutePath)
+}
+
 androidComponents.onVariants { variant ->
     // Validation kits own the dispatch bytes for their exact reference comparison.
     if (npuStage == null) {
@@ -220,6 +228,7 @@ dependencies {
     if (releaseAcceptance) {
         "releaseImplementation"(project(":integration_test"))
     }
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.3.0")
     androidTestImplementation("androidx.test:rules:1.2.0")
 }
