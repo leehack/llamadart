@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -20,6 +21,8 @@ import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
+
+import '../../../support/fake_android_file_sha256.dart';
 
 void main() {
   group('DefaultModelDownloadManager IO', () {
@@ -1374,6 +1377,99 @@ void main() {
       );
     });
 
+    group('native download SHA-256', () {
+      late DefaultModelDownloadManager manager;
+      late ModelSource source;
+      late String expectedDigest;
+
+      setUp(() {
+        manager = DefaultModelDownloadManager(
+          defaultCacheDirectory: tempDir.path,
+        );
+        source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+        server.payload = utf8.encode('checksummed-model');
+        expectedDigest = sha256.convert(server.payload).toString();
+        final originalHasher = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = originalHasher);
+      });
+
+      void useBindings(FakeAndroidFileSha256 fake) {
+        modelDownloadFileSha256 = (file, {cancelToken}) => modelFileSha256(
+          file,
+          cancelToken: cancelToken,
+          androidBindings: fake.bindings,
+        );
+      }
+
+      test(
+        'rejects a native digest mismatch without a fallback read',
+        () async {
+          useBindings(const FakeAndroidFileSha256());
+
+          await expectLater(
+            manager.ensureModel(
+              source,
+              options: ModelLoadOptions(sha256: expectedDigest),
+            ),
+            throwsA(
+              isA<LlamaModelException>().having(
+                (error) => error.message,
+                'message',
+                startsWith('Checksum mismatch'),
+              ),
+            ),
+          );
+
+          expect(await manager.get(source.cacheKey), isNull);
+          expect(
+            await tempDir
+                .list(recursive: true)
+                .where((entry) => entry is File && entry.path.endsWith('.part'))
+                .toList(),
+            isEmpty,
+          );
+        },
+      );
+
+      test(
+        'cancels while checking the downloaded part and leaves it unpublished',
+        () async {
+          final started = ReceivePort();
+          addTearDown(started.close);
+          useBindings(
+            FakeAndroidFileSha256(status: 5, waitForCancel: started.sendPort),
+          );
+          final token = ModelDownloadCancelToken();
+          final download = manager.ensureModel(
+            source,
+            options: ModelLoadOptions(
+              sha256: expectedDigest,
+              cancelToken: token,
+            ),
+          );
+          final assertion = expectLater(
+            download,
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                'Model download was cancelled.',
+              ),
+            ),
+          );
+
+          expect(
+            await started.first.timeout(const Duration(seconds: 5)),
+            endsWith('.part'),
+          );
+          token.cancel();
+          await assertion;
+          expect(await manager.get(source.cacheKey), isNull);
+          expect(server.requestCount, 1);
+        },
+      );
+    });
+
     group('verified cache markers', () {
       late DefaultModelDownloadManager manager;
       late ModelSource source;
@@ -1390,9 +1486,9 @@ void main() {
         hashedPaths = [];
         final originalHasher = modelDownloadFileSha256;
         addTearDown(() => modelDownloadFileSha256 = originalHasher);
-        modelDownloadFileSha256 = (file) {
+        modelDownloadFileSha256 = (file, {cancelToken}) {
           hashedPaths.add(file.path);
-          return originalHasher(file);
+          return originalHasher(file, cancelToken: cancelToken);
         };
       });
 

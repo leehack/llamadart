@@ -412,7 +412,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (_usesVerifiedMarkers(options)) {
         beforeHash = await downloaded.stat();
       }
-      final actual = await _sha256File(downloaded);
+      final actual = await _sha256File(downloaded, options);
       if (actual != options.sha256) {
         throw LlamaModelException(
           'Checksum mismatch for ${_redactedSourceName(source)}.',
@@ -1166,7 +1166,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
     String? verifiedSha256;
     if (options.sha256 != null) {
-      final actual = await _sha256File(file);
+      final actual = await _sha256File(file, options);
       if (actual != options.sha256) {
         throw LlamaModelException(
           'Checksum mismatch for local model file: ${source.path}.',
@@ -1361,7 +1361,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           await _matchesVerifiedMarker(finalFile, stat, pin)) {
         return (isValid: true, bytes: actualBytes, sha256: pin);
       }
-      final actual = await _sha256File(finalFile);
+      final actual = await _sha256File(finalFile, options);
       if ((storedSha256 != null && actual != storedSha256) ||
           (expectedSha256 != null && actual != expectedSha256)) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
@@ -1390,7 +1390,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         return null;
       }
       final beforeHash = useVerifiedMarkers ? await finalFile.stat() : null;
-      final actual = await _sha256File(finalFile);
+      final actual = await _sha256File(finalFile, options);
       if (actual != expectedSha256) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return null;
@@ -1813,7 +1813,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         final beforeHash = useVerifiedMarkers
             ? await downloadFile.stat()
             : null;
-        final actual = await _sha256File(downloadFile);
+        final actual = await _sha256File(downloadFile, options);
         if (actual != options.sha256) {
           await _deleteIfExists(downloadFile);
           // Drop the stale validator too, so the next attempt restarts cleanly
@@ -1829,6 +1829,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         verifiedStat = await _unchangedVerifiedStat(downloadFile, beforeHash);
       }
       await _deleteIfExists(_verifiedMarkerFile(finalFile));
+      _throwIfCancelled(options);
       await _replaceFile(downloadFile, finalFile);
       await _tryWriteVerifiedMarker(
         finalFile,
@@ -2493,9 +2494,8 @@ void _validateResumeValidator(
   }
 }
 
-Future<String> _sha256File(File file) async {
-  return modelDownloadFileSha256(file);
-}
+Future<String> _sha256File(File file, ModelLoadOptions options) =>
+    modelDownloadFileSha256(file, cancelToken: options.cancelToken);
 
 File _verifiedMarkerFile(File file) => File('${file.path}.verified.json');
 

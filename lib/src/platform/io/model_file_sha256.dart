@@ -6,27 +6,134 @@ import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 
 import '../../core/exceptions.dart';
+import '../../core/models/model_load_options.dart';
 
 /// Hashes model downloads, with a replaceable entry point for IO tests.
-Future<String> Function(File) modelDownloadFileSha256 = modelFileSha256;
+Future<String> Function(File, {ModelDownloadCancelToken? cancelToken})
+modelDownloadFileSha256 = modelFileSha256;
 
-/// Verifies file contents off the caller isolate, using system SHA-256 on Apple.
+/// The optional Android SHA-256 bindings, injectable in VM tests.
+typedef AndroidFileSha256Bindings = ({
+  int Function() version,
+  _HashFile Function() resolveHash,
+});
+
+/// Verifies file contents off the caller isolate.
 ///
-/// The portable implementation remains available when system symbols are absent.
+/// Uses the wrapper on Android and system SHA-256 on Apple when available.
 Future<String> modelFileSha256(
   File file, {
+  ModelDownloadCancelToken? cancelToken,
   bool usePlatformAcceleration = true,
-}) {
-  final filePath = file.path;
-  return Isolate.run(() async {
-    final source = File(filePath);
-    final native = usePlatformAcceleration ? _AppleSha256.tryCreate() : null;
-    if (native != null) {
-      return native.hash(source);
+  AndroidFileSha256Bindings? androidBindings,
+}) async {
+  if (cancelToken?.isCancelled ?? false) {
+    throw _hashCancelled();
+  }
+  final bindings = usePlatformAcceleration
+      ? androidBindings ?? (Platform.isAndroid ? _androidBindings : null)
+      : null;
+  final flag = bindings != null && cancelToken != null
+      ? calloc<Int8>()
+      : nullptr.cast<Int8>();
+  final unsubscribe = flag == nullptr
+      ? null
+      : listenForModelDownloadCancellation(cancelToken!, () => flag.value = 1);
+  try {
+    final digest = await _hashInWorker(
+      file.path,
+      bindings,
+      flag.address,
+      usePlatformAcceleration,
+    );
+    if (cancelToken?.isCancelled ?? false) {
+      throw _hashCancelled();
     }
-    return (await sha256.bind(source.openRead()).first).toString();
+    return digest;
+  } finally {
+    unsubscribe?.call();
+    // Only the worker's completion proves native code has stopped reading it.
+    if (flag != nullptr) calloc.free(flag);
+  }
+}
+
+Future<String> _hashInWorker(
+  String filePath,
+  AndroidFileSha256Bindings? bindings,
+  int flagAddress,
+  bool usePlatformAcceleration,
+) => Isolate.run(() async {
+  if (bindings != null && !filePath.contains('\u0000')) {
+    final flag = Pointer<Int8>.fromAddress(flagAddress);
+    final digest = _tryAndroidHash(filePath, bindings, flag);
+    if (flag != nullptr && flag.value != 0) throw _hashCancelled();
+    if (digest != null) return digest;
+  }
+  final source = File(filePath);
+  final native = usePlatformAcceleration ? _AppleSha256.tryCreate() : null;
+  if (native != null) {
+    return native.hash(source);
+  }
+  return (await sha256.bind(source.openRead()).first).toString();
+});
+
+typedef _HashFileNative =
+    Int Function(Pointer<Utf8>, Pointer<Uint8>, Pointer<Int8>);
+typedef _HashFile = int Function(Pointer<Utf8>, Pointer<Uint8>, Pointer<Int8>);
+typedef _VersionNative = Uint32 Function();
+
+const _androidBindings = (
+  version: _fileSha256ApiVersion,
+  resolveHash: _resolveAndroidFileSha256,
+);
+
+@Native<_VersionNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_file_sha256_api_version',
+)
+external int _fileSha256ApiVersion();
+
+@Native<_HashFileNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_file_sha256',
+)
+external int _fileSha256(
+  Pointer<Utf8> path,
+  Pointer<Uint8> digest,
+  Pointer<Int8> cancelFlag,
+);
+
+_HashFile _resolveAndroidFileSha256() =>
+    Native.addressOf<NativeFunction<_HashFileNative>>(
+      _fileSha256,
+    ).asFunction<_HashFile>();
+
+String? _tryAndroidHash(
+  String filePath,
+  AndroidFileSha256Bindings bindings,
+  Pointer<Int8> flag,
+) {
+  final _HashFile hash;
+  try {
+    if (bindings.version() != 1) return null;
+    hash = bindings.resolveHash();
+  } on ArgumentError {
+    return null;
+  }
+
+  return using((Arena arena) {
+    final path = filePath.toNativeUtf8(allocator: arena);
+    final digest = arena<Uint8>(32);
+    final status = hash(path, digest, flag);
+    if (status == 5) throw _hashCancelled();
+    // The native ABI guarantees digest bytes only on status 0.
+    if (status != 0) return null;
+    return Digest(digest.asTypedList(32)).toString();
   });
 }
+
+LlamaStateException _hashCancelled() =>
+    LlamaStateException('Model download was cancelled.');
 
 // CommonDigest.h defines CC_SHA256_CTX as 26 CC_LONG (uint32_t) words.
 final class _Sha256Context extends Struct {
