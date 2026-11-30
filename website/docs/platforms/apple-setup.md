@@ -74,6 +74,11 @@ warning, only when the core explicitly lists that pin as ABI-compatible; any
 other earlier pin is rejected. The stable_diffusion check accepts only the
 core's own pin.
 
+Core `0.23.1` accepts `llamadart_llama_cpp_flutter` `0.23.0` with its
+published `v1.1.0-1` XCFramework and warns that it uses a CPU threadpool for
+each compute. Upgrade the companion to `0.23.1` to get the persistent CPU
+threadpool.
+
 ### Git and path dependencies
 
 The companions depend on the hosted `llamadart`, and pub ignores a

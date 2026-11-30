@@ -432,6 +432,47 @@ void main() {
 
   for (final target in [OS.iOS, OS.macOS]) {
     test(
+      'Apple $target links the published llama.cpp 0.23.0 companion',
+      () async {
+        final defines = await _flutterAppleUserDefines(
+          dependencies: const ['llamadart_llama_cpp_flutter'],
+          companionVersion: '0.23.0',
+          companionTag: 'v1.1.0-1',
+          companionChecksum:
+              '1908b2f5f489e66986e43a3a9747fcfeff98efb8be09e3d6c462af8d2a24ea59',
+        );
+        final stderrLines = await _capturingStderr(
+          () => project.testCodeBuildHook(
+            mainMethod: build_hook.main,
+            targetOS: target,
+            targetArchitecture: Architecture.arm64,
+            targetIOSSdk: target == OS.iOS ? IOSSdk.iPhoneOS : null,
+            userDefines: defines,
+            check: (_, output) {
+              final asset = output.assets.encodedAssets.single.asCodeAsset;
+              expect(asset.id, 'package:llamadart/llamadart');
+              expect(asset.linkMode, isA<LookupInProcess>());
+            },
+          ),
+        );
+        expect(
+          stderrLines,
+          contains(
+            allOf(
+              startsWith(
+                'warning: llamadart: Resolved llamadart_llama_cpp_flutter '
+                '0.23.0 pins leehack/llamadart-native@v1.1.0-1',
+              ),
+              contains('Its frameworks lack the persistent CPU threadpool.'),
+              contains('^0.23.1'),
+              endsWith('v1.1.0-2.'),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
       'Apple $target rejects the current tag with an arbitrary checksum',
       () async {
         final defines = await _flutterAppleUserDefines(

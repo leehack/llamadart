@@ -892,9 +892,12 @@ probe (`lib/src/backends/llama_cpp/context_threadpool_api.dart`: both
 functions resolve and the version is at least 1). A `v1.1.0` or `v1.1.0-1`
 override lacks them and keeps ggml's per-compute pool, so it loads and
 generates as before, slowly on kernels where the fresh workers share a core.
-Admission and the Apple companion rule are the ones above: the pin moved from
-`v1.1.0-1` to `v1.1.0-2` without bumping a companion version, and the sync set
-the companion's next release for release prep.
+The `0.23.x` branch admits published Apple companion `0.23.0` with the exact
+`v1.1.0-1` XCFramework checksum and an upgrade warning. The two artifacts
+share the same upstream commit and retain all existing exports and declarations
+across all five Apple architecture slices. The matching `v1.1.0-2` companion
+needs a core floor of `0.23.1` because the published `0.23.0` core rejects
+its pin.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative

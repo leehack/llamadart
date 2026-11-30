@@ -22,11 +22,12 @@ const llamaCppAppleCompanionVersion = '0.23.1';
 /// companion pins and the build still accepts, each mapped to what its
 /// frameworks lack compared with [llamaCppTag].
 ///
-/// Empty while the core admits one llama.cpp commit: earlier frameworks are
-/// built from another commit and their by-value struct layouts differ. Native
-/// pin sync clears this map on a pin change, so earlier tags need new
+/// Earlier rebuilds must preserve the ABI of the admitted llama.cpp commit.
+/// Native pin sync clears this map on a pin change, so earlier tags need new
 /// compatibility proof.
-const llamaCppCompatibleAppleCompanionTags = <String, String>{};
+const llamaCppCompatibleAppleCompanionTags = <String, String>{
+  'v1.1.0-1': 'the persistent CPU threadpool',
+};
 
 /// Exact XCFramework checksums for [llamaCppTag] and any admitted earlier
 /// [llamaCppCompatibleAppleCompanionTags] entries.
@@ -34,6 +35,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
+  'v1.1.0-1':
+      '1908b2f5f489e66986e43a3a9747fcfeff98efb8be09e3d6c462af8d2a24ea59',
   'v1.1.0-2':
       '92ac759e524bb90231a2d8adf37cc77e2de4273442f2dabac99350505985f785',
 };
