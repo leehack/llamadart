@@ -37,8 +37,9 @@ const _symbols = [
   'llama_dart_ggml_backend_sched_synchronize',
 ];
 
-// The export a `v1.1.0` runtime admitted by commit can lack.
-const _optionalSymbol = 'llama_dart_sampler_init_dry';
+const _drySymbol = 'llama_dart_sampler_init_dry';
+const _grammarTopKSymbol = 'llama_dart_sampler_init_grammar_top_k';
+const _allSymbols = [..._symbols, _drySymbol, _grammarTopKSymbol];
 
 final _statusException = llama_dart_status.LLAMA_DART_STATUS_EXCEPTION.value;
 
@@ -56,7 +57,7 @@ void main() {
         NativeBarrierApi.tryResolve(isWindows: false, symbol: exported),
         isNotNull,
       );
-      expect(requested, unorderedEquals([..._symbols, _optionalSymbol]));
+      expect(requested, unorderedEquals(_allSymbols));
 
       for (final missing in _symbols) {
         expect(
@@ -78,13 +79,14 @@ void main() {
         'barrier', () {
       final api = NativeBarrierApi.tryResolve(
         isWindows: false,
-        symbol: (name) => name == _optionalSymbol
+        symbol: (name) => name == _drySymbol
             ? throw ArgumentError("Couldn't resolve native function '$name'")
             : Pointer.fromAddress(0x1000),
       );
 
       expect(api, isNotNull);
       expect(api!.samplerInitDry, isNull);
+      expect(api.samplerInitGrammarTopK, isNotNull);
       expect(
         NativeBarrierApi.tryResolve(
           isWindows: false,
@@ -92,6 +94,19 @@ void main() {
         )!.samplerInitDry,
         isNotNull,
       );
+    });
+
+    test('a runtime without grammar top-k keeps the rest of the barrier', () {
+      final api = NativeBarrierApi.tryResolve(
+        isWindows: false,
+        symbol: (name) => name == _grammarTopKSymbol
+            ? throw ArgumentError("Couldn't resolve native function '$name'")
+            : Pointer.fromAddress(0x1000),
+      );
+
+      expect(api, isNotNull);
+      expect(api!.samplerInitGrammarTopK, isNull);
+      expect(api.samplerInitDry, isNotNull);
     });
 
     test('resolves nothing from a library that exports none of them', () {
@@ -130,8 +145,8 @@ void main() {
               nullptr,
               0,
             ),
-        _optionalSymbol: () =>
-            api.samplerInitDry!(nullptr, 0, 0, 0, 0, nullptr, 0),
+        _grammarTopKSymbol: () => api.samplerInitGrammarTopK!(nullptr, 1),
+        _drySymbol: () => api.samplerInitDry!(nullptr, 0, 0, 0, 0, nullptr, 0),
         'llama_dart_tokenize': () =>
             api.tokenize(nullptr, nullptr, 0, nullptr, 0, false, false),
         'llama_dart_token_to_piece': () =>
@@ -160,7 +175,7 @@ void main() {
         'llama_dart_ggml_backend_sched_synchronize': () =>
             api.ggmlBackendSchedSynchronize(nullptr),
       };
-      expect(members.keys, unorderedEquals([..._symbols, _optionalSymbol]));
+      expect(members.keys, unorderedEquals(_allSymbols));
       for (final MapEntry(key: name, value: call) in members.entries) {
         exports.called.clear();
         call();
@@ -551,6 +566,13 @@ final class _RecordingExports {
             'llama_dart_sampler_init_grammar_lazy_patterns',
             nullptr.cast<llama_sampler>(),
           ),
+        ),
+    _grammarTopKSymbol:
+        NativeCallable<
+          Pointer<llama_sampler> Function(Pointer<llama_sampler>, Int32)
+        >.isolateLocal(
+          (Pointer<llama_sampler> _, int _) =>
+              _record(_grammarTopKSymbol, nullptr.cast<llama_sampler>()),
         ),
     'llama_dart_sampler_init_dry':
         NativeCallable<

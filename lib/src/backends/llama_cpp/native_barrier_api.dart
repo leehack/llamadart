@@ -21,6 +21,8 @@ typedef _GrammarLazyPatternsNative =
       Pointer<llama_token>,
       Size,
     );
+typedef _GrammarTopKNative =
+    Pointer<llama_sampler> Function(Pointer<llama_sampler>, Int32);
 typedef _DrySamplerNative =
     Pointer<llama_sampler> Function(
       Pointer<llama_vocab>,
@@ -113,19 +115,20 @@ final class NativeBarrierApi {
     required this.ggmlBackendTensorGet,
     required this.ggmlBackendSchedAllocGraph,
     required this.ggmlBackendSchedSynchronize,
+    this.samplerInitGrammarTopK,
     this.samplerInitDry,
   });
 
   /// The oldest `llamadart-native` release that exports these functions,
-  /// except [samplerInitDry].
+  /// except [samplerInitDry] and [samplerInitGrammarTopK].
   static const String minimumNativeRelease = 'v0.6.0-1';
 
   /// The oldest `llamadart-native` release that exports [samplerInitDry].
   static const String drySamplerNativeRelease = 'v1.1.0-1';
 
   /// Resolves every function from the loaded runtime, or returns `null` when
-  /// it does not export all of them, except [samplerInitDry], which stays
-  /// `null` on a runtime older than [drySamplerNativeRelease].
+  /// it does not export all required functions. Missing optional sampler
+  /// constructors stay `null`.
   ///
   /// [isWindows] selects the asset the functions are bound to. [symbol]
   /// replaces that lookup: it returns the address of the function exported
@@ -223,6 +226,9 @@ final class NativeBarrierApi {
       ggmlBackendSchedSynchronize: function<_SchedSynchronizeNative>(
         'llama_dart_ggml_backend_sched_synchronize',
       ).asFunction(),
+      samplerInitGrammarTopK: optionalFunction<_GrammarTopKNative>(
+        'llama_dart_sampler_init_grammar_top_k',
+      )?.asFunction(),
       samplerInitDry: optionalFunction<_DrySamplerNative>(
         'llama_dart_sampler_init_dry',
       )?.asFunction(),
@@ -251,6 +257,14 @@ final class NativeBarrierApi {
     int triggerTokenCount,
   )
   samplerInitGrammarLazyPatterns;
+
+  /// Wraps a strict grammar before matching top-k. Success transfers ownership
+  /// of [grammar] to the result. `nullptr` leaves it with the caller.
+  final Pointer<llama_sampler> Function(
+    Pointer<llama_sampler> grammar,
+    int topK,
+  )?
+  samplerInitGrammarTopK;
 
   /// `llama_dart_sampler_init_dry`; `nullptr` after a caught exception, or
   /// `null` when the runtime predates [drySamplerNativeRelease].
@@ -455,6 +469,10 @@ Pointer<NativeType> _bindingsSymbol(String symbol) => switch (symbol) {
     Native.addressOf<NativeFunction<_DrySamplerNative>>(
       llama_dart_sampler_init_dry,
     ),
+  'llama_dart_sampler_init_grammar_top_k' =>
+    Native.addressOf<NativeFunction<_GrammarTopKNative>>(
+      llama_dart_sampler_init_grammar_top_k,
+    ),
   'llama_dart_tokenize' => Native.addressOf<NativeFunction<_TokenizeNative>>(
     llama_dart_tokenize,
   ),
@@ -531,6 +549,8 @@ Pointer<NativeType> _wrapperAssetSymbol(String symbol) => switch (symbol) {
     ),
   'llama_dart_sampler_init_dry' =>
     Native.addressOf<NativeFunction<_DrySamplerNative>>(_wrapperSamplerInitDry),
+  'llama_dart_sampler_init_grammar_top_k' =>
+    Native.addressOf<NativeFunction<_GrammarTopKNative>>(_wrapperGrammarTopK),
   'llama_dart_tokenize' => Native.addressOf<NativeFunction<_TokenizeNative>>(
     _wrapperTokenize,
   ),
@@ -605,6 +625,15 @@ external Pointer<llama_sampler> _wrapperGrammarLazyPatterns(
   int triggerPatternCount,
   Pointer<llama_token> triggerTokens,
   int triggerTokenCount,
+);
+
+@Native<_GrammarTopKNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_sampler_init_grammar_top_k',
+)
+external Pointer<llama_sampler> _wrapperGrammarTopK(
+  Pointer<llama_sampler> grammar,
+  int topK,
 );
 
 @Native<_DrySamplerNative>(

@@ -1062,6 +1062,7 @@ final class LlamaCppObjectCalls {
     required this.samplerSample,
     required this.samplerAccept,
     required this.samplerInitGrammarLazyPatterns,
+    this.samplerInitGrammarTopK,
     required this.samplerInitDry,
     required this.tokenize,
     required this.tokenToPiece,
@@ -1102,6 +1103,7 @@ final class LlamaCppObjectCalls {
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
   }) {
     final failures = NativeCallFailures(barrier, isWindows: isWindows);
+    final grammarTopKWrapper = barrier?.samplerInitGrammarTopK;
     final dryWrapper = barrier?.samplerInitDry;
     return LlamaCppObjectCalls._(
       exit: exit,
@@ -1218,6 +1220,21 @@ final class LlamaCppObjectCalls {
                   'llama_sampler_init_grammar_lazy_patterns',
                   LlamaInferenceException.new,
                   windowsFreeOnly: [vocab],
+                );
+              }
+              return sampler;
+            },
+      samplerInitGrammarTopK: grammarTopKWrapper == null
+          ? null
+          : (grammar, topK) {
+              final sampler = grammarTopKWrapper(grammar, topK);
+              if (sampler == nullptr) {
+                failures.throwIfCaught(
+                  'llama_dart_sampler_init_grammar_top_k',
+                  LlamaInferenceException.new,
+                );
+                throw LlamaInferenceException(
+                  'llama.cpp failed to wrap the strict grammar sampler.',
                 );
               }
               return sampler;
@@ -1555,6 +1572,14 @@ final class LlamaCppObjectCalls {
     int triggerTokenCount,
   )
   samplerInitGrammarLazyPatterns;
+
+  /// The optional guarded strict-grammar wrapper introduced in v1.1.0-3.
+  /// Takes ownership of [grammar] on success and throws on failure.
+  final Pointer<llama_sampler> Function(
+    Pointer<llama_sampler> grammar,
+    int topK,
+  )?
+  samplerInitGrammarTopK;
 
   /// `llama_sampler_init_dry`; `nullptr` when it fails.
   ///

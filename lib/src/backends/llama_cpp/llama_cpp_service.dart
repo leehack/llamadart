@@ -8152,6 +8152,26 @@ class LlamaCppService {
       grammarSampler = nullptr;
       llama_sampler_chain_add(sampler, budgetSampler);
     } else if (grammarSampler != nullptr) {
+      final wrapGrammar = _calls.samplerInitGrammarTopK;
+      // The wrapper certifies candidates only for the immediate next top-k.
+      if (wrapGrammar != null &&
+          !params.grammarLazy &&
+          vocabSize >= 128 * 1024 &&
+          params.topK >= 1 &&
+          params.topK <= 64 &&
+          params.dryMultiplier == 0 &&
+          params.topNSigma <= 0 &&
+          params.mirostat == 0 &&
+          params.topLogprobs == null &&
+          !params.isSpeculativeDecodingEnabled) {
+        try {
+          grammarSampler = wrapGrammar(grammarSampler, params.topK);
+        } on LlamaException {
+          llama_sampler_free(grammarSampler);
+          _freeSamplerChain(sampler);
+          rethrow;
+        }
+      }
       llama_sampler_chain_add(sampler, grammarSampler);
     }
 

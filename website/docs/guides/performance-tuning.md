@@ -173,6 +173,19 @@ const generationParams = GenerationParams(
   shared prefix; an exact prompt replay is re-ingested to keep output
   deterministic. Validate output parity for your model with and without reuse.
 
+## Strict grammar sampling
+
+Native llama.cpp can reduce grammar sampling work on models with at least
+131,072 vocabulary tokens. With the optional sampler export introduced in
+`llamadart-native v1.1.0-3`, eligible strict grammar requests check the leading
+candidates before ordinary `topK` (1 to 64). When the shortlist cannot be
+certified, sampling applies grammar to the whole vocabulary. The same sampler
+chain then selects and accepts the token, preserving greedy output and seeded
+sampling. The benefit depends on how often the model's shortlist passes.
+
+Older runtimes and requests with lazy grammar, a thinking budget, DRY,
+top-n-sigma, Mirostat or requested token logprobs keep their existing paths.
+
 ## Speculative decoding
 
 Speculative decoding is off by default and is not a universal speedup.
