@@ -1379,7 +1379,13 @@ void main() {
             speculativeDecodingConfig: SpeculativeDecodingConfig.ngramMod(),
           ),
         ),
-        throwsA(isA<LlamaUnsupportedException>()),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.runtimeType,
+            'runtimeType',
+            LlamaUnsupportedException,
+          ),
+        ),
       );
     });
 
@@ -1621,11 +1627,17 @@ void main() {
           const ModelParams(),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            contains('ModelParams(loadMtp: true)'),
-          ),
+          isA<LlamaUnsupportedException>()
+              .having(
+                (error) => error.runtimeType,
+                'runtimeType',
+                LlamaUnsupportedException,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                contains('ModelParams(loadMtp: true)'),
+              ),
         ),
       );
       expect(

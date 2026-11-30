@@ -163,7 +163,7 @@ ValidationReport _report(List<Map<String, dynamic>> events) =>
     ValidationReport.parse(events.map(jsonEncode).join('\n'));
 
 void main() {
-  test('catalog 16 selects the cases only on the locked profile', () {
+  test('catalog 17 selects the cases only on the locked profile', () {
     final profile = _profile();
     expect(profile.caseIds, [
       'C01.load',
@@ -171,7 +171,7 @@ void main() {
       'V02.audio',
       'V03.projector',
     ]);
-    expect(() => profile.catalogForVersion(15), throwsFormatException);
+    expect(() => profile.catalogForVersion(16), throwsFormatException);
     expect(
       () => profile.requireRunnable(web: true),
       throwsA(isA<LlamaUnsupportedException>()),
@@ -186,11 +186,11 @@ void main() {
     expect(tool.caseIds, contains('M01.tool_result_image'));
     expect(tool.caseIds, isNot(contains('V01.image')));
     expect(
-      tool.catalogForVersion(15)['features'],
+      tool.catalogForVersion(16)['features'],
       isNot(contains('multimodal_chat')),
     );
     expect(
-      tool.catalogForVersion(15)['fixtures'],
+      tool.catalogForVersion(16)['fixtures'],
       isNot(contains('multimodal_chat')),
     );
   });

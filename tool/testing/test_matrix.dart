@@ -574,7 +574,8 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         '--benchmark-max-tokens 32 --draft-token-max 1',
     useWhen:
         'Omit --draft-model-path for a target with embedded MTP. The smoke '
-        'exits nonzero and reports the error in JSON if the MTP turn fails. '
+        'exits nonzero and reports a typed JSON error if the MTP turn fails '
+        'or the drafter runs and proposes zero tokens. '
         'Run locally before the llama-cpp-speculative-benchmark row.',
   ),
   TestMatrixRow(

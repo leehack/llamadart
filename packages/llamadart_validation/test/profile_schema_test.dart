@@ -317,6 +317,8 @@ void main() {
                   'state_persistence',
                   'next_token_scoring',
                   'sampler_controls',
+                  'native_sampler_tokens',
+                  'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',
                 }.contains(entry.key) &&

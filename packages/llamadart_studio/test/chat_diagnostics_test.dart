@@ -33,7 +33,7 @@ class ControlledInference extends FakeInferencePort {
 
   @override
   Future<void> dispose() async {
-    await events.close();
+    if (!events.isClosed) await events.close();
     await super.dispose();
   }
 }
@@ -105,6 +105,70 @@ class _DelayedReloadInference extends FakeInferencePort {
 }
 
 void main() {
+  for (final coding in [false, true]) {
+    testWidgets('${coding ? 'Coding' : 'Chat'} counts streamed updates', (
+      tester,
+    ) async {
+      final inference = ControlledInference();
+      final deps = await buildTestDeps(inferencePort: inference);
+      addTearDown(deps.dispose);
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        coding
+            ? StudioScope(
+                deps: deps,
+                child: MaterialApp(
+                  theme: StudioTheme.dark(),
+                  home: const Scaffold(body: CodingWorkspaceView()),
+                ),
+              )
+            : LlamadartStudioApp(dependencies: deps),
+      );
+      await tester.pumpAndSettle();
+      final prefix = coding ? 'coding' : 'chat';
+      await tester.enterText(
+        find.byKey(Key(coding ? 'coding_prompt_input' : 'chat_composer_input')),
+        'Write a short answer',
+      );
+      await tester.tap(find.byKey(Key('${prefix}_send_button')));
+      await tester.pump();
+      expect(inference.requests, 1);
+
+      inference.events.add(const StudioTextDeltaEvent('Some'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('1 update'), findsOneWidget);
+
+      inference.events.add(const StudioTextDeltaEvent(' grouped'));
+      inference.events.add(const StudioTextDeltaEvent(' text.'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('3 updates'), findsOneWidget);
+      expect(find.textContaining('tok/s'), findsNothing);
+
+      inference.events.add(
+        StudioTurnCompletedEvent(
+          StudioTurnResult(
+            text: 'Some grouped text.',
+            metrics: const StudioTurnMetrics(
+              generatedTokens: 17,
+              elapsedMs: 100,
+              decodeElapsedMs: 80,
+            ),
+          ),
+        ),
+      );
+      final closed = inference.events.close();
+      await tester.pumpAndSettle();
+      await closed;
+      expect(find.text('3 updates'), findsNothing);
+      if (!coding) {
+        expect(find.text('17 tok'), findsOneWidget);
+      }
+    });
+  }
+
   test(
     'admitted profile correction waits for the changed engine load',
     () async {

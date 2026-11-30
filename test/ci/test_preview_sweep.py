@@ -1,15 +1,16 @@
 """Offline tests for preview discovery and guarded Space deletion."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tool/ci'))
 import preview_sweep as sweep
@@ -30,6 +31,90 @@ class PreviewSweepTest(unittest.TestCase):
         error.response = SimpleNamespace(status_code=status)
         return error
 
+    @staticmethod
+    def spaces(numbers):
+        api = Mock()
+        api.list_spaces.return_value = [
+            SimpleNamespace(id=f'leehack/llamadart-chat-pr-{number}')
+            for number in numbers
+        ]
+        return api
+
+    @staticmethod
+    def graphql_response(states, *, errors=None):
+        body = {'data': {'repository': {
+            f'pr{number}': {'number': number, 'state': state} if state else None
+            for number, state in states.items()
+        }}}
+        if errors:
+            body['errors'] = errors
+        return subprocess.CompletedProcess(
+            args=['gh'], returncode=1 if errors else 0,
+            stdout=json.dumps(body).encode(), stderr=b'private token and signed URL')
+
+    def batch_numbers(self, args):
+        self.assertEqual(args[:4], ['gh', 'api', 'graphql', '-f'])
+        return [int(number) for number in re.findall(r'pullRequest\(number:\s*([0-9]+)\)', args[4])]
+
+    def test_open_backlog_does_not_hide_closed_previews(self):
+        api = self.spaces(range(1, 261))
+
+        def respond(args, **kwargs):
+            return self.graphql_response({
+                number: 'OPEN' if number <= 256 else 'CLOSED'
+                for number in self.batch_numbers(args)
+            })
+
+        with patch.object(sweep.subprocess, 'run', side_effect=respond) as run:
+            self.assertEqual(sweep.list_closed_previews(api), ['257', '258', '259', '260'])
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual([len(self.batch_numbers(item.args[0])) for item in run.call_args_list],
+                         [100, 100, 60])
+
+    def test_failed_batches_and_unresolved_entries_stay_out_of_matrix(self):
+        api = self.spaces(range(1, 302))
+        responses = [
+            self.graphql_response({1: 'CLOSED'}, errors=[{
+                'type': 'FORBIDDEN', 'message': 'private token and signed URL',
+            }]),
+            subprocess.TimeoutExpired('private token and signed URL', 30),
+            self.graphql_response({
+                201: None, 202: 'OPEN', 203: 'UNKNOWN', 300: 'MERGED',
+            }, errors=[{
+                'type': 'NOT_FOUND', 'path': ['repository', 'pr201'],
+                'message': 'private token and signed URL',
+            }]),
+            self.graphql_response({999: 'CLOSED'}),
+        ]
+        stderr = io.StringIO()
+        with patch.object(sweep.subprocess, 'run', side_effect=responses), redirect_stderr(stderr):
+            self.assertEqual(sweep.list_closed_previews(api), ['300'])
+        self.assertIn('::warning::read_pr_batch', stderr.getvalue())
+        self.assertIn('unresolved', stderr.getvalue())
+        self.assertNotIn('private token and signed URL', stderr.getvalue())
+        api.delete_repo.assert_not_called()
+
+    def test_request_cap_scans_oldest_candidates_then_restarts_next_sweep(self):
+        candidates = list(range(1003, 0, -1))
+        api = self.spaces(candidates)
+
+        def respond(args, **kwargs):
+            return self.graphql_response({
+                number: 'CLOSED' if number in (1, 2, 3, 1001, 1002, 1003) else 'OPEN'
+                for number in self.batch_numbers(args)
+            })
+
+        stderr = io.StringIO()
+        with patch.object(sweep.subprocess, 'run', side_effect=respond) as run, redirect_stderr(stderr):
+            self.assertEqual(sweep.list_closed_previews(api), ['1', '2', '3'])
+            self.assertEqual(run.call_count, 10)
+            self.assertEqual(self.batch_numbers(run.call_args.args[0]), list(range(901, 1001)))
+            self.assertIn('10-request limit', stderr.getvalue())
+            self.assertIn('3 candidates unqueried', stderr.getvalue())
+            self.assertEqual(sweep.list_closed_previews(self.spaces(candidates[:-3])),
+                             ['1001', '1002', '1003'])
+            self.assertEqual(run.call_count, 20)
+
     def test_only_exact_ids_for_closed_prs_are_listed(self):
         api = Mock()
         api.list_spaces.return_value = iter(SimpleNamespace(id=space) for space in [
@@ -38,31 +123,24 @@ class PreviewSweepTest(unittest.TestCase):
             'leehack/llamadart-chat-pr-7\n', 'other/llamadart-chat-pr-7',
             'leehack/llamadart-chat-pr-7', 'leehack/llamadart-chat-pr-8',
             'leehack/llamadart-chat-pr-9', 'leehack/llamadart-chat-pr-10',
-            'leehack/llamadart-chat-pr-7',
+            'leehack/llamadart-chat-pr-7', 'leehack/llamadart-chat-pr-2147483648',
         ])
-        responses = [
-            self.response(200), self.response(200, number=8, state='open'),
-            self.response(404, number=9), self.response(200, number=10, merged=True),
-        ]
-        with patch.object(sweep.subprocess, 'run', side_effect=responses) as run:
+        response = self.graphql_response({7: 'CLOSED', 8: 'OPEN', 9: None, 10: 'MERGED'})
+        with patch.object(sweep.subprocess, 'run', return_value=response) as run, redirect_stderr(io.StringIO()):
             self.assertEqual(sweep.list_closed_previews(api), ['7', '10'])
         api.list_spaces.assert_called_once_with(author='leehack')
-        self.assertEqual(run.call_args_list, [
-            call(['gh', 'api', '--include', f'repos/leehack/llamadart/pulls/{pr}'],
-                 capture_output=True, timeout=30)
-            for pr in (7, 8, 9, 10)
-        ])
+        run.assert_called_once()
+        self.assertEqual(self.batch_numbers(run.call_args.args[0]), [7, 8, 9, 10])
+        self.assertEqual(run.call_args.kwargs, {'capture_output': True, 'timeout': 30})
         api.delete_repo.assert_not_called()
 
     def test_matrix_is_capped_at_the_oldest_256_closed_prs(self):
-        api = Mock()
-        numbers = range(260, 0, -1)
-        api.list_spaces.return_value = [
-            SimpleNamespace(id=f'leehack/llamadart-chat-pr-{number}')
-            for number in numbers
-        ]
-        responses = [self.response(200, number=number) for number in numbers]
-        with patch.object(sweep.subprocess, 'run', side_effect=responses):
+        api = self.spaces(range(260, 0, -1))
+
+        def respond(args, **kwargs):
+            return self.graphql_response({number: 'CLOSED' for number in self.batch_numbers(args)})
+
+        with patch.object(sweep.subprocess, 'run', side_effect=respond):
             self.assertEqual(sweep.list_closed_previews(api),
                              [str(number) for number in range(1, 257)])
         api.delete_repo.assert_not_called()
@@ -107,7 +185,7 @@ class PreviewSweepTest(unittest.TestCase):
     def test_reopen_after_listing_skips_the_delete(self):
         api = Mock()
         api.list_spaces.return_value = [SimpleNamespace(id='leehack/llamadart-chat-pr-7')]
-        responses = [self.response(200), self.response(200, state='open')]
+        responses = [self.graphql_response({7: 'CLOSED'}), self.response(200, state='open')]
         with patch.object(sweep.subprocess, 'run', side_effect=responses) as read:
             [number] = sweep.list_closed_previews(api)
             sweep.delete_closed_preview(api, number)

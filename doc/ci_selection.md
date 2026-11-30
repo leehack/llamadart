@@ -426,6 +426,15 @@ only this known schema diagnostic for the listed workflows. Workflow tests
 cover queue settings and require the preview sweep to share the preview write
 group. Other lint diagnostics still fail.
 
+The scheduled preview sweep checks candidate Space PR numbers in ascending
+order, up to ten GitHub GraphQL requests with 100 numbers each. It warns when
+the request cap leaves candidates unqueried. The next sweep starts at the
+oldest remaining candidate, so newer candidates can stay beyond the cap while
+1,000 older candidates remain. Missing PRs and failed batches stay out of the
+delete matrix. The matrix takes up to 256 confirmed closed or merged previews,
+and each delete job checks its PR again while holding the preview write queue.
+This bounds a sweep to ten discovery requests and up to 256 delete-time checks.
+
 Tests cover docs-only and package changes, shared/runtime/unknown inputs,
 platform targets, workflow changes, actual Git rename/deletion histories,
 invalid/truncated inventories, mixed changes, and aggregate failure/cancellation

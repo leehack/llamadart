@@ -106,6 +106,15 @@ backend or device. Exact upstream token IDs, `addSpecial: true`, special-token
 rendering and normalization-specific model families need separate evidence.
 See [the case contract](../../doc/cross_platform_validation.md#catalog-9-tokenization-pack).
 
+## Sampler controls pack
+
+`sampler-gguf-cpu` locks Stories15M on native CPU. Catalog 16 uses recorded
+token IDs to detect ignored frequency penalties, history windows and logit
+bias. Both the runner and importer check the default control, changed
+request and repeat. The pack also checks generated tokens, ranked alternatives
+and their log-probabilities against a recorded baseline. See the
+[case contract and local run](../../doc/cross_platform_validation.md#catalog-16-native-sampler-token-baselines).
+
 ## Running validation
 
 Start from the repository root:
@@ -260,7 +269,7 @@ predicate and its limits are in `doc/cross_platform_validation.md`.
 
 ## Multimodal chat pack
 
-Catalog 16 adds user-image and user-audio requests through the public engine.
+Catalog 17 adds user-image and user-audio requests through the public engine.
 The native CPU profile verifies the matched Gemma 4 E2B model and projector.
 Each modality uses two fixed inputs and a text-only control with the same
 prompt. The projector case exercises both reload APIs and requires typed
@@ -268,7 +277,7 @@ refusal for each modality after unload. The reporter rechecks the input
 digests, completion and answer predicates, capabilities, and refusal evidence.
 
 Run the opt-in `validation-multimodal-chat` scenario with the portable runner.
-The [runbook](../../doc/cross_platform_validation.md#catalog-16-multimodal-chat)
+The [runbook](../../doc/cross_platform_validation.md#catalog-17-multimodal-chat)
 documents the profile and scope. The [fixture notes](assets/multimodal_chat/README.md)
 record how the synthetic audio was made.
 

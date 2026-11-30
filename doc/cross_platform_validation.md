@@ -2595,6 +2595,34 @@ G05 passes explicit tags to raw generation; tags derived from a chat template,
 WebGPU bridge capability skew and the LiteRT-LM Qwen3 thinking switch remain
 unqualified, as do accelerators, other models and physical devices.
 
+## Catalog 16: native sampler token baselines
+
+Catalog 16 extends the `sampler-gguf-cpu` profile with fixed token-ID baselines
+for [#2307](https://github.com/leehack/llamadart/issues/2307) and generated-token
+log-probabilities for [#2317](https://github.com/leehack/llamadart/issues/2317).
+Catalog 15 keeps its original case inventory and fixtures. The new cases use the locked
+Stories15M model, context 256, two threads, the raw Lily prompt and greedy
+generation without prompt reuse. The fixture records the control and changed
+token sequences. The runner and importer both check the control, the changed
+request and a repeat against the fixture.
+
+| Case | Control | Changed request |
+| --- | --- | --- |
+| `G06.frequency_penalty` | Frequency penalty 0 | Frequency penalty 2 changes the sixth token from ` to` to ` outside`. |
+| `G07.penalty_last_n` | Frequency penalty 2 and default history 64 | History 8 changes the sixth token to ` to` and the ninth token from the unpenalized default's ` to` to ` with`. |
+| `G08.logit_bias` | Empty bias map | Bias +8 for token 2296 changes the first token from ` One` to ` She`. |
+| `G09.token_logprobs` | Recorded raw-distribution baseline | Request three alternatives and check the first three sampled tokens and their ordered alternatives, including IDs, UTF-8 bytes and log-probabilities within 0.01, on two runs. |
+
+G09 reads `rawTokenLogprobs` from the original generation stream after it
+closes. Its scores describe the raw distribution before sampling controls.
+
+The token baselines were measured on macOS arm64 with llama.cpp runtime
+`v1.1.0-3`. Run the profile locally as shown above. For portable qualification,
+build and run a desktop bundle with `--profile sampler-gguf-cpu`. Keep the
+generated journal, report, and bundle manifest together. Only this profile
+selects the new cases. Extended samplers and DRY have separate registry
+exemptions.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |
@@ -2692,7 +2720,7 @@ VAEs, larger resolutions and SDXS through `sd_dart_new_sd_ctx` are admitted but
 not qualified on iOS Metal.
 
 
-## Catalog 16 multimodal chat
+## Catalog 17 multimodal chat
 
 The `multimodal-chat-gemma4-cpu` profile locks the Gemma 4 E2B Q4_K_S model and
 its F16 projector from the same immutable revision. The dedicated profile runs

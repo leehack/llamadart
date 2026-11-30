@@ -405,6 +405,12 @@ reported (when it reported one for the decoded body; not for gzip-encoded
 responses) and any SHA-256 check passes. A shorter file is kept and resumed;
 a longer one is discarded and downloaded again.
 
+On Android, SHA-256 verification uses the native llama.cpp wrapper when
+it exports the file hashing API at version 1. Older runtimes and native read
+failures use the existing Dart verifier. Verification runs on a worker
+isolate, and a cancelled verification stops the download before the
+partial file can become a completed cache entry.
+
 Native downloads write in batches of 1 MiB, while progress reports bytes
 received from the network. On completion, cooperative cancellation, or a
 connection failure, the manager writes any pending bytes before closing the

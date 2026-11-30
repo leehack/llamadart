@@ -209,6 +209,8 @@ class ValidationProfile {
                         'tool_result_media',
                         'next_token_scoring',
                         'sampler_controls',
+                        'native_sampler_tokens',
+                        'generated_token_logprobs',
                         'multimodal_chat',
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
@@ -461,7 +463,11 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
-    if (version < 16) resolved.remove('multimodal_chat');
+    if (version < 17) resolved.remove('multimodal_chat');
+    if (version < 16) {
+      resolved.remove('native_sampler_tokens');
+      resolved.remove('generated_token_logprobs');
+    }
     if (version < 15) resolved.remove('sampler_controls');
     if (version < 13) resolved.remove('next_token_scoring');
     if (version < 12) resolved.remove('tool_result_media');
@@ -534,12 +540,17 @@ class ValidationProfile {
         'Batching selection requires catalog version 2',
       );
     }
+    final overrides = data['fixtures'] as Map?;
     if (version < 16 &&
+        (overrides?.containsKey('native_sampler_tokens') == true ||
+            overrides?.containsKey('generated_token_logprobs') == true)) {
+      throw const FormatException('Sampler token fixtures require catalog 16');
+    }
+    if (version < 17 &&
         (isMultimodalChat ||
-            (data['fixtures'] as Map?)?.containsKey('multimodal_chat') ==
-                true)) {
+            overrides?.containsKey('multimodal_chat') == true)) {
       throw const FormatException(
-        'Multimodal chat selection or fixture requires catalog version 16',
+        'Multimodal chat selection or fixture requires catalog version 17',
       );
     }
     if (version < 15 &&
@@ -610,7 +621,7 @@ class ValidationProfile {
               (version >= 12 || entry.key != 'tool_result_media') &&
               (version >= 13 || entry.key != 'next_token_scoring') &&
               (version >= 15 || entry.key != 'sampler_controls') &&
-              (version >= 16 || entry.key != 'multimodal_chat'))
+              (version >= 17 || entry.key != 'multimodal_chat'))
             entry.key: entry.value,
         if (isDecision) 'decision': 1,
         if (isEmbedding) 'embeddings': 1,
@@ -680,6 +691,9 @@ class ValidationProfile {
     if (!id.startsWith('G')) return null;
     if (nativeReference) return 'outside_native_reference_scope';
     if (id == 'G01.capability') return null;
+    if (isNativeSamplerTokenCase(id) && this.id != 'sampler-gguf-cpu') {
+      return 'outside_locked_sampler_token_profile';
+    }
     if (runtime != 'gguf' || backend != 'cpu') {
       return 'outside_initial_native_cpu_sampler_scope';
     }
