@@ -122,6 +122,19 @@ void main() {
     );
   }
 
+  test('catalog activation resets the previously forced G6 NPU', () async {
+    final hub = hubFor(_availableHost);
+    final model = CuratedModelCatalog.models.singleWhere(
+      (model) => model.id == 'functiongemma-270m-q4-k-m',
+    );
+
+    await hub.activateChatModel(_model, userInitiated: true);
+    expect(inference.modelSettings?.computeDevice, ComputeDevice.npu);
+
+    await hub.activateChatModel(model, userInitiated: true);
+    expect(inference.modelSettings?.computeDevice, ComputeDevice.auto);
+  });
+
   for (final source in [
     '/models/local.gguf',
     'https://example.com/local.gguf',
