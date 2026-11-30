@@ -202,7 +202,8 @@ feature. For which runtime supports which feature, see the
   verify batches above 32 tokens, and cancel, reuse and reload. Embeddings
   matched the CPU to a cosine similarity of at least 0.9997.
   That exact agreement is specific to the tested model and quantization.
-  On a Pixel 9 Pro (Mali-G715; DDP run `7711167774`), Qwen3.5-0.8B Q4_K_M and
+  On a Pixel 9 Pro (Mali-G715; DDP measurements recorded in
+  [#2416](https://github.com/leehack/llamadart/issues/2416)), Qwen3.5-0.8B Q4_K_M and
   Gemma 4 E2B Q4_K_S could diverge from the CPU near token-selection ties; the
   mean absolute logprob differences over the shared prefix were 0.048 and
   0.024. Other GPUs and other Qwen3.5 sizes or quantizations were not
