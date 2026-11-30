@@ -103,7 +103,9 @@ or shipping runtimes the app does not use.
   ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly))` on that manager;
   it checks the retained file's recorded length and any stored or supplied
   SHA-256. A manager configured with `appPrivate()` can reuse a prior SHA-256
-  check while the digest, file size and timestamps match its marker. On web the
+  check while the digest, file size and timestamps match its marker. Android
+  can hash on the worker isolate through the native wrapper's optional
+  version 1 file SHA-256 API and uses Dart verification if unavailable. On web the
   default manager's operations throw
   `LlamaUnsupportedException`.
 - For a model the user picks or grants (Android Storage Access Framework,

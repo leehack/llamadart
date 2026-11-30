@@ -754,7 +754,7 @@ class _CodingStreamingCard extends StatelessWidget {
                 ),
                 StudioPillBadge(
                   label:
-                      '${stream.liveTokensPerSecond.toStringAsFixed(1)} tok/s · ${stream.tokensGenerated} tok',
+                      '${stream.tokensGenerated} ${stream.tokensGenerated == 1 ? 'update' : 'updates'}',
                   foreground: palette.teal,
                   monospace: true,
                 ),

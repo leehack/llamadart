@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'case_catalog.dart';
 import 'manifest.dart';
 
 const _samplerModel =
@@ -121,15 +124,20 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
         recovery['stream_completed'] == true &&
         _text(recovery['content']);
   }
-  if (!const [
-        'G02.min_p',
-        'G03.repeat_penalty',
-        'G04.presence_penalty',
-        'G05.thinking_budget',
-      ].contains(id) ||
-      expected.values.any((flag) => flag != true) ||
+  if (expected.values.any((flag) => flag != true) ||
       record['model_sha256'] != profile.model['sha256'] ||
       record['config_hash'] != jsonHash(profile.effectiveConfig)) {
+    return false;
+  }
+  if (isNativeSamplerTokenCase(id)) {
+    return _validSamplerTokenEvidence(id, record, profile);
+  }
+  if (!const [
+    'G02.min_p',
+    'G03.repeat_penalty',
+    'G04.presence_penalty',
+    'G05.thinking_budget',
+  ].contains(id)) {
     return false;
   }
   final fixture = profile.fixtures['sampler_controls'] as Map;
@@ -189,6 +197,69 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
               rejection == 'LlamaInferenceException') &&
           record['recovery'] == (trials.last as Map)['output'];
   }
+}
+
+bool _validSamplerTokenEvidence(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+) {
+  if (profile.id != 'sampler-gguf-cpu' ||
+      record['capability_reported'] != true) {
+    return false;
+  }
+  if (id == 'G09.token_logprobs') {
+    return _validGeneratedLogprobs(record['trials'], profile);
+  }
+  final fixture = profile.fixtures['native_sampler_tokens'] as Map;
+  final (control, applied) = switch (id) {
+    'G06.frequency_penalty' => ('greedy', 'frequency'),
+    'G07.penalty_last_n' => ('frequency', 'short_history'),
+    'G08.logit_bias' => ('greedy', 'biased'),
+    _ => throw StateError('Unknown native sampler case: $id'),
+  };
+  final expected = canonicalJson(fixture[applied]);
+  return canonicalJson(record['control_tokens']) ==
+          canonicalJson(fixture[control]) &&
+      canonicalJson(record['applied_tokens']) == expected &&
+      canonicalJson(record['repeat_tokens']) == expected;
+}
+
+bool _validGeneratedLogprobs(Object? trials, ValidationProfile profile) {
+  if (trials is! List || trials.length != 2) return false;
+  final fixture = profile.fixtures['generated_token_logprobs'] as Map;
+  final positions = (fixture['positions'] as List).cast<List>();
+  final tolerance = fixture['tolerance'] as double;
+
+  bool matches(Object? observed, List expected) {
+    if (observed is! Map) return false;
+    final logprob = observed['logprob'];
+    return observed['id'] is int &&
+        observed['id'] == expected[0] &&
+        observed['token'] == expected[1] &&
+        canonicalJson(observed['bytes']) ==
+            canonicalJson(utf8.encode(expected[1] as String)) &&
+        logprob is num &&
+        logprob.isFinite &&
+        logprob <= 0 &&
+        (logprob - (expected[2] as double)).abs() <= tolerance;
+  }
+
+  for (final trial in trials) {
+    if (trial is! List || trial.length != positions.length) return false;
+    for (var i = 0; i < positions.length; i++) {
+      final ranked = positions[i].cast<List>();
+      final sampled = trial[i];
+      if (sampled is! Map || !matches(sampled, ranked.first)) return false;
+      final top = sampled['top_logprobs'];
+      if (top is! List || top.length != ranked.length) return false;
+      for (var j = 0; j < ranked.length; j++) {
+        if (!matches(top[j], ranked[j])) return false;
+      }
+      if (sampled['logprob'] != (top.first as Map)['logprob']) return false;
+    }
+  }
+  return true;
 }
 
 /// Whether every passing case that decoded the shared prompt greedily (the

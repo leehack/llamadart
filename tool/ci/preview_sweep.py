@@ -17,6 +17,9 @@ NAMESPACE = 'leehack'
 SPACE_PREFIX = f'{NAMESPACE}/llamadart-chat-pr-'
 PR_NUMBER = r'[1-9][0-9]*'
 SPACE_ID = re.compile(rf'{SPACE_PREFIX}({PR_NUMBER})')
+PR_BATCH_SIZE = 100
+MAX_DISCOVERY_REQUESTS = 10
+MAX_MATRIX_SIZE = 256
 
 
 class SweepFailed(Exception):
@@ -47,17 +50,74 @@ def pr_is_closed(number, space):
         raise SweepFailed('read_pr', space, error, status) from None
 
 
+def read_pr_batch(numbers):
+    owner, repo = REPOSITORY.split('/')
+    fields = ' '.join(f'pr{number}: pullRequest(number:{number}) {{ number state }}'
+                      for number in numbers)
+    query = f'{{ repository(owner:"{owner}", name:"{repo}") {{ {fields} }} }}'
+    result = subprocess.run(
+        ['gh', 'api', 'graphql', '-f', f'query={query}'],
+        capture_output=True, timeout=30)
+    response = json.loads(result.stdout)
+    prs = response['data']['repository']
+    if not isinstance(prs, dict):
+        raise ValueError('Invalid PR batch response')
+
+    errors = response.get('errors', [])
+    if errors:
+        # gh exits 1 for a missing pullRequest field even when sibling aliases resolved.
+        missing_paths = [['repository', f'pr{number}'] for number in numbers
+                         if f'pr{number}' in prs and prs[f'pr{number}'] is None]
+        if result.returncode not in (0, 1) or not all(
+                error.get('type') == 'NOT_FOUND' and error.get('path') in missing_paths
+                for error in errors):
+            raise ValueError('GitHub PR batch returned errors')
+    else:
+        result.check_returncode()
+
+    states = {}
+    for number in numbers:
+        pr = prs.get(f'pr{number}')
+        if (isinstance(pr, dict) and type(pr.get('number')) is int
+                and pr['number'] == number and pr.get('state') in ('OPEN', 'CLOSED', 'MERGED')):
+            states[number] = pr['state']
+    return states
+
+
 def list_closed_previews(api):
     try:
-        candidates = {}
+        candidates = set()
         for space in api.list_spaces(author=NAMESPACE):
             match = SPACE_ID.fullmatch(space.id)
             if match:
-                candidates[match[1]] = space.id
+                number = int(match[1])
+                # An out-of-range GraphQL Int would invalidate the whole query.
+                if number <= 2_147_483_647:
+                    candidates.add(number)
     except Exception as error:
         raise SweepFailed('list_spaces', NAMESPACE, error) from None
-    closed = [number for number, space in candidates.items() if pr_is_closed(number, space)]
-    return sorted(closed, key=int)[:256]
+
+    scan_limit = MAX_DISCOVERY_REQUESTS * PR_BATCH_SIZE
+    numbers = sorted(candidates)[:scan_limit]
+    if len(candidates) > scan_limit:
+        print(f'::warning::Preview sweep reached the {MAX_DISCOVERY_REQUESTS}-request limit. '
+              f'{len(candidates) - scan_limit} candidates unqueried.', file=sys.stderr)
+
+    closed = []
+    for offset in range(0, len(numbers), PR_BATCH_SIZE):
+        batch = numbers[offset:offset + PR_BATCH_SIZE]
+        batch_range = f'PRs {batch[0]}–{batch[-1]}'
+        try:
+            states = read_pr_batch(batch)
+        except Exception as error:
+            print(f'::warning::{SweepFailed("read_pr_batch", batch_range, error)}', file=sys.stderr)
+            continue
+        if len(states) < len(batch):
+            print(f'::warning::read_pr_batch {batch_range}: '
+                  f'{len(batch) - len(states)} unresolved', file=sys.stderr)
+        closed.extend(str(number) for number, state in states.items()
+                      if state in ('CLOSED', 'MERGED'))
+    return closed[:MAX_MATRIX_SIZE]
 
 
 def delete_closed_preview(api, number):
