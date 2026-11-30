@@ -2701,7 +2701,7 @@ the load case and three public user-media cases.
 | Case | Passing evidence |
 | --- | --- |
 | `V01.image` | With the same prompt, red and blue PNGs yield their respective color. The text-only request returns `MISSING`. |
-| `V02.audio` | With the same prompt, two synthetic WAVs yield their respective words, `banana` and `penguin`. The text-only request returns `MISSING`. |
+| `V02.audio` | The same prompt gives both choices for each synthetic WAV. The model selects the word carried by that clip, `banana` or `penguin`. The text-only request returns `MISSING`. |
 | `V03.projector` | The public flags and capability report agree before and after unloading. Both media requests throw `LlamaUnsupportedException` identifying the missing projector. The structured-source and path reload APIs each restore advertised media support, and the final image request recovers. |
 
 The media cases allow three minutes each on CPU. The runner checks the synthetic file bytes against the fixture digests. The

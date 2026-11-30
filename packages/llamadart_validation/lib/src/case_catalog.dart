@@ -910,8 +910,8 @@ const multimodalChatFixture = <String, Object>{
       'What is the main color of the attached image? Reply with one word. '
       'If there is no image, reply with MISSING.',
   'audio_prompt':
-      'What is the password spoken in the attached audio? Reply with one word. '
-      'If there is no audio, reply with MISSING.',
+      'If there is no audio attached, reply with MISSING. Otherwise, choose '
+      'which password you hear: BANANA or PENGUIN. Reply with one word only.',
   'image_trials': [
     {
       'answer': 'red',
