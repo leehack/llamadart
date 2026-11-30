@@ -104,6 +104,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'next_token_scoring': nextTokenScoringFixture,
   'sampler_controls': samplerControlsFixture,
   'native_sampler_tokens': nativeSamplerTokensFixture,
+  'generated_token_logprobs': generatedTokenLogprobsFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -973,8 +974,37 @@ const nativeSamplerTokenValidationCases = [
     ['sampler_controls'],
     ['native_sampler_tokens'],
   ),
+  ValidationCaseDefinition(
+    'G09.token_logprobs',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'generated_token_logprobs'],
+  ),
 ];
 
 /// Whether this case uses generation-time sampled token IDs.
 bool isNativeSamplerTokenCase(String id) =>
     nativeSamplerTokenValidationCases.any((definition) => definition.id == id);
+
+/// Greedy sampled tokens and ordered raw-distribution alternatives on Stories15M.
+/// Each row records token ID, token text and natural-log probability.
+const generatedTokenLogprobsFixture = <String, Object>{
+  'top_logprobs': 3,
+  'tolerance': 0.01,
+  'positions': [
+    [
+      [3118, ' One', -0.16010924],
+      [2296, ' She', -2.31347533],
+      [7569, ' Every', -4.08743926],
+    ],
+    [
+      [2462, ' day', -0.02525624],
+      [6575, ' sun', -3.84236440],
+      [7375, ' hot', -6.66094788],
+    ],
+    [
+      [29892, ',', -0.00008978],
+      [1183, ' she', -9.96799483],
+      [1550, ' while', -11.33083548],
+    ],
+  ],
+};

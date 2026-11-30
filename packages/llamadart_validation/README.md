@@ -112,7 +112,8 @@ See [the case contract](../../doc/cross_platform_validation.md#catalog-9-tokeniz
 `sampler-gguf-cpu` locks Stories15M on native CPU. Catalog 16 uses recorded
 token IDs to detect ignored frequency penalties, history windows and logit
 bias. Both the runner and importer check the default control, changed
-request and repeat. See the
+request and repeat. The pack also checks generated tokens, ranked alternatives
+and their log-probabilities against a recorded baseline. See the
 [case contract and local run](../../doc/cross_platform_validation.md#catalog-16-native-sampler-token-baselines).
 
 ## Running validation

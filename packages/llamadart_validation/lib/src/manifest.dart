@@ -190,7 +190,6 @@ class ValidationProfile {
         (overrides is! Map ||
             overrides.entries.any(
               (entry) =>
-                  entry.key == 'native_sampler_tokens' ||
                   !validationFixtures.containsKey(entry.key) ||
                   entry.value is! Map ||
                   (const {
@@ -199,6 +198,8 @@ class ValidationProfile {
                         'tool_result_media',
                         'next_token_scoring',
                         'sampler_controls',
+                        'native_sampler_tokens',
+                        'generated_token_logprobs',
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
                   (entry.value as Map).entries.any(
@@ -440,7 +441,10 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
-    if (version < 16) resolved.remove('native_sampler_tokens');
+    if (version < 16) {
+      resolved.remove('native_sampler_tokens');
+      resolved.remove('generated_token_logprobs');
+    }
     if (version < 15) resolved.remove('sampler_controls');
     if (version < 13) resolved.remove('next_token_scoring');
     if (version < 12) resolved.remove('tool_result_media');
@@ -512,6 +516,12 @@ class ValidationProfile {
       throw const FormatException(
         'Batching selection requires catalog version 2',
       );
+    }
+    final overrides = data['fixtures'] as Map?;
+    if (version < 16 &&
+        (overrides?.containsKey('native_sampler_tokens') == true ||
+            overrides?.containsKey('generated_token_logprobs') == true)) {
+      throw const FormatException('Sampler token fixtures require catalog 16');
     }
     if (version < 15 &&
         (focusFeatures.contains('sampler_controls') ||

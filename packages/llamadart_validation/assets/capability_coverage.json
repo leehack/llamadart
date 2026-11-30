@@ -172,12 +172,13 @@
         "G05.thinking_budget",
         "G06.frequency_penalty",
         "G07.penalty_last_n",
-        "G08.logit_bias"
+        "G08.logit_bias",
+        "G09.token_logprobs"
       ],
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "Catalog 16 adds token baselines for native frequency penalties, penalty history windows and logit bias on CPU Stories15M. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "Catalog 16 adds token baselines for native frequency penalties, penalty history windows and logit bias on CPU Stories15M, plus measured generation-time log-probabilities. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",
@@ -483,11 +484,7 @@
         "capability:LlamaEngineCapabilities.supportsTokenLogprobs",
         "matrix:topLogprobs"
       ],
-      "exemption": {
-        "id": "native-token-logprobs",
-        "reason": "No validation pack records per-token log-probabilities. Synthetic GGUF VM tests check raw-distribution values against scoreNextToken, split UTF-8 bytes, stop trimming, batch boundaries and cancellation; a local-only test compares the same prompts with llama-server n_probs; VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2317"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [

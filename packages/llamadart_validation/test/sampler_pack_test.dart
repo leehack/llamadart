@@ -26,6 +26,7 @@ const nativeControlCaseIds = [
   'G07.penalty_last_n',
   'G08.logit_bias',
 ];
+const generatedLogprobCaseId = 'G09.token_logprobs';
 const greedy = ' Lily saw a ball. Lily saw a dog. Lily saw a cat.';
 const free = ' and she was very happy about it today';
 
@@ -61,10 +62,27 @@ class SamplerEngine extends harness.FakeEngine
   ) async {
     final fixture = profile().fixtures['native_sampler_tokens'] as Map;
     expect(prompt, fixture['prompt']);
-    expect(params.maxTokens, 12);
-    expect(params.topLogprobs, 0);
     expect(params.reusePromptPrefix, false);
     expect([params.temp, params.topK, params.topP], [0, 0, 1]);
+    if (params.topLogprobs == 3) {
+      expect(params.maxTokens, 3);
+      if (fault == 'missing_token_records') return null;
+      final baseline = profile().fixtures['generated_token_logprobs'] as Map;
+      final positions = (baseline['positions'] as List).cast<List>();
+      return positions.map((position) {
+        final top = [
+          for (final row in position.cast<List>())
+            LlamaTokenLogprob(
+              token: row[0] as int,
+              bytes: utf8.encode(row[1] as String),
+              logprob: row[2] as double,
+            ),
+        ];
+        return LlamaGeneratedTokenLogprobs(sampled: top.first, top: top);
+      }).toList();
+    }
+    expect(params.maxTokens, 12);
+    expect(params.topLogprobs, 0);
     final key = switch (params) {
       GenerationParams(logitBias: {2296: 8.0}) when fault != 'ignore_bias' =>
         'biased',
@@ -206,7 +224,11 @@ const liteRtFlags = {
 };
 
 class _SamplerBackend
-    implements LlamaBackend, BackendGenerationCapabilitiesSupport {
+    implements
+        LlamaBackend,
+        BackendGenerationCapabilitiesSupport,
+        BackendTokenLogprobsReporting {
+  final _tokenReports = Expando<List<LlamaGeneratedTokenLogprobs>>();
   bool minP = true;
   GenerationParams? params;
   @override
@@ -228,6 +250,8 @@ class _SamplerBackend
   @override
   Future<int> getContextSize(int handle) async => 256;
   @override
+  Future<String> getBackendName() async => 'CPU';
+  @override
   Future<Map<String, String>> modelMetadata(int handle) async => {};
   @override
   Future<BackendGenerationCapabilities> generationCapabilities() async =>
@@ -236,6 +260,7 @@ class _SamplerBackend
         presencePenalty: true,
         minP: minP,
         thinkingBudget: true,
+        tokenLogprobs: true,
       );
   @override
   Stream<List<int>> generate(
@@ -245,7 +270,24 @@ class _SamplerBackend
     List<LlamaContentPart>? parts,
   }) {
     this.params = params;
-    return Stream.value(utf8.encode(' sampled'));
+    final bytes = utf8.encode(' sampled');
+    final stream = Stream<List<int>>.value(bytes);
+    if (params.topLogprobs != null) {
+      final token = LlamaTokenLogprob(token: 9, bytes: bytes, logprob: -0.2);
+      _tokenReports[stream] = [
+        LlamaGeneratedTokenLogprobs(sampled: token, top: [token]),
+      ];
+    }
+    return stream;
+  }
+
+  @override
+  List<LlamaGeneratedTokenLogprobs> takeTokenLogprobs(
+    Stream<List<int>> generation,
+  ) {
+    final result = _tokenReports[generation];
+    _tokenReports[generation] = null;
+    return result ?? [];
   }
 
   @override
@@ -273,13 +315,16 @@ void main() {
 
   test('new native sampler cases are absent from catalog 15', () {
     final selected = profile();
-    const added = nativeControlCaseIds;
+    const added = [...nativeControlCaseIds, generatedLogprobCaseId];
     expect(selected.caseIds, containsAll(added));
     expect(selected.caseIdsForCatalog(15), containsAll(caseIds));
-    expect(
-      selected.catalogForVersion(15)['fixtures'],
-      isNot(contains('native_sampler_tokens')),
-    );
+    final oldFixtures = selected.catalogForVersion(15)['fixtures'];
+    for (final fixture in [
+      'native_sampler_tokens',
+      'generated_token_logprobs',
+    ]) {
+      expect(oldFixtures, isNot(contains(fixture)));
+    }
     for (final id in added) {
       expect(catalogDeclaresCase(id, 15), false);
       expect(selected.caseIdsForCatalog(15), isNot(contains(id)));
@@ -324,15 +369,26 @@ void main() {
 
   test('a profile cannot override the shared sampler fixture', () {
     final data = profile().toJson();
-    (data['fixtures'] as Map)['sampler_controls'] = {'prompt': 'other'};
-    expect(() => ValidationProfile.fromJson(data), throwsFormatException);
+    for (final key in [
+      'sampler_controls',
+      'native_sampler_tokens',
+      'generated_token_logprobs',
+    ]) {
+      (data['fixtures'] as Map)[key] = {'prompt': 'other'};
+      expect(() => ValidationProfile.fromJson(data), throwsFormatException);
+      (data['fixtures'] as Map).remove(key);
+    }
   });
 
   test(
     'complete model-free proof passes and the importer rechecks it',
     () async {
       final events = await runSampler();
-      for (final id in [...caseIds, ...nativeControlCaseIds]) {
+      for (final id in [
+        ...caseIds,
+        ...nativeControlCaseIds,
+        generatedLogprobCaseId,
+      ]) {
         expect(
           record(events, id)['status'],
           'PASS',
@@ -389,6 +445,24 @@ void main() {
       }
     },
   );
+
+  test('generated token log-probabilities require both full trials', () async {
+    final events = await runSampler();
+    final evidence = record(events, generatedLogprobCaseId);
+    expect(evidence['status'], 'PASS');
+    final trials = evidence['trials'] as List;
+    expect(trials, hasLength(2));
+    expect(trials, everyElement(hasLength(3)));
+    expect(trials.first.first['id'], 3118);
+    expect(trials.first.first['top_logprobs'], hasLength(3));
+    expect(
+      record(
+        await runSampler(fault: 'missing_token_records'),
+        generatedLogprobCaseId,
+      )['status'],
+      'FAIL',
+    );
+  });
 
   test('LiteRT must reject Min-P typed and recover', () async {
     final litert = focused('chat-litert-cpu');
@@ -489,6 +563,34 @@ void main() {
         'G08.logit_bias',
         (e) => e['repeat_tokens'] = e['control_tokens'],
       ),
+      'missing logprob position': (
+        generatedLogprobCaseId,
+        (e) => (e['trials'][0] as List).removeLast(),
+      ),
+      'reordered alternatives': (
+        generatedLogprobCaseId,
+        (e) {
+          final top = e['trials'][0][0]['top_logprobs'] as List;
+          final second = top[1];
+          top[1] = top[2];
+          top[2] = second;
+        },
+      ),
+      'alternative logprob drift': (
+        generatedLogprobCaseId,
+        (e) => e['trials'][0][0]['top_logprobs'][1]['logprob'] = -2.4,
+      ),
+      'sampled bytes mismatch': (
+        generatedLogprobCaseId,
+        (e) => e['trials'][1][2]['bytes'] = [45],
+      ),
+      'sampled logprob drift': (
+        generatedLogprobCaseId,
+        (e) {
+          final sampled = e['trials'][1][0];
+          sampled['top_logprobs'][0]['logprob'] = sampled['logprob'] = -0.3;
+        },
+      ),
     };
     for (final entry in mutations.entries) {
       final forged = copy(events);
@@ -566,6 +668,21 @@ void main() {
         expect([sent.minP, sent.penalty, sent.presencePenalty], [1, 1.5, 2]);
         expect(sent.thinkingBudget?.maxTokens, 4);
         expect(sent.thinkingBudget?.endTag, '</think>');
+
+        final sampled = await adapter.generateSampledTokens(
+          'prompt',
+          const GenerationParams(topLogprobs: 1),
+        );
+        expect(backend.params?.topLogprobs, 1);
+        expect(sampled!.single.sampled.token, 9);
+        expect(sampled.single.top.single.logprob, -0.2);
+        expect(
+          await adapter.generateSampledTokens(
+            'prompt',
+            const GenerationParams(),
+          ),
+          isNull,
+        );
 
         backend.minP = false;
         expect((await adapter.samplerCapabilities()).supportsMinP, false);

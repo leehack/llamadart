@@ -244,6 +244,30 @@ extension _SamplerValidation on ValidationRunner {
   ) async {
     final fixture = profile.fixtures['native_sampler_tokens'] as Map;
     final prompt = fixture['prompt'] as String;
+    Future<List<LlamaGeneratedTokenLogprobs>?> sample(
+      GenerationParams params,
+    ) => _checked(() => sampler.generateSampledTokens(prompt, params));
+
+    if (id == 'G09.token_logprobs') {
+      evidence['capability_reported'] = capabilities.supportsTokenLogprobs;
+      if (!capabilities.supportsTokenLogprobs) {
+        evidence['reason'] = 'required_sampler_token_capability_missing';
+        return;
+      }
+      final baseline = profile.fixtures['generated_token_logprobs'] as Map;
+      final params = base.copyWith(
+        maxTokens: (baseline['positions'] as List).length,
+        topLogprobs: baseline['top_logprobs'] as int,
+      );
+      final trials = <Object?>[];
+      evidence['trials'] = trials;
+      for (var i = 0; i < 2; i++) {
+        final tokens = await sample(params);
+        trials.add(tokens?.map((record) => record.toJson()).toList());
+      }
+      return;
+    }
+
     final greedy = base.copyWith(
       maxTokens: fixture['max_tokens'] as int,
       topLogprobs: 0,
@@ -282,9 +306,7 @@ extension _SamplerValidation on ValidationRunner {
       return;
     }
     Future<List<int>?> sampleIds(GenerationParams params) async {
-      final records = await _checked(
-        () => sampler.generateSampledTokens(prompt, params),
-      );
+      final records = await sample(params);
       return records?.map((record) => record.sampled.token).toList();
     }
 
