@@ -17,8 +17,10 @@ abstract final class CuratedModelCatalog {
       category: StudioModelCategory.chat,
       filename: 'Qwen3.5-0.8B-Q4_K_M.gguf',
       sourceUri:
-          'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf?download=true',
-      sizeBytes: 754903104,
+          'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf?download=true',
+      sizeBytes: 532517120 + 204987232,
+      sha256:
+          'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
       publisher: 'Unsloth',
       quantizationLabel: 'Q4_K_M',
       minRamGb: 3,
@@ -31,7 +33,10 @@ abstract final class CuratedModelCatalog {
           role: 'projector',
           filename: 'Qwen3.5-0.8B-mmproj-F16.gguf',
           sourceUri:
-              'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-F16.gguf?download=true',
+              'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/mmproj-F16.gguf?download=true',
+          sizeBytes: 204987232,
+          sha256:
+              '56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453',
         ),
       ],
       preset: StudioModelTuningPreset(

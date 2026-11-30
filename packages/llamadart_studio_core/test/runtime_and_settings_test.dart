@@ -12,6 +12,36 @@ const int _mib = 1024 * 1024;
 const int _gib = 1024 * _mib;
 
 void main() {
+  group('Qwen3.5 0.8B catalog pin', () {
+    const source =
+        'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/'
+        '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
+    final model = CuratedModelCatalog.byId('qwen3.5-0.8b-q4-k-m')!;
+
+    test('pins weights and records the combined download size', () {
+      const url = '$source/Qwen3.5-0.8B-Q4_K_M.gguf?download=true';
+      expect(model.sourceUri, url);
+      expect(model.webSourceUri ?? model.sourceUri, url);
+      expect(model.sizeBytes, 532517120 + 204987232);
+      expect(
+        model.sha256,
+        'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
+      );
+    });
+
+    test('pins the matching projector and records its size', () {
+      const url = '$source/mmproj-F16.gguf?download=true';
+      final projector = model.projectorCompanion!;
+      expect(projector.sourceUri, url);
+      expect(projector.webSourceUri ?? projector.sourceUri, url);
+      expect(projector.sizeBytes, 204987232);
+      expect(
+        projector.sha256,
+        '56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453',
+      );
+    });
+  });
+
   group('StateStore', () {
     test('deduplicates equal states and emits sliced updates', () async {
       final store = StateStore<int>(1);
