@@ -246,6 +246,20 @@ class ModelHubController {
           _findLocalById(settings.activeModelId!);
       if (descriptor != null &&
           descriptor.category == StudioModelCategory.chat) {
+        if (StudioTensorNpu.isTensorModel(descriptor)) {
+          final reason =
+              modelUnavailableReason(descriptor) ??
+              (await _storage.isCached(descriptor, isWeb: isWeb)
+                  ? null
+                  : 'The Tensor G6 model is missing. Open Model Hub to download it.');
+          if (reason != null) {
+            _store.update((s) => s.copyWith(activationErrorMessage: reason));
+          } else {
+            // Activation already reports failures to the Model Hub state.
+            activateChatModel(descriptor, applyModelPreset: false).ignore();
+          }
+          return;
+        }
         final cached = await _storage.isCached(descriptor, isWeb: isWeb);
         if (cached) {
           unawaited(activateChatModel(descriptor, applyModelPreset: false));
@@ -310,9 +324,13 @@ class ModelHubController {
   /// Picks the best cached chat model that safely fits hardware memory.
   StudioModelDescriptor? bestAutoLoadChatModel() {
     final activeId = _shell.currentSettings.activeModelId;
-    final candidates = installedChatModels().where((model) {
-      return !StudioTensorNpu.isTensorModel(model) || model.id == activeId;
-    }).toList();
+    final installed = installedChatModels();
+    if (activeId == CuratedModelCatalog.tensorG6Gemma.id) {
+      return installed.where(StudioTensorNpu.isTensorModel).firstOrNull;
+    }
+    final candidates = installed
+        .where((model) => !StudioTensorNpu.isTensorModel(model))
+        .toList();
     if (candidates.isEmpty) {
       return null;
     }

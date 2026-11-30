@@ -128,6 +128,50 @@ void main() {
       );
     },
   );
+
+  test(
+    'restoring G6 on an incompatible host reports the reason safely',
+    () async {
+      final storage = FakeStudioStoragePort();
+      final inference = FakeInferencePort();
+      final shell = StudioShellController(
+        keyValueStore: InMemoryKeyValueStore(),
+      );
+      final hub = ModelHubController(
+        deps: StudioStorageAndInferenceDeps(
+          storagePort: storage,
+          inferencePort: inference,
+          shellController: shell,
+        ),
+        isWeb: false,
+        isMobile: true,
+        tensorNpu: const StudioTensorNpu.unavailable(
+          'Missing dispatch library',
+        ),
+      );
+      addTearDown(() async {
+        await hub.dispose();
+        await storage.dispose();
+        await inference.dispose();
+        await shell.dispose();
+      });
+      await shell.initialize();
+      const model = CuratedModelCatalog.tensorG6Gemma;
+      await shell.updateSettings(
+        (s) => s.copyWith(
+          autoLoadLastModel: true,
+          activeModelId: model.id,
+          computeDevice: ComputeDevice.npu,
+        ),
+      );
+      await hub.initialize();
+      expect(hub.state.activationErrorMessage, 'Missing dispatch library');
+      expect(hub.state.activatingDescriptor, isNull);
+      expect(hub.bestAutoLoadChatModel(), isNull);
+      expect(shell.currentSettings.activeModelId, model.id);
+      expect(shell.currentSettings.computeDevice, ComputeDevice.npu);
+    },
+  );
 }
 
 class _RecordingBackend extends FakeSpeculativeFallbackBackend {
