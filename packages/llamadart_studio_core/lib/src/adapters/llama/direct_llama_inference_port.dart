@@ -80,7 +80,28 @@ class DirectLlamaInferencePort
       await _cancelChatPrefix();
       return await action(_engine);
     } finally {
+      await _finishEngineOperation();
+    }
+  }
+
+  Future<void> _finishEngineOperation() async {
+    try {
+      await _refreshLoadReport();
+    } finally {
       _releaseBusySlot();
+    }
+  }
+
+  Future<void> _refreshLoadReport() async {
+    if (!isEngineReady || !_runtimeStore.state.isReady) return;
+
+    // LiteRT-LM can settle on a different device during its first generation.
+    final loadReport = await _safeLoadReport();
+    if (loadReport != null) {
+      _runtimeStore.update(
+        (StudioRuntimeSnapshot s) =>
+            s.isReady ? s.copyWith(loadReport: loadReport) : s,
+      );
     }
   }
 
@@ -451,7 +472,7 @@ class DirectLlamaInferencePort
       if (_cancelRequested) return;
       yield* _streamTurnBody(request);
     } finally {
-      _releaseBusySlot();
+      await _finishEngineOperation();
     }
   }
 
@@ -1055,13 +1076,10 @@ class DirectLlamaInferencePort
 
     stopwatch.stop();
     final perf = await _safePerf();
-    // LiteRT-LM can settle on a different device during its first generation.
-    final loadReport = await _safeLoadReport();
-    if (perf != null || loadReport != null) {
+    if (perf != null) {
       _runtimeStore.update(
-        (StudioRuntimeSnapshot s) => s.isReady
-            ? s.copyWith(perfContext: perf, loadReport: loadReport)
-            : s,
+        (StudioRuntimeSnapshot s) =>
+            s.isReady ? s.copyWith(perfContext: perf) : s,
       );
     }
 

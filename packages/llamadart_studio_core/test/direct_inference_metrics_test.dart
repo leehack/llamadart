@@ -335,6 +335,48 @@ void main() {
     },
   );
 
+  for (final fail in [false, true]) {
+    test(
+      'refreshes the load report after an exclusive generation (error: $fail)',
+      () async {
+        final backend = _LoadReportingBackend()..failGeneration = fail;
+        final (port, assets) = await createPort(backend);
+        await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+        expect(port.runtimeStore.state.loadReport?.isProvisional, isTrue);
+
+        final result = port.runExclusiveOnEngine(
+          'Playground throughput benchmark',
+          (engine) => engine.generate('Hello!').join(),
+        );
+        if (fail) {
+          await expectLater(result, throwsA(isA<LlamaException>()));
+        } else {
+          expect(await result, _answer.join());
+        }
+
+        expect(port.runtimeStore.state.loadReport?.isProvisional, isFalse);
+        expect(port.runtimeStore.state.loadReport?.device, ComputeDevice.cpu);
+        expect(port.isBusy, isFalse);
+      },
+    );
+  }
+
+  test('refreshes the load report when a chat generation throws', () async {
+    final backend = _LoadReportingBackend()..failGeneration = true;
+    final (port, assets) = await createPort(backend);
+    await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+    expect(port.runtimeStore.state.loadReport?.isProvisional, isTrue);
+
+    await expectLater(
+      port.streamTurn(greeting('')),
+      emitsInOrder([emitsError(isA<LlamaException>()), emitsDone]),
+    );
+
+    expect(port.runtimeStore.state.loadReport?.isProvisional, isFalse);
+    expect(port.runtimeStore.state.loadReport?.device, ComputeDevice.cpu);
+    expect(port.isBusy, isFalse);
+  });
+
   test(
     'refreshes the provisional load report when the first turn settles',
     () async {
@@ -465,12 +507,27 @@ class _LoadReportingBackend extends _MetricsBackend
   final bool failProbe;
   int probes = 0;
   bool failLoad = false;
+  bool failGeneration = false;
   void Function()? onPostTurnProbe;
 
   @override
   Future<int> modelLoad(String path, ModelParams params) {
     if (failLoad) throw StateError('Scripted model load failure');
     return super.modelLoad(path, params);
+  }
+
+  @override
+  Stream<List<int>> generate(
+    int contextHandle,
+    String prompt,
+    GenerationParams params, {
+    List<LlamaContentPart>? parts,
+  }) async* {
+    if (failGeneration) {
+      runs++;
+      throw LlamaInferenceException('Scripted generation failure');
+    }
+    yield* super.generate(contextHandle, prompt, params, parts: parts);
   }
 
   @override
