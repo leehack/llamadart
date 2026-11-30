@@ -26,6 +26,12 @@ int litert_lm_native_npu_preflight(const void *settings, void **engine,
   ++preflights;
   assert(!strcmp(settings_text[1], "npu"));
   const int status = litert_lm_engine_create((void *)settings, engine);
+  if (status != 0) {
+    snprintf(last_error, sizeof last_error,
+             "cannot open %s from %s using %s "
+             "(https://user:secret@example.test/model?token=private)",
+             settings_text[0], settings_text[4], settings_text[5]);
+  }
   *c = compatibility;
   *s = settlement;
   return preflight_status ? preflight_status : status;

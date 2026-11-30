@@ -145,6 +145,7 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
           throw liteRtLmNpuPlacementUnsupported(
             'engine preflight failed with status ${result.status} and '
             '${placement.compatibility.name} compatibility',
+            nativeError: result.nativeError,
           );
         }
         requireLiteRtLmNpuAdmission(placement);

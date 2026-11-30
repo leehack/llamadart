@@ -189,7 +189,8 @@ throws `LlamaUnsupportedException` at that point. An explicit NPU also requires
 litert-lm-native NPU placement ABI 1 to confirm admission during initialization.
 The pinned native runtime lacks this ABI. A compatible runtime must then
 confirm participation on every completed turn before Dart releases its
-output. A CPU-only or unverified turn throws `LlamaUnsupportedException`.
+output. A cancelled NPU turn releases no output. A CPU-only or unverified
+turn throws `LlamaUnsupportedException`.
 Under `auto`, a GPU engine that fails to start is
 retried on the CPU with a `LlamaLogLevel.warn` record, and
 `getBackendName()` then reports `LiteRT-LM cpu`; if the CPU engine fails too,

@@ -11,6 +11,8 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 void main() {
+  const answer =
+      '{"role":"assistant","content":[{"type":"text","text":"answer"}]}';
   final libraries = <String, String>{};
   late DynamicLibrary native;
   late backend.LiteRtLmRuntimeClient client;
@@ -23,6 +25,11 @@ void main() {
         Void Function(Int32, Int32, Int),
         void Function(int, int, int)
       >('fixture_npu_preflight')(compatibility, engine, status);
+
+  void failStage(int stage) =>
+      native.lookupFunction<Void Function(Int), void Function(int)>(
+        'fixture_fail',
+      )(stage);
 
   void turnResult(int value) =>
       native.lookupFunction<Void Function(Int32), void Function(int)>(
@@ -55,6 +62,8 @@ void main() {
   Future<void> initialize({String device = 'npu'}) => client.initialize(
     modelPath: '/secret/models/m.litertlm',
     backend: device,
+    cacheDir: '/secret/cache',
+    dispatchLibDir: device == 'npu' ? '/secret/dispatch' : null,
     speculativeDecoding: false,
   );
 
@@ -206,6 +215,7 @@ void main() {
         (4, LiteRtLmNpuTurnPlacement.aborted),
         (5, LiteRtLmNpuTurnPlacement.released),
         (99, LiteRtLmNpuTurnPlacement.none),
+        (1, LiteRtLmNpuTurnPlacement.participated),
       ]) {
         client.createConversation();
         turnResult(wire);
@@ -219,10 +229,7 @@ void main() {
               );
         expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.pending);
         expect(count('npu_live_turns'), 1);
-        emit(
-          text:
-              '{"role":"assistant","content":[{"type":"text","text":"answer"}]}',
-        );
+        emit(text: answer);
         await Future<void>.delayed(Duration.zero);
         expect(chunks, isEmpty);
         emit(done: true);
@@ -231,7 +238,7 @@ void main() {
         expect(client.npuPlacement!.turn, expected);
         expect(count('npu_live_turns'), 0);
       }
-      expect(count('npu_observations') - before, 7);
+      expect(count('npu_observations') - before, 8);
     },
   );
 
@@ -252,6 +259,130 @@ void main() {
       emit(done: true, reason: 4);
       expect(await chunks.timeout(const Duration(seconds: 5)), isEmpty);
       expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.aborted);
+      expect(count('npu_live_turns'), 0);
+    },
+  );
+
+  test(
+    'failed NPU preflight retains redacted native creation detail',
+    () async {
+      client = open('v1');
+      preflight(1, 1);
+      failStage(3);
+      addTearDown(() => failStage(0));
+
+      await expectLater(
+        initialize(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('status 13'),
+              contains('cannot open m.litertlm from cache using dispatch'),
+              isNot(contains('/secret/')),
+              isNot(contains('user:secret')),
+              isNot(contains('token=private')),
+            ),
+          ),
+        ),
+      );
+      expect(count('live'), 0);
+    },
+  );
+
+  test(
+    'unimplemented NPU preflight leaves GPU initialization available',
+    () async {
+      client = open('v1');
+      preflight(0, 0, status: 12);
+      await expectLater(
+        initialize(),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        client.npuPlacement!.compatibility,
+        LiteRtLmNpuCompatibility.unavailable,
+      );
+      expect(count('live'), 0);
+
+      await initialize(device: 'gpu');
+      expect(client.npuPlacement, isNull);
+    },
+  );
+
+  test('failed NPU send frees the turn handle', () async {
+    client = open('v1');
+    preflight(1, 1);
+    await initialize();
+    client.createConversation();
+    failStage(17);
+    addTearDown(() => failStage(0));
+    expect(() => client.generate('hi'), throwsA(isA<LlamaException>()));
+    expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.aborted);
+    expect(count('npu_live_turns'), 0);
+  });
+
+  test(
+    'cancellation discards output held before cancel even with participation',
+    () async {
+      client = open('v1');
+      preflight(1, 1);
+      await initialize();
+      client.createConversation();
+      turnResult(1);
+      final chunks = <String>[];
+      final done = client.generate('hi').forEach(chunks.add);
+      emit(text: answer);
+
+      final clock = Stopwatch()..start();
+      try {
+        // The Dart callback frees its copy after forwarding the chunk.
+        while (count('copies') != 0) {
+          if (clock.elapsed > const Duration(seconds: 5)) {
+            fail('the Dart callback did not consume the emitted chunk');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        expect(chunks, isEmpty);
+      } finally {
+        client.cancel();
+        emit(done: true, reason: 4);
+        await done.timeout(const Duration(seconds: 5));
+      }
+
+      expect(chunks, isEmpty);
+      expect(count('npu_live_turns'), 0);
+      client.dispose();
+      expect(count('live'), 0);
+    },
+  );
+
+  test(
+    'reloading an NPU client on CPU streams without a placement hold',
+    () async {
+      client = open('v1');
+      preflight(1, 1);
+      await initialize();
+      final before = count('npu_observations');
+
+      await initialize(device: 'cpu');
+      expect(client.npuPlacement, isNull);
+      client.createConversation();
+      final firstChunk = Completer<String>();
+      final done = client.generate('hi').forEach(firstChunk.complete);
+      emit(text: answer);
+      try {
+        expect(
+          await firstChunk.future.timeout(const Duration(seconds: 5)),
+          'answer',
+        );
+      } finally {
+        emit(done: true);
+        await done.timeout(const Duration(seconds: 5));
+      }
+
+      expect(count('npu_observations'), before);
       expect(count('npu_live_turns'), 0);
     },
   );

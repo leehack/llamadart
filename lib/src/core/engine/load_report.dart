@@ -106,5 +106,5 @@ final class LlamaLoadReport {
       'backendName: $backendName, gpuLayers: $gpuLayers, '
       'contextSize: $contextSize, threads: $threads, '
       'threadsBatch: $threadsBatch, isProvisional: $isProvisional, '
-      'adjustments: $adjustments)';
+      'liteRtLmNpuPlacement: $liteRtLmNpuPlacement, adjustments: $adjustments)';
 }

@@ -5,9 +5,11 @@ import '../../core/exceptions.dart';
 
 /// Describes the capability required for a forced NPU request.
 LlamaUnsupportedException liteRtLmNpuPlacementUnsupported(
-  String reason,
-) => LlamaUnsupportedException(
+  String reason, {
+  String? nativeError,
+}) => LlamaUnsupportedException(
   'LiteRT-LM NPU placement on ${Abi.current()}: $reason. '
+  '${nativeError == null ? '' : '$nativeError '}'
   'Use Android with a litert-lm-native runtime exporting NPU placement ABI 1, '
   'a compatible model, and a vendor dispatch library supporting the '
   'LiteRT dispatch interface ABI 1, or select CPU or GPU.',

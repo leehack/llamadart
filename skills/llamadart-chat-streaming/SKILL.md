@@ -19,8 +19,9 @@ modalities and speculative strategies before offering them.
 ## Guidelines
 
 - For explicit Android LiteRT-LM NPU, output is buffered until the completed
-  turn confirms NPU participation. Failed admission or missing participation
-  raises `LlamaUnsupportedException`. Read the latest observation from
+  turn confirms NPU participation. Cancelled NPU turns release no output.
+  Failed admission or missing participation raises `LlamaUnsupportedException`.
+  Read the latest observation from
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement`.
 - With Gemma 4 tools enabled, ordinary prose before a loose JSON call can
   stream immediately. A potential JSON tool suffix is held while it is ambiguous.

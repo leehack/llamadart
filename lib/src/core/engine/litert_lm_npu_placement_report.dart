@@ -53,7 +53,9 @@ enum LiteRtLmNpuTurnPlacement {
 ///
 /// Admission describes compilation. Participation describes some NPU execution
 /// in the latest send and makes no guarantee about the placement of other
-/// operations, other turns, or vision and audio encoders.
+/// operations, other turns, or vision and audio encoders. Explicit NPU turns
+/// withhold output until participation is confirmed. Cancelled turns release
+/// no output.
 final class LiteRtLmNpuPlacementReport {
   /// Creates a snapshot with unknown placement unless evidence is supplied.
   const LiteRtLmNpuPlacementReport({
@@ -70,4 +72,9 @@ final class LiteRtLmNpuPlacementReport {
 
   /// Latest send's execution evidence for this engine.
   final LiteRtLmNpuTurnPlacement turn;
+
+  @override
+  String toString() =>
+      'LiteRtLmNpuPlacementReport(compatibility: ${compatibility.name}, '
+      'engine: ${engine.name}, turn: ${turn.name})';
 }
