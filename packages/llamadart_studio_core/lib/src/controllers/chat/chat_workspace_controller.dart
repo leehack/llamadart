@@ -12,6 +12,7 @@ import '../../ports/inference_port.dart';
 import '../../ports/studio_context_ports.dart';
 import '../../reactive/state_store.dart';
 import '../../services/conversation_codec.dart';
+import '../stream_reveal_pacer.dart';
 
 part 'chat_workspace_state.dart';
 
@@ -56,16 +57,14 @@ class ChatWorkspaceController {
   /// Maximum `AGENTS.md` characters injected when `includeWorkspaceContextInChat` is enabled.
   static const int maxChatWorkspaceContextChars = 3600;
 
-  static const Duration _streamPublishInterval = Duration(milliseconds: 40);
-
   final Map<String?, String> _drafts = <String?, String>{};
   int _idCounter = 0;
   int _turnEpoch = 0;
   bool _awaitingModel = false;
   final Set<String> _deletedConversationIds = <String>{};
-  Timer? _streamFlushTimer;
-  ActiveTurnStreamState? _pendingStreamState;
-  DateTime? _lastStreamEmitAt;
+  late final StreamRevealPacer _streamPacer = StreamRevealPacer(
+    _activeStreamStore.set,
+  );
   bool _disposed = false;
   Future<void>? _disposal;
   StreamSubscription<StudioTurnEvent>? _turnSubscription;
@@ -874,37 +873,11 @@ class ChatWorkspaceController {
       tokensGenerated: tokens,
       elapsedMs: elapsedMs,
     );
-    final now = DateTime.now();
-    if (immediate ||
-        _lastStreamEmitAt == null ||
-        now.difference(_lastStreamEmitAt!) >= _streamPublishInterval) {
-      _streamFlushTimer?.cancel();
-      _streamFlushTimer = null;
-      _pendingStreamState = null;
-      _lastStreamEmitAt = now;
-      _activeStreamStore.set(next);
-      return;
-    }
-    _pendingStreamState = next;
-    _streamFlushTimer ??= Timer(
-      _streamPublishInterval - now.difference(_lastStreamEmitAt!),
-      () {
-        _streamFlushTimer = null;
-        final pending = _pendingStreamState;
-        _pendingStreamState = null;
-        if (pending != null) {
-          _lastStreamEmitAt = DateTime.now();
-          _activeStreamStore.set(pending);
-        }
-      },
-    );
+    _streamPacer.push(next, immediate: immediate);
   }
 
   void _resetStreamThrottle() {
-    _streamFlushTimer?.cancel();
-    _streamFlushTimer = null;
-    _pendingStreamState = null;
-    _lastStreamEmitAt = null;
+    _streamPacer.reset();
   }
 
   static String _humanizeError(Object error) {
