@@ -80,6 +80,42 @@ void main() {
     },
   );
 
+  for (final (otherRepo, otherRevision) in [
+    ('b/Foo-VL', 'main'),
+    ('a/Foo-VL', 'v1'),
+  ]) {
+    test('prefers the named projector from its own source over '
+        '$otherRepo@$otherRevision', () async {
+      const filename = 'mmproj-Foo-VL-7B-f16.gguf';
+      final weights = await cache('a/Foo-VL', 'Foo-VL-7B-Q4_K_M.gguf');
+      final ownProjector = await cache('a/Foo-VL', filename);
+      final otherProjector = await cache(
+        otherRepo,
+        filename,
+        revision: otherRevision,
+      );
+      final handle = await File(otherProjector).open(mode: FileMode.append);
+      try {
+        await handle.truncate(_assetBytes + 1);
+      } finally {
+        await handle.close();
+      }
+
+      final model = (await scanner.scan()).standaloneModels.single;
+      expect(model.sourceUri, weights);
+      expect(model.projectorCompanion?.sourceUri, ownProjector);
+    });
+  }
+
+  test('keeps the scan-wide name match ahead of a generic projector', () async {
+    await cache('a/Foo-VL', 'Foo-VL-7B-Q4_K_M.gguf');
+    await cache('a/Foo-VL', 'mmproj-F16.gguf');
+    final named = await cache('b/Foo-VL', 'mmproj-Foo-VL-7B-f16.gguf');
+
+    final model = (await scanner.scan()).standaloneModels.single;
+    expect(model.projectorCompanion?.sourceUri, named);
+  });
+
   for (final (description, projectorRepo, revision) in [
     ('another repository', 'b/Foo-VL', 'main'),
     ('another revision', 'a/Foo-VL', 'v1'),

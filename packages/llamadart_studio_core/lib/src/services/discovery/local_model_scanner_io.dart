@@ -175,6 +175,16 @@ class _IoLocalModelScanner implements LocalModelScanner {
       if (repository != null) repositoryByPath[file.path] = repository;
     }
 
+    projectors.sort((a, b) {
+      final name = a.filename.toLowerCase().compareTo(b.filename.toLowerCase());
+      if (name != 0) return name;
+      final size = b.sizeBytes.compareTo(a.sizeBytes);
+      if (size != 0) return size;
+      final modified = b.modifiedAt.compareTo(a.modifiedAt);
+      if (modified != 0) return modified;
+      return a.path.compareTo(b.path);
+    });
+
     for (final candidate in sortedCandidates) {
       final lower = candidate.filename.toLowerCase();
       if (claimedCuratedFilenames.contains(lower)) {
@@ -190,7 +200,8 @@ class _IoLocalModelScanner implements LocalModelScanner {
             if (repositoryByPath[projector.path] == repository) projector,
       ];
       final projector =
-          _findProjectorForModelName(candidate.filename, byLowerName.values) ??
+          _findProjectorForModelName(candidate.filename, sameRepository) ??
+          _findProjectorForModelName(candidate.filename, projectors) ??
           (sameRepository.length == 1 ? sameRepository.single : null);
       final descriptor = _classifyStandaloneModel(
         file: candidate,
