@@ -855,6 +855,9 @@ When an agent creates or updates a PR:
 The executable quick suite and provider commands are documented in the
 [cross-platform validation runbook](cross_platform_validation.md). Discover the
 model-free `validation-harness` and opt-in `validation-model-core` matrix rows.
+Use `validation-multimodal-chat` for the locked native CPU Gemma 4 image/audio
+pack. The [runbook](cross_platform_validation.md#catalog-16-multimodal-chat)
+records the scenario arguments and evidence scope.
 
 
 ### LiteRT-LM public utility preservation

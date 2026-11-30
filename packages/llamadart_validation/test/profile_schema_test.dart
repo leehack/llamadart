@@ -318,6 +318,7 @@ void main() {
                   'next_token_scoring',
                   'sampler_controls',
                   'tool_result_media',
+                  'multimodal_chat',
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

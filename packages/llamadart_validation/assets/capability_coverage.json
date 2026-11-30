@@ -72,6 +72,18 @@
       ]
     },
     {
+      "id": "multimodal_chat",
+      "notes": "Catalog 16 binds native CPU Gemma 4 image/audio chat, paired synthetic media and text-only controls, and typed refusals without a projector. Other model families, runtimes and devices need their own evidence.",
+      "cases": [
+        "V01.image",
+        "V02.audio",
+        "V03.projector"
+      ],
+      "profiles": [
+        "assets/profiles/multimodal-chat-gemma4-cpu.json"
+      ]
+    },
+    {
       "id": "next_token_scoring",
       "notes": "Catalog 13 binds raw top-K and candidate scores, prompt-prefix reuse equivalence and argument guards on CPU Stories15M, plus typed unsupported rejection for LiteRT-LM (scoring-litert-cpu runs only N01 as an expected-unsupported profile; LiteRT-LM scoring has an unresolved API/semantic contract, issue 1158; runtime upgrades are tracked separately in leehack/litert-lm-native#75 and do not establish scoring support). A mapping is not qualification of other models, platforms or WebGPU, and reuse equivalence does not prove the cache was used.",
       "cases": [
@@ -409,11 +421,7 @@
         "capability:LlamaEngineCapabilities.supportsVision",
         "matrix:Multimodal"
       ],
-      "exemption": {
-        "id": "multimodal-chat",
-        "reason": "Chat image/audio and projector lifecycle need a dedicated multimodal-chat pack. Embedding media packs are a separate contract. Public API VM/Chrome regressions cover early typed refusal of tool-role image/audio and valid separate user-media routing (#1445); they do not qualify model media transport or tool-result media support (#1008). Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes. Device evidence for the lift is recorded on the issue, not by a pack. https://github.com/leehack/llamadart/issues/948",
-        "issue": "https://github.com/leehack/llamadart/issues/1196"
-      }
+      "pack": "multimodal_chat"
     },
     {
       "surfaces": [
