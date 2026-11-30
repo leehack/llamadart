@@ -2718,3 +2718,36 @@ through `ImageGenerationEngine`, with no bypass.
 Only that recipe is device-qualified. External VAE/TAESD components, SDXL-size
 VAEs, larger resolutions and SDXS through `sd_dart_new_sd_ctx` are admitted but
 not qualified on iOS Metal.
+
+
+## Catalog 17 multimodal chat
+
+The `multimodal-chat-gemma4-cpu` profile locks the Gemma 4 E2B Q4_K_S model and
+its F16 projector from the same immutable revision. The dedicated profile runs
+the load case and three public user-media cases.
+
+| Case | Passing evidence |
+| --- | --- |
+| `V01.image` | With the same prompt, red and blue PNGs yield their respective color. The text-only request returns `MISSING`. |
+| `V02.audio` | The same prompt gives both choices for each synthetic WAV. The model selects the word carried by that clip, `banana` or `penguin`. The text-only request returns `MISSING`. |
+| `V03.projector` | The public flags and capability report agree before and after unloading. Both media requests throw `LlamaUnsupportedException` identifying the missing projector. The structured-source and path reload APIs each restore advertised media support, and the final image request recovers. |
+
+The media cases allow three minutes each on CPU. The runner checks the synthetic file bytes against the fixture digests. The
+journal keeps a digest and part type from each recorded user request alongside
+its raw answer and completion. The importer independently rechecks the
+locked prompts, digests, answers, capability transitions and typed refusal
+records. Both answers must finish normally. Earlier catalogs retain their
+case inventory, fixtures and hashes.
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario validation-multimodal-chat \
+  --model-path /path/to/gemma-4-E2B-it-Q4_K_S.gguf \
+  --mmproj-path /path/to/mmproj-F16.gguf --dry-run
+```
+
+Remove `--dry-run` to build the portable desktop runner and execute the pack.
+When local model files are omitted, the runner downloads the profile's locked
+artifacts. The run directory printed by the scenario contains the bundle and
+the evidence journal. Qualification applies to the recorded native CPU host
+and artifacts. Web, mobile, GPU, LiteRT-LM, and other models need their own
+evidence.

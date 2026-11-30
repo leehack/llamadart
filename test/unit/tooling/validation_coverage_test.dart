@@ -52,6 +52,23 @@ void main() {
     );
   });
 
+  test('multimodal chat maps both modalities and projector lifecycle', () {
+    final data = registry();
+    final pack = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'multimodal_chat',
+    );
+    expect(pack['cases'], ['V01.image', 'V02.audio', 'V03.projector']);
+    expect(pack['profiles'], [
+      'assets/profiles/multimodal-chat-gemma4-cpu.json',
+    ]);
+    final mappings = (data['mappings'] as List).cast<Map>();
+    final mapping = mappings.singleWhere(
+      (entry) => (entry['surfaces'] as List).contains('matrix:Multimodal'),
+    );
+    expect(mapping['pack'], 'multimodal_chat');
+    expect(mapping['exemption'], isNull);
+  });
+
   test('the registry note names the models and backends the native JSON '
       'Schema scenario qualifies', () {
     final row = testMatrixRows.singleWhere(

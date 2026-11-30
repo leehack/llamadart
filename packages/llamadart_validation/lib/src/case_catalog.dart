@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 16;
+const int validationCatalogVersion = 17;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -21,6 +21,7 @@ const validationFeatures = {
   'tool_result_media': 1,
   'next_token_scoring': 1,
   'sampler_controls': 1,
+  'multimodal_chat': 1,
 };
 
 /// Feature selectors that catalogs before 8 do not declare.
@@ -105,6 +106,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'sampler_controls': samplerControlsFixture,
   'native_sampler_tokens': nativeSamplerTokensFixture,
   'generated_token_logprobs': generatedTokenLogprobsFixture,
+  'multimodal_chat': multimodalChatFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -258,6 +260,7 @@ const extendedValidationCases = [
   ...nextTokenScoringValidationCases,
   ...samplerControlValidationCases,
   ...nativeSamplerTokenValidationCases,
+  ...multimodalChatValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -278,7 +281,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    isNativeSamplerTokenCase(id)
+    multimodalChatValidationCases.any((definition) => definition.id == id)
+    ? catalogVersion >= 17
+    : isNativeSamplerTokenCase(id)
     ? catalogVersion >= 16
     : samplerControlValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 15
@@ -1008,3 +1013,58 @@ const generatedTokenLogprobsFixture = <String, Object>{
     ],
   ],
 };
+
+/// Fixed user media and text-only controls for the native chat profile.
+const multimodalChatFixture = <String, Object>{
+  'case_timeout_ms': 180000,
+  'no_media_answer': 'missing',
+  'image_prompt':
+      'What is the main color of the attached image? Reply with one word. '
+      'If there is no image, reply with MISSING.',
+  'audio_prompt':
+      'If there is no audio attached, reply with MISSING. Otherwise, choose '
+      'which password you hear: BANANA or PENGUIN. Reply with one word only.',
+  'image_trials': [
+    {
+      'answer': 'red',
+      'sha256':
+          '67a3791b2963b67d0d449feabd9bd556ab8fa7cbe4f5640246df264f89d8de0d',
+    },
+    {
+      'answer': 'blue',
+      'sha256':
+          '1599912d72d73c6e4d3cc0e70b265bfb045513ac8e2bde155e22553d3f4d3b32',
+    },
+  ],
+  'audio_trials': [
+    {
+      'answer': 'banana',
+      'sha256':
+          '00cd400dd0e353365de7e3c7762fbc4a79633838c7f78d35f2f86162553b5f14',
+    },
+    {
+      'answer': 'penguin',
+      'sha256':
+          'f04332f979e4ea4adfea189e8b0b96698974136c85d35a8f582ddb6c629941b4',
+    },
+  ],
+};
+
+/// Selected by the dedicated native chat profile from catalog 17.
+const multimodalChatValidationCases = [
+  ValidationCaseDefinition(
+    'V01.image',
+    ['multimodal_chat'],
+    ['multimodal_chat'],
+  ),
+  ValidationCaseDefinition(
+    'V02.audio',
+    ['multimodal_chat'],
+    ['multimodal_chat'],
+  ),
+  ValidationCaseDefinition(
+    'V03.projector',
+    ['multimodal_chat'],
+    ['multimodal_chat'],
+  ),
+];

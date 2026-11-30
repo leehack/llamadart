@@ -320,6 +320,7 @@ void main() {
                   'native_sampler_tokens',
                   'generated_token_logprobs',
                   'tool_result_media',
+                  'multimodal_chat',
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

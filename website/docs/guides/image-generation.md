@@ -187,6 +187,38 @@ diffusion or `ComputeDevice.cpu`. Its intrinsic tiny-decoder v1 context
 policy still serves SDXS Metal decoding. See the
 [iOS device receipts](../maintainers/feature-validation#ios-full-vae-graph-split).
 
+#### Format qualification matrix
+
+A format being loadable is not the same as it being qualified. Each row keeps
+the container, role selection, layout, architecture, dtype and platform apart.
+Everything qualified below is one recipe: SD-Turbo F16/F32 tensors with the
+embedded full VAE, 128-square, one step, macOS arm64 CPU, compared with a
+separate direct-C reference ([checks](../maintainers/feature-validation#full-checkpoint-container-checks)).
+
+| Container | Role selection | Layout | Qualified here | Not qualified |
+| --- | --- | --- | --- | --- |
+| GGUF file | Automatic or explicit | Complete checkpoint, or component files | SD-Turbo F16 checkpoint | Other architectures, quantizations and platforms |
+| Safetensors file | Automatic or explicit | Complete checkpoint, or component files | Same 1,323 SD-Turbo tensors | Other architectures and dtypes; FP8 has its own Metal rules above |
+| PyTorch legacy `.pth`, ZIP `.pt`, nested `state_dict` ZIP `.ckpt` | Explicit only | Tensor-only state dictionary | Same SD-Turbo tensors, including a >2-GiB legacy file | Other layouts and architectures; whole modules, TorchScript, legacy TAR and arbitrary pickle callables |
+| Safetensors index and 1..16 shards | `ImageGenerationModel.localSafetensorsSet` | Contiguous `model-0000N-of-000NN.safetensors`, 3 GiB cap | SD-Turbo F16/F32 fingerprint, since core 0.16.5 | Other fingerprints and platforms; remote shard fetch |
+| Diffusers directory or repository | None | None | Nothing | No public ingestion; pass component files |
+
+- The >2-GiB legacy checkpoint reader repair is stable-diffusion-native
+  `v0.3.0`, shipped in core 0.16.0 and later. The earlier ZIP timeout's cause
+  is unresolved
+  ([stable-diffusion-native#24](https://github.com/leehack/stable-diffusion-native/issues/24)):
+  current ZIP inputs completing is non-reproduction, not a fix.
+- Passing a header check, or forwarding an explicit role, selects a native
+  input. Neither proves the architecture, dtype or quantization loads on the
+  active backend.
+- Container parity is transport evidence, not image-quality, GPU, Windows,
+  Linux or mobile qualification.
+- Weights load eagerly; there is no public mmap or weight-type override.
+  Classification runs after download, and a multi-file load has no combined
+  checksum (`ModelLoadOptions.sha256` is single-file). Header reads are bounded
+  (see [Roles](#roles)); the PyTorch reader is restricted, so load only trusted
+  files. See [memory and limits](./image-generation-memory-and-limits).
+
 #### Pinned-runtime format checks
 
 See the [full-checkpoint container checks](../maintainers/feature-validation#full-checkpoint-container-checks)
