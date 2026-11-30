@@ -896,6 +896,15 @@ Admission and the Apple companion rule are the ones above: the pin moved from
 `v1.1.0-1` to `v1.1.0-2` without bumping a companion version, and the sync set
 the companion's next release for release prep.
 
+The `v1.1.0-3` rebuild retains the same upstream commit and adds the
+`llama_dart_sampler_init_grammar_top_k` binding. Dart generation keeps its
+existing grammar and top-k calls ([#2444](https://github.com/leehack/llamadart/issues/2444)
+tracks routing the new binding). The Apple compatibility exception from
+[#2449](https://github.com/leehack/llamadart/pull/2449) applies to `release/0.23.x`.
+The next core minor uses a matching companion with a core floor of `0.24.0`,
+so the published `0.23.x` companions cannot resolve with it. Both earlier
+native tags remain available as explicit runtime overrides on supported paths.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

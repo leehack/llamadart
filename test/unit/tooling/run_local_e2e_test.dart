@@ -165,6 +165,7 @@ void main() {
       'v1.1.0',
       'v1.1.0-1',
       'v1.1.0-2',
+      'v1.1.0-3',
     ]) {
       test('execution forwards $tag and opaque paths as argv', () async {
         var launches = 0;

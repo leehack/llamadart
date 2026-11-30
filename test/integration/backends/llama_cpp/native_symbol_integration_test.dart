@@ -721,6 +721,23 @@ void main() {
       expect(apiVersion(), 1);
     });
 
+    test('v1.1.0-3 grammar top-k wrapper is declared and exported', () {
+      const symbol = 'llama_dart_sampler_init_grammar_top_k';
+      final source = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      expect(
+        _nativeDeclaration(source, symbol),
+        '@ffi.Native<ffi.Pointer<llama_sampler>Function('
+        'ffi.Pointer<llama_sampler>,ffi.Int32)>()'
+        'externalffi.Pointer<llama_sampler>$symbol('
+        'ffi.Pointer<llama_sampler>grammar,inttop_k,);',
+      );
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull, reason: 'Expected the llama.cpp wrapper.');
+      _expectDynamicLibraryExports(wrapper!, [symbol]);
+    });
+
     test('model fd status wire values match the published header', () {
       const statuses = [
         llama_dart_model_fd_status.LLAMA_DART_MODEL_FD_STATUS_SUCCESS,
