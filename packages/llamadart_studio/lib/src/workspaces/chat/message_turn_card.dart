@@ -367,7 +367,9 @@ class _MessageTurnCardState extends State<MessageTurnCard> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Generation stopped before emitting a final response. Click Regenerate (↻) or raise Max Tokens in Sampling.',
+                        msg.metrics?.reachedTokenLimit == true
+                            ? 'Generation reached a limit before the final response. Check Max Tokens and context size, then regenerate.'
+                            : 'This turn ended before a final response. Select Regenerate to try again.',
                         style: TextStyle(
                           fontSize: 12,
                           color: palette.textSecondary,
