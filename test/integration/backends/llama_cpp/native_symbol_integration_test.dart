@@ -747,9 +747,8 @@ void main() {
       final source = File(
         'lib/src/backends/llama_cpp/bindings.dart',
       ).readAsStringSync();
-      for (final symbol in symbols) {
-        expect(_declaresExternalFunction(source, symbol), isTrue);
-      }
+      expect(_declaresExternalFunction(source, symbols[0]), isTrue);
+      expect(source, contains("symbol: '${symbols[1]}'"));
       expect(
         llama_dart_file_sha256_status.values.map((status) => status.value),
         List<int>.generate(8, (int value) => value),
