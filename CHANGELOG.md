@@ -1,6 +1,18 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.23.1
+
+- Block llama.cpp GPU loads on Android when an Imagination PowerVR proprietary Vulkan device is registered, as for Qualcomm: `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU attempts fall back to CPU with a warning.
+- Keep the persistent CPU threadpool for llama.cpp CPU loads, including Android Vulkan fallback. With `llamadart-native` v1.1.0-2, Qwen3.5-0.8B decode on tested Tensor G6 devices rose from about 4 to about 58 tokens/s.
+- Keep the loaded llama.cpp model if `setModelFromFileDescriptor` rejects the load parameters, and reject out-of-range descriptors before truncation. Android Qwen3.5-0.8B descriptor loads keep their multimodal projector on CPU, like path loads.
+- Fix LiteRT-LM chats failing after an assistant turn that contains only thinking.
+- Fix LiteRT-LM GPU loads falling back to CPU or failing when `numberOfThreads` is set. Reject `prefillChunkSize` or `dispatchLibDir` that contradicts an explicit device during load.
+- Keep the published Apple llama.cpp companion `0.23.0` compatible with core `0.23.1`. Upgrade the companion to `0.23.1` to enable the persistent CPU threadpool.
+- Keep the default WebGPU bridge assets at `v0.1.96` (unchanged from 0.23.0).
+
+Runtime baseline: native llama.cpp `v1.1.0-2` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
+
 ## 0.23.0
 
 - Add `GenerationParams.dryMultiplier`, `dryBase`, `dryAllowedLength`, `dryPenaltyLastN` and `drySequenceBreakers` (DRY repetition penalty) for native llama.cpp, reported by `LlamaEngineCapabilities.samplerControls`; WebGPU and LiteRT-LM reject them. Native llama.cpp rejects a `dryAllowedLength` at or above the DRY window (capped at the context size) and settings that can exhaust a token allow-list with `LlamaArgumentException`, and a failure inside DRY sampler setup becomes `LlamaInferenceException` instead of ending the process (`llamadart-native` v1.1.0-1 and later).
