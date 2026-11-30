@@ -3233,6 +3233,16 @@ def validate_stable_diffusion_transition(current: str, resolved: str) -> None:
         )
 
 
+def stable_diffusion_primary_library(target: str) -> str:
+    # Must match StableDiffusionBundleSpec.primaryLibrary; a test pins the two.
+    platform = target.split("-", 1)[0]
+    if platform == "windows":
+        return "stable-diffusion.dll"
+    if platform in ("android", "linux"):
+        return "libstable-diffusion.so"
+    return "libstable-diffusion.dylib"
+
+
 def validate_stable_diffusion_release_manifest(
     release: dict[str, Any],
     *,
@@ -3308,14 +3318,7 @@ def validate_stable_diffusion_release_manifest(
             SAFE_LITERT_LIBRARY_FILENAME_RE.fullmatch(library) is None
         ):
             raise ReleaseError(f"stable_diffusion {target} library name is invalid")
-        # Match the library selected by StableDiffusionBundleSpec.primaryLibrary.
-        platform = target.split("-", 1)[0]
-        if platform == "windows":
-            primary_library = "stable-diffusion.dll"
-        elif platform in ("android", "linux"):
-            primary_library = "libstable-diffusion.so"
-        else:
-            primary_library = "libstable-diffusion.dylib"
+        primary_library = stable_diffusion_primary_library(target)
         if library != primary_library:
             raise ReleaseError(
                 f"stable_diffusion {target} primary library must be {primary_library}"
