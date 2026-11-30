@@ -195,6 +195,46 @@ void main() {
     expect(notice, findsNothing);
   });
 
+  testWidgets('Notebook empty answer omits the fallback notice', (
+    tester,
+  ) async {
+    final deps = await buildTestDeps(
+      inferencePort: _SpeculativeInference()
+        ..pendingReply = (Completer<void>()..complete()),
+    );
+    addTearDown(deps.dispose);
+
+    await deps.notebookController.askNotebook('Question');
+
+    final state = deps.notebookController.state;
+    expect(state.errorMessage, isNull);
+    expect(state.notebookAnswerText, isEmpty);
+    expect(state.speculativeFallbackNotice, isEmpty);
+  });
+
+  testWidgets(
+    'Coding error reply without partial text omits the fallback notice',
+    (tester) async {
+      final deps = await buildTestDeps(
+        inferencePort: _SpeculativeInference()..failAfterFallback = true,
+      );
+      addTearDown(deps.dispose);
+      await deps.shellController.selectWorkspace(StudioWorkspace.coding);
+      await tester.pumpWidget(_app(deps, StudioWorkspace.coding));
+      await tester.pumpAndSettle();
+
+      await deps.codingController.sendCodingPrompt('Question');
+      await tester.pumpAndSettle();
+
+      final reply = deps.codingController.state.messages.last;
+      expect(reply.role, StudioRole.assistant);
+      expect(reply.isError, isTrue);
+      expect(reply.text, contains('Retry failed'));
+      expect(reply.speculativeFallbackNotice, isNull);
+      expect(_findFallbackNotice(), findsNothing);
+    },
+  );
+
   testWidgets('Chat error reply omits the fallback notice', (tester) async {
     final deps = await buildTestDeps(
       inferencePort: _SpeculativeInference()..failAfterFallback = true,
