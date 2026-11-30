@@ -165,8 +165,10 @@ class LlamaUnsupportedException extends LlamaException {
 /// Native llama.cpp could not initialize a speculative-decoding session for
 /// the current model and context.
 ///
-/// Catch this subtype to handle that failure separately from other unsupported
-/// operations. The [strategies] identify the attempted speculative strategies.
+/// The [strategies] identify the attempted speculative strategies. Unsupported
+/// option combinations and a native library missing the speculative API are
+/// reported as [LlamaUnsupportedException] during validation, before session
+/// initialization.
 class LlamaSpeculativeDecodingUnsupportedException
     extends LlamaUnsupportedException {
   /// Creates an error for a session that could not initialize.

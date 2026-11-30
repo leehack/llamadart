@@ -555,15 +555,16 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'Plain and MTP output for Gemma 4 with an external drafter '
+        'Plain and MTP output with an external drafter or embedded MTP '
         'on a Metal-preferred native backend',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario gemma4-mtp-smoke '
         '--model-path <gemma4.gguf> --draft-model-path <draft.gguf> '
         '--benchmark-max-tokens 32 --draft-token-max 1',
     useWhen:
-        'Quick manual inspection of plain and MTP output or a reported MTP '
-        'error before the llama-cpp-speculative-benchmark row. Not run in CI.',
+        'Omit --draft-model-path for a target with embedded MTP. The smoke '
+        'exits nonzero and reports the error in JSON if the MTP turn fails. '
+        'Run locally before the llama-cpp-speculative-benchmark row.',
   ),
   TestMatrixRow(
     id: 'gguf-chat-features-smoke',

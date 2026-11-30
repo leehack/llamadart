@@ -1870,11 +1870,21 @@ void main() {
       await backend.getBackendName();
     });
 
-    for (final (description, config) in const [
-      ('bundled MTP', SpeculativeDecodingConfig.mtp()),
+    for (final (description, config, strategy) in const [
+      (
+        'bundled MTP',
+        SpeculativeDecodingConfig.mtp(),
+        SpeculativeDecodingStrategy.mtp,
+      ),
       (
         'external MTP',
         SpeculativeDecodingConfig.mtp(draftModelPath: 'draft.gguf'),
+        SpeculativeDecodingStrategy.mtp,
+      ),
+      (
+        'n-gram simple',
+        SpeculativeDecodingConfig.ngramSimple(),
+        SpeculativeDecodingStrategy.ngramSimple,
       ),
     ]) {
       test('$description init failures retain their type', () async {
@@ -1892,7 +1902,7 @@ void main() {
               isA<LlamaSpeculativeDecodingUnsupportedException>().having(
                 (error) => error.strategies,
                 'strategies',
-                [SpeculativeDecodingStrategy.mtp],
+                [strategy],
               ),
             ),
           ),
