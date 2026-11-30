@@ -166,8 +166,9 @@ const generationParams = GenerationParams(
   value. Native LiteRT-LM applies `presencePenalty` and rejects `minP`;
   LiteRT-LM Web rejects both.
 - `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): lower
-  values give finer token-by-token UI updates; higher values raise throughput
-  by reducing isolate message overhead.
+  thresholds flush native worker pieces sooner. A token threshold of one
+  flushes each nonempty worker piece. Chat deltas can still group multiple
+  pieces. Higher thresholds reduce isolate message overhead.
 - `reusePromptPrefix` is on by default for native generation. Keep it on for
   multi-turn chat and repeated prompts. Reuse targets evolving prompts with a
   shared prefix; an exact prompt replay is re-ingested to keep output

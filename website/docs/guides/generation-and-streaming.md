@@ -165,8 +165,10 @@ await for (final chunk in engine.create(
 ```
 
 `chunk.text` and `chunk.thinking` are the first choice's answer and reasoning
-deltas, or empty strings. `chunk.toolCalls` lists its tool-call deltas, and
-`chunk.finishReason` is a `LlamaFinishReason` (`stop`, `length` or
+deltas, or empty strings. Chat template parsing can group multiple pieces into
+one delta. For completion-token counts, use the final chunk's
+`usage?.completionTokens` when available. `chunk.toolCalls` lists tool-call
+deltas, and `chunk.finishReason` is a `LlamaFinishReason` (`stop`, `length` or
 `toolCalls`) on the final chunk and null on every other one. The raw
 OpenAI-style fields stay available under `chunk.choices`.
 
