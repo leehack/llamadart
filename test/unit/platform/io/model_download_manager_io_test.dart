@@ -2611,6 +2611,68 @@ void main() {
       );
     });
 
+    for (final tailBytes in [0, 17]) {
+      test(
+        'batches writes and reports every chunk with a $tailBytes-byte tail',
+        () async {
+          const batchBytes = 1024 * 1024;
+          final payload = Uint8List(2 * batchBytes + tailBytes);
+          for (var i = 0; i < payload.length; i++) {
+            payload[i] = i % 251;
+          }
+          final source = ModelSource.url(
+            server.modelUri,
+            fileName: 'tiny.gguf',
+          );
+          final manager = DefaultModelDownloadManager.appPrivate(
+            cacheDirectory: tempDir.path,
+          );
+          final directory = Directory(
+            path.join(tempDir.path, source.cacheDirectoryName),
+          );
+          final digest = sha256.convert(payload).toString();
+          const firstChunkEnd = 31;
+          const secondChunkEnd = batchBytes + firstChunkEnd + 4;
+          final http = _FakeHttp(
+            (_) => Stream<List<int>>.fromIterable([
+              Uint8List.sublistView(payload, 0, firstChunkEnd),
+              Uint8List.sublistView(payload, firstChunkEnd, secondChunkEnd),
+              Uint8List.sublistView(payload, secondChunkEnd),
+            ]),
+          );
+          final events = <(int, int?, int?)>[];
+
+          final entry = await http.run(
+            () => manager.ensureModel(
+              source,
+              options: ModelLoadOptions(sha256: digest),
+              onProgress: (event) {
+                final parts = directory.listSync().whereType<File>().where(
+                  (file) => file.path.endsWith('.part'),
+                );
+                events.add((
+                  event.receivedBytes,
+                  event.totalBytes,
+                  parts.isEmpty ? null : parts.single.lengthSync(),
+                ));
+              },
+            ),
+          );
+
+          expect(events, [
+            (firstChunkEnd, null, 0),
+            (secondChunkEnd, null, batchBytes),
+            (payload.length, null, 2 * batchBytes),
+            (payload.length, payload.length, null),
+          ]);
+          final downloaded = File(entry.filePath).readAsBytesSync();
+          expect(sha256.convert(downloaded).toString(), digest);
+          expect(entry.bytes, payload.length);
+          expect(File('${entry.filePath}.verified.json').existsSync(), isTrue);
+        },
+      );
+    }
+
     test(
       'resumes a partial download only when the server returns matching 206',
       () async {
