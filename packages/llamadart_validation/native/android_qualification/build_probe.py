@@ -7,9 +7,9 @@ import subprocess
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[4]
-NATIVE_TAG = "v1.1.0-2"
-ARCHIVE_SHA = "4fbb89ead912917740d08530512199e0477e8c74bca34a8a33d7eb39953a750e"
-HEADERS_SHA = "56bf9444e96269bd22050b0a0420a0961ccf34ed17b52296674abe7378436948"
+NATIVE_TAG = "v1.1.0-3"
+ARCHIVE_SHA = "7c2d4ce53fab144c35445160ee759022f4c3ac0980a520c32830b33afc67a917"
+HEADERS_SHA = "4a610109ae61b795bd7f068930dcd4ad4ec04cf68a3ce0462b33ad6edc16ae75"
 
 def sha(path):
     value = hashlib.sha256()

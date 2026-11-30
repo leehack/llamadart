@@ -106,15 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```
 
 That release embeds llama.cpp `v1.1.0`, matching the `hook/build.dart` native pin
-(`v1.1.0-2`, both built from upstream llama.cpp `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`)
+(`v1.1.0-3`, both built from upstream llama.cpp `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`)
 even though the bridge asset tag `v0.1.96` differs from the native runtime tag
-`v1.1.0-2`. Provenance for this immutable consumer artifact: release `460731937`,
+`v1.1.0-3`. Provenance for this immutable consumer artifact: release `460731937`,
 tag commit `7458fbe5eec250a34ba05e0ddf8f344d5f1298d9`, bridge source
 `83cdecb118030e972a85fca74c7738780e64668b`, and manifest SHA-256
 `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
+The bridge artifact predates native wrapper rebuild `v1.1.0-3`. Both pins
+use the same upstream llama.cpp commit.
 
 The loaded core must report literal `thinkingBudgetMultiEnd: true` for a
 template-derived XML budget. Direct and worker generation receive the ordered
