@@ -234,6 +234,16 @@
     },
     {
       "surfaces": [
+        "matrix:LiteRT-LM NPU placement evidence"
+      ],
+      "exemption": {
+        "id": "litert-lm-npu-placement",
+        "issue": "https://github.com/leehack/llamadart/issues/2398",
+        "reason": "A compiled host C fixture and service client tests exercise admission, version skew, CPU fallback, turn isolation and cancellation. No validation pack qualifies an Android model, dispatch library and device against a released placement ABI 1 runtime."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Row split (ModelSplitMode.row)"
       ],
       "exemption": {

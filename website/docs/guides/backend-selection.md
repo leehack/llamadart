@@ -184,11 +184,13 @@ The [load report](../configuration/runtime-parameters#inspect-the-selected-confi
 also reports a completed LiteRT-LM GPU-to-CPU retry.
 
 Native LiteRT-LM starts its runtime on the first call that needs it, such as
-the first generation or `tokenize`, so a GPU or NPU delegate that fails to
-start throws `LlamaUnsupportedException` there rather than from the load. The
-runtime does not say why it could not start, so under `gpu` or `npu` a
-corrupt or truncated `.litertlm` file throws the same exception, whose
-message names both causes. Under `auto`, a GPU engine that fails to start is
+the first generation or `tokenize`. An explicit GPU that fails to start
+throws `LlamaUnsupportedException` at that point. An explicit NPU also requires
+litert-lm-native NPU placement ABI 1 to confirm admission during initialization.
+The pinned native runtime lacks this ABI. A compatible runtime must then
+confirm participation on every completed turn before Dart releases its
+output. A CPU-only or unverified turn throws `LlamaUnsupportedException`.
+Under `auto`, a GPU engine that fails to start is
 retried on the CPU with a `LlamaLogLevel.warn` record, and
 `getBackendName()` then reports `LiteRT-LM cpu`; if the CPU engine fails too,
 the GPU error is thrown, as `LlamaModelException` when the runtime reports no

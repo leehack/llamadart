@@ -98,6 +98,7 @@ export 'src/backends/litert_lm/litert_lm_backend_stub.dart'
     if (dart.library.js_interop) 'src/backends/litert_lm/litert_lm_backend_web.dart'
     if (dart.library.io) 'src/backends/litert_lm/litert_lm_backend.dart'
     show LiteRtLmBackend;
+export 'src/core/engine/litert_lm_npu_placement_report.dart';
 export 'src/backends/litert_lm/litert_lm_runtime_stub.dart'
     if (dart.library.io) 'src/backends/litert_lm/litert_lm_runtime.dart'
     show

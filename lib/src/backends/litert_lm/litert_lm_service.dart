@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../core/engine/chat_template_renderer.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/json_schema_chat_request.dart';
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/embedding.dart';
@@ -35,6 +36,7 @@ import 'litert_lm_gpu_adapter.dart';
 import 'litert_lm_chat_template.dart';
 import 'litert_lm_chat_templates.dart';
 import 'litert_lm_model_link.dart';
+import 'litert_lm_npu_placement.dart';
 import 'litert_lm_platform.dart';
 import 'litert_lm_runtime.dart';
 import 'litert_lm_runtime_client_contract.dart';
@@ -204,6 +206,7 @@ class LiteRtLmService {
   bool _embeddingPreparing = false;
   bool _nativeInitializationPending = false;
   bool _engineSettled = false;
+  LiteRtLmNpuPlacementReport? _rejectedNpuPlacement;
   LlamaLoadAdjustment? _gpuEngineFallback;
   ComputeDevice _requestedDevice = ComputeDevice.auto;
 
@@ -602,11 +605,15 @@ class LiteRtLmService {
     final sw = Stopwatch()..start();
     try {
       final stream = _applyStopSequences(
-        client.generate(
-          rawPrompt,
-          maxOutputTokens: params.maxTokens,
-          repetitionPenalty: controls.repetitionPenalty,
-          presencePenalty: controls.presencePenalty,
+        _verifyNpuTurn(
+          client,
+          backend,
+          client.generate(
+            rawPrompt,
+            maxOutputTokens: params.maxTokens,
+            repetitionPenalty: controls.repetitionPenalty,
+            presencePenalty: controls.presencePenalty,
+          ),
         ),
         stopSequences,
         onStop: cancelGeneration,
@@ -961,24 +968,28 @@ class LiteRtLmService {
     var outputStarted = false;
     try {
       final stream = _applyStopSequences(
-        client
-            .generateMessageJson(
-              activeMessageJson,
-              jsonSchema: jsonSchema,
-              visualTokenBudget: maxNumImages == null
-                  ? null
-                  : client.resolveDefaultVisualTokenBudget(
-                      _gemma4DefaultVisualTokenBudget,
-                    ),
-              maxOutputTokens: params.maxTokens,
-              repetitionPenalty: controls.repetitionPenalty,
-              presencePenalty: controls.presencePenalty,
-              thinkingTokenBudget: controls.thinkingTokenBudget,
-            )
-            .map((chunk) {
-              outputStarted = true;
-              return chunk;
-            }),
+        _verifyNpuTurn(
+          client,
+          backend,
+          client
+              .generateMessageJson(
+                activeMessageJson,
+                jsonSchema: jsonSchema,
+                visualTokenBudget: maxNumImages == null
+                    ? null
+                    : client.resolveDefaultVisualTokenBudget(
+                        _gemma4DefaultVisualTokenBudget,
+                      ),
+                maxOutputTokens: params.maxTokens,
+                repetitionPenalty: controls.repetitionPenalty,
+                presencePenalty: controls.presencePenalty,
+                thinkingTokenBudget: controls.thinkingTokenBudget,
+              )
+              .map((chunk) {
+                outputStarted = true;
+                return chunk;
+              }),
+        ),
         stopSequences,
         onStop: cancelGeneration,
       );
@@ -1401,6 +1412,11 @@ class LiteRtLmService {
       liteRtLmNpuBackend => ComputeDevice.npu,
       _ => ComputeDevice.gpu,
     };
+    final placement = device == ComputeDevice.npu
+        ? _client?.reportedNpuPlacement ??
+              _rejectedNpuPlacement ??
+              const LiteRtLmNpuPlacementReport()
+        : null;
     return LlamaLoadReport(
       runtime: LlamaRuntime.liteRtLm,
       requestedDevice: _requestedDevice,
@@ -1416,16 +1432,15 @@ class LiteRtLmService {
           : null,
       threadsBatch: null,
       isProvisional: !_engineSettled,
+      liteRtLmNpuPlacement: placement,
       adjustments: List.unmodifiable([
         ?_gpuEngineFallback,
-        if (device == ComputeDevice.npu)
-          LlamaLoadAdjustment(
+        if (placement != null && !_engineSettled)
+          const LlamaLoadAdjustment(
             kind: LlamaLoadAdjustmentKind.devicePlacementUnverified,
             message:
-                '${_engineSettled ? 'LiteRT-LM initialized with NPU selected' : 'LiteRT-LM selected NPU for initialization'}, '
-                'but the runtime does not confirm accelerator placement. '
-                'Inference may run on CPU '
-                '(https://github.com/leehack/llamadart/issues/2398).',
+                'LiteRT-LM selected NPU for initialization. '
+                'Inference requires the runtime to confirm NPU admission.',
           ),
       ]),
     );
@@ -1663,10 +1678,18 @@ class LiteRtLmService {
               ? modelParams.numberOfThreads
               : null,
         );
+        if (engineBackend == liteRtLmNpuBackend) {
+          requireLiteRtLmNpuAdmission(
+            client.reportedNpuPlacement ?? const LiteRtLmNpuPlacementReport(),
+          );
+        }
         _nativeInitializationPending = false;
         return client;
       } catch (_) {
         _nativeInitializationPending = false;
+        if (engineBackend == liteRtLmNpuBackend) {
+          _rejectedNpuPlacement = client.reportedNpuPlacement;
+        }
         if (_retainUnsettledClient(client, cacheLease)) {
           initializationUnsettled = true;
           rethrow;
@@ -1844,6 +1867,44 @@ class LiteRtLmService {
       endTag:
           template?.thinkingEndTag ??
           LiteRtLmChannelAssembler.gemma4ThinkingEndTag,
+    );
+  }
+
+  Stream<String> _verifyNpuTurn(
+    LiteRtLmRuntimeClientContract client,
+    String backend,
+    Stream<String> source,
+  ) {
+    if (backend != liteRtLmNpuBackend) return source;
+    final held = <String>[];
+    var failed = false;
+    return source.transform(
+      StreamTransformer.fromHandlers(
+        handleData: (chunk, _) => held.add(chunk),
+        handleError: (error, stack, sink) {
+          failed = true;
+          held.clear();
+          sink.addError(error, stack);
+        },
+        handleDone: (sink) {
+          if (!failed &&
+              !_cancelRequested &&
+              client.lastFinishReason != LiteRtLmFinishReason.cancelled) {
+            try {
+              requireLiteRtLmNpuParticipation(
+                client.reportedNpuPlacement?.turn ??
+                    LiteRtLmNpuTurnPlacement.none,
+              );
+              for (final chunk in held) {
+                sink.add(chunk);
+              }
+            } on LlamaUnsupportedException catch (error, stack) {
+              sink.addError(error, stack);
+            }
+          }
+          sink.close();
+        },
+      ),
     );
   }
 
@@ -2714,6 +2775,7 @@ class LiteRtLmService {
     _client?.dispose();
     _client = null;
     _engineSettled = false;
+    _rejectedNpuPlacement = null;
     _recreateClientAfterImageCancellation = false;
     _cacheLease?.release();
     _cacheLease = null;

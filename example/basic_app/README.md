@@ -54,6 +54,24 @@ in-file MTP requires an MTP head and `ModelParams(loadMtp: true)`.
 Other external-draft strategies throw `LlamaArgumentException` at generation
 start if `draftModel` is missing.
 
+## Inspect Android LiteRT-LM NPU placement
+
+When a native Android app loads a `.litertlm` model with
+`ModelParams(device: ComputeDevice.npu)`, inspect the report after consuming
+the response stream:
+
+```dart
+final placement = (await engine.getLoadReport())?.liteRtLmNpuPlacement;
+if (placement?.turn == LiteRtLmNpuTurnPlacement.participated) {
+  print('The latest turn used the NPU for some primary-model work.');
+}
+```
+
+This requires litert-lm-native NPU placement ABI 1, a compatible model, and a
+vendor dispatch library. The pinned runtime lacks this ABI. Initialization
+without admission and a completed turn without confirmed participation throw
+`LlamaUnsupportedException`.
+
 ## Usage
 
 Custom Jinja chat templates accept `\xHH` string escapes. Use

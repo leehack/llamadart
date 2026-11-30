@@ -195,7 +195,12 @@ A llama.cpp runtime older than ggml `0.28.0` (llamadart-native `v0.8.0`)
 limits native Qwen3.5 on Android Vulkan to ordinary text on some GPUs; the
 bundled runtime does not. See [Android Vulkan](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).
 
-LiteRT-LM can also use GPU and, on compatible Android deployments, NPU.
+LiteRT-LM can also use GPU. Explicit Android NPU requests require a compatible
+bundle, vendor dispatch library, and litert-lm-native NPU placement ABI 1.
+The pinned runtime lacks this ABI. With a compatible runtime, inspect
+`getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
+turn's observed participation. An explicit NPU turn releases output after
+participation is confirmed.
 On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
 retry under automatic device selection.
 Android 12+ apps targeting API 31+ must request the optional vendor OpenCL
