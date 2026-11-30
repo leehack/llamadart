@@ -95,7 +95,6 @@ void main() {
       () async {
         final errors = liteRtLmV1ErrorAddressesForLibrary(library);
         final completion = await runLiteRtLmV1CreateFromConfig(
-          npuPreflight: false,
           createAddress: missing == 'create'
               ? 0
               : library.lookup<Void>('litert_lm_engine_create').address,
