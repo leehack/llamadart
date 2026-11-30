@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 import '../../domain/studio_conversation.dart';
 import '../../domain/studio_message.dart';
 import '../../domain/studio_preset.dart';
+import '../../domain/studio_settings.dart';
 import '../../ports/conversation_store.dart';
 import '../../ports/inference_port.dart';
 import '../../ports/studio_context_ports.dart';
@@ -25,6 +26,7 @@ class ChatWorkspaceController {
     required StudioSettingsWriter shellController,
     StudioMcpToolProvider? mcpManager,
     StudioSkillContextProvider? skillRegistry,
+    Stream<StudioSettings>? settingsUpdates,
     Future<bool> Function()? ensureModelReady,
     String? Function()? workspaceInstructionsProvider,
   }) : _conversations = conversationStore,
@@ -32,6 +34,7 @@ class ChatWorkspaceController {
        _shell = shellController,
        _mcp = mcpManager,
        _skills = skillRegistry,
+       _settingsUpdates = settingsUpdates,
        _ensureModelReady = ensureModelReady,
        _workspaceInstructionsProvider = workspaceInstructionsProvider;
 
@@ -40,6 +43,7 @@ class ChatWorkspaceController {
   final StudioSettingsWriter _shell;
   final StudioMcpToolProvider? _mcp;
   final StudioSkillContextProvider? _skills;
+  final Stream<StudioSettings>? _settingsUpdates;
   final Future<bool> Function()? _ensureModelReady;
   final String? Function()? _workspaceInstructionsProvider;
 
@@ -66,6 +70,78 @@ class ChatWorkspaceController {
   Future<void>? _disposal;
   StreamSubscription<StudioTurnEvent>? _turnSubscription;
   Completer<void>? _turnStreamDone;
+  final _prefixSubscriptions = <StreamSubscription<Object?>>[];
+  ({String? system, bool thinking, int contextSize})? _preparedPrefix;
+  bool _preparePrefixUntilSend = false;
+
+  /// Schedules optional prefix preparation after an explicit model load.
+  void prepareChatPrefixAfterLoad() {
+    final inference = _inference;
+    if (_disposed ||
+        state.isSubmitting ||
+        _activeStreamStore.state.isGenerating ||
+        inference is! StudioChatPrefixPreparation ||
+        !inference.supportsChatPrefixPreparation) {
+      return;
+    }
+    if (_prefixSubscriptions.isEmpty) {
+      _prefixSubscriptions.addAll([
+        _store.stream.listen((_) => _refreshChatPrefix()),
+        _inference.runtimeStore.select((state) => state.isReady).listen((
+          ready,
+        ) {
+          if (!ready) _stopPreparingChatPrefix();
+        }),
+        if (_skills case final skills?)
+          skills.store.stream.listen((_) => _refreshChatPrefix()),
+        if (_settingsUpdates case final settingsUpdates?)
+          settingsUpdates.listen((_) => _refreshChatPrefix()),
+      ]);
+    }
+    _preparePrefixUntilSend = true;
+    _preparedPrefix = null;
+    _refreshChatPrefix();
+  }
+
+  void _refreshChatPrefix() {
+    if (!_preparePrefixUntilSend || !_inference.runtimeStore.state.isReady) {
+      return;
+    }
+    final conversation = state.activeConversation;
+    final settings = _shell.currentSettings;
+    final canPrepare =
+        conversation != null &&
+        !settings.includeWorkspaceContextInChat &&
+        settings.speculativeMode == StudioSpeculativeMode.off &&
+        state.pendingAttachments.isEmpty &&
+        !conversation.activeBranch.any(
+          (message) => message.attachments.isNotEmpty,
+        );
+    final system = canPrepare
+        ? StudioTurnRequest.joinSystemPrompt(
+            conversation.systemPrompt,
+            _chatSystemContext(settings),
+          )
+        : null;
+    final prefix = (
+      system: system,
+      thinking: settings.thinkingEnabled,
+      contextSize: settings.contextSize,
+    );
+    if (prefix == _preparedPrefix) return;
+    _preparedPrefix = prefix;
+    (_inference as StudioChatPrefixPreparation).prepareChatPrefix(
+      system,
+      enableThinking: prefix.thinking,
+    );
+  }
+
+  void _stopPreparingChatPrefix() {
+    if (!_preparePrefixUntilSend) return;
+    _preparePrefixUntilSend = false;
+    _preparedPrefix = null;
+    (_inference as StudioChatPrefixPreparation).prepareChatPrefix(null);
+  }
 
   /// Structural conversation/composer store.
   ReadOnlyStore<ChatWorkspaceState> get store => _store;
@@ -438,6 +514,7 @@ class ChatWorkspaceController {
         _activeStreamStore.state.isGenerating) {
       return;
     }
+    _stopPreparingChatPrefix();
     _store.update(
       (s) => s.copyWith(isSubmitting: true, toolAvailabilityNotices: const []),
     );
@@ -588,19 +665,6 @@ class ChatWorkspaceController {
       }
 
       final settings = _shell.currentSettings;
-      final extraSkills = _skills?.buildActiveSkillsSystemContext() ?? '';
-      var workspaceNotes = settings.includeWorkspaceContextInChat
-          ? (_workspaceInstructionsProvider?.call()?.trim() ?? '')
-          : '';
-      if (workspaceNotes.length > maxChatWorkspaceContextChars) {
-        workspaceNotes =
-            '${workspaceNotes.substring(0, maxChatWorkspaceContextChars).trimRight()}\n\n'
-            '[... workspace instructions truncated for fast Chat prompt evaluation ...]';
-      }
-      final combinedContext = <String>[
-        if (workspaceNotes.isNotEmpty) workspaceNotes,
-        if (extraSkills.isNotEmpty) extraSkills,
-      ].join('\n\n');
       final extraMcpTools = settings.enableMcpInChat
           ? (_mcp?.buildActiveToolDefinitions() ?? const <ToolDefinition>[])
           : const <ToolDefinition>[];
@@ -609,7 +673,7 @@ class ChatWorkspaceController {
           history: historyUpToUser,
           settings: settings,
           systemPrompt: conversation.systemPrompt,
-          extraSystemContext: combinedContext,
+          extraSystemContext: _chatSystemContext(settings),
           jsonSchema: conversation.jsonSchema,
           extraTools: extraMcpTools,
         ),
@@ -952,11 +1016,28 @@ class ChatWorkspaceController {
     return '${singleLine.substring(0, 41)}...';
   }
 
+  String _chatSystemContext(StudioSettings settings) {
+    final extraSkills = _skills?.buildActiveSkillsSystemContext() ?? '';
+    var workspaceNotes = settings.includeWorkspaceContextInChat
+        ? (_workspaceInstructionsProvider?.call()?.trim() ?? '')
+        : '';
+    if (workspaceNotes.length > maxChatWorkspaceContextChars) {
+      workspaceNotes =
+          '${workspaceNotes.substring(0, maxChatWorkspaceContextChars).trimRight()}\n\n'
+          '[... workspace instructions truncated for fast Chat prompt evaluation ...]';
+    }
+    return <String>[
+      if (workspaceNotes.isNotEmpty) workspaceNotes,
+      if (extraSkills.isNotEmpty) extraSkills,
+    ].join('\n\n');
+  }
+
   /// Cancels generation, detaches its stream, and closes both state stores.
   Future<void> dispose() => _disposal ??= _dispose();
 
   Future<void> _dispose() async {
     _disposed = true;
+    _stopPreparingChatPrefix();
     _turnEpoch++;
     _awaitingModel = false;
     _resetStreamThrottle();
@@ -969,6 +1050,9 @@ class ChatWorkspaceController {
       } finally {
         if (done != null && !done.isCompleted) done.complete();
       }
+    }
+    for (final subscription in _prefixSubscriptions) {
+      await subscription.cancel();
     }
     _drafts.clear();
     await _store.dispose();

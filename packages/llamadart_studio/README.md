@@ -20,6 +20,11 @@ qualify every model, workflow, or platform for production use.
 6. **Notes**: Persistent notes, source indexing with embeddings, optional reranking, and source-grounded answers.
 7. **Coding**: Workspace-scoped chat with file tools, desktop command execution, and explicit trust for repository MCP servers.
 
+After you load a native Gemma 4 GGUF, Studio can prepare the active Chat system
+prompt and enabled skills in the background. An early Send takes priority over
+preparation. This applies to text Chat with speculative decoding and optional
+workspace instructions off.
+
 In **Session Inspector → Hardware**, **Applied configuration** shows the loaded
 model’s backend, context, and GPU layer target. Native load reports add the
 selected device, decode and batch threads, and any fallback reasons. LiteRT-LM
