@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
@@ -736,6 +737,69 @@ void main() {
       final wrapper = _llamadartWrapperLibraryFileOrNull();
       expect(wrapper, isNotNull, reason: 'Expected the llama.cpp wrapper.');
       _expectDynamicLibraryExports(wrapper!, [symbol]);
+    });
+
+    test('v1.1.0-4 file SHA-256 wrapper is declared, exported and hashes', () {
+      const symbols = [
+        'llama_dart_file_sha256_api_version',
+        'llama_dart_file_sha256',
+      ];
+      final source = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      for (final symbol in symbols) {
+        expect(_declaresExternalFunction(source, symbol), isTrue);
+      }
+      expect(
+        llama_dart_file_sha256_status.values.map((status) => status.value),
+        List<int>.generate(8, (int value) => value),
+      );
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull, reason: 'Expected the llama.cpp wrapper.');
+      _expectDynamicLibraryExports(wrapper!, symbols);
+
+      final library = ffi.DynamicLibrary.open(wrapper.path);
+      expect(
+        library
+            .lookupFunction<ffi.Uint32 Function(), int Function()>(symbols[0])
+            .call(),
+        1,
+      );
+      final hash = library
+          .lookupFunction<
+            ffi.Uint32 Function(
+              ffi.Pointer<Utf8>,
+              ffi.Pointer<ffi.Uint8>,
+              ffi.Pointer<ffi.Int8>,
+            ),
+            int Function(
+              ffi.Pointer<Utf8>,
+              ffi.Pointer<ffi.Uint8>,
+              ffi.Pointer<ffi.Int8>,
+            )
+          >(symbols[1]);
+      final directory = Directory.systemTemp.createTempSync('file_sha256_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File(
+        '${directory.path}/model.bin',
+      )..writeAsBytesSync(List<int>.generate(1024 * 1024 + 17, (i) => i % 251));
+      final path = file.path.toNativeUtf8();
+      final digest = calloc<ffi.Uint8>(32);
+      addTearDown(() {
+        calloc.free(path);
+        calloc.free(digest);
+      });
+      expect(
+        hash(path, digest, ffi.nullptr),
+        llama_dart_file_sha256_status.LLAMA_DART_FILE_SHA256_OK.value,
+      );
+      expect(
+        digest
+            .asTypedList(32)
+            .map((int byte) => byte.toRadixString(16).padLeft(2, '0'))
+            .join(),
+        sha256.convert(file.readAsBytesSync()).toString(),
+      );
     });
 
     test('model fd status wire values match the published header', () {
