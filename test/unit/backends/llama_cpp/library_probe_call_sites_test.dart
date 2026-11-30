@@ -604,14 +604,20 @@ void main() {
       expect(
         () => _invoke<Object?>(service, '_resolveSpeculativeApi', const []),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            'llama.cpp speculative decoding is unavailable in this native '
-                'runtime bundle (missing llama_dart_speculative_* wrapper '
-                'symbols). Use the package-pinned native runtime or an '
-                'ABI-compatible build.',
-          ),
+          isA<LlamaUnsupportedException>()
+              .having(
+                (error) => error.runtimeType,
+                'runtimeType',
+                LlamaUnsupportedException,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                'llama.cpp speculative decoding is unavailable in this native '
+                    'runtime bundle (missing llama_dart_speculative_* wrapper '
+                    'symbols). Use the package-pinned native runtime or an '
+                    'ABI-compatible build.',
+              ),
         ),
       );
     });
