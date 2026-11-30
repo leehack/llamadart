@@ -230,6 +230,7 @@ void main() {
       await backend.started.future.timeout(const Duration(seconds: 2));
       expect(backend.preparations, 1);
       await chat.sendMessage('Again.');
+      expect(backend.recordedSpeculativeFlags, <bool>[true, false, false]);
       expect(backend.cachedTokens, backend.preparedPrompt!.length);
 
       await hub.loadCustomModel(pathOrUrl: path);
@@ -329,6 +330,57 @@ void main() {
       expect(cold.evaluated, 263);
       expect(warm.evaluated, inInclusiveRange(1, 23));
       expect(warm.text, cold.text);
+    },
+    skip: gemmaPath == null ? 'Set STUDIO_PREFIX_GEMMA_GGUF.' : false,
+    tags: 'local-only',
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Gemma 4 keeps the prewarmed prefix after an MTP fallback',
+    () async {
+      final port = DirectLlamaInferencePort();
+      addTearDown(port.dispose);
+      final (hub, chat, shell, _) = await _prefixWorkspace(port);
+      await shell.updateSettings(
+        (s) => s.copyWith(
+          computeDevice: ComputeDevice.cpu,
+          preferredBackend: GpuBackend.cpu,
+          gpuLayers: 0,
+          contextSize: 8192,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
+          temperature: 0,
+          maxTokens: 16,
+          speculativeMode: StudioSpeculativeMode.mtp,
+        ),
+      );
+      await hub.loadCustomModel(pathOrUrl: gemmaPath!);
+      expect(port.runtimeStore.state.isReady, isTrue);
+
+      await chat.sendMessage('Write 100 words about a lighthouse in a storm.');
+      expect(chat.state.activeConversation!.activeBranch.last.isError, isFalse);
+      expect(port.speculativeFallbackActive, isTrue);
+
+      final firstTurnTokens =
+          port.runtimeStore.state.perfContext!.promptEvalTokens;
+      await chat.createConversation();
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      var preparedTokens = firstTurnTokens;
+      while (DateTime.now().isBefore(deadline) &&
+          preparedTokens == firstTurnTokens) {
+        final perf = await port.engine.getPerformanceContext();
+        preparedTokens = perf?.promptEvalTokens ?? firstTurnTokens;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(preparedTokens, 245);
+
+      await chat.sendMessage('Write 100 words about a lighthouse in a storm.');
+      final message = chat.state.activeConversation!.activeBranch.last;
+      final evaluated = port.runtimeStore.state.perfContext!.promptEvalTokens;
+      print('Post-fallback next turn prompt tokens evaluated: $evaluated');
+      expect(message.isError, isFalse);
+      expect(evaluated, inInclusiveRange(1, 23));
     },
     skip: gemmaPath == null ? 'Set STUDIO_PREFIX_GEMMA_GGUF.' : false,
     tags: 'local-only',
@@ -678,6 +730,10 @@ class _PrefixBackend extends _MetricsBackend {
   }) {
     if (params.maxTokens != 0) {
       recordedSpeculativeFlags.add(params.speculativeDecoding);
+      if (params.speculativeDecoding) {
+        preparedPrompt = null;
+        cachedTokens = 0;
+      }
       final failure = speculativeFailure;
       if (params.speculativeDecoding && failure != null) {
         return Stream.error(failure);

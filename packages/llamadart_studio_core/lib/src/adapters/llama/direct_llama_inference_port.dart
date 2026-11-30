@@ -485,9 +485,17 @@ class DirectLlamaInferencePort
   Stream<StudioTurnEvent> _streamTurnBody(StudioTurnRequest request) async* {
     final snapshot = _runtimeStore.state;
     final capabilities = snapshot.capabilities ?? await _engine.capabilities;
-    final baseGenParams = request.settings.toGenerationParams(
+    final requestedGenParams = request.settings.toGenerationParams(
       capabilities: capabilities,
     );
+    // llama.cpp clears the KV cache before a speculative attempt fails, which
+    // would wipe the prewarmed prefix on every later turn.
+    final baseGenParams = _speculativeFallbackActive
+        ? requestedGenParams.copyWith(
+            speculativeDecoding: false,
+            clearSpeculativeDecodingConfig: true,
+          )
+        : requestedGenParams;
 
     final systemPromptText = StudioTurnRequest.joinSystemPrompt(
       request.systemPrompt,
