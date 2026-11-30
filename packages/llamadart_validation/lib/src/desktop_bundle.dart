@@ -9,6 +9,8 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 // ignore: implementation_imports
 import 'package:llamadart/src/hook/native_bundle_config.dart';
+// ignore: implementation_imports
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:path/path.dart' as p;
 
 import 'runtime_environment.dart';
@@ -41,7 +43,10 @@ Future<Map<String, dynamic>> verifyDesktopValidationBundle(
   // Use the runtime's own required-file contract so missing cache members
   // cannot trigger discovery in an unchecked ancestor directory.
   final abi = Abi.current();
-  final libraries = liteRtLmRequiredLibrariesForAbi(abi);
+  final libraries = liteRtLmRequiredLibrariesForAbi(
+    abi,
+    cApiV1: manifest['litert_tag'] == liteRtLmVersion,
+  );
   if (libraries.isNotEmpty) {
     final candidates = liteRtLmCacheDirectoryCandidatesForAbi(abi);
     final cache = candidates.singleWhere(

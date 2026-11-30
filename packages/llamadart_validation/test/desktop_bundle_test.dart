@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart_validation/src/desktop_bundle.dart';
 import 'package:llamadart_validation/src/runtime_environment.dart';
 import 'package:path/path.dart' as p;
@@ -101,6 +102,34 @@ void main() {
     final native =
         Directory(p.join(root.path, 'lib')).listSync().single as File;
     native.writeAsStringSync('changed');
+    await expectLater(
+      verifyDesktopValidationBundle(root, environment: const {}),
+      throwsFormatException,
+    );
+  });
+
+  test('verified desktop inventory matches the current LiteRT pin', () async {
+    final libraries = liteRtLmRequiredLibrariesForAbi(
+      Abi.current(),
+      cApiV1: true,
+    );
+    if (libraries.isEmpty) return;
+    final pinnedPath = runtimePath.replaceFirst('0.17.0-6', liteRtLmVersion);
+    Directory(p.join(root.path, runtimePath)).deleteSync(recursive: true);
+    identity['litert_tag'] = liteRtLmVersion;
+    identity['litert_runtime_layout'] = pinnedPath;
+    for (final library in libraries) {
+      put('$pinnedPath/$library', library);
+    }
+    seal();
+    final verified = await verifyDesktopValidationBundle(
+      root,
+      environment: const {},
+    );
+    expect(verified['runtime_payload_verified'], true);
+
+    File(p.join(root.path, pinnedPath, libraries.first)).deleteSync();
+    seal();
     await expectLater(
       verifyDesktopValidationBundle(root, environment: const {}),
       throwsFormatException,

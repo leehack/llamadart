@@ -17,8 +17,7 @@ dart test -p vm test/unit/tooling/validation_coverage_test.dart
 CI rejects missing/stale/duplicate mappings, invented cases, missing profiles
 and cases that no declared profile selects. Exemptions need a concrete reason
 and a GitHub issue. The test prints the current gap inventory; do not maintain
-a second copied list. Multimodal chat, LoRA and speculative
-decoding still need dedicated pack work.
+a second copied list. LoRA and speculative decoding still need dedicated pack work.
 Speech/image profiles exist, while their individual reported capability
 contracts remain explicitly exempt pending case-ID bindings.
 
@@ -267,6 +266,20 @@ LiteRT-LM tag), subgraphs LiteRT lets delegation skip, the closed ML Drift
 delegate internals, or the identity of the shipped binary, and the embedding
 and other side models run on the XNNPACK CPU delegate, not the GPU. The
 predicate and its limits are in `doc/cross_platform_validation.md`.
+
+## Multimodal chat pack
+
+Catalog 17 adds user-image and user-audio requests through the public engine.
+The native CPU profile verifies the matched Gemma 4 E2B model and projector.
+Each modality uses two fixed inputs and a text-only control with the same
+prompt. The projector case exercises both reload APIs and requires typed
+refusal for each modality after unload. The reporter rechecks the input
+digests, completion and answer predicates, capabilities, and refusal evidence.
+
+Run the opt-in `validation-multimodal-chat` scenario with the portable runner.
+The [runbook](../../doc/cross_platform_validation.md#catalog-17-multimodal-chat)
+documents the profile and scope. The [fixture notes](assets/multimodal_chat/README.md)
+record how the synthetic audio was made.
 
 ## Multimodal embeddings
 
