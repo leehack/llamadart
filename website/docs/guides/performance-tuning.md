@@ -184,7 +184,8 @@ chain then selects and accepts the token, preserving greedy output and seeded
 sampling. The benefit depends on how often the model's shortlist passes.
 
 Older runtimes and requests with lazy grammar, a thinking budget, DRY,
-top-n-sigma, Mirostat or requested token logprobs keep their existing paths.
+top-n-sigma, Mirostat, requested token logprobs, or speculative decoding keep
+their existing paths.
 
 ## Speculative decoding
 
