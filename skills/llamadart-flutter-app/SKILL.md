@@ -116,7 +116,8 @@ or shipping runtimes the app does not use.
   `setModel` that path.
 - Do not cancel downloads on every app pause or screen lock. Downloads are
   foreground Dart HTTP requests; a later session resumes from the `.part`
-  file when the server allows it. Native transient failures use cancellable
+  file when the server allows it. Progress counts bytes received, so it can
+  lead the part file on disk. Native transient failures use cancellable
   exponential backoff. `maxRetries` limits consecutive retries without
   advancing the retained resume offset. For background downloads, run an Android
   or iOS platform executor and hand its finished file to
