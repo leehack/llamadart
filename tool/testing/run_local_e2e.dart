@@ -906,6 +906,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
               'build',
               '--target',
               'desktop',
+              '--profile',
+              'multimodal-chat-gemma4-cpu',
               '--out',
               bundle,
             ],
