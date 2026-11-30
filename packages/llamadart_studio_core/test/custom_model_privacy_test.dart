@@ -157,6 +157,7 @@ class _CustomInference extends UnloadedThenReadyInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {
     customSources.add(descriptor.sourceUri);
     projectorSources.add(descriptor.companions.firstOrNull?.sourceUri);

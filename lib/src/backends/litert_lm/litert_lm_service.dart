@@ -270,6 +270,7 @@ class LiteRtLmService {
   bool _modelLoaded = false;
   bool _contextCreated = false;
   bool _cancelRequested = false;
+  LiteRtLmRuntimeClientContract? _preparedTextChatClient;
 
   /// Updates the current backend log level.
   void setLogLevel(LlamaLogLevel level) {
@@ -708,7 +709,11 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
-    final client = await _ensureClientForGeneration(const GenerationParams());
+    // Inspect the provider on the prepared text engine. A later constrained
+    // turn still selects its own configuration, with speculation disabled.
+    final client =
+        _preparedTextChatClient ??
+        await _ensureClientForGeneration(const GenerationParams());
     // An automatic GPU load can run on the CPU instead.
     if (!qualified.contains(_activeBackend)) refuseBackend(_activeBackend!);
     if (!client.supportsJsonSchemaConstraints) {
@@ -746,6 +751,20 @@ class LiteRtLmService {
         client.supportsJsonSchemaThinking &&
         _bundleBoundsThinking();
     _jsonSchemaAdmitted = true;
+  }
+
+  /// Settles the native text engine using the same options as a text turn.
+  Future<void> prepareTextChat(
+    int contextHandle, {
+    required bool speculativeDecoding,
+  }) async {
+    _checkContextHandle(contextHandle);
+    if (_modelParams?.liteRtLmEmbeddingEngine == true) return;
+    _preparedTextChatClient = await _ensureClientForRuntime(
+      speculativeDecoding: speculativeDecoding,
+      enableVision: false,
+      enableAudio: false,
+    );
   }
 
   /// Whether the admitted model may reason before its schema-constrained reply.
@@ -2709,6 +2728,7 @@ class LiteRtLmService {
       );
     }
     _jsonSchemaAdmitted = false;
+    _preparedTextChatClient = null;
     _embedding?.dispose();
     _embedding = null;
     _client?.dispose();

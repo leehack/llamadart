@@ -25,10 +25,15 @@ prompt and enabled skills in the background. An early Send takes priority over
 preparation. This applies to text Chat with speculative decoding and optional
 workspace instructions off.
 
+On an explicit load or reload of a local native LiteRT-LM chat model, Studio
+initializes the text engine before reporting the model ready. A matching first
+turn reuses it. A turn with media or different speculative decoding settings can
+require a separate initialization.
+
 In **Session Inspector → Hardware**, **Applied configuration** shows the loaded
 model’s backend, context, and GPU layer target. Native load reports add the
 selected device, decode and batch threads, and any fallback reasons. LiteRT-LM
-can show **Pending first generation** while it initializes. Use **Copy
+can show **Pending first generation** for loads that defer initialization. Use **Copy
 configuration** to include these settings and adjustments in a bug report.
 
 On phones, Coding keeps the draft and Send/Stop controls below Agent, Files and

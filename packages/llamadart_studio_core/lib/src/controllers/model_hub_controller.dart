@@ -722,7 +722,6 @@ class ModelHubController {
           applyModelPreset: applyModelPreset,
           userInitiated: userInitiated,
         );
-        if (userInitiated && !_disposed) _onExplicitChatModelLoaded?.call();
       } catch (error) {
         _store.update(
           (s) => s.copyWith(
@@ -769,6 +768,7 @@ class ModelHubController {
     if (descriptor.id.startsWith('custom:')) {
       await _loadCustomModel(
         pathOrUrl: descriptor.sourceUri,
+        userInitiated: userInitiated,
         mmprojPathOrUrl: descriptor.companions
             .where((companion) => companion.role == 'projector')
             .firstOrNull
@@ -827,6 +827,7 @@ class ModelHubController {
         assets: assets,
         settings: nextSettings,
         isWeb: isWeb,
+        userInitiated: userInitiated,
         autoTunedFromContextSize:
             fit != null && fit.recommendedContextSize != fitContextSize
             ? fitContextSize
@@ -835,6 +836,7 @@ class ModelHubController {
     } finally {
       await _shell.bootGuard.completeModelLoad();
     }
+    if (userInitiated && !_disposed) _onExplicitChatModelLoaded?.call();
   }
 
   /// Loads a custom local file path or remote URL directly into the Chat engine.
@@ -845,12 +847,14 @@ class ModelHubController {
     () => _loadCustomModel(
       pathOrUrl: pathOrUrl,
       mmprojPathOrUrl: mmprojPathOrUrl,
+      userInitiated: true,
     ),
   );
 
   Future<void> _loadCustomModel({
     required String pathOrUrl,
     String? mmprojPathOrUrl,
+    required bool userInitiated,
   }) async {
     final trimmed = pathOrUrl.trim();
     if (trimmed.isEmpty) {
@@ -897,6 +901,7 @@ class ModelHubController {
         descriptor: descriptor,
         settings: _shell.currentSettings,
         isWeb: isWeb,
+        userInitiated: userInitiated,
       );
     } catch (error) {
       _store.update(
@@ -914,7 +919,7 @@ class ModelHubController {
       );
       await _shell.bootGuard.completeModelLoad();
     }
-    if (!_disposed) _onExplicitChatModelLoaded?.call();
+    if (userInitiated && !_disposed) _onExplicitChatModelLoaded?.call();
   }
 
   /// Reloads the currently active chat model after hardware/context changes.
@@ -923,10 +928,11 @@ class ModelHubController {
     if (active == null) {
       return;
     }
-    await activateChatModel(active, applyModelPreset: false);
-    if (!_disposed && _inference.runtimeStore.state.isReady) {
-      _onExplicitChatModelLoaded?.call();
-    }
+    await activateChatModel(
+      active,
+      applyModelPreset: false,
+      userInitiated: true,
+    );
   }
 
   /// Unloads the active chat model from memory.

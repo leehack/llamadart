@@ -92,9 +92,18 @@ void main() {
       try {
         final active = _sendRequest(
           worker.sendPort,
-          (port) => LiteRtLmTokenizeRequest(1, 'held', false, port),
+          (port) => operation == 'contextFree'
+              ? LiteRtLmPrepareTextChatRequest(
+                  port,
+                  1,
+                  speculativeDecoding: true,
+                )
+              : LiteRtLmTokenizeRequest(1, 'held', false, port),
         );
         await service.tokenizeStarted.future;
+        if (operation == 'contextFree') {
+          expect(service.preparation, (1, true));
+        }
         worker.sendPort.send(switch (operation) {
           'contextFree' => LiteRtLmContextFreeRequest(1, teardownPort.sendPort),
           'modelFree' => LiteRtLmModelFreeRequest(1, teardownPort.sendPort),
@@ -1238,6 +1247,16 @@ class _BlockingLiteRtLmService extends LiteRtLmService {
 class _TeardownLiteRtLmService extends _BlockingLiteRtLmService {
   final List<String> teardowns = [];
   SendPort? teardownObserver;
+  (int, bool)? preparation;
+
+  @override
+  Future<void> prepareTextChat(
+    int contextHandle, {
+    required bool speculativeDecoding,
+  }) async {
+    preparation = (contextHandle, speculativeDecoding);
+    await tokenize(1, 'held', false);
+  }
 
   void _record(String operation) {
     teardowns.add(operation);

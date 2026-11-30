@@ -504,6 +504,38 @@ void main() {
       expect(client.lastExtraContext?['enable_thinking'], isTrue);
     });
 
+    test(
+      'Gemma 4 text preparation is reused by schema admission and matching chat',
+      () async {
+        final context = await load('gemma-4-E2B-it.litertlm');
+        var creations = 0;
+        client.onInitialize = () => creations++;
+        expect(service.getLoadReport(context)!.isProvisional, isTrue);
+        await service.prepareTextChat(context, speculativeDecoding: true);
+        expect(service.getLoadReport(context)!.isProvisional, isFalse);
+        expect(client.lastSpeculativeDecoding, isTrue);
+        expect(client.lastVisionBackend, isNull);
+        expect(client.lastAudioBackend, isNull);
+        expect(client.createConversationCount, 0);
+
+        await service.prepareJsonSchemaChat();
+        expect(service.supportsJsonSchemaChatThinking, isTrue);
+        expect(client.lastJsonSchemaConfig, isTrue);
+        final turn = service
+            .generateChat(
+              context,
+              user,
+              const GenerationParams(speculativeDecoding: true),
+            )
+            .toList();
+        await client.generateStarted.future;
+        client.generated.add('answer');
+        await client.generated.close();
+        expect(await turn, [utf8.encode('answer')]);
+        expect(creations, 1);
+      },
+    );
+
     test('Gemma 4 thinking is re-admitted after an image turn recreates the '
         'client', () async {
       final context = await load('gemma-4-E2B-it.litertlm');

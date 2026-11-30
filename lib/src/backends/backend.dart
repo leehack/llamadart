@@ -403,6 +403,20 @@ abstract class BackendDeferredEngineCreation {
   bool get defersEngineCreation;
 }
 
+/// Optional initialization of a deferred native text-chat engine.
+abstract interface class BackendTextChatPreparation {
+  /// Initializes [contextHandle] for text chat with the given speculative
+  /// decoding mode. A matching turn reuses the engine. A change to the
+  /// context, speculation, or media can require another initialization.
+  ///
+  /// Completes after native creation settles, without evaluating a prompt.
+  /// An unsupported delegate or an embedding-only engine is left alone.
+  Future<void> prepareTextChat(
+    int contextHandle, {
+    required bool speculativeDecoding,
+  });
+}
+
 /// Optional backend capability for prompt-adapted speech recognition.
 ///
 /// Web runtimes use this explicit opt-in to distinguish a bridge release that

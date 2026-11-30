@@ -242,6 +242,7 @@ class _DelayedInference extends UnloadedThenReadyInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     loadEntered.complete();
     await loadFinished.future;
@@ -258,6 +259,7 @@ class _DelayedInference extends UnloadedThenReadyInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {
     loadEntered.complete();
     await loadFinished.future;

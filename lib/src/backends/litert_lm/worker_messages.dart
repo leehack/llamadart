@@ -100,6 +100,22 @@ class LiteRtLmJsonSchemaPrepareRequest extends LiteRtLmWorkerRequest {
   LiteRtLmJsonSchemaPrepareRequest(super.sendPort);
 }
 
+/// Initializes the deferred engine without running a conversation.
+class LiteRtLmPrepareTextChatRequest extends LiteRtLmWorkerRequest {
+  /// The loaded text context to prepare.
+  final int contextHandle;
+
+  /// Whether the first text request uses the model's speculative drafter.
+  final bool speculativeDecoding;
+
+  /// Creates a preparation request for the expected text configuration.
+  LiteRtLmPrepareTextChatRequest(
+    super.sendPort,
+    this.contextHandle, {
+    required this.speculativeDecoding,
+  });
+}
+
 /// Request to generate text.
 class LiteRtLmGenerateRequest extends LiteRtLmWorkerRequest {
   /// The context handle.

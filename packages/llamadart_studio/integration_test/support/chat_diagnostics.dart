@@ -95,6 +95,7 @@ class RecordingInferencePort implements StudioInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     final params = settings.toModelParams(
       format: assets.descriptor.format,
@@ -114,6 +115,7 @@ class RecordingInferencePort implements StudioInferencePort {
       settings: settings,
       isWeb: isWeb,
       autoTunedFromContextSize: autoTunedFromContextSize,
+      userInitiated: userInitiated,
     );
     loadedSettings = settings;
     loadedEngineOptions = options;
@@ -129,10 +131,12 @@ class RecordingInferencePort implements StudioInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) => delegate.loadCustomSource(
     descriptor: descriptor,
     settings: settings,
     isWeb: isWeb,
+    userInitiated: userInitiated,
   );
   @override
   Future<void> unloadModel() => delegate.unloadModel();

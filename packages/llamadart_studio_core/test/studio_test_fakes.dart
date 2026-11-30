@@ -30,6 +30,7 @@ class FakeInferencePort implements StudioInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {}
 
   @override
@@ -37,6 +38,7 @@ class FakeInferencePort implements StudioInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {}
 
   @override
@@ -76,6 +78,7 @@ class UnloadedThenReadyInferencePort implements StudioInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     if (refuseLoad) {
       throw LlamaStateException('Refused load');
@@ -96,6 +99,7 @@ class UnloadedThenReadyInferencePort implements StudioInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {}
 
   @override

@@ -292,6 +292,7 @@ class _FailingInference extends FakeInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     calls++;
     if (fail) throw StateError('Forced load failure');
@@ -341,6 +342,7 @@ class _HeldLoadInference extends _ProgressInference {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     progress(assets.descriptor, null, 'Loading local model...');
     entered.complete();

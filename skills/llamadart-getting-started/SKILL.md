@@ -225,8 +225,11 @@ interface does not establish backend/model support; read `await engine.capabilit
   BackendTextToSpeech`, ...) and direct LiteRT-LM runtime access also import
   `package:llamadart/backend.dart`; its `LlamaEngineBackendHooks` are
   extension members, so call them on a `LlamaEngine`-typed value, never
-  through `dynamic`. Runtime LoRA and multimodal projectors are the optional
-  `BackendLoraSupport` and `BackendMultimodalSupport`; `LlamaEngine` throws
+  through `dynamic`. Native LiteRT-LM backend integrations can initialize a
+  loaded text context with `BackendTextChatPreparation` before generation.
+  Await native settlement before freeing the context. Ordinary application
+  loads retain deferred creation. Runtime LoRA and multimodal projectors use
+  `BackendLoraSupport` and `BackendMultimodalSupport`. `LlamaEngine` throws
   `LlamaUnsupportedException` for a backend without them. New LFM2 automatic
   Python tool grammar additionally needs `BackendPromptPenaltyGeneration` with
   a truthful loaded-runtime getter; missing or false support rejects before

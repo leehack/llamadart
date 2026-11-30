@@ -222,11 +222,14 @@ abstract interface class StudioInferencePort {
   ///
   /// [autoTunedFromContextSize] records the input size when Studio's memory
   /// estimate changed the context for this load.
+  /// [userInitiated] allows the runtime to prepare a deferred text engine
+  /// during an explicit Load or Apply & Reload.
   Future<void> loadModel({
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   });
 
   /// Loads a custom local path or remote URL directly.
@@ -234,6 +237,7 @@ abstract interface class StudioInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   });
 
   /// Unloads the active model and releases native/WebGPU buffers.

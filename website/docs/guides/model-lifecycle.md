@@ -58,6 +58,13 @@ cancellation. Package-managed transfers stop at their next cancellation
 checkpoint. To free the model's memory and keep the engine, call
 `unloadModel()`; to load another model, call `setModel`.
 
+Native LiteRT-LM ordinarily creates the chat engine on the first request that
+needs it. Studio initializes the text engine before reporting an explicit local
+chat load as ready. A turn with matching context, modality and speculative
+decoding can reuse the engine. Native backend integrations can opt in through
+`BackendTextChatPreparation` in `package:llamadart/backend.dart`. The call
+waits for native creation to settle without evaluating a prompt.
+
 ## Shared engine ownership
 
 `LlamaEngine`, `DecisionEngine`, `ImageGenerationEngine`, `SpeechToTextEngine`

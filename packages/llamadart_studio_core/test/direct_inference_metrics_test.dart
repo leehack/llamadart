@@ -88,6 +88,192 @@ void main() {
   );
 
   test(
+    'a LiteRT-LM creation failure is reported during explicit load',
+    () async {
+      final backend = _TextEngineBackend()..failCreation = true;
+      final (port, assets) = await createPort(backend);
+      await expectLater(
+        port.loadModel(assets: assets, settings: _settings, isWeb: false),
+        throwsA(isA<LlamaModelException>()),
+      );
+      expect(port.runtimeStore.state.phase, StudioEnginePhase.error);
+      expect(port.isEngineReady, isFalse);
+      expect(backend.creations, 1);
+      backend.failCreation = false;
+      await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+      expect(port.isEngineReady, isTrue);
+      expect(backend.creations, 2);
+    },
+  );
+
+  test(
+    'explicit LiteRT-LM load prepares the settings used by first Send',
+    () async {
+      final backend = _TextEngineBackend();
+      final (port, assets) = await createPort(backend);
+      final (hub, _, shell, _) = await _prefixWorkspace(port);
+      await shell.updateSettings(
+        (s) => s.copyWith(
+          speculativeMode: StudioSpeculativeMode.mtp,
+          thinkingEnabled: false,
+        ),
+      );
+
+      await hub.activateChatModel(assets.descriptor, applyModelPreset: false);
+      expect(backend.creations, 0);
+      await hub.reloadActiveModel();
+      expect(backend.creations, 1);
+      expect(backend.activeSpeculation, isTrue);
+      final request = StudioTurnRequest(
+        history: greeting('').history,
+        settings: shell.currentSettings,
+      );
+      expect(
+        (await port.streamTurn(request).toList())
+            .whereType<StudioTurnCompletedEvent>(),
+        hasLength(1),
+      );
+      expect(backend.creations, 1);
+
+      await shell.updateSettings(
+        (s) => s.copyWith(
+          contextSize: 2048,
+          speculativeMode: StudioSpeculativeMode.off,
+        ),
+      );
+      await hub.reloadActiveModel();
+      expect(backend.creations, 2);
+      expect(backend.activeSpeculation, isFalse);
+      expect(backend.loadedContext, 2048);
+    },
+  );
+
+  test(
+    'a Send during initialization waits for and reuses the text engine',
+    () async {
+      final backend = _TextEngineBackend()..creationGate = Completer<void>();
+      final (port, assets) = await createPort(backend);
+      final load = port.loadModel(
+        assets: assets,
+        settings: _settings,
+        isWeb: false,
+      );
+      await backend.creationStarted.future;
+      expect(port.runtimeStore.state.phase, StudioEnginePhase.loading);
+      expect(
+        port.runtimeStore.state.statusMessage,
+        contains('LiteRT-LM text engine'),
+      );
+      expect(port.isEngineReady, isFalse);
+
+      final sent = port.streamTurn(greeting('')).toList();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.runs, 0);
+      backend.creationGate!.complete();
+      await load;
+      expect((await sent).whereType<StudioTurnCompletedEvent>(), hasLength(1));
+      expect(backend.creations, 1);
+    },
+  );
+
+  test(
+    'cancelling a Send waiting for initialization keeps the prepared engine',
+    () async {
+      final backend = _TextEngineBackend()..creationGate = Completer<void>();
+      final (port, assets) = await createPort(backend);
+      final load = port.loadModel(
+        assets: assets,
+        settings: _settings,
+        isWeb: false,
+      );
+      await backend.creationStarted.future;
+      final sent = port.streamTurn(greeting('')).toList();
+      await Future<void>.delayed(Duration.zero);
+      port.cancelGeneration();
+      backend.creationGate!.complete();
+      await load;
+      expect(await sent, isEmpty);
+      expect(backend.runs, 0);
+      await port.streamTurn(greeting('')).drain<void>();
+      expect(backend.creations, 1);
+    },
+  );
+
+  for (final action in ['unload', 'switch', 'dispose']) {
+    test(
+      '$action during LiteRT-LM initialization waits for native settlement',
+      () async {
+        final backend = _TextEngineBackend()..creationGate = Completer<void>();
+        final (port, assets) = await createPort(backend);
+        final phases = <StudioEnginePhase>[];
+        final subscription = port.runtimeStore.stream.listen(
+          (snapshot) => phases.add(snapshot.phase),
+        );
+        addTearDown(subscription.cancel);
+        final initialLoad = expectLater(
+          port.loadModel(assets: assets, settings: _settings, isWeb: false),
+          throwsA(isA<LlamaException>()),
+        );
+        await backend.creationStarted.future;
+        final finish = switch (action) {
+          'unload' => port.unloadModel(),
+          'switch' => port.loadModel(
+            assets: assets,
+            settings: _settings.copyWith(contextSize: 2048),
+            isWeb: false,
+          ),
+          _ => port.dispose(),
+        };
+        await Future<void>.delayed(Duration.zero);
+        expect(port.isEngineReady, isFalse);
+        expect(backend.frees, 0);
+        if (action == 'switch') backend.failCreation = true;
+        backend.creationGate!.complete();
+        await initialLoad;
+        await finish;
+        await Future<void>.delayed(Duration.zero);
+        if (action == 'switch') {
+          expect(backend.creations, 2);
+          expect(backend.loadedContext, 2048);
+          expect(
+            phases.where((phase) => phase == StudioEnginePhase.ready),
+            hasLength(1),
+          );
+        } else {
+          expect(phases, isNot(contains(StudioEnginePhase.ready)));
+        }
+        expect(phases, isNot(contains(StudioEnginePhase.error)));
+        expect(backend.frees, 1);
+      },
+    );
+  }
+
+  for (final skip in ['GGUF', 'web', 'remote']) {
+    test('$skip load skips native text engine preparation', () async {
+      final backend = _TextEngineBackend(
+        runtime: skip == 'GGUF' ? LlamaRuntime.llamaCpp : LlamaRuntime.liteRtLm,
+        supportsUrlLoading: skip != 'GGUF',
+      );
+      final (port, local) = await createPort(backend);
+      final assets = skip == 'GGUF'
+          ? local
+          : ResolvedModelAssets(
+              descriptor: local.descriptor,
+              primarySource: ModelSource.url(
+                Uri.parse('https://example.test/model.litertlm'),
+              ),
+            );
+      await port.loadModel(
+        assets: assets,
+        settings: _settings,
+        isWeb: skip == 'web',
+      );
+      expect(port.isEngineReady, isTrue);
+      expect(backend.creations, 0);
+    });
+  }
+
+  test(
     'the first turn after warmup reuses the whole prepared prefix',
     () async {
       final backend = _PrefixBackend();
@@ -686,6 +872,76 @@ _prefixWorkspace(DirectLlamaInferencePort port) async {
   await skills.initialize();
   await chat.initialize();
   return (hub, chat, shell, skills);
+}
+
+class _TextEngineBackend extends _MetricsBackend
+    implements
+        BackendTextChatPreparation,
+        BackendGenerationCapabilitiesSupport {
+  _TextEngineBackend({super.runtime, this.supportsUrlLoading = false});
+
+  @override
+  final bool supportsUrlLoading;
+  bool failCreation = false;
+  int creations = 0;
+  int frees = 0;
+  int? loadedContext;
+  bool? activeSpeculation;
+  final creationStarted = Completer<void>();
+  Completer<void>? creationGate;
+
+  @override
+  Future<int> modelLoad(String path, ModelParams params) {
+    loadedContext = params.contextSize;
+    return super.modelLoad(path, params);
+  }
+
+  @override
+  Future<void> contextFree(int contextHandle) async {
+    frees++;
+    activeSpeculation = null;
+    await super.contextFree(contextHandle);
+  }
+
+  @override
+  Future<BackendGenerationCapabilities> generationCapabilities() async =>
+      const BackendGenerationCapabilities(
+        minP: false,
+        presencePenalty: false,
+        thinkingBudget: false,
+        speculativeDecodingStrategies: {SpeculativeDecodingStrategy.mtp},
+      );
+
+  @override
+  Future<void> prepareTextChat(
+    int contextHandle, {
+    required bool speculativeDecoding,
+  }) async {
+    if (activeSpeculation == speculativeDecoding) return;
+    creations++;
+    final gate = creationGate;
+    if (!creationStarted.isCompleted) creationStarted.complete();
+    if (gate != null) await gate.future;
+    if (failCreation) {
+      failCreation = false;
+      throw LlamaModelException('Native creation failed.');
+    }
+    activeSpeculation = speculativeDecoding;
+  }
+
+  @override
+  Stream<List<int>> generate(
+    int contextHandle,
+    String prompt,
+    GenerationParams params, {
+    List<LlamaContentPart>? parts,
+  }) async* {
+    await prepareTextChat(
+      contextHandle,
+      speculativeDecoding: params.isSpeculativeDecodingEnabled,
+    );
+    yield* super.generate(contextHandle, prompt, params, parts: parts);
+  }
 }
 
 class _MetricsBackend extends FakeSpeculativeFallbackBackend

@@ -442,6 +442,7 @@ class _RetryInference extends UnloadedThenReadyInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     check();
     await super.loadModel(
@@ -457,6 +458,7 @@ class _RetryInference extends UnloadedThenReadyInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {
     check();
     customPath = descriptor.sourceUri;

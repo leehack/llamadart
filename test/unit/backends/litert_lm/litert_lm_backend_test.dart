@@ -34,6 +34,39 @@ import '../../../support/dart_script_snapshot.dart';
 
 void main() {
   test(
+    'native text preparation forwards the loaded context to the worker',
+    () async {
+      final worker = _FakeLiteRtLmWorker(
+        tokenizeResponse: const [],
+        detokenizeResponse: '',
+      );
+      final backend = NativeAutoBackend(
+        liteRtLmFactory: () =>
+            LiteRtLmBackend(initialSendPort: worker.sendPort),
+      );
+      addTearDown(() async {
+        await backend.dispose();
+        worker.close();
+      });
+      const params = ModelParams(device: api.ComputeDevice.cpu);
+      final model = await backend.modelLoad('gemma-4-E2B-it.litertlm', params);
+      final context = await backend.contextCreate(model, params);
+      expect(
+        worker.requests.whereType<LiteRtLmPrepareTextChatRequest>(),
+        isEmpty,
+      );
+      await backend.prepareTextChat(context, speculativeDecoding: true);
+      final request = worker.requests
+          .whereType<LiteRtLmPrepareTextChatRequest>()
+          .single;
+      expect(request.contextHandle, context);
+      expect(request.speculativeDecoding, isTrue);
+      expect(worker.requests.whereType<LiteRtLmGenerateChatRequest>(), isEmpty);
+      expect(worker.requests.whereType<LiteRtLmGenerateRequest>(), isEmpty);
+    },
+  );
+
+  test(
     'native schema admission is delegated, request scoped and reset on reload',
     () async {
       final worker = _FakeLiteRtLmWorker(
@@ -3645,6 +3678,8 @@ class _FakeLiteRtLmWorker {
             gate.future.then((_) => message.sendPort.send(admission())),
           );
         }
+      case LiteRtLmPrepareTextChatRequest():
+        message.sendPort.send(LiteRtLmDoneResponse());
       case LiteRtLmModelLoadRequest():
         final loadError = modelLoadErrorResponse;
         if (loadError != null) {

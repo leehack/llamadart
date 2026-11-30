@@ -74,6 +74,7 @@ class NativeAutoBackend
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
         BackendDeferredEngineCreation,
+        BackendTextChatPreparation,
         BackendTextToSpeech,
         BackendTextToSpeechModelSupport,
         BackendDecision,
@@ -230,6 +231,20 @@ class NativeAutoBackend
       return (delegate as BackendDeferredEngineCreation).defersEngineCreation;
     }
     return false;
+  }
+
+  @override
+  Future<void> prepareTextChat(
+    int contextHandle, {
+    required bool speculativeDecoding,
+  }) async {
+    final delegate = _delegate;
+    if (delegate is BackendTextChatPreparation) {
+      await (delegate as BackendTextChatPreparation).prepareTextChat(
+        contextHandle,
+        speculativeDecoding: speculativeDecoding,
+      );
+    }
   }
 
   @override

@@ -35,6 +35,7 @@ class LiteRtLmBackend
         BackendRuntimeDiagnostics,
         BackendLoadReporting,
         BackendDeferredEngineCreation,
+        BackendTextChatPreparation,
         BackendPerformanceDiagnostics,
         BackendGenerationCapabilitiesSupport,
         BackendGenerationLimitSupport,
@@ -149,6 +150,24 @@ class LiteRtLmBackend
 
   @override
   bool get defersEngineCreation => true;
+
+  @override
+  Future<void> prepareTextChat(
+    int contextHandle, {
+    required bool speculativeDecoding,
+  }) async {
+    if (_embeddingEngine) return;
+    _expect<LiteRtLmDoneResponse>(
+      await _sendRequest(
+        (port) => LiteRtLmPrepareTextChatRequest(
+          port,
+          contextHandle,
+          speculativeDecoding: speculativeDecoding,
+        ),
+      ),
+      'text engine preparation',
+    );
+  }
 
   @override
   bool get supportsEmbeddings => _embeddingEngine;

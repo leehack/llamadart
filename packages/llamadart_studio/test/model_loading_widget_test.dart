@@ -24,6 +24,7 @@ class _DelayedInferencePort extends FakeInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     loadCalls++;
     _loadingRuntime.set(

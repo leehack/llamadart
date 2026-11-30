@@ -90,6 +90,7 @@ class _DelayedReloadInference extends FakeInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     if (++loads == 2) {
       entered.complete();

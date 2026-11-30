@@ -77,6 +77,7 @@ export 'src/backends/backend.dart'
         BackendStreamingSpeechToText,
         BackendStreamingSpeechToTextSession,
         BackendStreamingSpeechToTextUpdate,
+        BackendTextChatPreparation,
         BackendTextToSpeech,
         BackendTextToSpeechCapabilities,
         BackendTextToSpeechModel,

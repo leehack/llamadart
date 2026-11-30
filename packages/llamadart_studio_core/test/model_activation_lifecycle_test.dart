@@ -119,6 +119,7 @@ class _LoadInference extends FakeInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) => _load(assets.descriptor.id);
 
   @override
@@ -126,6 +127,7 @@ class _LoadInference extends FakeInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) => _load(descriptor.id);
 
   @override

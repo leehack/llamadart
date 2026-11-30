@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:meta/meta.dart';
 import 'package:synchronized/synchronized.dart';
@@ -47,6 +48,9 @@ class DirectLlamaInferencePort
 
   bool _isDisposed = false;
   bool _cancelRequested = false;
+  int _modelLoadRevision = 0;
+  int _turnCancelRevision = 0;
+  bool _preparingTextEngine = false;
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
   bool _canPrepareChatPrefix = false;
@@ -58,7 +62,8 @@ class DirectLlamaInferencePort
   LlamaEngine get engine => _engine;
 
   @override
-  bool get isEngineReady => !_isDisposed && _engine.isReady;
+  bool get isEngineReady =>
+      !_isDisposed && _engine.isReady && _runtimeStore.state.isReady;
 
   /// Whether a turn, benchmark, or shared-engine embedding pass is currently
   /// executing on [_engine].
@@ -75,6 +80,9 @@ class DirectLlamaInferencePort
     String label,
     Future<T> Function(LlamaEngine engine) action,
   ) async {
+    if (_lifecycleLock.locked) {
+      throw LlamaStateException('Wait for the active model to load or unload.');
+    }
     _acquireBusySlot(label);
     try {
       await _cancelChatPrefix();
@@ -93,7 +101,7 @@ class DirectLlamaInferencePort
   }
 
   Future<void> _refreshLoadReport() async {
-    if (!isEngineReady || !_runtimeStore.state.isReady) return;
+    if (!isEngineReady) return;
 
     // LiteRT-LM can settle on a different device during its first generation.
     final loadReport = await _safeLoadReport();
@@ -252,6 +260,7 @@ class DirectLlamaInferencePort
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     final projectorSource = assets.companionSources['projector'];
     await _loadInternal(
@@ -260,6 +269,7 @@ class DirectLlamaInferencePort
       settings: settings,
       isWeb: isWeb,
       autoTunedFromContextSize: autoTunedFromContextSize,
+      userInitiated: userInitiated,
     );
   }
 
@@ -268,6 +278,7 @@ class DirectLlamaInferencePort
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {
     final primary = descriptor.primarySource(isWeb: isWeb);
     final projector = descriptor.projectorCompanion?.toModelSource(
@@ -278,6 +289,7 @@ class DirectLlamaInferencePort
       model: LlamaModel(primary, projector: projector),
       settings: settings,
       isWeb: isWeb,
+      userInitiated: userInitiated,
     );
   }
 
@@ -286,11 +298,15 @@ class DirectLlamaInferencePort
     required LlamaModel model,
     required StudioSettings settings,
     required bool isWeb,
+    required bool userInitiated,
     int? autoTunedFromContextSize,
   }) {
+    final revision = ++_modelLoadRevision;
     return _lifecycleLock.synchronized(() async {
+      _checkCurrentLoad(revision);
       _canPrepareChatPrefix = false;
       await _cancelAndDrainActiveOperation();
+      _checkCurrentLoad(revision);
 
       _runtimeStore.update(
         (StudioRuntimeSnapshot s) => s.copyWith(
@@ -305,6 +321,7 @@ class DirectLlamaInferencePort
         ),
       );
 
+      var shouldPrepareTextEngine = false;
       try {
         await LlamaLogging.configure(
           level: settings.logLevel,
@@ -348,7 +365,31 @@ class DirectLlamaInferencePort
             );
           },
         );
+        _checkCurrentLoad(revision);
 
+        final backend = _engine.backend;
+        shouldPrepareTextEngine =
+            userInitiated &&
+            !isWeb &&
+            model.source.kind == ModelSourceKind.path &&
+            descriptor.category == StudioModelCategory.chat &&
+            _engine.runtime == LlamaRuntime.liteRtLm &&
+            backend is BackendTextChatPreparation;
+        if (shouldPrepareTextEngine) {
+          _runtimeStore.update(
+            (s) => s.copyWith(
+              statusMessage: 'Initializing the LiteRT-LM text engine…',
+            ),
+          );
+          _preparingTextEngine = true;
+          final speculative = await _textEngineSpeculation(tunedSettings);
+          _checkCurrentLoad(revision);
+          await (backend as BackendTextChatPreparation).prepareTextChat(
+            _engine.contextHandle!,
+            speculativeDecoding: speculative,
+          );
+          _checkCurrentLoad(revision);
+        }
         final capabilities = await _engine.capabilities;
         final backendName = await _safeString(_engine.getBackendName, 'Auto');
         final availableBackends = await _safeString(
@@ -365,6 +406,7 @@ class DirectLlamaInferencePort
         final metadata = await _safeMetadata();
         final perf = await _safePerf();
         final loadReport = await _safeLoadReport();
+        _checkCurrentLoad(revision);
 
         // Only admit a model architecture qualified for native prefix reuse.
         _canPrepareChatPrefix =
@@ -397,6 +439,15 @@ class DirectLlamaInferencePort
           ),
         );
       } catch (error) {
+        if (!_isCurrentLoad(revision)) rethrow;
+        if (shouldPrepareTextEngine && _engine.isReady) {
+          try {
+            await _engine.unloadModel();
+          } catch (_) {
+            // Preserve the failure that prevented the model from loading.
+          }
+          if (!_isCurrentLoad(revision)) rethrow;
+        }
         _runtimeStore.update(
           (StudioRuntimeSnapshot s) => s.copyWith(
             phase: StudioEnginePhase.error,
@@ -406,12 +457,60 @@ class DirectLlamaInferencePort
           ),
         );
         rethrow;
+      } finally {
+        _preparingTextEngine = false;
       }
     });
   }
 
+  bool _isCurrentLoad(int revision) =>
+      !_isDisposed && _modelLoadRevision == revision;
+
+  void _checkCurrentLoad(int revision) {
+    if (!_isCurrentLoad(revision)) {
+      throw LlamaStateException('The Studio model load was superseded.');
+    }
+  }
+
+  Future<bool> _textEngineSpeculation(StudioSettings settings) async {
+    if (settings.speculativeMode != StudioSpeculativeMode.mtp) return false;
+    final backend = _engine.backend;
+    if (backend is! BackendGenerationCapabilitiesSupport) return false;
+    final controls = await (backend as BackendGenerationCapabilitiesSupport)
+        .generationCapabilities();
+    if (!controls.speculativeDecodingStrategies.contains(
+      SpeculativeDecodingStrategy.mtp,
+    )) {
+      return false;
+    }
+    final capabilities = LlamaEngineCapabilities(
+      isSupported: true,
+      runtime: LlamaRuntime.liteRtLm,
+      supportsPenalty: controls.penalty,
+      supportsPresencePenalty: controls.presencePenalty,
+      supportsThinkingBudget: controls.thinkingBudget,
+    );
+    final params = resolveTurnGenerationParams(
+      baseGenParams: settings.toGenerationParams(capabilities: capabilities),
+      capabilities: capabilities,
+      hasMediaParts: false,
+      hasResponseFormat: false,
+      effectiveBudgetTokens:
+          settings.thinkingEnabled && settings.thinkingBudgetTokens > 0
+          ? settings.thinkingBudgetTokens
+          : null,
+      explicitThinkingBudgetTokens: settings.thinkingBudgetTokens,
+    );
+    // The first text turn retries without speculation for these penalties
+    // before the LiteRT-LM service creates a native engine.
+    return params.isSpeculativeDecodingEnabled &&
+        params.penalty == const GenerationParams().penalty &&
+        params.presencePenalty == 0;
+  }
+
   @override
   Future<void> unloadModel() {
+    _modelLoadRevision++;
     return _lifecycleLock.synchronized(() async {
       _canPrepareChatPrefix = false;
       await _cancelAndDrainActiveOperation();
@@ -426,6 +525,7 @@ class DirectLlamaInferencePort
             clearAutoTunedFromContextSize: true,
             clearLoadedEngineSignature: true,
             clearPerfContext: true,
+            clearStatusMessage: true,
             clearErrorMessage: true,
           ),
         );
@@ -456,7 +556,16 @@ class DirectLlamaInferencePort
 
   @override
   Stream<StudioTurnEvent> streamTurn(StudioTurnRequest request) async* {
-    if (!_engine.isReady) {
+    if (_lifecycleLock.locked) {
+      final loadRevision = _modelLoadRevision;
+      final cancelRevision = _turnCancelRevision;
+      await _lifecycleLock.synchronized(() {});
+      if (!_isCurrentLoad(loadRevision) ||
+          cancelRevision != _turnCancelRevision) {
+        return;
+      }
+    }
+    if (!isEngineReady) {
       throw LlamaStateException(
         'Load a model in Model Hub before sending a message.',
       );
@@ -1156,8 +1265,9 @@ class DirectLlamaInferencePort
 
   @override
   void cancelGeneration() {
+    _turnCancelRevision++;
     _cancelRequested = true;
-    _engine.cancelGeneration();
+    if (!_preparingTextEngine) _engine.cancelGeneration();
   }
 
   @override
@@ -1166,6 +1276,9 @@ class DirectLlamaInferencePort
       return;
     }
     _isDisposed = true;
+    if (_preparingTextEngine) {
+      await _lifecycleLock.synchronized(() {});
+    }
     await _cancelAndDrainActiveOperation();
     await _engine.dispose();
     await _runtimeStore.dispose();

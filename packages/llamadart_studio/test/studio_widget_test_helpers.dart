@@ -141,6 +141,7 @@ class FakeInferencePort implements StudioInferencePort {
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    bool userInitiated = true,
   }) async {
     _runtime.set(
       _runtime.state.copyWith(
@@ -160,6 +161,7 @@ class FakeInferencePort implements StudioInferencePort {
     required StudioModelDescriptor descriptor,
     required StudioSettings settings,
     required bool isWeb,
+    bool userInitiated = true,
   }) async {}
 
   @override

@@ -415,6 +415,7 @@ void main() {
       'BackendStreamingSpeechToText',
       'BackendStreamingSpeechToTextSession',
       'BackendStreamingSpeechToTextUpdate',
+      'BackendTextChatPreparation',
       'BackendTextToSpeech',
       'BackendTextToSpeechCapabilities',
       'BackendTextToSpeechModel',

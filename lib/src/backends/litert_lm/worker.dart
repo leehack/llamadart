@@ -280,6 +280,13 @@ void runLiteRtLmWorkerForTesting(
               ),
             );
 
+          case LiteRtLmPrepareTextChatRequest():
+            await service.prepareTextChat(
+              message.contextHandle,
+              speculativeDecoding: message.speculativeDecoding,
+            );
+            message.sendPort.send(LiteRtLmDoneResponse());
+
           case LiteRtLmModelFreeRequest():
             message.sendPort.send(const LiteRtLmNativeTeardownStarted());
             service.freeModel(message.modelHandle);
