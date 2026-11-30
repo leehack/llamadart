@@ -403,8 +403,14 @@ use.
 the HTTP stream succeeds, the file's length matches the total the server
 reported (when it reported one for the decoded body; not for gzip-encoded
 responses) and any SHA-256 check passes. A shorter file is kept and resumed;
-a longer one is discarded and downloaded again. A failed or cancelled attempt
-leaves its bytes in `<file>.part` for the next resume.
+a longer one is discarded and downloaded again.
+
+Native downloads write in batches of 1 MiB, while progress reports bytes
+received from the network. On completion, cooperative cancellation, or a
+connection failure, the manager writes any pending bytes before closing the
+file. A paused transfer keeps its pending bytes in memory and can lose them
+if the process is killed. The next attempt always uses the actual `.part`
+file length for its resume offset.
 
 **Resume.** A retry or resume sends an HTTP `Range` request only when the
 partial file has a validator (`ETag` or `Last-Modified`); otherwise it
