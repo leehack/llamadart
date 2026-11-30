@@ -67,7 +67,6 @@ Future<int> runGemma4MtpSmoke(
       ),
     );
 
-    var result = 0;
     Map<String, Object?> mtp;
     try {
       mtp = await _run(
@@ -87,7 +86,6 @@ Future<int> runGemma4MtpSmoke(
         ),
       );
     } catch (error, stackTrace) {
-      result = 1;
       mtp = {
         'error': error.toString(),
         'errorType': error.runtimeType.toString(),
@@ -106,7 +104,7 @@ Future<int> runGemma4MtpSmoke(
         'mtp': mtp,
       }),
     );
-    return result;
+    return mtp.containsKey('errorType') ? 1 : 0;
   } finally {
     await engine.dispose();
   }
@@ -138,7 +136,15 @@ Future<Map<String, Object?>> _run(
 
   final text = output.toString();
   final perf = await engine.getPerformanceContext();
+  final noDraftTokensProposed =
+      params.isSpeculativeDecodingEnabled &&
+      (perf?.speculativeDraftAttempts ?? 0) > 0 &&
+      perf?.speculativeDraftTokens == 0;
   return {
+    if (noDraftTokensProposed) ...{
+      'errorType': 'NoDraftTokensProposed',
+      'error': 'The MTP drafter ran but proposed zero tokens.',
+    },
     'elapsedMs': stopwatch.elapsedMilliseconds,
     'firstTokenLatencyMs': firstTokenLatencyMs,
     'outputChars': text.length,

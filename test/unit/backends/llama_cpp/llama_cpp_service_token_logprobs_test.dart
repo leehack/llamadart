@@ -296,11 +296,17 @@ void main() {
         ),
       ),
       throwsA(
-        isA<LlamaUnsupportedException>().having(
-          (e) => e.message,
-          'message',
-          allOf(contains('topLogprobs'), contains('speculative')),
-        ),
+        isA<LlamaUnsupportedException>()
+            .having(
+              (error) => error.runtimeType,
+              'runtimeType',
+              LlamaUnsupportedException,
+            )
+            .having(
+              (e) => e.message,
+              'message',
+              allOf(contains('topLogprobs'), contains('speculative')),
+            ),
       ),
     );
   });
