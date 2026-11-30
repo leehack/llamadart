@@ -142,6 +142,8 @@ manifest request on Android 12+; see [Android setup](../getting-started/installa
 An accessible OpenCL library does not guarantee GPU initialization or correct
 model output. WebGPU buffer limits remain device-dependent; an automatic CPU
 retry is CPU execution and does not qualify a GPU path.
+See [Pixel 11 Pro XL LiteRT-LM measurements](../guides/performance-tuning#litert-lm-on-pixel-11-pro-xl)
+for the Android CPU/GPU latency and throughput trade-off.
 
 Under `auto`, `gpuLayers: 0` or a CPU or BLAS `preferredBackend` selects the
 CPU on both llama.cpp and LiteRT-LM, and a GPU `preferredBackend` (Vulkan,
