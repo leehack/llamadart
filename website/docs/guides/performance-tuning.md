@@ -137,6 +137,33 @@ phases. C API 1.1.x reports engine creation alone, or zero when that phase
 was not recorded. Compare like runtime versions when measuring load latency.
 [Upstream timer change](https://github.com/google-ai-edge/LiteRT-LM/commit/eefda36067)
 
+### LiteRT-LM on Pixel 11 Pro XL
+
+Studio 0.23.1 RC with LiteRT-LM `v0.20.0` ran the same text prompt with
+Gemma 4 E2B LiteRT-LM INT4 on a Pixel 11 Pro XL (Tensor G6, Android 17).
+The test ran three fresh chats per backend, GPU first, with an 8K context,
+a 128-token cap, temperature 0.30, top-K 64, top-P 0.95, and thinking and tools
+off. Runs used a 180-second cooldown. Android thermal status was 0 before and
+after each turn.
+
+| Studio compute selection | Median estimated decode (tok/s) | Median time to first streamed output (s) | Median Send to completion (s) |
+| --- | ---: | ---: | ---: |
+| CPU | 20.4 | 3.14 | 10.26 |
+| Auto (GPU via OpenCL) | 13.9 | 1.40 | 11.22 |
+
+The decode estimates use visible text retokenized with a Gemma-family GGUF
+tokenizer and the RC's rounded decode timing. Studio reported the selected
+CPU and GPU paths. GPU operator placement was unmeasured. For this prompt,
+GPU streamed the first output sooner and CPU completed the turn sooner.
+Android LiteRT-LM Auto still tries GPU first. The policy is under review in
+[#2453](https://github.com/leehack/llamadart/issues/2453).
+
+A separate diagnostic app on the same phone used the G6-compiled Gemma 4 E2B
+bundle and verified calls to Google's Tensor dispatch. Its median native
+decode rate was 26.6 tok/s and time to first token was 0.148 s after engine
+creation. The diagnostic used a different model artifact and timing boundary.
+Tensor G6 NPU execution in ordinary Studio installs is pending qualification.
+
 ## Generation tuning (`GenerationParams`)
 
 ```dart
@@ -165,10 +192,9 @@ const generationParams = GenerationParams(
   `getCompletionCapabilities()` reports them, and otherwise rejects a non-zero
   value. Native LiteRT-LM applies `presencePenalty` and rejects `minP`;
   LiteRT-LM Web rejects both.
-- `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): lower
-  thresholds flush native worker pieces sooner. A token threshold of one
-  flushes each nonempty worker piece. Chat deltas can still group multiple
-  pieces. Higher thresholds reduce isolate message overhead.
+- `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): Lower
+  thresholds flush native worker pieces sooner. Chat deltas can still group
+  multiple pieces. Higher thresholds reduce isolate message overhead.
 - `reusePromptPrefix` is on by default for native generation. Keep it on for
   multi-turn chat and repeated prompts. Reuse targets evolving prompts with a
   shared prefix; an exact prompt replay is re-ingested to keep output
@@ -185,7 +211,8 @@ chain then selects and accepts the token, preserving greedy output and seeded
 sampling. The benefit depends on how often the model's shortlist passes.
 
 Older runtimes and requests with lazy grammar, a thinking budget, DRY,
-top-n-sigma, Mirostat or requested token logprobs keep their existing paths.
+top-n-sigma, Mirostat, requested token logprobs, or speculative decoding keep
+their existing paths.
 
 ## Speculative decoding
 

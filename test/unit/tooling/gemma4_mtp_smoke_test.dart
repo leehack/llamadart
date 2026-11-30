@@ -36,6 +36,48 @@ void main() {
     });
   }
 
+  for (final (attempts, proposals, expectedCode) in [
+    (1, 0, 1),
+    (0, 0, 0),
+    (1, 2, 0),
+  ]) {
+    test(
+      'MTP exits $expectedCode after $attempts attempts and $proposals proposals',
+      () async {
+        final engine = _SmokeEngine(
+          perf: BackendPerfContextData(
+            loadMs: 0,
+            promptEvalMs: 0,
+            evalMs: 0,
+            sampleMs: 0,
+            promptEvalTokens: 0,
+            evalTokens: 0,
+            sampleCount: 0,
+            reusedGraphs: 0,
+            speculativeDraftAttempts: attempts,
+            speculativeDraftTokens: proposals,
+            speculativeAcceptedDraftTokens: 0,
+          ),
+        );
+        final (code, report) = await _runSmoke([
+          'target.gguf',
+          'draft.gguf',
+        ], engine);
+
+        expect(code, expectedCode);
+        final mtp = report['mtp'] as Map<String, dynamic>;
+        expect(mtp['perf'], containsPair('speculativeDraftTokens', proposals));
+        if (expectedCode == 1) {
+          expect(mtp['errorType'], 'NoDraftTokensProposed');
+          expect(mtp['error'], contains('proposed zero tokens'));
+        } else {
+          expect(mtp, isNot(contains('errorType')));
+        }
+        expect(engine.disposed, isTrue);
+      },
+    );
+  }
+
   test('reports a typed MTP error and exits nonzero', () async {
     final engine = _SmokeEngine(failMtp: true);
     final (code, report) = await _runSmoke(['target.gguf'], engine);
@@ -69,7 +111,9 @@ Future<(int, Map<String, dynamic>)> _runSmoke(
 }
 
 class _SmokeEngine implements LlamaEngine {
-  _SmokeEngine({this.failMtp = false});
+  _SmokeEngine({this.failMtp = false, this.perf});
+
+  final BackendPerfContextData? perf;
 
   final bool failMtp;
   late ModelParams modelParams;
@@ -93,7 +137,8 @@ class _SmokeEngine implements LlamaEngine {
   }
 
   @override
-  Future<BackendPerfContextData?> getPerformanceContext() async => null;
+  Future<BackendPerfContextData?> getPerformanceContext() async =>
+      turns.last == null ? null : perf;
 
   @override
   Stream<LlamaCompletionChunk> create(

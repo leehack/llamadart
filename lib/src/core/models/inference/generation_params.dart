@@ -1210,6 +1210,10 @@ class GenerationParams {
   ///
   /// Lower values improve stream granularity but increase isolate message
   /// overhead. Higher values reduce overhead but emit larger chunks.
+  ///
+  /// A threshold of one flushes each nonempty worker piece. Chat template
+  /// parsing can combine pieces into one delta. Use the terminal chunk's
+  /// usage for completion-token counts when available.
   final int streamBatchTokenThreshold;
 
   /// Native worker chunk flush threshold by byte size.

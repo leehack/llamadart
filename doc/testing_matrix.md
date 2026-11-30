@@ -777,8 +777,9 @@ audio bytes.
 
 `gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
 `--draft-model-path`. Inspect the JSON for plain output and either MTP output
-or an MTP error. The command can exit successfully after reporting an MTP
-error, so use it for manual inspection. For MTP and n-gram performance
+or an MTP error. Omit the drafter path for a target with embedded MTP.
+The smoke exits nonzero with a typed JSON error when the MTP turn fails
+or the drafter runs and proposes zero tokens. For MTP and n-gram performance
 numbers, use `llama-cpp-speculative-benchmark` with
 `--speculative-cases draft-mtp,ngram-simple`, which supersedes the older
 env-var-driven benchmark script. Like every `local-only` row, neither runs in CI.

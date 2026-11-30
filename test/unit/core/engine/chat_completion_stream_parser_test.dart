@@ -13,6 +13,7 @@ import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/chat/completion.dart';
 import 'package:llamadart/src/core/models/chat/completion_chunk.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
+import 'package:llamadart/src/core/models/inference/generation_usage.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
@@ -1743,6 +1744,33 @@ void main() {
         }
       },
     );
+
+    test('Gemma 4 split channels preserve terminal usage', () async {
+      const output = '<|channel>thought\ninternal draft<channel|>The reply.';
+      const usage = LlamaGenerationUsage(promptTokens: 6, completionTokens: 17);
+      final chunks = await ChatCompletionStreamParser.parse(
+        tokenStream: Stream.fromIterable(output.split('')),
+        templateResult: LlamaChatTemplateResult(
+          prompt: 'prompt',
+          format: ChatFormat.gemma4.index,
+        ),
+        parseToolCallsEnabled: true,
+        enableThinking: true,
+        modelName: 'test-model',
+        completionId: 'gemma4-terminal-usage',
+        usage: () => usage,
+        stoppedAtLimit: () => true,
+      ).toList();
+
+      expect(chunks.map((chunk) => chunk.thinking).join(), 'internal draft');
+      expect(chunks.map((chunk) => chunk.text).join(), 'The reply.');
+      for (final chunk in chunks.take(chunks.length - 1)) {
+        expect(chunk.finishReason, isNull);
+        expect(chunk.usage, isNull);
+      }
+      expect(chunks.last.finishReason, LlamaFinishReason.length);
+      expect(chunks.last.usage, same(usage));
+    });
 
     test('debug logging records only parsed output metadata', () async {
       final messages = <String>[];

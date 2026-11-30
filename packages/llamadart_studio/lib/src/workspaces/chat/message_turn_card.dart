@@ -450,7 +450,7 @@ class ActiveStreamingTurnCard extends StatelessWidget {
                       flex: 0,
                       child: StudioPillBadge(
                         label:
-                            '${streamState.liveTokensPerSecond.toStringAsFixed(1)} tok/s · ${streamState.tokensGenerated} tok',
+                            '${streamState.tokensGenerated} ${streamState.tokensGenerated == 1 ? 'update' : 'updates'}',
                         foreground: palette.teal,
                         monospace: true,
                       ),
