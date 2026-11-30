@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as path;
 
@@ -24,6 +25,7 @@ const String _removalLockFileName = '.removal.lock';
 const String _strayRemovalDirectoryName = '.removal';
 const int _metadataSchemaVersion = 1;
 const int _verifiedMarkerSchemaVersion = 1;
+const int _downloadWriteBatchBytes = 1024 * 1024;
 
 /// Native file-backed package-managed model download manager.
 class DefaultModelDownloadManager implements ModelDownloadManager {
@@ -1719,15 +1721,6 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
             restartDepth == 0;
       }
 
-      final output = await downloadFile.open(
-        mode: append ? FileMode.append : FileMode.write,
-      );
-      if (append) {
-        // Write at the offset the Range request asked for, not at the file's
-        // current end: a writer without the entry lock may have extended the
-        // file during the round trip, and its bytes there match the entity.
-        await output.setPosition(existingBytes);
-      }
       var receivedBytes = existingBytes;
       final totalBytes = _totalBytes(response, existingBytes);
       // Guard against a server that accepts the connection then stalls: an idle
@@ -1743,10 +1736,39 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           sink.close();
         },
       );
+      final writeBuffer = Uint8List(_downloadWriteBatchBytes);
+      var bufferedBytes = 0;
+      final output = await downloadFile.open(
+        mode: append ? FileMode.append : FileMode.write,
+      );
       try {
+        if (append) {
+          // Write at the Range offset even if another writer extended the file
+          // during the round trip. Its bytes there match the entity.
+          await output.setPosition(existingBytes);
+        }
         await for (final chunk in body) {
           _throwIfCancelled(options);
-          await output.writeFrom(chunk);
+          var offset = 0;
+          while (offset < chunk.length) {
+            final count = min(
+              chunk.length - offset,
+              writeBuffer.length - bufferedBytes,
+            );
+            writeBuffer.setRange(
+              bufferedBytes,
+              bufferedBytes + count,
+              chunk,
+              offset,
+            );
+            offset += count;
+            bufferedBytes += count;
+            if (bufferedBytes == writeBuffer.length) {
+              // A failed write may already have advanced the file position.
+              bufferedBytes = 0;
+              await output.writeFrom(writeBuffer);
+            }
+          }
           receivedBytes += chunk.length;
           onProgress?.call(
             ModelDownloadProgress(
@@ -1756,7 +1778,14 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           );
         }
       } finally {
-        await output.close();
+        try {
+          // Retry reads the part file length after this attempt closes.
+          if (bufferedBytes > 0) {
+            await output.writeFrom(writeBuffer, 0, bufferedBytes);
+          }
+        } finally {
+          await output.close();
+        }
       }
       _throwIfCancelled(options);
 
