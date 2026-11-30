@@ -196,6 +196,73 @@ void main() {
     expect(backend.cachedTokens, backend.preparedPrompt!.length);
   });
 
+  group('speculative fallback prefix preparation', () {
+    final mtpFailure = LlamaSpeculativeDecodingUnsupportedException(
+      'Speculative session setup failed.',
+      strategies: [SpeculativeDecodingStrategy.mtp],
+    );
+
+    Future<
+      (_PrefixBackend, ModelHubController, ChatWorkspaceController, String)
+    >
+    mtpWorkspace(LlamaUnsupportedException? failure) async {
+      final backend = _PrefixBackend()..speculativeFailure = failure;
+      final (port, assets) = await createPort(backend);
+      final (hub, chat, shell, _) = await _prefixWorkspace(port);
+      await shell.updateSettings(
+        (s) => s.copyWith(speculativeMode: StudioSpeculativeMode.mtp),
+      );
+      await hub.loadCustomModel(pathOrUrl: assets.descriptor.sourceUri);
+      await Future<void>.delayed(Duration.zero);
+      return (backend, hub, chat, assets.descriptor.sourceUri);
+    }
+
+    test('skips preparation under MTP until the plain fallback', () async {
+      final (backend, hub, chat, path) = await mtpWorkspace(mtpFailure);
+      expect(backend.preparations, 0);
+
+      await chat.sendMessage('Hello!');
+      expect(backend.recordedSpeculativeFlags, <bool>[true, false]);
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.preparations, 0);
+
+      await chat.createConversation();
+      await backend.started.future.timeout(const Duration(seconds: 2));
+      expect(backend.preparations, 1);
+      await chat.sendMessage('Again.');
+      expect(backend.cachedTokens, backend.preparedPrompt!.length);
+
+      await hub.loadCustomModel(pathOrUrl: path);
+      await chat.createConversation();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.preparations, 1);
+      expect(backend.preparedPrompt, isNull);
+    });
+
+    test('does not prepare while MTP decoding works', () async {
+      final (backend, _, chat, _) = await mtpWorkspace(null);
+      await chat.sendMessage('Hello!');
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.recordedSpeculativeFlags, <bool>[true]);
+      await chat.createConversation();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.preparations, 0);
+    });
+
+    test(
+      'does not prepare after a non-speculative unsupported error',
+      () async {
+        final (backend, _, chat, _) = await mtpWorkspace(
+          LlamaUnsupportedException('This native build lacks the API.'),
+        );
+        await chat.sendMessage('Hello!');
+        await chat.createConversation();
+        await Future<void>.delayed(Duration.zero);
+        expect(backend.preparations, 0);
+      },
+    );
+  });
+
   final gemmaPath = Platform.environment['STUDIO_PREFIX_GEMMA_GGUF'];
   test(
     'Gemma 4 first Chat turn reuses the prefix with matching greedy text',
@@ -610,6 +677,11 @@ class _PrefixBackend extends _MetricsBackend {
     List<LlamaContentPart>? parts,
   }) {
     if (params.maxTokens != 0) {
+      recordedSpeculativeFlags.add(params.speculativeDecoding);
+      final failure = speculativeFailure;
+      if (params.speculativeDecoding && failure != null) {
+        return Stream.error(failure);
+      }
       if (hold) expect(cancelled, isTrue);
       final prefix = preparedPrompt;
       if (params.reusePromptPrefix &&

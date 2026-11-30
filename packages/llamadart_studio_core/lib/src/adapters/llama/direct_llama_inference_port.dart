@@ -50,6 +50,7 @@ class DirectLlamaInferencePort
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
   bool _canPrepareChatPrefix = false;
+  bool _speculativeFallbackActive = false;
   int _prefixEpoch = 0;
   TextGenerationTask? _prefixTask;
 
@@ -144,6 +145,9 @@ class DirectLlamaInferencePort
   @override
   bool get supportsChatPrefixPreparation =>
       _canPrepareChatPrefix && isEngineReady;
+
+  @override
+  bool get speculativeFallbackActive => _speculativeFallbackActive;
 
   @override
   void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false}) {
@@ -290,6 +294,7 @@ class DirectLlamaInferencePort
   }) {
     return _lifecycleLock.synchronized(() async {
       _canPrepareChatPrefix = false;
+      _speculativeFallbackActive = false;
       await _cancelAndDrainActiveOperation();
 
       _runtimeStore.update(
@@ -414,6 +419,7 @@ class DirectLlamaInferencePort
   Future<void> unloadModel() {
     return _lifecycleLock.synchronized(() async {
       _canPrepareChatPrefix = false;
+      _speculativeFallbackActive = false;
       await _cancelAndDrainActiveOperation();
       if (!_engine.isReady) {
         _runtimeStore.update(
@@ -742,6 +748,9 @@ class DirectLlamaInferencePort
               (genParams.speculativeDecoding ||
                   genParams.speculativeDecodingConfig != null)) {
             retriedWithoutSpeculative = true;
+            if (error is LlamaSpeculativeDecodingUnsupportedException) {
+              _speculativeFallbackActive = true;
+            }
             genParams = genParams.copyWith(
               speculativeDecoding: false,
               clearSpeculativeDecodingConfig: true,

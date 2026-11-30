@@ -104,15 +104,23 @@ class ChatWorkspaceController {
   }
 
   void _refreshChatPrefix() {
-    if (!_preparePrefixUntilSend || !_inference.runtimeStore.state.isReady) {
+    if (!_inference.runtimeStore.state.isReady) return;
+    final inference = _inference as StudioChatPrefixPreparation;
+    final conversation = state.activeConversation;
+    // Plain decoding after a speculative fallback reuses a prefix, so an empty
+    // chat is worth preparing even after the first Send ended the post-load
+    // warmup.
+    final fallbackKnown = inference.speculativeFallbackActive;
+    final awaitingFirstTurn = conversation?.activeBranch.isEmpty ?? false;
+    if (!_preparePrefixUntilSend && !(fallbackKnown && awaitingFirstTurn)) {
       return;
     }
-    final conversation = state.activeConversation;
     final settings = _shell.currentSettings;
     final canPrepare =
         conversation != null &&
         !settings.includeWorkspaceContextInChat &&
-        settings.speculativeMode == StudioSpeculativeMode.off &&
+        (settings.speculativeMode == StudioSpeculativeMode.off ||
+            fallbackKnown) &&
         state.pendingAttachments.isEmpty &&
         !conversation.activeBranch.any(
           (message) => message.attachments.isNotEmpty,
@@ -130,15 +138,12 @@ class ChatWorkspaceController {
     );
     if (prefix == _preparedPrefix) return;
     _preparedPrefix = prefix;
-    (_inference as StudioChatPrefixPreparation).prepareChatPrefix(
-      system,
-      enableThinking: prefix.thinking,
-    );
+    inference.prepareChatPrefix(system, enableThinking: prefix.thinking);
   }
 
   void _stopPreparingChatPrefix() {
-    if (!_preparePrefixUntilSend) return;
     _preparePrefixUntilSend = false;
+    if (_preparedPrefix == null) return;
     _preparedPrefix = null;
     (_inference as StudioChatPrefixPreparation).prepareChatPrefix(null);
   }
