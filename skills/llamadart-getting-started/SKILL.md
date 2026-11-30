@@ -122,7 +122,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   draft strategies need `draftModel` or throw `LlamaArgumentException` at start.
   Catch `LlamaSpeculativeDecodingUnsupportedException` when native llama.cpp
   cannot initialize the speculative session. Its `strategies` identify the
-  attempted strategies. It extends `LlamaUnsupportedException`.
+  attempted strategies. Validation failures for unsupported options or a
+  missing native speculative API throw `LlamaUnsupportedException`.
 - KV-state save/load is not an exact generation checkpoint. On native
   llama.cpp, an exact restored prompt with prefix reuse re-evaluates its final
   token; scores and continuation may differ from full-prompt evaluation. The

@@ -188,7 +188,8 @@ in production.
   When the native runtime cannot initialize a speculative session for the
   model and context, generation throws
   `LlamaSpeculativeDecodingUnsupportedException`. Its `strategies` field
-  identifies the attempted strategies. It extends `LlamaUnsupportedException`.
+  identifies the attempted strategies. Validation failures for unsupported
+  options or a missing native speculative API throw `LlamaUnsupportedException`.
 - WebGPU: the same configs, with bridge assets whose
   `getCompletionCapabilities()` reports the strategy. `draftModel` is a remote
   `ModelSource` whose URL the runtime fetches, the n-gram cache paths are
