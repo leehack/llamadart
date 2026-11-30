@@ -5,7 +5,7 @@ This document covers the major breaking upgrade paths.
 ## `0.22.x` -> `0.23.0`: llama.cpp v1.1.0 runtime and Apple companions
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
-  `0.23.x` companions require `llamadart: '>=0.23.0 <0.24.0'`, and the
+  `0.23.0` companions require `llamadart: '>=0.23.0 <0.24.0'`, and the
   `0.22.x` companions require `<0.23.0`, so pub refuses a mixed pairing. The
   `0.22.x` llama.cpp companion pins `llamadart-native` `v1.0.0-4`; `v1.1.0`
   changes by-value struct layouts, so no `v1.0.0` Apple build is admitted. If a
