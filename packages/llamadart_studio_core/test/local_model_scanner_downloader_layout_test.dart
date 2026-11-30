@@ -80,6 +80,42 @@ void main() {
     },
   );
 
+  for (final (otherRepo, otherRevision) in [
+    ('b/Foo-VL', 'main'),
+    ('a/Foo-VL', 'v1'),
+  ]) {
+    test('prefers the named projector from its own source over '
+        '$otherRepo@$otherRevision', () async {
+      const filename = 'mmproj-Foo-VL-7B-f16.gguf';
+      final weights = await cache('a/Foo-VL', 'Foo-VL-7B-Q4_K_M.gguf');
+      final ownProjector = await cache('a/Foo-VL', filename);
+      final otherProjector = await cache(
+        otherRepo,
+        filename,
+        revision: otherRevision,
+      );
+      final handle = await File(otherProjector).open(mode: FileMode.append);
+      try {
+        await handle.truncate(_assetBytes + 1);
+      } finally {
+        await handle.close();
+      }
+
+      final model = (await scanner.scan()).standaloneModels.single;
+      expect(model.sourceUri, weights);
+      expect(model.projectorCompanion?.sourceUri, ownProjector);
+    });
+  }
+
+  test('keeps the scan-wide name match ahead of a generic projector', () async {
+    await cache('a/Foo-VL', 'Foo-VL-7B-Q4_K_M.gguf');
+    await cache('a/Foo-VL', 'mmproj-F16.gguf');
+    final named = await cache('b/Foo-VL', 'mmproj-Foo-VL-7B-f16.gguf');
+
+    final model = (await scanner.scan()).standaloneModels.single;
+    expect(model.projectorCompanion?.sourceUri, named);
+  });
+
   for (final (description, projectorRepo, revision) in [
     ('another repository', 'b/Foo-VL', 'main'),
     ('another revision', 'a/Foo-VL', 'v1'),
@@ -97,6 +133,51 @@ void main() {
       expect(model.projectorCompanion?.sourceUri, projector);
     });
   }
+
+  test('orders scan-wide projector matches deterministically', () async {
+    await cache('a/Foo-VL', 'Foo-VL-7B-Q4_K_M.gguf');
+    final earlier = Directory(p.join(root.path, 'a'));
+    final later = Directory(p.join(root.path, 'z'));
+    await earlier.create();
+    await later.create();
+
+    final older = DateTime.utc(2024, 1, 1);
+    final newer = DateTime.utc(2024, 1, 2);
+    final first = File(p.join(earlier.path, 'mmproj-Foo-VL-7B-f16.gguf'));
+    final second = File(p.join(later.path, 'MMPROJ-FOO-VL-7B-F16.GGUF'));
+
+    Future<void> writeProjector(File file, int size, DateTime modified) async {
+      final handle = await file.open(mode: FileMode.write);
+      try {
+        await handle.truncate(size);
+      } finally {
+        await handle.close();
+      }
+      await file.setLastModified(modified);
+    }
+
+    Future<String?> selectedProjector() async {
+      final result = await scanner.scan(
+        extraDirectories: <String>[later.path, earlier.path, root.path],
+      );
+      return result.standaloneModels.single.projectorCompanion?.sourceUri;
+    }
+
+    scanner = LocalModelScanner();
+    await writeProjector(second, _assetBytes, newer);
+    await writeProjector(first, _assetBytes + 1, older);
+    expect(await selectedProjector(), first.path, reason: 'larger file');
+
+    await writeProjector(first, _assetBytes, older);
+    expect(await selectedProjector(), second.path, reason: 'newer file');
+
+    await second.setLastModified(older);
+    expect(await selectedProjector(), first.path, reason: 'earlier path');
+
+    final otherName = File(p.join(later.path, 'MMPROJ-FOO-VL-7B-Q8_0.GGUF'));
+    await writeProjector(otherName, _assetBytes + 1, newer);
+    expect(await selectedProjector(), first.path, reason: 'earlier filename');
+  });
 
   for (final model in CuratedModelCatalog.models) {
     final primary = model.primarySource(isWeb: false);
