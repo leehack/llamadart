@@ -62,6 +62,7 @@ class NativeLlamaBackend
         BackendGenerationLimitReporting,
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
+        BackendTokenPromptGeneration,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
         BackendToolResultMedia,
@@ -690,6 +691,13 @@ class NativeLlamaBackend
   }) => _generate(contextHandle, prompt, params, parts: parts);
 
   @override
+  Stream<List<int>> generateFromTokens(
+    int contextHandle,
+    List<int> tokenIds,
+    GenerationParams params,
+  ) => _generate(contextHandle, null, params, tokenIds: tokenIds);
+
+  @override
   bool get supportsPromptPenaltiesWithGrammar => true;
 
   @override
@@ -725,8 +733,9 @@ class NativeLlamaBackend
 
   Stream<List<int>> _generate(
     int contextHandle,
-    String prompt,
+    String? prompt,
     GenerationParams params, {
+    List<int>? tokenIds,
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
     bool countPromptTokensInPenalties = false,
@@ -766,6 +775,7 @@ class NativeLlamaBackend
         parts,
         chatMediaMarker,
         countPromptTokensInPenalties,
+        tokenIds,
       );
     }
 
@@ -816,11 +826,12 @@ class NativeLlamaBackend
     StreamController<List<int>> controller,
     Stream<List<int>> stream,
     int contextHandle,
-    String prompt,
+    String? prompt,
     GenerationParams params,
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
     bool countPromptTokensInPenalties,
+    List<int>? tokenIds,
   ) {
     final rp = _openResponsePort();
 
@@ -883,16 +894,24 @@ class NativeLlamaBackend
     try {
       _dispatchRequest(
         rp,
-        GenerateRequest(
-          contextHandle,
-          prompt,
-          params,
-          cancelToken.address,
-          rp.sendPort,
-          parts: parts,
-          chatMediaMarker: chatMediaMarker,
-          countPromptTokensInPenalties: countPromptTokensInPenalties,
-        ),
+        tokenIds == null
+            ? GenerateRequest(
+                contextHandle,
+                prompt!,
+                params,
+                cancelToken.address,
+                rp.sendPort,
+                parts: parts,
+                chatMediaMarker: chatMediaMarker,
+                countPromptTokensInPenalties: countPromptTokensInPenalties,
+              )
+            : GenerateRequest.fromTokens(
+                contextHandle,
+                tokenIds,
+                params,
+                cancelToken.address,
+                rp.sendPort,
+              ),
       );
       _stalePerformanceContexts.remove(contextHandle);
     } catch (error, stackTrace) {

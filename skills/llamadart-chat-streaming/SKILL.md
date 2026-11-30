@@ -40,6 +40,12 @@ modalities and speculative strategies before offering them.
     the chat template, except on LiteRT-LM Web, which sends the prompt as one
     user turn through the bundle's template (`@litert-lm/core@0.20.0` has no
     raw streaming route), so never pass it a `chatTemplate()`-rendered prompt.
+  - `engine.generateFromTokens(ids)` for exact vocabulary IDs on native
+    llama.cpp decoder-only GGUFs. Check `supportsTokenPromptGeneration`. The
+    caller supplies any BOS or other special IDs. For an exact prefill
+    measurement, set `GenerationParams(maxTokens: 0, reusePromptPrefix: false)`,
+    drain the stream, and read `getPerformanceContext().promptEvalTokens`.
+    Speculation, Web and LiteRT-LM throw `LlamaUnsupportedException`.
 - Opt in with the portable `LlamaBackend.withTextHistory()` factory, or the
   direct Web `LiteRtLmBackend.withTextHistory()` factory, for ordered
   system/user/assistant text through

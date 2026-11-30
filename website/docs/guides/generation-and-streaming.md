@@ -4,9 +4,10 @@ sidebar_label: Generation and streaming
 description: Stream tokens with generate, create and ChatSession; use structured JSON output, thinking budgets, operation observers, cancellation and tokenization helpers.
 ---
 
-`llamadart` exposes three generation entry points:
+`llamadart` exposes four generation entry points:
 
 - `engine.generate(prompt)` for raw prompt strings.
+- `engine.generateFromTokens(ids)` for exact token ID prompts.
 - `engine.create(messages)` for stateless, chat-template aware completions.
 - `ChatSession.create(parts)` for stateful, multi-turn chat with automatic
   history management.
@@ -16,6 +17,7 @@ description: Stream tokens with generate, create and ChatSession; use structured
 | API | Template-aware? | Keeps history? | Use when |
 | --- | --- | --- | --- |
 | `engine.generate(prompt)` | No | No | You already rendered the final raw prompt, or you are benchmarking, testing prefix-cache/state flows, or doing other low-level runtime work. |
+| `engine.generateFromTokens(ids)` | No | No | You already have model vocabulary IDs or need to prefill an exact number of tokens. |
 | `engine.create(messages)` | Yes | No | You have the complete `List<LlamaChatMessage>` for each request, such as an OpenAI-compatible server, a one-shot completion, or an app that owns its transcript. |
 | `ChatSession.create(parts)` | Yes | Yes | You are building a multi-turn chat UI/CLI and want the SDK to append user/assistant turns, apply the system prompt, and trim history as the context grows. |
 
@@ -54,6 +56,42 @@ media alongside `LlamaToolResultContent` under another role. Session context
 budgeting applies the same check to history. Tool images go in
 `LlamaToolResultContent.content` instead, where the engine reports them; see
 [tool-result media](./tool-calling#tool-result-media).
+
+## Exact token prompts
+
+Check `(await engine.capabilities).supportsTokenPromptGeneration` after load.
+The built-in path requires a native llama.cpp decoder-only GGUF. Web, LiteRT-LM
+and requests with speculative decoding throw `LlamaUnsupportedException` on
+the stream. The API accepts a list of vocabulary IDs. Supply BOS, EOS and
+other special IDs explicitly when needed. The engine snapshots the IDs at
+call time, preserves repeats and order, and skips templates and tokenization.
+
+An empty list or an out-of-vocabulary ID throws `LlamaArgumentException`.
+A prompt beyond the allocated context throws `LlamaContextException` before
+any prefill. At the exact context limit, prefill succeeds and there is no
+room for generated tokens. Cancellation works through
+`engine.cancelGeneration()` or the stream subscription.
+
+For an exact 256-token CPU prefill, load a GGUF with
+`ModelParams(preferredBackend: GpuBackend.cpu, gpuLayers: 0, contextSize: 256,
+numberOfThreads: 2, numberOfThreadsBatch: 2)` and run:
+
+```dart
+final id = (await engine.tokenize(' hello', addSpecial: false)).last;
+await engine.generateFromTokens(
+  List<int>.filled(256, id),
+  params: const GenerationParams(maxTokens: 0, reusePromptPrefix: false),
+).drain<void>();
+final perf = (await engine.getPerformanceContext())!;
+print('${perf.promptEvalTokens} tokens in ${perf.promptEvalMs} ms');
+```
+
+`maxTokens: 0` performs prefill and ends without sampling, text or a generation
+limit. With prefix reuse enabled, a shared leading prefix or restored KV state
+can avoid work. Observer usage reports the total prompt and cached token counts.
+`getPerformanceContext().promptEvalTokens` counts the IDs actually evaluated,
+including a final ID recomputed after an exact state load. Keep warmups,
+repeats and result aggregation in your app.
 
 ## Eager task handles
 
@@ -263,11 +301,13 @@ before they run. Previous request counters are unavailable for the cancelled
 request, LiteRT-LM validation failures, llama.cpp option-validation failures
 before its counter reset, and failed dispatches. Native llama.cpp resets native
 counters, saved timings and sampler counters before generation, embedding,
-next-token scoring or text-to-speech executes. An embedding batch accumulates
+next-token scoring or text-to-speech executes. Exact-token prefill-only
+requests leave samplers untouched. An embedding batch accumulates
 all its inputs. Request validation failures in the native worker leave
 diagnostics unavailable, while argument checks that fail before dispatch leave
 them unchanged. Rejections during active text-to-speech preserve that request's
-counters. Token counters retain llama.cpp's native minimum of one for
+counters. Token-ID generation reports exact counts for prompt evaluation and
+generated tokens. Other requests retain llama.cpp's native minimum of one for
 `evalTokens` and `promptEvalTokens`, even with no work in that category.
 Embedding and scoring report `0` ms timings because llama.cpp contexts disable
 native perf timing by default. LiteRT-LM still restores diagnostics on
@@ -283,7 +323,9 @@ when the native handle is reused.
 
 Pass observers to `LlamaEngine` to trace, measure or log its work. An observer
 sees chat completions (`create`, `createStructuredJson` and
-`ChatSession.create`), `generate`, `embed`, `embedBatch` and model loads.
+`ChatSession.create`), `generate`, `generateFromTokens`, `embed`, `embedBatch`
+and model loads. Token prompts report `LlamaTokenCompletionOperation`, which
+exposes `promptTokenCount` and delivers text through `onText`.
 
 ```dart
 final class TimingObserver extends LlamaEngineObserver {
@@ -291,7 +333,8 @@ final class TimingObserver extends LlamaEngineObserver {
   LlamaOperationObserver? onStart(LlamaOperation operation) {
     final name = switch (operation) {
       LlamaChatOperation() => 'chat',
-      LlamaTextCompletionOperation() => 'text_completion',
+      LlamaTextCompletionOperation() ||
+      LlamaTokenCompletionOperation() => 'text_completion',
       LlamaEmbeddingsOperation() => 'embeddings',
       LlamaModelLoadOperation() => 'model_load',
       _ => 'other',

@@ -702,6 +702,18 @@
     },
     {
       "surfaces": [
+        "api:LlamaEngine.generateFromTokens",
+        "capability:LlamaEngineCapabilities.supportsTokenPromptGeneration",
+        "matrix:Exact token prompts"
+      ],
+      "exemption": {
+        "id": "exact-token-prompts",
+        "reason": "The text pack sends strings. Synthetic GGUF tests capture exact IDs and positions at native decode and cover prefill-only, KV reuse, state restore, cancellation and overflow. A local Stories15M CPU test compares the integer prompt with upstream llama-server. VM and Chrome prove unsupported routing. There is no versioned token-ID validation profile.",
+        "issue": "https://github.com/leehack/llamadart/issues/2156"
+      }
+    },
+    {
+      "surfaces": [
         "capability:LlamaEngineCapabilities.supportsToolCalling"
       ],
       "pack": "tools"
