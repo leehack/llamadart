@@ -2019,6 +2019,8 @@ void main() {
           runner.caseDeadline(id),
           selected.isEmbedding
               ? const Duration(seconds: 300)
+              : selected.isMultimodalChat && id.startsWith('V')
+              ? const Duration(minutes: 3)
               : extended != null &&
                     ValidationRunner.engineReloadCaseIds.contains(id)
               ? extended
