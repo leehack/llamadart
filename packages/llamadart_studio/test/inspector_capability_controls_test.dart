@@ -73,4 +73,66 @@ void main() {
     expect(npu.enabled, isFalse);
     expect(npu.tooltip, contains('LiteRT-LM'));
   });
+
+  for (final (label, host, g6, reason) in [
+    (
+      'wrong SoC',
+      const StudioTensorNpu.unavailable('Requires Tensor G6'),
+      true,
+      'Requires Tensor G6',
+    ),
+    (
+      'missing dispatch',
+      const StudioTensorNpu.unavailable('Missing dispatch library'),
+      true,
+      'Missing dispatch library',
+    ),
+    (
+      'generic LiteRT',
+      const StudioTensorNpu.available('/app/lib/arm64'),
+      false,
+      'verified Tensor G6 Gemma',
+    ),
+    (
+      'verified G6',
+      const StudioTensorNpu.available('/app/lib/arm64'),
+      true,
+      null,
+    ),
+  ]) {
+    testWidgets('$label controls Tensor NPU selection', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1360, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final descriptor = g6
+          ? CuratedModelCatalog.tensorG6Gemma
+          : CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
+      final deps = await buildTestDeps(
+        tensorNpu: host,
+        inferencePort: FakeInferencePort(
+          snapshot: StudioRuntimeSnapshot(
+            phase: StudioEnginePhase.ready,
+            activeDescriptor: descriptor,
+            activeModelLabel: descriptor.name,
+            capabilities: const LlamaEngineCapabilities(
+              isSupported: true,
+              runtime: LlamaRuntime.liteRtLm,
+            ),
+          ),
+        ),
+      );
+      addTearDown(deps.dispose);
+      await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+      await tester.pumpAndSettle();
+      final selector = tester.widget<SegmentedButton<ComputeDevice>>(
+        find.byWidgetPredicate(
+          (widget) => widget is SegmentedButton<ComputeDevice>,
+        ),
+      );
+      final npu = selector.segments.singleWhere(
+        (segment) => segment.value == ComputeDevice.npu,
+      );
+      expect(npu.enabled, reason == null);
+      expect(npu.tooltip, reason == null ? isNull : contains(reason));
+    });
+  }
 }

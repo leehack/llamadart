@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_coding_workspace.dart';
 import 'shared_prefs_store.dart';
+import 'studio_tensor_npu_host.dart';
 
 /// Assembles all pure-Dart Studio controllers, ports, and native shutdown
 /// coordination for a running `llamadart Studio` instance.
@@ -160,8 +161,10 @@ class StudioDependencies {
       downloadManager: downloadManager,
       localScanner: localScanner,
     );
+    final tensorNpu = await probeStudioTensorNpu();
     final inferencePort = DirectLlamaInferencePort(
       downloadManager: downloadManager,
+      tensorNpu: tensorNpu,
     );
     final speechPort = DirectLlamaSpeechPort();
     final imagePort = DirectLlamaImagePort(
@@ -191,6 +194,7 @@ class StudioDependencies {
       playgroundPort: playgroundPort,
       isWeb: isWebHost,
       isMobile: isMobileHost,
+      tensorNpu: tensorNpu,
       appDataDirectory: appDataPath,
       autoLoadStarterOnFirstLaunch: keyValueStoreOverride == null,
       autoDetectCodingWorkspace: !isWebHost && !isMobileHost,
@@ -212,6 +216,7 @@ class StudioDependencies {
     required StudioPlaygroundPort playgroundPort,
     bool isWeb = false,
     bool isMobile = false,
+    StudioTensorNpu tensorNpu = const StudioTensorNpu.unavailable(),
     String? appDataDirectory,
     bool autoLoadStarterOnFirstLaunch = false,
     bool autoDetectCodingWorkspace = false,
@@ -234,6 +239,7 @@ class StudioDependencies {
       ),
       isWeb: isWeb,
       isMobile: isMobile,
+      tensorNpu: tensorNpu,
       autoLoadStarterOnFirstLaunch: autoLoadStarterOnFirstLaunch,
       onExplicitChatModelLoaded: () => chat.prepareChatPrefixAfterLoad(),
     );

@@ -142,7 +142,10 @@ void main() {
       );
       expect(find.text('Pending first generation'), findsOneWidget);
       expect(find.text('runtime default'), findsOneWidget);
-      expect(find.text('NPU'), findsOneWidget);
+      expect(
+        find.text('NPU requested · TPU execution unverified'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining(
           'NPU placement is not confirmed',

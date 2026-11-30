@@ -40,7 +40,12 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
         autoTunedFrom != null && autoTunedFrom != requestedContext;
     final gpuLayers = report?.gpuLayers ?? runtime.resolvedGpuLayers;
     final rows = <(String, String)>[
-      ('Backend', report?.backendName ?? runtime.backendName),
+      (
+        'Backend',
+        StudioTensorNpu.isTensorModel(runtime.activeDescriptor)
+            ? 'LiteRT-LM'
+            : report?.backendName ?? runtime.backendName,
+      ),
       if (report != null) ...[
         ('Device', _deviceLabel(report)),
         ('Threads (decode / batch)', _threadsLabel(report)),
@@ -175,6 +180,9 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
   }
 
   static String _deviceLabel(LlamaLoadReport report) {
+    if (report.requestedDevice == ComputeDevice.npu) {
+      return 'NPU requested · TPU execution unverified';
+    }
     String displayName(ComputeDevice device) =>
         device == ComputeDevice.auto ? 'Auto' : device.name.toUpperCase();
     final applied = displayName(report.device);

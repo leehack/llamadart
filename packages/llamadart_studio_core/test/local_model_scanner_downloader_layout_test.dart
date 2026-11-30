@@ -185,6 +185,17 @@ void main() {
 
     test('claims ${model.id} in the download manager layout', () async {
       final primaryFile = await _writeCacheFile(root, primary);
+      if (StudioTensorNpu.isTensorModel(model)) {
+        final wrongSize = await scanner.scan();
+        expect(wrongSize.curatedAssetsById, isEmpty);
+        expect(wrongSize.standaloneModels, isEmpty);
+        final fixture = await primaryFile.open(mode: FileMode.append);
+        try {
+          await fixture.truncate(model.sizeBytes);
+        } finally {
+          await fixture.close();
+        }
+      }
       final companionPaths = <String, String>{
         for (final companion in model.companions)
           companion.role: (await _writeCacheFile(

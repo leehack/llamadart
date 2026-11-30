@@ -1,9 +1,73 @@
+import java.security.MessageDigest
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+abstract class StageGoogleTensorDispatch : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val archive: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val libraries: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val aar = archive.singleFile
+        check(aar.length() == 689_114L && sha256(aar.readBytes()) ==
+            "944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7") {
+            "Google Tensor LiteRT 2.4.1 AAR failed integrity verification."
+        }
+        ZipFile(aar).use { zip ->
+            fun copyEntry(name: String, destination: File, digest: String) {
+                val entry = checkNotNull(zip.getEntry(name)) { "Missing $name in Google Tensor AAR." }
+                val content = zip.getInputStream(entry).use { it.readBytes() }
+                check(sha256(content) == digest) { "Google Tensor AAR entry $name failed integrity verification." }
+                destination.parentFile.mkdirs()
+                destination.writeBytes(content)
+            }
+            copyEntry(
+                "jni/arm64-v8a/libLiteRtDispatch_GoogleTensor.so",
+                libraries.file("arm64-v8a/libLiteRtDispatch_GoogleTensor.so").get().asFile,
+                "c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b",
+            )
+            val noticeDir = assets.dir("llamadart_notices/google_tensor").get()
+            copyEntry("LICENSE", noticeDir.file("LICENSE").asFile,
+                "71c6915d04265772a0339bed47276942c678b45cc01534210ebe6984fd1aec65")
+            copyEntry("THIRD_PARTY_NOTICE.txt", noticeDir.file("THIRD_PARTY_NOTICE.txt").asFile,
+                "e1a57d3c031a43f9df1381bbb7806053f49b9ff7d770e69287160d77d387809e")
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+}
+
+val npuStage = System.getenv("LLAMADART_VALIDATION_NPU_STAGE")
+val googleTensorAar by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val stageGoogleTensorDispatch = tasks.register<StageGoogleTensorDispatch>("stageGoogleTensorDispatch") {
+    archive.from(googleTensorAar)
+    libraries.set(layout.buildDirectory.dir("generated/googleTensorDispatch/jniLibs"))
+    assets.set(layout.buildDirectory.dir("generated/googleTensorDispatch/assets"))
+}
+
+androidComponents.onVariants { variant ->
+    // Validation kits own the dispatch bytes for their exact reference comparison.
+    if (npuStage == null) {
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(stageGoogleTensorDispatch, StageGoogleTensorDispatch::libraries)
+        variant.sources.assets?.addGeneratedSourceDirectory(stageGoogleTensorDispatch, StageGoogleTensorDispatch::assets)
+    }
 }
 
 val keystoreProperties = Properties()
@@ -62,6 +126,9 @@ android {
     namespace = "dev.llamadart.studio"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "28.2.13676358"
+    // LiteRT scans the installed directory for dispatch libraries.
+    packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols += "**/libLiteRtDispatch_GoogleTensor.so"
     // Flutter excludes dev plugins from release dependencies and registration.
     // Select both halves explicitly, without changing ordinary release inputs.
     sourceSets.getByName("main").java.srcDir(
@@ -79,26 +146,22 @@ android {
         }
         // The owned PIE must be executable in nativeLibraryDir, and all paths
         // must retain the exact admitted archive bytes for native/public pairing.
-        packaging.jniLibs.useLegacyPackaging = true
         packaging.jniLibs.keepDebugSymbols += "**/*.so"
     }
     val consumerProfileStage = System.getenv("LLAMADART_ANDROID_CONSUMER_PROFILE_STAGE")
     if (consumerProfileStage != null) {
         sourceSets.getByName("main").assets.srcDir("$consumerProfileStage/assets")
-        packaging.jniLibs.useLegacyPackaging = true
         packaging.jniLibs.keepDebugSymbols += "**/*.so"
         testBuildType = "release"
         buildTypes.getByName("release").proguardFiles("consumer-profile-proguard-rules.pro")
     }
     // The maintained bundle builder provides an isolated, verified staging tree.
-    val npuStage = System.getenv("LLAMADART_VALIDATION_NPU_STAGE")
     if (npuStage != null) {
         sourceSets.getByName("main") {
             assets.srcDir("$npuStage/assets")
             jniLibs.srcDir("$npuStage/jniLibs")
             manifest.srcFile("$npuStage/AndroidManifest.xml")
         }
-        packaging.jniLibs.useLegacyPackaging = true
         packaging.jniLibs.keepDebugSymbols += setOf(
             "**/libLiteRtDispatch_*.so", "**/libLlamadartVendor_*.so", "**/libQnn*.so",
         )
@@ -153,6 +216,7 @@ flutter {
 
 // Match the integration_test plugin bundled with the pinned Flutter SDK.
 dependencies {
+    googleTensorAar("com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1@aar")
     if (releaseAcceptance) {
         "releaseImplementation"(project(":integration_test"))
     }
