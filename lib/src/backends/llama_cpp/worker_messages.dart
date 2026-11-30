@@ -115,8 +115,11 @@ class GenerateRequest extends WorkerRequest {
   /// The handle of the context.
   final int contextHandle;
 
-  /// The input prompt.
-  final String prompt;
+  /// The input prompt for text requests.
+  final String? prompt;
+
+  /// The exact IDs for token prompt requests.
+  final List<int>? tokenIds;
 
   /// Generation parameters.
   final GenerationParams params;
@@ -137,14 +140,26 @@ class GenerateRequest extends WorkerRequest {
   /// Creates a new [GenerateRequest].
   GenerateRequest(
     this.contextHandle,
-    this.prompt,
+    String this.prompt,
     this.params,
     this.cancelTokenAddress,
     super.sendPort, {
     this.parts,
     this.chatMediaMarker,
     this.countPromptTokensInPenalties = false,
-  });
+  }) : tokenIds = null;
+
+  /// Creates a request with exact token IDs and no media parts.
+  GenerateRequest.fromTokens(
+    this.contextHandle,
+    List<int> this.tokenIds,
+    this.params,
+    this.cancelTokenAddress,
+    super.sendPort,
+  ) : prompt = null,
+      parts = null,
+      chatMediaMarker = null,
+      countPromptTokensInPenalties = false;
 }
 
 /// Request to generate an embedding vector.

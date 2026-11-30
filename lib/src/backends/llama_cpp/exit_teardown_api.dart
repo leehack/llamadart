@@ -656,6 +656,18 @@ final class LlamaCppObjectCalls {
 
   final int Function(Pointer<llama_model>) _modelInputWidth;
 
+  /// Whether this model can decode a prompt without an encoder pass.
+  ///
+  /// A runtime without the model shape queries cannot report this capability.
+  bool supportsTokenPromptGeneration(Pointer<llama_model> model) {
+    failures.ensureUsable(model, 'This model');
+    try {
+      return llama_model_has_decoder(model) && !llama_model_has_encoder(model);
+    } on ArgumentError {
+      return false;
+    }
+  }
+
   /// Reads the vocabulary size and the model's suppress tokens, which
   /// generation samplers need.
   ({int vocabSize, List<int> suppressedTokens}) samplingModelInfo(
@@ -1407,7 +1419,7 @@ final class LlamaCppObjectCalls {
   static final LlamaCppObjectCalls upstream = LlamaCppObjectCalls.untracked();
 
   /// Calls llama.cpp directly, as [upstream] does; tests replace its
-  /// [decode], [encode] and [synchronize].
+  /// [decode], [encode], [synchronize] and [samplerSample].
   ///
   /// An asynchronous backend such as Metal may still be computing when
   /// [decode] or [encode] returns. The calls made through these wait for it
@@ -1419,6 +1431,9 @@ final class LlamaCppObjectCalls {
     int Function(Pointer<llama_context> ctx, llama_batch batch) encode =
         llama_encode,
     void Function(Pointer<llama_context> ctx) synchronize = llama_synchronize,
+    int Function(Pointer<llama_sampler>, Pointer<llama_context>, int)
+        samplerSample =
+        llama_sampler_sample,
   }) => LlamaCppObjectCalls._(
     exit: null,
     failures: NativeCallFailures(null, isWindows: false),
@@ -1445,7 +1460,7 @@ final class LlamaCppObjectCalls {
       return status;
     },
     synchronize: synchronize,
-    samplerSample: llama_sampler_sample,
+    samplerSample: samplerSample,
     samplerAccept: llama_sampler_accept,
     samplerInitGrammarLazyPatterns: llama_sampler_init_grammar_lazy_patterns,
     samplerInitDry: llama_sampler_init_dry,

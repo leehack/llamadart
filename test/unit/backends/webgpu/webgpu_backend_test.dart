@@ -9766,6 +9766,21 @@ void main() {
         expect(fake().completionCalls, 0);
       });
 
+      test('rejects exact token prompts on WebGPU before completion', () async {
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.gguf');
+        expect(
+          (await engine.capabilities).supportsTokenPromptGeneration,
+          isFalse,
+        );
+        await expectLater(
+          engine.generateFromTokens([1, 2]),
+          emitsError(isA<LlamaUnsupportedException>()),
+        );
+        expect(fake().completionCalls, 0);
+      });
+
       test('rejects token log-probabilities on WebGPU', () async {
         await loadModel();
         expect(

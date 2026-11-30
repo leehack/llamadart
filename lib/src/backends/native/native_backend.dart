@@ -85,6 +85,7 @@ class NativeAutoBackend
         BackendGenerationLimitSupport,
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
+        BackendTokenPromptGeneration,
         BackendRuntimePromptTokenization,
         BackendDartLogLevel {
   final LlamaBackend Function() _llamaCppFactory;
@@ -343,6 +344,26 @@ class NativeAutoBackend
       prompt,
       params,
       parts: parts,
+    );
+  }
+
+  @override
+  Stream<List<int>> generateFromTokens(
+    int contextHandle,
+    List<int> tokenIds,
+    GenerationParams params,
+  ) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendTokenPromptGeneration) {
+      throw LlamaUnsupportedException(
+        'The selected native runtime does not accept token prompts. '
+        'Load a native llama.cpp decoder-only model.',
+      );
+    }
+    return (delegate as BackendTokenPromptGeneration).generateFromTokens(
+      contextHandle,
+      tokenIds,
+      params,
     );
   }
 

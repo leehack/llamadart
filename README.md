@@ -40,6 +40,11 @@ set `GenerationParams(topLogprobs: 5)` after checking
 model's raw distribution, before sampling settings. See
 [runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters).
 
+Use `engine.generateFromTokens(ids)` with a native llama.cpp decoder-only GGUF
+when the prompt must contain exactly the supplied token IDs. For prefill timing,
+set `maxTokens: 0` and `reusePromptPrefix: false` to evaluate every ID without
+sampling. See the [exact-token guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#exact-token-prompts).
+
 Choose [direct llamadart, Genkit, or Flutter Edge AI](https://llamadart.leehack.com/docs/integrations/choosing-an-api)
 for your application. Genkit is a
 [separate package](https://github.com/leehack/llamadart/tree/main/packages/genkit_llamadart);
