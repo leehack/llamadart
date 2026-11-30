@@ -44,6 +44,15 @@ class StudioTurnRequest {
   /// Agent Skills instructions or workspace context).
   final String extraSystemContext;
 
+  /// Joins the system instructions and context exactly as sent to the engine.
+  static String? joinSystemPrompt(String systemPrompt, String extraContext) {
+    final segments = <String>[
+      if (systemPrompt.trim().isNotEmpty) systemPrompt.trim(),
+      if (extraContext.trim().isNotEmpty) extraContext.trim(),
+    ];
+    return segments.isEmpty ? null : segments.join('\n\n');
+  }
+
   /// Optional JSON Schema string enforcing structured output grammar.
   final String? jsonSchema;
 
@@ -238,4 +247,14 @@ abstract interface class StudioInferencePort {
 
   /// Disposes the underlying engine and native resources.
   Future<void> dispose();
+}
+
+/// Optional background preparation of a text chat prompt on an idle engine.
+abstract interface class StudioChatPrefixPreparation
+    implements StudioInferencePort {
+  /// Whether the loaded model and backend can prepare a native text prefix.
+  bool get supportsChatPrefixPreparation;
+
+  /// Prepares [systemPrompt] for the next turn. A null prompt cancels preparation.
+  void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false});
 }

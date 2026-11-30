@@ -24,7 +24,7 @@ part 'direct_llama_inference_helpers.dart';
 /// Production [StudioInferencePort] powered directly by `llamadart`'s
 /// [LlamaEngine], [ChatSession], [LlamaStructuredOutput], and tool loop.
 class DirectLlamaInferencePort
-    implements StudioInferencePort, SharedLlamaEngineProvider {
+    implements StudioChatPrefixPreparation, SharedLlamaEngineProvider {
   /// Creates a [DirectLlamaInferencePort].
   DirectLlamaInferencePort({
     LlamaBackend? backend,
@@ -49,6 +49,9 @@ class DirectLlamaInferencePort
   bool _cancelRequested = false;
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
+  bool _canPrepareChatPrefix = false;
+  int _prefixEpoch = 0;
+  TextGenerationTask? _prefixTask;
 
   /// Underlying `llamadart` [LlamaEngine] (exposed for lifecycle diagnostics;
   /// shared callers should coordinate access via [SharedLlamaEngineProvider]).
@@ -74,6 +77,7 @@ class DirectLlamaInferencePort
   ) async {
     _acquireBusySlot(label);
     try {
+      await _cancelChatPrefix();
       return await action(_engine);
     } finally {
       _releaseBusySlot();
@@ -105,6 +109,7 @@ class DirectLlamaInferencePort
   }
 
   Future<void> _cancelAndDrainActiveOperation() async {
+    await _cancelChatPrefix();
     final done = _activeOperationDone;
     if (done == null) {
       return;
@@ -113,6 +118,79 @@ class DirectLlamaInferencePort
     try {
       await done.future.timeout(const Duration(seconds: 5));
     } catch (_) {}
+  }
+
+  @override
+  bool get supportsChatPrefixPreparation =>
+      _canPrepareChatPrefix && isEngineReady;
+
+  @override
+  void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false}) {
+    final epoch = ++_prefixEpoch;
+    final previous = _prefixTask;
+    previous?.cancel();
+    if (systemPrompt == null || !_isIdleForPrefix) return;
+    unawaited(
+      _prepareChatPrefix(systemPrompt, enableThinking, epoch, previous),
+    );
+  }
+
+  bool get _isIdleForPrefix =>
+      supportsChatPrefixPreparation && !isBusy && !_lifecycleLock.locked;
+
+  Future<void> _prepareChatPrefix(
+    String systemPrompt,
+    bool enableThinking,
+    int epoch,
+    TextGenerationTask? previous,
+  ) async {
+    if (previous != null) await previous.done;
+    if (epoch != _prefixEpoch || !_isIdleForPrefix) return;
+    const marker = 'Studio prefix preparation placeholder 8642';
+    try {
+      // Some templates require a user turn or put the system text inside it.
+      // Keep only the text before the placeholder, and let llama.cpp match IDs.
+      final rendered = await _engine.chatTemplate(
+        [
+          LlamaChatMessage.fromText(
+            role: LlamaChatRole.system,
+            text: systemPrompt,
+          ),
+          const LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: marker,
+          ),
+        ],
+        enableThinking: enableThinking,
+        addAssistant: false,
+        includeTokenCount: false,
+      );
+      if (epoch != _prefixEpoch || !_isIdleForPrefix) return;
+      final systemStart = rendered.prompt.indexOf(systemPrompt);
+      if (systemStart < 0) return;
+      final boundary = rendered.prompt.indexOf(
+        marker,
+        systemStart + systemPrompt.length,
+      );
+      if (boundary < 0) return;
+      final task = _engine.generateTask(
+        rendered.prompt.substring(0, boundary),
+        params: const GenerationParams(maxTokens: 0),
+      );
+      _prefixTask = task;
+      await task.done;
+      if (identical(_prefixTask, task)) _prefixTask = null;
+    } catch (_) {
+      // Unsupported templates must leave ordinary generation available.
+    }
+  }
+
+  Future<void> _cancelChatPrefix() async {
+    _prefixEpoch++;
+    final task = _prefixTask;
+    if (task == null) return;
+    task.cancel();
+    await task.done;
   }
 
   @override
@@ -190,6 +268,7 @@ class DirectLlamaInferencePort
     int? autoTunedFromContextSize,
   }) {
     return _lifecycleLock.synchronized(() async {
+      _canPrepareChatPrefix = false;
       await _cancelAndDrainActiveOperation();
 
       _runtimeStore.update(
@@ -266,6 +345,12 @@ class DirectLlamaInferencePort
         final perf = await _safePerf();
         final loadReport = await _safeLoadReport();
 
+        // Only admit a model architecture qualified for native prefix reuse.
+        _canPrepareChatPrefix =
+            !isWeb &&
+            capabilities.runtime == LlamaRuntime.llamaCpp &&
+            metadata['general.architecture'] == 'gemma4';
+
         _runtimeStore.set(
           StudioRuntimeSnapshot(
             phase: StudioEnginePhase.ready,
@@ -307,6 +392,7 @@ class DirectLlamaInferencePort
   @override
   Future<void> unloadModel() {
     return _lifecycleLock.synchronized(() async {
+      _canPrepareChatPrefix = false;
       await _cancelAndDrainActiveOperation();
       if (!_engine.isReady) {
         _runtimeStore.update(
@@ -361,6 +447,8 @@ class DirectLlamaInferencePort
     _acquireBusySlot('Chat / Agent generation');
     _cancelRequested = false;
     try {
+      await _cancelChatPrefix();
+      if (_cancelRequested) return;
       yield* _streamTurnBody(request);
     } finally {
       _releaseBusySlot();
@@ -374,14 +462,10 @@ class DirectLlamaInferencePort
       capabilities: capabilities,
     );
 
-    final promptSegments = <String>[
-      if (request.systemPrompt.trim().isNotEmpty) request.systemPrompt.trim(),
-      if (request.extraSystemContext.trim().isNotEmpty)
-        request.extraSystemContext.trim(),
-    ];
-    final systemPromptText = promptSegments.isEmpty
-        ? null
-        : promptSegments.join('\n\n');
+    final systemPromptText = StudioTurnRequest.joinSystemPrompt(
+      request.systemPrompt,
+      request.extraSystemContext,
+    );
     final effectiveMaxContext =
         snapshot.resolvedContextSize ?? request.settings.contextSize;
 

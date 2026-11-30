@@ -159,11 +159,13 @@ class ModelHubController {
     HuggingFaceDiscoveryService? hfService,
     StudioModelCatalog modelCatalog = const CuratedStudioModelCatalog(),
     Timer Function(Duration, void Function())? scheduleRetry,
+    void Function()? onExplicitChatModelLoaded,
   }) : _storage = deps.storagePort,
        _inference = deps.inferencePort,
        _shell = deps.shellController,
        _hf = hfService ?? HuggingFaceDiscoveryService(),
        _catalog = modelCatalog,
+       _onExplicitChatModelLoaded = onExplicitChatModelLoaded,
        _scheduleRetry = scheduleRetry ?? Timer.new {
     _progressSub = _storage.progressStream.listen(_onDownloadProgress);
   }
@@ -173,6 +175,7 @@ class ModelHubController {
   final StudioModelHubSettingsPort _shell;
   final HuggingFaceDiscoveryService _hf;
   final StudioModelCatalog _catalog;
+  final void Function()? _onExplicitChatModelLoaded;
   final Timer Function(Duration, void Function()) _scheduleRetry;
 
   static const _retryDelay = Duration(seconds: 5);
@@ -719,6 +722,7 @@ class ModelHubController {
           applyModelPreset: applyModelPreset,
           userInitiated: userInitiated,
         );
+        if (userInitiated && !_disposed) _onExplicitChatModelLoaded?.call();
       } catch (error) {
         _store.update(
           (s) => s.copyWith(
@@ -910,6 +914,7 @@ class ModelHubController {
       );
       await _shell.bootGuard.completeModelLoad();
     }
+    if (!_disposed) _onExplicitChatModelLoaded?.call();
   }
 
   /// Reloads the currently active chat model after hardware/context changes.
@@ -919,6 +924,9 @@ class ModelHubController {
       return;
     }
     await activateChatModel(active, applyModelPreset: false);
+    if (!_disposed && _inference.runtimeStore.state.isReady) {
+      _onExplicitChatModelLoaded?.call();
+    }
   }
 
   /// Unloads the active chat model from memory.

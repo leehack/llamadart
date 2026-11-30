@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -72,6 +73,200 @@ void main() {
     onCompleted?.call(port.runtimeStore.state);
     return events;
   }
+
+  StudioTurnRequest greeting(String system) => StudioTurnRequest(
+    history: [
+      StudioMessage(
+        id: 'user',
+        role: StudioRole.user,
+        text: 'Hello!',
+        createdAt: DateTime.utc(2026),
+      ),
+    ],
+    settings: _settings.copyWith(toolsEnabled: false),
+    systemPrompt: system,
+  );
+
+  test(
+    'the first turn after warmup reuses the whole prepared prefix',
+    () async {
+      final backend = _PrefixBackend();
+      final (port, assets) = await createPort(backend);
+      await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+      expect(port, isA<StudioChatPrefixPreparation>());
+      (port as StudioChatPrefixPreparation).prepareChatPrefix('System. Skill.');
+      await backend.started.future;
+      await Future<void>.delayed(Duration.zero);
+      await port.streamTurn(greeting('System. Skill.')).drain<void>();
+      expect(backend.cachedTokens, backend.preparedPrompt!.length);
+      expect(backend.cachedTokens, greaterThan('System. Skill.'.length));
+    },
+  );
+
+  test('Send cancels and drains in-flight warmup before generating', () async {
+    final backend = _PrefixBackend(hold: true);
+    final (port, assets) = await createPort(backend);
+    await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+    expect(port, isA<StudioChatPrefixPreparation>());
+    (port as StudioChatPrefixPreparation).prepareChatPrefix('System.');
+    await backend.started.future;
+    expect(port.runtimeStore.state.isReady, isTrue);
+    final events = await port.streamTurn(greeting('System.')).toList();
+    expect(events.whereType<StudioTurnCompletedEvent>(), hasLength(1));
+    expect(backend.cancelled, isTrue);
+    expect(backend.cachedTokens, 0);
+  });
+
+  for (final backend in [
+    _PrefixBackend(runtime: LlamaRuntime.liteRtLm),
+    _PrefixBackend(modelArchitecture: 'qwen35'),
+  ]) {
+    test(
+      '${backend.runtime}/${backend.modelArchitecture} skips preparation',
+      () async {
+        final (port, assets) = await createPort(backend);
+        await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+        expect(port.supportsChatPrefixPreparation, isFalse);
+        port.prepareChatPrefix('System.');
+        await Future<void>.delayed(Duration.zero);
+        expect(backend.started.isCompleted, isFalse);
+        await port.streamTurn(greeting('System.')).drain<void>();
+        expect(backend.cachedTokens, 0);
+      },
+    );
+  }
+
+  test('explicit load prepares and refreshes the active Chat prefix', () async {
+    final backend = _PrefixBackend();
+    final (port, assets) = await createPort(backend);
+    final (hub, chat, shell, skills) = await _prefixWorkspace(port);
+    final path = assets.descriptor.sourceUri;
+
+    await hub.activateChatModel(assets.descriptor);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparedPrompt, isNull);
+    await hub.loadCustomModel(pathOrUrl: path);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparedPrompt, contains('dart-flutter-engineer'));
+
+    await chat.updateActivePromptConfig(systemPrompt: 'Custom instructions.');
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparedPrompt, contains('Custom instructions.'));
+    await skills.setSkillEnabled('builtin:dart-flutter-engineer', false);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparedPrompt, isNot(contains('dart-flutter-engineer')));
+
+    final beforeContextChange = backend.preparations;
+    await shell.updateSettings((s) => s.copyWith(contextSize: 8192));
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparations, beforeContextChange + 1);
+    await shell.updateSettings(
+      (s) => s.copyWith(speculativeMode: StudioSpeculativeMode.ngramSimple),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparations, beforeContextChange + 1);
+    await shell.updateSettings(
+      (s) => s.copyWith(speculativeMode: StudioSpeculativeMode.off),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparations, beforeContextChange + 2);
+
+    chat.addPendingAttachment(
+      const StudioAttachment(
+        id: 'image',
+        kind: StudioAttachmentKind.image,
+        name: 'image.png',
+      ),
+    );
+    await chat.updateActivePromptConfig(
+      systemPrompt: 'Instructions after attaching.',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparations, beforeContextChange + 2);
+    chat.removePendingAttachment('image');
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparations, beforeContextChange + 3);
+
+    final nextModel = await File('$path.next.gguf').writeAsString('GGUF');
+    await hub.loadCustomModel(pathOrUrl: nextModel.path);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.preparations, beforeContextChange + 4);
+    expect(backend.preparedPrompt, contains('Instructions after attaching.'));
+    await chat.sendMessage('Hello!');
+    expect(backend.cachedTokens, backend.preparedPrompt!.length);
+  });
+
+  final gemmaPath = Platform.environment['STUDIO_PREFIX_GEMMA_GGUF'];
+  test(
+    'Gemma 4 first Chat turn reuses the prefix with matching greedy text',
+    () async {
+      const prompt = 'Write 100 words about a lighthouse in a storm.';
+      Future<({int evaluated, String text})> turn({required bool warm}) async {
+        final port = DirectLlamaInferencePort();
+        addTearDown(port.dispose);
+        final (hub, chat, shell, _) = await _prefixWorkspace(port);
+        await shell.updateSettings(
+          (s) => s.copyWith(
+            computeDevice: ComputeDevice.cpu,
+            preferredBackend: GpuBackend.cpu,
+            gpuLayers: 0,
+            contextSize: 8192,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+            temperature: 0,
+            maxTokens: 16,
+          ),
+        );
+        if (warm) {
+          await hub.loadCustomModel(pathOrUrl: gemmaPath!);
+          expect(port.runtimeStore.state.isReady, isTrue);
+          expect(port.supportsChatPrefixPreparation, isTrue);
+          final deadline = DateTime.now().add(const Duration(seconds: 20));
+          int? preparedTokens;
+          while (DateTime.now().isBefore(deadline)) {
+            final perf = await port.engine.getPerformanceContext();
+            if (perf != null && perf.promptEvalTokens >= 240) {
+              preparedTokens = perf.promptEvalTokens;
+              break;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+          expect(preparedTokens, 245);
+        } else {
+          await port.loadCustomSource(
+            descriptor: StudioModelDescriptor(
+              id: 'gemma',
+              name: 'Gemma 4 E2B it',
+              description: 'Local prompt reuse fixture',
+              filename: 'gemma.gguf',
+              sourceUri: gemmaPath!,
+              category: StudioModelCategory.chat,
+            ),
+            settings: shell.currentSettings,
+            isWeb: false,
+          );
+        }
+        await chat.sendMessage(prompt);
+        final message = chat.state.activeConversation!.activeBranch.last;
+        final perf = port.runtimeStore.state.perfContext!;
+        expect(message.isError, isFalse);
+        await port.unloadModel();
+        return (evaluated: perf.promptEvalTokens, text: message.text);
+      }
+
+      final cold = await turn(warm: false);
+      final warm = await turn(warm: true);
+      print(
+        'First-turn prompt tokens evaluated: cold=${cold.evaluated}, warm=${warm.evaluated}',
+      );
+      expect(cold.evaluated, 263);
+      expect(warm.evaluated, inInclusiveRange(1, 23));
+      expect(warm.text, cold.text);
+    },
+    skip: gemmaPath == null ? 'Set STUDIO_PREFIX_GEMMA_GGUF.' : false,
+    tags: 'local-only',
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
   test('clears the previous report at the start of a failing reload', () async {
     final backend = _LoadReportingBackend();
@@ -312,6 +507,128 @@ void _expectChunkMetrics(List<StudioTurnEvent> events, int expectedCount) {
   final metrics = _metrics(events);
   expect(metrics.generatedTokens, expectedCount);
   expect(metrics.decodeElapsedMs, inInclusiveRange(1, metrics.elapsedMs));
+}
+
+class _PrefixBackend extends _MetricsBackend {
+  _PrefixBackend({
+    super.runtime = LlamaRuntime.llamaCpp,
+    this.hold = false,
+    this.modelArchitecture = 'gemma4',
+  });
+
+  final bool hold;
+  final String modelArchitecture;
+  final started = Completer<void>();
+  bool cancelled = false;
+  String? preparedPrompt;
+  int cachedTokens = 0;
+  int preparations = 0;
+
+  @override
+  Future<int> modelLoad(String path, ModelParams params) {
+    preparedPrompt = null;
+    return super.modelLoad(path, params);
+  }
+
+  @override
+  Future<Map<String, String>> modelMetadata(int modelHandle) async => {
+    'general.architecture': modelArchitecture,
+    'tokenizer.chat_template':
+        '{% for message in messages %}<|turn>{{ message.role }}\n{{ message.content }}<turn|>\n{% endfor %}'
+        '{% if add_generation_prompt %}<|turn>model\n{% endif %}',
+  };
+
+  @override
+  Future<List<int>> tokenize(
+    int modelHandle,
+    String text, {
+    bool addSpecial = true,
+  }) async => text.codeUnits;
+
+  @override
+  Stream<List<int>> generate(
+    int contextHandle,
+    String prompt,
+    GenerationParams params, {
+    List<LlamaContentPart>? parts,
+  }) {
+    if (params.maxTokens != 0) {
+      if (hold) expect(cancelled, isTrue);
+      final prefix = preparedPrompt;
+      if (params.reusePromptPrefix &&
+          prefix != null &&
+          prompt.startsWith(prefix)) {
+        cachedTokens = prefix.length;
+      }
+      return Stream.value(utf8.encode('Hello.'));
+    }
+    if (!hold) {
+      preparedPrompt = prompt;
+      preparations++;
+      if (!started.isCompleted) started.complete();
+      return const Stream.empty();
+    }
+    late final StreamController<List<int>> controller;
+    controller = StreamController<List<int>>(
+      onListen: started.complete,
+      onCancel: () async {
+        await Future<void>.delayed(Duration.zero);
+        cancelled = true;
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
+  }
+}
+
+Future<
+  (
+    ModelHubController,
+    ChatWorkspaceController,
+    StudioShellController,
+    SkillRegistry,
+  )
+>
+_prefixWorkspace(DirectLlamaInferencePort port) async {
+  final kv = InMemoryKeyValueStore();
+  final shell = StudioShellController(keyValueStore: kv);
+  final skills = SkillRegistry(keyValueStore: kv);
+  final storage = FakeStudioStoragePort();
+  final chat = ChatWorkspaceController(
+    conversationStore: KeyValueConversationStore(kv),
+    inferencePort: port,
+    shellController: shell,
+    skillRegistry: skills,
+    settingsUpdates: shell.store.select((state) => state.settings),
+  );
+  final hub = ModelHubController(
+    deps: StudioStorageAndInferenceDeps(
+      storagePort: storage,
+      inferencePort: port,
+      shellController: shell,
+    ),
+    isWeb: false,
+    isMobile: false,
+    onExplicitChatModelLoaded: chat.prepareChatPrefixAfterLoad,
+  );
+  addTearDown(() async {
+    await hub.dispose();
+    await chat.dispose();
+    await shell.dispose();
+    await skills.dispose();
+    await storage.dispose();
+  });
+  await shell.initialize();
+  await shell.updateSettings(
+    (s) => s.copyWith(
+      thinkingEnabled: false,
+      toolsEnabled: false,
+      autoTuneHardware: false,
+    ),
+  );
+  await skills.initialize();
+  await chat.initialize();
+  return (hub, chat, shell, skills);
 }
 
 class _MetricsBackend extends FakeSpeculativeFallbackBackend
