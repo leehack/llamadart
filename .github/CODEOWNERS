@@ -157,6 +157,7 @@ lib/src/backends/litert_lm/litert_lm_embedding_bindings.dart @leehack
 
 # Studio mobile qualification-only build and resource boundaries.
 /packages/llamadart_studio/tool/build_android_release_acceptance.py @leehack
+/packages/llamadart_studio/tool/verify_android_tensor_dispatch.py @leehack
 /packages/llamadart_studio/tool/build_ios_release_acceptance.py @leehack
 /packages/llamadart_studio/tool/mobile_default_assets.py @leehack
 /packages/llamadart_studio/tool/stage_ios_mobile_default.py @leehack

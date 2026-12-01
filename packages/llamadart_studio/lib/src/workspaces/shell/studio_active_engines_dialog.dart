@@ -21,6 +21,11 @@ class _ActiveEnginesDialog extends StatelessWidget {
                 return StoreBuilder<LabModelState>(
                   store: deps.labModelCoordinator.store,
                   builder: (BuildContext context, LabModelState lab) {
+                    final chatModelLabel = runtime.activeModelLabel ?? 'Loaded';
+                    final chatBackend =
+                        StudioTensorNpu.isTensorModel(runtime.activeDescriptor)
+                        ? 'LiteRT-LM'
+                        : runtime.backendName;
                     final hasSpeech =
                         speech.activeTtsModel != null ||
                         speech.activeSttModel != null;
@@ -70,7 +75,7 @@ class _ActiveEnginesDialog extends StatelessWidget {
                               title: 'Chat & Coding LLM',
                               subtitle: 'Chat, Coding Agent, Prompting',
                               modelLabel: runtime.isReady
-                                  ? '${runtime.activeModelLabel ?? 'Loaded'} · ${runtime.backendName}'
+                                  ? '$chatModelLabel · $chatBackend'
                                   : (runtime.isLoading
                                         ? (runtime.statusMessage ??
                                               'Loading...')

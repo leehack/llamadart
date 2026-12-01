@@ -10,10 +10,13 @@
     <application
         android:label="llamadart Studio"
         android:name="${applicationName}"
+        android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher">
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
+        <uses-native-library android:name="libedgetpu_litert.so" android:required="false" />
+        <uses-native-library android:name="libedgetpu_util.so" android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

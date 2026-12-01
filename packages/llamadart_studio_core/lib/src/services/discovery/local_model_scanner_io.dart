@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/curated_model_catalog.dart';
 import '../../domain/studio_model_descriptor.dart';
+import '../../domain/studio_tensor_npu.dart';
 import '../../ports/model_storage_port.dart';
 import 'local_model_scanner.dart';
 
@@ -123,6 +124,10 @@ class _IoLocalModelScanner implements LocalModelScanner {
       final primaryMatch = byLowerName[descriptor.filename.toLowerCase()];
       if (primaryMatch == null) {
         continue;
+      }
+      if (StudioTensorNpu.isTensorModel(descriptor)) {
+        claimedCuratedFilenames.add(primaryMatch.filename.toLowerCase());
+        if (primaryMatch.sizeBytes != descriptor.sizeBytes) continue;
       }
       final companionSources = <String, ModelSource>{};
       var allCompanionsPresent = true;

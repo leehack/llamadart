@@ -268,8 +268,11 @@ extension _SamplerValidation on ValidationRunner {
       return;
     }
 
+    final dryBreakers = id == 'G17.dry_sequence_breakers'
+        ? profile.fixtures['dry_breaker_discrimination'] as Map
+        : null;
     final greedy = base.copyWith(
-      maxTokens: fixture['max_tokens'] as int,
+      maxTokens: (dryBreakers?['max_tokens'] ?? fixture['max_tokens']) as int,
       topLogprobs: 0,
     );
     Future<List<int>?> sampleIds(GenerationParams params) async {
@@ -284,6 +287,7 @@ extension _SamplerValidation on ValidationRunner {
         greedy,
         evidence,
         sampleIds,
+        dryBreakers,
       );
       return;
     }
@@ -326,6 +330,7 @@ extension _SamplerValidation on ValidationRunner {
     GenerationParams greedy,
     Map<String, dynamic> evidence,
     Future<List<int>?> Function(GenerationParams) sampleIds,
+    Map? dryBreakers,
   ) async {
     final fixture = profile.fixtures['extended_sampler_controls'] as Map;
     final variants = profile.fixtures['sampler_variants'] as Map;
@@ -390,7 +395,7 @@ extension _SamplerValidation on ValidationRunner {
         SamplerControl.dry,
         dry(),
         dry().copyWith(
-          drySequenceBreakers: (variants['dry_sequence_breakers'] as List)
+          drySequenceBreakers: (dryBreakers!['dry_sequence_breakers'] as List)
               .cast<String>(),
         ),
       ),
@@ -411,6 +416,9 @@ extension _SamplerValidation on ValidationRunner {
 
     if (baseline.temp == 0) {
       evidence.addAll(await trial(baseline, variant));
+      if (dryBreakers != null) {
+        evidence['dry_off_tokens'] = await sampleIds(greedy);
+      }
       return;
     }
     if (id == 'G11.top_n_sigma' || mirostatV1) {

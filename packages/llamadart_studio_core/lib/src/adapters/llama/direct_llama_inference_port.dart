@@ -10,6 +10,7 @@ import '../../domain/studio_message.dart';
 import '../../domain/studio_model_descriptor.dart';
 import '../../domain/studio_runtime_snapshot.dart';
 import '../../domain/studio_settings.dart';
+import '../../domain/studio_tensor_npu.dart';
 import '../../domain/studio_tool_execution_exception.dart';
 import '../../ports/engine_lease_port.dart';
 import '../../ports/inference_port.dart';
@@ -31,7 +32,9 @@ class DirectLlamaInferencePort
     ModelDownloadManager? downloadManager,
     StudioToolCatalog? toolCatalog,
     SystemMemoryReader systemMemoryReader = readSystemMemory,
-  }) : _systemMemoryReader = systemMemoryReader,
+    StudioTensorNpu tensorNpu = const StudioTensorNpu.unavailable(),
+  }) : _tensorNpu = tensorNpu,
+       _systemMemoryReader = systemMemoryReader,
        _engine = LlamaEngine(
          backend ?? LlamaBackend.withTextHistory(),
          modelDownloadManager: downloadManager,
@@ -39,6 +42,7 @@ class DirectLlamaInferencePort
        _toolCatalog = toolCatalog ?? StudioToolRegistry();
 
   final SystemMemoryReader _systemMemoryReader;
+  final StudioTensorNpu _tensorNpu;
   final LlamaEngine _engine;
   final StudioToolCatalog _toolCatalog;
   final StateStore<StudioRuntimeSnapshot> _runtimeStore =
@@ -265,6 +269,7 @@ class DirectLlamaInferencePort
       settings: settings,
       isWeb: isWeb,
       autoTunedFromContextSize: autoTunedFromContextSize,
+      verifiedPrimarySha256: assets.verifiedPrimarySha256,
     );
   }
 
@@ -292,6 +297,7 @@ class DirectLlamaInferencePort
     required StudioSettings settings,
     required bool isWeb,
     int? autoTunedFromContextSize,
+    String? verifiedPrimarySha256,
   }) {
     return _lifecycleLock.synchronized(() async {
       _canPrepareChatPrefix = false;
@@ -323,10 +329,18 @@ class DirectLlamaInferencePort
               ? effectiveBytes
               : settings.modelBytesHint,
         );
-        final params = tunedSettings.toModelParams(
-          format: descriptor.format,
+        final tensorParams = _tensorNpu.modelParams(
+          descriptor: descriptor,
+          settings: tunedSettings,
           isWeb: isWeb,
+          verifiedPrimarySha256: verifiedPrimarySha256,
         );
+        final params =
+            tensorParams ??
+            tunedSettings.toModelParams(
+              format: descriptor.format,
+              isWeb: isWeb,
+            );
 
         final check = await _engine.checkLoad(model, params: params);
         if (check.status == LlamaLoadCheckStatus.unsupported) {
@@ -355,7 +369,10 @@ class DirectLlamaInferencePort
           },
         );
 
-        final capabilities = await _engine.capabilities;
+        final runtimeCapabilities = await _engine.capabilities;
+        final capabilities = tensorParams == null
+            ? runtimeCapabilities
+            : StudioTensorNpu.textChatCapabilities(runtimeCapabilities);
         final backendName = await _safeString(_engine.getBackendName, 'Auto');
         final availableBackends = await _safeString(
           _engine.getAvailableBackends,

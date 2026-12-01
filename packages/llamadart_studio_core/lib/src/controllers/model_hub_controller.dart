@@ -5,9 +5,11 @@ import 'package:llamadart/llamadart.dart';
 import 'package:meta/meta.dart';
 
 import '../adapters/curated_studio_model_catalog.dart';
+import '../domain/curated_model_catalog.dart';
 import '../domain/studio_model_descriptor.dart';
 import '../domain/studio_runtime_snapshot.dart';
 import '../domain/studio_settings.dart';
+import '../domain/studio_tensor_npu.dart';
 import '../ports/inference_port.dart';
 import '../ports/model_storage_port.dart';
 import '../ports/studio_context_ports.dart';
@@ -156,6 +158,7 @@ class ModelHubController {
     required this.isWeb,
     required this.isMobile,
     this.autoLoadStarterOnFirstLaunch = false,
+    this.tensorNpu = const StudioTensorNpu.unavailable(),
     HuggingFaceDiscoveryService? hfService,
     StudioModelCatalog modelCatalog = const CuratedStudioModelCatalog(),
     Timer Function(Duration, void Function())? scheduleRetry,
@@ -190,6 +193,22 @@ class ModelHubController {
 
   /// Whether running on iOS or Android.
   final bool isMobile;
+
+  /// Eligibility of the host's installed Tensor G6 dispatch kit.
+  final StudioTensorNpu tensorNpu;
+
+  /// Explains why a model card cannot be activated on this host.
+  String? modelUnavailableReason(StudioModelDescriptor descriptor) {
+    if (StudioTensorNpu.isUnpinnedTensorModel(descriptor)) {
+      return 'Use the pinned Tensor G6 bundle in the curated catalog.';
+    }
+    if (isWeb && StudioTensorNpu.isTensorModel(descriptor)) {
+      return 'NPU requires an Android arm64 Tensor G6 device.';
+    }
+    return StudioTensorNpu.isTensorModel(descriptor)
+        ? tensorNpu.reasonForModel(descriptor)
+        : null;
+  }
 
   /// Whether first launch (when `activeModelId == null`) should automatically
   /// load the best cached chat model when `autoLoadLastModel` is enabled.
@@ -227,6 +246,20 @@ class ModelHubController {
           _findLocalById(settings.activeModelId!);
       if (descriptor != null &&
           descriptor.category == StudioModelCategory.chat) {
+        if (StudioTensorNpu.isTensorModel(descriptor)) {
+          final reason =
+              modelUnavailableReason(descriptor) ??
+              (await _storage.isCached(descriptor, isWeb: isWeb)
+                  ? null
+                  : 'The Tensor G6 model is missing. Open Model Hub to download it.');
+          if (reason != null) {
+            _store.update((s) => s.copyWith(activationErrorMessage: reason));
+          } else {
+            // Activation already reports failures to the Model Hub state.
+            activateChatModel(descriptor, applyModelPreset: false).ignore();
+          }
+          return;
+        }
         final cached = await _storage.isCached(descriptor, isWeb: isWeb);
         if (cached) {
           unawaited(activateChatModel(descriptor, applyModelPreset: false));
@@ -257,6 +290,7 @@ class ModelHubController {
               isWeb: isWeb,
               isMobile: isMobile,
             )
+            .where((m) => modelUnavailableReason(m) == null)
             .where((StudioModelDescriptor m) => s.cachedModelIds.contains(m.id))
             .toList()
           ..sort((StudioModelDescriptor a, StudioModelDescriptor b) {
@@ -290,7 +324,13 @@ class ModelHubController {
   /// Picks the best cached chat model that safely fits hardware memory.
   StudioModelDescriptor? bestAutoLoadChatModel() {
     final activeId = _shell.currentSettings.activeModelId;
-    final candidates = installedChatModels();
+    final installed = installedChatModels();
+    if (activeId == CuratedModelCatalog.tensorG6Gemma.id) {
+      return installed.where(StudioTensorNpu.isTensorModel).firstOrNull;
+    }
+    final candidates = installed
+        .where((model) => !StudioTensorNpu.isTensorModel(model))
+        .toList();
     if (candidates.isEmpty) {
       return null;
     }
@@ -602,6 +642,8 @@ class ModelHubController {
     StudioModelDescriptor descriptor, {
     bool userInitiated = true,
   }) async {
+    final reason = modelUnavailableReason(descriptor);
+    if (reason != null) throw LlamaUnsupportedException(reason);
     final resolved = await _storage.ensureDownloaded(
       descriptor,
       isWeb: isWeb,
@@ -781,16 +823,21 @@ class ModelHubController {
       userInitiated: userInitiated,
     );
     if (_disposed) return;
-    var nextSettings = _shell.currentSettings.copyWith(
+    final tensorModel = StudioTensorNpu.isTensorModel(descriptor);
+    final current = _shell.currentSettings;
+    var nextSettings = current.copyWith(
       activeModelId: descriptor.id,
       modelPath: assets.primarySource.path ?? descriptor.sourceUri,
       mmprojPath: assets.companionSources['projector']?.path,
       clearMmprojPath: assets.companionSources['projector'] == null,
       modelBytesHint: descriptor.effectiveSizeBytes(isWeb: isWeb),
+      computeDevice: tensorModel
+          ? ComputeDevice.npu
+          : _computeDeviceOutsideTensorBundle(current),
     );
 
     final fitContextSize = _fitContextSize(descriptor, nextSettings);
-    final fit = nextSettings.autoTuneHardware
+    final fit = nextSettings.autoTuneHardware && !tensorModel
         ? _evaluateFit(descriptor, nextSettings, fitContextSize)
         : null;
     if (applyModelPreset) {
@@ -812,6 +859,15 @@ class ModelHubController {
       nextSettings = nextSettings.copyWith(
         contextSize: fit.recommendedContextSize,
         gpuLayers: fit.recommendedGpuLayers,
+      );
+    }
+    if (tensorModel) {
+      nextSettings = nextSettings.copyWith(
+        speculativeMode: StudioSpeculativeMode.off,
+        thinkingEnabled: false,
+        contextSize: nextSettings.contextSize <= 0
+            ? descriptor.preset.contextSize
+            : nextSettings.contextSize.clamp(1, descriptor.preset.contextSize),
       );
     }
 
@@ -836,6 +892,12 @@ class ModelHubController {
       await _shell.bootGuard.completeModelLoad();
     }
   }
+
+  ComputeDevice _computeDeviceOutsideTensorBundle(StudioSettings settings) =>
+      settings.activeModelId == CuratedModelCatalog.tensorG6Gemma.id &&
+          settings.computeDevice == ComputeDevice.npu
+      ? ComputeDevice.auto
+      : settings.computeDevice;
 
   /// Loads a custom local file path or remote URL directly into the Chat engine.
   Future<void> loadCustomModel({
@@ -893,6 +955,14 @@ class ModelHubController {
         modelIdOrPath: 'custom',
       );
       if (_disposed) return;
+      final current = _shell.currentSettings;
+      final computeDevice = _computeDeviceOutsideTensorBundle(current);
+      if (computeDevice != current.computeDevice) {
+        await _shell.updateSettings(
+          (settings) => settings.copyWith(computeDevice: computeDevice),
+        );
+        if (_disposed) return;
+      }
       await _inference.loadCustomSource(
         descriptor: descriptor,
         settings: _shell.currentSettings,

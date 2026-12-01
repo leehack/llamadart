@@ -213,6 +213,7 @@ class ValidationProfile {
                         'extended_sampler_controls',
                         'sampler_variants',
                         'mirostat_v1_sampling',
+                        'dry_breaker_discrimination',
                         'generated_token_logprobs',
                         'multimodal_chat',
                       }.contains(entry.key) &&
@@ -466,6 +467,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 21) resolved.remove('dry_breaker_discrimination');
     if (version < 20) resolved.remove('mirostat_v1_sampling');
     if (version < 19) resolved.remove('sampler_variants');
     if (version < 18) resolved.remove('extended_sampler_controls');
@@ -547,6 +549,12 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < 21 &&
+        overrides?.containsKey('dry_breaker_discrimination') == true) {
+      throw const FormatException(
+        'DRY breaker discrimination fixture requires catalog 21',
+      );
+    }
     if (version < 20 &&
         overrides?.containsKey('mirostat_v1_sampling') == true) {
       throw const FormatException(

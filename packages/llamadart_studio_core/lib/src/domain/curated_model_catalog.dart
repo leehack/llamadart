@@ -6,6 +6,24 @@ import 'studio_model_descriptor.dart';
 /// capability across Chat, Vision, Audio, Tools, Speech, Diffusion,
 /// Embeddings, Reranking, and System-1 Decision Heads.
 abstract final class CuratedModelCatalog {
+  /// Publisher-pinned text bundle compiled for the Google Tensor G6 NPU.
+  static const StudioModelDescriptor tensorG6Gemma = StudioModelDescriptor(
+    id: 'gemma-4-e2b-litertlm-tensor-g6',
+    name: 'Gemma 4 E2B for Tensor G6',
+    description: 'Text chat on Google Tensor G6.',
+    category: StudioModelCategory.chat,
+    filename: 'gemma-4-E2B-it_Google_Tensor_G6.litertlm',
+    sourceUri:
+        'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/2e12bfd869b2962984f97a1f2a26807316d534cc/gemma-4-E2B-it_Google_Tensor_G6.litertlm?download=true',
+    sizeBytes: 3453960202,
+    sha256: 'd6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58',
+    publisher: 'LiteRT Community (Apache-2.0)',
+    quantizationLabel: 'INT4 · Tensor G6',
+    minRamGb: 8,
+    availability: StudioModelAvailability.nativeOnly,
+    preset: StudioModelTuningPreset(contextSize: 4096),
+  );
+
   /// Full curated model catalog ordered by category and footprint.
   static const List<StudioModelDescriptor> models = <StudioModelDescriptor>[
     StudioModelDescriptor(
@@ -152,6 +170,7 @@ abstract final class CuratedModelCatalog {
         thinkingEnabled: true,
       ),
     ),
+    tensorG6Gemma,
     StudioModelDescriptor(
       id: 'gemma-4-e4b-it-q4-k-s',
       name: 'Gemma 4 E4B it',

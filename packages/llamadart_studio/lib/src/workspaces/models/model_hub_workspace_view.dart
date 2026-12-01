@@ -270,6 +270,8 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
               width: cardWidth,
               child: _ModelDescriptorCard(
                 descriptor: model,
+                unavailableReason: deps.modelHubController
+                    .modelUnavailableReason(model),
                 fit: fit,
                 progress: progress,
                 isCached: isCached,

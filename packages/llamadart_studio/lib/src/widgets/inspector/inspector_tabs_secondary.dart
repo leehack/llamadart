@@ -135,99 +135,107 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
   Widget _buildSamplingTab(
     BuildContext context,
     StudioDependencies deps,
-    StudioSettings settings,
-  ) {
+    StudioSettings settings, {
+    required bool tensorModel,
+  }) {
     final palette = StudioPalette.of(context);
     return ListView(
       padding: const EdgeInsets.all(14),
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(child: _SectionLabel(label: 'Generation Sampling')),
-            TextButton.icon(
-              key: const Key('inspector_reset_sampling_button'),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        if (tensorModel)
+          const Text('The Tensor G6 bundle uses its compiled sampler.')
+        else ...[
+          Row(
+            children: <Widget>[
+              Expanded(child: _SectionLabel(label: 'Generation Sampling')),
+              TextButton.icon(
+                key: const Key('inspector_reset_sampling_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                ),
+                onPressed: () => deps.shellController.updateSettings(
+                  (StudioSettings s) => s.resetSamplingDefaults(),
+                ),
+                icon: const Icon(Icons.restart_alt_rounded, size: 14),
+                label: const Text(
+                  'Reset Defaults',
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
-              onPressed: () => deps.shellController.updateSettings(
-                (StudioSettings s) => s.resetSamplingDefaults(),
-              ),
-              icon: const Icon(Icons.restart_alt_rounded, size: 14),
-              label: const Text(
-                'Reset Defaults',
-                style: TextStyle(fontSize: 11.5),
-              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          _SliderControl(
+            label: 'Temperature',
+            valueLabel: settings.temperature.toStringAsFixed(2),
+            value: settings.temperature.clamp(0.0, 2.0),
+            min: 0.0,
+            max: 2.0,
+            divisions: 40,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(temperature: v),
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        _SliderControl(
-          label: 'Temperature',
-          valueLabel: settings.temperature.toStringAsFixed(2),
-          value: settings.temperature.clamp(0.0, 2.0),
-          min: 0.0,
-          max: 2.0,
-          divisions: 40,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(temperature: v),
           ),
-        ),
-        _SliderControl(
-          label: 'Top-P (Nucleus)',
-          valueLabel: settings.topP.toStringAsFixed(2),
-          value: settings.topP.clamp(0.05, 1.0),
-          min: 0.05,
-          max: 1.0,
-          divisions: 38,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(topP: v),
+          _SliderControl(
+            label: 'Top-P (Nucleus)',
+            valueLabel: settings.topP.toStringAsFixed(2),
+            value: settings.topP.clamp(0.05, 1.0),
+            min: 0.05,
+            max: 1.0,
+            divisions: 38,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(topP: v),
+            ),
           ),
-        ),
-        _SliderControl(
-          label: 'Top-K',
-          valueLabel: '${settings.topK}',
-          value: settings.topK.clamp(1, 120).toDouble(),
-          min: 1,
-          max: 120,
-          divisions: 119,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(topK: v.round()),
+          _SliderControl(
+            label: 'Top-K',
+            valueLabel: '${settings.topK}',
+            value: settings.topK.clamp(1, 120).toDouble(),
+            min: 1,
+            max: 120,
+            divisions: 119,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(topK: v.round()),
+            ),
           ),
-        ),
-        _SliderControl(
-          label: 'Min-P',
-          valueLabel: settings.minP.toStringAsFixed(2),
-          value: settings.minP.clamp(0.0, 0.5),
-          min: 0.0,
-          max: 0.5,
-          divisions: 25,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(minP: v),
+          _SliderControl(
+            label: 'Min-P',
+            valueLabel: settings.minP.toStringAsFixed(2),
+            value: settings.minP.clamp(0.0, 0.5),
+            min: 0.0,
+            max: 0.5,
+            divisions: 25,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(minP: v),
+            ),
           ),
-        ),
-        _SliderControl(
-          label: 'Repetition Penalty',
-          valueLabel: settings.penalty.toStringAsFixed(2),
-          value: settings.penalty.clamp(1.0, 1.5),
-          min: 1.0,
-          max: 1.5,
-          divisions: 25,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(penalty: v),
+          _SliderControl(
+            label: 'Repetition Penalty',
+            valueLabel: settings.penalty.toStringAsFixed(2),
+            value: settings.penalty.clamp(1.0, 1.5),
+            min: 1.0,
+            max: 1.5,
+            divisions: 25,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(penalty: v),
+            ),
           ),
-        ),
-        _SliderControl(
-          label: 'Presence Penalty',
-          valueLabel: settings.presencePenalty.toStringAsFixed(2),
-          value: settings.presencePenalty.clamp(0.0, 2.0),
-          min: 0.0,
-          max: 2.0,
-          divisions: 40,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(presencePenalty: v),
+          _SliderControl(
+            label: 'Presence Penalty',
+            valueLabel: settings.presencePenalty.toStringAsFixed(2),
+            value: settings.presencePenalty.clamp(0.0, 2.0),
+            min: 0.0,
+            max: 2.0,
+            divisions: 40,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(presencePenalty: v),
+            ),
           ),
-        ),
+        ],
         _SliderControl(
           label: 'Max Completion Tokens',
           valueLabel: '${settings.maxTokens}',
@@ -239,37 +247,40 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
             (StudioSettings s) => s.copyWith(maxTokens: v.round()),
           ),
         ),
-        Divider(height: 24, color: palette.borderSubtle),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: const Text(
-            'Chain-of-Thought Reasoning',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-          ),
-          subtitle: Text(
-            'Stream expandable <think> blocks on Qwen3 / Gemma 4 / DeepSeek',
-            style: TextStyle(fontSize: 11, color: palette.textMuted),
-          ),
-          value: settings.thinkingEnabled,
-          onChanged: (bool v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(thinkingEnabled: v),
-          ),
-        ),
-        if (settings.thinkingEnabled)
-          _SliderControl(
-            label: 'Thinking Token Budget',
-            valueLabel: settings.thinkingBudgetTokens <= 0
-                ? 'Auto (~55%)'
-                : '${settings.thinkingBudgetTokens} tok',
-            value: settings.thinkingBudgetTokens.clamp(0, 4096).toDouble(),
-            min: 0,
-            max: 4096,
-            divisions: 32,
-            onChanged: (double v) => deps.shellController.updateSettings(
-              (StudioSettings s) => s.copyWith(thinkingBudgetTokens: v.round()),
+        if (!tensorModel) ...[
+          Divider(height: 24, color: palette.borderSubtle),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text(
+              'Chain-of-Thought Reasoning',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              'Stream expandable <think> blocks on Qwen3 / Gemma 4 / DeepSeek',
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
+            ),
+            value: settings.thinkingEnabled,
+            onChanged: (bool v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(thinkingEnabled: v),
             ),
           ),
+          if (settings.thinkingEnabled)
+            _SliderControl(
+              label: 'Thinking Token Budget',
+              valueLabel: settings.thinkingBudgetTokens <= 0
+                  ? 'Auto (~55%)'
+                  : '${settings.thinkingBudgetTokens} tok',
+              value: settings.thinkingBudgetTokens.clamp(0, 4096).toDouble(),
+              min: 0,
+              max: 4096,
+              divisions: 32,
+              onChanged: (double v) => deps.shellController.updateSettings(
+                (StudioSettings s) =>
+                    s.copyWith(thinkingBudgetTokens: v.round()),
+              ),
+            ),
+        ],
       ],
     );
   }

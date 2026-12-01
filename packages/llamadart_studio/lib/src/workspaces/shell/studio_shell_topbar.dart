@@ -114,7 +114,10 @@ class _StudioTopBar extends StatelessWidget {
                                           ),
                                         ),
                                         if (showBackendBadge &&
-                                            runtime.isReady) ...<Widget>[
+                                            runtime.isReady &&
+                                            !StudioTensorNpu.isTensorModel(
+                                              runtime.activeDescriptor,
+                                            )) ...<Widget>[
                                           const SizedBox(width: 8),
                                           StudioPillBadge(
                                             label: runtime.backendName,
