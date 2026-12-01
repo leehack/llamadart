@@ -207,7 +207,8 @@ bundle, vendor dispatch library, and NPU placement ABI 1 from litert-lm-native
 runtime throws `LlamaUnsupportedException`. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
 turn's observed participation. An explicit NPU turn releases output after
-participation is confirmed.
+participation is confirmed. See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
+for Tensor G6 packaging and verification.
 On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
 retry under automatic device selection.
 Android 12+ apps targeting API 31+ must request the optional vendor OpenCL

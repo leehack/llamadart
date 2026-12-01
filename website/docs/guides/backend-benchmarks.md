@@ -69,11 +69,12 @@ both devices.
 | Mac, Apple M4 Max, macOS 26.5 | LiteRT-LM GPU (WebGPU accelerator) | `false` | 135.02 | 136.70 | baseline |
 | Mac, Apple M4 Max, macOS 26.5 | LiteRT-LM GPU (WebGPU accelerator) | `true` | 118.96 | 120.25 | about 12% slower |
 
-The Pixel NPU path was also attempted for `gemma-4-E2B-it.litertlm`, but native
-LiteRT-LM failed engine creation for backend `npu` on this device/model bundle
-and reported that the Android NPU delegate may not support the device, OS,
-model, or bundle. Use GPU or CPU for this artifact unless a newer LiteRT-LM
-bundle/runtime combination validates NPU support.
+The Pixel 11 Pro (Tensor G6, Android API 37) reported NPU participation for
+short text turns with the Tensor G6-compiled Gemma 4 E2B bundle and Google
+Tensor dispatch 2.4.1. Edge TPU firmware activity corroborated the runtime
+report. An independent completed-call counter was unavailable. The generic
+bundle was refused for NPU with the same dispatch version. See
+[Android NPU device evidence](./android-npu#device-evidence).
 
 ### llama.cpp upstream speculative parity check
 

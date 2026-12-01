@@ -22,7 +22,13 @@ modalities and speculative strategies before offering them.
   turn confirms NPU participation. Cancelled NPU turns release no output.
   Failed admission or missing participation raises `LlamaUnsupportedException`.
   Read the latest observation from
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement`.
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. `admitted` describes
+  partition compilation. `participated` records an NPU invocation in a
+  successful turn and leaves CPU partition coverage unknown. For the qualified
+  Tensor G6 path, set `LiteRtLmModelParams(device: ComputeDevice.npu,
+  dispatchLibDir: nativeLibraryDir)` with the compiled Gemma 4 E2B bundle.
+  Follow the [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu)
+  for dispatch packaging and device requirements.
 - With Gemma 4 tools enabled, ordinary prose before a loose JSON call can
   stream immediately. A potential JSON tool suffix is held while it is ambiguous.
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected

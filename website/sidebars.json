@@ -38,6 +38,7 @@
         "guides/lora-adapters",
         "guides/model-downloads",
         "guides/model-lifecycle",
+        "guides/android-npu",
         "guides/observability",
         "configuration/logging"
       ]
