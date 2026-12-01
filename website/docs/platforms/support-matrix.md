@@ -202,7 +202,7 @@ firmware or model updates.
 | Galaxy Tab S9 / SM8550 (Android 14; `UP1A.231005.007/X710XXU5BYA1`) | Qualcomm Hexagon v73 | Google Maven Qualcomm 2.4.1 + QAIRT 2.52.0.261104 | `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm` | Refused the v75 model | Observed |
 | Galaxy Tab S10+ / MT6989 (Android 16; `BP2A.250605.031.A3/X820XXS7CZB5`) | MediaTek | Google Maven MediaTek 2.4.1 + firmware adapters | `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` | Participated | Observed |
 
-The small Gemma 3 1B bundles answered a simple arithmetic prompt incorrectly on CPU as well, so reply quality in these runs reflects the model, not the NPU.
+A CPU-compatible Gemma 3 1B bundle also answered a simple arithmetic prompt incorrectly, so wrong replies from these small bundles are not evidence of an NPU defect; reply quality was not qualified in these runs.
 
 Tensor G3 and G4 are outside [Google's documented Tensor SDK support](https://developers.google.com/edge/litert/next/tensor-sdk#supported_socs).
 The same community bundles were refused on Pixel 9 Pro (`BP1A.250505.005`)
