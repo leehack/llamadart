@@ -254,11 +254,17 @@ const generationParams = GenerationParams(
 
 Native llama.cpp can reduce grammar sampling work on models with at least
 131,072 vocabulary tokens. With the optional sampler export introduced in
-`llamadart-native v1.1.0-3`, eligible strict grammar requests check the leading
-candidates before ordinary `topK` (1 to 64). When the shortlist cannot be
-certified, sampling applies grammar to the whole vocabulary. The same sampler
-chain then selects and accepts the token, preserving greedy output and seeded
-sampling. The benefit depends on how often the model's shortlist passes.
+`llamadart-native v1.1.0-3`, eligible greedy strict grammar requests at
+`temp <= 0` check only the highest-logit candidate at any `topK`. With typical
+sampling, XTC or dynamic temperature enabled, greedy requests use the ordinary
+shortlist path for `topK` 1 to 64, as do stochastic requests. When the shortlist
+cannot be certified, sampling applies grammar to the whole vocabulary. The
+same sampler chain selects and accepts the token, preserving greedy output and
+seeded sampling.
+
+Structural positions in JSON often admit fewer tokens than a stochastic
+`topK > 1` shortlist requires. On large vocabularies, prefer `temp: 0` for
+structured output when deterministic generation suits the task.
 
 Older runtimes and requests with lazy grammar, a thinking budget, DRY,
 top-n-sigma, Mirostat, requested token logprobs, or speculative decoding keep
