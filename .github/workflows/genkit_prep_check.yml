@@ -1,0 +1,35 @@
+name: Genkit prep check
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: genkit-prep-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Genkit prep version and changelog
+    if: >-
+      startsWith(github.event.pull_request.head.ref, 'release/genkit_llamadart-v') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.13.1
+      - name: Check branch, pubspec and changelog agree
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: dart tool/release/check_genkit_prep.dart "$HEAD_REF"

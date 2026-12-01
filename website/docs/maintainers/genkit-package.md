@@ -128,8 +128,12 @@ low priority outside this policy.
 | Genkit | `release/genkit_llamadart-vX.Y.Z` or `release-prep:genkit_llamadart`, from this repository | `genkit_llamadart-vX.Y.Z` | `release_genkit_on_prep_merge.yml` → `publish_genkit_pubdev.yml` |
 
 Genkit prep may modify **only** its existing `pubspec.yaml` and `CHANGELOG.md`.
-The branch version must match the manifest and dated changelog heading. A
-conflicting existing tag, failed HTTP lookup, partial file-list API failure,
+The branch version must match the manifest and dated changelog heading. Review
+the **Genkit prep version and changelog** check before merging a same-repository
+`release/genkit_llamadart-vX.Y.Z` PR. For a prep routed by label alone, confirm
+the manifest version and dated changelog heading by hand.
+
+A conflicting existing tag, failed HTTP lookup, partial file-list API failure,
 fork prep or invalid wait setting stops before mutation. Retry reuses a tag only
 at the exact merge SHA and waits for an active publisher rather than dispatching
 another. Publication stages a standalone copy, as the Apple companion publishers do;
