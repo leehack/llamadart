@@ -127,6 +127,12 @@ must reproduce the Catalog 18 DRY sequence. The custom breaker must restore
 the locked greedy sequence on both trials. Catalog 18 journals retain their
 original cases and hashes.
 
+Catalog 20 raises G16's Mirostat tau to 3.0 for both modes and keeps eta at
+0.1 and seeds 1–4. G16 records the locked greedy baseline and requires
+Mirostat v1 to differ from it on at least two seeds. The other comparisons
+and repeat checks still apply on the same host. Catalog 19 journals retain
+their original G16 oracle and fixture hash.
+
 ## Running validation
 
 Start from the repository root:
