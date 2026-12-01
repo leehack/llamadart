@@ -125,9 +125,11 @@ Future<bool> canPrepareNpuModel() async {
 ```
 
 The probe checks the installed runtime's placement ABI and finds a single
-readable dispatcher. Compatibility, engine admission, and turn participation
-require the actual model and device. The probe returns `unsupportedPlatform`
-on Web and every native ABI except Android arm64.
+readable dispatcher. With Google's Tensor dispatcher it returns
+`unsupportedTensorFirmware` on API levels below 36 or on a `BP2A` build.
+Model compatibility, engine admission, and turn participation require the
+actual model and device. The probe returns `unsupportedPlatform` on Web and
+every native ABI except Android arm64.
 
 ## Store the compiled model
 
@@ -225,11 +227,13 @@ local bundletool delivery.
 
 ### Google Tensor G3, G4 and G5
 
-For Tensor NPU, require Android 16 (API 36) or later and firmware that
-exposes `libedgetpu_litert.so`. The tested Android 15 builds on Pixel 9 Pro
-(`BP1A.250505.005`) and Pixel 8 Pro (`BP1A.250505.005.B1`) lacked that
-library. The dispatcher failed to load it and explicit NPU requests threw
-`LlamaUnsupportedException` with `incompatible` placement.
+Google's Tensor dispatcher requires Android 16 (API 36) or later and
+excludes build IDs starting with `BP2A`. An explicit NPU request on either
+unsupported firmware path throws `LlamaUnsupportedException` before native
+engine creation. The tested Android 15 builds on Pixel 9 Pro
+(`BP1A.250505.005`) and Pixel 8 Pro (`BP1A.250505.005.B1`) also lacked
+`libedgetpu_litert.so`. If an eligible build cannot load its vendor library,
+native placement preflight still returns a typed refusal.
 
 With the Tensor 2.4.1 dispatcher, these Android 16 runs reported
 `compatible / admitted / participated` with community Gemma 3 1B builds.
@@ -259,9 +263,25 @@ With the same dispatcher on Tensor G5 (Android 16):
   refusal on Pixel 10 Pro XL running that same firmware. The bundle
   requires graph version 7 and the firmware supports up to version 6.
 
+For the Google Tensor dispatcher, llamadart writes a marker before native
+engine creation, including creation triggered by tokenization. It removes
+the marker after native creation settles with confirmed placement or a
+typed refusal. When a generation request is cancelled during engine
+creation, the marker stays until native creation settles. If the process
+terminates during creation, the next attempt with the same model,
+dispatcher, SoC and firmware throws `LlamaUnsupportedException` and names
+the marker file.
+
+The marker lives under `no_backup/llamadart_npu_attempts` in the app's
+internal data directory by default. If you set `LiteRtLmModelParams.cacheDir`,
+use a persistent app-private directory and keep that directory consistent
+across launches. Stop the app before deleting the named `.pending` file.
+To retry explicitly, pass
+`LiteRtLmModelParams(device: ComputeDevice.npu, retryUnfinishedNpuAttempt: true)`.
+The first attempt and an explicit retry can still hit the native fault.
+
 Treat NPU as opt-in for each verified model and firmware pairing. Keep a
-CPU-compatible bundle as a fallback. A dispatcher probe cannot predict
-these outcomes. Additional guards are tracked in [issue #2555][tensor-crash].
+CPU-compatible bundle as a fallback. [Tensor crash investigation][tensor-crash].
 
 [Intel OpenVINO on Windows][openvino] is tracked separately.
 

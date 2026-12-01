@@ -10,6 +10,24 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('LiteRtLmModelParams requires an explicit Tensor NPU retry opt-in', () {
+    const defaultParams = LiteRtLmModelParams(device: ComputeDevice.npu);
+    expect(defaultParams.retryUnfinishedNpuAttempt, isFalse);
+    final retry = defaultParams.copyWith(retryUnfinishedNpuAttempt: true);
+    final ModelParams baseTyped = retry;
+    expect(
+      (baseTyped.copyWith(contextSize: 1280) as LiteRtLmModelParams)
+          .retryUnfinishedNpuAttempt,
+      isTrue,
+    );
+    expect(
+      retry
+          .copyWith(retryUnfinishedNpuAttempt: false)
+          .retryUnfinishedNpuAttempt,
+      isFalse,
+    );
+  });
+
   test('LlamaCppModelParams copies and clears JS-backed staging', () {
     const params = LlamaCppModelParams(jsBackedModelStaging: true);
     expect(params.copyWith().jsBackedModelStaging, isTrue);

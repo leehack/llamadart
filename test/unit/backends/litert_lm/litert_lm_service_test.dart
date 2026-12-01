@@ -16,6 +16,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_templates.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_gpu_adapter.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_tensor_npu_guard.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_platform.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
@@ -38,6 +39,7 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../../support/litert_lm_content_templates.dart';
@@ -7790,6 +7792,252 @@ void main() {
           expect(client.lastDispatchLibDir, isNull);
         },
       );
+    }
+  });
+
+  group('Google Tensor NPU attempt lifetime', () {
+    const testedBuild = 'CP1A.260505.005';
+    const admitted = api.LiteRtLmNpuPlacementReport(
+      compatibility: api.LiteRtLmNpuCompatibility.compatible,
+      engine: api.LiteRtLmNpuEnginePlacement.admitted,
+    );
+    late Directory appData;
+    late Directory dispatcher;
+    late LiteRtLmTensorNpuGuard guard;
+    late _FakeLiteRtLmRuntimeClient client;
+
+    Iterable<File> markers() {
+      final noBackup = Directory(p.join(appData.path, 'no_backup'));
+      return noBackup.existsSync()
+          ? noBackup
+                .listSync(recursive: true)
+                .whereType<File>()
+                .where((file) => file.path.endsWith('.pending'))
+          : const <File>[];
+    }
+
+    String? properties(String name) => {
+      'ro.build.version.sdk': '36',
+      'ro.build.id': testedBuild,
+      'ro.build.fingerprint': 'google/tensor/fixture',
+      'ro.soc.model': 'Tensor fixture',
+    }[name];
+
+    setUp(() {
+      appData = Directory.systemTemp.createTempSync('tensor_attempt_app_');
+      addTearDown(() => appData.deleteSync(recursive: true));
+      dispatcher = Directory(p.join(appData.path, 'lib'))..createSync();
+      File(
+        p.join(dispatcher.path, liteRtLmGoogleTensorDispatcher),
+      ).writeAsStringSync('Tensor dispatcher fixture');
+      guard = LiteRtLmTensorNpuGuard(
+        readProperty: properties,
+        appData: () => appData.path,
+      );
+      debugLiteRtLmAbiOverride = Abi.androidArm64;
+      addTearDown(() => debugLiteRtLmAbiOverride = null);
+    });
+
+    LiteRtLmService service({
+      Object? error,
+      bool blockInitialize = true,
+      String sdk = '36',
+      String buildId = testedBuild,
+      String dispatcherName = liteRtLmGoogleTensorDispatcher,
+    }) {
+      client = _FakeLiteRtLmRuntimeClient(
+        blockInitialize: blockInitialize,
+        initializeError: error,
+      )..npuPlacement = admitted;
+      final runtime = LiteRtLmService(
+        clientFactory: () => client,
+        tensorNpuGuard: guard,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          inspectLoadedRuntime: ({required bool resolvePath}) => (
+            dliFname: p.join(dispatcher.path, 'libLiteRtLm.so'),
+            procMaps: null,
+            abiError: null,
+            libraryLoaded: true,
+          ),
+          listDirectoryFileNames: (_) => [dispatcherName],
+          canReadFile: (_) => true,
+          readAndroidProperty: (name) => switch (name) {
+            'ro.build.version.sdk' => sdk,
+            'ro.build.id' => buildId,
+            _ => properties(name),
+          },
+        ),
+      );
+      addTearDown(() async {
+        runtime.dispose();
+        if (!client.generated.isClosed) {
+          final drained = client.generated.stream.drain<void>();
+          await client.generated.close();
+          await drained;
+        }
+      });
+      return runtime;
+    }
+
+    const params = LiteRtLmModelParams(device: ComputeDevice.npu);
+
+    for (final detokenize in [false, true]) {
+      test(
+        '${detokenize ? 'detokenize' : 'tokenize'} arms before native creation and clears after admission',
+        () async {
+          final runtime = service();
+          final model = await runtime.loadModel(modelFile.path, params);
+          runtime.createContext(model, params);
+          final request = detokenize
+              ? runtime.detokenize(model, [1], false)
+              : runtime.tokenize(model, 'hello', true);
+          await client.initializeStarted.future;
+          expect(markers(), hasLength(1));
+          expect(runtime.nativeSettlement, LiteRtLmNativeSettlement.pending);
+          client.completeInitialize();
+          await request;
+          expect(markers(), isEmpty);
+        },
+      );
+    }
+
+    test(
+      'holds the marker until cancelled creation settles and emits nothing',
+      () async {
+        final runtime = service();
+        final model = await runtime.loadModel(modelFile.path, params);
+        final context = runtime.createContext(model, params);
+        final output = runtime
+            .generate(context, 'hello', const GenerationParams())
+            .toList();
+        await client.initializeStarted.future;
+        runtime.cancelGeneration();
+        expect(markers(), hasLength(1));
+        expect(runtime.nativeSettlement, LiteRtLmNativeSettlement.pending);
+        client.completeInitialize();
+        expect(await output, isEmpty);
+        expect(client.generateCount, 0);
+        expect(markers(), isEmpty);
+      },
+    );
+
+    test(
+      'keeps the existing typed native placement refusal and clears the marker',
+      () async {
+        final runtime = service(
+          error: LlamaUnsupportedException(
+            'LiteRT-LM NPU placement: incompatible, libedgetpu_litert.so not found',
+          ),
+        );
+        client.npuPlacement = const api.LiteRtLmNpuPlacementReport(
+          compatibility: api.LiteRtLmNpuCompatibility.incompatible,
+        );
+        final model = await runtime.loadModel(modelFile.path, params);
+        final context = runtime.createContext(model, params);
+        final refusal = expectLater(
+          runtime.tokenize(model, 'hello', true),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('libedgetpu_litert.so not found'),
+            ),
+          ),
+        );
+        await client.initializeStarted.future;
+        expect(markers(), hasLength(1));
+        client.completeInitialize();
+        await refusal;
+        expect(markers(), isEmpty);
+        expect(
+          runtime.getLoadReport(context)!.liteRtLmNpuPlacement!.compatibility,
+          api.LiteRtLmNpuCompatibility.incompatible,
+        );
+      },
+    );
+
+    for (final (sdk, buildId, reason) in [
+      ('35', 'BP1A.250505.005', 'API 35'),
+      ('36', 'BP2A.250605.031', 'BP2A'),
+    ]) {
+      test('refuses Tensor firmware $sdk/$buildId before arming', () async {
+        final runtime = service(
+          sdk: sdk,
+          buildId: buildId,
+          blockInitialize: false,
+        );
+        final model = await runtime.loadModel(modelFile.path, params);
+        runtime.createContext(model, params);
+        await expectLater(
+          runtime.tokenize(model, 'hello', true),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(reason),
+            ),
+          ),
+        );
+        expect(client.initializeStarted.isCompleted, isFalse);
+        expect(markers(), isEmpty);
+      });
+    }
+
+    test('does not arm for a Qualcomm dispatcher on API 35', () async {
+      final runtime = service(
+        sdk: '35',
+        dispatcherName: 'libLiteRtDispatch_Qualcomm.so',
+      );
+      final model = await runtime.loadModel(modelFile.path, params);
+      runtime.createContext(model, params);
+      final request = runtime.tokenize(model, 'hello', true);
+      await client.initializeStarted.future;
+      expect(markers(), isEmpty);
+      client.completeInitialize();
+      await request;
+      expect(markers(), isEmpty);
+    });
+
+    for (final retry in [false, true]) {
+      test('unfinished Tensor attempt with retry override $retry', () async {
+        final runtime = service(blockInitialize: false);
+        final previous = await guard.arm(
+          dispatchLibDir: dispatcher.path,
+          modelPath: modelFile.path,
+          cacheDir: null,
+          retry: false,
+        );
+        await previous.finish(clear: false);
+        final settings = params.copyWith(retryUnfinishedNpuAttempt: retry);
+        final model = await runtime.loadModel(modelFile.path, settings);
+        runtime.createContext(model, settings);
+        final request = runtime.detokenize(model, [1], false);
+        if (retry) {
+          await request;
+          expect(client.initializeStarted.isCompleted, isTrue);
+          expect(markers(), isEmpty);
+        } else {
+          await expectLater(
+            request,
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('previous LiteRT-LM Google Tensor NPU attempt'),
+                  contains('retryUnfinishedNpuAttempt: true'),
+                  contains(markers().single.uri.pathSegments.last),
+                  isNot(contains(appData.path)),
+                ),
+              ),
+            ),
+          );
+          expect(client.initializeStarted.isCompleted, isFalse);
+          expect(markers(), hasLength(1));
+        }
+      });
     }
   });
 

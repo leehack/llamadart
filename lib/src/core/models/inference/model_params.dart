@@ -1579,6 +1579,7 @@ class LiteRtLmModelParams extends ModelParams {
     String? dispatchLibDir,
     String? cacheDir,
     int? maxProgramCacheBytes,
+    this.retryUnfinishedNpuAttempt = false,
   }) : super(
          liteRtLmEmbeddingEngine: embeddingEngine,
          liteRtLmActivationDataType: activationDataType,
@@ -1589,7 +1590,15 @@ class LiteRtLmModelParams extends ModelParams {
          liteRtLmMaxProgramCacheBytes: maxProgramCacheBytes,
        );
 
-  LiteRtLmModelParams._copy(super.other) : super._copy();
+  LiteRtLmModelParams._copy(super.other, this.retryUnfinishedNpuAttempt)
+    : super._copy();
+
+  /// Retries a Google Tensor NPU engine creation that previously left an
+  /// unfinished attempt marker. The same native fault may recur.
+  ///
+  /// Applies only to Android Google Tensor NPU requests. It never bypasses
+  /// the firmware check, placement checks, or another active attempt.
+  final bool retryUnfinishedNpuAttempt;
 
   /// Whether the load creates LiteRT-LM's embedding engine; see
   /// [ModelParams.liteRtLmEmbeddingEngine].
@@ -1609,7 +1618,10 @@ class LiteRtLmModelParams extends ModelParams {
   /// requests. The directory must contain one readable vendor dispatcher.
   String? get dispatchLibDir => liteRtLmDispatchLibDir;
 
-  /// See [ModelParams.liteRtLmCacheDir].
+  /// See [ModelParams.liteRtLmCacheDir]. On Android Google Tensor NPU,
+  /// a supplied directory must be persistent and inside the app's private
+  /// data directory. When unset, the attempt marker uses app-private
+  /// `no_backup` independently of the runtime cache.
   String? get cacheDir => liteRtLmCacheDir;
 
   /// See [ModelParams.liteRtLmMaxProgramCacheBytes].
@@ -1627,6 +1639,7 @@ class LiteRtLmModelParams extends ModelParams {
   /// LiteRT-LM does not apply them.
   @override
   LiteRtLmModelParams copyWith({
+    bool? retryUnfinishedNpuAttempt,
     bool? embeddingEngine,
     LiteRtLmActivationDataType? activationDataType,
     bool clearActivationDataType = false,
@@ -1821,6 +1834,7 @@ class LiteRtLmModelParams extends ModelParams {
         numberOfThreads: numberOfThreads,
         loadMtp: loadMtp,
       ),
+      retryUnfinishedNpuAttempt ?? this.retryUnfinishedNpuAttempt,
     );
   }
 }

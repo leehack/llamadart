@@ -44,6 +44,7 @@ import 'litert_lm_runtime_client_contract.dart';
 import 'litert_lm_legacy_service_client.dart';
 import 'litert_lm_sampler_params.dart';
 import 'litert_lm_speculative_options.dart';
+import 'litert_lm_tensor_npu_guard.dart';
 
 const int _gemma4DefaultVisualTokenBudget = 280;
 
@@ -140,6 +141,7 @@ class LiteRtLmService {
   /// default the system Vulkan loader on Linux when neither factory is
   /// injected, and nothing otherwise.
   /// [npuDispatchResolver] replaces Android NPU dispatch discovery in tests.
+  /// [tensorNpuGuard] supplies the app-private Tensor guard in tests.
   LiteRtLmService({
     LiteRtLmRuntimeClient Function()? clientFactory,
     LiteRtLmRuntimeClientContract Function()? runtimeClientFactory,
@@ -153,7 +155,11 @@ class LiteRtLmService {
     Set<String> Function()? jsonSchemaQualifiedBackends,
     LiteRtLmVulkanAdapters Function()? probeGpuAdapters,
     LiteRtLmNpuDispatchResolver? npuDispatchResolver,
-  }) : _npuDispatchResolver =
+    LiteRtLmTensorNpuGuard? tensorNpuGuard,
+  }) : _tensorNpuGuard =
+           tensorNpuGuard ??
+           (Platform.isAndroid ? const LiteRtLmTensorNpuGuard() : null),
+       _npuDispatchResolver =
            npuDispatchResolver ??
            (Platform.isAndroid &&
                    clientFactory == null &&
@@ -253,6 +259,8 @@ class LiteRtLmService {
   final Set<String> Function() _jsonSchemaQualifiedBackends;
   LiteRtLmEmbeddingRuntimeSession? _embedding;
   LiteRtLmCacheLease? _cacheLease;
+  final LiteRtLmTensorNpuGuard? _tensorNpuGuard;
+  LiteRtLmTensorNpuAttempt? _tensorNpuAttempt;
   ModelParams? _modelParams;
   String? _modelPath;
   LiteRtLmModelLink? _modelLink;
@@ -1607,6 +1615,7 @@ class LiteRtLmService {
     _activeMaxNumImages = null;
     _activeVisionEnabled = null;
     _activeAudioEnabled = null;
+    var usesTensorDispatcher = false;
     String? dispatchLibDir;
     if (backend == liteRtLmNpuBackend) {
       dispatchLibDir = modelParams.liteRtLmDispatchLibDir;
@@ -1618,6 +1627,8 @@ class LiteRtLmService {
           _rejectedNpuPlacement = liteRtLmNpuDispatchRefusalPlacement(report);
           throw LlamaUnsupportedException(report.unsupportedReason!);
         }
+        usesTensorDispatcher =
+            report.discoveredLibraries.single == liteRtLmGoogleTensorDispatcher;
         dispatchLibDir = report.dispatchLibDir;
       }
     }
@@ -1679,6 +1690,22 @@ class LiteRtLmService {
           startTag: responseThinkingTags.startTag,
           endTag: responseThinkingTags.endTag,
         );
+        final tensorGuard = _tensorNpuGuard;
+        if (engineBackend == liteRtLmNpuBackend &&
+            usesTensorDispatcher &&
+            tensorGuard != null) {
+          final configuredCache = modelParams.liteRtLmCacheDir;
+          _tensorNpuAttempt = await tensorGuard.arm(
+            dispatchLibDir: dispatchLibDir!,
+            modelPath: modelPath,
+            cacheDir: configuredCache == liteRtLmNoCacheDirectory
+                ? null
+                : configuredCache,
+            retry:
+                modelParams is LiteRtLmModelParams &&
+                modelParams.retryUnfinishedNpuAttempt,
+          );
+        }
         final usesCpu = engineBackend == liteRtLmCpuBackend;
         await client.initialize(
           modelPath: runtimeModelPath,
@@ -1706,9 +1733,13 @@ class LiteRtLmService {
             client.reportedNpuPlacement ?? const LiteRtLmNpuPlacementReport(),
           );
         }
+        if (_tensorNpuAttempt != null &&
+            client.nativeSettlement == LiteRtLmNativeSettlement.settled) {
+          await _finishTensorNpuAttempt(clear: true);
+        }
         _nativeInitializationPending = false;
         return client;
-      } catch (_) {
+      } catch (error) {
         _nativeInitializationPending = false;
         if (engineBackend == liteRtLmNpuBackend) {
           _rejectedNpuPlacement = client.reportedNpuPlacement;
@@ -1725,6 +1756,14 @@ class LiteRtLmService {
         if (identical(_client, client)) {
           _client = null;
           _cacheLease = null;
+        }
+        if (_tensorNpuAttempt != null) {
+          await _finishTensorNpuAttempt(
+            clear:
+                error is LlamaUnsupportedException ||
+                (error is LiteRtLmEngineCreateError &&
+                    modelParams.device == ComputeDevice.npu),
+          );
         }
         rethrow;
       }
@@ -1876,6 +1915,12 @@ class LiteRtLmService {
     _activeBackend = engineBackend;
     _engineSettled = true;
     return engine.client;
+  }
+
+  Future<void> _finishTensorNpuAttempt({required bool clear}) async {
+    final attempt = _tensorNpuAttempt;
+    _tensorNpuAttempt = null;
+    await attempt?.finish(clear: clear);
   }
 
   ({String startTag, String endTag}) _responseThinkingTagsForModel(

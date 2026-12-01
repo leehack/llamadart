@@ -26,6 +26,7 @@ void main() {
     List<String> entries = const [tensor],
     List<String> Function(String)? listDirectoryFileNames,
     bool Function(String)? canReadFile,
+    String? Function(String)? readAndroidProperty,
   }) => LiteRtLmNpuDispatchResolver(
     isAndroid: () => android,
     currentAbi: () => abi,
@@ -38,6 +39,7 @@ void main() {
     directoryExists: (_) => exists,
     listDirectoryFileNames: listDirectoryFileNames ?? (_) => entries,
     canReadFile: canReadFile ?? (_) => true,
+    readAndroidProperty: readAndroidProperty,
   );
 
   test('uses dladdr ahead of a competing path in proc maps', () {
@@ -195,6 +197,64 @@ void main() {
       expect(report.discoveredLibraries, [basename]);
     });
   }
+
+  for (final (sdk, buildId, condition) in [
+    ('35', 'BP1A.250505.005', 'API 35'),
+    ('36', 'BP2A.250605.031', 'BP2A'),
+  ]) {
+    test('Tensor refuses Android API $sdk build $buildId', () {
+      final report = resolver(
+        readAndroidProperty: (name) =>
+            {'ro.build.version.sdk': sdk, 'ro.build.id': buildId}[name],
+      ).resolve();
+      expect(
+        report.status,
+        LiteRtLmNpuDispatchStatus.unsupportedTensorFirmware,
+      );
+      expect(report.vendor, LiteRtLmNpuVendor.googleTensor);
+      expect(report.discoveredLibraries, [tensor]);
+      expect(report.dispatchLibDir, isNull);
+      expect(report.unsupportedReason, contains('Android 16 (API 36)'));
+      expect(report.unsupportedReason, contains(condition));
+      expect(report.unsupportedReason, isNot(contains(extracted)));
+    });
+  }
+
+  test('Tensor API 36 and later pass the firmware gate', () {
+    for (final sdk in ['36', '37']) {
+      final report = resolver(
+        readAndroidProperty: (name) => {
+          'ro.build.version.sdk': sdk,
+          'ro.build.id': 'BP4A.260205.001',
+        }[name],
+      ).resolve();
+      expect(report.isAvailable, isTrue);
+    }
+  });
+
+  test('other dispatchers and hosts skip the Tensor firmware check', () {
+    String? unexpectedPropertyRead(String name) => fail('Unexpected: $name');
+    for (final library in [
+      qualcomm,
+      'libLiteRtDispatch_MediaTek.so',
+      'libLiteRtDispatch_GoogleTest.so',
+    ]) {
+      expect(
+        resolver(
+          entries: [library],
+          readAndroidProperty: unexpectedPropertyRead,
+        ).resolve().isAvailable,
+        isTrue,
+      );
+    }
+    expect(
+      resolver(
+        android: false,
+        readAndroidProperty: unexpectedPropertyRead,
+      ).resolve().status,
+      LiteRtLmNpuDispatchStatus.unsupportedPlatform,
+    );
+  });
 
   test('refuses multiple vendor dispatch libraries in either directory', () {
     for (final directory in [null, extracted]) {
