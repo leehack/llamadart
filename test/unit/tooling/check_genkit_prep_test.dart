@@ -99,4 +99,33 @@ void main() {
   test('rejects a non-prep branch', () {
     expect(_check(branch: 'release/0.23.x'), isNotEmpty);
   });
+
+  test('CLI exits according to the Genkit package metadata', () async {
+    final script = File('tool/release/check_genkit_prep.dart').absolute.path;
+    final tree = Directory.systemTemp.createTempSync('genkit-prep-test-');
+    addTearDown(() => tree.deleteSync(recursive: true));
+    final package = Directory('${tree.path}/packages/genkit_llamadart')
+      ..createSync(recursive: true);
+    final pubspec = File('${package.path}/pubspec.yaml');
+    pubspec.writeAsStringSync(_pubspec);
+    File('${package.path}/CHANGELOG.md').writeAsStringSync(_changelog);
+    File('${tree.path}/pubspec.yaml').writeAsStringSync('version: 0.23.1\n');
+    File(
+      '${tree.path}/CHANGELOG.md',
+    ).writeAsStringSync('## 0.23.1 - 2026-11-29\n');
+
+    Future<ProcessResult> runChecker() => Process.run(
+      Platform.resolvedExecutable,
+      [script, _branch],
+      workingDirectory: tree.path,
+    );
+
+    final valid = await runChecker();
+    expect(valid.exitCode, 0, reason: valid.stderr.toString());
+
+    pubspec.writeAsStringSync('version: 3.14.0\n');
+    final mismatch = await runChecker();
+    expect(mismatch.exitCode, 1, reason: mismatch.stderr.toString());
+    expect(mismatch.stderr, contains('pubspec version 3.14.0'));
+  });
 }
