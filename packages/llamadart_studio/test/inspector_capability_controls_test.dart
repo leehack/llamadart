@@ -74,6 +74,37 @@ void main() {
     expect(npu.tooltip, contains('LiteRT-LM'));
   });
 
+  testWidgets('Tensor NPU Inspector offers only supported context sizes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1360, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final descriptor = CuratedModelCatalog.tensorG6Gemma;
+    final deps = await buildTestDeps(
+      tensorNpu: const StudioTensorNpu.available('/app/lib/arm64'),
+      inferencePort: FakeInferencePort(
+        snapshot: StudioRuntimeSnapshot(
+          phase: StudioEnginePhase.ready,
+          activeDescriptor: descriptor,
+          activeModelLabel: descriptor.name,
+          capabilities: const LlamaEngineCapabilities(
+            isSupported: true,
+            runtime: LlamaRuntime.liteRtLm,
+          ),
+        ),
+      ),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(ChoiceChip, '2K'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '4K'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '8K'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '16K'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '32K'), findsNothing);
+  });
+
   for (final (label, host, g6, reason) in [
     (
       'wrong SoC',
