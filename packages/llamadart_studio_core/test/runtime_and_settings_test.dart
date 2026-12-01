@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -101,6 +102,45 @@ void main() {
       expect(restored.siblingIdsOf('a1'), <String>['a1', 'a2']);
       expect(codec.encodeMarkdown(restored), contains('First reply'));
     });
+
+    for (final (label, extraMetrics, footer) in const [
+      (
+        'retains TTFT for legacy metrics',
+        {'firstTokenLatencyMs': 40},
+        '\n_TTFT 40 ms_\n',
+      ),
+      ('omits an empty legacy metrics footer', <String, Object?>{}, ''),
+      (
+        'shows throughput and count for runtime metrics',
+        {'hasRuntimeTokenCount': true, 'firstTokenLatencyMs': 40},
+        '\n_12.0 tok/s · TTFT 40 ms · 12 tokens_\n',
+      ),
+    ]) {
+      test('Markdown export $label', () {
+        const codec = StudioConversationCodec();
+        final conversation = codec.decodeJson(
+          jsonEncode({
+            'nodes': [
+              {
+                'id': 'a1',
+                'role': 'assistant',
+                'text': 'Reply',
+                'metrics': {
+                  'generatedTokens': 12,
+                  'elapsedMs': 1200,
+                  'decodeElapsedMs': 1000,
+                  ...extraMetrics,
+                },
+              },
+            ],
+          }),
+        );
+        expect(
+          codec.encodeMarkdown(conversation),
+          endsWith('## Assistant\n\nReply\n$footer'),
+        );
+      });
+    }
   });
 
   group('StudioSettings runtime param mapping', () {

@@ -110,15 +110,21 @@ class StudioConversationCodec {
         buffer.writeln();
       }
       buffer.writeln(message.text.trim());
-      if (message.metrics != null) {
-        final metrics = message.metrics!;
-        final speed = metrics.tokensPerSecond.toStringAsFixed(1);
-        final ttft = metrics.firstTokenLatencyMs != null
-            ? ' · TTFT ${metrics.firstTokenLatencyMs} ms'
-            : '';
+      final metrics = message.metrics;
+      if (metrics == null) continue;
+      final ttft = metrics.firstTokenLatencyMs;
+      final ttftLabel = ttft == null ? null : 'TTFT $ttft ms';
+      final diagnostics = metrics.hasRuntimeTokenCount
+          ? <String>[
+              '${metrics.tokensPerSecond.toStringAsFixed(1)} tok/s',
+              ?ttftLabel,
+              '${metrics.generatedTokens} tokens',
+            ].join(' · ')
+          : ttftLabel;
+      if (diagnostics != null) {
         buffer
           ..writeln()
-          ..writeln('_$speed tok/s$ttft · ${metrics.generatedTokens} tokens_');
+          ..writeln('_${diagnostics}_');
       }
     }
     return buffer.toString();
