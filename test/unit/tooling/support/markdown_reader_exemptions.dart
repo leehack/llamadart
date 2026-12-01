@@ -285,7 +285,7 @@ const Map<String, Exemption> suiteExemptions = {
         'Lists temp directories and native library directories under .dart_tool.',
     evidence: {
       'test/unit/backends/llama_cpp/llama_cpp_service_test.dart':
-          'listSync @1a0a0ad0',
+          'listSync @6764d35c',
     },
     gate: null,
   ),
