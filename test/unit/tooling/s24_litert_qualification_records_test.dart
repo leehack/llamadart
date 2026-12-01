@@ -85,10 +85,12 @@ void main() {
     ),
   ];
 
-  test('each admitted S24 runtime maps to exactly one recorded run', () {
+  test('each S24 runtime outside the prospective run has one record', () {
     expect(
       recordedRuns.expand((record) => record.tags),
-      unorderedEquals(s24LiteRtRuntimeTags),
+      unorderedEquals(
+        s24LiteRtRuntimeTags.difference({s24LiteRtProspectiveRuntimeTag}),
+      ),
     );
   });
 

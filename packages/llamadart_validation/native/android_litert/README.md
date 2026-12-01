@@ -238,6 +238,12 @@ library bytes. The published `v0.20.0` binding checks the exact owner commit
 and manifest. Its arm64 archive links the GPU accelerators in and ships
 `libLiteRtLm.so`, `libGemmaModelConstraintProvider.so` and `libwebgpu_dawn.so`.
 
+The [`v0.20.0-1` rebuild](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0-1)
+is bound for one prospective S24 run. It uses the same three-library layout
+with a changed `libLiteRtLm.so`. The binding checks the exact published owner
+commit, manifest, Android arm64 archive and library digests. Add its historical
+record after device qualification.
+
 Use the decoded `assets/profiles/chat-litert-cpu.json` as `profiles.cpu` and
 `assets/fixtures/s24/chat-litert-gpu-legacy.json` as `profiles.gpu` in
 `binding.json`. The instrumentation checks these against the bundled assets.
