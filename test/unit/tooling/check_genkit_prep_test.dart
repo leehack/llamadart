@@ -64,6 +64,27 @@ void main() {
     );
   });
 
+  test('matches the entire versioned prep branch name', () {
+    expect(_check(branch: _branch), isEmpty);
+    for (final branch in ['feature/$_branch', '$_branch-rc.1']) {
+      expect(_check(branch: branch), contains(contains('Branch $branch')));
+    }
+  });
+
+  test('matches a standalone top-level pubspec version line', () {
+    expect(_check(pubspec: '${_pubspec}dependencies: {}\n'), isEmpty);
+    for (final pubspec in [
+      'name: genkit_llamadart\ndependencies:\n  version: 3.14.1\n',
+      'name: genkit_llamadart\nversion: 3.14.1 extra\n',
+    ]) {
+      expect(
+        _check(pubspec: pubspec),
+        contains(contains('pubspec version <missing>')),
+        reason: pubspec,
+      );
+    }
+  });
+
   test('accepts agreeing branch, pubspec and changelog', () {
     expect(_check(), isEmpty);
   });
