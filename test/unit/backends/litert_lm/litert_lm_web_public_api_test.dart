@@ -7,6 +7,13 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the model-free NPU dispatch probe is safe on web', () async {
+    final report = await probeLiteRtLmNpuDispatch();
+    expect(report.status, LiteRtLmNpuDispatchStatus.unsupportedPlatform);
+    expect(report.vendor, isNull);
+    expect(report.dispatchLibDir, isNull);
+  });
+
   test('exports LiteRT-LM runtime value types on web', () {
     const metrics = LiteRtLmRuntimeMetrics(
       inputTokens: 1,

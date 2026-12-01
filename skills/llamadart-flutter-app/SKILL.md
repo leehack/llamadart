@@ -250,12 +250,14 @@ or shipping runtimes the app does not use.
   from the retained journal, not independently downloaded. This does not
   qualify every Qwen artifact/device or release profile; see
   [the platform limits](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android)
-  and #1677 / litert-lm-native#51. `ComputeDevice.npu` needs a
-  supporting SoC, bundle, vendor dispatch library, and NPU placement ABI 1
-  from litert-lm-native `v0.20.0-1` or newer. The pinned runtime provides this
-  ABI. Forced NPU throws `LlamaUnsupportedException` with an older custom
-  runtime, when initialization cannot confirm admission, or when a completed
-  turn cannot confirm participation.
+  and #1677 / litert-lm-native#51. On Android arm64, use the vendor runtime
+  delivery in the
+  [Android NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu).
+  Set `packaging.jniLibs.useLegacyPackaging = true` and call
+  `probeLiteRtLmNpuDispatch()` before downloading the SoC-compiled bundle.
+  Load it with `LiteRtLmModelParams(device: ComputeDevice.npu)` to discover
+  the extracted dispatcher automatically. Check
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation.
 - Budget memory for phones: 1B-3B parameter models, a `contextSize` no larger
   than the app needs, and one loaded model at a time.
 

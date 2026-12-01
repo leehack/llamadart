@@ -222,8 +222,10 @@ class ModelParams {
 
   /// Native LiteRT-LM dispatch library directory for Android NPU deployments.
   ///
-  /// `null` keeps the runtime default. This path is forwarded to
-  /// `litert_lm_engine_settings_set_litert_dispatch_lib_dir`.
+  /// When omitted for an explicit Android NPU request, llamadart discovers
+  /// the app's extracted native library directory and checks for one vendor
+  /// dispatcher. Set a directory to override discovery for custom deployments
+  /// or tests.
   final String? liteRtLmDispatchLibDir;
 
   /// Native LiteRT-LM runtime cache directory.
@@ -1603,7 +1605,8 @@ class LiteRtLmModelParams extends ModelParams {
   /// See [ModelParams.liteRtLmParallelFileSectionLoading].
   bool? get parallelFileSectionLoading => liteRtLmParallelFileSectionLoading;
 
-  /// See [ModelParams.liteRtLmDispatchLibDir].
+  /// Overrides the extracted native directory discovered for Android NPU
+  /// requests. The directory must contain one readable vendor dispatcher.
   String? get dispatchLibDir => liteRtLmDispatchLibDir;
 
   /// See [ModelParams.liteRtLmCacheDir].

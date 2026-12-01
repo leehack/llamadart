@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/backend.dart' as backend;
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -75,6 +77,8 @@ void main() {
       ('skew', 'npu_placement', 'NPU_ABI=2'),
       ('partial', 'npu_placement', 'OMIT_NPU_READ'),
       ('missing', 'client', null),
+      ('no_dispatch_setter', 'npu_placement', 'OMIT_DISPATCH_SETTER'),
+      ('unversioned', 'npu_placement', 'OMIT_API_VERSION'),
     ]) {
       final path =
           '${directory.path}/$name.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -127,6 +131,152 @@ void main() {
       expect(calls(3), 1);
     }
   });
+
+  for (final (fixture, reason) in [
+    (
+      'no_dispatch_setter',
+      'litert_lm_engine_settings_set_litert_dispatch_lib_dir',
+    ),
+    ('unversioned', 'the runtime uses the legacy C API'),
+  ]) {
+    test(
+      'dispatch probe refuses $fixture despite a complete placement ABI',
+      () {
+        final library = DynamicLibrary.open(libraries[fixture]!);
+        addTearDown(library.close);
+        final resolver = LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          directoryExists: (_) => true,
+          listDirectoryFileNames: (_) => ['libLiteRtDispatch_GoogleTensor.so'],
+          canReadFile: (_) => true,
+        );
+        final report = resolver.resolve(
+          dispatchLibDir: '/dispatch',
+          library: library,
+        );
+        expect(report.status, LiteRtLmNpuDispatchStatus.runtimeUnsupported);
+        expect(report.hasPlacementAbi, isFalse);
+        expect(report.unsupportedReason, contains(reason));
+      },
+    );
+  }
+
+  test(
+    'the direct v1 client sends its discovered directory to native settings',
+    () async {
+      final runtime = File(libraries['v1']!);
+      final directory = runtime.parent.resolveSymbolicLinksSync();
+      final dispatcher = File('$directory/libLiteRtDispatch_GoogleTensor.so')
+        ..writeAsStringSync('fixture');
+      addTearDown(dispatcher.deleteSync);
+      native = DynamicLibrary.open(runtime.resolveSymbolicLinksSync());
+      addTearDown(native.close);
+      final direct = LiteRtLmV1RuntimeClient(
+        native,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+        ),
+      );
+      addTearDown(direct.dispose);
+      preflight(1, 1);
+      await direct.initialize(
+        modelPath: '/secret/model.litertlm',
+        backend: 'npu',
+        speculativeDecoding: false,
+      );
+      final nativeSetting = native
+          .lookupFunction<
+            Pointer<Utf8> Function(Int),
+            Pointer<Utf8> Function(int)
+          >('fixture_text');
+      expect(nativeSetting(5).toDartString(), directory);
+    },
+  );
+
+  test(
+    'the direct v1 client guards overrides before native preflight',
+    () async {
+      native = DynamicLibrary.open(libraries['v1']!);
+      addTearDown(native.close);
+      final dir = Directory.systemTemp.createTempSync('litert_dispatch_v1_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final tensor = File('${dir.path}/libLiteRtDispatch_GoogleTensor.so')
+        ..writeAsStringSync('fixture');
+      final other = File('${dir.path}/libLiteRtDispatch_Qualcomm.so')
+        ..writeAsStringSync('fixture');
+      final direct = LiteRtLmV1RuntimeClient(
+        native,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+        ),
+      );
+      addTearDown(direct.dispose);
+      final before = count('npu_preflights');
+      Future<void> initialize(String directory) => direct.initialize(
+        modelPath: '/secret/model.litertlm',
+        backend: 'npu',
+        dispatchLibDir: directory,
+        speculativeDecoding: false,
+      );
+
+      await expectLater(
+        initialize(dir.path),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('LiteRT#11250'), isNot(contains(dir.path))),
+          ),
+        ),
+      );
+      expect(
+        direct.npuPlacement?.compatibility,
+        LiteRtLmNpuCompatibility.incompatible,
+      );
+      expect(count('npu_preflights'), before);
+
+      other.deleteSync();
+      // A directory with a library-like name is not a vendor dispatcher.
+      Directory(other.path).createSync();
+      expect(tensor.existsSync(), isTrue);
+      preflight(1, 1);
+      await initialize(dir.path);
+      expect(direct.npuPlacement?.engine, LiteRtLmNpuEnginePlacement.admitted);
+      expect(count('npu_preflights'), before + 1);
+
+      direct.createConversation();
+      turnResult(1);
+      final completion = direct.generate('hi').toList();
+      try {
+        expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.pending);
+        await expectLater(
+          initialize('${dir.path}/missing'),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.pending);
+        expect(
+          direct.npuPlacement?.engine,
+          LiteRtLmNpuEnginePlacement.admitted,
+        );
+      } finally {
+        emit(text: answer);
+        emit(done: true);
+        expect(await completion.timeout(const Duration(seconds: 5)), [
+          'answer',
+        ]);
+      }
+      expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.participated);
+      await expectLater(
+        initialize('${dir.path}/missing'),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.none);
+      expect(count('npu_preflights'), before + 1);
+    },
+  );
 
   test(
     'preflight maps evidence and releases fallback and failing owners',

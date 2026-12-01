@@ -172,12 +172,12 @@ feature. For which runtime supports which feature, see the
   with Gemma 4 through WebGPU. It inherits the limits above: a device whose
   GPU engine cannot start fails under `ComputeDevice.gpu` and runs on the CPU
   under `auto`.
-- Android NPU depends on the device SoC, the `.litertlm` bundle and the LiteRT
-  dispatch libraries (`LiteRtLmModelParams.dispatchLibDir`). Explicit NPU also
-  requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer.
-  The pinned runtime provides this ABI. An older custom runtime throws
-  `LlamaUnsupportedException`. Engine admission and turn participation are
-  checked separately.
+- Android arm64 NPU requires a bundle compiled for the device SoC and a single
+  matching vendor dispatcher. The pinned runtime provides placement ABI 1.
+  `probeLiteRtLmNpuDispatch()` detects missing, conflicting and APK-backed
+  dispatch configurations. Set `packaging.jniLibs.useLegacyPackaging = true`
+  to enable extraction. Engine admission and turn participation are checked
+  separately. See [Android NPU setup](../guides/android-npu).
 - Android llama.cpp Vulkan is experimental and device-dependent. The default
   `ComputeDevice.auto` without a backend preference runs on the CPU. Use
   `ComputeDevice.gpu` or prefer `GpuBackend.vulkan` to request Vulkan.

@@ -1,0 +1,236 @@
+@TestOn('vm')
+library;
+
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+const extracted = '/secret/app/lib/arm64';
+const apk = '/data/app/random/split_config.arm64_v8a.apk';
+const tensor = 'libLiteRtDispatch_GoogleTensor.so';
+const qualcomm = 'libLiteRtDispatch_Qualcomm.so';
+
+void main() {
+  LiteRtLmNpuDispatchResolver resolver({
+    bool android = true,
+    Abi abi = Abi.androidArm64,
+    String? loadedPath = '$extracted/libLiteRtLm.so',
+    String? maps,
+    String? abiError,
+    bool loaded = true,
+    bool exists = true,
+    List<String> entries = const [tensor],
+    List<String> Function(String)? listDirectoryFileNames,
+    bool Function(String)? canReadFile,
+  }) => LiteRtLmNpuDispatchResolver(
+    isAndroid: () => android,
+    currentAbi: () => abi,
+    inspectLoadedRuntime: ({required bool resolvePath}) => (
+      dliFname: resolvePath ? loadedPath : null,
+      procMaps: resolvePath ? maps : null,
+      abiError: abiError,
+      libraryLoaded: loaded,
+    ),
+    directoryExists: (_) => exists,
+    listDirectoryFileNames: listDirectoryFileNames ?? (_) => entries,
+    canReadFile: canReadFile ?? (_) => true,
+  );
+
+  test('uses dladdr ahead of a competing path in proc maps', () {
+    final report = resolver(
+      maps: '123-456 r-xp 00000000 00:00 0 /wrong/libLiteRtLm.so',
+    ).resolve();
+    expect(report.status, LiteRtLmNpuDispatchStatus.available);
+    expect(report.dispatchLibDir, extracted);
+    expect(report.hasPlacementAbi, isTrue);
+  });
+
+  for (final suffix in ['', ' (deleted)']) {
+    test('falls back to an extracted proc maps path (suffix: "$suffix")', () {
+      final report = resolver(
+        loadedPath: 'libLiteRtLm.so',
+        maps:
+            '123-456 r-xp 00000000 00:00 0 $extracted/libLiteRtLm.so.1$suffix',
+      ).resolve();
+      expect(report.status, LiteRtLmNpuDispatchStatus.available);
+      expect(report.dispatchLibDir, extracted);
+    });
+  }
+
+  test('refuses direct APK-backed loading despite extracted maps', () {
+    final report = resolver(
+      loadedPath: '$apk!/lib/arm64-v8a/libLiteRtLm.so',
+      maps: '123-456 r-xp 00000000 00:00 0 $extracted/libLiteRtLm.so',
+    ).resolve();
+    expect(report.status, LiteRtLmNpuDispatchStatus.extractionDisabled);
+    expect(report.unsupportedReason, contains('useLegacyPackaging = true'));
+    expect(report.unsupportedReason, isNot(contains(apk)));
+  });
+
+  test('falls back to probable APK-backed loading from proc maps', () {
+    expect(
+      resolver(
+        loadedPath: 'libLiteRtLm.so',
+        maps: '123-456 r-xp 00000000 00:00 0 $apk',
+      ).resolve().status,
+      LiteRtLmNpuDispatchStatus.extractionDisabled,
+    );
+  });
+
+  test('reports an unresolvable runtime directory', () {
+    for (final report in [
+      resolver(loadedPath: null).resolve(),
+      resolver(exists: false).resolve(),
+    ]) {
+      expect(report.status, LiteRtLmNpuDispatchStatus.unresolvableDirectory);
+      expect(report.dispatchLibDir, isNull);
+      expect(report.unsupportedReason, isNot(contains(extracted)));
+    }
+  });
+
+  test('rejects an explicit APK path before inspecting the runtime', () {
+    final report = resolver(
+      loaded: false,
+    ).resolve(dispatchLibDir: '$apk!/lib/arm64-v8a');
+    expect(report.status, LiteRtLmNpuDispatchStatus.extractionDisabled);
+    expect(report.unsupportedReason, contains('useLegacyPackaging = true'));
+    expect(report.unsupportedReason, isNot(contains(apk)));
+  });
+
+  test('an explicit extracted directory bypasses dladdr', () {
+    final report = resolver(
+      loadedPath: '$apk!/lib/arm64-v8a/libLiteRtLm.so',
+    ).resolve(dispatchLibDir: '/explicit');
+    expect(report.status, LiteRtLmNpuDispatchStatus.available);
+    expect(report.dispatchLibDir, '/explicit');
+  });
+
+  test('reports missing dispatch if there are no matching libraries', () {
+    for (final report in [
+      resolver(entries: []).resolve(),
+      resolver(exists: false).resolve(dispatchLibDir: extracted),
+      resolver(
+        entries: [
+          'libLiteRtLm.so',
+          'libLiteRtCompilerPlugin_google_tensor.so',
+          'libQnnHtp.so',
+        ],
+      ).resolve(),
+    ]) {
+      expect(report.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
+      expect(report.unsupportedReason, isNot(contains(extracted)));
+    }
+  });
+
+  test('reports a single unreadable dispatcher as missing', () {
+    final report = resolver(
+      canReadFile: (path) {
+        expect(path, '$extracted/$tensor');
+        return false;
+      },
+    ).resolve();
+    expect(report.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
+    expect(report.dispatchLibDir, isNull);
+    expect(report.discoveredLibraries, [tensor]);
+  });
+
+  test('distinguishes discovery and override directory listing failures', () {
+    final inaccessible = resolver(
+      listDirectoryFileNames: (path) =>
+          throw FileSystemException('Permission denied', path),
+    );
+    final discovered = inaccessible.resolve();
+    expect(discovered.status, LiteRtLmNpuDispatchStatus.unresolvableDirectory);
+    expect(discovered.unsupportedReason, isNot(contains(extracted)));
+    final override = inaccessible.resolve(dispatchLibDir: extracted);
+    expect(override.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
+    expect(override.unsupportedReason, isNot(contains(extracted)));
+  });
+
+  test('requires ABI 1 from the loaded v1 runtime', () {
+    for (final error in [
+      'runtime uses the legacy C API',
+      'runtime is missing litert_lm_native_npu_abi_version',
+      'runtime reports NPU placement ABI 2',
+    ]) {
+      final report = resolver(abiError: error).resolve();
+      expect(report.status, LiteRtLmNpuDispatchStatus.runtimeUnsupported);
+      expect(report.hasPlacementAbi, isFalse);
+      expect(report.unsupportedReason, contains('v0.20.0-1'));
+    }
+    final missing = resolver(loaded: false).resolve();
+    expect(missing.status, LiteRtLmNpuDispatchStatus.runtimeUnsupported);
+    expect(missing.hasPlacementAbi, isNull);
+  });
+
+  test('only Android arm64 is supported', () {
+    for (final report in [
+      resolver(android: false).resolve(),
+      resolver(abi: Abi.androidX64).resolve(),
+      resolver(abi: Abi.androidArm).resolve(),
+    ]) {
+      expect(report.status, LiteRtLmNpuDispatchStatus.unsupportedPlatform);
+      expect(report.unsupportedReason, contains('android_arm64'));
+      expect(report.hasPlacementAbi, isNull);
+    }
+  });
+
+  for (final (name, vendor) in [
+    ('GoogleTensor', LiteRtLmNpuVendor.googleTensor),
+    ('GoogleTest', LiteRtLmNpuVendor.googleTensor),
+    ('Qualcomm', LiteRtLmNpuVendor.qualcomm),
+    ('MediaTek', LiteRtLmNpuVendor.mediaTek),
+    ('Samsung', LiteRtLmNpuVendor.samsung),
+    ('FutureVendor', LiteRtLmNpuVendor.unknown),
+  ]) {
+    test('infers $vendor from $name', () {
+      final basename = 'libLiteRtDispatch_$name.so';
+      final report = resolver(entries: [basename]).resolve();
+      expect(report.vendor, vendor);
+      expect(report.status, LiteRtLmNpuDispatchStatus.available);
+      expect(report.discoveredLibraries, [basename]);
+    });
+  }
+
+  test('refuses multiple vendor dispatch libraries in either directory', () {
+    for (final directory in [null, extracted]) {
+      final report = resolver(
+        entries: [qualcomm, tensor],
+      ).resolve(dispatchLibDir: directory);
+      expect(report.status, LiteRtLmNpuDispatchStatus.multipleDispatchers);
+      expect(report.discoveredLibraries, [tensor, qualcomm]);
+      expect(report.unsupportedReason, contains('LiteRT#11250'));
+      expect(report.unsupportedReason, contains('$tensor, $qualcomm'));
+      expect(report.unsupportedReason, isNot(contains(extracted)));
+    }
+  });
+
+  test('real dladdr resolves the opened engine symbol', () {
+    final workspace = Directory.systemTemp.createTempSync('litert_dladdr_');
+    addTearDown(() => workspace.deleteSync(recursive: true));
+    final fixture = File(p.join(workspace.path, 'dispatch.c'))
+      ..writeAsStringSync('void litert_lm_engine_create(void) {}');
+    final libraryPath = p.join(
+      workspace.resolveSymbolicLinksSync(),
+      'libLiteRtLm.so',
+    );
+    final result = Process.runSync('cc', [
+      '-shared',
+      '-fPIC',
+      fixture.path,
+      '-o',
+      libraryPath,
+    ]);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+    final library = DynamicLibrary.open(libraryPath);
+    try {
+      expect(liteRtLmLoadedLibraryPath(library), libraryPath);
+    } finally {
+      library.close();
+    }
+  }, testOn: 'mac-os || linux');
+}

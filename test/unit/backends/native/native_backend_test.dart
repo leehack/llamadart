@@ -456,6 +456,40 @@ void main() {
       }
     });
 
+    test(
+      'rejects an APK-backed dispatch directory without opening a library',
+      () {
+        onAbi(Abi.androidArm64);
+        expect(
+          () => NativeAutoBackend().checkLoad(
+            const LiteRtLmModelParams(
+              device: ComputeDevice.npu,
+              dispatchLibDir: '/secret/base.apk!/lib/arm64-v8a',
+            ),
+            ModelFormat.liteRtLm,
+          ),
+          unsupported('useLegacyPackaging = true'),
+        );
+      },
+    );
+
+    test('refuses NPU on Android x64 before native runtime discovery', () {
+      onAbi(Abi.androidX64);
+      for (final params in [
+        const LiteRtLmModelParams(device: ComputeDevice.npu),
+        const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
+      ]) {
+        expect(
+          () => NativeAutoBackend().checkLoad(params, ModelFormat.liteRtLm),
+          unsupported('requires Android arm64 (android_arm64)'),
+        );
+      }
+      NativeAutoBackend().checkLoad(
+        const LiteRtLmModelParams(device: ComputeDevice.cpu),
+        ModelFormat.liteRtLm,
+      );
+    });
+
     test('rejects an explicit LiteRT-LM device the target lacks', () {
       onAbi(Abi.linuxArm64);
       expect(

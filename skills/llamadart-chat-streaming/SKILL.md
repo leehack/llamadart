@@ -25,9 +25,9 @@ modalities and speculative strategies before offering them.
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. `admitted` describes
   partition compilation. `participated` records an NPU invocation in a
   successful turn and leaves CPU partition coverage unknown. For the qualified
-  Tensor G6 path, set `LiteRtLmModelParams(device: ComputeDevice.npu,
-  dispatchLibDir: nativeLibraryDir)` with the compiled Gemma 4 E2B bundle.
-  Follow the [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu)
+  Tensor G6 path, call `probeLiteRtLmNpuDispatch()` to check placement ABI and
+  dispatch delivery before download. Load the compiled Gemma 4 E2B bundle with
+  `LiteRtLmModelParams(device: ComputeDevice.npu)`. Follow the [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu)
   for dispatch packaging and device requirements.
 - With Gemma 4 tools enabled, ordinary prose before a loose JSON call can
   stream immediately. A potential JSON tool suffix is held while it is ambiguous.

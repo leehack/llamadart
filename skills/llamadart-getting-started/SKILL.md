@@ -184,10 +184,11 @@ interface does not establish backend/model support; read `await engine.capabilit
   on an iOS simulator, whose GPU cannot run llama.cpp's Metal kernels, and an
   explicit `GpuBackend.metal` there loads on the CPU with a warning); native LiteRT-LM
   reports initialization failures from the first generation or `tokenize`.
-  Explicit Android NPU requires placement ABI 1 from litert-lm-native
-  `v0.20.0-1` or newer, engine admission, and observed participation per
-  completed turn. The pinned runtime provides this ABI. An older custom runtime
-  throws `LlamaUnsupportedException`. Inspect
+  On Android arm64, check the extracted vendor dispatcher and placement ABI 1
+  with `probeLiteRtLmNpuDispatch()` before downloading a compatible bundle.
+  Set `LiteRtLmModelParams(device: ComputeDevice.npu)` to discover the
+  extracted directory on first use. A custom runtime needs litert-lm-native
+  `v0.20.0-1` or newer with placement ABI 1. Inspect
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. Under `auto` LiteRT-LM
   retries a GPU engine that fails to start on the CPU with a warning
   (`getBackendName()` then reports `LiteRT-LM cpu`) and throws the GPU error if

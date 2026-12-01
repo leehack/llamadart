@@ -1,6 +1,7 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import '../../core/engine/litert_lm_npu_dispatch_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/config/compute_device.dart';
 import 'litert_lm_runtime.dart';
@@ -16,7 +17,8 @@ const String liteRtLmNpuBackend = 'npu';
 
 /// Returns the LiteRT-LM native backend names available on this platform.
 List<String> liteRtLmAvailableNativeBackendsForCurrentPlatform() {
-  if (Platform.isAndroid) {
+  final abi = liteRtLmGateAbi();
+  if (abi == Abi.androidArm64) {
     return const <String>[
       liteRtLmCpuBackend,
       liteRtLmGpuBackend,
@@ -81,6 +83,12 @@ void liteRtLmEnsureDeviceAvailable(ComputeDevice device) {
     ComputeDevice.npu => liteRtLmNpuBackend,
   };
   if (backend == null) return;
+  if (device == ComputeDevice.npu && liteRtLmGateAbi() != Abi.androidArm64) {
+    throw LlamaUnsupportedException(
+      'ComputeDevice.npu is unavailable for LiteRT-LM on ${Platform.operatingSystem} '
+      '(${liteRtLmGateAbi()}). $liteRtLmNpuDispatchPlatformRequirement',
+    );
+  }
   liteRtLmEnsureNativeBackendSupported(backend);
   final available = liteRtLmAvailableNativeBackendsForCurrentPlatform();
   if (available.contains(backend)) return;

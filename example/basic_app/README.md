@@ -68,8 +68,9 @@ if (placement?.turn == LiteRtLmNpuTurnPlacement.participated) {
 ```
 
 This requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer,
-a compatible model, and a vendor dispatch library. The pinned runtime provides
-this ABI. An older custom runtime, initialization without admission, or a
+a compatible Android arm64 device and model, and one vendor dispatcher in the
+app's extracted native library directory. The pinned runtime provides this
+ABI. Call `probeLiteRtLmNpuDispatch()` before downloading the model. An older custom runtime, initialization without admission, or a
 completed turn without confirmed participation throws
 `LlamaUnsupportedException`.
 

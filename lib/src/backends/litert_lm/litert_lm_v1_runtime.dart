@@ -22,6 +22,7 @@ import 'litert_lm_bundle_template.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_finish_reason.dart';
 import 'litert_lm_native_settlement.dart';
+import 'litert_lm_npu_dispatch_resolver.dart';
 import 'litert_lm_npu_placement.dart';
 import 'litert_lm_runtime.dart' as legacy;
 import 'litert_lm_runtime_client_contract.dart';

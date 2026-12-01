@@ -35,7 +35,9 @@ void litert_lm_clear_last_error(void) { last_error[0] = 0; }
 #ifndef API_MINOR
 #define API_MINOR 0
 #endif
+#ifndef OMIT_API_VERSION
 int litert_lm_get_api_version(int *a, int *b, int *c) { *a=1;*b=API_MINOR;*c=0;return 0; }
+#endif
 static int create(int stage, void **out) {
   *out = NULL;
   if (failure == 12 && stage == 9) return 0;
@@ -130,9 +132,11 @@ int litert_lm_engine_settings_set_prefill_chunk_size(void *p,int value) {
 int litert_lm_engine_settings_set_num_prefill_tokens(void *p,int value) {
   assert(p);if(status(29))return 13;settings_values[6]=value;return 0;
 }
+#ifndef OMIT_DISPATCH_SETTER
 int litert_lm_engine_settings_set_litert_dispatch_lib_dir(void *p,const char *value) {
   assert(p && value);if(status(30))return 13;copy_path(5,value);return 0;
 }
+#endif
 int litert_lm_engine_settings_set_single_threaded_execution(void *p,bool value) {
   assert(p);++calls[34];assert(!value);settings_values[8]=value;return 0;
 }
