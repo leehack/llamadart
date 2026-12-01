@@ -214,7 +214,9 @@ class ChatGenerationService {
     final revealTicker = Timer.periodic(
       const Duration(milliseconds: _streamTickIntervalMs),
       (_) {
-        if (!streamCancelled && visibleCleanText != cleanTarget) {
+        if (!streamCancelled &&
+            (visibleCleanText != cleanTarget ||
+                visibleCleanText != lastNotifiedCleanText)) {
           advanceVisibleTextAndEmit();
         }
       },

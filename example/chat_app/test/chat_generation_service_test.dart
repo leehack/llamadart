@@ -239,11 +239,34 @@ void main() {
         lessThanOrEqualTo(burst.length),
       );
       expect(updates.last, result.fullResponse);
-      for (var i = 1; i < updates.length; i++) {
-        expect(
-          updates[i].codeUnits.last,
-          isNot(inInclusiveRange(0xD800, 0xDBFF)),
-        );
+      for (final update in updates) {
+        expect(update.codeUnits.last, isNot(inInclusiveRange(0xD800, 0xDBFF)));
+      }
+    });
+
+    test('publishes the last reveal step while the stream is idle', () async {
+      final chunks = StreamController<LlamaCompletionChunk>();
+      final revealed = Completer<void>();
+      final consumption = service.consumeStream(
+        stream: chunks.stream,
+        thinkingEnabled: false,
+        uiNotifyIntervalMs: 100,
+        cleanResponse: (value) => value,
+        shouldContinue: () => true,
+        onUpdate: (update) {
+          if (update.shouldNotify && update.cleanText == 'AB') {
+            revealed.complete();
+          }
+        },
+      );
+
+      chunks.add(_chunk(content: 'A'));
+      chunks.add(_chunk(content: 'B'));
+      try {
+        await revealed.future.timeout(const Duration(milliseconds: 500));
+      } finally {
+        await chunks.close();
+        await consumption;
       }
     });
 
