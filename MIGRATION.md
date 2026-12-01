@@ -2,10 +2,36 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.23.x` -> `0.24.0`: Apple companions and llamadart-native v1.1.0-4
+
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.24.x` companions require `llamadart: '>=0.24.0 <0.25.0'`, and every
+  published `0.23.x` companion requires `<0.24.0`, so pub refuses a mixed
+  pairing. Core `0.24.0` admits only the `llamadart-native` `v1.1.0-4` Apple
+  XCFramework. The `v1.1.0-1` exception in core `0.23.1` expires at this
+  minor release. If a dependency override forces the older framework, the
+  build hook fails with `Incompatible Apple llama.cpp companion`.
+- The native LiteRT-LM runtime and its Apple SwiftPM companion move to
+  `litert-lm-native` `v0.20.0-1`. The rebuild supplies Android NPU placement
+  ABI v1 exports.
+- Explicit Android LiteRT-LM `ComputeDevice.npu` requests throw
+  `LlamaUnsupportedException` when the runtime cannot confirm NPU admission
+  or participation. Streamed output is buffered until turn completion because
+  ABI v1 reports participation at that point. Use an ABI v1 runtime, a
+  compatible compiled bundle and the matching dispatch library. To retry on
+  CPU or GPU, load explicitly with that device and omit `dispatchLibDir`.
+- Native llama.cpp sampling throws `LlamaInferenceException` when the sampler
+  returns `LLAMA_TOKEN_NULL` without a C++ exception message. Handle the
+  inference error at the generation call.
+- Native llama.cpp throws `LlamaSpeculativeDecodingUnsupportedException` if it
+  cannot initialize a speculative-decoding session. Callers can catch it to
+  retry with plain decoding. For MTP without a separate drafter, use a model
+  with built-in MTP prediction layers.
+
 ## `0.22.x` -> `0.23.0`: llama.cpp v1.1.0 runtime and Apple companions
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
-  `0.23.x` companions require `llamadart: '>=0.23.0 <0.24.0'`, and the
+  `0.23.0` companions require `llamadart: '>=0.23.0 <0.24.0'`, and the
   `0.22.x` companions require `<0.23.0`, so pub refuses a mixed pairing. The
   `0.22.x` llama.cpp companion pins `llamadart-native` `v1.0.0-4`; `v1.1.0`
   changes by-value struct layouts, so no `v1.0.0` Apple build is admitted. If a
