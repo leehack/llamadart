@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
@@ -37,6 +38,14 @@ Matcher _unsupported(String fragment) => throwsA(
 
 void main() {
   final upstream = Qwen3VlToolMediaFixture.load();
+  final qwenXml =
+      (jsonDecode(
+                File(
+                  'test/fixtures/qwen3_5_tool_media_upstream.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>)['templates']
+          as Map<String, dynamic>;
 
   test('the fixture template is the Hermes format', () {
     expect(
@@ -45,7 +54,7 @@ void main() {
     );
   });
 
-  for (final (name, messages) in [
+  final mediaCases = [
     ('two_results', Qwen3VlToolMediaFixture.twoResults()),
     (
       'user_image_then_tool_image',
@@ -74,7 +83,8 @@ void main() {
         ],
       ),
     ),
-  ]) {
+  ];
+  for (final (name, messages) in mediaCases) {
     test('Qwen3-VL renders $name as llama-server does', () {
       expect(_render(messages).prompt, upstream.prompt(name));
     });
@@ -114,7 +124,7 @@ void main() {
     );
   });
 
-  for (final (name, messages) in [
+  final textCases = [
     ('typed_text_parts', Qwen3VlToolMediaFixture.textOnly()),
     ('string_only_text_parts', Qwen3VlToolMediaFixture.textOnly()),
     (
@@ -143,7 +153,8 @@ void main() {
         parts: [const LlamaTextContent('\n'), const LlamaTextContent('x')],
       ),
     ),
-  ]) {
+  ];
+  for (final (name, messages) in textCases) {
     test('text-only content renders $name as llama-server does', () {
       final upstreamCase = upstream.textOnlyCase(name);
       final prompt = _render(
@@ -156,9 +167,79 @@ void main() {
     });
   }
 
+  for (final entry in qwenXml.entries) {
+    final reference = entry.value as Map<String, dynamic>;
+    final template = File(
+      'test/fixtures/${reference['template']}',
+    ).readAsStringSync();
+    final prompts = reference['prompts'] as Map<String, dynamic>;
+
+    test('${entry.key} uses the Qwen3 XML format', () {
+      expect(
+        ChatTemplateEngine.detectFormat(template),
+        ChatFormat.qwen3CoderXml,
+      );
+    });
+
+    for (final (name, messages) in [
+      ...mediaCases,
+      ...textCases,
+      (
+        'whitespace_trim',
+        Qwen3VlToolMediaFixture.singleResult(
+          result: ' ',
+          parts: [
+            const LlamaTextContent(''),
+            Qwen3VlToolMediaFixture.red,
+            const LlamaTextContent(''),
+            const LlamaTextContent('  '),
+          ],
+        ),
+      ),
+    ]) {
+      if (!prompts.containsKey(name)) continue;
+      test('${entry.key} renders $name as llama-server does', () {
+        expect(_render(messages, template: template).prompt, prompts[name]);
+      });
+    }
+
+    test('${entry.key} keeps a custom marker in each tool result', () {
+      const marker = '<__media_x__>';
+      final prompt = ChatTemplateEngine.render(
+        templateSource: template,
+        messages: Qwen3VlToolMediaFixture.twoResults(),
+        metadata: const {},
+        mediaMarker: marker,
+      ).prompt;
+      expect(
+        prompt,
+        (prompts['two_results'] as String).replaceAll('<__media__>', marker),
+      );
+    });
+  }
+
+  for (final copies in [0, 2]) {
+    test('Qwen3 XML rejects a template that renders each tool turn '
+        '$copies times', () {
+      final template =
+          '{% for m in messages %}{% if m.role == "tool" %}'
+          '${List.filled(copies, '{{ m.content }}').join()}'
+          '{% endif %}{% endfor %}'
+          '<tool_call><function=example><parameter=example>'
+          'Function calls MUST follow the specified format</function></tool_call>';
+      expect(
+        ChatTemplateEngine.detectFormat(template),
+        ChatFormat.qwen3CoderXml,
+      );
+      expect(
+        () => _render(Qwen3VlToolMediaFixture.twoResults(), template: template),
+        _unsupported('rendered ${copies * 2} media markers for 2 media parts'),
+      );
+    });
+  }
+
   test('formats not qualified for tool-result content throw', () {
     for (final template in [
-      'test/fixtures/templates/Qwen3_5-0_8B.jinja',
       'test/fixtures/templates/gemma-4-E2B-it.jinja',
       'test/fixtures/templates/Llama-3_2-3B-Instruct.jinja',
     ]) {
@@ -189,10 +270,10 @@ void main() {
           ),
         ],
         template: File(
-          'test/fixtures/templates/Qwen3_5-0_8B.jinja',
+          'test/fixtures/templates/gemma-4-E2B-it.jinja',
         ).readAsStringSync(),
       ),
-      _unsupported('qwen3CoderXml'),
+      _unsupported('gemma4'),
     );
   });
 

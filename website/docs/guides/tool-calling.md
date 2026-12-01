@@ -349,7 +349,7 @@ Support is a chat-format property:
 | Requirement | Supported |
 | --- | --- |
 | Runtime | Native llama.cpp with a loaded projector that reports vision |
-| Chat format | Hermes-style `<tool_call>` templates. On macOS, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `tool-result-image-smoke` on CPU and the `tools` pack case `M01.tool_result_image` on CPU and Metal. |
+| Chat formats | Hermes-style `<tool_call>` and Qwen3.5 XML (`ChatFormat.qwen3CoderXml`). See the [support matrix](../platforms/support-matrix) for model and backend results. |
 | Media | Images with a `path` or `bytes` |
 
 `LlamaEngineCapabilities.toolResultMedia` reports `{image}` when the runtime,
@@ -357,7 +357,7 @@ projector and the loaded model's template all qualify. Everything else throws
 `LlamaUnsupportedException` before rendering or dispatch, including session
 history budgeting:
 
-- other formats, such as Qwen3.5's XML tool format or Gemma 4, even for text
+- other formats, such as Gemma 4, even for text
   `content`, and a request that routes to the generic format (a response
   schema with tools);
 - WebGPU, LiteRT-LM and other runtimes, or no vision projector;

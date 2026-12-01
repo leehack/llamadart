@@ -444,6 +444,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
             s.contains('Function calls MUST follow the specified format')),
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
+      rendersToolResultContent: true,
       takesThoughtOnlyAtReplyStart: true,
       toolCallOpening: XmlToolCallFormat.qwen3Coder.toolCallOpening,
       closedThoughtKeepsTagsAsContent: true,

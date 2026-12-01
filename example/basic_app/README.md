@@ -80,8 +80,9 @@ see the [schema subset](https://llamadart.leehack.com/docs/guides/tool-calling#i
 
 Tool results are text or JSON here. A tool's images go in
 `LlamaToolResultContent.content` (or a handler's `LlamaToolOutput`) only where
-`LlamaEngineCapabilities.toolResultMedia` reports them; image/audio parts in
-tool-role messages or alongside `LlamaToolResultContent` throw
+`LlamaEngineCapabilities.toolResultMedia` reports them. Native llama.cpp
+needs a vision projector and a qualified Hermes or Qwen3.5 XML template.
+Image/audio parts in tool-role messages or alongside `LlamaToolResultContent` throw
 `LlamaUnsupportedException`.
 
 Await engine disposal before ending a session. A native host calling C

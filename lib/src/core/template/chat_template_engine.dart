@@ -238,9 +238,9 @@ class ChatTemplateEngine {
           ).traits.rendersToolResultContent) {
         throw LlamaUnsupportedException(
           'LlamaToolResultContent.content is not qualified for '
-          '$effectiveFormat chat templates. Only Hermes-style <tool_call> '
-          'templates, smoke-tested with the Qwen3-VL template, render it; '
-          'return a text or JSON result without content for this template.',
+          '$effectiveFormat chat templates. Use a Hermes-style <tool_call> '
+          'or Qwen3.5 XML (qwen3CoderXml) template, or return a text or JSON '
+          'result without content for this template.',
         );
       }
     }

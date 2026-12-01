@@ -233,7 +233,7 @@ native and web. Model architecture support depends on the pinned runtime; see
 | Automatic `sendWithTools` / `completeWithTools` loop | Yes | Requires reliable runtime finish reporting | Yes | `withTextHistory()` when the load's token-count probe passes (`@litert-lm/core@0.20.0`), checked in Chrome with Qwen3 0.6B on WebAssembly CPU and Gemma 4 E2B on WebGPU; otherwise throws before generation |
 | Multimodal | Image and audio with a projector | Image and audio with a projector URL | Image and audio files or bytes, when the bundle supports them | No |
 | Video | No | No | No | No |
-| Tool-result media | Images with a vision projector and a Hermes-style template. On macOS, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image` on CPU and Metal and `tool-result-image-smoke` on CPU. | No | No | No |
+| Tool-result media | Images with a vision projector and a Hermes-style or Qwen3.5 XML template. On macOS CPU and Metal, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image`, and `Qwen3.5-0.8B Q4_K_M` with its F16 projector read both colors from tool-result history with thinking on and off. | No | No | No |
 
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
 name any non-default tuning fields to reset in the exception.
