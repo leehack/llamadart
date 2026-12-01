@@ -105,10 +105,16 @@ class _DelayedReloadInference extends FakeInferencePort {
 }
 
 void main() {
-  for (final coding in [false, true]) {
-    testWidgets('${coding ? 'Coding' : 'Chat'} counts streamed updates', (
-      tester,
-    ) async {
+  for (final (coding, runtimeCount) in [
+    (false, true),
+    (true, true),
+    (true, false),
+  ]) {
+    final workspace = coding ? 'Coding' : 'Chat';
+    final countSource = runtimeCount
+        ? 'with runtime count'
+        : 'without runtime count';
+    testWidgets('$workspace finished turn $countSource', (tester) async {
       final inference = ControlledInference();
       final deps = await buildTestDeps(inferencePort: inference);
       addTearDown(deps.dispose);
@@ -151,9 +157,9 @@ void main() {
         StudioTurnCompletedEvent(
           StudioTurnResult(
             text: 'Some grouped text.',
-            metrics: const StudioTurnMetrics(
-              generatedTokens: 17,
-              hasRuntimeTokenCount: true,
+            metrics: StudioTurnMetrics(
+              generatedTokens: runtimeCount ? 17 : 3,
+              hasRuntimeTokenCount: runtimeCount,
               elapsedMs: 100,
               decodeElapsedMs: 80,
             ),
@@ -163,8 +169,13 @@ void main() {
       final closed = inference.events.close();
       await tester.pumpAndSettle();
       await closed;
+      expect(find.text('Some grouped text.', findRichText: true), findsWidgets);
       expect(find.text('3 updates'), findsNothing);
-      expect(find.text('212.5 tok/s'), findsOneWidget);
+      if (runtimeCount) {
+        expect(find.text('212.5 tok/s'), findsOneWidget);
+      } else {
+        expect(find.textContaining('tok/s'), findsNothing);
+      }
       if (!coding) {
         expect(find.text('17 tok'), findsOneWidget);
       }
