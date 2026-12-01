@@ -181,7 +181,7 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
 
   static String _deviceLabel(LlamaLoadReport report) {
     if (report.requestedDevice == ComputeDevice.npu) {
-      return 'NPU requested · TPU execution unverified';
+      return _npuDeviceLabel(report.liteRtLmNpuPlacement);
     }
     String displayName(ComputeDevice device) =>
         device == ComputeDevice.auto ? 'Auto' : device.name.toUpperCase();
@@ -216,4 +216,28 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
     };
     return '$headline. ${adjustment.message}';
   }
+}
+
+String _npuDeviceLabel(LiteRtLmNpuPlacementReport? placement) {
+  final observed = switch (placement) {
+    LiteRtLmNpuPlacementReport(turn: LiteRtLmNpuTurnPlacement.participated) =>
+      'TPU participated (CPU partition coverage unknown)',
+    LiteRtLmNpuPlacementReport(turn: LiteRtLmNpuTurnPlacement.cpuFallback) =>
+      'TPU execution refused (CPU fallback)',
+    LiteRtLmNpuPlacementReport(
+      engine: LiteRtLmNpuEnginePlacement.resolvedElsewhere,
+    ) ||
+    LiteRtLmNpuPlacementReport(
+      compatibility: LiteRtLmNpuCompatibility.unavailable ||
+          LiteRtLmNpuCompatibility.incompatible ||
+          LiteRtLmNpuCompatibility.unsupportedProtocol,
+    ) => 'TPU placement refused',
+    LiteRtLmNpuPlacementReport(
+      engine: LiteRtLmNpuEnginePlacement.admitted,
+      turn: LiteRtLmNpuTurnPlacement.none || LiteRtLmNpuTurnPlacement.pending,
+    ) =>
+      'Awaiting a verified TPU turn',
+    _ => 'TPU execution unverified',
+  };
+  return 'NPU requested · $observed';
 }

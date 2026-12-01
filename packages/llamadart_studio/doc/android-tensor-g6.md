@@ -58,8 +58,11 @@ firmware, dispatched library digest and verified model digest. In Model Hub,
 choose **Gemma 4 E2B for Tensor G6**, download it, and send a greeting followed
 by `What is 2 + 2? Reply with just the number.` Capture successful vendor-call
 deltas correlated to each Studio turn and the owner placement evidence. Zero
-completed calls or unknown placement fails qualification. Repeat after reload
-and cancellation. Run missing-dispatch and mismatched-device controls on
+completed calls or unknown placement fails qualification. Read the latest-turn
+placement in the Inspector's Hardware tab. **TPU participated** confirms some
+completed TPU work and leaves CPU partition coverage unknown. Studio shows the
+reply after the runtime confirms participation at the end of the turn. Repeat
+after reload and cancellation. Run missing-dispatch and mismatched-device controls on
 separately approved candidates and devices. Verify that the generic bundle
 still offers CPU and GPU and that NPU is disabled for it.
 

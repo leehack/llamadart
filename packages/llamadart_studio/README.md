@@ -133,10 +133,12 @@ LiteRT Community under Apache-2.0. This bundle requests NPU for text chat
 with its compiled sampler. Use the generic Gemma 4 E2B bundle for the CPU,
 GPU, and Auto choices.
 
-The Inspector reports **NPU requested** and **TPU execution unverified**.
-Signed Studio execution and negative controls are tracked in
-[#2451](https://github.com/leehack/llamadart/issues/2451), with native
-placement reporting tracked in [#2398](https://github.com/leehack/llamadart/issues/2398).
+The Inspector shows **NPU requested** alongside the runtime's placement
+report. **TPU participated** confirms that the latest turn ran some work on
+the TPU. CPU partition coverage remains unknown. Replies appear after the
+turn completes and the runtime confirms participation. Signed Studio
+execution and negative controls are tracked in
+[#2451](https://github.com/leehack/llamadart/issues/2451).
 Open **Google Tensor notices** in the Android sidebar to read the license
 and third-party notices from the packaged AAR. See the
 [release APK checks](doc/android-tensor-g6.md) for artifact verification.

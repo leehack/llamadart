@@ -26,6 +26,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
     final npuReason = deps.modelHubController.tensorNpu.reasonForModel(
       runtime.isReady ? runtime.activeDescriptor : null,
     );
+    final report = runtime.loadReport;
 
     final list = ListView(
       key: const Key('inspector_hardware_list'),
@@ -297,7 +298,14 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              npuReason ?? 'NPU requested. TPU execution is unverified.',
+              npuReason ??
+                  (settings.computeDevice == ComputeDevice.npu
+                      ? _npuDeviceLabel(
+                          report?.requestedDevice == ComputeDevice.npu
+                              ? report?.liteRtLmNpuPlacement
+                              : null,
+                        )
+                      : 'NPU available for this model.'),
               style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
           ),
