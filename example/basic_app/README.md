@@ -67,9 +67,10 @@ if (placement?.turn == LiteRtLmNpuTurnPlacement.participated) {
 }
 ```
 
-This requires litert-lm-native NPU placement ABI 1, a compatible model, and a
-vendor dispatch library. The pinned runtime lacks this ABI. Initialization
-without admission and a completed turn without confirmed participation throw
+This requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer,
+a compatible model, and a vendor dispatch library. The pinned runtime provides
+this ABI. An older custom runtime, initialization without admission, or a
+completed turn without confirmed participation throws
 `LlamaUnsupportedException`.
 
 ## Usage

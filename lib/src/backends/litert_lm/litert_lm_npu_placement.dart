@@ -3,6 +3,8 @@ import 'dart:ffi';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 
+const _npuPlacementRuntimeFloor = 'v0.20.0-1';
+
 /// Describes the capability required for a forced NPU request.
 LlamaUnsupportedException liteRtLmNpuPlacementUnsupported(
   String reason, {
@@ -10,7 +12,8 @@ LlamaUnsupportedException liteRtLmNpuPlacementUnsupported(
 }) => LlamaUnsupportedException(
   'LiteRT-LM NPU placement on ${Abi.current()}: $reason. '
   '${nativeError == null ? '' : '$nativeError '}'
-  'Use Android with a litert-lm-native runtime exporting NPU placement ABI 1, '
+  'Use Android with litert-lm-native $_npuPlacementRuntimeFloor or newer '
+  '(NPU placement ABI 1), '
   'a compatible model, and a vendor dispatch library supporting the '
   'LiteRT dispatch interface ABI 1, or select CPU or GPU.',
 );

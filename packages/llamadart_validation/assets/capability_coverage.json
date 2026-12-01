@@ -263,7 +263,7 @@
       "exemption": {
         "id": "litert-lm-npu-placement",
         "issue": "https://github.com/leehack/llamadart/issues/2398",
-        "reason": "A compiled host C fixture and service client tests exercise admission, version skew, CPU fallback, turn isolation and cancellation. No validation pack qualifies an Android model, dispatch library and device against a released placement ABI 1 runtime."
+        "reason": "A compiled host C fixture and service client tests exercise admission, version skew, CPU fallback, turn isolation and cancellation. Placement ABI 1 is available from litert-lm-native v0.20.0-1. No Android validation pack qualifies a model, dispatch library and device with this ABI."
       }
     },
     {

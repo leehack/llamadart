@@ -109,7 +109,7 @@ void main() {
           isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
-            contains(reason),
+            allOf(contains(reason), contains('v0.20.0-1')),
           ),
         ),
       );

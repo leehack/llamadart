@@ -187,12 +187,14 @@ also reports a completed LiteRT-LM GPU-to-CPU retry.
 
 Native LiteRT-LM starts its runtime on the first call that needs it, such as
 the first generation or `tokenize`. An explicit GPU that fails to start
-throws `LlamaUnsupportedException` at that point. An explicit NPU also requires
-litert-lm-native NPU placement ABI 1 to confirm admission during initialization.
-The pinned native runtime lacks this ABI. A compatible runtime must then
-confirm participation on every completed turn before Dart releases its
-output. A cancelled NPU turn releases no output. A CPU-only or unverified
-turn throws `LlamaUnsupportedException`.
+throws `LlamaUnsupportedException` at that point. An explicit NPU requires
+NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer to confirm
+admission during initialization. The pinned runtime provides this ABI. After
+upgrading llamadart, an explicit NPU request on an older custom runtime now
+throws `LlamaUnsupportedException` and prevents silent CPU fallback. Dart
+holds output until the runtime confirms participation at turn completion.
+A cancelled NPU turn releases no output. A CPU-only or unverified turn throws
+`LlamaUnsupportedException`.
 Under `auto`, a GPU engine that fails to start is
 retried on the CPU with a `LlamaLogLevel.warn` record, and
 `getBackendName()` then reports `LiteRT-LM cpu`; if the CPU engine fails too,
