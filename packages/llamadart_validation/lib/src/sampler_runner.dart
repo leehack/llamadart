@@ -328,9 +328,22 @@ extension _SamplerValidation on ValidationRunner {
     Future<List<int>?> Function(GenerationParams) sampleIds,
   ) async {
     final fixture = profile.fixtures['extended_sampler_controls'] as Map;
+    final variants = profile.fixtures['sampler_variants'] as Map;
     final sampled = greedy.copyWith(
       temp: fixture['sampling_temperature'] as double,
     );
+    GenerationParams mirostat(int mode) => sampled.copyWith(
+      mirostat: mode,
+      mirostatTau: fixture['mirostat_tau'] as double,
+      mirostatEta: fixture['mirostat_eta'] as double,
+    );
+    GenerationParams dry() => greedy.copyWith(
+      dryMultiplier: fixture['dry_multiplier'] as double,
+      dryBase: fixture['dry_base'] as double,
+      dryAllowedLength: fixture['dry_allowed_length'] as int,
+      dryPenaltyLastN: fixture['dry_penalty_last_n'] as int,
+    );
+
     final (control, baseline, variant) = switch (id) {
       'G10.typical_p' => (
         SamplerControl.typicalP,
@@ -361,20 +374,20 @@ extension _SamplerValidation on ValidationRunner {
       'G14.mirostat' => (
         SamplerControl.mirostat,
         sampled,
-        sampled.copyWith(
-          mirostat: fixture['mirostat'] as int,
-          mirostatTau: fixture['mirostat_tau'] as double,
-          mirostatEta: fixture['mirostat_eta'] as double,
-        ),
+        mirostat(fixture['mirostat'] as int),
       ),
-      'G15.dry' => (
+      'G15.dry' => (SamplerControl.dry, greedy, dry()),
+      'G16.mirostat_v1' => (
+        SamplerControl.mirostat,
+        sampled,
+        mirostat(variants['mirostat'] as int),
+      ),
+      'G17.dry_sequence_breakers' => (
         SamplerControl.dry,
-        greedy,
-        greedy.copyWith(
-          dryMultiplier: fixture['dry_multiplier'] as double,
-          dryBase: fixture['dry_base'] as double,
-          dryAllowedLength: fixture['dry_allowed_length'] as int,
-          dryPenaltyLastN: fixture['dry_penalty_last_n'] as int,
+        dry(),
+        dry().copyWith(
+          drySequenceBreakers: (variants['dry_sequence_breakers'] as List)
+              .cast<String>(),
         ),
       ),
       _ => throw StateError('Unknown extended sampler case: $id'),
@@ -408,6 +421,10 @@ extension _SamplerValidation on ValidationRunner {
           baseline.copyWith(seed: seed),
           variant.copyWith(seed: seed),
         ),
+        if (id == 'G16.mirostat_v1')
+          'mirostat_v2_tokens': await sampleIds(
+            mirostat(fixture['mirostat'] as int).copyWith(seed: seed),
+          ),
       });
     }
   }

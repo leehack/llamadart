@@ -34,12 +34,16 @@ const extendedCaseControls = {
   'G13.dynamic_temperature': SamplerControl.dynamicTemperature,
   'G14.mirostat': SamplerControl.mirostat,
   'G15.dry': SamplerControl.dry,
+  'G16.mirostat_v1': SamplerControl.mirostat,
+  'G17.dry_sequence_breakers': SamplerControl.dry,
 };
 const seededExtendedCaseIds = {
   'G11.top_n_sigma',
   'G13.dynamic_temperature',
   'G14.mirostat',
+  'G16.mirostat_v1',
 };
+const catalog19CaseIds = ['G16.mirostat_v1', 'G17.dry_sequence_breakers'];
 const greedy = ' Lily saw a ball. Lily saw a dog. Lily saw a cat.';
 const free = ' and she was very happy about it today';
 
@@ -114,6 +118,21 @@ class SamplerEngine extends harness.FakeEngine
       ) =>
         'G14.mirostat',
       GenerationParams(
+        mirostat: 1,
+        mirostatTau: 0.5,
+        mirostatEta: 0.1,
+        temp: 1.5,
+      ) =>
+        'G16.mirostat_v1',
+      GenerationParams(
+        dryMultiplier: 2,
+        dryBase: 1.75,
+        dryAllowedLength: 2,
+        dryPenaltyLastN: 64,
+        drySequenceBreakers: ['with'],
+      ) =>
+        'G17.dry_sequence_breakers',
+      GenerationParams(
         dryMultiplier: 2,
         dryBase: 1.75,
         dryAllowedLength: 2,
@@ -133,11 +152,17 @@ class SamplerEngine extends harness.FakeEngine
                 'G11.top_n_sigma' => (fixture['greedy'] as List).cast<int>(),
                 'G13.dynamic_temperature' => [300 + params.seed!, 400],
                 'G14.mirostat' => [500 + params.seed!, 600],
+                'G16.mirostat_v1' => [700 + params.seed!, 800],
                 _ => throw StateError('Unexpected sampled control: $extended'),
               },
       );
     }
     expect(params.temp, 0);
+    if (extended == 'G17.dry_sequence_breakers') {
+      final locked = profile().fixtures['extended_sampler_controls'] as Map;
+      final tokens = active ? fixture['greedy'] : locked['G15.dry'];
+      return tokenRecords((tokens as List).cast<int>());
+    }
     if (active) {
       final locked = profile().fixtures['extended_sampler_controls'] as Map;
       return tokenRecords((locked[extended] as List).cast<int>());
@@ -176,13 +201,17 @@ class SamplerEngine extends harness.FakeEngine
         supportsMinP: flags['min_p']! || fault == 'reports_min_p',
         supportsThinkingBudget: flags['thinking_budget']!,
         supportsTokenLogprobs: fault != 'missing_logprob_support',
-        samplerControls: {
-          SamplerControl.frequencyPenalty,
-          SamplerControl.penaltyLastN,
-          SamplerControl.logitBias,
-          for (final entry in extendedCaseControls.entries)
-            if (fault != 'missing_${entry.key}') entry.value,
-        },
+        samplerControls:
+            {
+              SamplerControl.frequencyPenalty,
+              SamplerControl.penaltyLastN,
+              SamplerControl.logitBias,
+              ...extendedCaseControls.values,
+            }..removeAll(
+              extendedCaseControls.entries
+                  .where((entry) => fault == 'missing_${entry.key}')
+                  .map((entry) => entry.value),
+            ),
       );
 
   @override
@@ -394,7 +423,7 @@ void main() {
     }
   });
 
-  test('catalog 18 extends only the locked sampler profile', () {
+  test('extended sampler controls run only on the locked sampler profile', () {
     final selected = profile();
     expect(selected.caseIds.where((id) => id.startsWith('G')), [
       ...caseIds,
@@ -403,7 +432,8 @@ void main() {
       ...extendedCaseControls.keys,
     ]);
     for (final id in extendedCaseControls.keys) {
-      expect(catalogDeclaresCase(id, 18), isTrue);
+      expect(catalogDeclaresCase(id, 18), !catalog19CaseIds.contains(id));
+      expect(catalogDeclaresCase(id, 19), isTrue);
       for (final name in [
         'tiny-gguf-cpu',
         'chat-gguf-metal',
@@ -422,13 +452,43 @@ void main() {
     }
   });
 
+  test('catalog 19 sampler gaps have passing cases in the registry', () async {
+    final selected = profile();
+    final registry =
+        jsonDecode(File('assets/capability_coverage.json').readAsStringSync())
+            as Map;
+    final pack = (registry['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'sampler_controls',
+    );
+    expect(pack['cases'], containsAll(catalog19CaseIds));
+
+    final events = await runSampler();
+    for (final id in catalog19CaseIds) {
+      expect(selected.caseIdsForCatalog(18), isNot(contains(id)));
+      expect(selected.caseIds, contains(id));
+      expect(record(events, id)['status'], 'PASS', reason: id);
+    }
+    expect(report(events).problems, isEmpty);
+
+    final aliasesV2 = copy(events);
+    final v1 = record(aliasesV2, 'G16.mirostat_v1');
+    for (final trial in (v1['trials'] as List).cast<Map>()) {
+      trial['mirostat_v2_tokens'] = trial['applied_tokens'];
+    }
+    expect(
+      report(aliasesV2).problems,
+      contains('Invalid sampler-control case evidence: G16.mirostat_v1'),
+    );
+  });
+
   test(
-    'catalogs 15 through 17 preserve their sampler inventories and hashes',
+    'catalogs 15 through 18 preserve their sampler inventories and hashes',
     () async {
       const hashes = {
         15: 'a5d9f4367ecd93dda96016e9edb98f783676a54cc17105d038b519dea4c16b10',
         16: '59b5683d79d261906b95da5836f967e260c5e13d5d912d55b32c696618f84e42',
         17: '9db51d7e5b6b0bb93a49b5fb5a1065d913fba97c97e08714455f3f956621bdcb',
+        18: '79008d2ee7fdb456c0a4aeb8f1438e59575b56dcbf1ff9e33fb0fee7803c2e4d',
       };
       final selected = profile();
       final events = await runSampler();
@@ -436,12 +496,18 @@ void main() {
         final version = entry.key;
         final catalog = selected.catalogForVersion(version);
         expect(jsonHash(catalog), entry.value);
-        expect(
-          catalog['fixtures'],
-          isNot(contains('extended_sampler_controls')),
-        );
+        expect(catalog['fixtures'], isNot(contains('sampler_variants')));
+        if (version < 18) {
+          expect(
+            catalog['fixtures'],
+            isNot(contains('extended_sampler_controls')),
+          );
+        }
         for (final id in extendedCaseControls.keys) {
-          expect(catalogDeclaresCase(id, version), isFalse);
+          expect(
+            catalogDeclaresCase(id, version),
+            version == 18 && !catalog19CaseIds.contains(id),
+          );
         }
         final historical = copy(events);
         harness.dropUndeclared(historical, selected, version);
@@ -499,6 +565,7 @@ void main() {
       'native_sampler_tokens',
       'generated_token_logprobs',
       'extended_sampler_controls',
+      'sampler_variants',
     ]) {
       (data['fixtures'] as Map)[key] = {'prompt': 'other'};
       expect(() => ValidationProfile.fromJson(data), throwsFormatException);
@@ -527,7 +594,7 @@ void main() {
     },
   );
 
-  test('each catalog 18 control must be applied and reported', () async {
+  test('each extended sampler control must be applied and reported', () async {
     for (final id in extendedCaseControls.keys) {
       final ignored = record(await runSampler(fault: 'ignore_$id'), id);
       expect(ignored['status'], 'FAIL', reason: id);
@@ -544,7 +611,7 @@ void main() {
     }
   });
 
-  test('catalog 18 importer rejects corrupt token trials', () async {
+  test('sampler importer rejects corrupt extended token trials', () async {
     final events = await runSampler();
     final faults = <String, void Function(Map)>{
       'repeat drift': (trial) => trial['repeat_tokens'] = [42],

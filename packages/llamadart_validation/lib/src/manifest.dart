@@ -211,6 +211,7 @@ class ValidationProfile {
                         'sampler_controls',
                         'native_sampler_tokens',
                         'extended_sampler_controls',
+                        'sampler_variants',
                         'generated_token_logprobs',
                         'multimodal_chat',
                       }.contains(entry.key) &&
@@ -464,6 +465,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 19) resolved.remove('sampler_variants');
     if (version < 18) resolved.remove('extended_sampler_controls');
     if (version < 17) resolved.remove('multimodal_chat');
     if (version < 16) {
@@ -543,6 +545,11 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < 19 && overrides?.containsKey('sampler_variants') == true) {
+      throw const FormatException(
+        'Sampler variant fixtures require catalog 19',
+      );
+    }
     if (version < 18 &&
         overrides?.containsKey('extended_sampler_controls') == true) {
       throw const FormatException(

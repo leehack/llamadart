@@ -191,12 +191,14 @@
         "G12.xtc",
         "G13.dynamic_temperature",
         "G14.mirostat",
-        "G15.dry"
+        "G15.dry",
+        "G16.mirostat_v1",
+        "G17.dry_sequence_breakers"
       ],
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "On locked CPU Stories15M, Catalog 16 checks native frequency penalties, penalty history windows, logit bias and generated-token log-probabilities. Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2 and DRY using greedy token baselines or seeded controls and repeats. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "On locked CPU Stories15M, Catalog 16 checks native frequency penalties, penalty history windows, logit bias and generated-token log-probabilities. Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2 and DRY using greedy token baselines or seeded controls and repeats. Catalog 19 adds Mirostat v1 and a non-default DRY sequence breaker. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",

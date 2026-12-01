@@ -236,15 +236,19 @@ bool _validExtendedSamplerEvidence(
 ) {
   final fixture = profile.fixtures['extended_sampler_controls'] as Map;
   final greedy = canonicalJson(nativeFixture['greedy']);
-  if (fixture[id] case final List tokens) {
+  final customBreakers = id == 'G17.dry_sequence_breakers';
+  final exactTokens = customBreakers ? nativeFixture['greedy'] : fixture[id];
+  if (exactTokens case final List tokens) {
+    final control = customBreakers ? canonicalJson(fixture['G15.dry']) : greedy;
     final applied = canonicalJson(tokens);
-    return canonicalJson(record['control_tokens']) == greedy &&
+    return canonicalJson(record['control_tokens']) == control &&
         canonicalJson(record['applied_tokens']) == applied &&
         canonicalJson(record['repeat_tokens']) == applied &&
-        applied != greedy;
+        applied != control;
   }
 
   final sigma = id == 'G11.top_n_sigma';
+  final mirostatV1 = id == 'G16.mirostat_v1';
   if (sigma && canonicalJson(record['greedy_tokens']) != greedy) return false;
   final trials = record['trials'];
   final seeds = fixture['seeds'] as List;
@@ -258,6 +262,7 @@ bool _validExtendedSamplerEvidence(
       tokens.every((token) => token is int && token >= 0);
 
   var changed = false;
+  var differsFromMirostatV2 = false;
   for (var i = 0; i < seeds.length; i++) {
     final trial = trials[i];
     if (trial is! Map || trial['seed'] is! int || trial['seed'] != seeds[i]) {
@@ -277,8 +282,15 @@ bool _validExtendedSamplerEvidence(
       return false;
     }
     if (canonicalJson(control) != appliedJson) changed = true;
+    if (mirostatV1) {
+      final mirostatV2 = trial['mirostat_v2_tokens'];
+      if (!validTokens(mirostatV2)) return false;
+      if (canonicalJson(mirostatV2) != appliedJson) {
+        differsFromMirostatV2 = true;
+      }
+    }
   }
-  return changed;
+  return changed && (!mirostatV1 || differsFromMirostatV2);
 }
 
 bool _validGeneratedLogprobs(Object? trials, ValidationProfile profile) {

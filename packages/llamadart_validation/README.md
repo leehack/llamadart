@@ -119,6 +119,14 @@ check output changes and repeatability on the same host. See the
 [Catalog 18 case contract](../../doc/cross_platform_validation.md#catalog-18-extended-native-sampler-and-dry-baselines)
 and the [local run command](../../doc/cross_platform_validation.md#catalog-15-sampler-controls).
 
+Catalog 19 adds two cases to the same locked profile. `G16.mirostat_v1`
+requires a repeat for every seed and a difference from both Mirostat off and
+Mirostat v2 across the fixed seeds. `G17.dry_sequence_breakers` keeps DRY
+enabled and changes only the breaker list to `['with']`. The default breakers
+must reproduce the Catalog 18 DRY sequence. The custom breaker must restore
+the locked greedy sequence on both trials. Catalog 18 journals retain their
+original cases and hashes.
+
 ## Running validation
 
 Start from the repository root:
