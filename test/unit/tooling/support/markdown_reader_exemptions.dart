@@ -273,10 +273,11 @@ const Map<String, Exemption> suiteExemptions = {
     gate: 'local-only',
   ),
   'test/unit/backends/litert_lm/litert_lm_service_test.dart': (
-    reason: 'Lists link and lease directories it creates in temp directories.',
+    reason:
+        'Lists model links, leases and NPU attempt markers it creates in temp directories.',
     evidence: {
       'test/unit/backends/litert_lm/litert_lm_service_test.dart':
-          'listSync @f9dfe104',
+          'listSync @cdbaa39e',
     },
     gate: null,
   ),
