@@ -64,6 +64,50 @@ an NPU turn on Tensor G6. The APK omitted the AAR's `LICENSE` and
 before distributing your app. Use device-targeted delivery if you support
 multiple vendors.
 
+### Qualcomm (Galaxy S24, SM8650)
+
+For `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm`, pair
+`com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.4.1` with
+[QAIRT `2.52.0.261104`][qairt-pin]. Match QAIRT to the dispatcher version.
+Google's linked sample pairing (Maven 2.3.0 and QAIRT 2.50) returned
+`unsupportedProtocol`. Updating Maven alone left a QNN System API mismatch.
+
+In the device-targeted feature modules, enable extraction and preserve the
+dispatcher and QAIRT library bytes. Declare Android's `libcdsprpc.so` as an
+optional `<uses-native-library>` and pass
+`applicationContext.applicationInfo.nativeLibraryDir` as `dispatchLibDir`.
+The smallest tested set that reported `participated` contained five
+Qualcomm-specific libraries (23,814,804 bytes uncompressed):
+
+- Maven: `libLiteRtDispatch_Qualcomm.so`.
+- QAIRT: `libQnnSystem.so`, `libQnnHtp.so`, `libQnnHtpV75Stub.so` and
+  `libQnnHtpV75Skel.so`.
+
+The test used Android's FastRPC and omitted `libQnnHtpPrepare.so` and the
+Maven compiler plugin. A Galaxy Tab S9 (SM8550, HTP v73) returned
+`LlamaUnsupportedException` with the SM8650 (v75) model. See
+[Qualcomm tracking][qualcomm].
+
+### MediaTek (Galaxy Tab S10+, MT6989)
+
+For `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm`, the tested feature packaged the
+`com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.4.1` dispatcher
+(`libLiteRtDispatch_MediaTek.so`, 183,200 bytes). Declare the firmware's
+`libneuronusdk_adapter.mtk.so` and `libneuron_sys_util.mtk.so` as optional
+`<uses-native-library>` entries and pass the extracted `nativeLibraryDir`
+as `dispatchLibDir`.
+
+Two fresh processes reported `compatible / admitted / participated` using
+the tablet's firmware libraries. The test did not need an SDK-supplied
+adapter. See [MediaTek tracking][mediatek].
+
+### Vendor licenses and notices
+
+llamadart ships no vendor NPU binaries. The app developer supplies them and
+is responsible for any SDK terms, including the Qualcomm AI Stack License
+and MediaTek's terms, and for including the applicable notices. This
+packaging guidance does not constitute legal advice.
+
 ## Probe before downloading the model
 
 ```dart
@@ -84,6 +128,15 @@ The probe checks the installed runtime's placement ABI and finds a single
 readable dispatcher. Compatibility, engine admission, and turn participation
 require the actual model and device. The probe returns `unsupportedPlatform`
 on Web and every native ABI except Android arm64.
+
+## Store the compiled model
+
+Import the `.litertlm` bundle as a regular file under internal app storage
+such as Android's `Context.filesDir`. Verify the SHA-256 of the imported file
+and pass its absolute path to `ModelSource.path`. On the tested Pixel 11 Pro
+(Tensor G6), the same verified bundle failed at the driver read from
+app-scoped external storage and reported `participated` from internal
+app storage.
 
 ## Load and verify a turn
 
@@ -108,7 +161,7 @@ Future<void> runNpuTurn(String modelPath) async {
       const [
         LlamaChatMessage.fromText(
           role: LlamaChatRole.user,
-          text: 'What is 2 + 2? Reply with just the number.',
+          text: 'Repeat this exact word: hello.',
         ),
       ],
       params: const GenerationParams(maxTokens: 32),
@@ -167,9 +220,17 @@ and the forced NPU request refused with no output. See
 The [placement qualification][core] observed participation on short text turns
 with the compiled Tensor G6 model, including after reload and cancellation
 recovery. Play Console delivery, Play device-group assignment, on-demand
-splits and earlier Android APIs remain untested. Other vendor paths have
-separate tracking for [Qualcomm][qualcomm], [MediaTek][mediatek] and
-[Intel OpenVINO on Windows][openvino].
+splits remain untested. The Qualcomm and MediaTek observations above used
+local bundletool delivery.
+
+With the Tensor 2.4.1 dispatcher and the tested generation-matched Gemma 3
+1B builds, Pixel 10, Pixel 10 Pro, Pixel 10 Pro XL and Pixel 10 Pro Fold
+(Tensor G5) crashed in the device's `libedgetpu_litert.so`. Pixel 9 Pro
+(Tensor G4) and Pixel 8 Pro (Tensor G3) returned typed `incompatible`
+refusals with no output. These observations apply to the tested models
+and firmware. See [issue #2555][tensor-crash].
+
+[Intel OpenVINO on Windows][openvino] is tracked separately.
 
 ### Studio internals
 
@@ -184,6 +245,8 @@ evaluation is tracked in [issue #2549][qualification].
 [qualification]: https://github.com/leehack/llamadart/issues/2549
 [core]: https://github.com/leehack/llamadart/pull/2473
 [studio]: https://github.com/leehack/llamadart/pull/2467
+[qairt-pin]: https://github.com/google-ai-edge/LiteRT/blob/v2.4.1/third_party/qairt/workspace.bzl
+[tensor-crash]: https://github.com/leehack/llamadart/issues/2555
 [qualcomm]: https://github.com/leehack/llamadart/issues/2454
 [mediatek]: https://github.com/leehack/llamadart/issues/2455
 [openvino]: https://github.com/leehack/llamadart/issues/2456
