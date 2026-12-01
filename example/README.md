@@ -325,6 +325,8 @@ See HuggingFace for more: https://huggingface.co/models?search=gguf
 Most examples use GGUF models through the llama.cpp runtime. The Flutter
 `chat_app` also demonstrates LiteRT-LM `.litertlm` models and explicitly opts
 into the `litert_lm` native runtime family for supported native targets.
+[Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
+shows a complete text turn with an app-packaged Tensor G6 dispatch library.
 
 ## Architecture
 

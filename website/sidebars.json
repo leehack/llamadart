@@ -131,6 +131,7 @@
       "label": "Internals",
       "items": [
         "guides/template-engine-internals",
+        "guides/android-npu",
         "guides/backend-benchmarks"
       ]
     },

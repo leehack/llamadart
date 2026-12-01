@@ -318,6 +318,8 @@ engine. It has no batch thread count. For explicit NPU, read
 model. A `participated` turn observed NPU execution in a successful send.
 A turn can use other devices for some work, including vision or audio. Until
 admission is established, the load report includes `devicePlacementUnverified`.
+See [Enable the Android NPU in your app](../guides/android-npu) for
+dispatch packaging and a complete Dart example.
 
 ## LiteRT-LM runtime controls
 
