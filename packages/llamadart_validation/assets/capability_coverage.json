@@ -198,7 +198,7 @@
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "On locked CPU Stories15M, Catalog 16 checks native frequency penalties, penalty history windows, logit bias and generated-token log-probabilities. Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2 and DRY using greedy token baselines or seeded controls and repeats. Catalog 19 adds Mirostat v1 and a non-default DRY sequence breaker. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "On locked CPU Stories15M, Catalog 16 checks native frequency penalties, penalty history windows, logit bias and generated-token log-probabilities. Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2 and DRY using greedy token baselines or seeded controls and repeats. Catalog 19 adds Mirostat v1 and a non-default DRY sequence breaker. Catalog 20 checks Mirostat v1 against greedy fallback across seeds. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",
@@ -254,6 +254,16 @@
         "id": "gpu-device-placement",
         "reason": "ModelParams.gpuDevices and tensorSplit have maintained validation, runtime-rejection, listGpuDevices index mapping, refusal (missing index, split length, several backends, CPU fallback, unusable Vulkan device) and native devices/tensor_split/draft-load tests, decision-head and projector device tests (fake listed devices plus one real Metal GPU), plus the local-only LLAMADART_GPU_MODEL scenario that loads on every GPU of a backend with an even split and keeps greedy output. It ran on one Metal GPU; no multi-GPU host has qualified it, and no validation-pack profile covers device placement. VM probe, placement and service tests cover the Android Qualcomm and Imagination proprietary Vulkan refusals and CPU fallback using device facts from the Qualcomm report at https://github.com/leehack/llamadart/issues/2348 and the Imagination PowerVR device runs. Pixel 11 (Tensor G6) measurements: https://github.com/leehack/llamadart/pull/2384. Separate Tensor G5 report: https://github.com/ggml-org/llama.cpp/issues/28502.",
         "issue": "https://github.com/leehack/llamadart/issues/916"
+      }
+    },
+    {
+      "surfaces": [
+        "matrix:LiteRT-LM NPU placement evidence"
+      ],
+      "exemption": {
+        "id": "litert-lm-npu-placement",
+        "issue": "https://github.com/leehack/llamadart/issues/2398",
+        "reason": "A compiled host C fixture and service client tests exercise admission, version skew, CPU fallback, turn isolation and cancellation. Placement ABI 1 is available from litert-lm-native v0.20.0-1. No Android validation pack qualifies a model, dispatch library and device with this ABI."
       }
     },
     {
@@ -734,11 +744,20 @@
     },
     {
       "surfaces": [
-        "capability:LlamaEngineCapabilities.toolResultMedia",
-        "matrix:Tool-result media"
+        "capability:LlamaEngineCapabilities.toolResultMedia"
       ],
       "pack": "tools",
       "notes": "The tools pack covers Qwen3-VL Hermes image tool results. The local tool-result-image-smoke history cases cover the embedded Qwen3.5 XML template on Qwen3.5-0.8B Q4_K_M with its F16 projector on macOS arm64 CPU and Metal, with thinking on and off."
+    },
+    {
+      "surfaces": [
+        "matrix:Tool-result media"
+      ],
+      "exemption": {
+        "id": "web-tool-result-image-profile",
+        "issue": "https://github.com/leehack/llamadart/issues/1196",
+        "reason": "The tools pack case M01.tool_result_image covers native GGUF on CPU and Metal. Web has no versioned validation profile. Production-route Chrome tests cover byte order, marker placement, media limits and typed refusals. The web-tool-result-image local scenario checks pinned Qwen3-VL red/blue history and handler loops, execution placement and refusal on older bridge assets. This mapping does not establish qualification."
+      }
     },
     {
       "surfaces": [

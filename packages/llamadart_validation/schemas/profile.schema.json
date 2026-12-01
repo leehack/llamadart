@@ -426,6 +426,11 @@
           "additionalProperties": false,
           "properties": {}
         },
+        "mirostat_v1_sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
         "generated_token_logprobs": {
           "type": "object",
           "additionalProperties": false,

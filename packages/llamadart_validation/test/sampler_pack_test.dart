@@ -118,8 +118,15 @@ class SamplerEngine extends harness.FakeEngine
       ) =>
         'G14.mirostat',
       GenerationParams(
+        mirostat: 2,
+        mirostatTau: 3.0,
+        mirostatEta: 0.1,
+        temp: 1.5,
+      ) =>
+        'G16.mirostat_v2_control',
+      GenerationParams(
         mirostat: 1,
-        mirostatTau: 0.5,
+        mirostatTau: 3.0,
         mirostatEta: 0.1,
         temp: 1.5,
       ) =>
@@ -143,6 +150,9 @@ class SamplerEngine extends harness.FakeEngine
     };
     if (extended != null && fault == 'missing_token_records') return null;
     final active = extended != null && fault != 'ignore_$extended';
+    if (extended == 'G16.mirostat_v1' && fault == 'mirostat_v1_greedy') {
+      return tokenRecords((fixture['greedy'] as List).cast<int>());
+    }
     if (params.temp == 1.5) {
       expect(params.seed, isIn([1, 2, 3, 4]));
       return tokenRecords(
@@ -153,6 +163,7 @@ class SamplerEngine extends harness.FakeEngine
                 'G13.dynamic_temperature' => [300 + params.seed!, 400],
                 'G14.mirostat' => [500 + params.seed!, 600],
                 'G16.mirostat_v1' => [700 + params.seed!, 800],
+                'G16.mirostat_v2_control' => [900 + params.seed!, 1000],
                 _ => throw StateError('Unexpected sampled control: $extended'),
               },
       );
@@ -481,14 +492,42 @@ void main() {
     );
   });
 
+  test('G16 rejects greedy fallback in the runner and importer', () async {
+    const id = 'G16.mirostat_v1';
+    final fallback = await runSampler(fault: 'mirostat_v1_greedy');
+    expect(record(fallback, id)['status'], 'FAIL');
+
+    final forged = copy(await runSampler());
+    final row = record(forged, id);
+    final fixture = profile().fixtures['native_sampler_tokens'] as Map;
+    expect(row['greedy_tokens'], fixture['greedy']);
+    final trials = (row['trials'] as List).cast<Map>();
+    for (final trial in trials.skip(1)) {
+      trial['applied_tokens'] = trial['repeat_tokens'] = fixture['greedy'];
+    }
+    expect(
+      report(forged).problems,
+      contains('Invalid sampler-control case evidence: $id'),
+      reason: 'One non-greedy seed is insufficient',
+    );
+
+    final missingGreedy = copy(await runSampler());
+    record(missingGreedy, id).remove('greedy_tokens');
+    expect(
+      report(missingGreedy).problems,
+      contains('Invalid sampler-control case evidence: $id'),
+    );
+  });
+
   test(
-    'catalogs 15 through 18 preserve their sampler inventories and hashes',
+    'catalogs 15 through 19 preserve their sampler inventories and hashes',
     () async {
       const hashes = {
         15: 'a5d9f4367ecd93dda96016e9edb98f783676a54cc17105d038b519dea4c16b10',
         16: '59b5683d79d261906b95da5836f967e260c5e13d5d912d55b32c696618f84e42',
         17: '9db51d7e5b6b0bb93a49b5fb5a1065d913fba97c97e08714455f3f956621bdcb',
         18: '79008d2ee7fdb456c0a4aeb8f1438e59575b56dcbf1ff9e33fb0fee7803c2e4d',
+        19: '702c3553ce4e5e42ce1e27b9ef9c50f250b2993b5044c974fc67c1201c806bb0',
       };
       final selected = profile();
       final events = await runSampler();
@@ -496,7 +535,10 @@ void main() {
         final version = entry.key;
         final catalog = selected.catalogForVersion(version);
         expect(jsonHash(catalog), entry.value);
-        expect(catalog['fixtures'], isNot(contains('sampler_variants')));
+        expect(catalog['fixtures'], isNot(contains('mirostat_v1_sampling')));
+        if (version < 19) {
+          expect(catalog['fixtures'], isNot(contains('sampler_variants')));
+        }
         if (version < 18) {
           expect(
             catalog['fixtures'],
@@ -506,11 +548,20 @@ void main() {
         for (final id in extendedCaseControls.keys) {
           expect(
             catalogDeclaresCase(id, version),
-            version == 18 && !catalog19CaseIds.contains(id),
+            version == 19 || (version == 18 && !catalog19CaseIds.contains(id)),
           );
         }
         final historical = copy(events);
         harness.dropUndeclared(historical, selected, version);
+        if (version == 19) {
+          final mirostat = record(historical, 'G16.mirostat_v1')
+            ..remove('greedy_tokens');
+          final greedy =
+              (selected.fixtures['native_sampler_tokens'] as Map)['greedy'];
+          for (final trial in (mirostat['trials'] as List).cast<Map>()) {
+            trial['applied_tokens'] = trial['repeat_tokens'] = greedy;
+          }
+        }
         historical.first['catalog'] = catalog;
         historical.first['catalog_hash'] = entry.value;
         expect(
@@ -566,6 +617,7 @@ void main() {
       'generated_token_logprobs',
       'extended_sampler_controls',
       'sampler_variants',
+      'mirostat_v1_sampling',
     ]) {
       (data['fixtures'] as Map)[key] = {'prompt': 'other'};
       expect(() => ValidationProfile.fromJson(data), throwsFormatException);

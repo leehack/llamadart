@@ -6,8 +6,8 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
-import 'package:llamadart/src/core/exceptions.dart';
 import 'package:test/test.dart';
 
 // Operations of test/fixtures/litert_lm/last_error.c.
@@ -87,6 +87,43 @@ void main() {
 
   Future<void> initialize(LiteRtLmRuntimeClient client) =>
       client.initialize(modelPath: modelPath, backend: 'cpu');
+
+  group('legacy C API NPU placement', () {
+    late LiteRtLmRuntimeClient client;
+
+    setUp(() {
+      _configure(legacy, 0);
+      client = LiteRtLmRuntimeClient(libraryPath: legacy);
+      addTearDown(client.dispose);
+    });
+
+    test('refuses explicit NPU with the minimum runtime version', () async {
+      await expectLater(
+        client.initialize(modelPath: modelPath, backend: 'npu'),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('legacy C API'), contains('v0.20.0-1')),
+          ),
+        ),
+      );
+    });
+
+    test('reports unknown placement until CPU initialization', () async {
+      await expectLater(
+        client.initialize(modelPath: modelPath, backend: 'npu'),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(client.npuPlacement?.engine, LiteRtLmNpuEnginePlacement.unknown);
+      expect(
+        client.npuPlacement?.compatibility,
+        LiteRtLmNpuCompatibility.unknown,
+      );
+      await initialize(client);
+      expect(client.npuPlacement, isNull);
+    });
+  });
 
   Future<void> send(LiteRtLmRuntimeClient client, void Function() arm) async {
     await initialize(client);

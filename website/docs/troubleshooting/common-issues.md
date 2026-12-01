@@ -135,10 +135,10 @@ runtime and platform cannot provide, so the load stopped instead of running
 on the CPU. The message names the device, runtime and platform, and on
 llama.cpp the missing backend module or the devices found. Bundle the GPU
 module, use a browser with WebGPU, or load with `ComputeDevice.auto` to accept
-the runtime's default device. Native LiteRT-LM reports a GPU or NPU delegate
-that fails to start from the first generation or `tokenize`; a corrupt or
-truncated `.litertlm` file fails the same way, so if `ComputeDevice.cpu` also
-fails, replace the file. The message also carries the runtime's own reason,
+the runtime's default device. Native LiteRT-LM reports GPU initialization
+errors from the first generation or `tokenize`. An explicit NPU request also
+requires placement ABI 1, a compatible Android dispatch library and model,
+and a positive participation observation on each completed turn. The message also carries the runtime's own reason,
 such as `LiteRT-LM reported NOT_FOUND (5): ...`. The
 deprecated
 `liteRtLmBackend` still throws `LlamaModelException` for an unavailable

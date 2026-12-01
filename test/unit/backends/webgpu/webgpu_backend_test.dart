@@ -114,6 +114,61 @@ void main() {
     int warmupCallCount = 0;
     int cancelCallCount = 0;
 
+    test('tool-result media needs a loaded bridge with lazy grammar', () async {
+      final LlamaBackend runtime = backend;
+      expect(runtime, isA<BackendToolResultMedia>());
+      final toolMedia = runtime as BackendToolResultMedia;
+      expect(toolMedia.toolResultMedia, isEmpty);
+      bridge['getCompletionCapabilities'] = (() => Future.value(
+        JSObject()..['lazyGrammar'] = true.toJS,
+      ).toJS).toJS;
+      await backend.modelLoad(
+        'https://example.com/model.gguf',
+        const ModelParams(),
+      );
+      expect(toolMedia.toolResultMedia, {LlamaToolResultMedia.image});
+      await backend.dispose();
+      expect(toolMedia.toolResultMedia, isEmpty);
+    });
+
+    test('chat validation checks only images inside tool results', () {
+      final LlamaBackend runtime = backend;
+      expect(runtime, isA<BackendChatMessageValidation>());
+      final validation = runtime as BackendChatMessageValidation;
+      expect(validation.requiresStructuredChatInput, isFalse);
+      final emptyImage = LlamaImageContent(bytes: Uint8List(0));
+      const pathImage = LlamaImageContent(path: '/local/photo.png');
+      validation.validateChatMessages([
+        const LlamaChatMessage.withContent(
+          role: LlamaChatRole.user,
+          content: [pathImage],
+        ),
+      ]);
+      for (final image in [pathImage, emptyImage]) {
+        expect(
+          () => validation.validateChatMessages([
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  name: 'photo',
+                  result: null,
+                  content: [image],
+                ),
+              ],
+            ),
+          ]),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('non-empty bytes'),
+            ),
+          ),
+        );
+      }
+    });
+
     void clearBridgeGlobals() {
       globalContext.delete('LlamaWebGpuBridge'.toJS);
       globalContext.delete('__llamadartBridgeLoadError'.toJS);

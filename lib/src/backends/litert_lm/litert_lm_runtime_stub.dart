@@ -1,5 +1,6 @@
 // coverage:ignore-file
 
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/models/inference/model_params.dart';
 import 'litert_lm_asr_types.dart';
 import 'litert_lm_finish_reason.dart';
@@ -106,6 +107,9 @@ class LiteRtLmRuntimeClient {
 
   /// Finish reasons are unavailable without `dart:ffi`.
   LiteRtLmFinishReason? get lastFinishReason => null;
+
+  /// Always null on Web, where native NPU placement is unavailable.
+  LiteRtLmNpuPlacementReport? get npuPlacement => null;
 
   /// Bundle capability queries are unavailable without `dart:ffi`.
   ({bool vision, bool audio, bool speculativeDecoding})? bundleCapabilities(

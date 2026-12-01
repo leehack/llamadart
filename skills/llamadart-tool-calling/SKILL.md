@@ -112,10 +112,13 @@ description: >-
   In a manual loop, `invoke` returns that `LlamaToolOutput`: pass its
   `output` as `result` and its `content` as `content`, never the output
   itself as `result` (that throws `LlamaArgumentException`).
-  Image tool results require native llama.cpp, a vision projector and a
-  Hermes-style or Qwen3.5 XML (`ChatFormat.qwen3CoderXml`) template. Other
-  formats, runtimes, audio, video and URL-only images throw
-  `LlamaUnsupportedException`.
+   Native llama.cpp and the WebGPU bridge accept image tool results with a
+   vision projector and a qualified Hermes-style template. Native llama.cpp
+   also supports Qwen3.5 and Qwen3-Coder XML (`ChatFormat.qwen3CoderXml`).
+   Web needs bridge assets v0.1.75+ reporting `lazyGrammar` and takes non-empty
+   image bytes only, subject to the usual Web media limits. Audio, video,
+   URL-only images and unqualified formats or runtimes throw
+   `LlamaUnsupportedException`.
 - With `ChatSession`, the assistant's tool calls are already in history; add
   the tool results with `session.addMessage(...)` and continue with
   `session.create(const [])`. With `engine.create`, append the collected
