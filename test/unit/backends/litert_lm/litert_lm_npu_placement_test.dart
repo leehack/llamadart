@@ -8,7 +8,10 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/backend.dart' as backend;
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
@@ -243,6 +246,71 @@ void main() {
       expect(count('npu_preflights'), before + 2);
     },
   );
+
+  test('the service hands each fresh dispatch report to selected v1', () async {
+    final path = libraries['v1']!;
+    native = DynamicLibrary.open(path);
+    addTearDown(native.close);
+    debugLiteRtLmAbiOverride = Abi.androidArm64;
+    addTearDown(() => debugLiteRtLmAbiOverride = null);
+
+    final directory = Directory.systemTemp.createTempSync(
+      'litert_npu_service_',
+    );
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final modelFile = File('${directory.path}/model.litertlm')
+      ..writeAsStringSync('fake model');
+    File(
+      '${directory.path}/libLiteRtDispatch_GoogleTensor.so',
+    ).writeAsStringSync('fixture');
+
+    final scans = <String>[];
+    final service = LiteRtLmService(
+      runtimeLibraryPath: path,
+      npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+        isAndroid: () => true,
+        currentAbi: () => Abi.androidArm64,
+        inspectLoadedRuntime: ({required bool resolvePath}) => (
+          libraryLoaded: true,
+          abiError: null,
+          dliFname: null,
+          procMaps: null,
+        ),
+        listDirectoryFileNames: (path) {
+          scans.add(path);
+          return Directory(path)
+              .listSync()
+              .whereType<File>()
+              .map((file) => file.uri.pathSegments.last)
+              .toList();
+        },
+      ),
+    );
+    addTearDown(() {
+      service.dispose();
+      expect(count('live'), 0);
+    });
+    preflight(1, 1);
+    final before = count('npu_preflights');
+    final nativeSetting = native
+        .lookupFunction<
+          Pointer<Utf8> Function(Int),
+          Pointer<Utf8> Function(int)
+        >('fixture_text');
+    final params = LiteRtLmModelParams(
+      device: ComputeDevice.npu,
+      dispatchLibDir: directory.path,
+      cacheDir: liteRtLmNoCacheDirectory,
+    );
+    final model = await service.loadModel(modelFile.path, params);
+    for (var creation = 1; creation <= 2; creation++) {
+      service.createContext(model, params);
+      expect(await service.tokenize(model, 'hi', true), [2, 104, 105]);
+      expect(scans, List.filled(creation, directory.path));
+      expect(count('npu_preflights'), before + creation);
+      expect(nativeSetting(5).toDartString(), directory.path);
+    }
+  });
 
   test(
     'the direct v1 client guards overrides before native preflight',

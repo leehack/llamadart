@@ -140,6 +140,7 @@ class LiteRtLmService {
   /// [probeGpuAdapters] lists the Vulkan devices a GPU engine can use; by
   /// default the system Vulkan loader on Linux when neither factory is
   /// injected, and nothing otherwise.
+  /// [runtimeLibraryPath] selects a library for the default client in tests.
   /// [npuDispatchResolver] replaces Android NPU dispatch discovery in tests.
   LiteRtLmService({
     LiteRtLmRuntimeClient Function()? clientFactory,
@@ -153,6 +154,7 @@ class LiteRtLmService {
     String? finishReasonProbeLibraryPath,
     Set<String> Function()? jsonSchemaQualifiedBackends,
     LiteRtLmVulkanAdapters Function()? probeGpuAdapters,
+    String? runtimeLibraryPath,
     LiteRtLmNpuDispatchResolver? npuDispatchResolver,
   }) : _npuDispatchResolver =
            npuDispatchResolver ??
@@ -175,7 +177,9 @@ class LiteRtLmService {
            runtimeClientFactory?.call() ??
            (clientFactory == null
                ? createLiteRtLmSelectedServiceClient(
+                   libraryPath: runtimeLibraryPath,
                    resolvedNpuDispatch: resolvedNpuDispatch,
+                   npuDispatchResolver: npuDispatchResolver,
                  )
                : LiteRtLmLegacyServiceClient(clientFactory()))),
        _injectedFinishReasonProbe = runtimeClientFactory == null
@@ -221,7 +225,6 @@ class LiteRtLmService {
   bool _embeddingPreparing = false;
   bool _nativeInitializationPending = false;
   bool _engineSettled = false;
-  LiteRtLmNpuDispatchReport? _resolvedNpuDispatch;
   LiteRtLmNpuPlacementReport? _rejectedNpuPlacement;
   LlamaLoadAdjustment? _gpuEngineFallback;
   ComputeDevice _requestedDevice = ComputeDevice.auto;
@@ -348,7 +351,6 @@ class LiteRtLmService {
     _modelLink = modelLink;
     _modelParams = params;
     _activeBackend = engineBackend;
-    _resolvedNpuDispatch = null;
     _gpuEngineFallback = null;
     _requestedDevice = params.device;
     _loadedBackend = resolvedBackend;
@@ -379,7 +381,6 @@ class LiteRtLmService {
     _modelLink = null;
     _modelPath = null;
     _modelParams = null;
-    _resolvedNpuDispatch = null;
     _activeBackend = null;
     _gpuEngineFallback = null;
     _loadedBackend = null;
@@ -412,9 +413,6 @@ class LiteRtLmService {
       );
     }
     _disposeContextRuntimeState();
-    if (params.liteRtLmDispatchLibDir != _modelParams!.liteRtLmDispatchLibDir) {
-      _resolvedNpuDispatch = null;
-    }
     _modelParams = params;
     _contextHandle = _nextContextHandle++;
     _contextCreated = true;
@@ -1543,7 +1541,6 @@ class LiteRtLmService {
     _modelLink = null;
     _modelPath = null;
     _modelParams = null;
-    _resolvedNpuDispatch = null;
     _activeBackend = null;
     _gpuEngineFallback = null;
     _loadedBackend = null;
@@ -1618,22 +1615,19 @@ class LiteRtLmService {
     _activeMaxNumImages = null;
     _activeVisionEnabled = null;
     _activeAudioEnabled = null;
-    String? dispatchLibDir;
-    LiteRtLmNpuDispatchReport? resolvedNpuDispatch;
-    if (backend == liteRtLmNpuBackend) {
-      dispatchLibDir = modelParams.liteRtLmDispatchLibDir;
-      final report =
-          _resolvedNpuDispatch ??
-          _npuDispatchResolver?.resolve(dispatchLibDir: dispatchLibDir);
-      if (report != null) {
-        if (!report.isAvailable) {
-          _rejectedNpuPlacement = liteRtLmNpuDispatchRefusalPlacement(report);
-          throw LlamaUnsupportedException(report.unsupportedReason!);
-        }
-        dispatchLibDir = report.dispatchLibDir;
-        resolvedNpuDispatch = report;
+    LiteRtLmNpuDispatchReport? resolveNpuDispatch(String engineBackend) {
+      if (engineBackend != liteRtLmNpuBackend) return null;
+      final report = _npuDispatchResolver?.resolve(
+        dispatchLibDir: modelParams.liteRtLmDispatchLibDir,
+      );
+      if (report != null && !report.isAvailable) {
+        _rejectedNpuPlacement = liteRtLmNpuDispatchRefusalPlacement(report);
+        throw LlamaUnsupportedException(report.unsupportedReason!);
       }
+      return report;
     }
+
+    final resolvedNpuDispatch = resolveNpuDispatch(backend);
     final responseThinkingTags = _responseThinkingTagsForModel(modelPath);
     final cacheDir = _effectiveCacheDir(modelParams);
     final runtimeModelPath = _modelLink?.path ?? modelPath;
@@ -1677,7 +1671,12 @@ class LiteRtLmService {
       String? visionBackend,
       String? audioBackend,
       String? cacheDirectory,
+      LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
     ) async {
+      final dispatchLibDir = engineBackend == liteRtLmNpuBackend
+          ? resolvedNpuDispatch?.dispatchLibDir ??
+                modelParams.liteRtLmDispatchLibDir
+          : null;
       _pruneProgramCaches(
         cacheDir,
         modelParams.liteRtLmMaxProgramCacheBytes,
@@ -1718,14 +1717,12 @@ class LiteRtLmService {
           requireLiteRtLmNpuAdmission(
             client.reportedNpuPlacement ?? const LiteRtLmNpuPlacementReport(),
           );
-          _resolvedNpuDispatch = resolvedNpuDispatch;
         }
         _nativeInitializationPending = false;
         return client;
       } catch (_) {
         _nativeInitializationPending = false;
         if (engineBackend == liteRtLmNpuBackend) {
-          _resolvedNpuDispatch = null;
           _rejectedNpuPlacement = client.reportedNpuPlacement;
         }
         if (_retainUnsettledClient(client, cacheLease)) {
@@ -1746,7 +1743,11 @@ class LiteRtLmService {
     }
 
     Future<({LiteRtLmRuntimeClientContract client, String? audioBackend})>
-    createEngine(String engineBackend, _LiteRtLmEngineOptions options) async {
+    createEngine(
+      String engineBackend,
+      _LiteRtLmEngineOptions options,
+      LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+    ) async {
       final runtimeCacheDir = options.runtimeCacheDir;
       try {
         return (
@@ -1755,6 +1756,7 @@ class LiteRtLmService {
             options.vision,
             options.audio,
             runtimeCacheDir,
+            resolvedNpuDispatch,
           ),
           audioBackend: options.audio,
         );
@@ -1776,6 +1778,7 @@ class LiteRtLmService {
           rethrow;
         }
 
+        final retryNpuDispatch = resolveNpuDispatch(engineBackend);
         try {
           if (uncachedDir != null) {
             return (
@@ -1784,6 +1787,7 @@ class LiteRtLmService {
                 options.vision,
                 options.audio,
                 uncachedDir,
+                retryNpuDispatch,
               ),
               audioBackend: options.audio,
             );
@@ -1794,6 +1798,7 @@ class LiteRtLmService {
               options.vision,
               liteRtLmCpuBackend,
               runtimeCacheDir,
+              retryNpuDispatch,
             ),
             audioBackend: liteRtLmCpuBackend,
           );
@@ -1809,7 +1814,7 @@ class LiteRtLmService {
     var created = false;
     try {
       try {
-        engine = await createEngine(backend, options);
+        engine = await createEngine(backend, options, resolvedNpuDispatch);
       } catch (gpuError, gpuStackTrace) {
         if (initializationUnsettled) rethrow;
         if (!_mayRetryAutoGpuOnCpu(modelParams, backend)) {
@@ -1825,6 +1830,7 @@ class LiteRtLmService {
           engine = await createEngine(
             liteRtLmCpuBackend,
             engineOptions(liteRtLmCpuBackend),
+            null,
           );
         } catch (_) {
           Error.throwWithStackTrace(gpuError, gpuStackTrace);

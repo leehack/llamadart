@@ -7697,8 +7697,7 @@ void main() {
       );
     }
 
-    test('reuses dispatch on client recreation and resolves a new override or '
-        'model load', () async {
+    test('resolves dispatch once for each context and model load', () async {
       final forwarded = <String?>[];
       final runtime = service(
         clientFactory: () {
@@ -7729,8 +7728,14 @@ void main() {
       final reloaded = await runtime.loadModel(modelFile.path, explicit);
       await initializeContext(reloaded, explicit);
 
-      expect(inspections, [true, false, false]);
-      expect(scannedDirectories, [resolvedDir, explicitDir, explicitDir]);
+      expect(inspections, [true, true, false, false, false]);
+      expect(scannedDirectories, [
+        resolvedDir,
+        resolvedDir,
+        explicitDir,
+        explicitDir,
+        explicitDir,
+      ]);
       expect(forwarded, [
         resolvedDir,
         resolvedDir,
@@ -7738,6 +7743,98 @@ void main() {
         explicitDir,
         explicitDir,
       ]);
+    });
+
+    const explicitNpu = LiteRtLmModelParams(
+      device: ComputeDevice.npu,
+      dispatchLibDir: explicitDir,
+    );
+
+    for (final (description, updatedEntries, diagnostic, compatibility) in [
+      (
+        'a second dispatcher is added',
+        [tensor, qualcomm],
+        'found multiple vendor dispatch libraries',
+        api.LiteRtLmNpuCompatibility.incompatible,
+      ),
+      (
+        'the dispatcher is removed',
+        <String>[],
+        'found no vendor dispatch library',
+        api.LiteRtLmNpuCompatibility.unavailable,
+      ),
+    ]) {
+      test('recreation refuses when $description', () async {
+        final entries = [tensor];
+        final clients = <_FakeLiteRtLmRuntimeClient>[];
+        final runtime = service(
+          entries: entries,
+          clientFactory: () {
+            final next = createClient();
+            clients.add(next);
+            return next;
+          },
+        );
+        final model = await runtime.loadModel(modelFile.path, explicitNpu);
+        runtime.createContext(model, explicitNpu);
+        await runtime.tokenize(model, 'hi', true);
+
+        entries
+          ..clear()
+          ..addAll(updatedEntries);
+        final context = runtime.createContext(model, explicitNpu);
+        await expectLater(
+          runtime.tokenize(model, 'hi', true),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(diagnostic),
+            ),
+          ),
+        );
+        expect(scannedDirectories, [explicitDir, explicitDir]);
+        expect(clients, hasLength(1));
+        final placement = runtime.getLoadReport(context)!.liteRtLmNpuPlacement!;
+        expect(placement.compatibility, compatibility);
+        expect(placement.engine, api.LiteRtLmNpuEnginePlacement.unknown);
+      });
+    }
+
+    test('rechecks dispatch on retry after failed recreation', () async {
+      final entries = [tensor];
+      var attempts = 0;
+      final runtime = service(
+        entries: entries,
+        clientFactory: () {
+          final next = createClient();
+          if (++attempts == 2) {
+            next.onInitialize = () => throw StateError('failed recreation');
+          }
+          return next;
+        },
+      );
+      final model = await runtime.loadModel(modelFile.path, explicitNpu);
+      runtime.createContext(model, explicitNpu);
+      await runtime.tokenize(model, 'hi', true);
+
+      runtime.createContext(model, explicitNpu);
+      await expectLater(runtime.tokenize(model, 'hi', true), throwsStateError);
+      expect(scannedDirectories, [explicitDir, explicitDir]);
+
+      entries.clear();
+      await expectLater(
+        runtime.tokenize(model, 'hi', true),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('found no vendor dispatch library'),
+          ),
+        ),
+      );
+      expect(scannedDirectories, [explicitDir, explicitDir, explicitDir]);
+      expect(attempts, 2);
     });
 
     for (final (

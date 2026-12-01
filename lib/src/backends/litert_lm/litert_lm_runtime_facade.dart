@@ -38,12 +38,14 @@ LiteRtLmRuntimeClient createLiteRtLmSelectedRuntimeClient({
   String? macOsVersion,
   bool eager = false,
   LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+  LiteRtLmNpuDispatchResolver? npuDispatchResolver,
 }) {
   final client = LiteRtLmRuntimeClient._selected(
     libraryPath,
     allowV1,
     macOsVersion,
-    resolvedNpuDispatch,
+    resolvedNpuDispatch: resolvedNpuDispatch,
+    npuDispatchResolver: npuDispatchResolver,
   );
   if (eager) client._runtime;
   return client;
@@ -56,6 +58,7 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
   String? macOsVersion,
   bool eager = false,
   LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+  LiteRtLmNpuDispatchResolver? npuDispatchResolver,
 }) {
   final client = createLiteRtLmSelectedRuntimeClient(
     libraryPath: libraryPath,
@@ -63,6 +66,7 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
     macOsVersion: macOsVersion,
     eager: eager,
     resolvedNpuDispatch: resolvedNpuDispatch,
+    npuDispatchResolver: npuDispatchResolver,
   );
   return LiteRtLmLegacyServiceClient(
     client,
@@ -80,13 +84,16 @@ class LiteRtLmRuntimeClient {
   LiteRtLmRuntimeClient._selected(
     this._facadeLibraryPath,
     this._allowV1,
-    this._macOsVersion, [
-    this._resolvedNpuDispatch,
-  ]);
+    this._macOsVersion, {
+    LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+    LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+  }) : _resolvedNpuDispatch = resolvedNpuDispatch,
+       _npuDispatchResolver = npuDispatchResolver;
   LiteRtLmRuntimeClient._legacy() : this._selected(null, false, null);
   final String? _macOsVersion;
   final bool _allowV1;
   final LiteRtLmNpuDispatchReport? _resolvedNpuDispatch;
+  final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
 
   final String? _facadeLibraryPath;
   LiteRtLmRuntimeClientContract? _selected;
@@ -116,6 +123,7 @@ class LiteRtLmRuntimeClient {
       client = LiteRtLmV1RuntimeClient(
         selected.library,
         resolvedNpuDispatch: _resolvedNpuDispatch,
+        npuDispatchResolver: _npuDispatchResolver,
         inProcessLiteRtAbiVersion: readLiteRtLmInProcessLiteRtAbiVersion(
           selected.library,
         ),
