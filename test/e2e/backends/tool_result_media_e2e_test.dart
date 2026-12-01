@@ -15,15 +15,20 @@ import 'package:test/test.dart';
 /// returns reaches the model's next turn through native llama.cpp.
 ///
 /// Set LLAMADART_TOOL_MEDIA_MODEL and LLAMADART_TOOL_MEDIA_MMPROJ to a
-/// Qwen3-VL GGUF and its projector. LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE
+/// vision GGUF with a qualified tool format and its projector.
+/// LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE
 /// optionally names a template file used as `ModelParams.chatTemplate`, for
 /// a closest-family model run with the Qwen3-VL template.
 /// LLAMADART_TOOL_MEDIA_BACKEND picks a `GpuBackend` (default `cpu`).
+/// LLAMADART_TOOL_MEDIA_ENABLE_THINKING=false tests the thinking-off path.
+/// LLAMADART_TOOL_MEDIA_CASES selects `history`, `loop`, or `all` (default).
 void main() {
   final env = Platform.environment;
   final model = env['LLAMADART_TOOL_MEDIA_MODEL'];
   final mmproj = env['LLAMADART_TOOL_MEDIA_MMPROJ'];
   final templatePath = env['LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE'];
+  final enableThinking = env['LLAMADART_TOOL_MEDIA_ENABLE_THINKING'] != 'false';
+  final cases = env['LLAMADART_TOOL_MEDIA_CASES'] ?? 'all';
   final backend = GpuBackend.values.byName(
     env['LLAMADART_TOOL_MEDIA_BACKEND'] ?? 'cpu',
   );
@@ -34,6 +39,7 @@ void main() {
   late LlamaEngine engine;
 
   setUpAll(() async {
+    expect(cases, isIn(['history', 'loop', 'all']));
     expect(model, isNotNull, reason: 'Set LLAMADART_TOOL_MEDIA_MODEL');
     expect(mmproj, isNotNull, reason: 'Set LLAMADART_TOOL_MEDIA_MMPROJ');
     final template = templatePath == null
@@ -47,6 +53,8 @@ void main() {
         gpuLayers: backend == GpuBackend.cpu ? 0 : 99,
         preferredBackend: backend,
         chatTemplate: template,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
       ),
     );
     await engine.loadMultimodalProjector(mmproj!);
@@ -57,6 +65,9 @@ void main() {
         if (template != null)
           'chat_template_sha256': '${sha256.convert(utf8.encode(template))}',
         'backend': backend.name,
+        'active_backend': await engine.getBackendName(),
+        'resolved_gpu_layers': await engine.getResolvedGpuLayers(),
+        'enable_thinking': enableThinking,
         'os': Platform.operatingSystemVersion,
       }),
     );
@@ -65,12 +76,19 @@ void main() {
   tearDownAll(() => engine.dispose());
 
   test('capabilities report image tool results', () async {
+    if (backend == GpuBackend.cpu || backend == GpuBackend.metal) {
+      expect((await engine.getBackendName()).toLowerCase(), backend.name);
+      expect(
+        await engine.getResolvedGpuLayers(),
+        backend == GpuBackend.cpu ? 0 : greaterThan(0),
+      );
+    }
     expect((await engine.capabilities).toolResultMedia, {
       LlamaToolResultMedia.image,
     });
   });
 
-  for (final color in photos.keys) {
+  for (final color in cases == 'loop' ? const <String>[] : photos.keys) {
     test('the model reads a $color photo from a tool result', () async {
       // No tools in this request: the model answers from the tool turn
       // instead of calling the tool again.
@@ -105,11 +123,12 @@ void main() {
             ],
           ),
         ],
-        params: const GenerationParams(
+        enableThinking: enableThinking,
+        params: GenerationParams(
           temp: 0,
           penalty: 1,
           seed: 1,
-          maxTokens: 48,
+          maxTokens: enableThinking ? 256 : 48,
         ),
       );
       stdout.writeln(
@@ -121,18 +140,22 @@ void main() {
           'usage': reply.usage?.promptTokens,
         }),
       );
-      expect(reply.text.toLowerCase(), contains(color));
+      _expectColor(reply.text, color, photos.keys);
     });
   }
 
-  for (final color in ['red', 'blue']) {
+  for (final color in cases == 'history' ? const <String>[] : photos.keys) {
     test('a handler output reaches the next model turn ($color)', () async {
-      final session = ChatSession(engine);
+      final session = ChatSession(
+        engine,
+        systemPrompt:
+            'You operate a camera. To take a photo you must call the '
+            'take_photo tool. Never guess the color before seeing the photo. '
+            'After receiving the photo, reply with its main color in one word.',
+      );
       var calls = 0;
       final result = await session.sendWithTools(
-        'Take one photo with the take_photo tool. When the photo comes back, '
-        'do not call any tool again: answer with the main color of the photo '
-        'in one word.',
+        'Call take_photo now and tell me the main color in the photo.',
         tools: [
           _camera((params) async {
             calls += 1;
@@ -143,11 +166,12 @@ void main() {
           }),
         ],
         toolChoice: ToolChoice.required,
-        params: const GenerationParams(
+        enableThinking: enableThinking,
+        params: GenerationParams(
           temp: 0,
           penalty: 1,
           seed: 1,
-          maxTokens: 96,
+          maxTokens: enableThinking ? 256 : 96,
         ),
       );
       stdout.writeln(
@@ -157,13 +181,22 @@ void main() {
           'rounds': result.rounds,
           'stop': result.stopReason.name,
           'text': result.completion.text,
+          'thinking': result.completion.thinking,
         }),
       );
       expect(calls, greaterThanOrEqualTo(1));
       expect(result.stopReason, LlamaToolLoopStopReason.completed);
-      expect(result.completion.text.toLowerCase(), contains(color));
+      _expectColor(result.completion.text, color, photos.keys);
     });
   }
+}
+
+void _expectColor(String text, String expected, Iterable<String> colors) {
+  final mentioned = [
+    for (final color in colors)
+      if (RegExp('\\b$color\\b', caseSensitive: false).hasMatch(text)) color,
+  ];
+  expect(mentioned, [expected], reason: text);
 }
 
 ToolDefinition _camera(ToolHandler? handler) => ToolDefinition(

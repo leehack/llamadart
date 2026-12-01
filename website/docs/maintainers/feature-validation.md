@@ -64,6 +64,11 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   The initial Hermes parity work also smoke-tested Qwen3.5-0.8B with a
   `qwen3vl_merger` projector and the Qwen3-VL template on macOS CPU and Metal
   ([#1462](https://github.com/leehack/llamadart/pull/1462)).
+  `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector and embedded template
+  identified both colors in tool-result history and `sendWithTools`
+  on macOS arm64 CPU and Metal with thinking on and off. The pinned
+  llama-server reference preserved markers in the E2B and older interleaved
+  Gemma 4 templates.
 
 ## Studio Android model downloads
 

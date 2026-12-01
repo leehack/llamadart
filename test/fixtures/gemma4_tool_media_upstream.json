@@ -1,0 +1,335 @@
+{
+  "endpoint": "POST /apply-template",
+  "media_marker": "<__media__>",
+  "templates": {
+    "templates/gemma-4-E2B-it.jinja": {
+      "template_sha256": "33204f1acb5bd0002713e16a593847f24ceeafe711ed88bda2a352dc996a3373",
+      "chat_template_caps": {
+        "supports_object_arguments": true,
+        "supports_parallel_tool_calls": true,
+        "supports_preserve_reasoning": false,
+        "supports_reasoning_effort": false,
+        "supports_string_content": true,
+        "supports_system_role": true,
+        "supports_tool_calls": true,
+        "supports_tools": true,
+        "supports_typed_content": true,
+        "reasoning_effort_levels": [],
+        "reasoning_effort_rejected": []
+      },
+      "prompts": {
+        "two_results": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nTake a photo with each camera.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><|tool_call>call:take_photo{camera:<|\"|>back<|\"|>}<tool_call|><|tool_response>response:take_photo{value:<|\"|>{\"ok\":true}\nfront camera<__media__><|\"|>}<tool_response|><|tool_response>response:take_photo{value:<|\"|><__media__><|\"|>}<tool_response|>",
+        "user_image_then_tool_image": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\n<__media__>Compare this with a new photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><|tool_response>response:take_photo{value:<|\"|>{\"ok\":true}<__media__>done<|\"|>}<tool_response|>",
+        "image_empty_text": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nTake a photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><|tool_response>response:take_photo{value:<|\"|><__media__>\nx<|\"|>}<tool_response|>",
+        "text_empty_image_empty_text": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nTake a photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><|tool_response>response:take_photo{value:<|\"|>a\n<__media__>\nb<|\"|>}<tool_response|>",
+        "single_result": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall take_photo now and tell me the main color in the photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{}<tool_call|><|tool_response>response:take_photo{value:<|\"|>{\"ok\":true}<__media__><|\"|>}<tool_response|>",
+        "typed_text_parts": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall take_photo now and tell me the main color in the photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{}<tool_call|><|tool_response>response:take_photo{value:<|\"|>ab<|\"|>}<tool_response|>"
+      }
+    },
+    "llama_cpp_templates/google-gemma-4-31B-it-interleaved.jinja": {
+      "template_sha256": "65f93a25708c952457106a30e185ba7beffddd726121c8d7e3f3e08b23c16c67",
+      "chat_template_caps": {
+        "supports_object_arguments": true,
+        "supports_parallel_tool_calls": true,
+        "supports_preserve_reasoning": false,
+        "supports_reasoning_effort": false,
+        "supports_string_content": true,
+        "supports_system_role": true,
+        "supports_tool_calls": true,
+        "supports_tools": true,
+        "supports_typed_content": true,
+        "reasoning_effort_levels": [],
+        "reasoning_effort_rejected": []
+      },
+      "prompts": {
+        "two_results": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nTake a photo with each camera.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><|tool_call>call:take_photo{camera:<|\"|>back<|\"|>}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}\nfront camera<__media__><turn|>\n<|turn>tool\n<__media__><turn|>\n<|turn>model\n",
+        "user_image_then_tool_image": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\n<__media__>Compare this with a new photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}<__media__>done<turn|>\n<|turn>model\n",
+        "image_empty_text": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nTake a photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><turn|>\n<|turn>tool\n<__media__>\nx<turn|>\n<|turn>model\n",
+        "text_empty_image_empty_text": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nTake a photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{camera:<|\"|>front<|\"|>}<tool_call|><turn|>\n<|turn>tool\na\n<__media__>\nb<turn|>\n<|turn>model\n",
+        "single_result": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall take_photo now and tell me the main color in the photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}<__media__><turn|>\n<|turn>model\n",
+        "typed_text_parts": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall take_photo now and tell me the main color in the photo.<turn|>\n<|turn>model\n<|tool_call>call:take_photo{}<tool_call|><turn|>\n<|turn>tool\nab<turn|>\n<|turn>model\n"
+      }
+    }
+  },
+  "build_info": "b1811-171527522",
+  "model_sha256": "0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99",
+  "mmproj_sha256": "042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429",
+  "requests": {
+    "two_results": [
+      {
+        "role": "user",
+        "content": "Take a photo with each camera."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{\"camera\": \"front\"}"
+            }
+          },
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{\"camera\": \"back\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "name": "take_photo",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "text",
+            "text": "front camera"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "RED"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_1",
+        "name": "take_photo",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "BLUE"
+            }
+          }
+        ]
+      }
+    ],
+    "user_image_then_tool_image": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "BLUE"
+            }
+          },
+          {
+            "type": "text",
+            "text": "Compare this with a new photo."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{\"camera\": \"front\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "name": "take_photo",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "RED"
+            }
+          },
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ]
+      }
+    ],
+    "image_empty_text": [
+      {
+        "role": "user",
+        "content": "Take a photo."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{\"camera\": \"front\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "name": "take_photo",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "RED"
+            }
+          },
+          {
+            "type": "text",
+            "text": ""
+          },
+          {
+            "type": "text",
+            "text": "x"
+          }
+        ]
+      }
+    ],
+    "text_empty_image_empty_text": [
+      {
+        "role": "user",
+        "content": "Take a photo."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{\"camera\": \"front\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "name": "take_photo",
+        "content": [
+          {
+            "type": "text",
+            "text": "a"
+          },
+          {
+            "type": "text",
+            "text": ""
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "RED"
+            }
+          },
+          {
+            "type": "text",
+            "text": ""
+          },
+          {
+            "type": "text",
+            "text": "b"
+          }
+        ]
+      }
+    ],
+    "single_result": [
+      {
+        "role": "user",
+        "content": "Call take_photo now and tell me the main color in the photo."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "name": "take_photo",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "RED"
+            }
+          }
+        ]
+      }
+    ],
+    "typed_text_parts": [
+      {
+        "role": "user",
+        "content": "Call take_photo now and tell me the main color in the photo."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "take_photo",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "name": "take_photo",
+        "tool_call_id": "call_0",
+        "content": [
+          {
+            "type": "text",
+            "text": "a"
+          },
+          {
+            "type": "text",
+            "text": "b"
+          }
+        ]
+      }
+    ]
+  }
+}

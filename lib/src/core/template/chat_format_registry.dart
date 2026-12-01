@@ -722,6 +722,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     detect: (s) => _hasAll(s, const ['<|turn>', '<turn|>']),
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
+      rendersToolResultContent: true,
       mayEmbedToolEnvelopeAfterContent: true,
     ),
   ),

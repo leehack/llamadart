@@ -230,7 +230,8 @@ class ChatTemplateEngine {
       }
     }
 
-    if (carriesToolResultContent(messages)) {
+    final hasToolResultContent = carriesToolResultContent(messages);
+    if (hasToolResultContent) {
       validateToolResultContent(messages);
       if (!plainTemplate &&
           !chatFormatRegistration(
@@ -238,9 +239,9 @@ class ChatTemplateEngine {
           ).traits.rendersToolResultContent) {
         throw LlamaUnsupportedException(
           'LlamaToolResultContent.content is not qualified for '
-          '$effectiveFormat chat templates. Only Hermes-style <tool_call> '
-          'templates, smoke-tested with the Qwen3-VL template, render it; '
-          'return a text or JSON result without content for this template.',
+          '$effectiveFormat chat templates. Use a Hermes-style <tool_call> '
+          'or Gemma 4 template, or return a text or JSON result without '
+          'content for this template.',
         );
       }
     }
@@ -263,6 +264,8 @@ class ChatTemplateEngine {
       metadata,
       toolChoice: toolChoice,
       parallelToolCalls: effectiveParallelToolCalls,
+      preserveToolResultTurns:
+          effectiveFormat == ChatFormat.gemma4 && hasToolResultContent,
       // llama.cpp gives every template `enable_thinking`, as resolved above.
       chatTemplateKwargs: {
         ...?chatTemplateKwargs,
@@ -272,7 +275,7 @@ class ChatTemplateEngine {
     );
     // A tool result's content becomes text in the result, with the marker at
     // each media part, as llama.cpp's server renders an array tool message.
-    var effectiveMessages = carriesToolResultContent(messages)
+    var effectiveMessages = hasToolResultContent
         ? [
             for (final message in messages)
               TemplateRenderContext.withToolResultMediaMarkers(
@@ -1129,10 +1132,12 @@ class ChatTemplateEngine {
     Map<String, String> metadata, {
     required ToolChoice toolChoice,
     required bool parallelToolCalls,
+    required bool preserveToolResultTurns,
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? now,
   }) {
     final toolChoiceValue = toolChoice.name;
+    final preserveToolResultTurnsValue = preserveToolResultTurns.toString();
     final parallelToolCallsValue = parallelToolCalls.toString();
     final chatTemplateKwargsValue =
         (chatTemplateKwargs == null || chatTemplateKwargs.isEmpty)
@@ -1140,6 +1145,8 @@ class ChatTemplateEngine {
         : jsonEncode(chatTemplateKwargs);
     final nowValue = now?.toUtc().toIso8601String();
     if (metadata[internalToolChoiceMetadataKey] == toolChoiceValue &&
+        metadata[internalPreserveToolResultTurnsMetadataKey] ==
+            preserveToolResultTurnsValue &&
         metadata[internalParallelToolCallsMetadataKey] ==
             parallelToolCallsValue &&
         metadata[internalChatTemplateKwargsMetadataKey] ==
@@ -1150,6 +1157,7 @@ class ChatTemplateEngine {
     final merged = <String, String>{
       ...metadata,
       internalToolChoiceMetadataKey: toolChoiceValue,
+      internalPreserveToolResultTurnsMetadataKey: preserveToolResultTurnsValue,
       internalParallelToolCallsMetadataKey: parallelToolCallsValue,
     };
     if (chatTemplateKwargsValue != null) {

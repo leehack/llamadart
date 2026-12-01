@@ -14,6 +14,10 @@ const String internalToolChoiceMetadataKey = 'llamadart.internal.tool_choice';
 const String internalParallelToolCallsMetadataKey =
     'llamadart.internal.parallel_tool_calls';
 
+/// Carries Gemma 4 typed tool-result admission past marker normalization.
+const String internalPreserveToolResultTurnsMetadataKey =
+    'llamadart.internal.preserve_tool_result_turns';
+
 /// Internal metadata key carrying serialized chat_template_kwargs context.
 ///
 /// Value is serialized as a JSON object string.
