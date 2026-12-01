@@ -2,7 +2,8 @@ part of 'litert_lm_v1_runtime.dart';
 
 /// C API 1.0 client selected by the public ABI-aware facade or injected directly.
 /// Runtime selection does not qualify an artifact, model or backend.
-final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
+final class LiteRtLmV1RuntimeClient
+    implements LiteRtLmRuntimeClientContract, LiteRtLmNpuPlacementClient {
   /// Admits an explicitly supplied library; never discovers a different runtime.
   ///
   /// [inProcessLiteRtAbiVersion] is the library's
@@ -25,6 +26,7 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
   ComputeDevice? _backend;
   bool _disposed = false;
   LiteRtLmFinishReason? _lastFinishReason;
+  LiteRtLmNpuTurnPlacement _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
   String _startTag = legacy.LiteRtLmChannelAssembler.gemma4ThinkingStartTag;
   String _endTag = legacy.LiteRtLmChannelAssembler.gemma4ThinkingEndTag;
 
@@ -126,6 +128,17 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
 
   @override
   LiteRtLmFinishReason? get lastFinishReason => _lastFinishReason;
+
+  @override
+  LiteRtLmNpuPlacementReport? get npuPlacement {
+    final admission = _runtime._lastNpuPreflight;
+    if (_disposed || admission == null) return null;
+    return LiteRtLmNpuPlacementReport(
+      compatibility: admission.compatibility,
+      engine: admission.engine,
+      turn: _npuTurnPlacement,
+    );
+  }
 
   @override
   LiteRtLmNativeSettlement get nativeSettlement {
@@ -297,6 +310,7 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
     options._validate(modelPath);
     _closeConversation();
     setMinLogLevel(minLogLevel);
+    _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
     await _runtime.loadConfiguredAsync(modelPath, options);
     _backend = options.backend;
     _outputTokens = outputTokens;
@@ -466,18 +480,31 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
       throw LlamaArgumentException('C API 1.0 message must be a JSON object.');
     }
     _lastFinishReason = null;
-    final turn = conversation.sendMessage(
-      message,
-      extraContext: extraContext,
-      settings: LiteRtLmV1TurnSettings(
-        maxOutputTokens: maxOutputTokens ?? _outputTokens,
-        visualTokenBudget: visualTokenBudget,
-        repetitionPenalty: repetitionPenalty,
-        presencePenalty: presencePenalty,
-        thinkingTokenBudget: thinkingTokenBudget,
-        jsonSchema: jsonSchema,
-      ),
-    );
+    final npu = _runtime._activeNpuPlacement;
+    if (npu != null && _activeTurn == null) {
+      _runtime._lastNpuPreflight = npu;
+      _npuTurnPlacement = LiteRtLmNpuTurnPlacement.pending;
+    }
+    final LiteRtLmV1Turn turn;
+    try {
+      turn = conversation.sendMessage(
+        message,
+        extraContext: extraContext,
+        settings: LiteRtLmV1TurnSettings(
+          maxOutputTokens: maxOutputTokens ?? _outputTokens,
+          visualTokenBudget: visualTokenBudget,
+          repetitionPenalty: repetitionPenalty,
+          presencePenalty: presencePenalty,
+          thinkingTokenBudget: thinkingTokenBudget,
+          jsonSchema: jsonSchema,
+        ),
+      );
+    } on Object {
+      if (npu != null && _activeTurn == null) {
+        _npuTurnPlacement = LiteRtLmNpuTurnPlacement.aborted;
+      }
+      rethrow;
+    }
     _activeTurn = turn;
     Object? failure;
     StackTrace? failureStack;
@@ -494,6 +521,7 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
     );
     late final StreamController<String> controller;
     final settled = Completer<void>();
+    final held = npu == null ? null : <String>[];
     controller = StreamController<String>(
       onCancel: () async {
         turn.cancel();
@@ -504,7 +532,13 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
       try {
         await for (final raw in turn.chunks) {
           final text = assembler.add(_canonicalResponse(raw));
-          if (text.isNotEmpty) controller.add(text);
+          if (text.isNotEmpty) {
+            if (held == null) {
+              controller.add(text);
+            } else {
+              held.add(text);
+            }
+          }
         }
       } on Object catch (error, stack) {
         failure ??= error;
@@ -521,10 +555,33 @@ final class LiteRtLmV1RuntimeClient implements LiteRtLmRuntimeClientContract {
       if (identical(_activeTurn, turn)) {
         _lastFinishReason = supportsFinishReasons ? turn.finishReason : null;
         _activeTurn = null;
+        if (npu != null) {
+          _npuTurnPlacement =
+              turn._npuPlacement ?? LiteRtLmNpuTurnPlacement.pending;
+        }
+      }
+      final cancelled =
+          turn._cancelled ||
+          turn.finishReason == LiteRtLmFinishReason.cancelled;
+      if (held != null && failure == null && !cancelled) {
+        try {
+          requireLiteRtLmNpuParticipation(
+            turn._npuPlacement ?? LiteRtLmNpuTurnPlacement.none,
+          );
+          for (final text in held) {
+            controller.add(text);
+          }
+        } on LlamaUnsupportedException catch (error, stack) {
+          failure = error;
+          failureStack = stack;
+          _lastFinishReason = null;
+          conversation.close();
+          _conversation = null;
+        }
       }
       if (failure case final error?) {
         controller.addError(error, failureStack);
-      } else {
+      } else if (held == null || !cancelled) {
         final tail = assembler.flush();
         if (tail.isNotEmpty) controller.add(tail);
       }

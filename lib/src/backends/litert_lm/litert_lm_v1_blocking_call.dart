@@ -2,9 +2,11 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import 'litert_lm_blocking_call.dart';
 import 'litert_lm_last_error.dart';
+import 'litert_lm_npu_placement.dart';
 
 /// Scalar addresses only; the owning client must retain the loaded library.
 typedef LiteRtLmV1ErrorAddresses = ({int message, int clear});
@@ -12,6 +14,7 @@ typedef LiteRtLmV1ErrorAddresses = ({int message, int clear});
 /// A sendable request for a status/out constructor with one configuration.
 typedef LiteRtLmV1CreateRequest = ({
   int createAddress,
+  bool npuPreflight,
   int configAddress,
   int deleteAddress,
   LiteRtLmV1ErrorAddresses errors,
@@ -25,6 +28,7 @@ final class LiteRtLmV1CreateResult {
     required this.status,
     required this.ownerAddress,
     required this.nativeError,
+    this.npuPlacement,
   });
 
   /// Canonical status returned by the constructor.
@@ -35,6 +39,9 @@ final class LiteRtLmV1CreateResult {
 
   /// Copied, redacted failure detail from the calling native thread.
   final String? nativeError;
+
+  /// Placement observed by NPU preflight, if requested.
+  final LiteRtLmNpuPlacementReport? npuPlacement;
 }
 
 /// Injection boundary for testing loss of the completion receipt.
@@ -124,6 +131,7 @@ runLiteRtLmV1CreateFromConfig({
   List<String> diagnosticPaths = const [],
 }) => runLiteRtLmV1Create((
   createAddress: createAddress,
+  npuPreflight: false,
   configAddress: configAddress,
   deleteAddress: deleteAddress,
   errors: errors,
@@ -136,6 +144,7 @@ Future<LiteRtLmBlockingCallResult<LiteRtLmV1CreateResult>> runLiteRtLmV1Create(
 ) {
   final snapshot = (
     createAddress: request.createAddress,
+    npuPreflight: request.npuPreflight,
     configAddress: request.configAddress,
     deleteAddress: request.deleteAddress,
     errors: request.errors,
@@ -154,11 +163,6 @@ LiteRtLmV1CreateResult _create(LiteRtLmV1CreateRequest request) {
       'C API 1.0 creation requires admitted native function/configuration addresses.',
     );
   }
-  final create =
-      Pointer<
-            NativeFunction<Int Function(Pointer<Void>, Pointer<Pointer<Void>>)>
-          >.fromAddress(request.createAddress)
-          .asFunction<int Function(Pointer<Void>, Pointer<Pointer<Void>>)>();
   final delete =
       Pointer<NativeFunction<Void Function(Pointer<Void>)>>.fromAddress(
         request.deleteAddress,
@@ -167,10 +171,10 @@ LiteRtLmV1CreateResult _create(LiteRtLmV1CreateRequest request) {
   var transferred = false;
   try {
     liteRtLmV1LastErrorFromAddresses(request.errors).clear();
-    final status = create(
-      Pointer<Void>.fromAddress(request.configAddress),
-      output,
-    );
+    final config = Pointer<Void>.fromAddress(request.configAddress);
+    final (status, placement) = request.npuPreflight
+        ? _preflight(request.createAddress, config, output)
+        : (_createEngine(request.createAddress, config, output), null);
     if (status != 0) {
       final detail = liteRtLmV1CopyError(
         addresses: request.errors,
@@ -181,17 +185,65 @@ LiteRtLmV1CreateResult _create(LiteRtLmV1CreateRequest request) {
         status: status,
         ownerAddress: 0,
         nativeError: detail,
+        npuPlacement: placement,
+      );
+    }
+    if (placement != null && !liteRtLmNpuEngineAdmitted(placement)) {
+      return LiteRtLmV1CreateResult(
+        status: status,
+        ownerAddress: 0,
+        nativeError: null,
+        npuPlacement: placement,
       );
     }
     final result = LiteRtLmV1CreateResult(
       status: status,
       ownerAddress: output.value.address,
       nativeError: null,
+      npuPlacement: placement,
     );
     transferred = true;
     return result;
   } finally {
     if (!transferred && output.value != nullptr) delete(output.value);
     calloc.free(output);
+  }
+}
+
+int _createEngine(
+  int address,
+  Pointer<Void> config,
+  Pointer<Pointer<Void>> out,
+) {
+  final create =
+      Pointer<
+            NativeFunction<Int Function(Pointer<Void>, Pointer<Pointer<Void>>)>
+          >.fromAddress(address)
+          .asFunction<int Function(Pointer<Void>, Pointer<Pointer<Void>>)>();
+  return create(config, out);
+}
+
+(int, LiteRtLmNpuPlacementReport) _preflight(
+  int address,
+  Pointer<Void> config,
+  Pointer<Pointer<Void>> out,
+) {
+  final preflight =
+      Pointer<NativeFunction<LiteRtLmNpuPreflightNative>>.fromAddress(
+        address,
+      ).asFunction<LiteRtLmNpuPreflightDart>();
+  final signals = calloc<Int32>(2);
+  try {
+    signals[0] = 4;
+    final status = preflight(config, out, signals, signals + 1);
+    return (
+      status,
+      liteRtLmNpuPreflightFromWire(
+        signals[0],
+        status == 0 && out.value != nullptr ? signals[1] : 0,
+      ),
+    );
+  } finally {
+    calloc.free(signals);
   }
 }

@@ -1,3 +1,4 @@
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/models/inference/model_params.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_runtime.dart';
@@ -6,7 +7,7 @@ import 'litert_lm_runtime_client_contract.dart';
 /// Keeps the public legacy client and its extension dispatch unchanged while
 /// adapting the worker service to a version-specific runtime boundary.
 final class LiteRtLmLegacyServiceClient
-    implements LiteRtLmRuntimeClientContract {
+    implements LiteRtLmRuntimeClientContract, LiteRtLmNpuPlacementClient {
   /// Wraps the exact client selected by the existing service factory.
   LiteRtLmLegacyServiceClient(
     this._client, {
@@ -51,6 +52,8 @@ final class LiteRtLmLegacyServiceClient
       : _resolveVisualTokenBudget(preferredBudget);
   @override
   LiteRtLmFinishReason? get lastFinishReason => _client.lastFinishReason;
+  @override
+  LiteRtLmNpuPlacementReport? get npuPlacement => _client.npuPlacement;
   @override
   LiteRtLmNativeSettlement get nativeSettlement => _client.nativeSettlement;
   @override
