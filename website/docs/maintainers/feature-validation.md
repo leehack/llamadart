@@ -65,12 +65,13 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   `qwen3vl_merger` projector and the Qwen3-VL template on macOS CPU and Metal
   ([#1462](https://github.com/leehack/llamadart/pull/1462)).
   In Chrome 158 on macOS arm64 (Apple M4 Max), the same Q8_0 model and
-  projector passed `web-tool-result-image` on v0.1.96 in direct and worker
+  projector passed `web-tool-result-image` in direct and worker
   runtimes, on CPU Wasm and WebGPU, with memory64 and with wasm32 using
   JavaScript-backed staging. All eight routes read red and blue from existing
   history and through the tool handler. The two-thread CPU cap was 160 tokens,
   and WebGPU used the bridge's 256-token cap. The v0.1.74 control loaded the
-  vision projector and refused the request before completion.
+  vision projector and refused the request before completion. The exact bridge
+  build and model hashes are in [#2546](https://github.com/leehack/llamadart/pull/2546).
 
 ## Studio Android model downloads
 
