@@ -429,20 +429,22 @@ class _TurnTelemetryBar extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: <Widget>[
-        StudioPillBadge(
-          label: '${metrics.tokensPerSecond.toStringAsFixed(1)} tok/s',
-          foreground: palette.teal,
-          monospace: true,
-        ),
+        if (metrics.hasRuntimeTokenCount)
+          StudioPillBadge(
+            label: '${metrics.tokensPerSecond.toStringAsFixed(1)} tok/s',
+            foreground: palette.teal,
+            monospace: true,
+          ),
         if (metrics.firstTokenLatencyMs != null)
           StudioPillBadge(
             label: 'TTFT ${metrics.firstTokenLatencyMs} ms',
             monospace: true,
           ),
-        StudioPillBadge(
-          label: '${metrics.generatedTokens} tok',
-          monospace: true,
-        ),
+        if (metrics.hasRuntimeTokenCount)
+          StudioPillBadge(
+            label: '${metrics.generatedTokens} tok',
+            monospace: true,
+          ),
         if (metrics.backendLabel != null && metrics.backendLabel!.isNotEmpty)
           StudioPillBadge(label: metrics.backendLabel!, monospace: true),
         if (structuredJsonValid != null)

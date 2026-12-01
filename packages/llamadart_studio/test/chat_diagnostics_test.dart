@@ -153,6 +153,7 @@ void main() {
             text: 'Some grouped text.',
             metrics: const StudioTurnMetrics(
               generatedTokens: 17,
+              hasRuntimeTokenCount: true,
               elapsedMs: 100,
               decodeElapsedMs: 80,
             ),
@@ -163,11 +164,40 @@ void main() {
       await tester.pumpAndSettle();
       await closed;
       expect(find.text('3 updates'), findsNothing);
+      expect(find.text('212.5 tok/s'), findsOneWidget);
       if (!coding) {
         expect(find.text('17 tok'), findsOneWidget);
       }
     });
   }
+
+  testWidgets('finished chat omits token badges without runtime usage', (
+    tester,
+  ) async {
+    final inference = ControlledInference();
+    final deps = await buildTestDeps(inferencePort: inference);
+    addTearDown(deps.dispose);
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('chat_composer_input')),
+      'Write a short answer',
+    );
+    await tester.tap(find.byKey(const Key('chat_send_button')));
+    await tester.pump();
+
+    inference.events.add(const StudioTextDeltaEvent('Some'));
+    inference.events.add(const StudioTextDeltaEvent(' text.'));
+    final closed = inference.events.close();
+    await tester.pumpAndSettle();
+    await closed;
+
+    expect(find.text('Some text.', findRichText: true), findsWidgets);
+    expect(find.text('2 tok'), findsNothing);
+    expect(find.textContaining('tok/s'), findsNothing);
+  });
 
   test(
     'admitted profile correction waits for the changed engine load',
