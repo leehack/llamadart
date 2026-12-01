@@ -1899,11 +1899,15 @@ void main() {
           throwsA(
             allOf(
               isA<LlamaUnsupportedException>(),
-              isA<LlamaSpeculativeDecodingUnsupportedException>().having(
-                (error) => error.strategies,
-                'strategies',
-                [strategy],
-              ),
+              isA<LlamaSpeculativeDecodingUnsupportedException>()
+                  .having(
+                    (error) => error.runtimeType,
+                    'runtimeType',
+                    LlamaSpeculativeDecodingUnsupportedException,
+                  )
+                  .having((error) => error.strategies, 'strategies', [
+                    strategy,
+                  ]),
             ),
           ),
         );

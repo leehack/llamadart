@@ -34,9 +34,11 @@ Terms such as runtime and backend module are defined in the
   your app mainly needs text generation or chat on mobile or web.
 - On desktop, GGUF / llama.cpp is usually the more complete production runtime
   unless your product specifically ships LiteRT-LM bundles.
-- On Android, benchmark LiteRT-LM `gpu` and `npu` separately when the model and
-  device support them. NPU is a LiteRT-LM deployment path, not a general
-  replacement for GGUF/Vulkan.
+- On Android, benchmark LiteRT-LM `cpu`, `gpu`, and `npu` separately when the
+  model and device support them. See
+  [Pixel Tensor LiteRT-LM measurements](./performance-tuning#litert-lm-on-pixel-tensor-devices)
+  for the latency and throughput trade-off when choosing `ComputeDevice.cpu`
+  or `auto`. NPU applies to LiteRT-LM bundles.
 - If both formats exist for your model, [measure](#measure-before-choosing)
   before choosing.
 - Log `engine.getBackendName()` so support reports name the actual runtime.

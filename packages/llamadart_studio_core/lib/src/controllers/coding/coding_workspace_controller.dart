@@ -18,6 +18,7 @@ import '../../services/coding/coding_workspace_fs.dart';
 import '../../services/skills/project_context_discovery.dart';
 import '../../services/studio_error_formatter.dart';
 import '../chat/chat_workspace_controller.dart';
+import '../stream_reveal_pacer.dart';
 
 part 'coding_workspace_state.dart';
 part 'coding_workspace_tools.dart';
@@ -106,8 +107,6 @@ class CodingWorkspaceController {
   final StateStore<ActiveTurnStreamState> _activeStreamStore =
       StateStore<ActiveTurnStreamState>(ActiveTurnStreamState.idle);
 
-  static const Duration _streamPublishInterval = Duration(milliseconds: 40);
-
   final Map<String?, String> _promptDrafts = <String?, String>{};
   final Set<String> _revertingChangeIds = <String>{};
 
@@ -119,9 +118,9 @@ class CodingWorkspaceController {
   int _refreshEpoch = 0;
   int _fileEpoch = 0;
   int _workspaceSelection = 0;
-  Timer? _streamFlushTimer;
-  ActiveTurnStreamState? _pendingStreamState;
-  DateTime? _lastStreamEmitAt;
+  late final StreamRevealPacer _streamPacer = StreamRevealPacer(
+    _activeStreamStore.set,
+  );
   Completer<bool>? _pendingShellCompleter;
 
   /// Reactive Coding workspace store.
@@ -827,37 +826,11 @@ class CodingWorkspaceController {
       tokensGenerated: tokens,
       elapsedMs: elapsedMs,
     );
-    final now = DateTime.now();
-    if (immediate ||
-        _lastStreamEmitAt == null ||
-        now.difference(_lastStreamEmitAt!) >= _streamPublishInterval) {
-      _streamFlushTimer?.cancel();
-      _streamFlushTimer = null;
-      _pendingStreamState = null;
-      _lastStreamEmitAt = now;
-      _activeStreamStore.set(next);
-      return;
-    }
-    _pendingStreamState = next;
-    _streamFlushTimer ??= Timer(
-      _streamPublishInterval - now.difference(_lastStreamEmitAt!),
-      () {
-        _streamFlushTimer = null;
-        final pending = _pendingStreamState;
-        _pendingStreamState = null;
-        if (pending != null) {
-          _lastStreamEmitAt = DateTime.now();
-          _activeStreamStore.set(pending);
-        }
-      },
-    );
+    _streamPacer.push(next, immediate: immediate);
   }
 
   void _resetStreamThrottle() {
-    _streamFlushTimer?.cancel();
-    _streamFlushTimer = null;
-    _pendingStreamState = null;
-    _lastStreamEmitAt = null;
+    _streamPacer.reset();
   }
 
   void _ensureWorkspaceScope(int epoch) {

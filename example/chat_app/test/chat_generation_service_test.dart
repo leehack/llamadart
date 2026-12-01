@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_chat_example/models/chat_settings.dart';
@@ -200,6 +202,93 @@ void main() {
         updates.fold<int>(0, (sum, update) => sum + update.generatedTokenDelta),
         2,
       );
+    });
+
+    test('keeps up with fast streamed bursts before completion', () async {
+      const burstGap = Duration(milliseconds: 24);
+      const burst = '01234567890123456789😀01234567890123456789';
+      const burstCount = 24;
+      final chunks = StreamController<LlamaCompletionChunk>();
+      final updates = <String>[];
+      final consumption = service.consumeStream(
+        stream: chunks.stream,
+        thinkingEnabled: false,
+        uiNotifyIntervalMs: 16,
+        cleanResponse: (value) => value,
+        shouldContinue: () => true,
+        onUpdate: (update) {
+          if (update.shouldNotify) updates.add(update.cleanText);
+        },
+      );
+
+      for (var i = 0; i < burstCount - 1; i++) {
+        chunks.add(_chunk(content: burst));
+        await Future<void>.delayed(burstGap);
+      }
+      await Future<void>.delayed(burstGap);
+      final visibleBeforeLastBurst = updates.last.length;
+      chunks.add(_chunk(content: burst));
+      await chunks.close();
+      final result = await consumption;
+
+      expect(result.fullResponse, burst * burstCount);
+      expect(result.generatedTokens, burstCount);
+      expect(updates.first.length, lessThan(burst.length));
+      expect(
+        result.fullResponse.length - visibleBeforeLastBurst,
+        lessThanOrEqualTo(burst.length),
+      );
+      expect(updates.last, result.fullResponse);
+      for (final update in updates) {
+        expect(update.codeUnits.last, isNot(inInclusiveRange(0xD800, 0xDBFF)));
+      }
+    });
+
+    test('publishes the last reveal step while the stream is idle', () async {
+      final chunks = StreamController<LlamaCompletionChunk>();
+      final revealed = Completer<void>();
+      final consumption = service.consumeStream(
+        stream: chunks.stream,
+        thinkingEnabled: false,
+        uiNotifyIntervalMs: 100,
+        cleanResponse: (value) => value,
+        shouldContinue: () => true,
+        onUpdate: (update) {
+          if (update.shouldNotify && update.cleanText == 'AB') {
+            revealed.complete();
+          }
+        },
+      );
+
+      chunks.add(_chunk(content: 'A'));
+      chunks.add(_chunk(content: 'B'));
+      try {
+        await revealed.future.timeout(const Duration(milliseconds: 500));
+      } finally {
+        await chunks.close();
+        await consumption;
+      }
+    });
+
+    test('stops revealing when the turn is cancelled', () async {
+      var active = true;
+      final updates = <GenerationStreamUpdate>[];
+      const reply = 'Some text to reveal';
+      final result = await service.consumeStream(
+        stream: Stream.value(_chunk(content: reply)),
+        thinkingEnabled: false,
+        uiNotifyIntervalMs: 16,
+        cleanResponse: (value) => value,
+        shouldContinue: () => active,
+        onUpdate: (update) {
+          updates.add(update);
+          active = false;
+        },
+      );
+
+      expect(updates.single.cleanText, 'S');
+      expect(result.fullResponse, reply);
+      expect(result.generatedTokens, 1);
     });
 
     test('smooths large streamed chunks and flushes final text', () async {

@@ -426,12 +426,13 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables public C API 1.0.x and 1.1.x dispatch.
-The hook and Apple companion source pin published native v0.20.0
-(owner `d73bca7c` / upstream `95df4c2a`).
+The hook and Apple companion source pin published native v0.20.0-1
+(owner `fe03d1ea` / upstream `95df4c2a`).
 It reports C API 1.1.0, preserves stable status/out-parameter signatures and
 links LiteRT and the GPU accelerators into the runtime. Windows uses
-`webgpu_dawn.dll`. The retained Android Dawn passed the Pixel 9 Pro Vulkan
-qualification for this release. The earlier
+`webgpu_dawn.dll`. The rebuild exports [NPU placement ABI v1](https://github.com/leehack/litert-lm-native/blob/fe03d1ea5ca452321cd9eb416b64b1e491db848e/docs/android_npu_placement.md).
+The Pixel 9 Pro Vulkan qualification used the earlier `v0.20.0` runtime.
+The earlier
 [v0.19.1-7](https://github.com/leehack/litert-lm-native/releases/tag/v0.19.1-7)
 kept C API 1.0.0, the `v0.19.0` exports and the in-process LiteRT marker
 `litert_lm_native_in_process_litert_abi_version` (1 on every platform). It
@@ -489,7 +490,7 @@ blocks unload and dispose. On Linux ext4, releasing a freshly written CPU
 XNNPACK weight cache flushes it to disk, about 4 s for Qwen3 0.6B's 600 MB
 cache on CI disks ([#1814](https://github.com/leehack/llamadart/issues/1814)).
 
-Public ABI-aware selection and the v0.20.0 source pin are enabled. Remaining
+Public ABI-aware selection and the v0.20.0-1 source pin are enabled. Remaining
 consumer, feature and platform gates are recorded in
 `doc/litert_lm_v1_adoption.md`. This transport contract alone does not qualify a
 model or device. The owner proxy's
@@ -904,6 +905,13 @@ tracks routing the new binding). The Apple compatibility exception from
 The next core minor uses a matching companion with a core floor of `0.24.0`,
 so the published `0.23.x` companions cannot resolve with it. Both earlier
 native tags remain available as explicit runtime overrides on supported paths.
+
+The `v1.1.0-4` rebuild retains the same upstream commit and adds the
+`llama_dart_file_sha256_api_version` and `llama_dart_file_sha256` exports. Only
+Android model-download verification calls them, through the optional probe in
+`lib/src/platform/io/model_file_sha256.dart` (API version 1). A runtime without
+them keeps portable hashing. Admission and the Apple compatibility exception are
+unchanged from `v1.1.0-3`.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative

@@ -52,6 +52,53 @@ void main() {
     );
   });
 
+  test('multimodal chat maps both modalities and projector lifecycle', () {
+    final data = registry();
+    final pack = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'multimodal_chat',
+    );
+    expect(pack['cases'], ['V01.image', 'V02.audio', 'V03.projector']);
+    expect(pack['profiles'], [
+      'assets/profiles/multimodal-chat-gemma4-cpu.json',
+    ]);
+    final mappings = (data['mappings'] as List).cast<Map>();
+    final mapping = mappings.singleWhere(
+      (entry) => (entry['surfaces'] as List).contains('matrix:Multimodal'),
+    );
+    expect(mapping['pack'], 'multimodal_chat');
+    expect(mapping['exemption'], isNull);
+  });
+
+  test('extended native samplers and DRY map to the locked CPU pack', () {
+    final data = registry();
+    final pack = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'sampler_controls',
+    );
+    expect(
+      pack['cases'],
+      containsAll([
+        'G10.typical_p',
+        'G11.top_n_sigma',
+        'G12.xtc',
+        'G13.dynamic_temperature',
+        'G14.mirostat',
+        'G15.dry',
+      ]),
+    );
+    for (final surface in [
+      'matrix:typicalP, topNSigma, xtcProbability/xtcThreshold, '
+          'dynatempRange/dynatempExponent, mirostat/mirostatTau/mirostatEta',
+      'matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, '
+          'drySequenceBreakers',
+    ]) {
+      final mapping = (data['mappings'] as List).cast<Map>().singleWhere(
+        (entry) => (entry['surfaces'] as List).contains(surface),
+      );
+      expect(mapping['pack'], 'sampler_controls', reason: surface);
+      expect(mapping['exemption'], isNull, reason: surface);
+    }
+  });
+
   test('the registry note names the models and backends the native JSON '
       'Schema scenario qualifies', () {
     final row = testMatrixRows.singleWhere(

@@ -12,6 +12,7 @@ import '../../ports/inference_port.dart';
 import '../../ports/studio_context_ports.dart';
 import '../../reactive/state_store.dart';
 import '../../services/conversation_codec.dart';
+import '../stream_reveal_pacer.dart';
 
 part 'chat_workspace_state.dart';
 
@@ -56,16 +57,14 @@ class ChatWorkspaceController {
   /// Maximum `AGENTS.md` characters injected when `includeWorkspaceContextInChat` is enabled.
   static const int maxChatWorkspaceContextChars = 3600;
 
-  static const Duration _streamPublishInterval = Duration(milliseconds: 40);
-
   final Map<String?, String> _drafts = <String?, String>{};
   int _idCounter = 0;
   int _turnEpoch = 0;
   bool _awaitingModel = false;
   final Set<String> _deletedConversationIds = <String>{};
-  Timer? _streamFlushTimer;
-  ActiveTurnStreamState? _pendingStreamState;
-  DateTime? _lastStreamEmitAt;
+  late final StreamRevealPacer _streamPacer = StreamRevealPacer(
+    _activeStreamStore.set,
+  );
   bool _disposed = false;
   Future<void>? _disposal;
   StreamSubscription<StudioTurnEvent>? _turnSubscription;
@@ -104,15 +103,23 @@ class ChatWorkspaceController {
   }
 
   void _refreshChatPrefix() {
-    if (!_preparePrefixUntilSend || !_inference.runtimeStore.state.isReady) {
+    if (!_inference.runtimeStore.state.isReady) return;
+    final inference = _inference as StudioChatPrefixPreparation;
+    final conversation = state.activeConversation;
+    // Plain decoding after a speculative fallback reuses a prefix, so an empty
+    // chat is worth preparing even after the first Send ended the post-load
+    // warmup.
+    final fallbackKnown = inference.speculativeFallbackActive;
+    final awaitingFirstTurn = conversation?.activeBranch.isEmpty ?? false;
+    if (!_preparePrefixUntilSend && !(fallbackKnown && awaitingFirstTurn)) {
       return;
     }
-    final conversation = state.activeConversation;
     final settings = _shell.currentSettings;
     final canPrepare =
         conversation != null &&
         !settings.includeWorkspaceContextInChat &&
-        settings.speculativeMode == StudioSpeculativeMode.off &&
+        (settings.speculativeMode == StudioSpeculativeMode.off ||
+            fallbackKnown) &&
         state.pendingAttachments.isEmpty &&
         !conversation.activeBranch.any(
           (message) => message.attachments.isNotEmpty,
@@ -130,15 +137,12 @@ class ChatWorkspaceController {
     );
     if (prefix == _preparedPrefix) return;
     _preparedPrefix = prefix;
-    (_inference as StudioChatPrefixPreparation).prepareChatPrefix(
-      system,
-      enableThinking: prefix.thinking,
-    );
+    inference.prepareChatPrefix(system, enableThinking: prefix.thinking);
   }
 
   void _stopPreparingChatPrefix() {
-    if (!_preparePrefixUntilSend) return;
     _preparePrefixUntilSend = false;
+    if (_preparedPrefix == null) return;
     _preparedPrefix = null;
     (_inference as StudioChatPrefixPreparation).prepareChatPrefix(null);
   }
@@ -874,37 +878,11 @@ class ChatWorkspaceController {
       tokensGenerated: tokens,
       elapsedMs: elapsedMs,
     );
-    final now = DateTime.now();
-    if (immediate ||
-        _lastStreamEmitAt == null ||
-        now.difference(_lastStreamEmitAt!) >= _streamPublishInterval) {
-      _streamFlushTimer?.cancel();
-      _streamFlushTimer = null;
-      _pendingStreamState = null;
-      _lastStreamEmitAt = now;
-      _activeStreamStore.set(next);
-      return;
-    }
-    _pendingStreamState = next;
-    _streamFlushTimer ??= Timer(
-      _streamPublishInterval - now.difference(_lastStreamEmitAt!),
-      () {
-        _streamFlushTimer = null;
-        final pending = _pendingStreamState;
-        _pendingStreamState = null;
-        if (pending != null) {
-          _lastStreamEmitAt = DateTime.now();
-          _activeStreamStore.set(pending);
-        }
-      },
-    );
+    _streamPacer.push(next, immediate: immediate);
   }
 
   void _resetStreamThrottle() {
-    _streamFlushTimer?.cancel();
-    _streamFlushTimer = null;
-    _pendingStreamState = null;
-    _lastStreamEmitAt = null;
+    _streamPacer.reset();
   }
 
   static String _humanizeError(Object error) {

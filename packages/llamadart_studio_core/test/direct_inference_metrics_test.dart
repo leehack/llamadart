@@ -44,6 +44,8 @@ void main() {
     _MetricsBackend backend, {
     StudioSettings settings = _settings,
     ToolDefinition? tool,
+    List<StudioAttachment> attachments = const [],
+    String? jsonSchema,
     void Function(StudioRuntimeSnapshot)? onLoaded,
     void Function(StudioRuntimeSnapshot)? onCompleted,
     void Function(DirectLlamaInferencePort)? beforeTurn,
@@ -62,9 +64,11 @@ void main() {
                 role: StudioRole.user,
                 text: 'Respond to the user.',
                 createdAt: DateTime.utc(2026),
+                attachments: attachments,
               ),
             ],
             settings: settings,
+            jsonSchema: jsonSchema,
             includeBuiltInTools: false,
             extraTools: [?tool],
           ),
@@ -196,6 +200,91 @@ void main() {
     expect(backend.cachedTokens, backend.preparedPrompt!.length);
   });
 
+  group('speculative fallback prefix preparation', () {
+    final mtpFailure = LlamaSpeculativeDecodingUnsupportedException(
+      'Speculative session setup failed.',
+      strategies: [SpeculativeDecodingStrategy.mtp],
+    );
+
+    Future<
+      (_PrefixBackend, ModelHubController, ChatWorkspaceController, String)
+    >
+    mtpWorkspace(LlamaUnsupportedException? failure) async {
+      final backend = _PrefixBackend()..speculativeFailure = failure;
+      final (port, assets) = await createPort(backend);
+      final (hub, chat, shell, _) = await _prefixWorkspace(port);
+      await shell.updateSettings(
+        (s) => s.copyWith(speculativeMode: StudioSpeculativeMode.mtp),
+      );
+      await hub.loadCustomModel(pathOrUrl: assets.descriptor.sourceUri);
+      await Future<void>.delayed(Duration.zero);
+      return (backend, hub, chat, assets.descriptor.sourceUri);
+    }
+
+    test('skips preparation under MTP until the plain fallback', () async {
+      final (backend, hub, chat, path) = await mtpWorkspace(mtpFailure);
+      expect(backend.preparations, 0);
+
+      await chat.sendMessage('Hello!');
+      expect(backend.recordedSpeculativeFlags, <bool>[true, false]);
+      final firstReply = chat.state.activeConversation!.activeBranch.last;
+      expect(firstReply.speculativeFallbackNotice, contains('plain decoding'));
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.preparations, 0);
+
+      await chat.createConversation();
+      await backend.started.future.timeout(const Duration(seconds: 2));
+      expect(backend.preparations, 1);
+      await chat.sendMessage('Again.');
+      expect(backend.recordedSpeculativeFlags, <bool>[true, false, false]);
+      expect(backend.cachedTokens, backend.preparedPrompt!.length);
+      final nextReply = chat.state.activeConversation!.activeBranch.last;
+      expect(
+        nextReply.speculativeFallbackNotice,
+        firstReply.speculativeFallbackNotice,
+      );
+
+      backend.speculativeFailure = null;
+      await hub.loadCustomModel(pathOrUrl: path);
+      await chat.createConversation();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.preparations, 1);
+      expect(backend.preparedPrompt, isNull);
+      await chat.sendMessage('After reload.');
+      expect(backend.recordedSpeculativeFlags, <bool>[
+        true,
+        false,
+        false,
+        true,
+      ]);
+      final reloadedReply = chat.state.activeConversation!.activeBranch.last;
+      expect(reloadedReply.speculativeFallbackNotice, isNull);
+    });
+
+    test('does not prepare while MTP decoding works', () async {
+      final (backend, _, chat, _) = await mtpWorkspace(null);
+      await chat.sendMessage('Hello!');
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.recordedSpeculativeFlags, <bool>[true]);
+      await chat.createConversation();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.preparations, 0);
+    });
+
+    test(
+      'does not prepare after a non-speculative unsupported error',
+      () async {
+        final (backend, _, chat, _) = await mtpWorkspace(
+          LlamaUnsupportedException('This native build lacks the API.'),
+        );
+        await chat.sendMessage('Hello!');
+        await chat.createConversation();
+        await Future<void>.delayed(Duration.zero);
+        expect(backend.preparations, 0);
+      },
+    );
+  });
+
   final gemmaPath = Platform.environment['STUDIO_PREFIX_GEMMA_GGUF'];
   test(
     'Gemma 4 first Chat turn reuses the prefix with matching greedy text',
@@ -262,6 +351,63 @@ void main() {
       expect(cold.evaluated, 263);
       expect(warm.evaluated, inInclusiveRange(1, 23));
       expect(warm.text, cold.text);
+    },
+    skip: gemmaPath == null ? 'Set STUDIO_PREFIX_GEMMA_GGUF.' : false,
+    tags: 'local-only',
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Gemma 4 keeps the prewarmed prefix after an MTP fallback',
+    () async {
+      final port = DirectLlamaInferencePort();
+      addTearDown(port.dispose);
+      final (hub, chat, shell, _) = await _prefixWorkspace(port);
+      await shell.updateSettings(
+        (s) => s.copyWith(
+          computeDevice: ComputeDevice.cpu,
+          preferredBackend: GpuBackend.cpu,
+          gpuLayers: 0,
+          contextSize: 8192,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
+          temperature: 0,
+          maxTokens: 16,
+          speculativeMode: StudioSpeculativeMode.mtp,
+        ),
+      );
+      await hub.loadCustomModel(pathOrUrl: gemmaPath!);
+      expect(port.runtimeStore.state.isReady, isTrue);
+
+      await chat.sendMessage('Write 100 words about a lighthouse in a storm.');
+      final firstReply = chat.state.activeConversation!.activeBranch.last;
+      expect(firstReply.isError, isFalse);
+      expect(firstReply.speculativeFallbackNotice, contains('plain decoding'));
+      expect(port.speculativeFallbackActive, isTrue);
+
+      final firstTurnTokens =
+          port.runtimeStore.state.perfContext!.promptEvalTokens;
+      await chat.createConversation();
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      var preparedTokens = firstTurnTokens;
+      while (DateTime.now().isBefore(deadline) &&
+          preparedTokens == firstTurnTokens) {
+        final perf = await port.engine.getPerformanceContext();
+        preparedTokens = perf?.promptEvalTokens ?? firstTurnTokens;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(preparedTokens, 245);
+
+      await chat.sendMessage('Write 100 words about a lighthouse in a storm.');
+      final message = chat.state.activeConversation!.activeBranch.last;
+      final evaluated = port.runtimeStore.state.perfContext!.promptEvalTokens;
+      print('Post-fallback next turn prompt tokens evaluated: $evaluated');
+      expect(message.isError, isFalse);
+      expect(
+        message.speculativeFallbackNotice,
+        firstReply.speculativeFallbackNotice,
+      );
+      expect(evaluated, inInclusiveRange(1, 23));
     },
     skip: gemmaPath == null ? 'Set STUDIO_PREFIX_GEMMA_GGUF.' : false,
     tags: 'local-only',
@@ -422,6 +568,16 @@ void main() {
       expect(events.whereType<StudioTextDeltaEvent>(), hasLength(2));
       final metrics = _metrics(events);
       expect(metrics.generatedTokens, 24);
+      expect(metrics.hasRuntimeTokenCount, isTrue);
+      expect(
+        StudioTurnMetrics.fromJson(metrics.toJson()).hasRuntimeTokenCount,
+        isTrue,
+      );
+      final legacyJson = metrics.toJson()..remove('hasRuntimeTokenCount');
+      expect(
+        StudioTurnMetrics.fromJson(legacyJson).hasRuntimeTokenCount,
+        isFalse,
+      );
       expect(metrics.decodeElapsedMs, 800);
       expect(metrics.tokensPerSecond, 30);
     },
@@ -441,6 +597,7 @@ void main() {
       final metrics = _metrics(events);
       expect(metrics.promptTokens, 9);
       expect(metrics.generatedTokens, 7);
+      expect(metrics.hasRuntimeTokenCount, isTrue);
       expect(metrics.decodeElapsedMs, inInclusiveRange(1, metrics.elapsedMs));
     },
   );
@@ -483,6 +640,29 @@ void main() {
     _expectChunkMetrics(events, 4);
   });
 
+  test('per-round usage does not certify a multi-round turn', () async {
+    final backend = _MetricsBackend(
+      usage: const LlamaGenerationUsage(promptTokens: 9, completionTokens: 7),
+      outputs: [
+        ['Inspecting files. ', '<|tool_call>call:read{}<tool_call|>'],
+        _answer,
+      ],
+    );
+    final events = await runTurn(
+      backend,
+      tool: ToolDefinition(
+        name: 'read',
+        description: 'Reads a fixture',
+        parameters: const [],
+        handler: (_) async => 'fixture',
+      ),
+    );
+    expect(backend.runs, 2);
+    final metrics = _metrics(events);
+    expect(metrics.promptTokens, 9);
+    expect(metrics.hasRuntimeTokenCount, isFalse);
+  });
+
   test('LiteRT-LM keeps chunk metrics across reasoning recovery', () async {
     final backend = _MetricsBackend(
       outputs: [
@@ -498,6 +678,153 @@ void main() {
     expect(events.whereType<StudioThinkingDeltaEvent>(), hasLength(1));
     _expectChunkMetrics(events, 3);
   });
+
+  test(
+    'reasoning recovery stays plain on the first MTP fallback turn',
+    () async {
+      final backend = _MetricsBackend(
+        runtime: LlamaRuntime.llamaCpp,
+        unsupportedSpeculation: LlamaSpeculativeDecodingUnsupportedException(
+          'Speculative session setup failed.',
+          strategies: [SpeculativeDecodingStrategy.mtp],
+        ),
+        outputs: [
+          ['<|channel>thought\nConsidering the answer.<channel|>'],
+          _answer,
+        ],
+      );
+      final events = await runTurn(
+        backend,
+        settings: _settings.copyWith(
+          thinkingEnabled: true,
+          speculativeMode: StudioSpeculativeMode.mtp,
+        ),
+      );
+
+      expect(
+        backend.generationParams.map((params) => params.speculativeDecoding),
+        [true, false, false],
+      );
+      expect(
+        backend.generationParams.map(
+          (params) => params.speculativeDecodingConfig,
+        ),
+        [isNotNull, isNull, isNull],
+      );
+      expect(events.whereType<StudioSpeculativeFallbackEvent>(), hasLength(1));
+      final result = events.whereType<StudioTurnCompletedEvent>().single.result;
+      expect(result.thinkingText, 'Considering the answer.');
+      expect(result.text, _answer.join());
+    },
+  );
+
+  group('reasoning recovery follows effective MTP settings', () {
+    void testRecovery(
+      String name, {
+      required List<bool> speculativeAttempts,
+      List<StudioAttachment> attachments = const [],
+      String? jsonSchema,
+      int thinkingBudgetTokens = 0,
+      LlamaUnsupportedException? unsupportedSpeculation,
+    }) {
+      test(name, () async {
+        const answer = '{"answer":"done"}';
+        final backend = _RecoveryBackend(
+          unsupportedSpeculation: unsupportedSpeculation,
+          outputs: [
+            ['<|channel>thought\nConsidering the answer.<channel|>'],
+            [answer],
+          ],
+        );
+        final events = await runTurn(
+          backend,
+          settings: _settings.copyWith(
+            thinkingEnabled: true,
+            thinkingBudgetTokens: thinkingBudgetTokens,
+            speculativeMode: StudioSpeculativeMode.mtp,
+          ),
+          attachments: attachments,
+          jsonSchema: jsonSchema,
+        );
+
+        final params = backend.generationParams;
+        expect(params.map((p) => p.speculativeDecoding), speculativeAttempts);
+        expect(params.map((p) => p.speculativeDecodingConfig), [
+          for (final speculative in speculativeAttempts)
+            speculative ? isNotNull : isNull,
+        ]);
+        if (jsonSchema != null) {
+          expect(params.map((p) => p.grammar), everyElement(isNotNull));
+        }
+        if (thinkingBudgetTokens > 0) {
+          expect(params.first.thinkingBudget?.maxTokens, thinkingBudgetTokens);
+        }
+        expect(params.last.thinkingBudget, isNull);
+        expect(events.whereType<StudioSpeculativeFallbackEvent>(), isEmpty);
+        final result = events
+            .whereType<StudioTurnCompletedEvent>()
+            .single
+            .result;
+        expect(result.thinkingText, 'Considering the answer.');
+        expect(result.text, answer);
+      });
+    }
+
+    testRecovery(
+      'media turns stay plain',
+      speculativeAttempts: [false, false],
+      attachments: const [
+        StudioAttachment(
+          id: 'image',
+          kind: StudioAttachmentKind.image,
+          name: 'image.png',
+          localPath: 'image.png',
+        ),
+      ],
+    );
+    testRecovery(
+      'JSON Schema turns stay plain',
+      speculativeAttempts: [false, false],
+      jsonSchema:
+          '{"type":"object","properties":{"answer":{"type":"string"}},'
+          '"required":["answer"],"additionalProperties":false}',
+    );
+    testRecovery(
+      'turns with an explicit thinking cap stay plain',
+      speculativeAttempts: [false, false],
+      thinkingBudgetTokens: 64,
+    );
+    testRecovery(
+      'plain retries after an untyped unsupported error stay plain',
+      speculativeAttempts: [true, false, false],
+      unsupportedSpeculation: LlamaUnsupportedException(
+        'Bundled MTP requires the model to be loaded with loadMtp.',
+      ),
+    );
+    testRecovery(
+      'working MTP stays enabled',
+      speculativeAttempts: [true, true],
+    );
+  });
+}
+
+class _RecoveryBackend extends _MetricsBackend
+    implements BackendGenerationCapabilitiesSupport, BackendDirectMediaInput {
+  _RecoveryBackend({required super.outputs, super.unsupportedSpeculation})
+    : super(runtime: LlamaRuntime.llamaCpp);
+
+  @override
+  Future<BackendGenerationCapabilities> generationCapabilities() async =>
+      const BackendGenerationCapabilities(
+        presencePenalty: false,
+        minP: false,
+        thinkingBudget: true,
+        speculativeDecodingStrategies: {SpeculativeDecodingStrategy.mtp},
+      );
+
+  @override
+  Future<({bool vision, bool audio})> directMediaInput() async =>
+      (vision: true, audio: false);
 }
 
 class _LoadReportingBackend extends _MetricsBackend
@@ -563,6 +890,11 @@ StudioTurnMetrics _metrics(List<StudioTurnEvent> events) =>
 void _expectChunkMetrics(List<StudioTurnEvent> events, int expectedCount) {
   final metrics = _metrics(events);
   expect(metrics.generatedTokens, expectedCount);
+  expect(metrics.hasRuntimeTokenCount, isFalse);
+  expect(
+    StudioTurnMetrics.fromJson(metrics.toJson()).hasRuntimeTokenCount,
+    isFalse,
+  );
   expect(metrics.decodeElapsedMs, inInclusiveRange(1, metrics.elapsedMs));
 }
 
@@ -610,6 +942,15 @@ class _PrefixBackend extends _MetricsBackend {
     List<LlamaContentPart>? parts,
   }) {
     if (params.maxTokens != 0) {
+      recordedSpeculativeFlags.add(params.speculativeDecoding);
+      if (params.speculativeDecoding) {
+        preparedPrompt = null;
+        cachedTokens = 0;
+      }
+      final failure = speculativeFailure;
+      if (params.speculativeDecoding && failure != null) {
+        return Stream.error(failure);
+      }
       if (hold) expect(cancelled, isTrue);
       final prefix = preparedPrompt;
       if (params.reusePromptPrefix &&
@@ -698,6 +1039,7 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
     this.usage,
     this.outputs = const [_answer],
     this.evalMs = 800,
+    this.unsupportedSpeculation,
   });
 
   @override
@@ -705,6 +1047,8 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
   final LlamaGenerationUsage? usage;
   final List<List<String>> outputs;
   final double? evalMs;
+  final LlamaUnsupportedException? unsupportedSpeculation;
+  final generationParams = <GenerationParams>[];
   int runs = 0;
 
   @override
@@ -721,6 +1065,11 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
     GenerationParams params, {
     List<LlamaContentPart>? parts,
   }) async* {
+    generationParams.add(params);
+    final failure = unsupportedSpeculation;
+    if (failure != null && params.isSpeculativeDecodingEnabled) {
+      throw failure;
+    }
     for (final batch in outputs[runs++]) {
       yield utf8.encode(batch);
     }

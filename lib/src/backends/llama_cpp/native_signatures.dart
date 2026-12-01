@@ -302,6 +302,104 @@ typedef _LlamaDartReasoningBudgetInitDart =
       Pointer<Int32>,
       int,
     );
+
+@Native<_LlamaDartReasoningBudgetInitNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_sampler_init_reasoning_budget',
+)
+external Pointer<llama_sampler> _primaryReasoningBudgetInit(
+  Pointer<llama_vocab> vocab,
+  Pointer<Char> startTag,
+  Pointer<Char> endTag,
+  Pointer<Char> forcedMessage,
+  int maxTokens,
+  bool pauseGrammar,
+  Pointer<llama_sampler> grammar,
+  Pointer<Int32> promptTokens,
+  int promptTokenCount,
+);
+
+@Native<NativeLlama_dart_sampler_init_reasoning_budget_multi>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_sampler_init_reasoning_budget_multi',
+)
+external Pointer<llama_sampler> _primaryReasoningBudgetInitMulti(
+  Pointer<llama_vocab> vocab,
+  Pointer<Char> startTag,
+  Pointer<Char> endTag,
+  Pointer<Char> forcedMessage,
+  Pointer<Pointer<Char>> naturalEndTags,
+  int naturalEndCount,
+  int grammarReplayEndIndex,
+  int maxTokens,
+  bool pauseGrammar,
+  Pointer<llama_sampler> grammar,
+  Pointer<Int32> promptTokens,
+  int promptTokenCount,
+);
+
+@Native<_LlamaDartReasoningBudgetInitNative>(
+  assetId: _llamadartWrapperAssetId,
+  symbol: 'llama_dart_sampler_init_reasoning_budget',
+)
+external Pointer<llama_sampler> _wrapperReasoningBudgetInit(
+  Pointer<llama_vocab> vocab,
+  Pointer<Char> startTag,
+  Pointer<Char> endTag,
+  Pointer<Char> forcedMessage,
+  int maxTokens,
+  bool pauseGrammar,
+  Pointer<llama_sampler> grammar,
+  Pointer<Int32> promptTokens,
+  int promptTokenCount,
+);
+
+@Native<NativeLlama_dart_sampler_init_reasoning_budget_multi>(
+  assetId: _llamadartWrapperAssetId,
+  symbol: 'llama_dart_sampler_init_reasoning_budget_multi',
+)
+external Pointer<llama_sampler> _wrapperReasoningBudgetInitMulti(
+  Pointer<llama_vocab> vocab,
+  Pointer<Char> startTag,
+  Pointer<Char> endTag,
+  Pointer<Char> forcedMessage,
+  Pointer<Pointer<Char>> naturalEndTags,
+  int naturalEndCount,
+  int grammarReplayEndIndex,
+  int maxTokens,
+  bool pauseGrammar,
+  Pointer<llama_sampler> grammar,
+  Pointer<Int32> promptTokens,
+  int promptTokenCount,
+);
+
+Pointer<NativeType> _reasoningBudgetAssetSymbol(
+  String name, {
+  required bool isWindows,
+}) => switch (name) {
+  'llama_dart_sampler_init_reasoning_budget' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_LlamaDartReasoningBudgetInitNative>>(
+            _wrapperReasoningBudgetInit,
+          )
+        : Native.addressOf<NativeFunction<_LlamaDartReasoningBudgetInitNative>>(
+            _primaryReasoningBudgetInit,
+          ),
+  'llama_dart_sampler_init_reasoning_budget_multi' =>
+    isWindows
+        ? Native.addressOf<
+            NativeFunction<NativeLlama_dart_sampler_init_reasoning_budget_multi>
+          >(_wrapperReasoningBudgetInitMulti)
+        : Native.addressOf<
+            NativeFunction<NativeLlama_dart_sampler_init_reasoning_budget_multi>
+          >(_primaryReasoningBudgetInitMulti),
+  _ => throw ArgumentError.value(
+    name,
+    'name',
+    'Unknown reasoning-budget symbol',
+  ),
+};
+
 typedef _LlamaDartSpeculativeInitNative =
     Pointer<llama_dart_speculative> Function(
       Pointer<llama_model>,

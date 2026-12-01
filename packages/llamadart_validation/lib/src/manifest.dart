@@ -171,7 +171,7 @@ class ValidationProfile {
       );
     }
     if (data.containsKey('projector') !=
-            focusFeatures.contains('tool_result_media') ||
+            (focusFeatures.contains('tool_result_media') || isMultimodalChat) ||
         (data.containsKey('projector') &&
             (runtime != 'gguf' ||
                 !['cpu', 'metal'].contains(backend) ||
@@ -180,9 +180,20 @@ class ValidationProfile {
                 !_isArtifact(data['projector'], '.gguf') ||
                 data['projector']['revision'] != model['revision']))) {
       throw const FormatException(
-        'Tool-result media requires a native CPU/Metal GGUF chat profile with '
-        'a matching immutable GGUF projector lock, and a projector lock '
-        'requires the tool_result_media focus',
+        'Chat media needs a native CPU/Metal GGUF chat profile with a matching '
+        'immutable projector lock and the tool_result_media or multimodal_chat focus',
+      );
+    }
+    if (isMultimodalChat &&
+        (focusFeatures.length != 1 ||
+            backend != 'cpu' ||
+            contextSize != 4096 ||
+            maxTokens != 24 ||
+            threads != 4 ||
+            enableThinking)) {
+      throw const FormatException(
+        'Multimodal chat needs a dedicated CPU profile with context 4096, '
+        '24 output tokens, four threads and thinking disabled',
       );
     }
     final overrides = data['fixtures'];
@@ -198,6 +209,11 @@ class ValidationProfile {
                         'tool_result_media',
                         'next_token_scoring',
                         'sampler_controls',
+                        'native_sampler_tokens',
+                        'extended_sampler_controls',
+                        'sampler_variants',
+                        'generated_token_logprobs',
+                        'multimodal_chat',
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
                   (entry.value as Map).entries.any(
@@ -274,9 +290,16 @@ class ValidationProfile {
   Map<String, dynamic> get embeddingProjector =>
       (data['embedding'] as Map)['projector'] as Map<String, dynamic>;
 
+  /// Whether the profile selects the dedicated user-media chat pack.
+  bool get isMultimodalChat => focusFeatures.contains('multimodal_chat');
+
+  /// Locked projector for a chat media profile, if any.
+  Map<String, dynamic>? get chatProjector =>
+      data['projector'] as Map<String, dynamic>?;
+
   /// Locked vision projector of a tool-result media profile, if any.
   Map<String, dynamic>? get toolResultProjector =>
-      data['projector'] as Map<String, dynamic>?;
+      isMultimodalChat ? null : chatProjector;
 
   /// Locked decision head and optional config, keyed `head` and `config`.
   Map<String, dynamic> get decisionArtifacts =>
@@ -359,6 +382,8 @@ class ValidationProfile {
           'C01.load',
           for (final definition in embeddingValidationCases) definition.id,
         ]
+      : isMultimodalChat
+      ? ['C01.load']
       : isDecision
       ? [
           'C01.load',
@@ -420,6 +445,7 @@ class ValidationProfile {
           _mediaOmission(definition.id) == null &&
           _scoringOmission(definition.id) == null &&
           _samplerOmission(definition.id) == null &&
+          _multimodalChatOmission(definition.id) == null &&
           (selection == 'release' ||
               (selection == 'focused' &&
                   definition.features.any(focusFeatures.contains))))
@@ -439,6 +465,13 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 19) resolved.remove('sampler_variants');
+    if (version < 18) resolved.remove('extended_sampler_controls');
+    if (version < 17) resolved.remove('multimodal_chat');
+    if (version < 16) {
+      resolved.remove('native_sampler_tokens');
+      resolved.remove('generated_token_logprobs');
+    }
     if (version < 15) resolved.remove('sampler_controls');
     if (version < 13) resolved.remove('next_token_scoring');
     if (version < 12) resolved.remove('tool_result_media');
@@ -511,6 +544,30 @@ class ValidationProfile {
         'Batching selection requires catalog version 2',
       );
     }
+    final overrides = data['fixtures'] as Map?;
+    if (version < 19 && overrides?.containsKey('sampler_variants') == true) {
+      throw const FormatException(
+        'Sampler variant fixtures require catalog 19',
+      );
+    }
+    if (version < 18 &&
+        overrides?.containsKey('extended_sampler_controls') == true) {
+      throw const FormatException(
+        'Extended sampler fixtures require catalog 18',
+      );
+    }
+    if (version < 16 &&
+        (overrides?.containsKey('native_sampler_tokens') == true ||
+            overrides?.containsKey('generated_token_logprobs') == true)) {
+      throw const FormatException('Sampler token fixtures require catalog 16');
+    }
+    if (version < 17 &&
+        (isMultimodalChat ||
+            overrides?.containsKey('multimodal_chat') == true)) {
+      throw const FormatException(
+        'Multimodal chat selection or fixture requires catalog version 17',
+      );
+    }
     if (version < 15 &&
         (focusFeatures.contains('sampler_controls') ||
             (data['fixtures'] as Map?)?.containsKey('sampler_controls') ==
@@ -578,7 +635,8 @@ class ValidationProfile {
               (version >= 11 || entry.key != 'state_persistence') &&
               (version >= 12 || entry.key != 'tool_result_media') &&
               (version >= 13 || entry.key != 'next_token_scoring') &&
-              (version >= 15 || entry.key != 'sampler_controls'))
+              (version >= 15 || entry.key != 'sampler_controls') &&
+              (version >= 17 || entry.key != 'multimodal_chat'))
             entry.key: entry.value,
         if (isDecision) 'decision': 1,
         if (isEmbedding) 'embeddings': 1,
@@ -648,6 +706,10 @@ class ValidationProfile {
     if (!id.startsWith('G')) return null;
     if (nativeReference) return 'outside_native_reference_scope';
     if (id == 'G01.capability') return null;
+    if ((isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) &&
+        this.id != 'sampler-gguf-cpu') {
+      return 'outside_locked_sampler_token_profile';
+    }
     if (runtime != 'gguf' || backend != 'cpu') {
       return 'outside_initial_native_cpu_sampler_scope';
     }
@@ -658,13 +720,20 @@ class ValidationProfile {
   String? _mediaOmission(String id) {
     if (!id.startsWith('M')) return null;
     if (nativeReference) return 'outside_native_reference_scope';
-    if (!data.containsKey('projector')) return 'no_vision_projector_locked';
+    if (toolResultProjector == null) return 'no_vision_projector_locked';
     return null;
   }
+
+  String? _multimodalChatOmission(String id) =>
+      id.startsWith('V') && !isMultimodalChat
+      ? 'outside_locked_multimodal_chat_scope'
+      : null;
 
   String _omissionReason(String id) {
     if (isDecision) return 'decision_model_has_no_text_generation';
     if (isEmbedding) return 'embedding_model_has_no_text_generation';
+    final multimodalChat = _multimodalChatOmission(id);
+    if (multimodalChat != null) return multimodalChat;
     final media = _mediaOmission(id);
     if (media != null) return media;
     final scoring = _scoringOmission(id);
@@ -724,6 +793,12 @@ class ValidationProfile {
         'NPU validation needs installed-app vendor packaging, SoC checks and '
         'per-generation execution proof. Use validation.dart npu-preflight '
         'to inspect the locked inputs without downloading or loading a model.',
+      );
+    }
+    if (isMultimodalChat && web) {
+      throw LlamaUnsupportedException(
+        'Multimodal chat validation needs the desktop runner to prepare '
+        'the locked projector and synthetic media. Use validation.dart local.',
       );
     }
     if (toolResultProjector != null && web) {

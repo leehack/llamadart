@@ -1,6 +1,6 @@
 part of 'chat_workspace_controller.dart';
 
-/// Isolated high-frequency state emitted at token-streaming cadence so only the
+/// Isolated high-frequency state emitted as the turn streams so only the
 /// active assistant message bubble rebuilds at 60fps.
 @immutable
 class ActiveTurnStreamState {
@@ -38,7 +38,7 @@ class ActiveTurnStreamState {
   /// Live tool calls and results during this turn.
   final List<StudioToolInvocation> toolInvocations;
 
-  /// Live token counter.
+  /// Number of text and reasoning updates received during the active turn.
   final int tokensGenerated;
 
   /// Elapsed milliseconds since turn started.
@@ -47,7 +47,7 @@ class ActiveTurnStreamState {
   /// Optional status label while warming up / loading a model before first token.
   final String? statusLabel;
 
-  /// Live throughput estimate in tokens/sec.
+  /// Average number of text and reasoning updates per elapsed second.
   double get liveTokensPerSecond =>
       elapsedMs <= 0 ? 0 : (tokensGenerated * 1000.0) / elapsedMs;
 }

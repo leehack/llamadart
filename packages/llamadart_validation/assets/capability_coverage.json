@@ -72,6 +72,18 @@
       ]
     },
     {
+      "id": "multimodal_chat",
+      "notes": "Catalog 17 binds native CPU Gemma 4 image/audio chat, paired synthetic media and text-only controls, and typed refusals without a projector. Other model families, runtimes and devices need their own evidence.",
+      "cases": [
+        "V01.image",
+        "V02.audio",
+        "V03.projector"
+      ],
+      "profiles": [
+        "assets/profiles/multimodal-chat-gemma4-cpu.json"
+      ]
+    },
+    {
       "id": "next_token_scoring",
       "notes": "Catalog 13 binds raw top-K and candidate scores, prompt-prefix reuse equivalence and argument guards on CPU Stories15M, plus typed unsupported rejection for LiteRT-LM (scoring-litert-cpu runs only N01 as an expected-unsupported profile; LiteRT-LM scoring has an unresolved API/semantic contract, issue 1158; runtime upgrades are tracked separately in leehack/litert-lm-native#75 and do not establish scoring support). A mapping is not qualification of other models, platforms or WebGPU, and reuse equivalence does not prove the cache was used.",
       "cases": [
@@ -169,12 +181,24 @@
         "G02.min_p",
         "G03.repeat_penalty",
         "G04.presence_penalty",
-        "G05.thinking_budget"
+        "G05.thinking_budget",
+        "G06.frequency_penalty",
+        "G07.penalty_last_n",
+        "G08.logit_bias",
+        "G09.token_logprobs",
+        "G10.typical_p",
+        "G11.top_n_sigma",
+        "G12.xtc",
+        "G13.dynamic_temperature",
+        "G14.mirostat",
+        "G15.dry",
+        "G16.mirostat_v1",
+        "G17.dry_sequence_breakers"
       ],
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "Catalog 15 binds greedy-equivalent Min-P, repetition and presence penalties, and raw-prompt thinking-budget forcing on CPU Stories15M, plus typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "On locked CPU Stories15M, Catalog 16 checks native frequency penalties, penalty history windows, logit bias and generated-token log-probabilities. Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2 and DRY using greedy token baselines or seeded controls and repeats. Catalog 19 adds Mirostat v1 and a non-default DRY sequence breaker. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",
@@ -419,11 +443,7 @@
         "capability:LlamaEngineCapabilities.supportsVision",
         "matrix:Multimodal"
       ],
-      "exemption": {
-        "id": "multimodal-chat",
-        "reason": "Chat image/audio and projector lifecycle need a dedicated multimodal-chat pack. Embedding media packs are a separate contract. Public API VM/Chrome regressions cover early typed refusal of tool-role image/audio and valid separate user-media routing (#1445); they do not qualify model media transport or tool-result media support (#1008). Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes. Device evidence for the lift is recorded on the issue, not by a pack. https://github.com/leehack/llamadart/issues/948",
-        "issue": "https://github.com/leehack/llamadart/issues/1196"
-      }
+      "pack": "multimodal_chat"
     },
     {
       "surfaces": [
@@ -463,42 +483,26 @@
         "capability:LlamaEngineCapabilities.samplerControls",
         "matrix:frequencyPenalty, penaltyLastN, logitBias"
       ],
-      "exemption": {
-        "id": "native-additional-sampler-controls",
-        "reason": "The sampler_controls pack has no cases for frequency penalties, penalty history windows or logit bias. Synthetic GGUF VM tests check deterministic generation and pre-decode validation; VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
         "matrix:typicalP, topNSigma, xtcProbability/xtcThreshold, dynatempRange/dynatempExponent, mirostat/mirostatTau/mirostatEta"
       ],
-      "exemption": {
-        "id": "native-extended-sampler-controls",
-        "reason": "The sampler_controls pack has no cases for typical-P, top-n-sigma, XTC, dynamic temperature or Mirostat. Synthetic GGUF VM tests check sampler-chain order, deterministic behavior, single-token grammars and pre-decode validation; VM and Chrome tests check unavailable runtimes, and model-free VM tests cover the reset hints for disabled samplers. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
         "matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, drySequenceBreakers"
       ],
-      "exemption": {
-        "id": "native-dry-sampler",
-        "reason": "The sampler_controls pack has no case for DRY. Synthetic GGUF VM tests check sampler-chain order, penalty math, history, context cap, sequence breakers, repetition suppression, grammar and thinking-budget refusal, and pre-decode rejection when bans and DRY can exhaust finite candidates. VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
         "capability:LlamaEngineCapabilities.supportsTokenLogprobs",
         "matrix:topLogprobs"
       ],
-      "exemption": {
-        "id": "native-token-logprobs",
-        "reason": "No validation pack records per-token log-probabilities. Synthetic GGUF VM tests check raw-distribution values against scoreNextToken, split UTF-8 bytes, stop trimming, batch boundaries and cancellation; a local-only test compares the same prompts with llama-server n_probs; VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2317"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
@@ -709,6 +713,18 @@
         "api:LlamaEngine.generate"
       ],
       "pack": "text"
+    },
+    {
+      "surfaces": [
+        "api:LlamaEngine.generateFromTokens",
+        "capability:LlamaEngineCapabilities.supportsTokenPromptGeneration",
+        "matrix:Exact token prompts"
+      ],
+      "exemption": {
+        "id": "exact-token-prompts",
+        "reason": "The text pack sends strings. Synthetic GGUF tests capture exact IDs and positions at native decode and cover prefill-only, KV reuse, state restore, cancellation and overflow. A local Stories15M CPU test compares the integer prompt with upstream llama-server. VM and Chrome prove unsupported routing. There is no versioned token-ID validation profile.",
+        "issue": "https://github.com/leehack/llamadart/issues/2156"
+      }
     },
     {
       "surfaces": [

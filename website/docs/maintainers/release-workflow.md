@@ -45,8 +45,9 @@ runs during minor prep on `main`.
   `main` exactly. A revert declares `This reverts commit <full SHA>.` or
   `Reverts leehack/llamadart#<N>` on its own line, or is the exact inverse
   patch. A well-formed SHA declaration counts only if its SHA identifies an
-  existing commit. A `Revert "` subject or a malformed `This reverts commit `
-  body line with no resolvable target triggers a shared-path check.
+  existing commit. A `Revert "` subject, a malformed `This reverts commit `
+  body line, or a standalone `Reverts leehack/llamadart#<N>` declaration
+  with no resolvable target triggers a shared-path check.
   To keep the backport instead, open a triaged forward-port issue and land one
   release-branch commit that adds
   `tool/release/retained_backports/<backport SHA>.json` and carries

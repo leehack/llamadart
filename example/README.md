@@ -35,6 +35,9 @@ cd basic_app
 dart pub get
 dart run
 
+# Prefill exactly 256 IDs on a native CPU GGUF
+dart run bin/llamadart_token_prefill_example.dart /path/to/model.gguf 256
+
 # Embedding demo
 dart run bin/llamadart_embedding_example.dart -i "hello world"
 

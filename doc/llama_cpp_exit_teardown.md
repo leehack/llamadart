@@ -189,7 +189,8 @@ for the calling thread (`llama_dart_last_error`) and returns a failure value.
   `LlamaStateException` for a state call, `LlamaInferenceException`
   otherwise. The message names the upstream function and the details are
   llama.cpp's message. A failure value without a caught exception is
-  returned as before.
+  returned as before, except that `samplerSample` throws
+  `LlamaInferenceException` for a bare `LLAMA_TOKEN_NULL`.
 - The message is per thread and the next call with a barrier clears it, so it
   is read in the same synchronous run as the call, before any other
   `llama_dart_` call. A call made outside `LlamaCppObjectCalls` (speculative

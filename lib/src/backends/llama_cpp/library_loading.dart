@@ -374,6 +374,33 @@ class _ReasoningBudgetApi {
     );
   });
 
+  static _ReasoningBudgetApi? tryLoad(
+    Pointer<NativeType> Function(String) symbol,
+  ) {
+    Pointer<NativeType>? resolve(String name) {
+      try {
+        final address = symbol(name);
+        return address == nullptr ? null : address;
+      } on ArgumentError {
+        return null;
+      }
+    }
+
+    final single = resolve(_singleSymbol);
+    if (single == null) return null;
+    final multi = resolve(_multiSymbol);
+    return _ReasoningBudgetApi(
+      init: single
+          .cast<NativeFunction<_LlamaDartReasoningBudgetInitNative>>()
+          .asFunction<_LlamaDartReasoningBudgetInitDart>(),
+      initMulti: multi
+          ?.cast<
+            NativeFunction<NativeLlama_dart_sampler_init_reasoning_budget_multi>
+          >()
+          .asFunction<DartLlama_dart_sampler_init_reasoning_budget_multi>(),
+    );
+  }
+
   static _ReasoningBudgetApi load(DynamicLibrary library) {
     return _ReasoningBudgetApi(
       init: library
@@ -1383,6 +1410,9 @@ extension _LlamaCppLibraryLoading on LlamaCppService {
 
     final executableDir = path.dirname(Platform.resolvedExecutable);
     directories.add(executableDir);
+    if (path.basename(executableDir).toLowerCase() == 'bin') {
+      directories.add(path.normalize(path.join(executableDir, '..', 'lib')));
+    }
     directories.add(Directory.current.path);
     directories.add(path.join(Directory.current.path, '.dart_tool', 'lib'));
 

@@ -142,6 +142,9 @@ manifest request on Android 12+; see [Android setup](../getting-started/installa
 An accessible OpenCL library does not guarantee GPU initialization or correct
 model output. WebGPU buffer limits remain device-dependent; an automatic CPU
 retry is CPU execution and does not qualify a GPU path.
+See [Pixel Tensor LiteRT-LM measurements](../guides/performance-tuning#litert-lm-on-pixel-tensor-devices)
+for the CPU/GPU benchmark provenance and guidance on when to override Android
+`auto` with `ComputeDevice.cpu`.
 
 Under `auto`, `gpuLayers: 0` or a CPU or BLAS `preferredBackend` selects the
 CPU on both llama.cpp and LiteRT-LM, and a GPU `preferredBackend` (Vulkan,
@@ -189,7 +192,7 @@ native and web. Model architecture support depends on the pinned runtime; see
 | JS-backed GGUF and projector staging | N/A | [Automatic](./webgpu-bridge#js-backed-model-and-projector-staging) on confirmed Chromium memory64 cores with v0.1.93+ assets and a positive `modelBytesHint` up to 4 GiB. On confirmed wasm32 single-thread cores, automatic above 960 MiB through 3.75 GiB with capable assets. Larger hints on that core fail before download. Supported WebKit cores also have a bridge default. Explicit `true` requires matching v0.1.92+ assets and explicit `false` disables staging. | N/A | N/A |
 | Streamed GGUF load cancellation | N/A | [Cancellation token](./webgpu-bridge#cancel-a-streamed-gguf-load) or disposal aborts the transfer and staging | N/A | Unsupported |
 | Pre-load check | `npu` and options llama.cpp ignores rejected; native library and GPU unchecked | Options the Web runtime ignores rejected; WebGPU and bridge assets unchecked | No runtime on macOS x86_64, Windows arm64 or the x86_64 iOS simulator, and explicit devices the ABI lacks (`gpu` on Linux arm64), and embeddings on Android x86_64, rejected; `LlamaEngine(LiteRtLmBackend())` reports `unknown` | Options the Web runtime ignores, `npu` and the embedding engine rejected; browser runtime unchecked |
-| LoRA | `ModelParams.loras` at load and `setLoraSource` at runtime, stacked and scaled; aLoRA rejected | Same, with bridge assets whose `getLoraAdapterCapabilities()` reports support ([llama-web-bridge#142](https://github.com/leehack/llama-web-bridge/pull/142)); otherwise rejected | v0.18.1 through v0.20.0 reject text LoRA at load with `LlamaUnsupportedException`. [Native runtime issue #99](https://github.com/leehack/litert-lm-native/issues/99) | No |
+| LoRA | `ModelParams.loras` at load and `setLoraSource` at runtime, stacked and scaled; aLoRA rejected | Same, with bridge assets whose `getLoraAdapterCapabilities()` reports support ([llama-web-bridge#142](https://github.com/leehack/llama-web-bridge/pull/142)); otherwise rejected | v0.18.1 through v0.20.0-1 reject text LoRA at load with `LlamaUnsupportedException`. [Native runtime issue #99](https://github.com/leehack/litert-lm-native/issues/99) | No |
 | GPU device list and split (`gpuDevices`, `tensorSplit`) | Devices of one backend by `listGpuDevices` index, with proportions; validated on one Metal GPU and a Vulkan Tesla T4 (two-device paths with Mesa lavapipe as the second device); two-GPU hardware has no evidence ([#1528](https://github.com/leehack/llamadart/issues/1528)) and CUDA is not hardware-qualified | No | No | No |
 | Row split (`ModelSplitMode.row`) | Needs llama.cpp split buffer types, which no bundled backend provides; a load on a bundled GPU backend whose module loads (Metal, CUDA, HIP, Vulkan, OpenCL), with `GpuBackend.blas` or `GpuBackend.cpu`, with `auto` on Android, the iOS simulator and macOS x86_64 or an explicit GPU backend on the iOS simulator (which run on the CPU), or that falls back to the CPU because the requested backend is missing or Vulkan is refused, throws `LlamaUnsupportedException` before the model loads, so use `ModelSplitMode.layer`; a bundled module that fails to load or finds no device loads row on the CPU instead ([#1576](https://github.com/leehack/llamadart/issues/1576)) | No | No | No |
 | Renamed legacy Qwen3 thinking switch | N/A: GGUF metadata | N/A: GGUF metadata | `chatTemplate: liteRtLmQwen3ChatTemplate`; requires native template setter | Canonical override throws at load: no template setter in `@litert-lm/core@0.20.0` |
@@ -216,6 +219,7 @@ native and web. Model architecture support depends on the pinned runtime; see
 | Reranking | Rank-pooled GGUF only; explicit loaded-context probe, complete-pair limits and independent sequence batching | No | No | No |
 | Text task helpers and Matryoshka | Opt-in EG2 text profile; CPU BF16 retrieval reference | Same Dart helpers on an available embedding engine; no new Web qualification | Same Dart helpers on an available CPU embedding engine; bundle requires independent retrieval qualification | Unsupported with the underlying embedding engine |
 | Image/audio embeddings (`embedContent`) | EmbeddingGemma-2 + compatible projector, native v0.7.0-1 floor; one complete micro-batch. Recorded S24 Vulkan and Pixel OpenCL refusals ([artifact-specific receipts](../maintainers/feature-validation#native-llamacpp-media-embeddings)) | API-version-1 modality probe + compatible projector; memory64 recommended ([Web evidence and limits](../maintainers/feature-validation#webgpu-media-embeddings)) | CPU only with compatible bundle processors ([native LiteRT-LM qualification](../maintainers/feature-validation#litert-lm-media-embeddings)) | Unsupported (parity gate) ([LiteRT-LM Web limits](../maintainers/feature-validation#litert-lm-media-embeddings)) |
+| Exact token prompts | `generateFromTokens` on decoder-only GGUFs, including prefill-only with `maxTokens: 0`; speculative decoding throws `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Next-token scores | Yes | Yes | No | No |
 | Generation-limit reporting | `length` for output or context limits | `length` with the bridge usage probe; cap cause unspecified | `length` for output or context limits | `withTextHistory()`: `length` for output or context limits, inferred from the runtime's token counts after a load probe; a reply ending exactly at `maxTokens` also reports `length`. Default constructors: no |
 | Per-request usage | `usage` on the final `create` chunk | Yes | No | No ([#725](https://github.com/leehack/llamadart/issues/725)) |
@@ -230,7 +234,7 @@ native and web. Model architecture support depends on the pinned runtime; see
 | Automatic `sendWithTools` / `completeWithTools` loop | Yes | Requires reliable runtime finish reporting | Yes | `withTextHistory()` when the load's token-count probe passes (`@litert-lm/core@0.20.0`), checked in Chrome with Qwen3 0.6B on WebAssembly CPU and Gemma 4 E2B on WebGPU; otherwise throws before generation |
 | Multimodal | Image and audio with a projector | Image and audio with a projector URL | Image and audio files or bytes, when the bundle supports them | No |
 | Video | No | No | No | No |
-| Tool-result media | Images with a vision projector and a Hermes-style template (smoke-tested on macOS CPU and Metal with Qwen3.5-0.8B weights, a `qwen3vl_merger` projector and the Qwen3-VL template) | No | No | No |
+| Tool-result media | Images with a vision projector and a Hermes-style template. On macOS, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image` on CPU and Metal and `tool-result-image-smoke` on CPU. | No | No | No |
 
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
 name any non-default tuning fields to reset in the exception.
@@ -280,8 +284,8 @@ across both automatic-selection lifetimes.
 
 | Runtime | Pinned release |
 | --- | --- |
-| llama.cpp native | `leehack/llamadart-native@v1.1.0-3` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.20.0` |
+| llama.cpp native | `leehack/llamadart-native@v1.1.0-4` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.20.0-1` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-1`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter` |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -292,16 +296,16 @@ that serves valid HTTP byte ranges. The single-thread core cannot use this path.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 
 The native-assets hook currently pins `llamadart-native` tag
-`v1.1.0-3` and
-`litert-lm-native` tag `v0.20.0` (`lib/src/hook/native_release_pins.dart`).
+`v1.1.0-4` and
+`litert-lm-native` tag `v0.20.0-1` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
-architecture. Use the matching Apple llama.cpp companion to link the `v1.1.0-3`
+architecture. Use the matching Apple llama.cpp companion to link the `v1.1.0-4`
 XCFramework.
 
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; unknown
 or future versions are refused before engine calls. The pin is published native
-v0.20.0 (owner `d73bca7c` / upstream `95df4c2a`) and reports C API 1.1.0.
+v0.20.0-1 (owner `fe03d1ea` / upstream `95df4c2a`) and reports C API 1.1.0.
 The selected loader requires macOS 14+
 before loading any core or companion library, including legacy libraries and
 custom paths. The Web default is `@litert-lm/core@0.20.0`. Backend IDs

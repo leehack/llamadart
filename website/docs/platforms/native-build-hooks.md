@@ -101,7 +101,7 @@ hooks:
   ABI checks and requires macOS 14+ before loading even an explicit path or
   legacy library; public selection admits C API 1.0.x and 1.1.x while unknown/future
   versions remain unsupported. The hook and Apple companion source pin native
-  `v0.20.0`, which ships C API 1.1.0 and links the GPU accelerators into
+  `v0.20.0-1`, which ships C API 1.1.0 and links the GPU accelerators into
   LiteRT-LM. The Windows bundle uses `webgpu_dawn.dll`.
 - An empty or all-unknown selection falls back to `llama_cpp` and
   `litert_lm`; one that leaves no runtime, such as `none`, fails the build.
@@ -436,7 +436,7 @@ hooks:
   release ships CUDA only when the `windows-x64-cuda12` archive is extracted
   into the same directory.
 
-The pinned `v1.1.0-3` runtime matches this core's FFI bindings. For a custom
+The pinned `v1.1.0-4` runtime matches this core's FFI bindings. For a custom
 bundle, use the required llama.cpp commit above and preserve the pinned
 runtime's struct layouts and symbols. The hook logs a warning when an
 override is active.

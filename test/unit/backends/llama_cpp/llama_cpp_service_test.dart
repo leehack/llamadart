@@ -159,6 +159,7 @@ void main() {
             const [],
             {
               #candidates: candidates,
+              #assetSymbol: (String _) => throw ArgumentError('missing'),
               if (!present)
                 #open: (String _) => DynamicLibrary.open(
                   Platform.isWindows
@@ -334,11 +335,17 @@ void main() {
       LlamaCppService service,
       List<String> candidates, {
       DynamicLibrary Function(String)? open,
+      Pointer<NativeType> Function(String)? assetSymbol,
     }) => _invokePrivateForTesting<Object?>(
       service,
       '_resolveReasoningBudgetApi',
       const [],
-      {#candidates: candidates, #open: open},
+      {
+        #assetSymbol:
+            assetSymbol ?? (String _) => throw ArgumentError('missing'),
+        #candidates: candidates,
+        #open: open,
+      },
     );
 
     String failure(void Function() action) {
@@ -1379,7 +1386,13 @@ void main() {
             speculativeDecodingConfig: SpeculativeDecodingConfig.ngramMod(),
           ),
         ),
-        throwsA(isA<LlamaUnsupportedException>()),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.runtimeType,
+            'runtimeType',
+            LlamaUnsupportedException,
+          ),
+        ),
       );
     });
 
@@ -1621,11 +1634,17 @@ void main() {
           const ModelParams(),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            contains('ModelParams(loadMtp: true)'),
-          ),
+          isA<LlamaUnsupportedException>()
+              .having(
+                (error) => error.runtimeType,
+                'runtimeType',
+                LlamaUnsupportedException,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                contains('ModelParams(loadMtp: true)'),
+              ),
         ),
       );
       expect(
@@ -9156,6 +9175,29 @@ void main() {
       contains(endsWith(path.join('llama.framework', 'llama'))),
     );
   });
+
+  test(
+    'wrapper lookup searches the CLI bundle library directory before cwd',
+    () {
+      final executableDir = path.dirname(Platform.resolvedExecutable);
+      final bundleLib = path.normalize(path.join(executableDir, '..', 'lib'));
+      final wrapper = switch (Platform.operatingSystem) {
+        'windows' => 'llamadart.dll',
+        'macos' => 'libllamadart.dylib',
+        _ => 'libllamadart.so',
+      };
+      final candidates = LlamaCppService()
+          .debugLlamadartWrapperLibraryCandidatesForTesting();
+      expect(
+        candidates,
+        containsAllInOrder([
+          path.join(executableDir, wrapper),
+          path.join(bundleLib, wrapper),
+          path.join(Directory.current.path, wrapper),
+        ]),
+      );
+    },
+  );
 }
 
 int _registerNullModelForTesting(LlamaCppService service) {

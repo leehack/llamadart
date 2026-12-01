@@ -137,6 +137,83 @@ phases. C API 1.1.x reports engine creation alone, or zero when that phase
 was not recorded. Compare like runtime versions when measuring load latency.
 [Upstream timer change](https://github.com/google-ai-edge/LiteRT-LM/commit/eefda36067)
 
+### LiteRT-LM on Pixel Tensor devices
+
+#### Studio on Pixel 11 Pro XL
+
+Studio 0.23.1 RC with LiteRT-LM `v0.20.0` ran the same text prompt with
+Gemma 4 E2B LiteRT-LM INT4 on a Pixel 11 Pro XL (Tensor G6, Android 17).
+The test ran three fresh chats per backend, GPU first, with an 8K context,
+a 128-token cap, temperature 0.30, top-K 64, top-P 0.95, and thinking and tools
+off. Runs used a 180-second cooldown. Android thermal status was 0 before and
+after each turn.
+
+| Studio compute selection | Median estimated decode (tok/s) | Median time to first streamed output (s) | Median Send to completion (s) |
+| --- | ---: | ---: | ---: |
+| CPU | 20.4 | 3.14 | 10.26 |
+| Auto (GPU via OpenCL) | 13.9 | 1.40 | 11.22 |
+
+The decode estimates use visible text retokenized with a Gemma-family GGUF
+tokenizer and the RC's rounded decode timing. Studio reported the selected
+CPU and GPU paths. GPU operator placement was unmeasured. For this prompt,
+GPU streamed the first output sooner and CPU completed the turn sooner.
+
+Studio main (`a8712e9b`) with native evaluation counters confirmed the same
+trade-off on LiteRT-LM `v0.20.0`. Across three reasoning-enabled turns per
+backend at thermal status 0, median decode was 18.5 tok/s on CPU and 14.8 tok/s
+on GPU. Median time to first streamed token was 4.43 s on CPU and 2.23 s on
+GPU, including tokens on the reasoning channel. In a single control turn per
+backend with thinking off and a 128-token cap, CPU decoded at 19.6 tok/s with a
+3.90 s first token, and GPU decoded at 14.1 tok/s with a 1.66 s first token.
+
+A separate diagnostic app on the same phone used the G6-compiled Gemma 4 E2B
+bundle and verified calls to Google's Tensor dispatch. Its median native
+decode rate was 26.6 tok/s and time to first token was 0.148 s after engine
+creation. The diagnostic used a different model artifact and timing boundary.
+Tensor G6 NPU execution in ordinary Studio installs is pending qualification.
+
+#### Four-Pixel native C API harness
+
+The shell harness ran LiteRT-LM `v0.20.0` (C API `1.1.0`) with the generic
+`gemma-4-E2B-it.litertlm` bundle (2,588,147,712 bytes,
+SHA-256 `181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c`).
+Each condition ran one blocking turn with a 2,048-token context, 28 prefill
+tokens, 128 decode tokens, greedy sampling (`top_k=1`, `top_p=0.95`,
+`temp=0`, `seed=1`), and default runtime threads (`threads=0`). Cold runs
+started with an empty program cache, and warm runs reused that cache. Engine
+creation was timed separately from native time to first token (TTFT) and
+decode. Thermal status was unrecorded.
+
+| Device and Android build | CPU engine creation, cold / warm (s) | CPU warm TTFT (s) / decode (tok/s) | GPU engine creation, cold / warm (s) | GPU warm TTFT (s) / decode (tok/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Pixel 11 (`cubs`, Tensor G6, Android 17 `CD1A.260714.001.A9`) | 1.96 / 0.33 | 0.578 / 30.54 | 24.59 / 1.99 | 0.235 / 16.96 |
+| Pixel 11 Pro (`grizzly`, Tensor G6, Android 17 `CD1A.260714.001.A9`) | 2.09 / 0.32 | 0.558 / 30.36 | 24.16 / 2.01 | 0.237 / 16.70 |
+| Pixel 11 Pro XL (`kodiak`, Tensor G6, Android 17 `CP4A.261105.040.D1`) | 4.04 / 0.64 | 0.505 / 27.66 | 27.86 / 3.53 | 0.334 / 15.45 |
+| Pixel 9 Pro (`caiman`, Tensor G4 / Mali-G715, Android 15 `BP1A.250505.005`) | 2.47 / 0.32 | 0.557 / 25.42 | 25.89 / 1.57 | 0.336 / 14.19 |
+
+CPU logs recorded creation of the XNNPACK delegate. GPU logs recorded the
+OpenCL library loading via `dlopen` and buffer requirements warnings for
+KV-cache tensors. Operator-level GPU placement was unmeasured.
+
+#### Choosing CPU vs GPU on Android
+
+LiteRT-LM `ComputeDevice.auto` tries GPU first with automatic CPU fallback on
+Android. The policy is under review in
+[#2453](https://github.com/leehack/llamadart/issues/2453).
+
+- Keep `auto` when the first token after model load is the priority. Warm
+  native TTFT was 34–59% lower on GPU, with reductions of 59% on Pixel 11,
+  58% on Pixel 11 Pro, 34% on Pixel 11 Pro XL, and 40% on Pixel 9 Pro. GPU
+  engine creation took about 24–28 s with an empty program cache and 1.6–3.5 s
+  with a warm cache.
+- Pass `LiteRtLmModelParams(device: ComputeDevice.cpu)` or choose CPU in
+  Studio when sustained decode throughput or shorter cold initialization
+  matters more. CPU led on both measures in the native runs.
+
+These measurements cover `gemma-4-E2B-it.litertlm` on the tested Pixel builds.
+Benchmark other models and non-Tensor Android GPUs such as Adreno before
+overriding `auto`.
+
 ## Generation tuning (`GenerationParams`)
 
 ```dart
@@ -165,9 +242,9 @@ const generationParams = GenerationParams(
   `getCompletionCapabilities()` reports them, and otherwise rejects a non-zero
   value. Native LiteRT-LM applies `presencePenalty` and rejects `minP`;
   LiteRT-LM Web rejects both.
-- `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): lower
-  values give finer token-by-token UI updates; higher values raise throughput
-  by reducing isolate message overhead.
+- `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): Lower
+  thresholds flush native worker pieces sooner. Chat deltas can still group
+  multiple pieces. Higher thresholds reduce isolate message overhead.
 - `reusePromptPrefix` is on by default for native generation. Keep it on for
   multi-turn chat and repeated prompts. Reuse targets evolving prompts with a
   shared prefix; an exact prompt replay is re-ingested to keep output
@@ -177,14 +254,21 @@ const generationParams = GenerationParams(
 
 Native llama.cpp can reduce grammar sampling work on models with at least
 131,072 vocabulary tokens. With the optional sampler export introduced in
-`llamadart-native v1.1.0-3`, eligible strict grammar requests check the leading
-candidates before ordinary `topK` (1 to 64). When the shortlist cannot be
-certified, sampling applies grammar to the whole vocabulary. The same sampler
-chain then selects and accepts the token, preserving greedy output and seeded
-sampling. The benefit depends on how often the model's shortlist passes.
+`llamadart-native v1.1.0-3`, eligible greedy strict grammar requests at
+`temp <= 0` check only the highest-logit candidate at any `topK`. With typical
+sampling, XTC or dynamic temperature enabled, greedy requests use the ordinary
+shortlist path for `topK` 1 to 64, as do stochastic requests. When the shortlist
+cannot be certified, sampling applies grammar to the whole vocabulary. The
+same sampler chain selects and accepts the token, preserving greedy output and
+seeded sampling.
+
+Structural positions in JSON often admit fewer tokens than a stochastic
+`topK > 1` shortlist requires. On large vocabularies, prefer `temp: 0` for
+structured output when deterministic generation suits the task.
 
 Older runtimes and requests with lazy grammar, a thinking budget, DRY,
-top-n-sigma, Mirostat or requested token logprobs keep their existing paths.
+top-n-sigma, Mirostat, requested token logprobs, or speculative decoding keep
+their existing paths.
 
 ## Speculative decoding
 
@@ -374,7 +458,7 @@ the same module's `Engine`, `Backend` and `SpeculativeDecodingMode` exports.
 
 DSpark (`SpeculativeDecodingConfig.draftDspark(draftModel: ...)`) is an
 experimental, opt-in llama.cpp external-draft strategy mapped to upstream
-`draft-dspark`. The default `v1.1.0-3` runtime supports it, including
+`draft-dspark`. The default `v1.1.0-4` runtime supports it, including
 speculators-format checkpoints. Native recurrent/hybrid target pairs such as
 LFM2 remain subject to the rollback restriction above. It is never
 selected automatically, and support still depends on the target, draft and

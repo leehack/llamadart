@@ -722,11 +722,30 @@ abstract class BackendGenerationUsageReporting {
   LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation);
 }
 
+/// Optional support for completing a prompt supplied as exact token IDs.
+abstract interface class BackendTokenPromptGeneration {
+  /// Streams UTF-8 output from [tokenIds] in [contextHandle].
+  ///
+  /// Use each ID as supplied, without tokenization or inserting special
+  /// tokens. Validate the IDs and context capacity before modifying KV state.
+  /// Apply [GenerationParams.reusePromptPrefix] as in text generation.
+  /// With [GenerationParams.maxTokens] set to zero, prefill without using a
+  /// sampler or reporting a generation limit. Speculative decoding is
+  /// unsupported. Report availability as
+  /// [BackendGenerationCapabilities.tokenPromptGeneration].
+  Stream<List<int>> generateFromTokens(
+    int contextHandle,
+    List<int> tokenIds,
+    GenerationParams params,
+  );
+}
+
 /// Backend probe for the token log-probabilities of a generation stream.
 ///
 /// A backend that implements it reports `tokenLogprobs` in its
 /// [BackendGenerationCapabilities]. The engine reads entries only for
-/// [LlamaBackend.generate] streams; a request with `topLogprobs` on a backend
+/// [LlamaBackend.generate] and [BackendTokenPromptGeneration.generateFromTokens]
+/// streams; a request with `topLogprobs` on a backend
 /// that generates chat natively throws `LlamaUnsupportedException`.
 abstract class BackendTokenLogprobsReporting {
   /// Returns the entries of [generation], a stream this backend returned
@@ -1127,6 +1146,9 @@ class BackendGenerationCapabilities {
   /// such as one with speculative decoding.
   final bool tokenLogprobs;
 
+  /// Whether the loaded model accepts [BackendTokenPromptGeneration] requests.
+  final bool tokenPromptGeneration;
+
   /// Creates a capability snapshot.
   const BackendGenerationCapabilities({
     required this.presencePenalty,
@@ -1138,6 +1160,7 @@ class BackendGenerationCapabilities {
     this.ignoreEos = false,
     this.samplerControls = const {},
     this.tokenLogprobs = false,
+    this.tokenPromptGeneration = false,
   });
 }
 

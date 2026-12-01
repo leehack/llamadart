@@ -16,8 +16,8 @@ import 'package:test/test.dart';
 void main() {
   final sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
-  test('llama.cpp pins the approved v1.1.0-3 release', () {
-    expect(llamaCppTag, 'v1.1.0-3');
+  test('llama.cpp pins the approved v1.1.0-4 release', () {
+    expect(llamaCppTag, 'v1.1.0-4');
   });
 
   test('llama.cpp tag follows the native release tag grammar', () {
@@ -127,11 +127,11 @@ void main() {
     expect(liteRtLmVersion, liteRtLmReleaseTag.substring(1));
   });
 
-  test('LiteRT-LM SwiftPM targets match the v0.20.0 manifest', () {
+  test('LiteRT-LM SwiftPM targets match the v0.20.0-1 manifest', () {
     final manifest =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_20_0_manifest.json',
+                'test/fixtures/native/litert_lm_v0_20_0_1_manifest.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;
