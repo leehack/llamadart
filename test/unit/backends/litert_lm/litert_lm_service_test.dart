@@ -7824,7 +7824,10 @@ void main() {
     }[name];
 
     setUp(() {
-      appData = Directory.systemTemp.createTempSync('tensor_attempt_app_');
+      // The resolver accepts only POSIX-absolute paths; on Windows the fixture
+      // stays on the working drive so the drive-less path still resolves.
+      appData = (Platform.isWindows ? Directory.current : Directory.systemTemp)
+          .createTempSync('tensor_attempt_app_');
       addTearDown(() => appData.deleteSync(recursive: true));
       dispatcher = Directory(p.join(appData.path, 'lib'))..createSync();
       File(
@@ -7856,7 +7859,11 @@ void main() {
           isAndroid: () => true,
           currentAbi: () => Abi.androidArm64,
           inspectLoadedRuntime: ({required bool resolvePath}) => (
-            dliFname: p.join(dispatcher.path, 'libLiteRtLm.so'),
+            dliFname: p.posix.joinAll([
+              '/',
+              ...p.split(dispatcher.path).skip(1),
+              'libLiteRtLm.so',
+            ]),
             procMaps: null,
             abiError: null,
             libraryLoaded: true,
