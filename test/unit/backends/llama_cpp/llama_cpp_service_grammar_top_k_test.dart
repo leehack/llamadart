@@ -218,6 +218,8 @@ void main() {
     ('topK: 0', _params.copyWith(topK: 0), [1]),
     ('topK: 65', _params.copyWith(topK: 65), [1]),
     ('topK: 1', _params, [1]),
+    ('temp: 0.01', _params.copyWith(topK: 40, temp: 0.01), [40]),
+    ('temp: 0.1', _params.copyWith(topK: 40, temp: 0.1), [40]),
     ('temp: 0.8', _params.copyWith(topK: 40, temp: 0.8), [40]),
     ('typicalP: 0.9', _params.copyWith(topK: 40, typicalP: 0.9), [40]),
     (
