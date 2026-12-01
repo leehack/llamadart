@@ -50,7 +50,7 @@ class DirectLlamaInferencePort
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
   bool _canPrepareChatPrefix = false;
-  bool _speculativeFallbackActive = false;
+  List<SpeculativeDecodingStrategy>? _unsupportedSpeculativeStrategies;
   int _prefixEpoch = 0;
   TextGenerationTask? _prefixTask;
 
@@ -147,7 +147,8 @@ class DirectLlamaInferencePort
       _canPrepareChatPrefix && isEngineReady;
 
   @override
-  bool get speculativeFallbackActive => _speculativeFallbackActive;
+  bool get speculativeFallbackActive =>
+      _unsupportedSpeculativeStrategies != null;
 
   @override
   void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false}) {
@@ -294,7 +295,7 @@ class DirectLlamaInferencePort
   }) {
     return _lifecycleLock.synchronized(() async {
       _canPrepareChatPrefix = false;
-      _speculativeFallbackActive = false;
+      _unsupportedSpeculativeStrategies = null;
       await _cancelAndDrainActiveOperation();
 
       _runtimeStore.update(
@@ -419,7 +420,7 @@ class DirectLlamaInferencePort
   Future<void> unloadModel() {
     return _lifecycleLock.synchronized(() async {
       _canPrepareChatPrefix = false;
-      _speculativeFallbackActive = false;
+      _unsupportedSpeculativeStrategies = null;
       await _cancelAndDrainActiveOperation();
       if (!_engine.isReady) {
         _runtimeStore.update(
@@ -490,7 +491,7 @@ class DirectLlamaInferencePort
     );
     // llama.cpp clears the KV cache before a speculative attempt fails, which
     // would wipe the prewarmed prefix on every later turn.
-    final baseGenParams = _speculativeFallbackActive
+    final baseGenParams = speculativeFallbackActive
         ? requestedGenParams.copyWith(
             speculativeDecoding: false,
             clearSpeculativeDecodingConfig: true,
@@ -637,14 +638,45 @@ class DirectLlamaInferencePort
         capabilities.supportsThinkingBudget &&
         !hasMediaParts &&
         responseFormat == null;
-    var genParams = resolveTurnGenerationParams(
-      baseGenParams: baseGenParams,
-      capabilities: capabilities,
-      hasMediaParts: hasMediaParts,
-      hasResponseFormat: responseFormat != null,
-      effectiveBudgetTokens: effectiveBudgetTokens,
-      explicitThinkingBudgetTokens: request.settings.thinkingBudgetTokens,
-    );
+    GenerationParams resolveParams(GenerationParams params) =>
+        resolveTurnGenerationParams(
+          baseGenParams: params,
+          capabilities: capabilities,
+          hasMediaParts: hasMediaParts,
+          hasResponseFormat: responseFormat != null,
+          effectiveBudgetTokens: effectiveBudgetTokens,
+          explicitThinkingBudgetTokens: request.settings.thinkingBudgetTokens,
+        );
+    var genParams = resolveParams(baseGenParams);
+
+    final speculativeMode = request.settings.speculativeMode;
+    StudioSpeculativeFallbackEvent mtpFallbackEvent() {
+      final gemma4Gguf =
+          snapshot.activeDescriptor?.format == ModelFormat.gguf &&
+          snapshot.metadata['general.architecture'] == 'gemma4';
+      return StudioSpeculativeFallbackEvent(
+        speculativeMode,
+        hint: speculativeMode == StudioSpeculativeMode.mtp && gemma4Gguf
+            ? 'Standard Gemma 4 target GGUFs lack embedded MTP layers and '
+                  'need a compatible external drafter, such as '
+                  'unsloth/gemma-4-E2B-it-GGUF/mtp-gemma-4-E2B-it.gguf for E2B. '
+                  'On Pixel 9 Pro, Gemma 4 E2B measured 15.7 tok/s with '
+                  'plain decoding and 10.5–13.2 tok/s with MTP.'
+            : null,
+      );
+    }
+
+    final unsupportedMtp =
+        _unsupportedSpeculativeStrategies?.contains(
+          SpeculativeDecodingStrategy.mtp,
+        ) ??
+        false;
+    if (!_cancelRequested &&
+        unsupportedMtp &&
+        speculativeMode == StudioSpeculativeMode.mtp &&
+        resolveParams(requestedGenParams).isSpeculativeDecodingEnabled) {
+      yield mtpFallbackEvent();
+    }
 
     final stopwatch = Stopwatch()..start();
     int? firstTokenMs;
@@ -757,7 +789,7 @@ class DirectLlamaInferencePort
                   genParams.speculativeDecodingConfig != null)) {
             retriedWithoutSpeculative = true;
             if (error is LlamaSpeculativeDecodingUnsupportedException) {
-              _speculativeFallbackActive = true;
+              _unsupportedSpeculativeStrategies = error.strategies;
             }
             genParams = genParams.copyWith(
               speculativeDecoding: false,
@@ -769,20 +801,7 @@ class DirectLlamaInferencePort
             );
             if (error is LlamaSpeculativeDecodingUnsupportedException &&
                 error.strategies.contains(SpeculativeDecodingStrategy.mtp)) {
-              final mode = request.settings.speculativeMode;
-              final gemma4Gguf =
-                  snapshot.activeDescriptor?.format == ModelFormat.gguf &&
-                  snapshot.metadata['general.architecture'] == 'gemma4';
-              yield StudioSpeculativeFallbackEvent(
-                mode,
-                hint: mode == StudioSpeculativeMode.mtp && gemma4Gguf
-                    ? 'Standard Gemma 4 target GGUFs lack embedded MTP layers and '
-                          'need a compatible external drafter, such as '
-                          'unsloth/gemma-4-E2B-it-GGUF/mtp-gemma-4-E2B-it.gguf for E2B. '
-                          'On Pixel 9 Pro, Gemma 4 E2B measured 15.7 tok/s with '
-                          'plain decoding and 10.5–13.2 tok/s with MTP.'
-                    : null,
-              );
+              yield mtpFallbackEvent();
             }
             continue;
           }

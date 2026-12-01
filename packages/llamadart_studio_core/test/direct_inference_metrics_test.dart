@@ -223,6 +223,8 @@ void main() {
 
       await chat.sendMessage('Hello!');
       expect(backend.recordedSpeculativeFlags, <bool>[true, false]);
+      final firstReply = chat.state.activeConversation!.activeBranch.last;
+      expect(firstReply.speculativeFallbackNotice, contains('plain decoding'));
       await Future<void>.delayed(Duration.zero);
       expect(backend.preparations, 0);
 
@@ -232,12 +234,27 @@ void main() {
       await chat.sendMessage('Again.');
       expect(backend.recordedSpeculativeFlags, <bool>[true, false, false]);
       expect(backend.cachedTokens, backend.preparedPrompt!.length);
+      final nextReply = chat.state.activeConversation!.activeBranch.last;
+      expect(
+        nextReply.speculativeFallbackNotice,
+        firstReply.speculativeFallbackNotice,
+      );
 
+      backend.speculativeFailure = null;
       await hub.loadCustomModel(pathOrUrl: path);
       await chat.createConversation();
       await Future<void>.delayed(Duration.zero);
       expect(backend.preparations, 1);
       expect(backend.preparedPrompt, isNull);
+      await chat.sendMessage('After reload.');
+      expect(backend.recordedSpeculativeFlags, <bool>[
+        true,
+        false,
+        false,
+        true,
+      ]);
+      final reloadedReply = chat.state.activeConversation!.activeBranch.last;
+      expect(reloadedReply.speculativeFallbackNotice, isNull);
     });
 
     test('does not prepare while MTP decoding works', () async {
@@ -359,7 +376,9 @@ void main() {
       expect(port.runtimeStore.state.isReady, isTrue);
 
       await chat.sendMessage('Write 100 words about a lighthouse in a storm.');
-      expect(chat.state.activeConversation!.activeBranch.last.isError, isFalse);
+      final firstReply = chat.state.activeConversation!.activeBranch.last;
+      expect(firstReply.isError, isFalse);
+      expect(firstReply.speculativeFallbackNotice, contains('plain decoding'));
       expect(port.speculativeFallbackActive, isTrue);
 
       final firstTurnTokens =
@@ -380,6 +399,10 @@ void main() {
       final evaluated = port.runtimeStore.state.perfContext!.promptEvalTokens;
       print('Post-fallback next turn prompt tokens evaluated: $evaluated');
       expect(message.isError, isFalse);
+      expect(
+        message.speculativeFallbackNotice,
+        firstReply.speculativeFallbackNotice,
+      );
       expect(evaluated, inInclusiveRange(1, 23));
     },
     skip: gemmaPath == null ? 'Set STUDIO_PREFIX_GEMMA_GGUF.' : false,
