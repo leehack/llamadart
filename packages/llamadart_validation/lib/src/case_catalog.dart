@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 18;
+const int validationCatalogVersion = 19;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -108,6 +108,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'generated_token_logprobs': generatedTokenLogprobsFixture,
   'multimodal_chat': multimodalChatFixture,
   'extended_sampler_controls': extendedSamplerControlsFixture,
+  'sampler_variants': samplerVariantsFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -263,6 +264,7 @@ const extendedValidationCases = [
   ...nativeSamplerTokenValidationCases,
   ...multimodalChatValidationCases,
   ...extendedSamplerValidationCases,
+  ...samplerVariantValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -283,7 +285,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    isExtendedSamplerCase(id)
+    samplerVariantValidationCases.any((definition) => definition.id == id)
+    ? catalogVersion >= 19
+    : isExtendedSamplerCase(id)
     ? catalogVersion >= 18
     : multimodalChatValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 17
@@ -1089,9 +1093,30 @@ const extendedSamplerValidationCases = [
   ),
 ];
 
-/// Whether this case qualifies a catalog 18 extended sampler control.
+/// Catalog 19 sampler variants on locked Stories15M CPU.
+const samplerVariantsFixture = <String, Object>{
+  'mirostat': 1,
+  'dry_sequence_breakers': ['with'],
+};
+
+/// Additional native sampler obligations introduced in catalog 19.
+const samplerVariantValidationCases = [
+  ValidationCaseDefinition(
+    'G16.mirostat_v1',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls', 'sampler_variants'],
+  ),
+  ValidationCaseDefinition(
+    'G17.dry_sequence_breakers',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls', 'sampler_variants'],
+  ),
+];
+
+/// Whether this case checks an extended sampler control.
 bool isExtendedSamplerCase(String id) =>
-    extendedSamplerValidationCases.any((definition) => definition.id == id);
+    extendedSamplerValidationCases.any((definition) => definition.id == id) ||
+    samplerVariantValidationCases.any((definition) => definition.id == id);
 
 /// Greedy sampled tokens and ordered raw-distribution alternatives on Stories15M.
 /// Each row records token ID, token text and natural-log probability.

@@ -319,6 +319,7 @@ void main() {
                   'sampler_controls',
                   'native_sampler_tokens',
                   'extended_sampler_controls',
+                  'sampler_variants',
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',
