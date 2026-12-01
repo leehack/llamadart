@@ -136,7 +136,12 @@ on the CPU. The message names the device, runtime and platform, and on
 llama.cpp the missing backend module or the devices found. Bundle the GPU
 module, use a browser with WebGPU, or load with `ComputeDevice.auto` to accept
 the runtime's default device. Native LiteRT-LM reports GPU initialization
-errors from the first generation or `tokenize`. For Android NPU, call
+errors from the first generation or `tokenize`. The message also carries the
+runtime's own reason, such as `LiteRT-LM reported NOT_FOUND (5): ...`. The
+deprecated `liteRtLmBackend` still throws `LlamaModelException` for an unavailable
+GPU backend; catch `LlamaException` to handle both.
+
+For Android NPU, call
 `probeLiteRtLmNpuDispatch()` to check that the placement ABI and a single
 extracted vendor dispatcher are available. An APK-backed path requires
 `packaging.jniLibs.useLegacyPackaging = true`. An explicit NPU turn also

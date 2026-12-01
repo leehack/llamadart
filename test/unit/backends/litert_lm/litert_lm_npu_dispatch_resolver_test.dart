@@ -24,6 +24,8 @@ void main() {
     bool loaded = true,
     bool exists = true,
     List<String> entries = const [tensor],
+    List<String> Function(String)? listDirectoryFileNames,
+    bool Function(String)? canReadFile,
   }) => LiteRtLmNpuDispatchResolver(
     isAndroid: () => android,
     currentAbi: () => abi,
@@ -34,8 +36,8 @@ void main() {
       libraryLoaded: loaded,
     ),
     directoryExists: (_) => exists,
-    listDirectoryFileNames: (_) => entries,
-    canReadFile: (_) => true,
+    listDirectoryFileNames: listDirectoryFileNames ?? (_) => entries,
+    canReadFile: canReadFile ?? (_) => true,
   );
 
   test('uses dladdr ahead of a competing path in proc maps', () {
@@ -122,6 +124,31 @@ void main() {
       expect(report.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
       expect(report.unsupportedReason, isNot(contains(extracted)));
     }
+  });
+
+  test('reports a single unreadable dispatcher as missing', () {
+    final report = resolver(
+      canReadFile: (path) {
+        expect(path, '$extracted/$tensor');
+        return false;
+      },
+    ).resolve();
+    expect(report.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
+    expect(report.dispatchLibDir, isNull);
+    expect(report.discoveredLibraries, [tensor]);
+  });
+
+  test('distinguishes discovery and override directory listing failures', () {
+    final inaccessible = resolver(
+      listDirectoryFileNames: (path) =>
+          throw FileSystemException('Permission denied', path),
+    );
+    final discovered = inaccessible.resolve();
+    expect(discovered.status, LiteRtLmNpuDispatchStatus.unresolvableDirectory);
+    expect(discovered.unsupportedReason, isNot(contains(extracted)));
+    final override = inaccessible.resolve(dispatchLibDir: extracted);
+    expect(override.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
+    expect(override.unsupportedReason, isNot(contains(extracted)));
   });
 
   test('requires ABI 1 from the loaded v1 runtime', () {

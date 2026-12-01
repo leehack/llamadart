@@ -77,6 +77,8 @@ void main() {
       ('skew', 'npu_placement', 'NPU_ABI=2'),
       ('partial', 'npu_placement', 'OMIT_NPU_READ'),
       ('missing', 'client', null),
+      ('no_dispatch_setter', 'npu_placement', 'OMIT_DISPATCH_SETTER'),
+      ('unversioned', 'npu_placement', 'OMIT_API_VERSION'),
     ]) {
       final path =
           '${directory.path}/$name.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -129,6 +131,69 @@ void main() {
       expect(calls(3), 1);
     }
   });
+
+  for (final (fixture, reason) in [
+    (
+      'no_dispatch_setter',
+      'litert_lm_engine_settings_set_litert_dispatch_lib_dir',
+    ),
+    ('unversioned', 'the runtime uses the legacy C API'),
+  ]) {
+    test(
+      'dispatch probe refuses $fixture despite a complete placement ABI',
+      () {
+        final library = DynamicLibrary.open(libraries[fixture]!);
+        addTearDown(library.close);
+        final resolver = LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          directoryExists: (_) => true,
+          listDirectoryFileNames: (_) => ['libLiteRtDispatch_GoogleTensor.so'],
+          canReadFile: (_) => true,
+        );
+        final report = resolver.resolve(
+          dispatchLibDir: '/dispatch',
+          library: library,
+        );
+        expect(report.status, LiteRtLmNpuDispatchStatus.runtimeUnsupported);
+        expect(report.hasPlacementAbi, isFalse);
+        expect(report.unsupportedReason, contains(reason));
+      },
+    );
+  }
+
+  test(
+    'the direct v1 client sends its discovered directory to native settings',
+    () async {
+      final runtime = File(libraries['v1']!);
+      final directory = runtime.parent.resolveSymbolicLinksSync();
+      final dispatcher = File('$directory/libLiteRtDispatch_GoogleTensor.so')
+        ..writeAsStringSync('fixture');
+      addTearDown(dispatcher.deleteSync);
+      native = DynamicLibrary.open(runtime.resolveSymbolicLinksSync());
+      addTearDown(native.close);
+      final direct = LiteRtLmV1RuntimeClient(
+        native,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+        ),
+      );
+      addTearDown(direct.dispose);
+      preflight(1, 1);
+      await direct.initialize(
+        modelPath: '/secret/model.litertlm',
+        backend: 'npu',
+        speculativeDecoding: false,
+      );
+      final nativeSetting = native
+          .lookupFunction<
+            Pointer<Utf8> Function(Int),
+            Pointer<Utf8> Function(int)
+          >('fixture_text');
+      expect(nativeSetting(5).toDartString(), directory);
+    },
+  );
 
   test(
     'the direct v1 client guards overrides before native preflight',
@@ -203,6 +268,13 @@ void main() {
           'answer',
         ]);
       }
+      expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.participated);
+      await expectLater(
+        initialize('${dir.path}/missing'),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.none);
+      expect(count('npu_preflights'), before + 1);
     },
   );
 
