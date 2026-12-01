@@ -165,6 +165,13 @@ void main() {
     },
   );
   test('binding accepts only the listed runtime tags', () {
+    expect(
+      s24LiteRtRuntimeTags,
+      contains(liteRtLmReleaseTag),
+      reason:
+          'Requalify S24 on $liteRtLmReleaseTag, or admit it only if its '
+          'Android arm64 binaries match an admitted tag.',
+    );
     expect(s24LiteRtRuntimeTags, unorderedEquals(publishedRuntimeDigests.keys));
     for (final tag in s24LiteRtRuntimeTags) {
       requireS24LiteRtBinding(binding(tag));
