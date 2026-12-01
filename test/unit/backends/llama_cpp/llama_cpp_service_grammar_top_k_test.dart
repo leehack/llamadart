@@ -32,9 +32,17 @@ typedef _FreeNative = Void Function(Pointer<llama_sampler>);
 void main() {
   late Directory directory;
   late String path;
+  late final Pointer<llama_sampler> Function(Pointer<llama_sampler>, int)
+  nativeWrap;
 
   setUpAll(() {
     LlamaCppService().initializeBackend();
+    nativeWrap =
+        NativeBarrierApi.symbolAddress(_symbol, isWindows: Platform.isWindows)
+            .cast<NativeFunction<_WrapNative>>()
+            .asFunction<
+              Pointer<llama_sampler> Function(Pointer<llama_sampler>, int)
+            >();
     directory = Directory.systemTemp.createTempSync('llamadart_grammar_top_k_');
     path = writeSyntheticLlamaGguf('${directory.path}/model.gguf').path;
   });
@@ -133,8 +141,8 @@ void main() {
       true,
     ),
     ('vocabulary below the floor', _params, _minVocab - 1, false),
-    ('disabled top-k', _params.copyWith(topK: 0), _minVocab, false),
-    ('K=65', _params.copyWith(topK: 65), _minVocab, false),
+    ('disabled top-k', _params.copyWith(topK: 0, temp: 0.8), _minVocab, false),
+    ('K=65', _params.copyWith(topK: 65, temp: 0.8), _minVocab, false),
     ('plain text', const GenerationParams(topK: 1, temp: 0), _minVocab, false),
     (
       'lazy flag without triggers',
@@ -205,6 +213,57 @@ void main() {
     });
   }
 
+  for (final (label, params, expectedTopK) in [
+    ('topK: 40', _params.copyWith(topK: 40), [1]),
+    ('topK: 0', _params.copyWith(topK: 0), [1]),
+    ('topK: 65', _params.copyWith(topK: 65), [1]),
+    ('topK: 1', _params, [1]),
+    ('temp: 0.8', _params.copyWith(topK: 40, temp: 0.8), [40]),
+    ('typicalP: 0.9', _params.copyWith(topK: 40, typicalP: 0.9), [40]),
+    (
+      'xtcProbability: 0.5',
+      _params.copyWith(topK: 40, xtcProbability: 0.5),
+      [40],
+    ),
+    (
+      'dynatempRange: 0.5',
+      _params.copyWith(topK: 40, dynatempRange: 0.5),
+      [40],
+    ),
+    (
+      'topK: 0, typicalP: 0.9',
+      _params.copyWith(topK: 0, typicalP: 0.9),
+      <int>[],
+    ),
+  ]) {
+    test('grammar wrapper shortlist for $label', () {
+      final receivedTopK = <int>[];
+      final wrap = NativeCallable<_WrapNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+        int topK,
+      ) {
+        receivedTopK.add(topK);
+        return nativeWrap(grammar, topK);
+      });
+      addTearDown(wrap.close);
+      final service = serviceWith(wrap: wrap.nativeFunction);
+      final sampler = chain(service, loadVocab(service), params);
+      try {
+        expect(receivedTopK, expectedTopK);
+        final names = _names(sampler);
+        final grammar = expectedTopK.isEmpty ? 'grammar' : _wrapperName;
+        expect(names, contains(grammar));
+        // llama.cpp installs a named no-op sampler when top-k is disabled.
+        expect(
+          names[names.indexOf(grammar) + 1],
+          params.topK <= 0 ? '?top-k' : 'top-k',
+        );
+      } finally {
+        _invoke<void>(service, '_freeSamplerChain', [sampler]);
+      }
+    });
+  }
+
   test('a missing export keeps grammar immediately before top-k', () {
     final service = serviceWith(missing: true);
     final sampler = chain(service, loadVocab(service), _params);
@@ -221,13 +280,6 @@ void main() {
     test(
       'grammar is freed exactly once when the wrapper is ${rejected ? 'rejected' : 'owned by the chain'}',
       () {
-        final isWindows = Platform.isWindows;
-        final nativeWrap =
-            NativeBarrierApi.symbolAddress(_symbol, isWindows: isWindows)
-                .cast<NativeFunction<_WrapNative>>()
-                .asFunction<
-                  Pointer<llama_sampler> Function(Pointer<llama_sampler>, int)
-                >();
         final iface = calloc<llama_sampler_i>();
         var frees = 0;
         late Pointer<llama_sampler_i> original;
@@ -260,7 +312,7 @@ void main() {
         final service = serviceWith(wrap: wrap.nativeFunction);
         final vocab = loadVocab(service);
         final before = IsolateShutdownReleases.current.debugHeldForTesting;
-        final params = _params.copyWith(topK: 64);
+        final params = _params.copyWith(topK: 64, temp: 0.8);
         if (rejected) {
           expect(
             () => chain(service, vocab, params),
