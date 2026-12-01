@@ -73,6 +73,36 @@ void main() {
     expect(_check(pubspec: 'name: genkit_llamadart\n'), hasLength(1));
   });
 
+  test('rejects a CRLF-terminated pubspec version', () {
+    expect(
+      _check(pubspec: _pubspec.replaceAll('\n', '\r\n')),
+      contains(contains('pubspec version <missing>')),
+    );
+  });
+
+  test('rejects a pubspec version with no separator after the colon', () {
+    expect(
+      _check(pubspec: _pubspec.replaceFirst('version: ', 'version:')),
+      contains(contains('pubspec version <missing>')),
+    );
+  });
+
+  test('CLI rejects a UTF-8 BOM before the changelog heading', () async {
+    final tree = Directory.systemTemp.createTempSync('genkit-prep-bom-test-');
+    addTearDown(() => tree.deleteSync(recursive: true));
+    final package = Directory('${tree.path}/packages/genkit_llamadart')
+      ..createSync(recursive: true);
+    File('${package.path}/pubspec.yaml').writeAsStringSync(_pubspec);
+    File('${package.path}/CHANGELOG.md').writeAsStringSync('\uFEFF$_changelog');
+
+    final result = await Process.run(Platform.resolvedExecutable, [
+      File('tool/release/check_genkit_prep.dart').absolute.path,
+      _branch,
+    ], workingDirectory: tree.path);
+    expect(result.exitCode, 1, reason: result.stderr.toString());
+    expect(result.stderr, contains('UTF-8 byte-order mark'));
+  });
+
   test('rejects a stale or mismatched top changelog heading', () {
     expect(
       _check(changelog: '## 3.14.0 - 2026-11-28\n'),
