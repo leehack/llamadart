@@ -433,7 +433,7 @@ class _CodingMessageCardState extends State<_CodingMessageCard> {
                   ),
                 ),
               ),
-              if (message.metrics != null)
+              if (message.metrics?.hasRuntimeTokenCount == true)
                 StudioPillBadge(
                   label:
                       '${message.metrics!.tokensPerSecond.toStringAsFixed(1)} tok/s',
