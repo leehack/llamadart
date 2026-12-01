@@ -167,6 +167,107 @@ void main() {
     });
   }
 
+  group('Gemma 4 tool-result content', () {
+    final upstream =
+        jsonDecode(
+              File(
+                'test/fixtures/gemma4_tool_media_upstream.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final templates = upstream['templates'] as Map<String, dynamic>;
+
+    List<LlamaChatMessage> photoResult({
+      required Object? result,
+      required List<LlamaContentPart> parts,
+    }) => [
+      const LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'Call take_photo now and tell me the main color in the photo.',
+      ),
+      const LlamaChatMessage.withContent(
+        role: LlamaChatRole.assistant,
+        content: [
+          LlamaToolCallContent(
+            id: 'call_0',
+            name: 'take_photo',
+            arguments: {},
+            rawJson: '{}',
+          ),
+        ],
+      ),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.tool,
+        content: [
+          LlamaToolResultContent(
+            id: 'call_0',
+            name: 'take_photo',
+            result: result,
+            content: parts,
+          ),
+        ],
+      ),
+    ];
+
+    for (final entry in templates.entries) {
+      final template = File('test/fixtures/${entry.key}').readAsStringSync();
+      final expected = entry.value['prompts'] as Map<String, dynamic>;
+      for (final (name, messages) in [
+        ...mediaCases,
+        (
+          'single_result',
+          photoResult(
+            result: const {'ok': true},
+            parts: [Qwen3VlToolMediaFixture.red],
+          ),
+        ),
+        (
+          'typed_text_parts',
+          photoResult(result: 'a', parts: const [LlamaTextContent('b')]),
+        ),
+      ]) {
+        test('${entry.key} renders $name as pinned llama-server does', () {
+          final rendered = _render(messages, template: template);
+          expect(rendered.format, ChatFormat.gemma4.index);
+          // llama-server adds BOS during tokenization.
+          expect(rendered.prompt, '<bos>${expected[name]}');
+        });
+      }
+
+      test('${entry.key} preserves custom tool-result markers', () {
+        const marker = '<__media_x__>';
+        final rendered = ChatTemplateEngine.render(
+          templateSource: template,
+          messages: Qwen3VlToolMediaFixture.twoResults(),
+          metadata: const {},
+          mediaMarker: marker,
+        );
+        expect(
+          rendered.prompt,
+          ('<bos>${expected['two_results']}').replaceAll('<__media__>', marker),
+        );
+      });
+    }
+
+    for (final copies in [0, 2]) {
+      test('rejects rendering each tool turn $copies times', () {
+        final template =
+            '{#- OpenAI Chat Completions: #}'
+            '<|turn>{% for m in messages %}{% if m.role == "tool" %}'
+            '${List.filled(copies, '{{ m.content }}').join()}'
+            '{% endif %}{% endfor %}<turn|>';
+        expect(ChatTemplateEngine.detectFormat(template), ChatFormat.gemma4);
+        expect(
+          () =>
+              _render(Qwen3VlToolMediaFixture.twoResults(), template: template),
+          _unsupported(
+            'rendered ${copies * 2} media markers for 2 media parts',
+          ),
+        );
+      });
+    }
+  });
+
   for (final entry in qwenXml.entries) {
     final reference = entry.value as Map<String, dynamic>;
     final template = File(
@@ -240,7 +341,6 @@ void main() {
 
   test('formats not qualified for tool-result content throw', () {
     for (final template in [
-      'test/fixtures/templates/gemma-4-E2B-it.jinja',
       'test/fixtures/templates/Llama-3_2-3B-Instruct.jinja',
     ]) {
       expect(
@@ -270,10 +370,10 @@ void main() {
           ),
         ],
         template: File(
-          'test/fixtures/templates/gemma-4-E2B-it.jinja',
+          'test/fixtures/templates/Llama-3_2-3B-Instruct.jinja',
         ).readAsStringSync(),
       ),
-      _unsupported('gemma4'),
+      _unsupported('not qualified'),
     );
   });
 

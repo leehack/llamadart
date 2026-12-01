@@ -175,6 +175,73 @@ void main() {
     });
   }
 
+  group('Gemma 4 image tool results', () {
+    final template = File(
+      'test/fixtures/templates/gemma-4-E2B-it.jinja',
+    ).readAsStringSync();
+
+    test('capabilities and create expose and send a tool image', () async {
+      final backend = _ToolMediaBackend();
+      final engine = await _loaded(backend, template: template);
+      final image = Qwen3VlToolMediaFixture.red;
+
+      expect((await engine.capabilities).toolResultMedia, {
+        LlamaToolResultMedia.image,
+      });
+      await engine
+          .create(
+            Qwen3VlToolMediaFixture.singleResult(result: null, parts: [image]),
+          )
+          .drain<void>();
+
+      expect(
+        backend.chatPrompt,
+        contains(
+          '<|tool_response>response:take_photo{value:<|"|>'
+          '${backend.marker}<|"|>}<tool_response|>',
+        ),
+      );
+      expect(backend.parts!.whereType<LlamaImageContent>().single, same(image));
+    });
+
+    test('sendWithTools dispatches a handler photo on the next turn', () async {
+      final backend = _ScriptedBackend([
+        '<|tool_call>call:take_photo{}<tool_call|>',
+        'Red.',
+      ]);
+      final engine = await _loaded(backend, template: template);
+      final session = ChatSession(engine, maxContextTokens: 0);
+      final image = Qwen3VlToolMediaFixture.red;
+
+      final result = await session.sendWithTools(
+        'Take a photo.',
+        tools: [
+          ToolDefinition(
+            name: 'take_photo',
+            description: 'Takes a photo.',
+            parameters: const [],
+            handler: (_) async =>
+                LlamaToolOutput(output: const {'ok': true}, content: [image]),
+          ),
+        ],
+        toolChoice: ToolChoice.required,
+        enableThinking: false,
+      );
+
+      expect(result.stopReason, LlamaToolLoopStopReason.completed);
+      expect(result.completion.text, 'Red.');
+      expect(backend.prompts, hasLength(2));
+      expect(
+        backend.prompts.last,
+        contains(
+          '<|tool_response>response:take_photo{value:<|"|>{"ok":true}'
+          '${backend.marker}<|"|>}<tool_response|>',
+        ),
+      );
+      expect(backend.media.last, [same(image)]);
+    });
+  });
+
   test('create sends a Qwen3.5 XML tool image at its marker', () async {
     final backend = _ToolMediaBackend();
     final engine = await _loaded(backend, template: qwenXml);

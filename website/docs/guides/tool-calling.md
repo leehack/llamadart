@@ -349,7 +349,7 @@ Support is a chat-format property:
 | Requirement | Supported |
 | --- | --- |
 | Runtime | Native llama.cpp or the WebGPU bridge with a loaded vision projector. Web requires bridge assets v0.1.75+ with the `supportsVision()` and `getCompletionCapabilities().lazyGrammar` probes. |
-| Chat formats | Hermes-style `<tool_call>` and Qwen3.5/Qwen3-Coder XML (`ChatFormat.qwen3CoderXml`) on native and on Web when the bridge checks pass. Only Qwen3-VL with a Hermes-style template has real-model qualification on Web. Qwen XML is unqualified on Web. See the [support matrix](../platforms/support-matrix) for model and backend results. |
+| Chat formats | Hermes-style `<tool_call>` templates, Qwen3.5/Qwen3-Coder XML (`ChatFormat.qwen3CoderXml`) and Gemma 4 (`ChatFormat.gemma4`) on native and on Web when the bridge checks pass. Only Qwen3-VL with a Hermes-style template has real-model qualification on Web. Qwen XML and Gemma 4 are unqualified on Web. See the [support matrix](../platforms/support-matrix) for model and backend results. |
 | Media | Native images take a local `path` or `bytes`. Web images require non-empty `bytes` and use the bridge's image and generation limits. |
 
 `LlamaEngineCapabilities.toolResultMedia` reports `{image}` when the runtime,
@@ -357,7 +357,7 @@ projector and loaded model's template pass the capability checks. The following
 throw `LlamaUnsupportedException` before rendering or dispatch, including
 session history budgeting:
 
-- other formats, such as Gemma 4, even for text
+- other formats, such as Llama 3.2 Instruct, even for text
   `content`, and a request that routes to the generic format (a response
   schema with tools);
 - LiteRT-LM and other runtimes, a missing vision projector, or older Web bridge assets;

@@ -747,7 +747,7 @@
         "capability:LlamaEngineCapabilities.toolResultMedia"
       ],
       "pack": "tools",
-      "notes": "The tools pack covers Qwen3-VL Hermes image tool results. The local tool-result-image-smoke history cases cover the embedded Qwen3.5 XML template on Qwen3.5-0.8B Q4_K_M with its F16 projector on macOS arm64 CPU and Metal, with thinking on and off."
+      "notes": "The tools pack covers Qwen3-VL Hermes image tool results. The local tool-result-image-smoke history cases cover the embedded Qwen3.5 XML template on Qwen3.5-0.8B Q4_K_M with its F16 projector. The history and handler cases also cover Gemma 4 E2B IT Q4_K_S with its Q8_0 projector and embedded template. Both runs used macOS arm64 CPU and Metal with thinking on and off."
     },
     {
       "surfaces": [

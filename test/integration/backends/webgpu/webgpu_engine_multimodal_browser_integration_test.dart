@@ -350,6 +350,7 @@ void main() {
         bool vision = true,
         bool visionProbe = true,
         bool qualifiedTemplate = true,
+        String? chatTemplate,
         bool routed = true,
       }) async {
         if (routed) engine = LlamaEngine(WebAutoBackend(webBackend: backend));
@@ -364,7 +365,9 @@ void main() {
           'https://example.com/model.gguf',
           modelParams: ModelParams(
             contextSize: 1024,
-            chatTemplate: qualifiedTemplate ? hermesTemplate : llama3Template,
+            chatTemplate:
+                chatTemplate ??
+                (qualifiedTemplate ? hermesTemplate : llama3Template),
           ),
         );
         if (projector) {
@@ -596,6 +599,26 @@ void main() {
             expect((await engine.capabilities).toolResultMedia, isEmpty);
           },
         );
+      }
+
+      for (final name in ['Qwen3_5-0_8B', 'gemma-4-E2B-it']) {
+        test('admits a tool image with the $name template', () async {
+          await load(chatTemplate: await template(name));
+          expect((await engine.capabilities).toolResultMedia, {
+            LlamaToolResultMedia.image,
+          });
+
+          await engine.create(history(photo), params: params).drain<void>();
+
+          expect(completionPrompts.single, contains('<__media__>'));
+          expect(
+            '<__media__>'.allMatches(completionPrompts.single),
+            hasLength(1),
+          );
+          final parts =
+              (completionOptions.single['parts']! as JSArray<JSObject>).toDart;
+          expect((parts.single['bytes']! as JSUint8Array).toDart, [20, 21]);
+        });
       }
 
       test('audio and video tool results stay unsupported', () async {

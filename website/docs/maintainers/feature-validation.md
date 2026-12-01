@@ -79,6 +79,12 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   and WebGPU used the bridge's 256-token cap. The v0.1.74 control loaded the
   vision projector and refused the request before completion. The exact bridge
   build and model hashes are in [#2546](https://github.com/leehack/llamadart/pull/2546).
+  `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector and embedded template
+  identified both colors in tool-result history and `sendWithTools`
+  on macOS arm64 CPU and Metal with thinking on and off. The pinned
+  llama-server reference preserved markers in the E2B and older interleaved
+  Gemma 4 templates. Evidence for the older interleaved 31B template is
+  limited to prompt parity. Gemma 4 and Qwen XML are unqualified on Web.
 
 ## Studio Android model downloads
 

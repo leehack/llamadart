@@ -33,7 +33,7 @@ class Gemma4Handler extends ChatTemplateHandler
   static const String _channelStart = '<|channel>';
   static const String _channelEnd = '<channel|>';
   // Present in Gemma 4 templates that read OpenAI-style `role: tool`
-  // messages; llama.cpp only embeds `tool_responses` for templates without it.
+  // messages. Older runtimes folded tool responses for templates without it.
   static const String _openAiToolMessagesMarker =
       '{#- OpenAI Chat Completions:';
   static const Set<String> _invalidToolNames = <String>{
@@ -127,6 +127,8 @@ class Gemma4Handler extends ChatTemplateHandler
           messages,
           multimodalContent: multimodalContent,
           mediaMarker: mediaMarker,
+          preserveToolResultTurns:
+              metadata[internalPreserveToolResultTurnsMetadataKey] == 'true',
         ),
         'add_generation_prompt': addAssistant,
         'tools': tools?.map((t) => t.toJson()).toList(),
@@ -169,6 +171,7 @@ class Gemma4Handler extends ChatTemplateHandler
     List<LlamaChatMessage> messages, {
     required bool multimodalContent,
     required String mediaMarker,
+    required bool preserveToolResultTurns,
   }) {
     final rendered = templateMessages(
       messages,
@@ -176,7 +179,10 @@ class Gemma4Handler extends ChatTemplateHandler
       mediaMarker: mediaMarker,
       templateSource: templateSource,
     );
-    return templateSource.contains(_openAiToolMessagesMarker)
+    // Pinned llama.cpp leaves typed tool results as role: tool turns even
+    // for older templates. Raw-only history retains the legacy conversion.
+    return preserveToolResultTurns ||
+            templateSource.contains(_openAiToolMessagesMarker)
         ? rendered
         : _embedToolResponses(rendered);
   }
