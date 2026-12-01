@@ -7,7 +7,10 @@ scoring, cancellation and cleanup. Live ordinary LoRA updates also use these own
 [a pinned native pair qualification](live-lora-qualification.md). The bounded
 first slice for #36 is now an opt-in [same-process raw-prompt cache](prompt-caches.md),
 with same-pool identity, bounded in-memory handles and no exported state files.
-The persistent/general-chat checkpoint requirements below remain deferred.
+The planned cross-process contract for
+[llamadart #1211](https://github.com/leehack/llamadart/issues/1211) extends that
+cache to dedicated owners in separate processes. General chat checkpoints and
+sampler/RNG continuation remain deferred.
 Applications can already configure load-time adapters through
 `ModelParams.loras`; shared plugin runtimes expose no live adapter mutation.
 
@@ -88,23 +91,135 @@ context shifts and the final sampled token's decode status. Consequently,
 history and tokenizing it**. Multimodal, speculative and shifted contexts need
 separate proof. A message store remains the recovery source of truth.
 
-The first executable proof should be a text-only raw-prompt checkpoint immediately
-after successful prompt evaluation (for example, next-token scoring), with no
-sampling or context shift. Match the backend's special-token/BOS policy exactly;
-the public raw token helper defaults alone do not establish that match. Compare
-restored scoring and deterministic continuation against a fresh evaluation.
-Only then choose either a narrowly documented prompt-checkpoint API or an
-upstream evaluated-token snapshot contract for chat checkpoints. This proof does
-not establish exact continuation of a sampler/RNG from a saved conversation.
+## Cross-process raw-prompt cache export/import contract
 
-Storage remains application-owned: pass an opaque storage handle to the action,
-resolve native paths in trusted application code, and never accept arbitrary
-client paths. Write a unique temporary blob, verify success/size/checksum, then
-publish the manifest last using the storage provider's atomic commit contract.
-Keep the prior checkpoint valid on failure and clean incomplete files. Use a
-single writer or explicit revision checks; concurrent processes must not overwrite
-the same checkpoint. Applications control retention, deletion, access and
-encryption. Treat both messages and opaque KV bytes as sensitive data.
+This section specifies planned APIs. The [cache guide](prompt-caches.md)
+describes the shipped same-process API. Cross-process state belongs to
+dedicated owners, outside the shared registry. The cache represents a
+text-only prompt evaluated before sampling or context shifts. Applications
+own authentication, per-user authorization, message history, durable storage,
+retention, deletion and encryption. Treat KV bytes and token IDs as sensitive.
+Accept envelope bytes and the original prompt through trusted application code,
+without accepting client-supplied filesystem paths.
+
+### Opt-in and compatibility
+
+The pool adds a second opt-in, `enablePromptCacheExport: false` by default.
+Enabling it without `enablePromptCache: true` throws `ArgumentError`. Existing
+same-process handles remain non-exportable by default and can work without a
+native build identity. Export-enabled pools probe `LlamaEngine.stateIdentity()`
+during owner initialization and dispose the context if the probe fails.
+
+The package's existing `llamadart: '>=0.21.0 <0.24.0'` constraint already
+includes the state identity API shipped in core 0.17.0. Cross-process
+compatibility requires an exact `LlamaStateIdentity.matches` result across
+native build, session format, measured context capacity and context
+configuration digest. Native build identity requires a non-empty
+`llama_dart_build_identity` from `llamadart-native v0.7.0-3` or later. It
+identifies the build and its backend set. The selected device is excluded.
+The `llamadart-state-context/2` digest covers KV types, flash attention mode,
+sequence capacity, unified KV, full sliding-window attention and RoPE frequency
+base and scale. The envelope separately binds the immutable GGUF by SHA-256.
+
+| Target or configuration | Planned cross-process support |
+| --- | --- |
+| Default native llama.cpp, local GGUF, both opt-ins, build identity available | Supported for text-only evaluation without projector or LoRA. |
+| Older native runtime or non-git build with missing or empty identity | `LlamaUnsupportedException` during the initialization probe. |
+| Projector, load-time LoRA or live LoRA mutation | `LlamaUnsupportedException` before prompt-cache model or state-file access. |
+| Native or Web LiteRT-LM | `LlamaUnsupportedException` before allocation or file access. |
+| WebGPU | `LlamaUnsupportedException` before allocation or file access. Core bridge state methods from v0.1.15 use ephemeral WASMFS paths and expose no compatible state identity. |
+| Custom runtime factory | `LlamaUnsupportedException` before initialization or file access. |
+| Export disabled | `LlamaUnsupportedException` from export or import. |
+
+### Export and import
+
+```text
+LlamaDartPromptCache:
+  Uint8List exportBytes()
+
+LlamaDartRuntimeOwner (via LlamaDartRuntimePromptCache):
+  Future<LlamaDartPromptCache> importPromptCache(
+    Uint8List bytes, {
+    required String prompt,
+    genkit.CancellationToken? cancellation,
+  })
+```
+
+When export is enabled, `cachePrompt()` records the state identity on the
+handle. Synchronous `exportBytes()` returns a fresh envelope buffer.
+A disposed handle raises `LlamaStateException`.
+
+Import requires a loaded owner so it can verify runtime identity and re-tokenize
+the supplied prompt. Empty bytes or an empty prompt raise `ArgumentError`
+before queueing, leaving the owner usable. Accepted work runs in the owner's
+serialized, cancellable queue.
+
+1. Check the opt-ins and supported runtime configuration. Reserve a handle slot
+   against `maxPromptCaches`, counting live and pending handles, and release
+   the pending reservation on every exit.
+2. Reject inputs larger than `maxPromptCacheBytes` plus 1 MiB before copying.
+   Snapshot the bytes, decode and validate the envelope, and check the raw state
+   size against the remaining pool byte budget.
+3. Match the current state identity and verify that the owner's configured
+   model still matches the immutable GGUF SHA-256 in the envelope.
+4. Re-tokenize the prompt with `addSpecial: true`, the same policy as
+   `cachePrompt()`. Require a non-empty sequence shorter than the context
+   capacity and an exact match to the envelope's token IDs.
+5. Check cancellation and the remaining pool byte budget immediately before
+   registering a same-pool handle with an immutable copy of the state bytes.
+
+Import leaves live KV state untouched. `generateFromCache()` performs the
+native load and checks the returned tokens before inference. A difference in
+automatic flash attention selection across devices can still surface there as
+a load failure. Corruption, incompatibility, quota failure or active
+cancellation inside the operation publishes no handle and faults and closes
+that owner. Other owners and valid handles remain usable. Report neutral
+`LlamaStateException` errors for invalid state and budgets, and preserve
+`LlamaUnsupportedException` for unsupported operations. Keep paths, prompts,
+tokens and state bytes out of errors and telemetry.
+
+### LDPC version 1 envelope
+
+Integers are big-endian. The decoder enforces exact lengths, the metadata
+schema, and EOF.
+
+| Field | Encoding |
+| --- | --- |
+| Magic | Four ASCII bytes `LDPC`. |
+| Envelope version | Unsigned 16-bit integer, value 1. |
+| Reserved flags | Unsigned 16-bit integer, value 0. |
+| Body digest | 32-byte SHA-256 of all bytes from offset 40 through EOF. |
+| Metadata length | Unsigned 32-bit integer, 1 to 16,384 bytes inclusive. |
+| Metadata | UTF-8 JSON object with exactly the keys below. |
+| Tokens | `tokenCount` signed 32-bit token IDs. |
+| State length | Unsigned 32-bit integer, 1 through the configured state-byte limit. |
+| State | Raw llama.cpp state file bytes. |
+
+Metadata contains `version` (integer 1), `modelSha256` (64 lowercase hex
+digits), `runtimeBuild` and `contextConfigDigest` (non-empty strings),
+`sessionFormatVersion` and `contextSize` (positive integers), and
+`tokenCount` (a positive integer smaller than `contextSize`). The 1 MiB
+allowance bounds envelope overhead beyond the pool's state-byte limit. The
+envelope omits raw prompt text. Its digest detects corruption. Applications
+authorize the provenance and access to stored envelopes.
+
+### Native lifecycle and qualification
+
+Reuse existing core calls. Native synchronization, state save and state load
+use the [exit-teardown wrappers](../../../doc/llama_cpp_exit_teardown.md).
+The build identity is a library constant that touches no llama.cpp object.
+Save and load use unique native temporary directories removed in `finally`
+before returning or generating. Export has no filesystem I/O. Import reads
+the configured GGUF for identity verification and creates no state file.
+Closing owners and pools drains accepted work and awaits disposal. Hosts
+must stop and join workers and shut down Dart isolates before calling C
+`exit()`.
+
+Qualify export from a separate process and import on a fresh owner using the
+same pinned model and runtime with fixed single-token batching. Show restored
+prefix reuse and greedy parity against fresh evaluation, plus rejection of
+corrupt, incompatible and over-budget envelopes and isolation from an
+interleaved owner. Document the measured result when the API ships.
 
 ## Live adapter changes
 
@@ -168,15 +283,12 @@ follow the application's [telemetry policy](observability.md).
 
 ## Current upstream restore contract
 
-[llamadart #1003](https://github.com/leehack/llamadart/issues/1003) is closed with
-an explicit numerical-tolerance contract, reflected in the published
-[llamadart 0.13 state API](https://github.com/leehack/llamadart/blob/v0.13.0/lib/src/core/engine/engine.dart).
-Restore is KV-only; logits are recovered by re-evaluating the final token, and
-automatic batching can change greedy continuation. This allows a scoped
-raw-prompt cache design for #36 to proceed with that limitation. It does not
-supply the evaluated-token/history ledger required for general chat checkpoints,
-or preserve sampler/RNG state. The fixed-batch proof below remains a historical
-qualification control, not a reason to change default batching.
+[llamadart #1003](https://github.com/leehack/llamadart/issues/1003) establishes
+the numerical-tolerance contract. Restore recovers KV and re-evaluates the
+last prompt token for logits. Automatic batching can change greedy
+continuation. Fixed single-token batching below is a qualification control.
+General chat recovery still requires an authoritative evaluated-token ledger
+and separate application message history.
 
 ## Bounded native checkpoint proof
 
@@ -214,17 +326,12 @@ library reproduce the score changes exactly; see
 control and provenance. Single-token batches eliminate the observed difference.
 This does not identify a specific kernel or prove a corrupt state file.
 
-The new public raw-prompt cache proof is documented in [the cache guide](prompt-caches.md);
-it qualifies the current 0.13 native owner path separately from this historical proof.
-Broader chat checkpoints, sampler/RNG continuation, message-history recovery,
-model/build/adapter identity enforcement and transactional checkpoint storage
-remain unimplemented. Bounded native owners expose
-no public state files or chat recovery. GPU, Web, other native
-platforms and model families are unqualified. Live-LoRA qualification is recorded separately in
-[the native pair guide](live-lora-qualification.md); it makes no checkpoint
-continuation claim. Cross-process persistence remains beyond the same-process cache slice.
+The [cache guide](prompt-caches.md) records separate qualification of the
+shipped same-process owner path. The [native pair guide](live-lora-qualification.md)
+records live-LoRA qualification. Cross-process export/import awaits its own
+qualification.
 
-## Source evidence
+## Historical source evidence
 
 Inspected adapter main `270be2071e307bc67c76c95c5bccd927947345c3` and the published
 llamadart 0.11.1 sources:
