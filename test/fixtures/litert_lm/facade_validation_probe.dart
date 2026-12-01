@@ -1,5 +1,8 @@
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 
 void _namedError(String name, void Function() action) {
@@ -29,6 +32,21 @@ Future<void> _namedFutureError(
 
 Future<void> main(List<String> arguments) async {
   final mode = arguments[0];
+  if (mode == 'npu-probe') {
+    final report =
+        LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+        ).resolve(
+          dispatchLibDir: Platform.environment['LLAMADART_LITERT_LM_LIB_DIR'],
+        );
+    if (report.status != LiteRtLmNpuDispatchStatus.runtimeUnsupported) {
+      throw StateError('Unexpected dispatch status: ${report.status}');
+    }
+    stderr.writeln('FACADE_NPU_PROBE_COMPLETE');
+    await stderr.flush();
+    return;
+  }
   final client = mode == 'legacy-disabled'
       ? createLiteRtLmSelectedRuntimeClient(
           libraryPath: arguments[1],

@@ -29,3 +29,12 @@ __attribute__((constructor)) static void fixture_validation_loaded(void) {
   fputs("FACADE_LIBRARY_OPEN\n", stderr);
   fflush(stderr);
 }
+
+__attribute__((destructor)) static void fixture_validation_unloaded(void) {
+#if defined(FACADE_COMPANION)
+  fputs("FACADE_COMPANION_CLOSE\n", stderr);
+#else
+  fputs("FACADE_PRIMARY_CLOSE\n", stderr);
+#endif
+  fflush(stderr);
+}
