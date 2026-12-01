@@ -578,6 +578,56 @@ void main() {
     }
   });
 
+  test('catalog 18 importer rejects forged sampler evidence', () async {
+    final events = await runSampler();
+    final forgeries = <(String, String, void Function(Map<String, dynamic>))>[
+      (
+        'G11.top_n_sigma',
+        'matching applied and repeat tokens differ from greedy',
+        (row) {
+          final trial = (row['trials'] as List).first as Map;
+          trial['applied_tokens'] = trial['repeat_tokens'] = [42];
+        },
+      ),
+      (
+        'G11.top_n_sigma',
+        'missing greedy record',
+        (row) => row.remove('greedy_tokens'),
+      ),
+      (
+        'G13.dynamic_temperature',
+        'reordered seeds',
+        (row) {
+          final trials = row['trials'] as List;
+          final first = trials.removeAt(0);
+          trials.insert(1, first);
+        },
+      ),
+      (
+        'G10.typical_p',
+        'missing greedy control',
+        (row) => row.remove('control_tokens'),
+      ),
+      (
+        'G14.mirostat',
+        'empty control tokens',
+        (row) {
+          final trial = (row['trials'] as List).first as Map;
+          trial['control_tokens'] = <int>[];
+        },
+      ),
+    ];
+    for (final (id, reason, forge) in forgeries) {
+      final forged = copy(events);
+      forge(record(forged, id));
+      expect(
+        report(forged).problems,
+        contains('Invalid sampler-control case evidence: $id'),
+        reason: reason,
+      );
+    }
+  });
+
   test('each broken sampler contract fails its own case', () async {
     const expected = {
       'min_p_ignored': 'G02.min_p',
