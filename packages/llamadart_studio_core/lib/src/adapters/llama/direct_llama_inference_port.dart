@@ -1074,11 +1074,9 @@ class DirectLlamaInferencePort
       for (final msg in _toLlamaHistoryHelper(priorMessages)) {
         recoverySession.addMessage(msg);
       }
-      final recoveryParams = baseGenParams.copyWith(
-        speculativeDecoding: speculativeFallbackActive ? false : null,
-        clearSpeculativeDecodingConfig: speculativeFallbackActive,
+      final recoveryParams = genParams.copyWith(
         clearThinkingBudget: true,
-        maxTokens: math.max(512, baseGenParams.maxTokens),
+        maxTokens: math.max(512, genParams.maxTokens),
       );
       var recoveryTokens = 0;
       await for (final chunk in recoverySession.create(
