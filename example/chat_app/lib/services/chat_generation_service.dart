@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:llamadart/llamadart.dart';
 
@@ -51,8 +52,9 @@ class ChatGenerationService {
   const ChatGenerationService();
 
   static const int _streamTickIntervalMs = 8;
-  static const int _streamRevealDelayMinMs = 8;
-  static const int _streamRevealDelayMaxMs = 24;
+  static const int _minRevealWindowMs = 16;
+  static const int _maxRevealWindowMs = 608;
+  static const int _firstRevealWindowMs = 128;
   static const int _streamFlushBudgetMs = 220;
   static const int _tokenDeltaFlushBatchSize = 8;
 
@@ -129,13 +131,10 @@ class ChatGenerationService {
     var lastUpdateAt = DateTime.fromMillisecondsSinceEpoch(0);
     var lastNotifiedCleanText = '';
     var lastNotifiedThinking = '';
-    var streamCompleted = false;
     var streamCancelled = false;
     var pendingTokenDelta = 0;
-    var streamElapsedMs = 0;
-    var revealDelayMs = _streamRevealDelayMaxMs;
-    var lastRevealAt = DateTime.fromMillisecondsSinceEpoch(0);
-    var punctuationPauseMs = 0;
+    var lastArrivalMs = 0;
+    double? arrivalGapMs;
 
     void emitUpdate({bool forceNotify = false, bool flushTokenDelta = false}) {
       final now = DateTime.now();
@@ -182,60 +181,44 @@ class ChatGenerationService {
       );
     }
 
-    void advanceVisibleTextAndEmit() {
+    void advanceVisibleTextAndEmit({int? flushRemainingMs}) {
       if (!shouldContinue()) {
         streamCancelled = true;
         return;
       }
 
-      final previousVisibleText = visibleCleanText;
-      final nextVisible = _advanceVisibleText(
-        currentText: previousVisibleText,
-        targetText: cleanTarget,
+      final elapsedSinceArrivalMs =
+          stopwatch.elapsedMilliseconds - lastArrivalMs;
+      final windowMs = (arrivalGapMs ?? _firstRevealWindowMs).clamp(
+        _minRevealWindowMs,
+        _maxRevealWindowMs,
       );
-      if (nextVisible == previousVisibleText) {
-        return;
-      }
-
-      visibleCleanText = nextVisible;
-      punctuationPauseMs = _punctuationPauseMsForTail(
-        visibleText: visibleCleanText,
+      final remainingMs = math.max(
+        _streamTickIntervalMs,
+        windowMs - elapsedSinceArrivalMs,
+      );
+      // Reveal the backlog over the expected time until the next burst.
+      final steps =
+          (math.min(remainingMs, flushRemainingMs ?? remainingMs) /
+                  _streamTickIntervalMs)
+              .ceil();
+      final backlog = cleanTarget.length - visibleCleanText.length;
+      visibleCleanText = _advanceVisibleText(
+        currentText: visibleCleanText,
         targetText: cleanTarget,
+        characters: (backlog / steps).ceil(),
       );
       emitUpdate();
     }
 
-    final revealTicker =
-        Stream<void>.periodic(
-          const Duration(milliseconds: _streamTickIntervalMs),
-          (_) {},
-        ).listen((_) {
-          if (streamCompleted || streamCancelled) {
-            return;
-          }
-
-          final backlog = cleanTarget.length - visibleCleanText.length;
-          if (backlog <= 0) {
-            return;
-          }
-
-          revealDelayMs = _smoothRevealDelayMs(
-            currentMs: revealDelayMs,
-            targetMs: _targetRevealDelayMsForBacklog(backlog),
-          );
-
-          final now = DateTime.now();
-          final elapsedSinceLastReveal = now
-              .difference(lastRevealAt)
-              .inMilliseconds;
-          final effectiveRevealDelay = revealDelayMs + punctuationPauseMs;
-          if (elapsedSinceLastReveal < effectiveRevealDelay) {
-            return;
-          }
-
-          lastRevealAt = now;
+    final revealTicker = Timer.periodic(
+      const Duration(milliseconds: _streamTickIntervalMs),
+      (_) {
+        if (!streamCancelled && visibleCleanText != cleanTarget) {
           advanceVisibleTextAndEmit();
-        });
+        }
+      },
+    );
 
     try {
       final effectiveStream = stallTimeout == null
@@ -295,54 +278,58 @@ class ChatGenerationService {
           pendingTokenDelta += 1;
         }
 
-        cleanTarget = cleanResponse(fullResponse);
-        if (visibleCleanText.isEmpty && cleanTarget.isNotEmpty) {
-          visibleCleanText = _advanceVisibleText(
-            currentText: visibleCleanText,
-            targetText: cleanTarget,
-          );
-          punctuationPauseMs = _punctuationPauseMsForTail(
-            visibleText: visibleCleanText,
-            targetText: cleanTarget,
-          );
-          lastRevealAt = DateTime.now();
+        final nextTarget = cleanResponse(fullResponse);
+        if (nextTarget != cleanTarget) {
+          final arrivalMs = stopwatch.elapsedMilliseconds;
+          if (cleanTarget.isNotEmpty && nextTarget.startsWith(cleanTarget)) {
+            final gapMs = math.min(
+              arrivalMs - lastArrivalMs,
+              _maxRevealWindowMs,
+            );
+            final average = arrivalGapMs;
+            arrivalGapMs = average == null
+                ? gapMs.toDouble()
+                : average * 0.7 + gapMs * 0.3;
+          }
+          lastArrivalMs = arrivalMs;
+          cleanTarget = nextTarget;
+          if (visibleCleanText.isEmpty ||
+              !cleanTarget.startsWith(visibleCleanText)) {
+            visibleCleanText = _advanceVisibleText(
+              currentText: visibleCleanText,
+              targetText: cleanTarget,
+              characters: 1,
+            );
+          }
         }
 
         emitUpdate();
       }
-
-      streamCompleted = true;
-      streamElapsedMs = stopwatch.elapsedMilliseconds;
-
-      if (!streamCancelled && visibleCleanText != cleanTarget) {
-        final flushDeadline = DateTime.now().add(
-          const Duration(milliseconds: _streamFlushBudgetMs),
-        );
-        while (visibleCleanText != cleanTarget &&
-            DateTime.now().isBefore(flushDeadline)) {
-          advanceVisibleTextAndEmit();
-          if (visibleCleanText == cleanTarget) {
-            break;
-          }
-          await Future<void>.delayed(
-            const Duration(milliseconds: _streamTickIntervalMs),
-          );
-        }
-      }
-
-      if (!streamCancelled) {
-        if (visibleCleanText != cleanTarget) {
-          visibleCleanText = cleanTarget;
-          emitUpdate(forceNotify: true, flushTokenDelta: true);
-        } else if (visibleCleanText != lastNotifiedCleanText ||
-            fullThinking != lastNotifiedThinking) {
-          emitUpdate(forceNotify: true, flushTokenDelta: true);
-        } else if (pendingTokenDelta > 0) {
-          emitUpdate(flushTokenDelta: true);
-        }
-      }
     } finally {
-      await revealTicker.cancel();
+      revealTicker.cancel();
+    }
+
+    var streamElapsedMs = stopwatch.elapsedMilliseconds;
+    final flushDeadlineMs = streamElapsedMs + _streamFlushBudgetMs;
+    while (!streamCancelled && visibleCleanText != cleanTarget) {
+      await Future<void>.delayed(
+        const Duration(milliseconds: _streamTickIntervalMs),
+      );
+      advanceVisibleTextAndEmit(
+        flushRemainingMs: math.max(
+          _streamTickIntervalMs,
+          flushDeadlineMs - stopwatch.elapsedMilliseconds,
+        ),
+      );
+    }
+
+    if (!streamCancelled && shouldContinue()) {
+      if (visibleCleanText != lastNotifiedCleanText ||
+          fullThinking != lastNotifiedThinking) {
+        emitUpdate(forceNotify: true, flushTokenDelta: true);
+      } else if (pendingTokenDelta > 0) {
+        emitUpdate(flushTokenDelta: true);
+      }
     }
 
     stopwatch.stop();
@@ -369,6 +356,7 @@ class ChatGenerationService {
   String _advanceVisibleText({
     required String currentText,
     required String targetText,
+    required int characters,
   }) {
     if (currentText == targetText) {
       return targetText;
@@ -381,7 +369,7 @@ class ChatGenerationService {
       return targetText;
     }
 
-    var nextLength = currentText.length + 1;
+    var nextLength = currentText.length + characters;
     if (nextLength >= targetText.length) {
       return targetText;
     }
@@ -415,63 +403,5 @@ class ChatGenerationService {
 
   bool _isTrailingSurrogate(int codeUnit) {
     return codeUnit >= 0xDC00 && codeUnit <= 0xDFFF;
-  }
-
-  int _targetRevealDelayMsForBacklog(int backlog) {
-    if (backlog >= 320) {
-      return _streamRevealDelayMinMs;
-    }
-    if (backlog >= 200) {
-      return 10;
-    }
-    if (backlog >= 120) {
-      return 12;
-    }
-    if (backlog >= 64) {
-      return 14;
-    }
-    if (backlog >= 28) {
-      return 16;
-    }
-    if (backlog >= 12) {
-      return 20;
-    }
-    return _streamRevealDelayMaxMs;
-  }
-
-  int _smoothRevealDelayMs({required int currentMs, required int targetMs}) {
-    if (currentMs == targetMs) {
-      return currentMs;
-    }
-
-    if (currentMs < targetMs) {
-      return (currentMs + 2).clamp(_streamRevealDelayMinMs, targetMs);
-    }
-
-    return (currentMs - 2).clamp(targetMs, _streamRevealDelayMaxMs);
-  }
-
-  int _punctuationPauseMsForTail({
-    required String visibleText,
-    required String targetText,
-  }) {
-    if (visibleText.isEmpty || visibleText.length >= targetText.length) {
-      return 0;
-    }
-
-    final lastCodeUnit = visibleText.codeUnitAt(visibleText.length - 1);
-    if (lastCodeUnit == 10 || lastCodeUnit == 13) {
-      return 20;
-    }
-
-    if (lastCodeUnit == 46 || lastCodeUnit == 33 || lastCodeUnit == 63) {
-      return 18;
-    }
-
-    if (lastCodeUnit == 44 || lastCodeUnit == 59 || lastCodeUnit == 58) {
-      return 10;
-    }
-
-    return 0;
   }
 }
