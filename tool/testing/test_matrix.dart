@@ -126,6 +126,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Real-model qualification; see doc/cross_platform_validation.md for bundles and cloud lifecycle.',
   ),
   TestMatrixRow(
+    id: 'validation-multimodal-chat',
+    tier: 'platform',
+    mode: 'opt-in; local model-backed',
+    covers:
+        'Gemma 4 CPU image and audio chat, text-only controls, and typed projector refusals and recovery',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario validation-multimodal-chat',
+    useWhen:
+        'Public native chat media, projector lifecycle or multimodal journal grading changes.',
+  ),
+  TestMatrixRow(
     id: 'validation-speech',
     tier: 'platform',
     mode: 'opt-in; local model-backed',
@@ -555,16 +566,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'Gemma 4 bundled MTP speculative decoding correctness against a real '
-        'GGUF model on a Metal-preferred native backend',
+        'Plain and MTP output with an external drafter or embedded MTP '
+        'on a Metal-preferred native backend',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario gemma4-mtp-smoke '
-        '--model-path <gemma4.gguf> [--draft-model-path <draft.gguf>] '
+        '--model-path <gemma4.gguf> --draft-model-path <draft.gguf> '
         '--benchmark-max-tokens 32 --draft-token-max 1',
     useWhen:
-        'Gemma 4 MTP work, or a quick correctness check that bundled MTP still '
-        'generates coherent output before running the fuller '
-        'llama-cpp-mtp-benchmark row. Not run in CI.',
+        'Omit --draft-model-path for a target with embedded MTP. The smoke '
+        'exits nonzero and reports a typed JSON error if the MTP turn fails '
+        'or the drafter runs and proposes zero tokens. '
+        'Run locally before the llama-cpp-speculative-benchmark row.',
   ),
   TestMatrixRow(
     id: 'gguf-chat-features-smoke',

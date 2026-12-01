@@ -1,8 +1,24 @@
 import 'package:test/test.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/config/gpu_device_info.dart';
+import 'package:llamadart/src/core/models/inference/generation_params.dart';
 
 void main() {
+  test('a speculative init error takes an immutable copy of strategies', () {
+    final strategies = [SpeculativeDecodingStrategy.ngramSimple];
+    final error = LlamaSpeculativeDecodingUnsupportedException(
+      'initialization failed',
+      strategies: strategies,
+    );
+    strategies.clear();
+
+    expect(error.strategies, [SpeculativeDecodingStrategy.ngramSimple]);
+    expect(
+      () => error.strategies.add(SpeculativeDecodingStrategy.mtp),
+      throwsUnsupportedError,
+    );
+  });
+
   test(
     'embedding overflow remains an inference error with optional exact count',
     () {

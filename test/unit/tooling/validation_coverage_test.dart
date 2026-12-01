@@ -19,6 +19,25 @@ Map<String, dynamic> registry() =>
 void main() {
   final root = Directory.current;
 
+  test('GPU placement evidence identifies the measured PowerVR devices', () {
+    final mappings = (registry()['mappings'] as List).cast<Map>();
+    final mapping = mappings.singleWhere(
+      (entry) => (entry['exemption'] as Map?)?['id'] == 'gpu-device-placement',
+    );
+    final reason = (mapping['exemption'] as Map)['reason'] as String;
+    expect(
+      reason,
+      allOf(
+        contains(
+          'Pixel 11 (Tensor G6) measurements: https://github.com/leehack/llamadart/pull/2384.',
+        ),
+        contains(
+          'Separate Tensor G5 report: https://github.com/ggml-org/llama.cpp/issues/28502.',
+        ),
+      ),
+    );
+  });
+
   test('both focused LiteRT profiles are registered for exact Unicode', () {
     final pack = (registry()['packs'] as List).cast<Map>().singleWhere(
       (entry) => entry['id'] == 'unicode',
@@ -31,6 +50,23 @@ void main() {
         'assets/profiles/chat-litert-gpu-unicode.json',
       ]),
     );
+  });
+
+  test('multimodal chat maps both modalities and projector lifecycle', () {
+    final data = registry();
+    final pack = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'multimodal_chat',
+    );
+    expect(pack['cases'], ['V01.image', 'V02.audio', 'V03.projector']);
+    expect(pack['profiles'], [
+      'assets/profiles/multimodal-chat-gemma4-cpu.json',
+    ]);
+    final mappings = (data['mappings'] as List).cast<Map>();
+    final mapping = mappings.singleWhere(
+      (entry) => (entry['surfaces'] as List).contains('matrix:Multimodal'),
+    );
+    expect(mapping['pack'], 'multimodal_chat');
+    expect(mapping['exemption'], isNull);
   });
 
   test('the registry note names the models and backends the native JSON '

@@ -4355,6 +4355,61 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
                 )
                 self.assertEqual(self.pins.read_bytes(), original)
 
+    def test_rejects_differently_cased_windows_primary_library(self) -> None:
+        original = self.pins.read_bytes()
+        for target in ("windows-x64", "windows-x64-vulkan"):
+            with self.subTest(target=target):
+                manifest, release = _sd_fixture("v0.2.0", SD_BUNDLES)
+                artifact = next(
+                    item for item in manifest["artifacts"]
+                    if item["kind"] == "runtime" and item["target"] == target
+                )
+                artifact["library"] = "Stable-Diffusion.DLL"
+                artifact["libraries"] = ["Stable-Diffusion.DLL", "msvcp140.dll"]
+
+                result = self.run_sync("v0.2.0", manifest, release)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(
+                    f"stable_diffusion {target} primary library must be "
+                    "stable-diffusion.dll",
+                    result.stderr,
+                )
+                self.assertEqual(self.pins.read_bytes(), original)
+
+    def test_primary_library_expectation_matches_dart_spec(self) -> None:
+        dart = (
+            Path(__file__).resolve().parents[2] / "lib/src/hook/native_release_pins.dart"
+        ).read_text(encoding="utf-8")
+        switch = re.search(
+            r"String get primaryLibrary => switch \(bundle\.split\('-'\)\.first\) \{(.*?)\};",
+            dart,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(switch)
+        arms = {
+            tuple(re.findall(r"'([^']+)'", names)): library
+            for names, library in re.findall(
+                r"((?:'[^']+'\s*\|*\s*)+)=>\s*'([^']+)'", switch.group(1)
+            )
+        }
+        default = re.search(r"_\s*=>\s*'([^']+)'", switch.group(1))
+        self.assertIsNotNone(default)
+        for bundle in pins.stable_diffusion_bundle_names(dart):
+            platform = bundle.split("-", 1)[0]
+            dart_library = next(
+                (lib for names, lib in arms.items() if platform in names),
+                default.group(1),
+            )
+            self.assertEqual(
+                pins.stable_diffusion_primary_library(bundle),
+                dart_library,
+                bundle,
+            )
+            self.assertEqual(SD_BUNDLES[bundle], dart_library, bundle)
+        self.assertEqual(
+            set(SD_BUNDLES), set(pins.stable_diffusion_bundle_names(dart))
+        )
+
     def test_rejects_malformed_windows_runtime_libraries_before_writing(self) -> None:
         original = self.pins.read_bytes()
         for libraries, reason in (

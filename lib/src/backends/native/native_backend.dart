@@ -1,5 +1,6 @@
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
@@ -79,10 +80,12 @@ class NativeAutoBackend
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
+        BackendLoadReporting,
         BackendGenerationLimitReporting,
         BackendGenerationLimitSupport,
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
+        BackendTokenPromptGeneration,
         BackendRuntimePromptTokenization,
         BackendDartLogLevel {
   final LlamaBackend Function() _llamaCppFactory;
@@ -345,6 +348,26 @@ class NativeAutoBackend
   }
 
   @override
+  Stream<List<int>> generateFromTokens(
+    int contextHandle,
+    List<int> tokenIds,
+    GenerationParams params,
+  ) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendTokenPromptGeneration) {
+      throw LlamaUnsupportedException(
+        'The selected native runtime does not accept token prompts. '
+        'Load a native llama.cpp decoder-only model.',
+      );
+    }
+    return (delegate as BackendTokenPromptGeneration).generateFromTokens(
+      contextHandle,
+      tokenIds,
+      params,
+    );
+  }
+
+  @override
   bool get supportsPromptPenaltiesWithGrammar {
     final delegate = _delegate;
     return delegate is BackendPromptPenaltyGeneration &&
@@ -570,6 +593,15 @@ class NativeAutoBackend
       return (delegate as BackendGpuMemoryFitReporting).getGpuMemoryFitReport();
     }
     return Future<GpuMemoryFitReport?>.value(null);
+  }
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    final delegate = _delegate;
+    if (delegate is BackendLoadReporting) {
+      return (delegate as BackendLoadReporting).getLoadReport(contextHandle);
+    }
+    return null;
   }
 
   @override

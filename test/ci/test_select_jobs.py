@@ -127,9 +127,9 @@ class SelectionTest(unittest.TestCase):
         hosts = vm | {'test-other-os'}
         # Pin membership independently of the selector without a second path list.
         cases = (
-            ('TOOLS_STATIC', 'f04534c726523fd8909566c2e8bc034b63b08cb0336b12549c0a51674ebfd990',
+            ('TOOLS_STATIC', '7b33930024a4ccd3215ede4481b78f96d25a577c9e830ba6dcf993d3d741d54e',
              static, False, False),
-            ('TOOLS_LINUX_VM', '45442359663f4acdbe7fc2a0675b7c2fbadba11b9fd339fc30ffa7e565177b89',
+            ('TOOLS_LINUX_VM', '5a2082dcc7456d9b1859c21be6473aae7dd645fd96388c5344309bbb3fb9bde4',
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),

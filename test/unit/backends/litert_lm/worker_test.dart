@@ -690,6 +690,14 @@ void main() {
           );
           await service.tokenizeStarted.future;
 
+          final load =
+              await _sendRequest(
+                    worker.sendPort,
+                    (port) => LiteRtLmLoadReportRequest(port, 42),
+                  ).timeout(const Duration(seconds: 1))
+                  as LiteRtLmLoadReportResponse;
+          expect(load.report?.isProvisional, isTrue);
+          expect(load.report?.contextSize, 42);
           final backendInfoFuture = _sendRequest(
             worker.sendPort,
             LiteRtLmBackendInfoRequest.new,
@@ -703,6 +711,7 @@ void main() {
           expect(await tokenizeFuture, isA<LiteRtLmTokenizeResponse>());
           expect(await backendInfoFuture, isA<LiteRtLmBackendInfoResponse>());
         } finally {
+          service.releaseTokenize();
           await _disposeWorker(worker);
         }
       },
@@ -1161,6 +1170,19 @@ Future<void> _disposeWorker(
 }
 
 class _BlockingLiteRtLmService extends LiteRtLmService {
+  @override
+  LlamaLoadReport? getLoadReport(int contextHandle) => LlamaLoadReport(
+    runtime: LlamaRuntime.liteRtLm,
+    requestedDevice: ComputeDevice.auto,
+    device: ComputeDevice.cpu,
+    backendName: 'LiteRT-LM cpu',
+    gpuLayers: 0,
+    contextSize: contextHandle,
+    threads: null,
+    threadsBatch: null,
+    isProvisional: true,
+  );
+
   final Completer<void> tokenizeStarted = Completer<void>();
   final Completer<void> generateStarted = Completer<void>();
   final Completer<void> _releaseTokenize = Completer<void>();

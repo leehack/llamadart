@@ -22,6 +22,7 @@ import 'package:test/test.dart';
 import '../../../support/dart_script_snapshot.dart';
 
 const String _fileName = 'tiny.gguf';
+const int _batchBytes = 1024 * 1024;
 
 void main() {
   late String childSnapshot;
@@ -47,14 +48,20 @@ void main() {
   ModelSource source() => ModelSource.url(server.uri, fileName: _fileName);
   Directory entryDirectory() =>
       Directory(path.join(root.path, source().cacheDirectoryName));
+  File inFlightPart() => entryDirectory()
+      .listSync()
+      .whereType<File>()
+      .singleWhere((file) => file.path.endsWith('.part'));
   String lockPath() =>
       path.join(root.path, '.locks', '${source().cacheDirectoryName}.lock');
 
-  Future<_Child> spawnChild() => _Child.spawn(childSnapshot, <String>[
-    root.path,
-    server.uri.toString(),
-    _fileName,
-  ]);
+  Future<_Child> spawnChild({int? reportAt}) =>
+      _Child.spawn(childSnapshot, <String>[
+        root.path,
+        server.uri.toString(),
+        _fileName,
+        if (reportAt != null) '$reportAt',
+      ]);
 
   List<String> leftovers() => entryDirectory().existsSync()
       ? entryDirectory()
@@ -125,7 +132,10 @@ void main() {
       'complete file', () async {
     // Different lengths make any shared or swapped file visible; without a
     // validator neither download can resume the other's bytes.
-    final longer = <int>[...server.payload, ...List<int>.filled(4096, 9)];
+    final longer = <int>[
+      ...server.payload,
+      ...List<int>.filled(_batchBytes - server.payload.length + 1, 9),
+    ];
     server
       ..etag = null
       ..payloadOverrides[2] = longer
@@ -161,9 +171,14 @@ void main() {
 
   test('a waiting process takes over and resumes after the downloading '
       'process is killed', () async {
-    final crashed = await spawnChild();
+    const crashAt = _batchBytes + 32 * 1024;
+    server
+      ..payload = _modelPayload(2 * _batchBytes)
+      ..holdAtOverrides[1] = crashAt;
+    final crashed = await spawnChild(reportAt: crashAt);
     await server.firstResponseHeld;
-    await _waitForPartFile(entryDirectory(), server.holdAfter);
+    await crashed.progress;
+    expect(inFlightPart().lengthSync(), _batchBytes);
 
     final waiter = await spawnChild();
     await waiter.started;
@@ -176,7 +191,7 @@ void main() {
     expect(result['bytes'], server.payload.length);
     expect(result['sha256'], server.sha256Digest);
     expect(server.requestCount, 2);
-    expect(server.ranges.last, 'bytes=${server.holdAfter}-');
+    expect(server.ranges.last, 'bytes=$_batchBytes-');
     expect(leftovers(), isEmpty);
   });
 
@@ -278,20 +293,30 @@ void main() {
         'resume', () async {
       server.failAfterHold = true;
       server.holdFirst = true;
+      int? partLengthBeforeError;
       final failing = manager.ensureModel(
         source(),
         options: ModelLoadOptions(maxRetries: 0),
+        onProgress: (progress) {
+          if (progress.receivedBytes == server.holdAfter) {
+            partLengthBeforeError = inFlightPart().lengthSync();
+          }
+        },
       );
       await server.firstResponseHeld;
       server.release();
       await expectLater(failing, throwsA(isA<LlamaModelException>()));
 
+      expect(partLengthBeforeError, 0);
       expect(
         leftovers(),
         unorderedEquals(<String>['$_fileName.part', '$_fileName.part.json']),
       );
       final part = File(path.join(entryDirectory().path, '$_fileName.part'));
-      expect(part.lengthSync(), server.holdAfter);
+      expect(
+        part.readAsBytesSync(),
+        server.payload.sublist(0, server.holdAfter),
+      );
 
       final entry = await manager.ensureModel(source());
 
@@ -300,12 +325,48 @@ void main() {
       expect(leftovers(), isEmpty);
     });
 
+    test(
+      'cancellation writes the reported partial batch before a Range resume',
+      () async {
+        server.holdFirst = true;
+        final token = ModelDownloadCancelToken();
+        int? partLengthBeforeCancel;
+        final cancelled = manager.ensureModel(
+          source(),
+          options: ModelLoadOptions(cancelToken: token, maxRetries: 0),
+          onProgress: (progress) {
+            if (progress.receivedBytes == server.holdAfter) {
+              partLengthBeforeCancel = inFlightPart().lengthSync();
+              token.cancel();
+              server.release();
+            }
+          },
+        );
+        await expectLater(cancelled, throwsA(isA<LlamaStateException>()));
+
+        expect(partLengthBeforeCancel, 0);
+        final part = File(path.join(entryDirectory().path, '$_fileName.part'));
+        expect(
+          part.readAsBytesSync(),
+          server.payload.sublist(0, server.holdAfter),
+        );
+        expect(await manager.get(source().cacheKey), isNull);
+
+        final entry = await manager.ensureModel(source());
+
+        expect(server.ranges, [null, 'bytes=${server.holdAfter}-']);
+        expect(await File(entry.filePath).readAsBytes(), server.payload);
+        expect(leftovers(), isEmpty);
+      },
+    );
+
     test('a locked caller that resumes a part file another writer is still '
         'appending to discards the result and downloads again', () async {
       // The other writer cannot lock: an older llamadart, or a process whose
       // lock failed. The locked caller adopts its in-flight part file.
       server
         ..holdFirst = true
+        ..payload = _modelPayload(2 * _batchBytes)
         ..holdHeaders.add(2);
       final rootPath = root.path;
       final url = server.uri.toString();
@@ -974,7 +1035,7 @@ void main() {
       server.holdFirst = true;
       final child = await spawnChild();
       await server.firstResponseHeld;
-      await _waitForPartFile(entryDirectory(), server.holdAfter);
+      await _waitForPartFile(entryDirectory(), 0);
 
       await expectLater(
         manager.clear(),
@@ -1341,6 +1402,9 @@ Future<(int?, String)> _download(String root, String url, bool lockable) async {
   return (entry.bytes, sha256.convert(bytes).toString());
 }
 
+List<int> _modelPayload(int bytes) =>
+    List<int>.generate(bytes, (index) => (index * 31 + 7) % 251);
+
 Future<void> _waitForPartFile(Directory directory, int length) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (DateTime.now().isBefore(deadline)) {
@@ -1369,6 +1433,8 @@ class _Child {
           switch (event['event']) {
             case 'started':
               _started.complete();
+            case 'progress':
+              _progress.complete();
             case 'done':
               _done.complete(event);
           }
@@ -1398,11 +1464,14 @@ class _Child {
   late final StreamSubscription<String> _stderr;
   final StringBuffer _errors = StringBuffer();
   final Completer<void> _started = Completer<void>();
+  final Completer<void> _progress = Completer<void>();
   final Completer<Map<String, Object?>> _done =
       Completer<Map<String, Object?>>();
   bool _killed = false;
 
   Future<void> get started => _started.future;
+  Future<void> get progress =>
+      _progress.future.timeout(const Duration(seconds: 30));
 
   Future<Map<String, Object?>> get done =>
       _done.future.timeout(const Duration(seconds: 30));
@@ -1435,10 +1504,7 @@ class _HoldingServer {
   final HttpServer _server;
   late final StreamSubscription<HttpRequest> _subscription;
   final Set<Future<void>> _inFlight = <Future<void>>{};
-  final List<int> payload = List<int>.generate(
-    256 * 1024,
-    (index) => (index * 31 + 7) % 251,
-  );
+  List<int> payload = _modelPayload(256 * 1024);
   String? etag = '"holding-v1"';
   final List<String?> ranges = <String?>[];
   final Map<int, Completer<void>> _held = <int, Completer<void>>{};

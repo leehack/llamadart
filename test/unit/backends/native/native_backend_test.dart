@@ -17,6 +17,7 @@ import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
 import 'package:llamadart/src/core/engine/engine_capabilities.dart';
 import 'package:llamadart/src/core/engine/engine_observer.dart';
+import 'package:llamadart/src/core/engine/load_report.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/llama_logging.dart';
@@ -1117,6 +1118,66 @@ void main() {
     }
   });
 
+  test(
+    'rejects exact token prompts on a loaded native LiteRT-LM delegate',
+    () async {
+      final requests = <LiteRtLmWorkerRequest>[];
+      final port = ReceivePort();
+      addTearDown(port.close);
+      port.listen((Object? message) {
+        if (message is! LiteRtLmWorkerRequest) return;
+        requests.add(message);
+        if (message is LiteRtLmModelLoadRequest ||
+            message is LiteRtLmContextCreateRequest) {
+          message.sendPort.send(LiteRtLmHandleResponse(1));
+        } else if (message is LiteRtLmJsonSchemaPrepareRequest) {
+          message.sendPort.send(
+            LiteRtLmJsonSchemaAdmissionResponse(thinking: false),
+          );
+        } else if (message is LiteRtLmBundleCapabilitiesRequest) {
+          message.sendPort.send(LiteRtLmBundleCapabilitiesResponse(null));
+        } else if (message is LiteRtLmGenerationControlsRequest) {
+          message.sendPort.send(
+            LiteRtLmGenerationControlsResponse(
+              penalties: false,
+              thinkingBudget: false,
+            ),
+          );
+        } else if (message is LiteRtLmBackendInfoRequest) {
+          message.sendPort.send(LiteRtLmBackendInfoResponse('LiteRT-LM CPU'));
+        } else if (message is LiteRtLmMetadataRequest) {
+          message.sendPort.send(LiteRtLmMetadataResponse({}));
+        } else {
+          message.sendPort.send(LiteRtLmDoneResponse());
+        }
+      });
+      final backend = NativeAutoBackend(
+        liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: port.sendPort),
+      );
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('model.litertlm');
+      expect((await engine.capabilities).runtime, LlamaRuntime.liteRtLm);
+      expect(
+        (await engine.capabilities).supportsTokenPromptGeneration,
+        isFalse,
+      );
+      await expectLater(
+        engine.generateFromTokens([1, 2]),
+        emitsError(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        requests.where(
+          (r) =>
+              r is LiteRtLmGenerateRequest ||
+              r is LiteRtLmGenerateChatRequest ||
+              r is LiteRtLmTokenizeRequest,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   test('merges deprecated language codes for a LiteRT-LM delegate', () async {
     final requests = <LiteRtLmGenerateChatRequest>[];
     final port = ReceivePort();
@@ -1176,6 +1237,7 @@ void main() {
       expect(await backend.getAvailableBackends(), 'llama.cpp, LiteRT-LM');
       expect(await backend.getResolvedGpuLayers(), isNull);
       expect(await backend.getGpuMemoryFitReport(), isNull);
+      expect(await backend.getLoadReport(7), isNull);
       expect(await backend.getPerformanceContext(1), isNull);
       expect(backend.supportsEmbeddings, isFalse);
       expect(backend.supportsStatePersistence, isFalse);
@@ -1222,6 +1284,7 @@ void main() {
 
       expect(await backend.getAvailableBackends(), 'capability-backends');
       expect(await backend.getResolvedGpuLayers(), 123);
+      expect((await backend.getLoadReport(7))?.contextSize, 7);
       expect(
         (await backend.getGpuMemoryFitReport())?.outcome,
         GpuMemoryFitOutcome.unchanged,
@@ -2741,6 +2804,7 @@ class _CapabilityFakeBackend extends _FakeBackend
         BackendAvailability,
         BackendRuntimeDiagnostics,
         BackendGpuMemoryFitReporting,
+        BackendLoadReporting,
         BackendPerformanceDiagnostics,
         BackendEmbeddings,
         BackendEmbeddingsSupport,
@@ -2788,6 +2852,19 @@ class _CapabilityFakeBackend extends _FakeBackend
 
   @override
   Future<int?> getResolvedGpuLayers() async => 123;
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async =>
+      LlamaLoadReport(
+        runtime: LlamaRuntime.llamaCpp,
+        requestedDevice: ComputeDevice.auto,
+        device: ComputeDevice.cpu,
+        backendName: 'CPU',
+        gpuLayers: 0,
+        contextSize: contextHandle,
+        threads: 4,
+        threadsBatch: null,
+      );
 
   @override
   Future<GpuMemoryFitReport?> getGpuMemoryFitReport() async =>

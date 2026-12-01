@@ -103,7 +103,9 @@ or shipping runtimes the app does not use.
   ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly))` on that manager;
   it checks the retained file's recorded length and any stored or supplied
   SHA-256. A manager configured with `appPrivate()` can reuse a prior SHA-256
-  check while the digest, file size and timestamps match its marker. On web the
+  check while the digest, file size and timestamps match its marker. Android
+  can hash on the worker isolate through the native wrapper's optional
+  version 1 file SHA-256 API and uses Dart verification if unavailable. On web the
   default manager's operations throw
   `LlamaUnsupportedException`.
 - For a model the user picks or grants (Android Storage Access Framework,
@@ -116,7 +118,8 @@ or shipping runtimes the app does not use.
   `setModel` that path.
 - Do not cancel downloads on every app pause or screen lock. Downloads are
   foreground Dart HTTP requests; a later session resumes from the `.part`
-  file when the server allows it. Native transient failures use cancellable
+  file when the server allows it. Progress counts bytes received, so it can
+  lead the part file on disk. Native transient failures use cancellable
   exponential backoff. `maxRetries` limits consecutive retries without
   advancing the retained resume offset. For background downloads, run an Android
   or iOS platform executor and hand its finished file to

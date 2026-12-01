@@ -81,7 +81,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   token they receive, even though disposal no longer waits for their work.
 - Await `dispose()` before host shutdown. Killing a worker is not cooperative
   cancellation. Reclaiming models/contexts created during a forced kill needs
-  owner API v1, supplied by the pinned `v1.1.0-2` runtime. Custom runtimes
+  owner API v1, supplied by the pinned `v1.1.0-4` runtime. Custom runtimes
   without it retain that gap. Other raw allocations have separate limits.
 - `LlamaBackend()` routes by model format: LiteRT-LM bundles run on LiteRT-LM
   and GGUF on llama.cpp. Native targets read the file header, so extensionless
@@ -120,6 +120,10 @@ interface does not establish backend/model support; read `await engine.capabilit
   `thinkingBudgetMultiEnd`. Native `mtp` stays advertised for
   external drafts; in-file MTP needs an MTP head and `loadMtp: true`. Other
   draft strategies need `draftModel` or throw `LlamaArgumentException` at start.
+  Catch `LlamaSpeculativeDecodingUnsupportedException` when native llama.cpp
+  cannot initialize the speculative session. Its `strategies` identify the
+  attempted strategies. Validation failures for unsupported options or a
+  missing native speculative API throw `LlamaUnsupportedException`.
 - KV-state save/load is not an exact generation checkpoint. On native
   llama.cpp, an exact restored prompt with prefix reuse re-evaluates its final
   token; scores and continuation may differ from full-prompt evaluation. The
@@ -437,6 +441,7 @@ Future<LlamaEngine> loadFittedToGpuMemory(String path) async {
   );
   final report = await engine.getGpuMemoryFitReport();
   print(report); // outcome, offloaded layers, free and projected bytes
+  print(await engine.getLoadReport()); // device, context, threads, adjustments
   return engine;
 }
 ```

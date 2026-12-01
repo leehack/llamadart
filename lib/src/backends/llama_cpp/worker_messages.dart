@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 
 import '../backend.dart';
@@ -19,6 +20,24 @@ import '../../core/models/diagnostics/model_file_type.dart';
 import '../worker_log_message.dart';
 
 export '../worker_log_message.dart';
+
+/// Requests the load report for a context.
+final class LoadReportRequest extends WorkerRequest {
+  /// The context whose load configuration is requested.
+  final int contextHandle;
+
+  /// Creates a load report request.
+  LoadReportRequest(super.sendPort, this.contextHandle);
+}
+
+/// The load configuration for the requested context.
+final class LoadReportResponse {
+  /// The snapshot, or null when the context is unavailable.
+  final LlamaLoadReport? report;
+
+  /// Creates a load report response.
+  LoadReportResponse(this.report);
+}
 
 /// Base class for all worker requests.
 abstract class WorkerRequest {
@@ -96,8 +115,11 @@ class GenerateRequest extends WorkerRequest {
   /// The handle of the context.
   final int contextHandle;
 
-  /// The input prompt.
-  final String prompt;
+  /// The input prompt for text requests.
+  final String? prompt;
+
+  /// The exact IDs for token prompt requests.
+  final List<int>? tokenIds;
 
   /// Generation parameters.
   final GenerationParams params;
@@ -118,14 +140,26 @@ class GenerateRequest extends WorkerRequest {
   /// Creates a new [GenerateRequest].
   GenerateRequest(
     this.contextHandle,
-    this.prompt,
+    String this.prompt,
     this.params,
     this.cancelTokenAddress,
     super.sendPort, {
     this.parts,
     this.chatMediaMarker,
     this.countPromptTokensInPenalties = false,
-  });
+  }) : tokenIds = null;
+
+  /// Creates a request with exact token IDs and no media parts.
+  GenerateRequest.fromTokens(
+    this.contextHandle,
+    List<int> this.tokenIds,
+    this.params,
+    this.cancelTokenAddress,
+    super.sendPort,
+  ) : prompt = null,
+      parts = null,
+      chatMediaMarker = null,
+      countPromptTokensInPenalties = false;
 }
 
 /// Request to generate an embedding vector.
@@ -1081,6 +1115,9 @@ enum WorkerErrorKind {
   /// A requested operation is unavailable in the active native runtime.
   unsupported,
 
+  /// A speculative-decoding session could not initialize.
+  speculativeDecodingUnsupported,
+
   /// The engine was not in a state that permits the operation.
   state,
 
@@ -1126,6 +1163,7 @@ class ErrorResponse {
     this.gpuMemoryFitReport,
     this.transcriptLimit,
     this.partialTranscript,
+    this.speculativeDecodingStrategies = const [],
     this.details,
   });
 
@@ -1144,6 +1182,9 @@ class ErrorResponse {
 
   /// Normalized transcript produced before truncation.
   final String? partialTranscript;
+
+  /// Resolved strategies for a speculative-decoding initialization failure.
+  final List<SpeculativeDecodingStrategy> speculativeDecodingStrategies;
 
   /// Detail of the original exception, kept apart from [message].
   final Object? details;

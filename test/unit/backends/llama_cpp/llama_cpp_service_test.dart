@@ -25,6 +25,7 @@ import 'package:llamadart/src/backends/llama_cpp/worker.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
+import 'package:llamadart/src/core/engine/load_report.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/config/compute_device.dart';
@@ -1378,7 +1379,13 @@ void main() {
             speculativeDecodingConfig: SpeculativeDecodingConfig.ngramMod(),
           ),
         ),
-        throwsA(isA<LlamaUnsupportedException>()),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.runtimeType,
+            'runtimeType',
+            LlamaUnsupportedException,
+          ),
+        ),
       );
     });
 
@@ -1620,11 +1627,17 @@ void main() {
           const ModelParams(),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            contains('ModelParams(loadMtp: true)'),
-          ),
+          isA<LlamaUnsupportedException>()
+              .having(
+                (error) => error.runtimeType,
+                'runtimeType',
+                LlamaUnsupportedException,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                contains('ModelParams(loadMtp: true)'),
+              ),
         ),
       );
       expect(
@@ -1664,6 +1677,62 @@ void main() {
       );
     });
 
+    test('reports missing MTP layers when no draft model is supplied', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(),
+          ),
+        ),
+        throwsA(
+          isA<LlamaSpeculativeDecodingUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('MTP layers'),
+              contains('SpeculativeDecodingConfig.mtp(draftModel:'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('omits the MTP layer hint when an external drafter is supplied', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(
+              draftModelPath: 'draft.gguf',
+            ),
+          ),
+        ),
+        throwsA(
+          isA<LlamaSpeculativeDecodingUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('MTP layers')),
+          ),
+        ),
+      );
+    });
+
+    test('omits the MTP layer hint for n-gram-only speculation', () {
+      expect(
+        () => service.debugThrowSpeculativeInitFailureForTesting(
+          const GenerationParams(
+            speculativeDecodingConfig: SpeculativeDecodingConfig.ngramSimple(),
+          ),
+        ),
+        throwsA(
+          isA<LlamaSpeculativeDecodingUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            isNot(contains('MTP layers')),
+          ),
+        ),
+      );
+    });
+
     test('reports DSpark native version skew as a typed failure', () {
       expect(
         () => service.debugThrowSpeculativeInitFailureForTesting(
@@ -1674,7 +1743,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaUnsupportedException>()
+          isA<LlamaSpeculativeDecodingUnsupportedException>()
               .having(
                 (error) => error.message,
                 'message',
@@ -3312,6 +3381,17 @@ void main() {
         'layers. To bundle it, add cuda to the llamadart_native_backends '
         'hook user-define in your app pubspec.yaml.',
       );
+      final context = service.createContext(
+        handle,
+        const ModelParams(contextSize: 512),
+      );
+      final report = service.getLoadReport(context)!;
+      expect(report.device, ComputeDevice.cpu);
+      expect(
+        report.adjustments.single.kind,
+        LlamaLoadAdjustmentKind.gpuBackendUnavailable,
+      );
+      expect(report.adjustments.single.message, records.single.message);
     });
 
     group('whose module is bundled but offers no device', () {
@@ -3367,6 +3447,17 @@ void main() {
           'failed to load or found no usable device, so the model loaded on '
           'CPU with 0 GPU layers.',
         );
+        final context = service.createContext(
+          handle,
+          const ModelParams(contextSize: 512),
+        );
+        final report = service.getLoadReport(context)!;
+        expect(report.device, ComputeDevice.cpu);
+        expect(
+          report.adjustments.single.kind,
+          LlamaLoadAdjustmentKind.gpuBackendUnavailable,
+        );
+        expect(report.adjustments.single.message, records.single.message);
       });
 
       test('does not warn when no layer was requested on the GPU', () {
@@ -4599,6 +4690,13 @@ void main() {
           simulatorWarnings().single,
           contains('preferredBackend metal was requested'),
         );
+        final report = service.getLoadReport(context)!;
+        expect(report.device, ComputeDevice.cpu);
+        expect(
+          report.adjustments.single.kind,
+          LlamaLoadAdjustmentKind.gpuBackendUnavailable,
+        );
+        expect(report.adjustments.single.message, simulatorWarnings().single);
         expect(
           _readPrivateForTesting<Map<int, bool>>(
             service,
@@ -7688,10 +7786,88 @@ void main() {
                 )[context]!;
             expect(params.op_offload, isFalse);
             expect(params.offload_kqv, isFalse);
+            final report = automatic.getLoadReport(context)!;
+            expect(report.device, ComputeDevice.cpu);
+            expect(report.gpuLayers, 0);
+            expect(
+              report.adjustments.single.kind,
+              LlamaLoadAdjustmentKind.gpuDeviceRefused,
+            );
+            expect(
+              report.adjustments.single.message,
+              contains('driver 2150252615'),
+            );
           },
           testOn: 'mac-os',
         );
       }
+
+      test(
+        'Android PowerVR refusal is reported for an automatic Vulkan load',
+        () {
+          const name = 'PowerVR C-Series CXTP-48-1536 MC1';
+          const facts = VulkanDeviceFacts(
+            name: name,
+            deviceType: 1,
+            instanceApiVersion: vulkan13,
+            apiVersion: vulkan13,
+            subgroupSize: 32,
+            vendorId: 0x1010,
+          );
+          final service = serviceWith(
+            [entry('Vulkan0', description: name, type: igpuType)],
+            [facts],
+            isAndroid: true,
+          );
+          const params = ModelParams(
+            contextSize: 64,
+            preferredBackend: GpuBackend.metal,
+          );
+          final model = service.loadModel(modelPath, params);
+          final context = service.createContext(model, params);
+          final report = service.getLoadReport(context)!;
+
+          expect(report.device, ComputeDevice.cpu);
+          expect(report.gpuLayers, 0);
+          expect(
+            report.adjustments.single.kind,
+            LlamaLoadAdjustmentKind.gpuDeviceRefused,
+          );
+          expect(report.adjustments.single.message, contains(name));
+        },
+        testOn: 'mac-os',
+      );
+
+      test(
+        'Android automatic CPU policy only adjusts a request for GPU layers',
+        () {
+          final service = LlamaCppService(isAndroid: true);
+          addTearDown(service.dispose);
+          const automatic = ModelParams(contextSize: 64);
+          for (final (params, reasons) in [
+            (automatic, [LlamaLoadAdjustmentKind.platformDefaultCpu]),
+            (automatic.copyWith(gpuLayers: 0), <LlamaLoadAdjustmentKind>[]),
+            (
+              automatic.copyWith(device: ComputeDevice.cpu),
+              <LlamaLoadAdjustmentKind>[],
+            ),
+          ]) {
+            final model = service.loadModel(modelPath, params);
+            final context = service.createContext(model, params);
+            final report = service.getLoadReport(context)!;
+            expect(report.requestedDevice, params.device);
+            expect(report.device, ComputeDevice.cpu);
+            expect(report.backendName, 'CPU');
+            expect(report.gpuLayers, 0);
+            expect(report.contextSize, service.getContextSize(context));
+            expect(report.isProvisional, isFalse);
+            expect(report.adjustments.map((item) => item.kind), reasons);
+            service.freeModel(model);
+            expect(service.getLoadReport(context), isNull);
+          }
+          expect(warnings, isEmpty);
+        },
+      );
 
       Matcher noVulkanWarning() => isNot(contains(contains('Vulkan 1.2')));
 
@@ -7797,12 +7973,18 @@ void main() {
             [maliOld],
           );
 
-          service.loadModel(
-            modelPath,
-            ModelParams(contextSize: 64, device: device),
-          );
+          final params = ModelParams(contextSize: 64, device: device);
+          final model = service.loadModel(modelPath, params);
+          final context = service.createContext(model, params);
 
           expect(service.getResolvedGpuLayers(), greaterThan(0));
+          final report = service.getLoadReport(context)!;
+          expect(report.device, ComputeDevice.gpu);
+          expect(
+            report.adjustments.single.kind,
+            LlamaLoadAdjustmentKind.gpuDeviceExcluded,
+          );
+          expect(report.adjustments.single.message, contains('on CUDA0'));
           expect(
             warnings,
             contains(

@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 15;
+const int validationCatalogVersion = 17;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -21,6 +21,7 @@ const validationFeatures = {
   'tool_result_media': 1,
   'next_token_scoring': 1,
   'sampler_controls': 1,
+  'multimodal_chat': 1,
 };
 
 /// Feature selectors that catalogs before 8 do not declare.
@@ -103,6 +104,9 @@ const validationFixtures = <String, Map<String, Object>>{
   'tool_result_media': toolResultMediaFixture,
   'next_token_scoring': nextTokenScoringFixture,
   'sampler_controls': samplerControlsFixture,
+  'native_sampler_tokens': nativeSamplerTokensFixture,
+  'generated_token_logprobs': generatedTokenLogprobsFixture,
+  'multimodal_chat': multimodalChatFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -255,6 +259,8 @@ const extendedValidationCases = [
   ...toolResultMediaValidationCases,
   ...nextTokenScoringValidationCases,
   ...samplerControlValidationCases,
+  ...nativeSamplerTokenValidationCases,
+  ...multimodalChatValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -275,7 +281,11 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    samplerControlValidationCases.any((definition) => definition.id == id)
+    multimodalChatValidationCases.any((definition) => definition.id == id)
+    ? catalogVersion >= 17
+    : isNativeSamplerTokenCase(id)
+    ? catalogVersion >= 16
+    : samplerControlValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 15
     : id == 'P05.identity'
     ? catalogVersion >= 14
@@ -847,11 +857,13 @@ const nextTokenScoringValidationCases = [
 ];
 
 /// Greedy and seeded generation settings for the public sampler controls.
+const _samplerPrompt =
+    'Once upon a time, there was a little girl named Lily. She loved to play with her ball.';
+
 /// Every case decodes with top-K and top-P disabled, so only the control under
 /// test differs from its greedy baseline.
 const samplerControlsFixture = <String, Object>{
-  'prompt':
-      'Once upon a time, there was a little girl named Lily. She loved to play with her ball.',
+  'prompt': _samplerPrompt,
   'max_tokens': 48,
   'seeds': [1, 2, 3, 4],
   'sampling_temperature': 1.5,
@@ -894,5 +906,165 @@ const samplerControlValidationCases = [
     'G05.thinking_budget',
     ['sampler_controls'],
     ['sampler_controls'],
+  ),
+];
+
+/// Token IDs observed on the locked Stories15M CPU profile.
+const nativeSamplerTokensFixture = <String, Object>{
+  'prompt': _samplerPrompt,
+  'max_tokens': 12,
+  'frequency_penalty': 2.0,
+  'penalty_last_n': 8,
+  'bias_token': 2296,
+  'logit_bias': 8.0,
+  'greedy': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    304,
+    1708,
+    411,
+    902,
+  ],
+  'frequency': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    5377,
+    304,
+    1708,
+    411,
+    902,
+    8287,
+    297,
+  ],
+  'short_history': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    411,
+    902,
+    16823,
+    29889,
+  ],
+  'biased': [2296, 723, 3183, 372, 701, 297, 278, 4799, 322, 4380, 372, 29889],
+};
+
+/// Token-level sampler obligations introduced in catalog 16.
+const nativeSamplerTokenValidationCases = [
+  ValidationCaseDefinition(
+    'G06.frequency_penalty',
+    ['sampler_controls'],
+    ['native_sampler_tokens'],
+  ),
+  ValidationCaseDefinition(
+    'G07.penalty_last_n',
+    ['sampler_controls'],
+    ['native_sampler_tokens'],
+  ),
+  ValidationCaseDefinition(
+    'G08.logit_bias',
+    ['sampler_controls'],
+    ['native_sampler_tokens'],
+  ),
+  ValidationCaseDefinition(
+    'G09.token_logprobs',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'generated_token_logprobs'],
+  ),
+];
+
+/// Whether this case uses generation-time sampled token IDs.
+bool isNativeSamplerTokenCase(String id) =>
+    nativeSamplerTokenValidationCases.any((definition) => definition.id == id);
+
+/// Greedy sampled tokens and ordered raw-distribution alternatives on Stories15M.
+/// Each row records token ID, token text and natural-log probability.
+const generatedTokenLogprobsFixture = <String, Object>{
+  'top_logprobs': 3,
+  'tolerance': 0.01,
+  'positions': [
+    [
+      [3118, ' One', -0.16010924],
+      [2296, ' She', -2.31347533],
+      [7569, ' Every', -4.08743926],
+    ],
+    [
+      [2462, ' day', -0.02525624],
+      [6575, ' sun', -3.84236440],
+      [7375, ' hot', -6.66094788],
+    ],
+    [
+      [29892, ',', -0.00008978],
+      [1183, ' she', -9.96799483],
+      [1550, ' while', -11.33083548],
+    ],
+  ],
+};
+
+/// Fixed user media and text-only controls for the native chat profile.
+const multimodalChatFixture = <String, Object>{
+  'case_timeout_ms': 180000,
+  'no_media_answer': 'missing',
+  'image_prompt':
+      'What is the main color of the attached image? Reply with one word. '
+      'If there is no image, reply with MISSING.',
+  'audio_prompt':
+      'If there is no audio attached, reply with MISSING. Otherwise, choose '
+      'which password you hear: BANANA or PENGUIN. Reply with one word only.',
+  'image_trials': [
+    {
+      'answer': 'red',
+      'sha256':
+          '67a3791b2963b67d0d449feabd9bd556ab8fa7cbe4f5640246df264f89d8de0d',
+    },
+    {
+      'answer': 'blue',
+      'sha256':
+          '1599912d72d73c6e4d3cc0e70b265bfb045513ac8e2bde155e22553d3f4d3b32',
+    },
+  ],
+  'audio_trials': [
+    {
+      'answer': 'banana',
+      'sha256':
+          '00cd400dd0e353365de7e3c7762fbc4a79633838c7f78d35f2f86162553b5f14',
+    },
+    {
+      'answer': 'penguin',
+      'sha256':
+          'f04332f979e4ea4adfea189e8b0b96698974136c85d35a8f582ddb6c629941b4',
+    },
+  ],
+};
+
+/// Selected by the dedicated native chat profile from catalog 17.
+const multimodalChatValidationCases = [
+  ValidationCaseDefinition(
+    'V01.image',
+    ['multimodal_chat'],
+    ['multimodal_chat'],
+  ),
+  ValidationCaseDefinition(
+    'V02.audio',
+    ['multimodal_chat'],
+    ['multimodal_chat'],
+  ),
+  ValidationCaseDefinition(
+    'V03.projector',
+    ['multimodal_chat'],
+    ['multimodal_chat'],
   ),
 ];

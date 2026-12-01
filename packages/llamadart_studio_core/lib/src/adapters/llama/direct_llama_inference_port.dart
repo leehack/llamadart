@@ -24,7 +24,7 @@ part 'direct_llama_inference_helpers.dart';
 /// Production [StudioInferencePort] powered directly by `llamadart`'s
 /// [LlamaEngine], [ChatSession], [LlamaStructuredOutput], and tool loop.
 class DirectLlamaInferencePort
-    implements StudioInferencePort, SharedLlamaEngineProvider {
+    implements StudioChatPrefixPreparation, SharedLlamaEngineProvider {
   /// Creates a [DirectLlamaInferencePort].
   DirectLlamaInferencePort({
     LlamaBackend? backend,
@@ -49,6 +49,10 @@ class DirectLlamaInferencePort
   bool _cancelRequested = false;
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
+  bool _canPrepareChatPrefix = false;
+  bool _speculativeFallbackActive = false;
+  int _prefixEpoch = 0;
+  TextGenerationTask? _prefixTask;
 
   /// Underlying `llamadart` [LlamaEngine] (exposed for lifecycle diagnostics;
   /// shared callers should coordinate access via [SharedLlamaEngineProvider]).
@@ -74,9 +78,31 @@ class DirectLlamaInferencePort
   ) async {
     _acquireBusySlot(label);
     try {
+      await _cancelChatPrefix();
       return await action(_engine);
     } finally {
+      await _finishEngineOperation();
+    }
+  }
+
+  Future<void> _finishEngineOperation() async {
+    try {
+      await _refreshLoadReport();
+    } finally {
       _releaseBusySlot();
+    }
+  }
+
+  Future<void> _refreshLoadReport() async {
+    if (!isEngineReady || !_runtimeStore.state.isReady) return;
+
+    // LiteRT-LM can settle on a different device during its first generation.
+    final loadReport = await _safeLoadReport();
+    if (loadReport != null) {
+      _runtimeStore.update(
+        (StudioRuntimeSnapshot s) =>
+            s.isReady ? s.copyWith(loadReport: loadReport) : s,
+      );
     }
   }
 
@@ -105,6 +131,7 @@ class DirectLlamaInferencePort
   }
 
   Future<void> _cancelAndDrainActiveOperation() async {
+    await _cancelChatPrefix();
     final done = _activeOperationDone;
     if (done == null) {
       return;
@@ -113,6 +140,82 @@ class DirectLlamaInferencePort
     try {
       await done.future.timeout(const Duration(seconds: 5));
     } catch (_) {}
+  }
+
+  @override
+  bool get supportsChatPrefixPreparation =>
+      _canPrepareChatPrefix && isEngineReady;
+
+  @override
+  bool get speculativeFallbackActive => _speculativeFallbackActive;
+
+  @override
+  void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false}) {
+    final epoch = ++_prefixEpoch;
+    final previous = _prefixTask;
+    previous?.cancel();
+    if (systemPrompt == null || !_isIdleForPrefix) return;
+    unawaited(
+      _prepareChatPrefix(systemPrompt, enableThinking, epoch, previous),
+    );
+  }
+
+  bool get _isIdleForPrefix =>
+      supportsChatPrefixPreparation && !isBusy && !_lifecycleLock.locked;
+
+  Future<void> _prepareChatPrefix(
+    String systemPrompt,
+    bool enableThinking,
+    int epoch,
+    TextGenerationTask? previous,
+  ) async {
+    if (previous != null) await previous.done;
+    if (epoch != _prefixEpoch || !_isIdleForPrefix) return;
+    const marker = 'Studio prefix preparation placeholder 8642';
+    try {
+      // Some templates require a user turn or put the system text inside it.
+      // Keep only the text before the placeholder, and let llama.cpp match IDs.
+      final rendered = await _engine.chatTemplate(
+        [
+          LlamaChatMessage.fromText(
+            role: LlamaChatRole.system,
+            text: systemPrompt,
+          ),
+          const LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: marker,
+          ),
+        ],
+        enableThinking: enableThinking,
+        addAssistant: false,
+        includeTokenCount: false,
+      );
+      if (epoch != _prefixEpoch || !_isIdleForPrefix) return;
+      final systemStart = rendered.prompt.indexOf(systemPrompt);
+      if (systemStart < 0) return;
+      final boundary = rendered.prompt.indexOf(
+        marker,
+        systemStart + systemPrompt.length,
+      );
+      if (boundary < 0) return;
+      final task = _engine.generateTask(
+        rendered.prompt.substring(0, boundary),
+        params: const GenerationParams(maxTokens: 0),
+      );
+      _prefixTask = task;
+      await task.done;
+      if (identical(_prefixTask, task)) _prefixTask = null;
+    } catch (_) {
+      // Unsupported templates must leave ordinary generation available.
+    }
+  }
+
+  Future<void> _cancelChatPrefix() async {
+    _prefixEpoch++;
+    final task = _prefixTask;
+    if (task == null) return;
+    task.cancel();
+    await task.done;
   }
 
   @override
@@ -152,6 +255,7 @@ class DirectLlamaInferencePort
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     final projectorSource = assets.companionSources['projector'];
     await _loadInternal(
@@ -159,6 +263,7 @@ class DirectLlamaInferencePort
       model: LlamaModel(assets.primarySource, projector: projectorSource),
       settings: settings,
       isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
     );
   }
 
@@ -185,8 +290,11 @@ class DirectLlamaInferencePort
     required LlamaModel model,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) {
     return _lifecycleLock.synchronized(() async {
+      _canPrepareChatPrefix = false;
+      _speculativeFallbackActive = false;
       await _cancelAndDrainActiveOperation();
 
       _runtimeStore.update(
@@ -194,6 +302,8 @@ class DirectLlamaInferencePort
           phase: StudioEnginePhase.loading,
           activeDescriptor: descriptor,
           activeModelLabel: descriptor.name,
+          clearLoadReport: true,
+          clearAutoTunedFromContextSize: true,
           clearLoadProgress: true,
           statusMessage: 'Initializing ${descriptor.name}...',
           clearErrorMessage: true,
@@ -259,6 +369,13 @@ class DirectLlamaInferencePort
         final devices = await _safeDevices();
         final metadata = await _safeMetadata();
         final perf = await _safePerf();
+        final loadReport = await _safeLoadReport();
+
+        // Only admit a model architecture qualified for native prefix reuse.
+        _canPrepareChatPrefix =
+            !isWeb &&
+            capabilities.runtime == LlamaRuntime.llamaCpp &&
+            metadata['general.architecture'] == 'gemma4';
 
         _runtimeStore.set(
           StudioRuntimeSnapshot(
@@ -270,6 +387,8 @@ class DirectLlamaInferencePort
             capabilities: capabilities,
             resolvedContextSize: resolvedCtx,
             resolvedGpuLayers: resolvedLayers,
+            loadReport: loadReport,
+            autoTunedFromContextSize: autoTunedFromContextSize,
             loadedEngineSignature: tunedSettings.engineLoadSignature(
               isWeb: isWeb,
             ),
@@ -299,6 +418,8 @@ class DirectLlamaInferencePort
   @override
   Future<void> unloadModel() {
     return _lifecycleLock.synchronized(() async {
+      _canPrepareChatPrefix = false;
+      _speculativeFallbackActive = false;
       await _cancelAndDrainActiveOperation();
       if (!_engine.isReady) {
         _runtimeStore.update(
@@ -307,6 +428,8 @@ class DirectLlamaInferencePort
             clearActiveDescriptor: true,
             clearActiveModelLabel: true,
             clearCapabilities: true,
+            clearLoadReport: true,
+            clearAutoTunedFromContextSize: true,
             clearLoadedEngineSignature: true,
             clearPerfContext: true,
             clearErrorMessage: true,
@@ -351,27 +474,33 @@ class DirectLlamaInferencePort
     _acquireBusySlot('Chat / Agent generation');
     _cancelRequested = false;
     try {
+      await _cancelChatPrefix();
+      if (_cancelRequested) return;
       yield* _streamTurnBody(request);
     } finally {
-      _releaseBusySlot();
+      await _finishEngineOperation();
     }
   }
 
   Stream<StudioTurnEvent> _streamTurnBody(StudioTurnRequest request) async* {
     final snapshot = _runtimeStore.state;
     final capabilities = snapshot.capabilities ?? await _engine.capabilities;
-    final baseGenParams = request.settings.toGenerationParams(
+    final requestedGenParams = request.settings.toGenerationParams(
       capabilities: capabilities,
     );
+    // llama.cpp clears the KV cache before a speculative attempt fails, which
+    // would wipe the prewarmed prefix on every later turn.
+    final baseGenParams = _speculativeFallbackActive
+        ? requestedGenParams.copyWith(
+            speculativeDecoding: false,
+            clearSpeculativeDecodingConfig: true,
+          )
+        : requestedGenParams;
 
-    final promptSegments = <String>[
-      if (request.systemPrompt.trim().isNotEmpty) request.systemPrompt.trim(),
-      if (request.extraSystemContext.trim().isNotEmpty)
-        request.extraSystemContext.trim(),
-    ];
-    final systemPromptText = promptSegments.isEmpty
-        ? null
-        : promptSegments.join('\n\n');
+    final systemPromptText = StudioTurnRequest.joinSystemPrompt(
+      request.systemPrompt,
+      request.extraSystemContext,
+    );
     final effectiveMaxContext =
         snapshot.resolvedContextSize ?? request.settings.contextSize;
 
@@ -627,6 +756,9 @@ class DirectLlamaInferencePort
               (genParams.speculativeDecoding ||
                   genParams.speculativeDecodingConfig != null)) {
             retriedWithoutSpeculative = true;
+            if (error is LlamaSpeculativeDecodingUnsupportedException) {
+              _speculativeFallbackActive = true;
+            }
             genParams = genParams.copyWith(
               speculativeDecoding: false,
               clearSpeculativeDecodingConfig: true,
@@ -635,6 +767,23 @@ class DirectLlamaInferencePort
                   ? ThinkingBudget(maxTokens: effectiveBudgetTokens)
                   : null,
             );
+            if (error is LlamaSpeculativeDecodingUnsupportedException &&
+                error.strategies.contains(SpeculativeDecodingStrategy.mtp)) {
+              final mode = request.settings.speculativeMode;
+              final gemma4Gguf =
+                  snapshot.activeDescriptor?.format == ModelFormat.gguf &&
+                  snapshot.metadata['general.architecture'] == 'gemma4';
+              yield StudioSpeculativeFallbackEvent(
+                mode,
+                hint: mode == StudioSpeculativeMode.mtp && gemma4Gguf
+                    ? 'Standard Gemma 4 target GGUFs lack embedded MTP layers and '
+                          'need a compatible external drafter, such as '
+                          'unsloth/gemma-4-E2B-it-GGUF/mtp-gemma-4-E2B-it.gguf for E2B. '
+                          'On Pixel 9 Pro, Gemma 4 E2B measured 15.7 tok/s with '
+                          'plain decoding and 10.5–13.2 tok/s with MTP.'
+                    : null,
+              );
+            }
             continue;
           }
           if (roundGeneratedTokens == 0 &&
@@ -946,7 +1095,8 @@ class DirectLlamaInferencePort
     final perf = await _safePerf();
     if (perf != null) {
       _runtimeStore.update(
-        (StudioRuntimeSnapshot s) => s.copyWith(perfContext: perf),
+        (StudioRuntimeSnapshot s) =>
+            s.isReady ? s.copyWith(perfContext: perf) : s,
       );
     }
 

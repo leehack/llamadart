@@ -11,6 +11,7 @@ import 'case_catalog.dart';
 import 'embedding_backend.dart';
 import 'inflight_evidence.dart';
 import 'manifest.dart';
+import 'multimodal_chat_evidence.dart';
 import 'npu_evidence.dart';
 import 'runtime_environment.dart';
 import 'sampler_evidence.dart';
@@ -22,6 +23,7 @@ import 'tool_result_media_evidence.dart';
 
 part 'decision_runner.dart';
 part 'embedding_runner.dart';
+part 'multimodal_chat_runner.dart';
 part 'sampler_runner.dart';
 part 'scoring_runner.dart';
 part 'state_runner.dart';
@@ -82,6 +84,7 @@ abstract interface class ValidationEngine {
 class PublicValidationEngine
     with
         _PublicDecisionValidation,
+        _PublicMultimodalChatValidation,
         _PublicStructuredValidation,
         _PublicSamplerValidation,
         _PublicStateValidation,
@@ -125,9 +128,9 @@ class PublicValidationEngine
     requireValidationRuntimeEnvironment();
     _recordStateUsage = profile.focusFeatures.contains('state_persistence');
     profile.requireRunnable(verifiedAndroidNpuHost: npu != null, web: isWeb);
-    if (profile.toolResultProjector != null && projector == null) {
+    if (profile.chatProjector != null && projector == null) {
       throw LlamaUnsupportedException(
-        'Profile ${profile.id} locks a vision projector that this host did '
+        'Profile ${profile.id} locks a media projector that this host did '
         'not prepare; run it with validation.dart local.',
       );
     }
@@ -585,6 +588,7 @@ class ValidationRunner {
     this.caseTimeout = const Duration(seconds: 60),
     this.decisionReference,
     this.embeddingAssets,
+    this.multimodalChatAudio,
     this.stateWorkspaceFactory,
   });
 
@@ -604,6 +608,9 @@ class ValidationRunner {
   /// Versioned embedding fixture bytes, verified before every embedding case.
   final Map<String, Uint8List>? embeddingAssets;
 
+  /// Versioned synthetic WAV bytes supplied by the native host.
+  final Map<String, Uint8List>? multimodalChatAudio;
+
   /// Cases that reload the model and generate within one deadline.
   static const engineReloadCaseIds = {
     'C09.reload',
@@ -615,11 +622,18 @@ class ValidationRunner {
   /// Deadline applied to [id]. The profile override, when declared, applies to
   /// [engineReloadCaseIds] and to the [firstUse] case that follows `C01.load`.
   /// The embedding pack instead locks a deadline for every selected case.
-  Duration caseDeadline(String id, {bool firstUse = false}) =>
-      profile.embeddingCaseTimeout ??
-      (firstUse || engineReloadCaseIds.contains(id)
-          ? profile.engineCreateCaseTimeout ?? caseTimeout
-          : caseTimeout);
+  Duration caseDeadline(String id, {bool firstUse = false}) {
+    if (profile.isMultimodalChat && id.startsWith('V')) {
+      return Duration(
+        milliseconds: multimodalChatFixture['case_timeout_ms'] as int,
+      );
+    }
+    return profile.embeddingCaseTimeout ??
+        (firstUse || engineReloadCaseIds.contains(id)
+            ? profile.engineCreateCaseTimeout ?? caseTimeout
+            : caseTimeout);
+  }
+
   var _sequence = 0;
   var _cancelled = false;
   bool _closed = false;
@@ -1415,6 +1429,7 @@ class ValidationRunner {
     if (id.startsWith('G')) return _samplerCase(id);
     if (id.startsWith('T')) return _tokenizationCase(id);
     if (id.startsWith('M')) return _toolResultMediaCase(id);
+    if (id.startsWith('V')) return _multimodalChatCase(id);
     if (profile.nativeReference &&
         [
           'C02.generate',

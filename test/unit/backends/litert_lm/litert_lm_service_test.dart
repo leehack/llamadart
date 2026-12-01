@@ -4190,6 +4190,93 @@ void main() {
       expect(gpu.lastNumberOfThreads, isNull);
     });
 
+    test(
+      'load report stays provisional through the GPU attempt and CPU retry',
+      () async {
+        if (skipWithoutGpu()) return;
+        const params = ModelParams(
+          preferredBackend: GpuBackend.metal,
+          numberOfThreads: 4,
+        );
+        final gpu = _FakeLiteRtLmRuntimeClient(
+          blockInitialize: true,
+          initializeError: LiteRtLmEngineCreateError('delegate init failed.'),
+        );
+        final cpu = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+        final clients = [gpu, cpu, _FakeLiteRtLmRuntimeClient()].iterator;
+        final service = LiteRtLmService(
+          clientFactory: () {
+            clients.moveNext();
+            return clients.current;
+          },
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        expect(service.getLoadReport(context)!.isProvisional, isTrue);
+
+        final tokenization = service.tokenize(model, 'hi', true);
+        try {
+          await gpu.initializeStarted.future;
+          final pendingGpu = service.getLoadReport(context)!;
+          expect(pendingGpu.isProvisional, isTrue);
+          expect(pendingGpu.device, ComputeDevice.gpu);
+          expect(pendingGpu.threads, isNull);
+          gpu.completeInitialize();
+
+          await cpu.initializeStarted.future;
+          final pendingRetry = service.getLoadReport(context)!;
+          expect(pendingRetry.isProvisional, isTrue);
+        } finally {
+          gpu.completeInitialize();
+          cpu.completeInitialize();
+          await tokenization;
+        }
+
+        final report = service.getLoadReport(context)!;
+        expect(report.isProvisional, isFalse);
+        expect(report.device, ComputeDevice.cpu);
+        expect(report.threads, 4);
+        expect(report.threadsBatch, isNull);
+        expect(
+          report.adjustments.single.kind,
+          api.LlamaLoadAdjustmentKind.gpuEngineFallback,
+        );
+        expect(report.adjustments.single.message, contains('CPU'));
+        service.freeModel(model);
+        expect(service.getLoadReport(context), isNull);
+        const reloadParams = ModelParams(device: ComputeDevice.cpu);
+        final reload = await service.loadModel(modelFile.path, reloadParams);
+        final reloadContext = service.createContext(reload, reloadParams);
+        expect(service.getLoadReport(reloadContext)!.adjustments, isEmpty);
+        expect(service.getLoadReport(reloadContext)!.isProvisional, isTrue);
+        await service.tokenize(reload, 'hi', true);
+        expect(service.getLoadReport(reloadContext)!.isProvisional, isFalse);
+        expect(service.getLoadReport(reloadContext)!.threads, isNull);
+      },
+    );
+
+    test('a GPU load report omits unapplied threads', () async {
+      if (skipWithoutGpu()) return;
+      const params = ModelParams(device: ComputeDevice.gpu, numberOfThreads: 4);
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(clientFactory: () => client);
+      addTearDown(service.dispose);
+
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      await service.tokenize(model, 'hi', true);
+
+      final report = service.getLoadReport(context)!;
+      expect(report.requestedDevice, ComputeDevice.gpu);
+      expect(report.device, ComputeDevice.gpu);
+      expect(report.threads, isNull);
+      expect(report.threadsBatch, isNull);
+      expect(report.adjustments, isEmpty);
+      expect(report.isProvisional, isFalse);
+    });
+
     test('auto GPU ignores tuning for other LiteRT-LM backends', () async {
       if (skipWithoutGpu()) return;
       const params = LiteRtLmModelParams(
@@ -7522,6 +7609,39 @@ void main() {
     }, testOn: '!windows');
   });
 
+  test('an NPU load report warns that placement is unverified', () async {
+    final client = _FakeLiteRtLmRuntimeClient();
+    final service = _NpuLoadReportService(() => client);
+    addTearDown(service.dispose);
+    const params = ModelParams(
+      liteRtLmBackend: LiteRtLmBackendPreference.npu,
+      numberOfThreads: 4,
+    );
+    final model = await service.loadModel(modelFile.path, params);
+    final context = service.createContext(model, params);
+    final provisional = service.getLoadReport(context)!;
+    expect(provisional.isProvisional, isTrue);
+    expect(
+      provisional.adjustments.single.message,
+      contains('for initialization'),
+    );
+    await service.tokenize(model, 'hi', true);
+
+    final report = service.getLoadReport(context)!;
+    expect(report.device, ComputeDevice.npu);
+    expect(report.isProvisional, isFalse);
+    expect(report.threads, isNull);
+    expect(report.threadsBatch, isNull);
+    expect(
+      report.adjustments.single.kind,
+      api.LlamaLoadAdjustmentKind.devicePlacementUnverified,
+    );
+    expect(
+      report.adjustments.single.message,
+      allOf(contains('initialized with NPU selected'), contains('issues/2398')),
+    );
+  });
+
   test('passes LiteRT-LM runtime tuning options to the client', () async {
     final fakeClient = _FakeLiteRtLmRuntimeClient();
     final service = LiteRtLmService(clientFactory: () => fakeClient);
@@ -7560,6 +7680,12 @@ void main() {
       expect(fakeClient.lastParallelFileSectionLoading, isFalse);
       expect(fakeClient.lastDispatchLibDir, isNull);
       expect(fakeClient.lastNumberOfThreads, 4);
+      final report = service.getLoadReport(contextHandle)!;
+      expect(report.device, ComputeDevice.cpu);
+      expect(report.threads, fakeClient.lastNumberOfThreads);
+      expect(report.threadsBatch, isNull);
+      expect(report.isProvisional, isFalse);
+      expect(report.adjustments, isEmpty);
     } finally {
       service.dispose();
     }
@@ -9367,6 +9493,14 @@ String _expectedAutoLiteRtLmBackend() {
   return 'cpu';
 }
 
+class _NpuLoadReportService extends LiteRtLmService {
+  _NpuLoadReportService(LiteRtLmRuntimeClient Function() clientFactory)
+    : super(clientFactory: clientFactory);
+
+  @override
+  List<String> getAvailableBackendInfo() => [liteRtLmNpuBackend];
+}
+
 class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   LiteRtLmNativeSettlement settlement = LiteRtLmNativeSettlement.settled;
 
@@ -9497,6 +9631,10 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     }
     final error = initializeError;
     if (error != null) {
+      final blocker = _initializeBlocker;
+      if (blocker != null) {
+        return blocker.future.then<void>((_) => throw error);
+      }
       throw error;
     }
     return _initializeBlocker?.future ?? Future<void>.value();

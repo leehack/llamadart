@@ -6,11 +6,13 @@ import 'package:meta/meta.dart';
 import '../../domain/studio_conversation.dart';
 import '../../domain/studio_message.dart';
 import '../../domain/studio_preset.dart';
+import '../../domain/studio_settings.dart';
 import '../../ports/conversation_store.dart';
 import '../../ports/inference_port.dart';
 import '../../ports/studio_context_ports.dart';
 import '../../reactive/state_store.dart';
 import '../../services/conversation_codec.dart';
+import '../stream_reveal_pacer.dart';
 
 part 'chat_workspace_state.dart';
 
@@ -25,6 +27,7 @@ class ChatWorkspaceController {
     required StudioSettingsWriter shellController,
     StudioMcpToolProvider? mcpManager,
     StudioSkillContextProvider? skillRegistry,
+    Stream<StudioSettings>? settingsUpdates,
     Future<bool> Function()? ensureModelReady,
     String? Function()? workspaceInstructionsProvider,
   }) : _conversations = conversationStore,
@@ -32,6 +35,7 @@ class ChatWorkspaceController {
        _shell = shellController,
        _mcp = mcpManager,
        _skills = skillRegistry,
+       _settingsUpdates = settingsUpdates,
        _ensureModelReady = ensureModelReady,
        _workspaceInstructionsProvider = workspaceInstructionsProvider;
 
@@ -40,6 +44,7 @@ class ChatWorkspaceController {
   final StudioSettingsWriter _shell;
   final StudioMcpToolProvider? _mcp;
   final StudioSkillContextProvider? _skills;
+  final Stream<StudioSettings>? _settingsUpdates;
   final Future<bool> Function()? _ensureModelReady;
   final String? Function()? _workspaceInstructionsProvider;
 
@@ -52,20 +57,95 @@ class ChatWorkspaceController {
   /// Maximum `AGENTS.md` characters injected when `includeWorkspaceContextInChat` is enabled.
   static const int maxChatWorkspaceContextChars = 3600;
 
-  static const Duration _streamPublishInterval = Duration(milliseconds: 40);
-
   final Map<String?, String> _drafts = <String?, String>{};
   int _idCounter = 0;
   int _turnEpoch = 0;
   bool _awaitingModel = false;
   final Set<String> _deletedConversationIds = <String>{};
-  Timer? _streamFlushTimer;
-  ActiveTurnStreamState? _pendingStreamState;
-  DateTime? _lastStreamEmitAt;
+  late final StreamRevealPacer _streamPacer = StreamRevealPacer(
+    _activeStreamStore.set,
+  );
   bool _disposed = false;
   Future<void>? _disposal;
   StreamSubscription<StudioTurnEvent>? _turnSubscription;
   Completer<void>? _turnStreamDone;
+  final _prefixSubscriptions = <StreamSubscription<Object?>>[];
+  ({String? system, bool thinking, int contextSize})? _preparedPrefix;
+  bool _preparePrefixUntilSend = false;
+
+  /// Schedules optional prefix preparation after an explicit model load.
+  void prepareChatPrefixAfterLoad() {
+    final inference = _inference;
+    if (_disposed ||
+        state.isSubmitting ||
+        _activeStreamStore.state.isGenerating ||
+        inference is! StudioChatPrefixPreparation ||
+        !inference.supportsChatPrefixPreparation) {
+      return;
+    }
+    if (_prefixSubscriptions.isEmpty) {
+      _prefixSubscriptions.addAll([
+        _store.stream.listen((_) => _refreshChatPrefix()),
+        _inference.runtimeStore.select((state) => state.isReady).listen((
+          ready,
+        ) {
+          if (!ready) _stopPreparingChatPrefix();
+        }),
+        if (_skills case final skills?)
+          skills.store.stream.listen((_) => _refreshChatPrefix()),
+        if (_settingsUpdates case final settingsUpdates?)
+          settingsUpdates.listen((_) => _refreshChatPrefix()),
+      ]);
+    }
+    _preparePrefixUntilSend = true;
+    _preparedPrefix = null;
+    _refreshChatPrefix();
+  }
+
+  void _refreshChatPrefix() {
+    if (!_inference.runtimeStore.state.isReady) return;
+    final inference = _inference as StudioChatPrefixPreparation;
+    final conversation = state.activeConversation;
+    // Plain decoding after a speculative fallback reuses a prefix, so an empty
+    // chat is worth preparing even after the first Send ended the post-load
+    // warmup.
+    final fallbackKnown = inference.speculativeFallbackActive;
+    final awaitingFirstTurn = conversation?.activeBranch.isEmpty ?? false;
+    if (!_preparePrefixUntilSend && !(fallbackKnown && awaitingFirstTurn)) {
+      return;
+    }
+    final settings = _shell.currentSettings;
+    final canPrepare =
+        conversation != null &&
+        !settings.includeWorkspaceContextInChat &&
+        (settings.speculativeMode == StudioSpeculativeMode.off ||
+            fallbackKnown) &&
+        state.pendingAttachments.isEmpty &&
+        !conversation.activeBranch.any(
+          (message) => message.attachments.isNotEmpty,
+        );
+    final system = canPrepare
+        ? StudioTurnRequest.joinSystemPrompt(
+            conversation.systemPrompt,
+            _chatSystemContext(settings),
+          )
+        : null;
+    final prefix = (
+      system: system,
+      thinking: settings.thinkingEnabled,
+      contextSize: settings.contextSize,
+    );
+    if (prefix == _preparedPrefix) return;
+    _preparedPrefix = prefix;
+    inference.prepareChatPrefix(system, enableThinking: prefix.thinking);
+  }
+
+  void _stopPreparingChatPrefix() {
+    _preparePrefixUntilSend = false;
+    if (_preparedPrefix == null) return;
+    _preparedPrefix = null;
+    (_inference as StudioChatPrefixPreparation).prepareChatPrefix(null);
+  }
 
   /// Structural conversation/composer store.
   ReadOnlyStore<ChatWorkspaceState> get store => _store;
@@ -438,6 +518,7 @@ class ChatWorkspaceController {
         _activeStreamStore.state.isGenerating) {
       return;
     }
+    _stopPreparingChatPrefix();
     _store.update(
       (s) => s.copyWith(isSubmitting: true, toolAvailabilityNotices: const []),
     );
@@ -557,6 +638,7 @@ class ChatWorkspaceController {
     final toolCalls = <StudioToolInvocation>[];
     var tokens = 0;
     StudioTurnResult? finalResult;
+    String? speculativeFallbackNotice;
 
     final needsAutoLoad =
         !_inference.runtimeStore.state.isReady && _ensureModelReady != null;
@@ -587,19 +669,6 @@ class ChatWorkspaceController {
       }
 
       final settings = _shell.currentSettings;
-      final extraSkills = _skills?.buildActiveSkillsSystemContext() ?? '';
-      var workspaceNotes = settings.includeWorkspaceContextInChat
-          ? (_workspaceInstructionsProvider?.call()?.trim() ?? '')
-          : '';
-      if (workspaceNotes.length > maxChatWorkspaceContextChars) {
-        workspaceNotes =
-            '${workspaceNotes.substring(0, maxChatWorkspaceContextChars).trimRight()}\n\n'
-            '[... workspace instructions truncated for fast Chat prompt evaluation ...]';
-      }
-      final combinedContext = <String>[
-        if (workspaceNotes.isNotEmpty) workspaceNotes,
-        if (extraSkills.isNotEmpty) extraSkills,
-      ].join('\n\n');
       final extraMcpTools = settings.enableMcpInChat
           ? (_mcp?.buildActiveToolDefinitions() ?? const <ToolDefinition>[])
           : const <ToolDefinition>[];
@@ -608,7 +677,7 @@ class ChatWorkspaceController {
           history: historyUpToUser,
           settings: settings,
           systemPrompt: conversation.systemPrompt,
-          extraSystemContext: combinedContext,
+          extraSystemContext: _chatSystemContext(settings),
           jsonSchema: conversation.jsonSchema,
           extraTools: extraMcpTools,
         ),
@@ -664,6 +733,8 @@ class ChatWorkspaceController {
                 elapsedMs: turnWatch.elapsedMilliseconds,
                 immediate: true,
               );
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent(:final notices):
               if (_store.state.activeConversationId != conversation.id) break;
               _store.update(
@@ -703,17 +774,27 @@ class ChatWorkspaceController {
 
       if (_disposed || turnEpoch != _turnEpoch) return;
       turnWatch.stop();
+      final replyText = finalResult?.text ?? textBuf.toString();
+      final replyThinking =
+          finalResult?.thinkingText ??
+          (thinkingBuf.isEmpty ? null : thinkingBuf.toString());
+      final replyTools = finalResult?.toolInvocations ?? toolCalls;
+      final hasReplyOutput =
+          replyText.trim().isNotEmpty ||
+          replyThinking?.trim().isNotEmpty == true ||
+          replyTools.isNotEmpty;
       final assistantMsg = StudioMessage(
         id: _nextId('ast'),
         parentId: parentUserMessage.id,
         role: StudioRole.assistant,
-        text: finalResult?.text ?? textBuf.toString(),
-        thinkingText:
-            finalResult?.thinkingText ??
-            (thinkingBuf.isEmpty ? null : thinkingBuf.toString()),
+        text: replyText,
+        thinkingText: replyThinking,
         thinkingDurationMs: finalResult?.thinkingDurationMs,
-        toolCalls: finalResult?.toolInvocations ?? toolCalls,
+        toolCalls: replyTools,
         transcript: finalResult?.transcript ?? const [],
+        speculativeFallbackNotice: hasReplyOutput
+            ? speculativeFallbackNotice
+            : null,
         metrics:
             finalResult?.metrics ??
             StudioTurnMetrics(
@@ -753,6 +834,9 @@ class ChatWorkspaceController {
         text: partialText.isNotEmpty ? partialText : cleanError,
         thinkingText: thinkingBuf.isEmpty ? null : thinkingBuf.toString(),
         toolCalls: toolCalls,
+        speculativeFallbackNotice: partialText.isEmpty
+            ? null
+            : speculativeFallbackNotice,
         isError: partialText.isEmpty,
         createdAt: DateTime.now(),
       );
@@ -794,37 +878,11 @@ class ChatWorkspaceController {
       tokensGenerated: tokens,
       elapsedMs: elapsedMs,
     );
-    final now = DateTime.now();
-    if (immediate ||
-        _lastStreamEmitAt == null ||
-        now.difference(_lastStreamEmitAt!) >= _streamPublishInterval) {
-      _streamFlushTimer?.cancel();
-      _streamFlushTimer = null;
-      _pendingStreamState = null;
-      _lastStreamEmitAt = now;
-      _activeStreamStore.set(next);
-      return;
-    }
-    _pendingStreamState = next;
-    _streamFlushTimer ??= Timer(
-      _streamPublishInterval - now.difference(_lastStreamEmitAt!),
-      () {
-        _streamFlushTimer = null;
-        final pending = _pendingStreamState;
-        _pendingStreamState = null;
-        if (pending != null) {
-          _lastStreamEmitAt = DateTime.now();
-          _activeStreamStore.set(pending);
-        }
-      },
-    );
+    _streamPacer.push(next, immediate: immediate);
   }
 
   void _resetStreamThrottle() {
-    _streamFlushTimer?.cancel();
-    _streamFlushTimer = null;
-    _pendingStreamState = null;
-    _lastStreamEmitAt = null;
+    _streamPacer.reset();
   }
 
   static String _humanizeError(Object error) {
@@ -936,11 +994,28 @@ class ChatWorkspaceController {
     return '${singleLine.substring(0, 41)}...';
   }
 
+  String _chatSystemContext(StudioSettings settings) {
+    final extraSkills = _skills?.buildActiveSkillsSystemContext() ?? '';
+    var workspaceNotes = settings.includeWorkspaceContextInChat
+        ? (_workspaceInstructionsProvider?.call()?.trim() ?? '')
+        : '';
+    if (workspaceNotes.length > maxChatWorkspaceContextChars) {
+      workspaceNotes =
+          '${workspaceNotes.substring(0, maxChatWorkspaceContextChars).trimRight()}\n\n'
+          '[... workspace instructions truncated for fast Chat prompt evaluation ...]';
+    }
+    return <String>[
+      if (workspaceNotes.isNotEmpty) workspaceNotes,
+      if (extraSkills.isNotEmpty) extraSkills,
+    ].join('\n\n');
+  }
+
   /// Cancels generation, detaches its stream, and closes both state stores.
   Future<void> dispose() => _disposal ??= _dispose();
 
   Future<void> _dispose() async {
     _disposed = true;
+    _stopPreparingChatPrefix();
     _turnEpoch++;
     _awaitingModel = false;
     _resetStreamThrottle();
@@ -953,6 +1028,9 @@ class ChatWorkspaceController {
       } finally {
         if (done != null && !done.isCompleted) done.complete();
       }
+    }
+    for (final subscription in _prefixSubscriptions) {
+      await subscription.cancel();
     }
     _drafts.clear();
     await _store.dispose();

@@ -213,7 +213,8 @@
           "state_persistence",
           "tool_result_media",
           "next_token_scoring",
-          "sampler_controls"
+          "sampler_controls",
+          "multimodal_chat"
         ]
       }
     },
@@ -406,6 +407,21 @@
           "properties": {}
         },
         "sampler_controls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "native_sampler_tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "generated_token_logprobs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "multimodal_chat": {
           "type": "object",
           "additionalProperties": false,
           "properties": {}

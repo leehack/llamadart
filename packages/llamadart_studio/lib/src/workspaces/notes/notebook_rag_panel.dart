@@ -146,6 +146,16 @@ extension _NotebookRagPanelExtension on _NotebookWorkspaceViewState {
                         ),
                     ],
                   ),
+                  if (state.speculativeFallbackNotice.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Text(
+                      state.speculativeFallbackNotice,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
                   if (state.notebookAnswerText.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 8),
                     SelectionArea(

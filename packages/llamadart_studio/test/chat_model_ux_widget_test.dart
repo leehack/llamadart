@@ -8,11 +8,66 @@ import 'package:llamadart_studio/llamadart_studio.dart';
 import 'package:llamadart_studio/src/widgets/download_activity_bar.dart';
 import 'package:llamadart_studio/src/widgets/model_load_error_banner.dart';
 import 'package:llamadart_studio/src/widgets/model_load_progress_banner.dart';
+import 'package:llamadart_studio/src/workspaces/chat/message_turn_card.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
 import 'studio_widget_test_helpers.dart';
 
 void main() {
+  for (final reachedTokenLimit in [false, null, true]) {
+    testWidgets(
+      'thinking-only turn with reachedTokenLimit=$reachedTokenLimit',
+      (tester) async {
+        final deps = await buildTestDeps();
+        addTearDown(deps.dispose);
+        final message = StudioMessage(
+          id: 'thinking-only',
+          role: StudioRole.assistant,
+          text: '',
+          thinkingText: 'Partial reasoning',
+          createdAt: DateTime.utc(2026),
+          metrics: reachedTokenLimit == null
+              ? null
+              : StudioTurnMetrics(
+                  generatedTokens: 8,
+                  elapsedMs: 100,
+                  decodeElapsedMs: 80,
+                  reachedTokenLimit: reachedTokenLimit,
+                ),
+        );
+        await tester.pumpWidget(
+          StudioScope(
+            deps: deps,
+            child: MaterialApp(
+              home: Scaffold(
+                body: MessageTurnCard(
+                  message: message,
+                  siblingIds: [message.id],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final regenerate = find.byKey(Key('regen_msg_${message.id}'));
+        expect(regenerate, findsOneWidget);
+        expect(tester.widget<IconButton>(regenerate).onPressed, isNotNull);
+        if (reachedTokenLimit == true) {
+          expect(find.textContaining('Max Tokens'), findsOneWidget);
+        } else {
+          expect(find.textContaining('Max Tokens'), findsNothing);
+          expect(
+            find.text(
+              'This turn ended before a final response. Select Regenerate to try again.',
+            ),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+
   testWidgets('drafts and visible search survive workspace remounts', (
     tester,
   ) async {
@@ -291,10 +346,16 @@ class _FailingInference extends FakeInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     calls++;
     if (fail) throw StateError('Forced load failure');
-    await super.loadModel(assets: assets, settings: settings, isWeb: isWeb);
+    await super.loadModel(
+      assets: assets,
+      settings: settings,
+      isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
+    );
   }
 }
 
@@ -334,6 +395,7 @@ class _HeldLoadInference extends _ProgressInference {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     progress(assets.descriptor, null, 'Loading local model...');
     entered.complete();

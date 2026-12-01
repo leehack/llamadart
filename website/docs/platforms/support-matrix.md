@@ -142,6 +142,8 @@ manifest request on Android 12+; see [Android setup](../getting-started/installa
 An accessible OpenCL library does not guarantee GPU initialization or correct
 model output. WebGPU buffer limits remain device-dependent; an automatic CPU
 retry is CPU execution and does not qualify a GPU path.
+See [Pixel 11 Pro XL LiteRT-LM measurements](../guides/performance-tuning#litert-lm-on-pixel-11-pro-xl)
+for the Android CPU/GPU latency and throughput trade-off.
 
 Under `auto`, `gpuLayers: 0` or a CPU or BLAS `preferredBackend` selects the
 CPU on both llama.cpp and LiteRT-LM, and a GPU `preferredBackend` (Vulkan,
@@ -216,9 +218,11 @@ native and web. Model architecture support depends on the pinned runtime; see
 | Reranking | Rank-pooled GGUF only; explicit loaded-context probe, complete-pair limits and independent sequence batching | No | No | No |
 | Text task helpers and Matryoshka | Opt-in EG2 text profile; CPU BF16 retrieval reference | Same Dart helpers on an available embedding engine; no new Web qualification | Same Dart helpers on an available CPU embedding engine; bundle requires independent retrieval qualification | Unsupported with the underlying embedding engine |
 | Image/audio embeddings (`embedContent`) | EmbeddingGemma-2 + compatible projector, native v0.7.0-1 floor; one complete micro-batch. Recorded S24 Vulkan and Pixel OpenCL refusals ([artifact-specific receipts](../maintainers/feature-validation#native-llamacpp-media-embeddings)) | API-version-1 modality probe + compatible projector; memory64 recommended ([Web evidence and limits](../maintainers/feature-validation#webgpu-media-embeddings)) | CPU only with compatible bundle processors ([native LiteRT-LM qualification](../maintainers/feature-validation#litert-lm-media-embeddings)) | Unsupported (parity gate) ([LiteRT-LM Web limits](../maintainers/feature-validation#litert-lm-media-embeddings)) |
+| Exact token prompts | `generateFromTokens` on decoder-only GGUFs, including prefill-only with `maxTokens: 0`; speculative decoding throws `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Next-token scores | Yes | Yes | No | No |
 | Generation-limit reporting | `length` for output or context limits | `length` with the bridge usage probe; cap cause unspecified | `length` for output or context limits | `withTextHistory()`: `length` for output or context limits, inferred from the runtime's token counts after a load probe; a reply ending exactly at `maxTokens` also reports `length`. Default constructors: no |
 | Per-request usage | `usage` on the final `create` chunk | Yes | No | No ([#725](https://github.com/leehack/llamadart/issues/725)) |
+| Applied load configuration (`getLoadReport`) | Selected device, context, threads, and typed adjustments | Returns `null` | Provisional until initialization; CPU threads when applied, no batch threads, and NPU placement unverified | Returns `null` |
 | Operation observers | Yes; after a load, `runtime` is `llamaCpp` | Yes; after a load, `runtime` is `llamaCpp` | Yes; after a load, `runtime` is `liteRtLm` | Yes; after a load, `runtime` is `liteRtLm` |
 | Multi-turn `ChatSession` | Yes | Yes | Yes | `LlamaBackend.withTextHistory()` or `LiteRtLmBackend.withTextHistory()` (existing defaults retain single-user-text): system/user/assistant text when the loaded runtime consumes `preface` and exposes `getHistory()` (`@litert-lm/core@0.20.0`), plus assistant tool calls and tool results when it also reads `preface.tools` (`supportsToolCalling`); final user or tool result message required; model/browser qualification is separate |
 | Deterministic session template time | `TemplateTimeChatSession`, Dart-rendered templates | Same Dart template path | Dart-side rendering only; runtime-owned template clock unchanged | No: runtime-owned clock; explicit template time rejected |
@@ -228,7 +232,7 @@ native and web. Model architecture support depends on the pinned runtime; see
 | Automatic `sendWithTools` / `completeWithTools` loop | Yes | Requires reliable runtime finish reporting | Yes | `withTextHistory()` when the load's token-count probe passes (`@litert-lm/core@0.20.0`), checked in Chrome with Qwen3 0.6B on WebAssembly CPU and Gemma 4 E2B on WebGPU; otherwise throws before generation |
 | Multimodal | Image and audio with a projector | Image and audio with a projector URL | Image and audio files or bytes, when the bundle supports them | No |
 | Video | No | No | No | No |
-| Tool-result media | Images with a vision projector and a Hermes-style template (smoke-tested on macOS CPU and Metal with Qwen3.5-0.8B weights, a `qwen3vl_merger` projector and the Qwen3-VL template) | No | No | No |
+| Tool-result media | Images with a vision projector and a Hermes-style template. On macOS, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image` on CPU and Metal and `tool-result-image-smoke` on CPU. | No | No | No |
 
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
 name any non-default tuning fields to reset in the exception.
@@ -278,7 +282,7 @@ across both automatic-selection lifetimes.
 
 | Runtime | Pinned release |
 | --- | --- |
-| llama.cpp native | `leehack/llamadart-native@v1.1.0-2` |
+| llama.cpp native | `leehack/llamadart-native@v1.1.0-4` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.20.0` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-1`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter` |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
@@ -290,11 +294,11 @@ that serves valid HTTP byte ranges. The single-thread core cannot use this path.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 
 The native-assets hook currently pins `llamadart-native` tag
-`v1.1.0-2` and
+`v1.1.0-4` and
 `litert-lm-native` tag `v0.20.0` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
-architecture. The published Apple llama.cpp companions `0.20.0` and `0.20.1`
-remain compatible with an upgrade warning and use their own native builds.
+architecture. Use the matching Apple llama.cpp companion to link the `v1.1.0-4`
+XCFramework.
 
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; unknown

@@ -4,14 +4,27 @@ import 'dart:io';
 import 'package:llamadart/llamadart.dart';
 
 Future<void> main(List<String> args) async {
+  exitCode = await runGemma4MtpSmoke(
+    args,
+    createEngine: () => LlamaEngine(LlamaBackend()),
+    writeOutput: stdout.writeln,
+    writeError: stderr.writeln,
+  );
+}
+
+Future<int> runGemma4MtpSmoke(
+  List<String> args, {
+  required LlamaEngine Function() createEngine,
+  required void Function(String) writeOutput,
+  required void Function(String) writeError,
+}) async {
   final modelPath = args.isNotEmpty ? args[0] : '';
   if (modelPath.isEmpty) {
-    stderr.writeln(
+    writeError(
       'Usage: dart run tool/testing/gemma4_mtp_smoke.dart '
       '<model.gguf> [draft-model.gguf] [max-tokens] [draft-token-max]',
     );
-    exitCode = 64;
-    return;
+    return 64;
   }
   final draftModelPath = args.length > 1 && args[1].isNotEmpty && args[1] != '-'
       ? args[1]
@@ -19,7 +32,7 @@ Future<void> main(List<String> args) async {
   final maxTokens = args.length > 2 ? int.parse(args[2]) : 32;
   final draftTokenMax = args.length > 3 ? int.parse(args[3]) : 1;
 
-  final engine = LlamaEngine(LlamaBackend());
+  final engine = createEngine();
   const userPrompt =
       'Write a detailed paragraph of about 180 words explaining why fast local '
       'inference matters for private, offline, user-facing AI applications. Do '
@@ -33,6 +46,7 @@ Future<void> main(List<String> args) async {
       modelPath,
       modelParams: ModelParams(
         contextSize: 2048,
+        loadMtp: draftModelPath == null,
         preferredBackend: GpuBackend.metal,
         gpuLayers: ModelParams.maxGpuLayers,
         numberOfThreads: 4,
@@ -74,11 +88,12 @@ Future<void> main(List<String> args) async {
     } catch (error, stackTrace) {
       mtp = {
         'error': error.toString(),
+        'errorType': error.runtimeType.toString(),
         'stackTracePreview': stackTrace.toString().split('\n').take(8).toList(),
       };
     }
 
-    stdout.writeln(
+    writeOutput(
       const JsonEncoder.withIndent('  ').convert({
         'backend': backendName,
         'model': modelPath,
@@ -89,6 +104,7 @@ Future<void> main(List<String> args) async {
         'mtp': mtp,
       }),
     );
+    return mtp.containsKey('errorType') ? 1 : 0;
   } finally {
     await engine.dispose();
   }
@@ -120,7 +136,15 @@ Future<Map<String, Object?>> _run(
 
   final text = output.toString();
   final perf = await engine.getPerformanceContext();
+  final noDraftTokensProposed =
+      params.isSpeculativeDecodingEnabled &&
+      (perf?.speculativeDraftAttempts ?? 0) > 0 &&
+      perf?.speculativeDraftTokens == 0;
   return {
+    if (noDraftTokensProposed) ...{
+      'errorType': 'NoDraftTokensProposed',
+      'error': 'The MTP drafter ran but proposed zero tokens.',
+    },
     'elapsedMs': stopwatch.elapsedMilliseconds,
     'firstTokenLatencyMs': firstTokenLatencyMs,
     'outputChars': text.length,

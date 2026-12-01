@@ -168,6 +168,13 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// llama.cpp.
   final bool supportsTokenLogprobs;
 
+  /// Whether the loaded model accepts exact token IDs as a generation prompt.
+  ///
+  /// Built-in support is available on native llama.cpp with a decoder-only model.
+  /// A request that enables speculative decoding still throws
+  /// `LlamaUnsupportedException`.
+  final bool supportsTokenPromptGeneration;
+
   /// The strategies that [GenerationParams.speculativeDecodingConfig] can use.
   ///
   /// [SpeculativeDecodingStrategy.backendDefault] also stands for the
@@ -219,6 +226,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsIgnoreEos = false,
     this.samplerControls = const {},
     this.supportsTokenLogprobs = false,
+    this.supportsTokenPromptGeneration = false,
     this.speculativeDecodingStrategies = const <SpeculativeDecodingStrategy>{},
     this.toolResultMedia = const <LlamaToolResultMedia>{},
   });

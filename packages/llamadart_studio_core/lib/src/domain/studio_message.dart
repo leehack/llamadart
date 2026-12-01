@@ -348,6 +348,7 @@ class StudioMessage {
     this.toolCalls = const <StudioToolInvocation>[],
     this.transcript = const <StudioTurnTranscriptEntry>[],
     this.metrics,
+    this.speculativeFallbackNotice,
     this.isStreaming = false,
     this.isError = false,
   });
@@ -382,6 +383,9 @@ class StudioMessage {
 
   /// Performance telemetry for completed assistant turns.
   final StudioTurnMetrics? metrics;
+
+  /// User-facing fallback notice for this reply, excluded from model history.
+  final String? speculativeFallbackNotice;
 
   /// Creation timestamp (UTC).
   final DateTime createdAt;
@@ -431,6 +435,7 @@ class StudioMessage {
     List<StudioToolInvocation>? toolCalls,
     List<StudioTurnTranscriptEntry>? transcript,
     StudioTurnMetrics? metrics,
+    String? speculativeFallbackNotice,
     DateTime? createdAt,
     bool? isStreaming,
     bool? isError,
@@ -446,6 +451,8 @@ class StudioMessage {
       toolCalls: toolCalls ?? this.toolCalls,
       transcript: transcript ?? this.transcript,
       metrics: metrics ?? this.metrics,
+      speculativeFallbackNotice:
+          speculativeFallbackNotice ?? this.speculativeFallbackNotice,
       createdAt: createdAt ?? this.createdAt,
       isStreaming: isStreaming ?? this.isStreaming,
       isError: isError ?? this.isError,
@@ -473,6 +480,8 @@ class StudioMessage {
       if (transcript.isNotEmpty)
         'transcript': transcript.map((entry) => entry.toJson()).toList(),
       if (metrics != null) 'metrics': metrics!.toJson(),
+      if (speculativeFallbackNotice != null)
+        'speculativeFallbackNotice': speculativeFallbackNotice,
       'createdAt': createdAt.toUtc().toIso8601String(),
       if (isError) 'isError': true,
     };
@@ -530,6 +539,7 @@ class StudioMessage {
       createdAt:
           DateTime.tryParse(createdAtRaw ?? '')?.toUtc() ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      speculativeFallbackNotice: json['speculativeFallbackNotice'] as String?,
       isError: (json['isError'] as bool?) ?? false,
     );
   }

@@ -17,128 +17,137 @@ const String _llamaCppSource =
 // Studio skill/project discovery paths against repository Markdown.
 const Map<String, String> _studioSourceFiles = {
   'packages/llamadart_studio/lib/src/widgets/code_syntax_highlighter.dart':
-      'git diff | git grep | git show',
+      'git diff | git grep | git show @701616e8',
   'packages/llamadart_studio/lib/src/widgets/command_palette_modal.dart':
-      '.md | AGENTS',
+      '.md | AGENTS @f2f22bf0',
   'packages/llamadart_studio/lib/src/widgets/inspector/inspector_tabs_secondary.dart':
-      '.md | AGENTS',
+      '.md | AGENTS @ac9be8ab',
   'packages/llamadart_studio/lib/src/widgets/mcp_skills/mcp_and_skills_sheet.dart':
-      '.md | AGENTS | SKILL',
+      '.md | AGENTS | SKILL @dbfc1457',
   'packages/llamadart_studio/lib/src/widgets/mcp_skills/skills_and_context_tabs.dart':
-      '.md | AGENTS | SKILL | skills/',
+      '.md | AGENTS | SKILL | skills/ @904767f9',
   'packages/llamadart_studio/lib/src/workspaces/coding/coding_workspace_header.dart':
-      '.md | AGENTS',
-  'packages/llamadart_studio_core/lib/llamadart_studio_core.dart': 'skills/',
+      '.md | AGENTS @d3ffcbc0',
+  'packages/llamadart_studio_core/lib/llamadart_studio_core.dart':
+      'skills/ @dd6f0077',
   'packages/llamadart_studio_core/lib/src/controllers/coding/coding_workspace_controller.dart':
-      '.md | AGENTS | SKILL | skills/',
+      '.md | AGENTS | SKILL | skills/ @b84d0371',
   'packages/llamadart_studio_core/lib/src/controllers/coding/coding_workspace_tools.dart':
-      '.md',
+      '.md @deb29d7e',
   'packages/llamadart_studio_core/lib/src/domain/studio_note.dart':
-      '.md | SKILL | skills/',
+      '.md | SKILL | skills/ @8fc04d09',
   'packages/llamadart_studio_core/lib/src/domain/studio_skill.dart':
-      '.md | SKILL',
+      '.md | SKILL @8c229cc1',
   'packages/llamadart_studio_core/lib/src/ports/studio_context_ports.dart':
-      'skills/',
+      'skills/ @1f0a0b00',
   'packages/llamadart_studio_core/lib/src/services/coding/coding_workspace_fs_io.dart':
-      'list',
+      'list @8bfb70c9',
   'packages/llamadart_studio_core/lib/src/services/mcp/mcp_manager.dart':
-      'skills/',
+      'skills/ @f42aa0cc',
   'packages/llamadart_studio_core/lib/src/services/mcp/mcp_transport_factory_io.dart':
-      'skills/',
+      'skills/ @2727c30d',
   'packages/llamadart_studio_core/lib/src/services/skills/project_context_discovery_io.dart':
-      '.md | AGENTS',
+      '.md | AGENTS @bf9e45c6',
   'packages/llamadart_studio_core/lib/src/services/skills/skill_discovery_io.dart':
-      '.md | SKILL | skills/',
+      '.md | SKILL | skills/ @180688e9',
 };
 
 const Map<String, String> _ciToolFiles = {
-  'test/ci/test_check_format.py': '.md | README | website/',
-  'tool/ci/check_format.py': 'listdir',
+  'test/ci/test_check_format.py': '.md | README | website/ @90b67b6e',
+  'tool/ci/check_format.py': 'listdir @4d27b114',
   'packages/genkit_llamadart/.github/check_docs.py':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/',
-  'packages/llamadart_validation/bin/run.dart': 'listSync',
-  'packages/llamadart_validation/lib/src/manifest.dart': '.md',
-  'scripts/build_chat_app_web.sh': 'git diff',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
+  'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
+  'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
+  'scripts/build_chat_app_web.sh': 'git diff @cc11519e',
   'test/ci/test_deploy_guard.py':
-      '.md | CHANGELOG | README | git checkout | git diff | website/',
-  'test/ci/test_genkit_package_score.py': 'git checkout | git clone | git show',
-  'test/ci/test_genkit_release.py': '.md | CHANGELOG | README | doc/',
-  'test/ci/test_nonpublishing_auth_probe.py': 'listdir',
-  'test/ci/test_preview_guard.py': '.md | README',
+      '.md | CHANGELOG | README | git checkout | git diff | website/ @f604ca72',
+  'test/ci/test_genkit_package_score.py':
+      'git checkout | git clone | git show @e5a4e799',
+  'test/ci/test_genkit_release.py': '.md | CHANGELOG | README | doc/ @cb67e38f',
+  'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
+  'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @6cee5d99',
   'test/ci/test_stage_genkit_package.py':
-      '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/',
-  'test/ci/test_supervise_chrome_test.py': 'glob | listdir',
-  'test/ci/test_web_deployment.py': '.md | README | doc/ | glob',
-  'test/fixtures/native_default_consumer_qualification/qualify.py': 'ls-files',
-  'tool/ci/check_genkit_package_score.py': 'git clone | git ls-tree | git show',
-  'tool/ci/deploy_guard.py': '.md | git diff',
-  'tool/ci/preview_guard.py': '.md | README | git diff | git show',
+      '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
+  'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
+  'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
+  'test/fixtures/native_default_consumer_qualification/qualify.py':
+      'ls-files @6132cdc6',
+  'tool/ci/check_genkit_package_score.py':
+      'git clone | git ls-tree | git show @08ccbb53',
+  'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
+  'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/',
-  'tool/ci/web_deployment.py': 'git diff',
-  'tool/git/safe_pr_head_update.dart': 'git cat-file',
-  'tool/native/sync_native_headers_and_bindings.sh': 'find',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @2253b1c3',
+  'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
+  'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
+  'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
   'tool/native/sync_native_release_pins.py':
-      '.md | CHANGELOG | README | find | git archive | git show | website/',
-  'tool/native/test_native_header_archive.py': 'copytree | listdir',
-  'tool/native/test_sync_native_headers_and_bindings.py': 'glob',
+      '.md | CHANGELOG | README | find | git archive | git show | website/ @75e9619a',
+  'tool/native/test_native_header_archive.py': 'copytree | listdir @e67f9a50',
+  'tool/native/test_sync_native_headers_and_bindings.py': 'glob @5c5c2a7e',
   'tool/native/test_sync_native_release_pins.py':
-      '.md | CHANGELOG | README | copytree | find | glob | listdir | website/',
-  'tool/native/test_sync_stable_diffusion_bindings.py': 'glob | listdir',
-  'tool/prepare_workspace.dart': 'listSync',
+      '.md | CHANGELOG | README | copytree | find | glob | listdir | website/ @c7ae5b0a',
+  'tool/native/test_sync_stable_diffusion_bindings.py':
+      'glob | listdir @91842abd',
+  'tool/prepare_workspace.dart': 'listSync @df152aa5',
   'tool/release/collect_pr_changelog.dart':
-      '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | ls-files | website/',
-  'tool/release/companion_pub_preflight.dart': 'cp -r | listSync',
+      '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | ls-files | website/ @0443a45d',
+  'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
   'tool/release/patch_branch.dart':
-      '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/',
-  'tool/release/pub_content_limits.dart': '.md | CHANGELOG | README | doc/',
-  'tool/release/stage_genkit_package.py': '.md | CHANGELOG | README | glob',
-  'tool/release/verify_release_candidate.sh': 'git show',
-  'tool/testing/check_platform_boundaries.dart': 'listSync',
+      '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @a2a62ce8',
+  'tool/release/pub_content_limits.dart':
+      '.md | CHANGELOG | README | doc/ @ad59ecc9',
+  'tool/release/stage_genkit_package.py':
+      '.md | CHANGELOG | README | glob @94b9f4a1',
+  'tool/release/verify_release_candidate.sh': 'git show @207af554',
+  'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/',
+      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @8983b7b3',
   'tool/testing/check_webgpu_bridge_tag.dart':
-      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/',
-  'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @552b4345',
+  'tool/testing/prepare_llama_cpp_source.sh':
+      'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
-      '.md | CHANGELOG | README | website/',
-  'tool/testing/run_local_e2e.dart': '.md',
+      '.md | CHANGELOG | README | website/ @c59cbcee',
+  'tool/testing/run_local_e2e.dart': '.md @239d4287',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/',
-  'tool/testing/validation/bundle.dart': 'git archive',
-  'tool/testing/validation/coverage_catalog.dart': '.md',
-  'tool/testing/validation/internal_diagnostic.dart': 'ls-files',
-  'tool/testing/validation/remote.dart': 'listSync',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @99881eb5',
+  'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
+  'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
+  'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
+  'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
   'tool/testing/verify_release_docs_versions.dart':
-      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/',
-  'website/lib/src/layouts/docs_layout.dart': '.md | doc/ | website/',
-  'website/lib/src/layouts/site_layout.dart': 'website/',
-  'website/lib/src/site/sidebar.dart': 'doc/',
-  'website/lib/src/site/site_model.dart': '.md',
-  'website/lib/src/site/versioned_loader.dart': '.md',
+      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
+  'website/lib/src/layouts/docs_layout.dart': '.md | doc/ | website/ @c566a98f',
+  'website/lib/src/layouts/site_layout.dart': 'website/ @81dbe6b7',
+  'website/lib/src/site/sidebar.dart': 'doc/ @96c2c58c',
+  'website/lib/src/site/site_model.dart': '.md @35a983de',
+  'website/lib/src/site/versioned_loader.dart': '.md @19b4b4a1',
 };
 
 const Map<String, String> _validationFiles = {
-  'packages/llamadart_validation/bin/run.dart': 'listSync',
-  'packages/llamadart_validation/lib/src/manifest.dart': '.md',
-  'scripts/build_chat_app_web.sh': 'git diff',
-  'tool/testing/validation/bundle.dart': 'git archive',
-  'tool/testing/validation/internal_diagnostic.dart': 'ls-files',
+  'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
+  'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
+  'scripts/build_chat_app_web.sh': 'git diff @cc11519e',
+  'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
+  'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
 };
 
 const Map<String, String> _releaseToolFiles = {
-  'tool/release/pub_content_limits.dart': '.md | CHANGELOG | README | doc/',
+  'tool/release/pub_content_limits.dart':
+      '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/',
+      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @8983b7b3',
   'tool/testing/verify_release_docs_versions.dart':
-      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/',
+      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
 };
 
 const Map<String, String> _pinTableFiles = {
   'tool/native/sync_native_release_pins.py':
-      '.md | CHANGELOG | README | find | git archive | git show | website/',
+      '.md | CHANGELOG | README | find | git archive | git show | website/ @75e9619a',
 };
 
 /// Non-suite files that many suites reach and whose tokens are not reads. A
@@ -149,14 +158,18 @@ const Map<String, Exemption> helperExemptions = {
     reason:
         'Native library lookup lists cache and .dart_tool directories found '
         'from the working directory; it reads no Markdown.',
-    evidence: {'lib/src/backends/llama_cpp/llama_cpp_service.dart': 'listSync'},
+    evidence: {
+      'lib/src/backends/llama_cpp/llama_cpp_service.dart': 'listSync @a5fe1958',
+    },
     gate: null,
   ),
   'lib/src/backends/llama_cpp/library_loading.dart': (
     reason:
         'Native library lookup lists the cache and working directory for '
         'library files; it reads no Markdown.',
-    evidence: {'lib/src/backends/llama_cpp/library_loading.dart': 'listSync'},
+    evidence: {
+      'lib/src/backends/llama_cpp/library_loading.dart': 'listSync @8aebe344',
+    },
     gate: null,
   ),
 };
@@ -174,14 +187,16 @@ const Map<String, Exemption> suiteExemptions = {
   'test/e2e/backends/multimodal_embedding_native_e2e_test.dart': (
     reason: _localOnly,
     evidence: {
-      'test/e2e/backends/multimodal_embedding_native_e2e_test.dart': '.md',
+      'test/e2e/backends/multimodal_embedding_native_e2e_test.dart':
+          '.md @70a30632',
     },
     gate: 'local-only',
   ),
   'test/e2e/backends/native_reranking_e2e_test.dart': (
     reason: _localOnly,
     evidence: {
-      'test/e2e/backends/native_reranking_e2e_test.dart': '.md | doc/',
+      'test/e2e/backends/native_reranking_e2e_test.dart':
+          '.md | doc/ @07e7cec5',
     },
     gate: 'local-only',
   ),
@@ -189,7 +204,8 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'Its source helper clones upstream llama.cpp into a work directory; it reads no repository Markdown.',
     evidence: {
-      'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+      'tool/testing/prepare_llama_cpp_source.sh':
+          'git checkout | git clone @76383f94',
     },
     gate: 'local-only',
   ),
@@ -197,7 +213,8 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'Clones the checkout into a temp directory to run Flutter there; it reads no Markdown.',
     evidence: {
-      'test/integration/apple_companion_flutter_cache_test.dart': 'git clone',
+      'test/integration/apple_companion_flutter_cache_test.dart':
+          'git clone @565e6fb7',
     },
     gate: 'local-only',
   ),
@@ -206,7 +223,7 @@ const Map<String, Exemption> suiteExemptions = {
         'Lists native library directories by file name; its find match is prose in an error message.',
     evidence: {
       'test/integration/backends/llama_cpp/native_symbol_integration_test.dart':
-          'find | listSync',
+          'find | listSync @849004d7',
     },
     gate: null,
   ),
@@ -215,8 +232,9 @@ const Map<String, Exemption> suiteExemptions = {
         'Lists the vendored llama.cpp .jinja templates; the source helper only clones llama.cpp.',
     evidence: {
       'test/integration/core/template/llama_cpp_template_detection_integration_test.dart':
-          'listSync',
-      'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+          'listSync @839c03f3',
+      'tool/testing/prepare_llama_cpp_source.sh':
+          'git checkout | git clone @76383f94',
     },
     gate: null,
   ),
@@ -224,19 +242,22 @@ const Map<String, Exemption> suiteExemptions = {
     reason: 'Lists test/fixtures/templates, which hold Jinja templates.',
     evidence: {
       'test/integration/core/template/template_diagnostic_integration_test.dart':
-          'listSync',
+          'listSync @1e02953a',
     },
     gate: null,
   ),
   'test/integration/native_diagnostics_test.dart': (
     reason: 'Copies lib and bin, which hold no Markdown, into a temp package.',
-    evidence: {'test/integration/native_diagnostics_test.dart': 'listSync'},
+    evidence: {
+      'test/integration/native_diagnostics_test.dart': 'listSync @3bb4098a',
+    },
     gate: 'local-only',
   ),
   'test/integration/stable_diffusion_runtime_hook_test.dart': (
     reason: 'Lists the hook runner logs under a temp consumer package.',
     evidence: {
-      'test/integration/stable_diffusion_runtime_hook_test.dart': 'listSync',
+      'test/integration/stable_diffusion_runtime_hook_test.dart':
+          'listSync @0942ac9a',
     },
     gate: 'local-only',
   ),
@@ -245,16 +266,17 @@ const Map<String, Exemption> suiteExemptions = {
         'Its PowerShell scripts list the runtime and export roots of a qualification run, not the checkout Markdown.',
     evidence: {
       'test/fixtures/windows_ggml_registry_qualification/qualification.ps1':
-          'Get-ChildItem | cp -r',
+          'Get-ChildItem | cp -r @274425d8',
       'test/fixtures/windows_ggml_registry_qualification/runtime.ps1':
-          'Get-ChildItem',
+          'Get-ChildItem @4ee619a9',
     },
     gate: 'local-only',
   ),
   'test/unit/backends/litert_lm/litert_lm_service_test.dart': (
     reason: 'Lists link and lease directories it creates in temp directories.',
     evidence: {
-      'test/unit/backends/litert_lm/litert_lm_service_test.dart': 'listSync',
+      'test/unit/backends/litert_lm/litert_lm_service_test.dart':
+          'listSync @f9dfe104',
     },
     gate: null,
   ),
@@ -262,21 +284,24 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'Lists temp directories and native library directories under .dart_tool.',
     evidence: {
-      'test/unit/backends/llama_cpp/llama_cpp_service_test.dart': 'listSync',
+      'test/unit/backends/llama_cpp/llama_cpp_service_test.dart':
+          'listSync @1a0a0ad0',
     },
     gate: null,
   ),
   'test/unit/backends/llama_cpp/reranking_transport_test.dart': (
     reason: 'Passes the string doc as a rerank document.',
     evidence: {
-      'test/unit/backends/llama_cpp/reranking_transport_test.dart': 'doc/',
+      'test/unit/backends/llama_cpp/reranking_transport_test.dart':
+          'doc/ @9607ca0d',
     },
     gate: null,
   ),
   'test/unit/core/engine/chat_session_tool_loop_template_test.dart': (
     reason: _llamaCppSource,
     evidence: {
-      'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+      'tool/testing/prepare_llama_cpp_source.sh':
+          'git checkout | git clone @76383f94',
     },
     gate: null,
   ),
@@ -284,7 +309,8 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'Lists the Dart template handlers under lib/src/core/template/handlers.',
     evidence: {
-      'test/unit/core/template/chat_format_registry_test.dart': 'listSync',
+      'test/unit/core/template/chat_format_registry_test.dart':
+          'listSync @9bbf1bcb',
     },
     gate: null,
   ),
@@ -297,7 +323,8 @@ const Map<String, Exemption> suiteExemptions = {
     reason: _pinTables,
     evidence: {
       ..._pinTableFiles,
-      'test/unit/hook/build_hook_archive_digest_test.dart': 'listSync',
+      'test/unit/hook/build_hook_archive_digest_test.dart':
+          'listSync @5eb95e36',
     },
     gate: null,
   ),
@@ -310,7 +337,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: _pinTables,
     evidence: {
       ..._pinTableFiles,
-      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find',
+      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find @4681128b',
     },
     gate: null,
   ),
@@ -333,7 +360,8 @@ const Map<String, Exemption> suiteExemptions = {
     reason: _pinTables,
     evidence: {
       ..._pinTableFiles,
-      'test/unit/hook/build_hook_litert_lm_integration_test.dart': 'find',
+      'test/unit/hook/build_hook_litert_lm_integration_test.dart':
+          'find @492504c4',
     },
     gate: null,
   ),
@@ -344,7 +372,9 @@ const Map<String, Exemption> suiteExemptions = {
   ),
   'test/unit/hook/hook_cache_isolation_test.dart': (
     reason: 'Lists the Dart tests under test/unit/hook.',
-    evidence: {'test/unit/hook/hook_cache_isolation_test.dart': 'listSync'},
+    evidence: {
+      'test/unit/hook/hook_cache_isolation_test.dart': 'listSync @07423290',
+    },
     gate: null,
   ),
   'test/unit/hook/native_runtime_coexistence_test.dart': (
@@ -355,26 +385,29 @@ const Map<String, Exemption> suiteExemptions = {
   'test/unit/platform/io/native_diagnostics_test.dart': (
     reason: 'Asserts a private temp directory is empty.',
     evidence: {
-      'test/unit/platform/io/native_diagnostics_test.dart': 'listSync',
+      'test/unit/platform/io/native_diagnostics_test.dart':
+          'listSync @2e311af3',
     },
     gate: null,
   ),
   'test/unit/public_entrypoints_test.dart': (
     reason: 'Walks example for Dart sources.',
-    evidence: {'test/unit/public_entrypoints_test.dart': 'listSync'},
+    evidence: {'test/unit/public_entrypoints_test.dart': 'listSync @211d18e4'},
     gate: null,
   ),
   'test/unit/test_structure/mirrored_unit_structure_test.dart': (
     reason: 'Lists the Dart files under lib/src.',
     evidence: {
-      'test/unit/test_structure/mirrored_unit_structure_test.dart': 'listSync',
+      'test/unit/test_structure/mirrored_unit_structure_test.dart':
+          'listSync @0b2e6b43',
     },
     gate: null,
   ),
   'test/unit/tooling/build_llama_cpp_runtime_gbnf_validator_script_test.dart': (
     reason: _llamaCppSource,
     evidence: {
-      'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+      'tool/testing/prepare_llama_cpp_source.sh':
+          'git checkout | git clone @76383f94',
     },
     gate: null,
   ),
@@ -385,19 +418,24 @@ const Map<String, Exemption> suiteExemptions = {
   ),
   'test/unit/tooling/check_platform_boundaries_test.dart': (
     reason: 'The checker it runs lists Dart files only.',
-    evidence: {'tool/testing/check_platform_boundaries.dart': 'listSync'},
+    evidence: {
+      'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
+    },
     gate: null,
   ),
   'test/unit/tooling/checkout_workflow_contract_test.dart': (
     reason: 'Lists .github/workflows, which holds YAML.',
     evidence: {
-      'test/unit/tooling/checkout_workflow_contract_test.dart': 'listSync',
+      'test/unit/tooling/checkout_workflow_contract_test.dart':
+          'listSync @77d437ee',
     },
     gate: null,
   ),
   'test/unit/tooling/chrome_test_supervisor_test.dart': (
     reason: 'Its Python tests glob .github/workflows/*.yml.',
-    evidence: {'test/ci/test_supervise_chrome_test.py': 'glob | listdir'},
+    evidence: {
+      'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
+    },
     gate: null,
   ),
   'test/unit/tooling/ci_workflow_selection_test.dart': (
@@ -407,7 +445,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._ciToolFiles,
       'test/unit/tooling/ci_workflow_selection_test.dart':
-          '.md | AGENTS | CONTRIBUTING | README | doc/ | git checkout | git clone | listSync | website/',
+          '.md | AGENTS | CONTRIBUTING | README | doc/ | git checkout | git clone | listSync | website/ @96c99c03',
     },
     gate: null,
   ),
@@ -417,11 +455,11 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._ciToolFiles,
       'test/unit/tooling/classify_high_risk_changes_test.dart':
-          '.md | CONTRIBUTING | README | doc/ | git checkout | ls-files | website/',
+          '.md | CONTRIBUTING | README | doc/ | git checkout | ls-files | website/ @824d37a1',
       'tool/testing/classify_high_risk_changes.dart':
-          '.md | AGENTS | CONTRIBUTING | doc/ | git diff',
+          '.md | AGENTS | CONTRIBUTING | doc/ | git diff @232785fd',
       'tool/testing/high_risk_readiness.dart':
-          '.md | git cat-file | git diff | git ls-tree',
+          '.md | git cat-file | git diff | git ls-tree @8a38114a',
     },
     gate: null,
   ),
@@ -431,10 +469,10 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
       'test/unit/tooling/companion_package_contents_test.dart':
-          '.md | CHANGELOG | README',
-      'tool/release/companion_pub_preflight.dart': 'cp -r | listSync',
+          '.md | CHANGELOG | README @d0593d3e',
+      'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
       'tool/testing/release_metadata_readiness.dart':
-          '.md | CHANGELOG | README | website/',
+          '.md | CHANGELOG | README | website/ @c59cbcee',
     },
     gate: null,
   ),
@@ -443,7 +481,7 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
-      'tool/release/companion_pub_preflight.dart': 'cp -r | listSync',
+      'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
     },
     gate: null,
   ),
@@ -452,7 +490,7 @@ const Map<String, Exemption> suiteExemptions = {
         'Runs the archive gate against temp roots and mocked pub runs; the validation manifest and pin tool it reaches are not read for Markdown.',
     evidence: {
       ..._pinTableFiles,
-      'packages/llamadart_validation/lib/src/manifest.dart': '.md',
+      'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
     },
     gate: null,
   ),
@@ -461,9 +499,9 @@ const Map<String, Exemption> suiteExemptions = {
         'Clones and shows files of a fixture repository it creates in a temp directory.',
     evidence: {
       'test/ci/test_genkit_package_score.py':
-          'git checkout | git clone | git show',
+          'git checkout | git clone | git show @e5a4e799',
       'tool/ci/check_genkit_package_score.py':
-          'git clone | git ls-tree | git show',
+          'git clone | git ls-tree | git show @08ccbb53',
     },
     gate: null,
   ),
@@ -472,7 +510,8 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
-      'test/unit/tooling/install_doc_versions_test.dart': '.md | CHANGELOG',
+      'test/unit/tooling/install_doc_versions_test.dart':
+          '.md | CHANGELOG @41e4b6f0',
     },
     gate: null,
   ),
@@ -492,9 +531,9 @@ const Map<String, Exemption> suiteExemptions = {
         'Runs the qualification driver against a fixture core in a temp directory with git faked.',
     evidence: {
       'test/fixtures/native_default_consumer_qualification/qualify.py':
-          'ls-files',
+          'ls-files @6132cdc6',
       'test/fixtures/native_default_consumer_qualification/test_qualification.py':
-          'git archive | ls-files',
+          'git archive | ls-files @d97a8670',
     },
     gate: null,
   ),
@@ -503,14 +542,14 @@ const Map<String, Exemption> suiteExemptions = {
         'Names the qualification driver in argv assertions; runs only path-initializer and preflight fakes, not its tracked-source export.',
     evidence: {
       'test/fixtures/native_default_consumer_qualification/qualify.py':
-          'ls-files',
+          'ls-files @6132cdc6',
     },
     gate: null,
   ),
   'test/unit/tooling/prepare_workspace_test.dart': (
     reason:
         'The tool it runs discovers pubspec.yaml files under example and packages.',
-    evidence: {'tool/prepare_workspace.dart': 'listSync'},
+    evidence: {'tool/prepare_workspace.dart': 'listSync @df152aa5'},
     gate: null,
   ),
   'test/unit/tooling/preview_guard_test.dart': (
@@ -522,7 +561,8 @@ const Map<String, Exemption> suiteExemptions = {
   'test/unit/tooling/run_llama_cpp_chat_tests_script_test.dart': (
     reason: _llamaCppSource,
     evidence: {
-      'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+      'tool/testing/prepare_llama_cpp_source.sh':
+          'git checkout | git clone @76383f94',
     },
     gate: null,
   ),
@@ -531,21 +571,23 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._ciToolFiles,
-      'test/unit/tooling/run_local_e2e_test.dart': 'listSync',
+      'test/unit/tooling/run_local_e2e_test.dart': 'listSync @29beddcf',
     },
     gate: null,
   ),
   'test/unit/tooling/run_template_parity_suites_script_test.dart': (
     reason: _llamaCppSource,
     evidence: {
-      'tool/testing/prepare_llama_cpp_source.sh': 'git checkout | git clone',
+      'tool/testing/prepare_llama_cpp_source.sh':
+          'git checkout | git clone @76383f94',
     },
     gate: null,
   ),
   'test/unit/tooling/sync_stable_diffusion_bindings_script_test.dart': (
     reason: 'Its Python tests list a temp header tree.',
     evidence: {
-      'tool/native/test_sync_stable_diffusion_bindings.py': 'glob | listdir',
+      'tool/native/test_sync_stable_diffusion_bindings.py':
+          'glob | listdir @91842abd',
     },
     gate: null,
   ),
@@ -556,7 +598,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._validationFiles,
       ..._pinTableFiles,
       'test/unit/tooling/validation_android_java_home_test.dart':
-          'git checkout',
+          'git checkout @b7f52263',
     },
     gate: null,
   ),
@@ -568,7 +610,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'tool/testing/validation/remote.dart': 'listSync',
+      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
     },
     gate: null,
   ),
@@ -578,8 +620,8 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'tool/testing/validation/coverage_catalog.dart': '.md',
-      'tool/testing/validation/remote.dart': 'listSync',
+      'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
+      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
     },
     gate: null,
   ),
@@ -589,8 +631,9 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'test/unit/tooling/validation_image_profile_test.dart': 'git checkout',
-      'tool/testing/validation/remote.dart': 'listSync',
+      'test/unit/tooling/validation_image_profile_test.dart':
+          'git checkout @b7f52263',
+      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
     },
     gate: null,
   ),
@@ -600,7 +643,8 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'test/unit/tooling/validation_internal_diagnostic_test.dart': 'ls-files',
+      'test/unit/tooling/validation_internal_diagnostic_test.dart':
+          'ls-files @189218d2',
     },
     gate: null,
   ),
@@ -615,9 +659,9 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'test/unit/tooling/validation_remote_test.dart': 'listSync',
-      'tool/testing/validation/coverage_catalog.dart': '.md',
-      'tool/testing/validation/remote.dart': 'listSync',
+      'test/unit/tooling/validation_remote_test.dart': 'listSync @024eac77',
+      'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
+      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
     },
     gate: null,
   ),
@@ -627,7 +671,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
       'test/unit/tooling/verify_release_docs_companion_core_constraint_test.dart':
-          'git checkout',
+          'git checkout @9722dc41',
     },
     gate: null,
   ),

@@ -9,6 +9,11 @@ import 'dart:mirrors';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:llamadart/llamadart.dart'
+    show
+        ComputeDevice,
+        LlamaLoadReport,
+        LlamaSpeculativeDecodingUnsupportedException;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
@@ -918,6 +923,9 @@ void main() {
       expect(await backend.getBackendName(), 'CPU');
       expect(await backend.getAvailableBackends(), 'CPU, METAL');
       expect(await backend.getResolvedGpuLayers(), 12);
+      final load = await backend.getLoadReport(64);
+      expect(load?.contextSize, 64);
+      expect(load?.device, ComputeDevice.cpu);
       final fit = await backend.getGpuMemoryFitReport();
       expect(fit?.outcome, GpuMemoryFitOutcome.reduced);
       expect(fit?.gpuLayers, 14);
@@ -1850,6 +1858,75 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     expect(result.stdout, contains('DISPOSAL_COMPLETED'));
   }, skip: Platform.isWindows ? 'uses the POSIX usleep function' : false);
+
+  group('generation errors across the worker isolate', () {
+    late NativeLlamaBackend backend;
+
+    setUp(() async {
+      backend = NativeLlamaBackend(
+        workerEntrypoint: _speculativeInitFailureWorkerEntry,
+      );
+      addTearDown(backend.dispose);
+      await backend.getBackendName();
+    });
+
+    for (final (description, config, strategy) in const [
+      (
+        'bundled MTP',
+        SpeculativeDecodingConfig.mtp(),
+        SpeculativeDecodingStrategy.mtp,
+      ),
+      (
+        'external MTP',
+        SpeculativeDecodingConfig.mtp(draftModelPath: 'draft.gguf'),
+        SpeculativeDecodingStrategy.mtp,
+      ),
+      (
+        'n-gram simple',
+        SpeculativeDecodingConfig.ngramSimple(),
+        SpeculativeDecodingStrategy.ngramSimple,
+      ),
+    ]) {
+      test('$description init failures retain their type', () async {
+        await expectLater(
+          backend
+              .generate(
+                1,
+                'hello',
+                GenerationParams(speculativeDecodingConfig: config),
+              )
+              .drain<void>(),
+          throwsA(
+            allOf(
+              isA<LlamaUnsupportedException>(),
+              isA<LlamaSpeculativeDecodingUnsupportedException>()
+                  .having(
+                    (error) => error.runtimeType,
+                    'runtimeType',
+                    LlamaSpeculativeDecodingUnsupportedException,
+                  )
+                  .having((error) => error.strategies, 'strategies', [
+                    strategy,
+                  ]),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('unrelated unsupported errors keep the base type', () async {
+      await expectLater(
+        backend.generate(1, 'hello', const GenerationParams()).drain<void>(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.runtimeType,
+            'exception type',
+            LlamaUnsupportedException,
+          ),
+        ),
+      );
+    });
+  });
 
   group('worker log forwarding', () {
     final records = <LlamaLogRecord>[];
@@ -2848,6 +2925,29 @@ Future<void> _waitForRecords(List<LlamaLogRecord> records, int count) async {
   }
 }
 
+void _speculativeInitFailureWorkerEntry(SendPort initialSendPort) {
+  runLlamaWorkerForTesting(initialSendPort, _SpeculativeInitFailureService());
+}
+
+class _SpeculativeInitFailureService extends _LoggingLlamaCppService {
+  @override
+  Stream<List<int>> generate(
+    int contextHandle,
+    String prompt,
+    GenerationParams params,
+    int cancelTokenAddress, {
+    bool countPromptTokensInPenalties = false,
+    List<LlamaContentPart>? parts,
+    void Function(BackendGenerationLimit limit)? onLimit,
+    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
+  }) async* {
+    if (params.resolvedSpeculativeDecodingConfig != null) {
+      debugThrowSpeculativeInitFailureForTesting(params);
+    }
+    throw LlamaUnsupportedException('missing reasoning-budget wrapper');
+  }
+}
+
 void _validatingWorkerEntry(SendPort initialSendPort) {
   runLlamaWorkerForTesting(initialSendPort, _ValidatingLlamaCppService());
 }
@@ -3144,6 +3244,21 @@ class _FakeWorkerHarness {
           message.sendPort.send(BackendInfoResponse('CPU, METAL'));
         case ResolvedGpuLayersRequest():
           message.sendPort.send(ResolvedGpuLayersResponse(12));
+        case LoadReportRequest():
+          message.sendPort.send(
+            LoadReportResponse(
+              LlamaLoadReport(
+                runtime: LlamaRuntime.llamaCpp,
+                requestedDevice: ComputeDevice.auto,
+                device: ComputeDevice.cpu,
+                backendName: 'CPU',
+                gpuLayers: 0,
+                contextSize: message.contextHandle,
+                threads: 4,
+                threadsBatch: null,
+              ),
+            ),
+          );
         case GpuMemoryFitReportRequest():
           message.sendPort.send(
             GpuMemoryFitReportResponse(

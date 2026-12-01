@@ -5,7 +5,7 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.1.0-2';
+const llamaCppTag = 'v1.1.0-4';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -34,8 +34,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.1.0-2':
-      '92ac759e524bb90231a2d8adf37cc77e2de4273442f2dabac99350505985f785',
+  'v1.1.0-4':
+      'f1c584494d42b11ef423b56e30319a590f2182ded58f607da61a8f157efa974f',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -45,27 +45,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      '4fbb89ead912917740d08530512199e0477e8c74bca34a8a33d7eb39953a750e',
+      '6a95c5e73c4061e43bfd8295cbf4eeb27731db588ab374da3f98baa837154e56',
   'android-x64':
-      'e0bed6edde35c0995ea790f47fe5bcf855d22efa1fe7df49b35263b9118e1362',
+      'd70df41f5b443c32ee59262e17d519d2b456c14b4572fecba130721f516b5ee5',
   'ios-arm64':
-      'e932d4ec6e5eb0a469a151b1085a40ac3ef6a4e94c7056669dd19fccac1efd1f',
+      'dd9e5e772405713bc292488d6357fb4ff3acee2cce515bd90457be21b08e55fc',
   'ios-arm64-sim':
-      'b1a918e403f69d3a1ca4496e5ebbf89ff001fa8400369576e194a3f1271738e3',
+      '1373dbd949842d109ee8d744e9495f5894f50c56d5a94836830702b81b82438d',
   'ios-x86_64-sim':
-      'd398881b20140d493dec0c7bf56169493e2303bda53796e80b364c7adf363157',
+      '65ce6976f369e22124d15841834d578d334813f2511afdcc2c78353b52fb25b3',
   'linux-arm64':
-      '424c24e5f5431fb4fe94fd9170f2d103ef3a7725d6a92a23ca839ce6d2653f76',
+      '8719f816b79725e25504be810378a5551edecaaccc2bd1ea18e0bf56b32296c4',
   'linux-x64':
-      '429a0c2ee828ff219941f29b329fd7b545763a90e04aaa8e8d3f964520921509',
+      '12bef1b09e555a68d0533b89ee3b564c1decbc7ac271e4a9d58c54104164e84b',
   'macos-arm64':
-      '4373b8798229a0a1144e328d00cab93f9875dd144b4e708aacdba66ebc83324d',
+      'a5ae1749bbf29ed12a68a4af9f907784a476d6c74e88dd1ea2f8cdc0a69cccaa',
   'macos-x86_64':
-      'f397b7702fed7d6a860aaf186a618d03e47f3dc8c1a19f70f062acc7940c1f9e',
+      'b6ad10ba3720d4967f5a461dc9fca2015822dad5df1d552600648a7e5783df24',
   'windows-arm64':
-      '70caeeb10bf50460acd22dc56a78ce1c65e8bec15ad14ad05b1d349bb5dd1818',
+      '7b0e96b44ad42abfbe8a0ef7d90e67a326bcd57c93e958dd2647445c7ed01568',
   'windows-x64':
-      'd4d11db9a50cc57ffdf84410a4b69216e97324d8b9414b9adbe65a97c0b5d570',
+      '11919697d3edb36021462e5f238e292010023ef31fb7d0270c3910eb9c0ce9c4',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -102,7 +102,7 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: '458e5c44de99ece97f2f8f73cf7f142f7164f85ec6cc87778d403616f13f3c50',
+    sha256: '92992200fccb171b71479c45e3524c7299f7c8c57605c99a3b3b23a124324b6c',
   ),
 ];
 

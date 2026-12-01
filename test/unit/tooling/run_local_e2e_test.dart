@@ -165,6 +165,8 @@ void main() {
       'v1.1.0',
       'v1.1.0-1',
       'v1.1.0-2',
+      'v1.1.0-3',
+      'v1.1.0-4',
     ]) {
       test('execution forwards $tag and opaque paths as argv', () async {
         var launches = 0;
@@ -3966,6 +3968,38 @@ dev_dependencies:
         await dryRun(const ['--backend', 'metal']),
         contains('GGUF_STOP_MODEL=models/chat.gguf GGUF_STOP_BACKEND=metal '),
       );
+    });
+
+    test('dry-runs the packaged multimodal chat runner on CPU', () async {
+      final args = [
+        '--scenario',
+        'validation-multimodal-chat',
+        '--model-path',
+        'model.gguf',
+        '--mmproj-path',
+        'mmproj.gguf',
+        '--dry-run',
+      ];
+      final result = await runLocalE2e(
+        args,
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0);
+      expect(result.stdout, contains('validation.dart build --target desktop'));
+      expect(result.stdout, contains('--profile multimodal-chat-gemma4-cpu'));
+      expect(result.stdout, contains("LD_LIBRARY_PATH=''"));
+      expect(
+        result.stdout,
+        contains('--model model.gguf --projector mmproj.gguf'),
+      );
+      final rejected = await runLocalE2e([
+        ...args,
+        '--backend',
+        'metal',
+      ], projectRoot: '/repo');
+      expect(rejected.exitCode, 64);
+      expect(rejected.stderr, contains('requires the locked CPU backend'));
     });
 
     test(

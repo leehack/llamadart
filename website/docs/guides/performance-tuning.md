@@ -137,6 +137,33 @@ phases. C API 1.1.x reports engine creation alone, or zero when that phase
 was not recorded. Compare like runtime versions when measuring load latency.
 [Upstream timer change](https://github.com/google-ai-edge/LiteRT-LM/commit/eefda36067)
 
+### LiteRT-LM on Pixel 11 Pro XL
+
+Studio 0.23.1 RC with LiteRT-LM `v0.20.0` ran the same text prompt with
+Gemma 4 E2B LiteRT-LM INT4 on a Pixel 11 Pro XL (Tensor G6, Android 17).
+The test ran three fresh chats per backend, GPU first, with an 8K context,
+a 128-token cap, temperature 0.30, top-K 64, top-P 0.95, and thinking and tools
+off. Runs used a 180-second cooldown. Android thermal status was 0 before and
+after each turn.
+
+| Studio compute selection | Median estimated decode (tok/s) | Median time to first streamed output (s) | Median Send to completion (s) |
+| --- | ---: | ---: | ---: |
+| CPU | 20.4 | 3.14 | 10.26 |
+| Auto (GPU via OpenCL) | 13.9 | 1.40 | 11.22 |
+
+The decode estimates use visible text retokenized with a Gemma-family GGUF
+tokenizer and the RC's rounded decode timing. Studio reported the selected
+CPU and GPU paths. GPU operator placement was unmeasured. For this prompt,
+GPU streamed the first output sooner and CPU completed the turn sooner.
+Android LiteRT-LM Auto still tries GPU first. The policy is under review in
+[#2453](https://github.com/leehack/llamadart/issues/2453).
+
+A separate diagnostic app on the same phone used the G6-compiled Gemma 4 E2B
+bundle and verified calls to Google's Tensor dispatch. Its median native
+decode rate was 26.6 tok/s and time to first token was 0.148 s after engine
+creation. The diagnostic used a different model artifact and timing boundary.
+Tensor G6 NPU execution in ordinary Studio installs is pending qualification.
+
 ## Generation tuning (`GenerationParams`)
 
 ```dart
@@ -165,13 +192,27 @@ const generationParams = GenerationParams(
   `getCompletionCapabilities()` reports them, and otherwise rejects a non-zero
   value. Native LiteRT-LM applies `presencePenalty` and rejects `minP`;
   LiteRT-LM Web rejects both.
-- `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): lower
-  values give finer token-by-token UI updates; higher values raise throughput
-  by reducing isolate message overhead.
+- `streamBatchTokenThreshold` / `streamBatchByteThreshold` (native): Lower
+  thresholds flush native worker pieces sooner. Chat deltas can still group
+  multiple pieces. Higher thresholds reduce isolate message overhead.
 - `reusePromptPrefix` is on by default for native generation. Keep it on for
   multi-turn chat and repeated prompts. Reuse targets evolving prompts with a
   shared prefix; an exact prompt replay is re-ingested to keep output
   deterministic. Validate output parity for your model with and without reuse.
+
+## Strict grammar sampling
+
+Native llama.cpp can reduce grammar sampling work on models with at least
+131,072 vocabulary tokens. With the optional sampler export introduced in
+`llamadart-native v1.1.0-3`, eligible strict grammar requests check the leading
+candidates before ordinary `topK` (1 to 64). When the shortlist cannot be
+certified, sampling applies grammar to the whole vocabulary. The same sampler
+chain then selects and accepts the token, preserving greedy output and seeded
+sampling. The benefit depends on how often the model's shortlist passes.
+
+Older runtimes and requests with lazy grammar, a thinking budget, DRY,
+top-n-sigma, Mirostat, requested token logprobs, or speculative decoding keep
+their existing paths.
 
 ## Speculative decoding
 
@@ -185,6 +226,11 @@ in production.
   (a Pixel 9 Pro and an Apple M4 Max).
 - Native llama.cpp: pass `speculativeDecodingConfig`. The legacy
   `speculativeDecoding: true` flag without a config runs `ngram-mod`.
+  When the native runtime cannot initialize a speculative session for the
+  model and context, generation throws
+  `LlamaSpeculativeDecodingUnsupportedException`. Its `strategies` field
+  identifies the attempted strategies. Validation failures for unsupported
+  options or a missing native speculative API throw `LlamaUnsupportedException`.
 - WebGPU: the same configs, with bridge assets whose
   `getCompletionCapabilities()` reports the strategy. `draftModel` is a remote
   `ModelSource` whose URL the runtime fetches, the n-gram cache paths are
@@ -196,6 +242,19 @@ in production.
 - On llama.cpp, native or WebGPU, speculative decoding is text-only and cannot
   be combined with `thinkingBudget` or `grammar`.
 
+For native llama.cpp, Unsloth's Gemma 4 E2B target GGUFs ship with a separate
+`gemma4-assistant` drafter. Pass it as
+`SpeculativeDecodingConfig.mtp(draftModel: ModelSource.path(...))`.
+Use `loadMtp` only for MTP tensors embedded in the target GGUF.
+See the [Gemma 4 E2B drafter](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/main/mtp-gemma-4-E2B-it.gguf).
+
+Leave MTP off by default for Gemma 4 E2B on Android. In the November 29, 2026
+DDP Pixel runs, llama.cpp CPU warm decode with four threads fell from 15.7 to
+13.2 tokens/s on Pixel 9 Pro, from 25.1 to 19.1 on Pixel 11, and from 17.2 to
+9.6 on Pixel 11 Pro with three draft tokens. LiteRT-LM CPU was also slower
+with MTP on all three phones. At three or more draft tokens, output can differ
+from plain greedy decoding. [DDP Pixel runs](https://github.com/leehack/llamadart/issues/2424).
+
 `(await engine.capabilities).speculativeDecodingStrategies` reports the
 strategies the loaded runtime runs.
 
@@ -204,7 +263,7 @@ strategies the loaded runtime runs.
 
 | Constructor | Upstream type | Draft model |
 | --- | --- | --- |
-| `mtp(...)` | `draft-mtp` | Optional `draftModel`; without it, load the target with `ModelParams(loadMtp: true)` |
+| `mtp(...)` | `draft-mtp` | `draftModel`, or a target with embedded MTP layers loaded with `ModelParams(loadMtp: true)` |
 | `draftSimple(...)` | `draft-simple` | `draftModel`; generation throws without one |
 | `draftEagle3(...)` | `draft-eagle3` | `draftModel`; generation throws without one |
 | `draftDflash(...)` | `draft-dflash` | `draftModel`; generation throws without one |
@@ -343,7 +402,7 @@ the same module's `Engine`, `Backend` and `SpeculativeDecodingMode` exports.
 
 DSpark (`SpeculativeDecodingConfig.draftDspark(draftModel: ...)`) is an
 experimental, opt-in llama.cpp external-draft strategy mapped to upstream
-`draft-dspark`. The default `v1.1.0-2` runtime supports it, including
+`draft-dspark`. The default `v1.1.0-4` runtime supports it, including
 speculators-format checkpoints. Native recurrent/hybrid target pairs such as
 LFM2 remain subject to the rollback restriction above. It is never
 selected automatically, and support still depends on the target, draft and

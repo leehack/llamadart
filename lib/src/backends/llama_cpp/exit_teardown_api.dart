@@ -656,6 +656,18 @@ final class LlamaCppObjectCalls {
 
   final int Function(Pointer<llama_model>) _modelInputWidth;
 
+  /// Whether this model can decode a prompt without an encoder pass.
+  ///
+  /// A runtime without the model shape queries cannot report this capability.
+  bool supportsTokenPromptGeneration(Pointer<llama_model> model) {
+    failures.ensureUsable(model, 'This model');
+    try {
+      return llama_model_has_decoder(model) && !llama_model_has_encoder(model);
+    } on ArgumentError {
+      return false;
+    }
+  }
+
   /// Reads the vocabulary size and the model's suppress tokens, which
   /// generation samplers need.
   ({int vocabSize, List<int> suppressedTokens}) samplingModelInfo(
@@ -1062,6 +1074,7 @@ final class LlamaCppObjectCalls {
     required this.samplerSample,
     required this.samplerAccept,
     required this.samplerInitGrammarLazyPatterns,
+    this.samplerInitGrammarTopK,
     required this.samplerInitDry,
     required this.tokenize,
     required this.tokenToPiece,
@@ -1102,6 +1115,7 @@ final class LlamaCppObjectCalls {
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
   }) {
     final failures = NativeCallFailures(barrier, isWindows: isWindows);
+    final grammarTopKWrapper = barrier?.samplerInitGrammarTopK;
     final dryWrapper = barrier?.samplerInitDry;
     return LlamaCppObjectCalls._(
       exit: exit,
@@ -1218,6 +1232,21 @@ final class LlamaCppObjectCalls {
                   'llama_sampler_init_grammar_lazy_patterns',
                   LlamaInferenceException.new,
                   windowsFreeOnly: [vocab],
+                );
+              }
+              return sampler;
+            },
+      samplerInitGrammarTopK: grammarTopKWrapper == null
+          ? null
+          : (grammar, topK) {
+              final sampler = grammarTopKWrapper(grammar, topK);
+              if (sampler == nullptr) {
+                failures.throwIfCaught(
+                  'llama_dart_sampler_init_grammar_top_k',
+                  LlamaInferenceException.new,
+                );
+                throw LlamaInferenceException(
+                  'llama.cpp failed to wrap the strict grammar sampler.',
                 );
               }
               return sampler;
@@ -1390,7 +1419,7 @@ final class LlamaCppObjectCalls {
   static final LlamaCppObjectCalls upstream = LlamaCppObjectCalls.untracked();
 
   /// Calls llama.cpp directly, as [upstream] does; tests replace its
-  /// [decode], [encode] and [synchronize].
+  /// [decode], [encode], [synchronize] and [samplerSample].
   ///
   /// An asynchronous backend such as Metal may still be computing when
   /// [decode] or [encode] returns. The calls made through these wait for it
@@ -1402,6 +1431,9 @@ final class LlamaCppObjectCalls {
     int Function(Pointer<llama_context> ctx, llama_batch batch) encode =
         llama_encode,
     void Function(Pointer<llama_context> ctx) synchronize = llama_synchronize,
+    int Function(Pointer<llama_sampler>, Pointer<llama_context>, int)
+        samplerSample =
+        llama_sampler_sample,
   }) => LlamaCppObjectCalls._(
     exit: null,
     failures: NativeCallFailures(null, isWindows: false),
@@ -1428,7 +1460,7 @@ final class LlamaCppObjectCalls {
       return status;
     },
     synchronize: synchronize,
-    samplerSample: llama_sampler_sample,
+    samplerSample: samplerSample,
     samplerAccept: llama_sampler_accept,
     samplerInitGrammarLazyPatterns: llama_sampler_init_grammar_lazy_patterns,
     samplerInitDry: llama_sampler_init_dry,
@@ -1555,6 +1587,14 @@ final class LlamaCppObjectCalls {
     int triggerTokenCount,
   )
   samplerInitGrammarLazyPatterns;
+
+  /// The optional guarded strict-grammar wrapper introduced in v1.1.0-3.
+  /// Takes ownership of [grammar] on success and throws on failure.
+  final Pointer<llama_sampler> Function(
+    Pointer<llama_sampler> grammar,
+    int topK,
+  )?
+  samplerInitGrammarTopK;
 
   /// `llama_sampler_init_dry`; `nullptr` when it fails.
   ///

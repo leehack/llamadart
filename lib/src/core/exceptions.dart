@@ -1,4 +1,5 @@
 import 'models/config/gpu_device_info.dart';
+import 'models/inference/generation_params.dart';
 import 'models/model_format.dart';
 
 /// Base class for all Llama-related exceptions.
@@ -159,6 +160,25 @@ class LlamaAudioFormatException extends LlamaSpeechException {
 class LlamaUnsupportedException extends LlamaException {
   /// Creates a new [LlamaUnsupportedException].
   LlamaUnsupportedException(super.message);
+}
+
+/// Native llama.cpp could not initialize a speculative-decoding session for
+/// the current model and context.
+///
+/// The [strategies] identify the attempted speculative strategies. Unsupported
+/// option combinations and a native library missing the speculative API are
+/// reported as [LlamaUnsupportedException] during validation, before session
+/// initialization.
+class LlamaSpeculativeDecodingUnsupportedException
+    extends LlamaUnsupportedException {
+  /// Creates an error for a session that could not initialize.
+  LlamaSpeculativeDecodingUnsupportedException(
+    super.message, {
+    required List<SpeculativeDecodingStrategy> strategies,
+  }) : strategies = List.unmodifiable(strategies);
+
+  /// The resolved strategies the backend attempted to initialize.
+  final List<SpeculativeDecodingStrategy> strategies;
 }
 
 /// Exception thrown when the engine is in an invalid state.

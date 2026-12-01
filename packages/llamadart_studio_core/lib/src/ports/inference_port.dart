@@ -44,6 +44,15 @@ class StudioTurnRequest {
   /// Agent Skills instructions or workspace context).
   final String extraSystemContext;
 
+  /// Joins the system instructions and context exactly as sent to the engine.
+  static String? joinSystemPrompt(String systemPrompt, String extraContext) {
+    final segments = <String>[
+      if (systemPrompt.trim().isNotEmpty) systemPrompt.trim(),
+      if (extraContext.trim().isNotEmpty) extraContext.trim(),
+    ];
+    return segments.isEmpty ? null : segments.join('\n\n');
+  }
+
   /// Optional JSON Schema string enforcing structured output grammar.
   final String? jsonSchema;
 
@@ -135,6 +144,26 @@ sealed class StudioTurnEvent {
   const StudioTurnEvent();
 }
 
+/// A turn retried with speculative decoding disabled.
+final class StudioSpeculativeFallbackEvent extends StudioTurnEvent {
+  /// Creates a fallback notice for the requested decoding mode.
+  const StudioSpeculativeFallbackEvent(this.requestedMode, {this.hint});
+
+  /// Speculative mode requested for the turn.
+  final StudioSpeculativeMode requestedMode;
+
+  /// Optional guidance specific to the loaded model.
+  final String? hint;
+
+  /// Notice to display alongside the reply if the retry produces output.
+  String get notice {
+    final message =
+        'This reply fell back to plain decoding because ${requestedMode.label} could not start.';
+    final guidance = hint;
+    return guidance == null ? message : '$message $guidance';
+  }
+}
+
 /// Reports explicit tool admission changes before automatic inference retries.
 final class StudioToolAvailabilityEvent extends StudioTurnEvent {
   /// Creates an availability update for the current turn.
@@ -190,10 +219,14 @@ abstract interface class StudioInferencePort {
   Future<void> refreshHardwareDiagnostics();
 
   /// Loads [assets] using [settings] onto the target host.
+  ///
+  /// [autoTunedFromContextSize] records the input size when Studio's memory
+  /// estimate changed the context for this load.
   Future<void> loadModel({
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   });
 
   /// Loads a custom local path or remote URL directly.
@@ -214,4 +247,19 @@ abstract interface class StudioInferencePort {
 
   /// Disposes the underlying engine and native resources.
   Future<void> dispose();
+}
+
+/// Optional background preparation of a text chat prompt on an idle engine.
+abstract interface class StudioChatPrefixPreparation
+    implements StudioInferencePort {
+  /// Whether the loaded model and backend can prepare a native text prefix.
+  bool get supportsChatPrefixPreparation;
+
+  /// Whether the loaded model fell back to plain decoding because its
+  /// requested speculative mode is unsupported. Plain decoding reuses a
+  /// prepared prefix, so preparation is useful despite the speculative setting.
+  bool get speculativeFallbackActive;
+
+  /// Prepares [systemPrompt] for the next turn. A null prompt cancels preparation.
+  void prepareChatPrefix(String? systemPrompt, {bool enableThinking = false});
 }

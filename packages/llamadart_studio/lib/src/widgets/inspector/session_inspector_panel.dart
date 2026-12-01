@@ -3,6 +3,7 @@ import 'dart:convert';
 // Keep Material types compatible with flutter_markdown (see README).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
@@ -14,6 +15,7 @@ import '../store_widgets.dart';
 import '../studio_motion.dart';
 
 part 'inspector_advanced_engine.dart';
+part 'inspector_applied_config_card.dart';
 part 'inspector_hardware_tab.dart';
 part 'inspector_tabs_secondary.dart';
 

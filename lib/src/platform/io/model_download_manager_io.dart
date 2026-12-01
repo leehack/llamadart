@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as path;
 
@@ -24,6 +25,7 @@ const String _removalLockFileName = '.removal.lock';
 const String _strayRemovalDirectoryName = '.removal';
 const int _metadataSchemaVersion = 1;
 const int _verifiedMarkerSchemaVersion = 1;
+const int _downloadWriteBatchBytes = 1024 * 1024;
 
 /// Native file-backed package-managed model download manager.
 class DefaultModelDownloadManager implements ModelDownloadManager {
@@ -171,6 +173,24 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// re-downloadable models, or an application-support directory when the app
   /// owns the platform backup/no-backup policy. This avoids cross-app storage
   /// claims on mobile while still deduping model downloads within the app.
+  ///
+  /// Use a directory only your app can write. On Android, use internal
+  /// storage (`filesDir` or `cacheDir`), which provides that isolation across
+  /// API levels. Keep app-specific external storage out of this configuration.
+  /// Other apps with write permission can modify files there on Android 9
+  /// (API 28) and earlier, and on Android 10 (API 29) when they have legacy
+  /// storage access.
+  ///
+  /// This cache trusts a verified marker for matching SHA-256-pinned files
+  /// while holding the cache entry lock. The marker relies on trustworthy
+  /// timestamps and a real file change time. It cannot detect clock or ctime
+  /// tampering, changes hidden by filesystems such as vfat or exFAT, or
+  /// same-size rewrites with restored mtime on Windows, where
+  /// [FileStat.changed] is the creation time. It also cannot detect bit rot
+  /// that leaves metadata intact or changes between verification and loading.
+  ///
+  /// Shared and user-selected caches and per-load cache directory overrides
+  /// always hash the full file for pinned entries.
   factory DefaultModelDownloadManager.appPrivate({
     required String cacheDirectory,
   }) {
@@ -392,7 +412,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (_usesVerifiedMarkers(options)) {
         beforeHash = await downloaded.stat();
       }
-      final actual = await _sha256File(downloaded);
+      final actual = await _sha256File(downloaded, options);
       if (actual != options.sha256) {
         throw LlamaModelException(
           'Checksum mismatch for ${_redactedSourceName(source)}.',
@@ -1146,7 +1166,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
     String? verifiedSha256;
     if (options.sha256 != null) {
-      final actual = await _sha256File(file);
+      final actual = await _sha256File(file, options);
       if (actual != options.sha256) {
         throw LlamaModelException(
           'Checksum mismatch for local model file: ${source.path}.',
@@ -1341,7 +1361,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           await _matchesVerifiedMarker(finalFile, stat, pin)) {
         return (isValid: true, bytes: actualBytes, sha256: pin);
       }
-      final actual = await _sha256File(finalFile);
+      final actual = await _sha256File(finalFile, options);
       if ((storedSha256 != null && actual != storedSha256) ||
           (expectedSha256 != null && actual != expectedSha256)) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
@@ -1370,7 +1390,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         return null;
       }
       final beforeHash = useVerifiedMarkers ? await finalFile.stat() : null;
-      final actual = await _sha256File(finalFile);
+      final actual = await _sha256File(finalFile, options);
       if (actual != expectedSha256) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return null;
@@ -1701,15 +1721,6 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
             restartDepth == 0;
       }
 
-      final output = await downloadFile.open(
-        mode: append ? FileMode.append : FileMode.write,
-      );
-      if (append) {
-        // Write at the offset the Range request asked for, not at the file's
-        // current end: a writer without the entry lock may have extended the
-        // file during the round trip, and its bytes there match the entity.
-        await output.setPosition(existingBytes);
-      }
       var receivedBytes = existingBytes;
       final totalBytes = _totalBytes(response, existingBytes);
       // Guard against a server that accepts the connection then stalls: an idle
@@ -1725,10 +1736,39 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           sink.close();
         },
       );
+      final writeBuffer = Uint8List(_downloadWriteBatchBytes);
+      var bufferedBytes = 0;
+      final output = await downloadFile.open(
+        mode: append ? FileMode.append : FileMode.write,
+      );
       try {
+        if (append) {
+          // Write at the Range offset even if another writer extended the file
+          // during the round trip. Its bytes there match the entity.
+          await output.setPosition(existingBytes);
+        }
         await for (final chunk in body) {
           _throwIfCancelled(options);
-          await output.writeFrom(chunk);
+          var offset = 0;
+          while (offset < chunk.length) {
+            final count = min(
+              chunk.length - offset,
+              writeBuffer.length - bufferedBytes,
+            );
+            writeBuffer.setRange(
+              bufferedBytes,
+              bufferedBytes + count,
+              chunk,
+              offset,
+            );
+            offset += count;
+            bufferedBytes += count;
+            if (bufferedBytes == writeBuffer.length) {
+              // A failed write may already have advanced the file position.
+              bufferedBytes = 0;
+              await output.writeFrom(writeBuffer);
+            }
+          }
           receivedBytes += chunk.length;
           onProgress?.call(
             ModelDownloadProgress(
@@ -1738,7 +1778,14 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           );
         }
       } finally {
-        await output.close();
+        try {
+          // Retry reads the part file length after this attempt closes.
+          if (bufferedBytes > 0) {
+            await output.writeFrom(writeBuffer, 0, bufferedBytes);
+          }
+        } finally {
+          await output.close();
+        }
       }
       _throwIfCancelled(options);
 
@@ -1766,7 +1813,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         final beforeHash = useVerifiedMarkers
             ? await downloadFile.stat()
             : null;
-        final actual = await _sha256File(downloadFile);
+        final actual = await _sha256File(downloadFile, options);
         if (actual != options.sha256) {
           await _deleteIfExists(downloadFile);
           // Drop the stale validator too, so the next attempt restarts cleanly
@@ -1782,6 +1829,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         verifiedStat = await _unchangedVerifiedStat(downloadFile, beforeHash);
       }
       await _deleteIfExists(_verifiedMarkerFile(finalFile));
+      _throwIfCancelled(options);
       await _replaceFile(downloadFile, finalFile);
       await _tryWriteVerifiedMarker(
         finalFile,
@@ -2446,9 +2494,8 @@ void _validateResumeValidator(
   }
 }
 
-Future<String> _sha256File(File file) async {
-  return modelDownloadFileSha256(file);
-}
+Future<String> _sha256File(File file, ModelLoadOptions options) =>
+    modelDownloadFileSha256(file, cancelToken: options.cancelToken);
 
 File _verifiedMarkerFile(File file) => File('${file.path}.verified.json');
 

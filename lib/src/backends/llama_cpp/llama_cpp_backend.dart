@@ -9,6 +9,7 @@ import '../backend.dart';
 import '../model_params_loras.dart';
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/config/gpu_backend.dart';
@@ -57,9 +58,11 @@ class NativeLlamaBackend
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
+        BackendLoadReporting,
         BackendGenerationLimitReporting,
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
+        BackendTokenPromptGeneration,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
         BackendToolResultMedia,
@@ -174,6 +177,11 @@ class NativeLlamaBackend
         );
       case WorkerErrorKind.inference:
         return LlamaInferenceException(response.message);
+      case WorkerErrorKind.speculativeDecodingUnsupported:
+        return LlamaSpeculativeDecodingUnsupportedException(
+          response.message,
+          strategies: response.speculativeDecodingStrategies,
+        );
       case WorkerErrorKind.unsupported:
         return LlamaUnsupportedException(response.message);
       case WorkerErrorKind.state:
@@ -683,6 +691,13 @@ class NativeLlamaBackend
   }) => _generate(contextHandle, prompt, params, parts: parts);
 
   @override
+  Stream<List<int>> generateFromTokens(
+    int contextHandle,
+    List<int> tokenIds,
+    GenerationParams params,
+  ) => _generate(contextHandle, null, params, tokenIds: tokenIds);
+
+  @override
   bool get supportsPromptPenaltiesWithGrammar => true;
 
   @override
@@ -718,8 +733,9 @@ class NativeLlamaBackend
 
   Stream<List<int>> _generate(
     int contextHandle,
-    String prompt,
+    String? prompt,
     GenerationParams params, {
+    List<int>? tokenIds,
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
     bool countPromptTokensInPenalties = false,
@@ -759,6 +775,7 @@ class NativeLlamaBackend
         parts,
         chatMediaMarker,
         countPromptTokensInPenalties,
+        tokenIds,
       );
     }
 
@@ -809,11 +826,12 @@ class NativeLlamaBackend
     StreamController<List<int>> controller,
     Stream<List<int>> stream,
     int contextHandle,
-    String prompt,
+    String? prompt,
     GenerationParams params,
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
     bool countPromptTokensInPenalties,
+    List<int>? tokenIds,
   ) {
     final rp = _openResponsePort();
 
@@ -876,16 +894,24 @@ class NativeLlamaBackend
     try {
       _dispatchRequest(
         rp,
-        GenerateRequest(
-          contextHandle,
-          prompt,
-          params,
-          cancelToken.address,
-          rp.sendPort,
-          parts: parts,
-          chatMediaMarker: chatMediaMarker,
-          countPromptTokensInPenalties: countPromptTokensInPenalties,
-        ),
+        tokenIds == null
+            ? GenerateRequest(
+                contextHandle,
+                prompt!,
+                params,
+                cancelToken.address,
+                rp.sendPort,
+                parts: parts,
+                chatMediaMarker: chatMediaMarker,
+                countPromptTokensInPenalties: countPromptTokensInPenalties,
+              )
+            : GenerateRequest.fromTokens(
+                contextHandle,
+                tokenIds,
+                params,
+                cancelToken.address,
+                rp.sendPort,
+              ),
       );
       _stalePerformanceContexts.remove(contextHandle);
     } catch (error, stackTrace) {
@@ -1372,6 +1398,15 @@ class NativeLlamaBackend
     _dispatchRequest(rp, GpuMemoryFitReportRequest(rp.sendPort));
     final res = await _receiveResponse(rp);
     return (res as GpuMemoryFitReportResponse).report;
+  }
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    await _ensureIsolate();
+    final rp = _openResponsePort();
+    _dispatchRequest(rp, LoadReportRequest(rp.sendPort, contextHandle));
+    final response = await _receiveResponse(rp);
+    return (response as LoadReportResponse).report;
   }
 
   @override

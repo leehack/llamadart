@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/desktop_bundle.dart';
+import 'package:llamadart_validation/src/multimodal_chat_evidence.dart';
 import 'package:llamadart_validation/src/runtime_environment.dart';
 import 'package:path/path.dart' as p;
 
@@ -137,9 +138,9 @@ Future<void> main(List<String> args) async {
               onProgress: journal.emitPreparation,
             )
           : null;
-      final visionProjector = profile.toolResultProjector == null
+      final chatProjector = profile.chatProjector == null
           ? null
-          : await prepareToolResultProjector(
+          : await prepareChatProjector(
               profile,
               cache,
               suppliedPath: options['projector'],
@@ -169,7 +170,7 @@ Future<void> main(List<String> args) async {
             : PublicValidationEngine(
                 decisionHead: decision?.head,
                 decisionConfig: decision?.config,
-                projector: visionProjector?.path,
+                projector: chatProjector?.path,
               ),
         emit: journal.emit,
         stateWorkspaceFactory: IoStateValidationWorkspace.create,
@@ -182,6 +183,14 @@ Future<void> main(List<String> args) async {
                       p.join(assetRoot, 'embeddings', 'v1', name),
                     ).readAsBytesSync(),
                   ),
+              }
+            : null,
+        multimodalChatAudio: profile.isMultimodalChat
+            ? {
+                for (final word in multimodalChatHashes('audio').keys)
+                  word: File(
+                    p.join(assetRoot, 'multimodal_chat', 'v1', '$word.wav'),
+                  ).readAsBytesSync(),
               }
             : null,
         decisionReference: profile.isDecision
@@ -205,7 +214,7 @@ Future<void> main(List<String> args) async {
             ...prepared.evidence,
             ...?decision?.evidence,
             if (projector != null) 'embedding_projector': projector.evidence,
-            if (visionProjector != null) 'projector': visionProjector.evidence,
+            if (chatProjector != null) 'projector': chatProjector.evidence,
           },
         );
       } finally {

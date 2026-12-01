@@ -662,6 +662,13 @@ class _CodingMessageCardState extends State<_CodingMessageCard> {
                 },
               ),
           ],
+          if (message.speculativeFallbackNotice case final notice?) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              notice,
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            ),
+          ],
           if (message.text.isNotEmpty) ...<Widget>[
             const SizedBox(height: 8),
             SelectionArea(
@@ -747,7 +754,7 @@ class _CodingStreamingCard extends StatelessWidget {
                 ),
                 StudioPillBadge(
                   label:
-                      '${stream.liveTokensPerSecond.toStringAsFixed(1)} tok/s · ${stream.tokensGenerated} tok',
+                      '${stream.tokensGenerated} ${stream.tokensGenerated == 1 ? 'update' : 'updates'}',
                   foreground: palette.teal,
                   monospace: true,
                 ),

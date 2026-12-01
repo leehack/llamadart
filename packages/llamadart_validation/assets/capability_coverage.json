@@ -72,6 +72,18 @@
       ]
     },
     {
+      "id": "multimodal_chat",
+      "notes": "Catalog 17 binds native CPU Gemma 4 image/audio chat, paired synthetic media and text-only controls, and typed refusals without a projector. Other model families, runtimes and devices need their own evidence.",
+      "cases": [
+        "V01.image",
+        "V02.audio",
+        "V03.projector"
+      ],
+      "profiles": [
+        "assets/profiles/multimodal-chat-gemma4-cpu.json"
+      ]
+    },
+    {
       "id": "next_token_scoring",
       "notes": "Catalog 13 binds raw top-K and candidate scores, prompt-prefix reuse equivalence and argument guards on CPU Stories15M, plus typed unsupported rejection for LiteRT-LM (scoring-litert-cpu runs only N01 as an expected-unsupported profile; LiteRT-LM scoring has an unresolved API/semantic contract, issue 1158; runtime upgrades are tracked separately in leehack/litert-lm-native#75 and do not establish scoring support). A mapping is not qualification of other models, platforms or WebGPU, and reuse equivalence does not prove the cache was used.",
       "cases": [
@@ -169,12 +181,16 @@
         "G02.min_p",
         "G03.repeat_penalty",
         "G04.presence_penalty",
-        "G05.thinking_budget"
+        "G05.thinking_budget",
+        "G06.frequency_penalty",
+        "G07.penalty_last_n",
+        "G08.logit_bias",
+        "G09.token_logprobs"
       ],
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "Catalog 15 binds greedy-equivalent Min-P, repetition and presence penalties, and raw-prompt thinking-budget forcing on CPU Stories15M, plus typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "Catalog 16 adds token baselines for native frequency penalties, penalty history windows and logit bias on CPU Stories15M, plus measured generation-time log-probabilities. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",
@@ -228,7 +244,7 @@
       ],
       "exemption": {
         "id": "gpu-device-placement",
-        "reason": "ModelParams.gpuDevices and tensorSplit have maintained validation, runtime-rejection, listGpuDevices index mapping, refusal (missing index, split length, several backends, CPU fallback, unusable Vulkan device) and native devices/tensor_split/draft-load tests, decision-head and projector device tests (fake listed devices plus one real Metal GPU), plus the local-only LLAMADART_GPU_MODEL scenario that loads on every GPU of a backend with an even split and keeps greedy output. It ran on one Metal GPU; no multi-GPU host has qualified it, and no validation-pack profile covers device placement. VM probe, placement and service tests cover the Android Qualcomm and Imagination proprietary Vulkan refusals and CPU fallback using device facts from https://github.com/leehack/llamadart/issues/2348 and https://github.com/ggml-org/llama.cpp/issues/28502.",
+        "reason": "ModelParams.gpuDevices and tensorSplit have maintained validation, runtime-rejection, listGpuDevices index mapping, refusal (missing index, split length, several backends, CPU fallback, unusable Vulkan device) and native devices/tensor_split/draft-load tests, decision-head and projector device tests (fake listed devices plus one real Metal GPU), plus the local-only LLAMADART_GPU_MODEL scenario that loads on every GPU of a backend with an even split and keeps greedy output. It ran on one Metal GPU; no multi-GPU host has qualified it, and no validation-pack profile covers device placement. VM probe, placement and service tests cover the Android Qualcomm and Imagination proprietary Vulkan refusals and CPU fallback using device facts from the Qualcomm report at https://github.com/leehack/llamadart/issues/2348 and the Imagination PowerVR device runs. Pixel 11 (Tensor G6) measurements: https://github.com/leehack/llamadart/pull/2384. Separate Tensor G5 report: https://github.com/ggml-org/llama.cpp/issues/28502.",
         "issue": "https://github.com/leehack/llamadart/issues/916"
       }
     },
@@ -333,6 +349,7 @@
         "api:LlamaEngine.getAvailableBackends",
         "api:LlamaEngine.getBackendName",
         "api:LlamaEngine.getContextSize",
+        "api:LlamaEngine.getLoadReport",
         "api:LlamaEngine.getMetadata",
         "api:LlamaEngine.getModelFileType",
         "api:LlamaEngine.getPerformanceContext",
@@ -354,12 +371,13 @@
         "capability:LlamaEngineCapabilities.backendName",
         "capability:LlamaEngineCapabilities.runtime",
         "capability:LlamaEngineCapabilities.unsupportedReason",
+        "matrix:Applied load configuration (getLoadReport)",
         "matrix:Operation observers",
         "matrix:Per-request usage"
       ],
       "exemption": {
         "id": "configuration-and-diagnostics",
-        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Inventory is not a claim of model/device qualification.",
+        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
         "issue": "https://github.com/leehack/llamadart/issues/1196"
       }
     },
@@ -407,11 +425,7 @@
         "capability:LlamaEngineCapabilities.supportsVision",
         "matrix:Multimodal"
       ],
-      "exemption": {
-        "id": "multimodal-chat",
-        "reason": "Chat image/audio and projector lifecycle need a dedicated multimodal-chat pack. Embedding media packs are a separate contract. Public API VM/Chrome regressions cover early typed refusal of tool-role image/audio and valid separate user-media routing (#1445); they do not qualify model media transport or tool-result media support (#1008). Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes. Device evidence for the lift is recorded on the issue, not by a pack. https://github.com/leehack/llamadart/issues/948",
-        "issue": "https://github.com/leehack/llamadart/issues/1196"
-      }
+      "pack": "multimodal_chat"
     },
     {
       "surfaces": [
@@ -451,11 +465,7 @@
         "capability:LlamaEngineCapabilities.samplerControls",
         "matrix:frequencyPenalty, penaltyLastN, logitBias"
       ],
-      "exemption": {
-        "id": "native-additional-sampler-controls",
-        "reason": "The sampler_controls pack has no cases for frequency penalties, penalty history windows or logit bias. Synthetic GGUF VM tests check deterministic generation and pre-decode validation; VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
@@ -482,11 +492,7 @@
         "capability:LlamaEngineCapabilities.supportsTokenLogprobs",
         "matrix:topLogprobs"
       ],
-      "exemption": {
-        "id": "native-token-logprobs",
-        "reason": "No validation pack records per-token log-probabilities. Synthetic GGUF VM tests check raw-distribution values against scoreNextToken, split UTF-8 bytes, stop trimming, batch boundaries and cancellation; a local-only test compares the same prompts with llama-server n_probs; VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2317"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
@@ -697,6 +703,18 @@
         "api:LlamaEngine.generate"
       ],
       "pack": "text"
+    },
+    {
+      "surfaces": [
+        "api:LlamaEngine.generateFromTokens",
+        "capability:LlamaEngineCapabilities.supportsTokenPromptGeneration",
+        "matrix:Exact token prompts"
+      ],
+      "exemption": {
+        "id": "exact-token-prompts",
+        "reason": "The text pack sends strings. Synthetic GGUF tests capture exact IDs and positions at native decode and cover prefill-only, KV reuse, state restore, cancellation and overflow. A local Stories15M CPU test compares the integer prompt with upstream llama-server. VM and Chrome prove unsupported routing. There is no versioned token-ID validation profile.",
+        "issue": "https://github.com/leehack/llamadart/issues/2156"
+      }
     },
     {
       "surfaces": [

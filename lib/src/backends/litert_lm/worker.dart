@@ -142,6 +142,17 @@ void runLiteRtLmWorkerForTesting(
       return;
     }
 
+    if (message is LiteRtLmLoadReportRequest) {
+      // The report only reads Dart state and must remain available while a
+      // queued tokenizer or generation request initializes the native engine.
+      message.sendPort.send(
+        LiteRtLmLoadReportResponse(
+          service.getLoadReport(message.contextHandle),
+        ),
+      );
+      return;
+    }
+
     if (message is LiteRtLmCancelEmbeddingRequest) {
       if (embeddings.containsKey(message.embeddingPort)) {
         embeddings[message.embeddingPort] = true;

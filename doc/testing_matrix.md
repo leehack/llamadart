@@ -154,7 +154,7 @@ Pick targeted rows based on the touched surface:
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
-| Speculative decoding, bundled MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`, `gemma4-mtp-smoke` |
+| Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
 | Chat template, parser, tools, thinking extraction | `template-parity`, `llama-cpp-chat-template-smoke`, `gguf-chat-features-smoke`, `litert-lm-chat-features-smoke`, `web-tool-choice-grammar` (Web LFM2), `web-bos-eos-prompt-tokens` (Web BOS/EOS prompts) |
@@ -683,7 +683,8 @@ dart run tool/testing/run_local_e2e.dart \
 
 dart run tool/testing/run_local_e2e.dart \
   --scenario gemma4-mtp-smoke \
-  --model-path models/gemma-4-e2b-mtp-Q4_K_M.gguf \
+  --model-path models/gemma-4-E2B-it-Q4_K_S.gguf \
+  --draft-model-path models/mtp-gemma-4-E2B-it.gguf \
   --benchmark-max-tokens 32 \
   --draft-token-max 1
 
@@ -774,10 +775,12 @@ optional image checks. Both GGUF and LiteRT-LM audio results report the encoded
 byte length and a stable SHA-256 fixture ID, but not the fixture path or raw
 audio bytes.
 
-`gemma4-mtp-smoke` is a fast correctness companion to
-`llama-cpp-speculative-benchmark`: it checks that bundled MTP still produces
-coherent Gemma 4 output before the fuller throughput and acceptance run. For MTP
-and n-gram *performance* numbers, use `llama-cpp-speculative-benchmark` with
+`gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
+`--draft-model-path`. Inspect the JSON for plain output and either MTP output
+or an MTP error. Omit the drafter path for a target with embedded MTP.
+The smoke exits nonzero with a typed JSON error when the MTP turn fails
+or the drafter runs and proposes zero tokens. For MTP and n-gram performance
+numbers, use `llama-cpp-speculative-benchmark` with
 `--speculative-cases draft-mtp,ngram-simple`, which supersedes the older
 env-var-driven benchmark script. Like every `local-only` row, neither runs in CI.
 
@@ -853,6 +856,9 @@ When an agent creates or updates a PR:
 The executable quick suite and provider commands are documented in the
 [cross-platform validation runbook](cross_platform_validation.md). Discover the
 model-free `validation-harness` and opt-in `validation-model-core` matrix rows.
+Use `validation-multimodal-chat` for the locked native CPU Gemma 4 image/audio
+pack. The [runbook](cross_platform_validation.md#catalog-17-multimodal-chat)
+records the scenario arguments and evidence scope.
 
 
 ### LiteRT-LM public utility preservation
@@ -1564,8 +1570,8 @@ it produces no qualification result. Before real local execution set all four:
 - `LLAMADART_DEFAULT_AOT_EXPECTED_SHA`: reviewed full lowercase checkout commit.
 - `LLAMADART_DEFAULT_AOT_EXPECTED_NATIVE_TAG` must match the source pin. The
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
-  `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1` and
-  `v1.1.0-2`.
+  `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
+  `v1.1.0-2`, `v1.1.0-3` and `v1.1.0-4`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

@@ -441,9 +441,15 @@ class _RetryInference extends UnloadedThenReadyInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) async {
     check();
-    await super.loadModel(assets: assets, settings: settings, isWeb: isWeb);
+    await super.loadModel(
+      assets: assets,
+      settings: settings,
+      isWeb: isWeb,
+      autoTunedFromContextSize: autoTunedFromContextSize,
+    );
   }
 
   @override

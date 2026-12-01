@@ -6371,6 +6371,32 @@ external int llama_dart_exit_tracked_count();
 @ffi.Native<ffi.Bool Function(ffi.Pointer<ffi.Void>)>()
 external bool llama_dart_exit_untrack(ffi.Pointer<ffi.Void> object);
 
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Pointer<ffi.Int8>,
+  )
+>(symbol: 'llama_dart_file_sha256')
+external int _llama_dart_file_sha256(
+  ffi.Pointer<ffi.Char> path,
+  ffi.Pointer<ffi.Uint8> out_digest,
+  ffi.Pointer<ffi.Int8> cancel_flag,
+);
+
+llama_dart_file_sha256_status llama_dart_file_sha256(
+  ffi.Pointer<ffi.Char> path,
+  ffi.Pointer<ffi.Uint8> out_digest,
+  ffi.Pointer<ffi.Int8> cancel_flag,
+) {
+  return llama_dart_file_sha256_status.fromValue(
+    _llama_dart_file_sha256(path, out_digest, cancel_flag),
+  );
+}
+
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_file_sha256_api_version();
+
 @ffi.Native<ffi.Uint32 Function()>()
 external int llama_dart_fit_api_version();
 
@@ -6873,6 +6899,14 @@ llama_dart_sampler_init_grammar_lazy_patterns(
   int num_trigger_patterns,
   ffi.Pointer<llama_token> trigger_tokens,
   int num_trigger_tokens,
+);
+
+@ffi.Native<
+  ffi.Pointer<llama_sampler> Function(ffi.Pointer<llama_sampler>, ffi.Int32)
+>()
+external ffi.Pointer<llama_sampler> llama_dart_sampler_init_grammar_top_k(
+  ffi.Pointer<llama_sampler> grammar,
+  int top_k,
 );
 
 @ffi.Native<
@@ -12135,6 +12169,34 @@ enum llama_dart_exit_stage {
     4 => LLAMA_DART_EXIT_STAGE_BACKEND,
     5 => LLAMA_DART_EXIT_STAGE_MODEL,
     _ => throw ArgumentError('Unknown value for llama_dart_exit_stage: $value'),
+  };
+}
+
+enum llama_dart_file_sha256_status {
+  LLAMA_DART_FILE_SHA256_OK(0),
+  LLAMA_DART_FILE_SHA256_INVALID_ARGUMENT(1),
+  LLAMA_DART_FILE_SHA256_OPEN_FAILED(2),
+  LLAMA_DART_FILE_SHA256_READ_ERROR(3),
+  LLAMA_DART_FILE_SHA256_SHORT_READ(4),
+  LLAMA_DART_FILE_SHA256_CANCELLED(5),
+  LLAMA_DART_FILE_SHA256_FILE_GREW(6),
+  LLAMA_DART_FILE_SHA256_OUT_OF_MEMORY(7);
+
+  final int value;
+  const llama_dart_file_sha256_status(this.value);
+
+  static llama_dart_file_sha256_status fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_FILE_SHA256_OK,
+    1 => LLAMA_DART_FILE_SHA256_INVALID_ARGUMENT,
+    2 => LLAMA_DART_FILE_SHA256_OPEN_FAILED,
+    3 => LLAMA_DART_FILE_SHA256_READ_ERROR,
+    4 => LLAMA_DART_FILE_SHA256_SHORT_READ,
+    5 => LLAMA_DART_FILE_SHA256_CANCELLED,
+    6 => LLAMA_DART_FILE_SHA256_FILE_GREW,
+    7 => LLAMA_DART_FILE_SHA256_OUT_OF_MEMORY,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_file_sha256_status: $value',
+    ),
   };
 }
 

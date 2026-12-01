@@ -48,6 +48,13 @@ ErrorResponse _toErrorResponse(Object error) {
   if (error is LlamaInferenceException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.inference);
   }
+  if (error is LlamaSpeculativeDecodingUnsupportedException) {
+    return ErrorResponse(
+      error.message,
+      kind: WorkerErrorKind.speculativeDecodingUnsupported,
+      speculativeDecodingStrategies: error.strategies,
+    );
+  }
   if (error is LlamaUnsupportedException) {
     return ErrorResponse(error.message, kind: WorkerErrorKind.unsupported);
   }
@@ -394,10 +401,20 @@ void runLlamaWorkerForTesting(
                 }
 
                 final chatMediaMarker = message.chatMediaMarker;
-                final stream = chatMediaMarker == null
+                final tokenIds = message.tokenIds;
+                final stream = tokenIds != null
+                    ? service.generateFromTokens(
+                        message.contextHandle,
+                        tokenIds,
+                        message.params,
+                        message.cancelTokenAddress,
+                        onLimit: (reached) => limit = reached,
+                        onTokenLogprobs: recordLogprobs,
+                      )
+                    : chatMediaMarker == null
                     ? service.generate(
                         message.contextHandle,
-                        message.prompt,
+                        message.prompt!,
                         message.params,
                         message.cancelTokenAddress,
                         parts: message.parts,
@@ -408,7 +425,7 @@ void runLlamaWorkerForTesting(
                       )
                     : service.generateChatPrompt(
                         message.contextHandle,
-                        message.prompt,
+                        message.prompt!,
                         message.params,
                         message.cancelTokenAddress,
                         mediaMarker: chatMediaMarker,
@@ -829,6 +846,11 @@ void runLlamaWorkerForTesting(
           case ResolvedGpuLayersRequest():
             final layers = service.getResolvedGpuLayers();
             message.sendPort.send(ResolvedGpuLayersResponse(layers));
+
+          case LoadReportRequest():
+            message.sendPort.send(
+              LoadReportResponse(service.getLoadReport(message.contextHandle)),
+            );
 
           case GpuMemoryFitReportRequest():
             message.sendPort.send(

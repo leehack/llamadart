@@ -91,14 +91,23 @@ for the upstream functions the service used to call directly and that throw
 memory clear, the three mtmd bitmap constructors, and the ggml device and
 backend calls of the decision head). They are calls in flight for teardown
 like the others, and are resolved all or nothing in the same way, except
-`llama_dart_sampler_init_dry` (`v1.1.0-1`). The DRY sampler constructor
+the optional sampler constructors. The DRY sampler constructor
 (`GenerationParams.dryMultiplier`) detokenizes the vocabulary and tokenizes
-every sequence breaker, so its setup is a guarded wrapper call: a caught
-exception is a `LlamaInferenceException`, and teardown waits for it. A
+every sequence breaker, so its setup goes through `llama_dart_sampler_init_dry`
+from `v1.1.0-1`. A caught exception is a `LlamaInferenceException`, and
+teardown waits for the wrapper call. A
 `v1.1.0` runtime admitted by its upstream commit can lack the export; the
 barrier then stays and only that call falls back to upstream
 `llama_sampler_init_dry`, with the behavior it had before: an exception ends
 the process and teardown does not wait for it. See "C++ exceptions".
+
+`llama_dart_sampler_init_grammar_top_k` (`v1.1.0-3`) wraps the existing strict
+grammar through `LlamaCppObjectCalls` immediately before ordinary top-k.
+A runtime without the export keeps the original grammar sampler and the rest
+of the barrier. The wrapper takes ownership on success. On failure Dart reads
+the native error synchronously, then frees the untransferred grammar and the
+sampler chain. The chain owns the wrapper after insertion and frees it on
+normal completion or cancellation.
 
 `llama_dart_build_identity` (`v0.7.0-3`) is called directly, outside both:
 it returns a constant of the library and touches no llama.cpp object, so
@@ -119,8 +128,7 @@ Teardown waits up to two seconds for guarded calls in flight, then for a
 objects. It knows nothing about other native calls:
 
 - An unguarded call on a tracked object (metadata reads, sampler
-  construction other than the lazy-grammar one and, from `v1.1.0-1`, the DRY
-  one, and on a runtime older than
+  construction without a native wrapper, and on a runtime older than
   `v0.6.0-1` also tokenize, detokenize, sampler accept, memory clear and
   media decode) that is in flight when teardown runs is not protected,
   however short it is. Teardown frees the object under it.
@@ -307,7 +315,7 @@ control record until process termination. No guarantee covers arbitrary
 simultaneous parent/worker death. Token registration is separate from payload
 ownership.
 
-The pinned `v1.1.0-2` runtime supplies owner API v1 for this creation-time
+The pinned runtime supplies owner API v1 for this creation-time
 cleanup path. Capability resolution remains all-or-nothing: custom runtimes
 with absent, partial or unsupported owner APIs use the existing path and
 retain its creation-time gap rather than mixing ownership protocols.

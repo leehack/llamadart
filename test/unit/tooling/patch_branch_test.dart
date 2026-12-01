@@ -1103,6 +1103,94 @@ void main() {
       },
     );
 
+    group('unresolved standalone PR declaration on a shared path', () {
+      late String revert;
+      setUp(() {
+        revert = repo.mainCommit(
+          'Undo a change (#70)',
+          body: 'Reverts $_repo#99',
+          file: 'fix',
+          content: 'drifted\n',
+        );
+      });
+
+      test('blocks the backport guard', () async {
+        await expectLater(
+          repo.guard(_backport(source)),
+          throwsA(
+            allOf(
+              _failure(source),
+              _failure(revert),
+              _failure('unresolved revert on main'),
+            ),
+          ),
+        );
+      });
+
+      test('fails patch parity', () async {
+        repo.checkoutRelease();
+        final backport = repo.backport(source);
+        await expectLater(
+          repo.parity(),
+          throwsA(
+            allOf(
+              _failure(backport),
+              _failure('Backport source $source'),
+              _failure(revert),
+              _failure('unresolved revert on main'),
+            ),
+          ),
+        );
+      });
+    });
+
+    void acceptsRevertDeclaration(String name, void Function() addDeclaration) {
+      group(name, () {
+        setUp(addDeclaration);
+
+        test('passes the backport guard', () async {
+          expect(await repo.guard(_backport(source)), contains('verified'));
+        });
+
+        test('passes patch parity', () async {
+          repo.checkoutRelease();
+          final backport = repo.backport(source);
+          expect(await repo.parity(), contains('$backport backport exact'));
+        });
+      });
+    }
+
+    acceptsRevertDeclaration('unresolved standalone PR on another path', () {
+      repo.mainCommit(
+        'Undo a change (#70)',
+        body: 'Reverts $_repo#99',
+        file: 'other',
+        content: 'unknown\n',
+      );
+    });
+
+    acceptsRevertDeclaration('another known PR on a shared path', () {
+      repo.mainCommit('Other change (#57)', file: 'fix', content: 'other\n');
+      repo.mainCommit(
+        'Undo other change (#70)',
+        body: 'Reverts $_repo#57',
+        file: 'fix',
+        content: 'drifted\n',
+      );
+    });
+
+    acceptsRevertDeclaration(
+      'a PR declaration placeholder on a shared path',
+      () {
+        repo.mainCommit(
+          'Document revert syntax (#70)',
+          body: 'Reverts $_repo#<N>',
+          file: 'fix',
+          content: 'docs\n',
+        );
+      },
+    );
+
     test('all-lines parity checks only the maximal tip', () async {
       final revert = repo.mainRevert(source, subject: 'Revert fix (#59)');
       repo.checkoutRelease();

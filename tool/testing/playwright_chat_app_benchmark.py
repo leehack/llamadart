@@ -169,6 +169,56 @@ def summarize(values: list[float]) -> dict[str, float | None]:
     }
 
 
+def turn_prompts(args: argparse.Namespace) -> list[str]:
+    if args.turns == 1:
+        return [args.prompt]
+    return [args.prompt, args.second_prompt or args.prompt]
+
+
+def start_new_conversation(page) -> None:
+    button = page.get_by_role("button", name=re.compile(r"New conversation", re.I))
+    if button.count() == 0:
+        emit("new_conversation_unavailable")
+        return
+    button.first.click()
+
+
+def run_turn(
+    page,
+    prompt: str,
+    response_source: str,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    page.evaluate(
+        """() => {
+          window.__llamadartRealBridgeLastResponse = null;
+          window.__llamadartRealBridgeLastError = null;
+          window.__llamadartRealLiteRtLmLastResponse = null;
+          window.__llamadartRealLiteRtLmLastError = null;
+          window.__llamadartRealLiteRtLmLastChunks = [];
+        }"""
+    )
+    enter_chat_prompt(page, prompt)
+    generation_started = time.monotonic()
+    page.get_by_role("button", name="Send message").click()
+    try:
+        page.get_by_role("button", name="Stop generation").wait_for(
+            timeout=10000,
+        )
+    except PlaywrightTimeoutError:
+        pass
+    _state, body, response_chars = wait_for_generation_complete(
+        page,
+        response_source,
+        args.response_timeout_ms,
+    )
+    return {
+        "elapsedMilliseconds": int((time.monotonic() - generation_started) * 1000),
+        "responseChars": response_chars,
+        **parse_ui_metrics(body),
+    }
+
+
 def run_chat_benchmark(
     page,
     args: argparse.Namespace,
@@ -200,42 +250,47 @@ def run_chat_benchmark(
     total_runs = args.warmups + args.runs
     for index in range(total_runs):
         measured = index >= args.warmups
-        page.evaluate(
-            """() => {
-              window.__llamadartRealBridgeLastResponse = null;
-              window.__llamadartRealBridgeLastError = null;
-              window.__llamadartRealLiteRtLmLastResponse = null;
-              window.__llamadartRealLiteRtLmLastError = null;
-              window.__llamadartRealLiteRtLmLastChunks = [];
-            }"""
-        )
-        enter_chat_prompt(page, args.prompt)
-        generation_started = time.monotonic()
-        page.get_by_role("button", name="Send message").click()
-        try:
-            page.get_by_role("button", name="Stop generation").wait_for(
-                timeout=10000,
-            )
-        except PlaywrightTimeoutError:
-            pass
-        _state, body, response_chars = wait_for_generation_complete(
-            page,
-            response_source,
-            args.response_timeout_ms,
-        )
-        elapsed_ms = int((time.monotonic() - generation_started) * 1000)
-        ui_metrics = parse_ui_metrics(body)
-        run = {
-            "index": index,
-            "measured": measured,
-            "elapsedMilliseconds": elapsed_ms,
-            "responseChars": response_chars,
-            **ui_metrics,
-        }
+        if args.turns == 1:
+            run = {
+                "index": index,
+                "measured": measured,
+                **run_turn(page, args.prompt, response_source, args),
+            }
+        else:
+            if index > 0:
+                start_new_conversation(page)
+            turns = [
+                {
+                    "turn": turn_number,
+                    **run_turn(page, prompt, response_source, args),
+                }
+                for turn_number, prompt in enumerate(turn_prompts(args), 1)
+            ]
+            run = {
+                "index": index,
+                "measured": measured,
+                "elapsedMilliseconds": sum(
+                    turn["elapsedMilliseconds"] for turn in turns
+                ),
+                "turns": turns,
+            }
         runs.append(run)
         emit("run", **run)
 
     return load_elapsed_ms, runs
+
+
+def summarize_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    keys = (
+        "averageTokensPerSecond",
+        "decodeTokensPerSecond",
+        "totalMilliseconds",
+        "elapsedMilliseconds",
+    )
+    return {
+        key: summarize([float(run[key]) for run in runs if key in run])
+        for key in keys
+    }
 
 
 def build_success_result(
@@ -249,7 +304,7 @@ def build_success_result(
     console_logs: list[dict[str, str]],
 ) -> dict[str, Any]:
     measured_runs = [run for run in runs if run["measured"]]
-    return {
+    result = {
         "label": args.label,
         "modelUrl": args.model_url,
         "responseSource": response_source,
@@ -261,38 +316,20 @@ def build_success_result(
         "browser": "chromium",
         "browserAngle": args.browser_angle,
         "mem64Requested": args.mem64,
-        "measured": {
-            "averageTokensPerSecond": summarize(
-                [
-                    float(run["averageTokensPerSecond"])
-                    for run in measured_runs
-                    if "averageTokensPerSecond" in run
-                ]
-            ),
-            "decodeTokensPerSecond": summarize(
-                [
-                    float(run["decodeTokensPerSecond"])
-                    for run in measured_runs
-                    if "decodeTokensPerSecond" in run
-                ]
-            ),
-            "totalMilliseconds": summarize(
-                [
-                    float(run["totalMilliseconds"])
-                    for run in measured_runs
-                    if "totalMilliseconds" in run
-                ]
-            ),
-            "elapsedMilliseconds": summarize(
-                [float(run["elapsedMilliseconds"]) for run in measured_runs]
-            ),
-        },
+        "measured": summarize_runs(measured_runs),
         "runsDetail": runs,
         "bridgeGlobals": collect_bridge_globals(page),
         "pageErrors": page_errors[-10:],
         "requestFailures": request_failures[-10:],
         "consoleTail": console_logs[-25:],
     }
+    if args.turns > 1:
+        result["turns"] = args.turns
+        result["measuredTurns"] = [
+            summarize_runs([run["turns"][turn] for run in measured_runs])
+            for turn in range(args.turns)
+        ]
+    return result
 
 
 def build_failure_result(
@@ -341,6 +378,8 @@ def main() -> int:
     parser.add_argument("--model-url", required=True)
     parser.add_argument("--prompt", required=True)
     parser.add_argument("--response-source", choices=["auto", "bridge", "litert"])
+    parser.add_argument("--turns", type=int, choices=[1, 2], default=1)
+    parser.add_argument("--second-prompt")
     parser.add_argument("--backend-index", type=int, required=True)
     parser.add_argument("--gpu-layers", type=int, default=999)
     parser.add_argument("--context-size", type=int, default=4096)
@@ -377,7 +416,7 @@ def main() -> int:
         "flutter.tool_declarations": json.dumps("[]"),
         "flutter.thinking_enabled": json.dumps(False),
         "flutter.thinking_budget_tokens": json.dumps(0),
-        "flutter.single_turn_mode": json.dumps(True),
+        "flutter.single_turn_mode": json.dumps(args.turns == 1),
         "flutter.log_level": json.dumps(0),
         "flutter.native_log_level": json.dumps(2),
     }

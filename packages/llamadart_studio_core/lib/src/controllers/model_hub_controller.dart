@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../adapters/curated_studio_model_catalog.dart';
 import '../domain/studio_model_descriptor.dart';
 import '../domain/studio_runtime_snapshot.dart';
+import '../domain/studio_settings.dart';
 import '../ports/inference_port.dart';
 import '../ports/model_storage_port.dart';
 import '../ports/studio_context_ports.dart';
@@ -158,11 +159,13 @@ class ModelHubController {
     HuggingFaceDiscoveryService? hfService,
     StudioModelCatalog modelCatalog = const CuratedStudioModelCatalog(),
     Timer Function(Duration, void Function())? scheduleRetry,
+    void Function()? onExplicitChatModelLoaded,
   }) : _storage = deps.storagePort,
        _inference = deps.inferencePort,
        _shell = deps.shellController,
        _hf = hfService ?? HuggingFaceDiscoveryService(),
        _catalog = modelCatalog,
+       _onExplicitChatModelLoaded = onExplicitChatModelLoaded,
        _scheduleRetry = scheduleRetry ?? Timer.new {
     _progressSub = _storage.progressStream.listen(_onDownloadProgress);
   }
@@ -172,6 +175,7 @@ class ModelHubController {
   final StudioModelHubSettingsPort _shell;
   final HuggingFaceDiscoveryService _hf;
   final StudioModelCatalog _catalog;
+  final void Function()? _onExplicitChatModelLoaded;
   final Timer Function(Duration, void Function()) _scheduleRetry;
 
   static const _retryDelay = Duration(seconds: 5);
@@ -422,8 +426,27 @@ class ModelHubController {
 
   /// Evaluates VRAM/RAM fit for [descriptor] on the current device.
   MemoryFitAssessment evaluateFit(StudioModelDescriptor descriptor) {
-    final runtime = _inference.runtimeStore.state;
     final settings = _shell.currentSettings;
+    return _evaluateFit(
+      descriptor,
+      settings,
+      _fitContextSize(descriptor, settings),
+    );
+  }
+
+  int _fitContextSize(
+    StudioModelDescriptor descriptor,
+    StudioSettings settings,
+  ) => settings.autoTuneHardware
+      ? descriptor.preset.contextSize
+      : settings.contextSize;
+
+  MemoryFitAssessment _evaluateFit(
+    StudioModelDescriptor descriptor,
+    StudioSettings settings,
+    int fitContextSize,
+  ) {
+    final runtime = _inference.runtimeStore.state;
     final projectorSizeBytes = math.max(
       0,
       descriptor.projectorCompanion?.sizeBytes ?? 0,
@@ -434,9 +457,7 @@ class ModelHubController {
     );
     return MemoryFitEstimator.evaluate(
       modelSizeBytes: modelSizeBytes,
-      requestedContextSize: settings.autoTuneHardware
-          ? descriptor.preset.contextSize
-          : settings.contextSize,
+      requestedContextSize: fitContextSize,
       cacheTypeK: settings.cacheTypeK,
       cacheTypeV: settings.cacheTypeV,
       vramFreeBytes: runtime.vramFreeBytes,
@@ -701,6 +722,7 @@ class ModelHubController {
           applyModelPreset: applyModelPreset,
           userInitiated: userInitiated,
         );
+        if (userInitiated && !_disposed) _onExplicitChatModelLoaded?.call();
       } catch (error) {
         _store.update(
           (s) => s.copyWith(
@@ -759,8 +781,6 @@ class ModelHubController {
       userInitiated: userInitiated,
     );
     if (_disposed) return;
-    final fit = evaluateFit(descriptor);
-
     var nextSettings = _shell.currentSettings.copyWith(
       activeModelId: descriptor.id,
       modelPath: assets.primarySource.path ?? descriptor.sourceUri,
@@ -769,6 +789,10 @@ class ModelHubController {
       modelBytesHint: descriptor.effectiveSizeBytes(isWeb: isWeb),
     );
 
+    final fitContextSize = _fitContextSize(descriptor, nextSettings);
+    final fit = nextSettings.autoTuneHardware
+        ? _evaluateFit(descriptor, nextSettings, fitContextSize)
+        : null;
     if (applyModelPreset) {
       nextSettings = nextSettings.copyWith(
         temperature: descriptor.preset.temperature,
@@ -777,18 +801,14 @@ class ModelHubController {
         minP: descriptor.preset.minP,
         penalty: descriptor.preset.penalty,
         requestedContextSize: descriptor.preset.contextSize,
-        contextSize: nextSettings.autoTuneHardware
-            ? fit.recommendedContextSize
-            : descriptor.preset.contextSize,
-        gpuLayers: nextSettings.autoTuneHardware
-            ? fit.recommendedGpuLayers
-            : nextSettings.gpuLayers,
+        contextSize: descriptor.preset.contextSize,
         maxTokens: descriptor.preset.maxTokens,
         thinkingEnabled:
             descriptor.supportsThinking && descriptor.preset.thinkingEnabled,
         thinkingBudgetTokens: descriptor.preset.thinkingBudgetTokens,
       );
-    } else if (nextSettings.autoTuneHardware) {
+    }
+    if (fit != null) {
       nextSettings = nextSettings.copyWith(
         contextSize: fit.recommendedContextSize,
         gpuLayers: fit.recommendedGpuLayers,
@@ -807,6 +827,10 @@ class ModelHubController {
         assets: assets,
         settings: nextSettings,
         isWeb: isWeb,
+        autoTunedFromContextSize:
+            fit != null && fit.recommendedContextSize != fitContextSize
+            ? fitContextSize
+            : null,
       );
     } finally {
       await _shell.bootGuard.completeModelLoad();
@@ -890,6 +914,7 @@ class ModelHubController {
       );
       await _shell.bootGuard.completeModelLoad();
     }
+    if (!_disposed) _onExplicitChatModelLoaded?.call();
   }
 
   /// Reloads the currently active chat model after hardware/context changes.
@@ -899,6 +924,9 @@ class ModelHubController {
       return;
     }
     await activateChatModel(active, applyModelPreset: false);
+    if (!_disposed && _inference.runtimeStore.state.isReady) {
+      _onExplicitChatModelLoaded?.call();
+    }
   }
 
   /// Unloads the active chat model from memory.

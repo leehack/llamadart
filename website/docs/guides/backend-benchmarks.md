@@ -149,7 +149,9 @@ TARGETS=llamadart,litert_lm \
 tool/web_fair_litert_vs_llamadart.sh
 ```
 
-Use `TARGETS=litert_lm` or `TARGETS=llamadart` to run one runtime. For local
+Use `TARGETS=litert_lm` or `TARGETS=llamadart` to run one runtime. Set
+`TURNS=2` (optionally with `SECOND_PROMPT`) to send a second prompt in the same
+conversation; results then add per-turn timings under `measuredTurns`. For local
 large GGUF files, use the included benchmark server or another range-capable
 server; simple single-threaded file servers can make large browser model loads
 fail before the runtime sees real GGUF bytes. `python -m http.server` does not

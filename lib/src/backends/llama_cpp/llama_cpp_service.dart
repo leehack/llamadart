@@ -13,6 +13,8 @@ import '../isolate_shutdown_releases.dart';
 import '../linux_vulkan_probe_io.dart';
 import '../windows_runtime_libraries.dart';
 import '../../core/decision/decision_decoder.dart';
+import '../../core/engine/engine_observer.dart';
+import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/image/image_model_classifier.dart';
 import '../../core/llama_logger.dart';
@@ -736,6 +738,7 @@ class LlamaCppService {
   final Map<int, ModelParams> _modelLoadParams = <int, ModelParams>{};
   final Map<int, GpuDevicePlacement> _modelPlacements =
       <int, GpuDevicePlacement>{};
+  final Map<int, List<LlamaLoadAdjustment>> _modelLoadAdjustments = {};
   final Map<int, GpuMemoryFitReport> _modelGpuMemoryFitReports =
       <int, GpuMemoryFitReport>{};
   final Map<int, int> _modelFittedContextSizes = <int, int>{};
@@ -2292,17 +2295,39 @@ class LlamaCppService {
       _modelsOnNoGpu.add(handle);
     }
     _activateModelReport(handle);
+    final adjustments = <LlamaLoadAdjustment>[];
+    void warn(LlamaLoadAdjustmentKind kind, String message) {
+      adjustments.add(LlamaLoadAdjustment(kind: kind, message: message));
+      LlamaLogger.instance.warning(message);
+    }
+
+    if (modelParams.device == ComputeDevice.auto &&
+        modelParams.preferredBackend == GpuBackend.auto &&
+        effectiveBackend == GpuBackend.cpu &&
+        resolveGpuLayerCount(modelParams.gpuLayers) != 0) {
+      adjustments.add(
+        const LlamaLoadAdjustment(
+          kind: LlamaLoadAdjustmentKind.platformDefaultCpu,
+          message:
+              'llama.cpp defaults to CPU on this platform when the '
+              'compute device and preferred backend are both automatic.',
+        ),
+      );
+    }
     if (fitReport != null) {
       final message = gpuMemoryFitLogMessage(fitReport);
       switch (fitReport.outcome) {
         case GpuMemoryFitOutcome.reduced || GpuMemoryFitOutcome.cpu:
-          LlamaLogger.instance.warning(message);
+          warn(LlamaLoadAdjustmentKind.gpuMemoryFit, message);
         case GpuMemoryFitOutcome.unchanged || GpuMemoryFitOutcome.skipped:
           LlamaLogger.instance.info(message);
       }
     }
     if (vulkan.unsupported case final unsupported?) {
-      LlamaLogger.instance.warning(
+      warn(
+        vulkan.refused
+            ? LlamaLoadAdjustmentKind.gpuDeviceRefused
+            : LlamaLoadAdjustmentKind.gpuDeviceExcluded,
         vulkan.refused
             ? '$unsupported, so the model loaded on $resolvedBackend with 0 '
                   'GPU layers.'
@@ -2312,7 +2337,8 @@ class LlamaCppService {
     }
     if (forcedCpuFallback) {
       final requested = effectiveBackend.name;
-      LlamaLogger.instance.warning(
+      warn(
+        LlamaLoadAdjustmentKind.gpuBackendUnavailable,
         'preferredBackend $requested was requested, but its backend module '
         'is not bundled for this platform, so the model loaded on '
         '$resolvedBackend with 0 GPU layers. To bundle it, add $requested to '
@@ -2321,7 +2347,8 @@ class LlamaCppService {
       );
     }
     if (unusableBackendModule) {
-      LlamaLogger.instance.warning(
+      warn(
+        LlamaLoadAdjustmentKind.gpuBackendUnavailable,
         'preferredBackend ${effectiveBackend.name} was requested, but its '
         'backend module failed to load or found no usable device, so the '
         'model loaded on $resolvedBackend with 0 GPU layers.',
@@ -2332,8 +2359,9 @@ class LlamaCppService {
       requestedBackend: modelParams.preferredBackend,
     );
     if (simulatorWarning != null) {
-      LlamaLogger.instance.warning(simulatorWarning);
+      warn(LlamaLoadAdjustmentKind.gpuBackendUnavailable, simulatorWarning);
     }
+    _modelLoadAdjustments[handle] = List.unmodifiable(adjustments);
     final intelWarning = macosX64MetalWarning(
       isMacosX64: _isMacosX64,
       resolvedGpuLayers: _activeResolvedGpuLayers,
@@ -4096,6 +4124,9 @@ class LlamaCppService {
         SamplerControl.dry,
       },
       tokenLogprobs: true,
+      tokenPromptGeneration:
+          model.vocabSize > 0 &&
+          _calls.supportsTokenPromptGeneration(model.pointer),
       speculativeDecodingStrategies:
           _requiresQwen35VulkanRestriction(modelHandle)
           ? const <SpeculativeDecodingStrategy>{}
@@ -4754,6 +4785,7 @@ class LlamaCppService {
     _modelsOnNoGpu.remove(modelHandle);
     _modelLoadParams.remove(modelHandle);
     _modelPlacements.remove(modelHandle);
+    _modelLoadAdjustments.remove(modelHandle);
     _modelGpuMemoryFitReports.remove(modelHandle);
     _modelFittedContextSizes.remove(modelHandle);
     final draftModelKeys = _modelToSpeculativeDraftModelKeys.remove(
@@ -5580,9 +5612,19 @@ class LlamaCppService {
     throw _speculativeInitFailure(config);
   }
 
-  LlamaUnsupportedException _speculativeInitFailure(
+  LlamaSpeculativeDecodingUnsupportedException _speculativeInitFailure(
     _LlamaCppSpeculativeConfig config,
   ) {
+    if (config.usesMtp && config.draftModelPath == null) {
+      return LlamaSpeculativeDecodingUnsupportedException(
+        'llama.cpp speculative decoding (${config.typeNames}) could not '
+        'initialize for this model/context. Without an external drafter, '
+        'the target GGUF must contain compatible MTP layers. If it has no '
+        'usable MTP layers, provide a compatible external draft GGUF with '
+        'SpeculativeDecodingConfig.mtp(draftModel: ...).',
+        strategies: config.strategies,
+      );
+    }
     final strategyHint = config.usesDspark
         ? 'DSpark requires leehack/llamadart-native@$_minimumDsparkNativeTag '
               'or a newer ABI-compatible native build with DSpark '
@@ -5592,7 +5634,7 @@ class LlamaCppService {
         ? 'Verify that the external draft model is compatible with the target '
               'model. '
         : 'Verify that the selected strategy is compatible with this model. ';
-    return LlamaUnsupportedException(
+    return LlamaSpeculativeDecodingUnsupportedException(
       'llama.cpp speculative decoding (${config.typeNames}) is not available '
       'for this model/context. $strategyHint$draftHint'
       'Use a native libllamadart build that includes the llama-common generic '
@@ -5602,6 +5644,7 @@ class LlamaCppService {
       'ngram-mod, otherwise draftTokenMax/default; ngramSizeM for '
       'ngram-simple, ngram-map-k, or ngram-map-k4v) when the target '
       'architecture needs bounded rollback snapshots.',
+      strategies: config.strategies,
     );
   }
 
@@ -6112,6 +6155,24 @@ class LlamaCppService {
     onTokenLogprobs: onTokenLogprobs,
   );
 
+  /// Generates directly from IDs in the model's vocabulary.
+  Stream<List<int>> generateFromTokens(
+    int contextHandle,
+    List<int> tokenIds,
+    GenerationParams params,
+    int cancelTokenAddress, {
+    void Function(BackendGenerationLimit limit)? onLimit,
+    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
+  }) => _generate(
+    contextHandle,
+    null,
+    params,
+    cancelTokenAddress,
+    tokenIds: tokenIds,
+    onLimit: onLimit,
+    onTokenLogprobs: onTokenLogprobs,
+  );
+
   /// Generates like [generate] from a [prompt] that a chat template rendered
   /// with [mediaMarker] where each part was. A placeholder string elsewhere
   /// in it is message text.
@@ -6139,9 +6200,10 @@ class LlamaCppService {
 
   Stream<List<int>> _generate(
     int contextHandle,
-    String prompt,
+    String? prompt,
     GenerationParams params,
     int cancelTokenAddress, {
+    List<int>? tokenIds,
     List<LlamaContentPart>? parts,
     bool countPromptTokensInPenalties = false,
     String? chatMediaMarker,
@@ -6173,6 +6235,46 @@ class LlamaCppService {
       final modelHandle = _contextToModel[contextHandle]!;
       final model = _models[modelHandle]!;
       final modelParams = _contextParams[contextHandle]!;
+      final nCtx = llama_n_ctx(ctx.pointer);
+      final prefillOnly = tokenIds != null && params.maxTokens == 0;
+      if (tokenIds != null) {
+        if (model.vocabSize <= 0 ||
+            !_calls.supportsTokenPromptGeneration(model.pointer)) {
+          throw LlamaUnsupportedException(
+            'Token prompt generation requires a llama.cpp decoder-only model '
+            'with a token vocabulary.',
+          );
+        }
+        if (params.isSpeculativeDecodingEnabled) {
+          throw LlamaUnsupportedException(
+            'Token prompt generation does not support speculative decoding. '
+            'Disable it in GenerationParams.',
+          );
+        }
+        if (tokenIds.isEmpty) {
+          throw LlamaArgumentException(
+            'The token prompt must contain at least one ID.',
+            name: 'tokenIds',
+          );
+        }
+        if (tokenIds.length > nCtx) {
+          throw LlamaContextException(
+            'The token prompt has ${tokenIds.length} IDs but the context '
+            'holds at most $nCtx tokens. Shorten the prompt or use a larger '
+            'context.',
+          );
+        }
+        for (final (index, id) in tokenIds.indexed) {
+          if (id < 0 || id > 0x7fffffff || id >= model.vocabSize) {
+            throw LlamaArgumentException(
+              'Token ID at index $index must be between 0 and '
+              '${model.vocabSize - 1}.',
+              name: 'tokenIds',
+              invalidValue: id,
+            );
+          }
+        }
+      }
       final vocab = llama_model_get_vocab(model.pointer);
       final hasMediaParts =
           parts?.any((p) => p is LlamaImageContent || p is LlamaAudioContent) ??
@@ -6279,10 +6381,9 @@ class LlamaCppService {
             speculativeConfig != null ||
             !params.reusePromptPrefix,
       );
-      _resetRequestPerformance(contextHandle, ctx);
+      _resetRequestPerformance(contextHandle, ctx, resetSampler: !prefillOnly);
 
       // 2. Prepare Resources
-      final nCtx = llama_n_ctx(ctx.pointer);
       if (params.dryMultiplier != 0 && maskedCount != 0) {
         _validateMaskedDryOverflow(params, nCtx, model.vocabSize - maskedCount);
       }
@@ -6295,9 +6396,12 @@ class LlamaCppService {
           invalidValue: params.dryAllowedLength,
         );
       }
-      tokensPtr = malloc<Int32>(nCtx);
-      pieceBuf = malloc<Uint8>(256);
-      if (topLogprobs != null && onTokenLogprobs != null) {
+      tokensPtr = malloc<Int32>(tokenIds?.length ?? nCtx);
+      if (tokenIds != null) {
+        tokensPtr.asTypedList(tokenIds.length).setAll(0, tokenIds);
+      }
+      if (!prefillOnly) pieceBuf = malloc<Uint8>(256);
+      if (!prefillOnly && topLogprobs != null && onTokenLogprobs != null) {
         logprobRecorder = TokenLogprobRecorder(
           calls: _calls,
           vocab: vocab,
@@ -6356,7 +6460,7 @@ class LlamaCppService {
         llama_perf_context_reset(ctx.pointer);
       }
 
-      if (params.grammar != null) {
+      if (!prefillOnly && params.grammar != null) {
         grammarPtr = params.grammar!.toNativeUtf8();
         rootPtr = params.grammarRoot.toNativeUtf8();
         if (params.grammarLazy && params.grammarTriggers.isNotEmpty) {
@@ -6381,6 +6485,7 @@ class LlamaCppService {
         tokensPtr,
         nCtx,
         modelParams,
+        exactTokenCount: tokenIds?.length,
         chatMediaMarker: chatMediaMarker,
         allowTextPromptReuse:
             speculativeConfig == null &&
@@ -6395,6 +6500,14 @@ class LlamaCppService {
       ctx.lastPerfPromptEvalMs =
           promptEvalStopwatch.elapsedMicroseconds / 1000.0;
       ctx.lastPerfPromptEvalTokens = evaluatedPromptTokens;
+      if (tokenIds != null) {
+        ctx.lastPerfExactPromptEvalTokens =
+            evaluatedPromptTokens - ctx.lastPerfCachedPromptTokens;
+        if (prefillOnly ||
+            Pointer<Int8>.fromAddress(cancelTokenAddress).value == 1) {
+          return;
+        }
+      }
 
       _ensureLogitsAvailableAfterPromptEval(ctx.pointer);
       if (speculativeSession != nullptr &&
@@ -7122,11 +7235,15 @@ class LlamaCppService {
   }
 
   // Native counters and Dart timing fallbacks must share a request boundary.
-  void _resetRequestPerformance(int contextHandle, _LlamaContextWrapper ctx) {
+  void _resetRequestPerformance(
+    int contextHandle,
+    _LlamaContextWrapper ctx, {
+    bool resetSampler = true,
+  }) {
     ctx.resetLastPerf();
     llama_perf_context_reset(ctx.pointer);
     final sampler = _samplers[contextHandle];
-    if (sampler != null) llama_perf_sampler_reset(sampler);
+    if (resetSampler && sampler != null) llama_perf_sampler_reset(sampler);
     ctx.performanceAvailable = true;
   }
 
@@ -7175,11 +7292,12 @@ class LlamaCppService {
     _LlamaContextWrapper ctx,
     llama_batch batch,
     Pointer<llama_vocab> vocab,
-    String prompt,
+    String? prompt,
     List<LlamaContentPart>? parts,
     Pointer<Int32> tokensPtr,
     int nCtx,
     llama_context_params modelParams, {
+    required int? exactTokenCount,
     required String? chatMediaMarker,
     required bool allowTextPromptReuse,
     required Pointer<llama_dart_speculative> speculativeSession,
@@ -7200,7 +7318,7 @@ class LlamaCppService {
         mmCtx,
         ctx,
         vocab,
-        prompt,
+        prompt!,
         mediaParts,
         modelParams,
         cancelToken,
@@ -7212,20 +7330,33 @@ class LlamaCppService {
         evaluatedPromptTokens: evaluatedTokens,
       );
     } else {
-      final nTokens = _ingestTextPrompt(
-        batch,
-        vocab,
-        prompt,
-        tokensPtr,
-        nCtx,
-        ctx,
-        maxBatchTokens: modelParams.n_batch,
-        allowPromptReuse: allowTextPromptReuse,
-        speculativeSession: speculativeSession,
-        speculativeApi: speculativeApi,
-        speculativeConfig: speculativeConfig,
-        isCancelled: () => cancelToken.value == 1,
-      );
+      final nTokens = exactTokenCount == null
+          ? _ingestTextPrompt(
+              batch,
+              vocab,
+              prompt!,
+              tokensPtr,
+              nCtx,
+              ctx,
+              maxBatchTokens: modelParams.n_batch,
+              allowPromptReuse: allowTextPromptReuse,
+              speculativeSession: speculativeSession,
+              speculativeApi: speculativeApi,
+              speculativeConfig: speculativeConfig,
+              isCancelled: () => cancelToken.value == 1,
+            )
+          : _ingestTokenBuffer(
+              batch,
+              tokensPtr,
+              exactTokenCount,
+              ctx,
+              maxBatchTokens: modelParams.n_batch,
+              allowPromptReuse: allowTextPromptReuse,
+              speculativeSession: nullptr,
+              speculativeApi: null,
+              speculativeConfig: null,
+              isCancelled: () => cancelToken.value == 1,
+            );
       return (
         nPast: nTokens,
         promptTokenCount: nTokens,
@@ -7611,6 +7742,32 @@ class LlamaCppService {
       throw Exception("Tokenization failed or prompt too long");
     }
 
+    return _ingestTokenBuffer(
+      batch,
+      tokensPtr,
+      nTokens,
+      ctx,
+      maxBatchTokens: maxBatchTokens,
+      allowPromptReuse: allowPromptReuse,
+      speculativeSession: speculativeSession,
+      speculativeApi: speculativeApi,
+      speculativeConfig: speculativeConfig,
+      isCancelled: isCancelled,
+    );
+  }
+
+  int _ingestTokenBuffer(
+    llama_batch batch,
+    Pointer<Int32> tokensPtr,
+    int nTokens,
+    _LlamaContextWrapper ctx, {
+    required int maxBatchTokens,
+    required bool allowPromptReuse,
+    required Pointer<llama_dart_speculative> speculativeSession,
+    required _SpeculativeApi? speculativeApi,
+    required _LlamaCppSpeculativeConfig? speculativeConfig,
+    required bool Function() isCancelled,
+  }) {
     if (!allowPromptReuse || nTokens == 0) {
       return _decodeAndCacheFullPrompt(
         batch,
@@ -8112,6 +8269,26 @@ class LlamaCppService {
       grammarSampler = nullptr;
       llama_sampler_chain_add(sampler, budgetSampler);
     } else if (grammarSampler != nullptr) {
+      final wrapGrammar = _calls.samplerInitGrammarTopK;
+      // The wrapper certifies candidates only for the immediate next top-k.
+      if (wrapGrammar != null &&
+          !params.grammarLazy &&
+          vocabSize >= 128 * 1024 &&
+          params.topK >= 1 &&
+          params.topK <= 64 &&
+          params.dryMultiplier == 0 &&
+          params.topNSigma <= 0 &&
+          params.mirostat == 0 &&
+          params.topLogprobs == null &&
+          !params.isSpeculativeDecodingEnabled) {
+        try {
+          grammarSampler = wrapGrammar(grammarSampler, params.topK);
+        } on LlamaException {
+          llama_sampler_free(grammarSampler);
+          _freeSamplerChain(sampler);
+          rethrow;
+        }
+      }
       llama_sampler_chain_add(sampler, grammarSampler);
     }
 
@@ -9640,6 +9817,32 @@ class LlamaCppService {
     return _activeGpuMemoryFitReport;
   }
 
+  /// Returns the selected load configuration for [contextHandle].
+  LlamaLoadReport? getLoadReport(int contextHandle) {
+    final modelHandle = _contextToModel[contextHandle];
+    final contextParams = _contextParams[contextHandle];
+    final loadParams = _modelLoadParams[modelHandle];
+    if (modelHandle == null || contextParams == null || loadParams == null) {
+      return null;
+    }
+    final gpuLayers = _modelsOnNoGpu.contains(modelHandle)
+        ? 0
+        : _modelResolvedGpuLayers[modelHandle]!;
+    return LlamaLoadReport(
+      runtime: LlamaRuntime.llamaCpp,
+      requestedDevice: loadParams.device,
+      device: gpuLayers == 0 ? ComputeDevice.cpu : ComputeDevice.gpu,
+      backendName: _modelsOnNoGpu.contains(modelHandle)
+          ? _backendDisplayName('cpu')
+          : _modelResolvedBackends[modelHandle]!,
+      gpuLayers: gpuLayers,
+      contextSize: getContextSize(contextHandle),
+      threads: contextParams.n_threads,
+      threadsBatch: contextParams.n_threads_batch,
+      adjustments: _modelLoadAdjustments[modelHandle]!,
+    );
+  }
+
   /// Returns resolved GPU layers for the active model load.
   int? getResolvedGpuLayers() {
     if (_models.isEmpty) {
@@ -9822,6 +10025,7 @@ class LlamaCppService {
     _modelsOnNoGpu.clear();
     _modelLoadParams.clear();
     _modelPlacements.clear();
+    _modelLoadAdjustments.clear();
     _modelGpuMemoryFitReports.clear();
     _modelFittedContextSizes.clear();
     _activeGpuMemoryFitReport = null;
@@ -10668,20 +10872,24 @@ class LlamaCppService {
     final sampler = _samplers[contextHandle];
     final samplerPerf = sampler != null ? llama_perf_sampler(sampler) : null;
 
-    final promptEvalMs = ctx.lastPerfPromptEvalMs > 0
+    final exactPromptEvalTokens = ctx.lastPerfExactPromptEvalTokens;
+    final exactPrompt = exactPromptEvalTokens != null;
+    final promptEvalMs = exactPrompt || ctx.lastPerfPromptEvalMs > 0
         ? ctx.lastPerfPromptEvalMs
         : perf.t_p_eval_ms;
-    final evalMs = ctx.lastPerfEvalMs > 0 ? ctx.lastPerfEvalMs : perf.t_eval_ms;
-    final sampleMs = ctx.lastPerfSampleMs > 0
+    final evalMs = exactPrompt || ctx.lastPerfEvalMs > 0
+        ? ctx.lastPerfEvalMs
+        : perf.t_eval_ms;
+    final sampleMs = exactPrompt || ctx.lastPerfSampleMs > 0
         ? ctx.lastPerfSampleMs
         : (samplerPerf?.t_sample_ms ?? 0);
-    final promptEvalTokens = perf.n_p_eval > 0
-        ? perf.n_p_eval
-        : ctx.lastPerfPromptEvalTokens;
-    final evalTokens = ctx.lastPerfEvalTokens > 0
+    final promptEvalTokens =
+        exactPromptEvalTokens ??
+        (perf.n_p_eval > 0 ? perf.n_p_eval : ctx.lastPerfPromptEvalTokens);
+    final evalTokens = exactPrompt || ctx.lastPerfEvalTokens > 0
         ? ctx.lastPerfEvalTokens
         : perf.n_eval;
-    final sampleCount = ctx.lastPerfSampleCount > 0
+    final sampleCount = exactPrompt || ctx.lastPerfSampleCount > 0
         ? ctx.lastPerfSampleCount
         : (samplerPerf?.n_sample ?? 0);
     final decodeMs = ctx.lastPerfDecodeMs > 0 ? ctx.lastPerfDecodeMs : null;
@@ -12411,6 +12619,8 @@ class _LlamaContextWrapper {
   double lastPerfSpeculativeDraftMs = 0;
   double lastPerfSpeculativeVerifyMs = 0;
   int lastPerfPromptEvalTokens = 0;
+  // llama.cpp may count a one-token prefill batch as generation.
+  int? lastPerfExactPromptEvalTokens;
   int lastPerfCachedPromptTokens = 0;
   int lastPerfEvalTokens = 0;
   int lastPerfSampleCount = 0;
@@ -12443,6 +12653,7 @@ class _LlamaContextWrapper {
     lastPerfSpeculativeDraftMs = 0;
     lastPerfSpeculativeVerifyMs = 0;
     lastPerfPromptEvalTokens = 0;
+    lastPerfExactPromptEvalTokens = null;
     lastPerfCachedPromptTokens = 0;
     lastPerfEvalTokens = 0;
     lastPerfSampleCount = 0;

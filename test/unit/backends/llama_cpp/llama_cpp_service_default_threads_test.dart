@@ -64,10 +64,10 @@ void main() {
       start(cores);
       final model = service.loadModel('${dir.path}/model.gguf', params);
 
-      expect(contextThreads(service.createContext(model, params)), [
-        threads,
-        threads,
-      ]);
+      final context = service.createContext(model, params);
+      expect(contextThreads(context), [threads, threads]);
+      final report = service.getLoadReport(context)!;
+      expect([report.threads, report.threadsBatch], contextThreads(context));
     });
 
     test('a projector on $cores cores gets $threads threads', () {
@@ -141,6 +141,8 @@ void main() {
       );
 
       expect(contextThreads(context), [7, 9]);
+      final report = service.getLoadReport(context)!;
+      expect([report.threads, report.threadsBatch], contextThreads(context));
       service.dispose();
     }
     start(1);

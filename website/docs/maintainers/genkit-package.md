@@ -96,6 +96,30 @@ Use an isolated `TMPDIR` for native tests and record model/backend/platform,
 command and result. Browser guards establish routing and rejections, not a full
 Genkit browser deployment.
 
+## Upstream Genkit and fork policy
+
+`packages/genkit_llamadart` uses the `genkit` and `schemantic` releases that
+[`genkit-ai/genkit-dart`](https://github.com/genkit-ai/genkit-dart) publishes on
+pub.dev. Submit fixes upstream and adopt them once published. Use those hosted
+releases in the adapter, its examples, and integration CI.
+[`leehack/genkit-dart`](https://github.com/leehack/genkit-dart) is an
+upstream-contribution staging fork for pull requests and temporary review
+bases. The fork is outside runtime support, dependency resolution, and
+integration CI, with no release routing in `llamadart` or on pub.dev.
+
+Both lower-bound and latest-compatible checks are required (blocking).
+When PR or `main` CI selects the `genkit` job in `.github/workflows/ci.yml`,
+the `lower bounds and published` leg runs both checks and the `local core` leg
+checks against the checkout. `Test Linux & Web (with Coverage)` requires both
+legs to pass. In `.github/workflows/publish_genkit_pubdev.yml`, both `publish`
+and `release` require `verify` and `dependency-compatibility` to pass.
+There is no advisory fork lane. Heavy model-family checks remain opt-in
+outside ordinary CI.
+
+`leehack/genkit-llamadart`, `leehack/llamadart_llama_cpp_flutter`, and
+`leehack/llamadart_litert_lm_flutter` stay archived. `leehack/dinja` stays
+low priority outside this policy.
+
 ## Independent release routing
 
 | Package | Prep branch / label | Tag | Publisher |

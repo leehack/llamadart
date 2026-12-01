@@ -18,6 +18,7 @@ import '../../services/coding/coding_workspace_fs.dart';
 import '../../services/skills/project_context_discovery.dart';
 import '../../services/studio_error_formatter.dart';
 import '../chat/chat_workspace_controller.dart';
+import '../stream_reveal_pacer.dart';
 
 part 'coding_workspace_state.dart';
 part 'coding_workspace_tools.dart';
@@ -106,8 +107,6 @@ class CodingWorkspaceController {
   final StateStore<ActiveTurnStreamState> _activeStreamStore =
       StateStore<ActiveTurnStreamState>(ActiveTurnStreamState.idle);
 
-  static const Duration _streamPublishInterval = Duration(milliseconds: 40);
-
   final Map<String?, String> _promptDrafts = <String?, String>{};
   final Set<String> _revertingChangeIds = <String>{};
 
@@ -119,9 +118,9 @@ class CodingWorkspaceController {
   int _refreshEpoch = 0;
   int _fileEpoch = 0;
   int _workspaceSelection = 0;
-  Timer? _streamFlushTimer;
-  ActiveTurnStreamState? _pendingStreamState;
-  DateTime? _lastStreamEmitAt;
+  late final StreamRevealPacer _streamPacer = StreamRevealPacer(
+    _activeStreamStore.set,
+  );
   Completer<bool>? _pendingShellCompleter;
 
   /// Reactive Coding workspace store.
@@ -519,6 +518,7 @@ class CodingWorkspaceController {
     final toolCalls = <StudioToolInvocation>[];
     var tokens = 0;
     StudioTurnResult? finalResult;
+    String? speculativeFallbackNotice;
 
     final needsAutoLoad =
         !_inference.runtimeStore.state.isReady && _ensureModelReady != null;
@@ -642,6 +642,8 @@ class CodingWorkspaceController {
                 turnWatch.elapsedMilliseconds,
                 immediate: true,
               );
+            case final StudioSpeculativeFallbackEvent fallback:
+              speculativeFallbackNotice = fallback.notice;
             case StudioToolAvailabilityEvent(:final notices):
               _store.update(
                 (s) => s.copyWith(toolAvailabilityNotices: notices),
@@ -674,17 +676,27 @@ class CodingWorkspaceController {
 
       if (epoch != _workspaceEpoch) return;
       turnWatch.stop();
+      final replyText = finalResult?.text ?? textBuf.toString();
+      final replyThinking =
+          finalResult?.thinkingText ??
+          (thinkingBuf.isEmpty ? null : thinkingBuf.toString());
+      final replyTools = finalResult?.toolInvocations ?? toolCalls;
+      final hasReplyOutput =
+          replyText.trim().isNotEmpty ||
+          replyThinking?.trim().isNotEmpty == true ||
+          replyTools.isNotEmpty;
       final assistantMsg = StudioMessage(
         id: _nextId('code_ast'),
         parentId: userMsg.id,
         role: StudioRole.assistant,
-        text: finalResult?.text ?? textBuf.toString(),
-        thinkingText:
-            finalResult?.thinkingText ??
-            (thinkingBuf.isEmpty ? null : thinkingBuf.toString()),
+        text: replyText,
+        thinkingText: replyThinking,
         thinkingDurationMs: finalResult?.thinkingDurationMs,
-        toolCalls: finalResult?.toolInvocations ?? toolCalls,
+        toolCalls: replyTools,
         transcript: finalResult?.transcript ?? const [],
+        speculativeFallbackNotice: hasReplyOutput
+            ? speculativeFallbackNotice
+            : null,
         metrics:
             finalResult?.metrics ??
             StudioTurnMetrics(
@@ -713,6 +725,9 @@ class CodingWorkspaceController {
         text: partial.isNotEmpty ? partial : errText,
         thinkingText: thinkingBuf.isEmpty ? null : thinkingBuf.toString(),
         toolCalls: toolCalls,
+        speculativeFallbackNotice: partial.isEmpty
+            ? null
+            : speculativeFallbackNotice,
         isError: partial.isEmpty,
         createdAt: DateTime.now(),
       );
@@ -811,37 +826,11 @@ class CodingWorkspaceController {
       tokensGenerated: tokens,
       elapsedMs: elapsedMs,
     );
-    final now = DateTime.now();
-    if (immediate ||
-        _lastStreamEmitAt == null ||
-        now.difference(_lastStreamEmitAt!) >= _streamPublishInterval) {
-      _streamFlushTimer?.cancel();
-      _streamFlushTimer = null;
-      _pendingStreamState = null;
-      _lastStreamEmitAt = now;
-      _activeStreamStore.set(next);
-      return;
-    }
-    _pendingStreamState = next;
-    _streamFlushTimer ??= Timer(
-      _streamPublishInterval - now.difference(_lastStreamEmitAt!),
-      () {
-        _streamFlushTimer = null;
-        final pending = _pendingStreamState;
-        _pendingStreamState = null;
-        if (pending != null) {
-          _lastStreamEmitAt = DateTime.now();
-          _activeStreamStore.set(pending);
-        }
-      },
-    );
+    _streamPacer.push(next, immediate: immediate);
   }
 
   void _resetStreamThrottle() {
-    _streamFlushTimer?.cancel();
-    _streamFlushTimer = null;
-    _pendingStreamState = null;
-    _lastStreamEmitAt = null;
+    _streamPacer.reset();
   }
 
   void _ensureWorkspaceScope(int epoch) {

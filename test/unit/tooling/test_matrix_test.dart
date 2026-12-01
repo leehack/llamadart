@@ -11,6 +11,23 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('documents Gemma 4 MTP smoke with bundled and external drafters', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'gemma4-mtp-smoke',
+    );
+    expect(row.command, contains('> --draft-model-path <'));
+    expect(row.covers, contains('external drafter'));
+    expect(row.useWhen, contains('embedded MTP'));
+    expect(row.useWhen, contains('exits nonzero'));
+    expect(row.useWhen, contains('llama-cpp-speculative-benchmark'));
+
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (scenario) => scenario.name == row.id,
+    );
+    expect(scenario.description, contains('external drafter'));
+    expect(scenario.description, contains('embedded MTP'));
+  });
+
   test(
     'default consumer AOT matrix selects only its explicit manual scenario',
     () async {

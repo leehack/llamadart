@@ -251,6 +251,13 @@ class _MessageTurnCardState extends State<MessageTurnCard> {
                     );
                   },
             ),
+            if (msg.speculativeFallbackNotice case final notice?) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                notice,
+                style: TextStyle(fontSize: 12, color: palette.textSecondary),
+              ),
+            ],
             if (msg.attachments.isNotEmpty) ...<Widget>[
               const SizedBox(height: 10),
               Wrap(
@@ -360,7 +367,9 @@ class _MessageTurnCardState extends State<MessageTurnCard> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Generation stopped before emitting a final response. Click Regenerate (↻) or raise Max Tokens in Sampling.',
+                        msg.metrics?.reachedTokenLimit == true
+                            ? 'Generation reached a limit before the final response. Check Max Tokens and context size, then regenerate.'
+                            : 'This turn ended before a final response. Select Regenerate to try again.',
                         style: TextStyle(
                           fontSize: 12,
                           color: palette.textSecondary,
@@ -441,7 +450,7 @@ class ActiveStreamingTurnCard extends StatelessWidget {
                       flex: 0,
                       child: StudioPillBadge(
                         label:
-                            '${streamState.liveTokensPerSecond.toStringAsFixed(1)} tok/s · ${streamState.tokensGenerated} tok',
+                            '${streamState.tokensGenerated} ${streamState.tokensGenerated == 1 ? 'update' : 'updates'}',
                         foreground: palette.teal,
                         monospace: true,
                       ),

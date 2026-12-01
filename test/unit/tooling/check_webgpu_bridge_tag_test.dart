@@ -1268,7 +1268,7 @@ void main() {
   test('default assets include the qualified media embedding API', () {
     expect(readPinnedBridgeTag(Directory.current), 'v0.1.96');
     expect(bridgeNativeReleaseTag, 'v1.1.0');
-    expect(bridgeApprovedNativePin, 'v1.1.0-2');
+    expect(bridgeApprovedNativePin, 'v1.1.0-4');
     expect(
       normalizeNativeLlamaCppTag(bridgeApprovedNativePin),
       bridgeLlamaCppTag,
@@ -1388,6 +1388,7 @@ void main() {
     // The helpers install their wrapper before index.html runs, so their own
     // default is the module a smoke or benchmark loads.
     for (final path in const <String>[
+      'packages/genkit_llamadart/example/dartpad/lib/bridge_bootstrap_web.dart',
       'packages/llamadart_studio/web/index.html',
       'test/e2e/backends/litert_lm_text_history_web_e2e_test.dart',
       'test/e2e/backends/litert_lm_tool_calling_web_e2e_test.dart',

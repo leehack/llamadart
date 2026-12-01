@@ -118,6 +118,7 @@ class _LoadInference extends FakeInferencePort {
     required ResolvedModelAssets assets,
     required StudioSettings settings,
     required bool isWeb,
+    int? autoTunedFromContextSize,
   }) => _load(assets.descriptor.id);
 
   @override

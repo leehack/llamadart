@@ -36,6 +36,8 @@ class StudioRuntimeSnapshot {
     this.capabilities,
     this.resolvedContextSize,
     this.resolvedGpuLayers,
+    this.loadReport,
+    this.autoTunedFromContextSize,
     this.loadedEngineSignature,
     this.vramTotalBytes = 0,
     this.vramFreeBytes = 0,
@@ -74,6 +76,12 @@ class StudioRuntimeSnapshot {
   ///
   /// This is not a measured count of layers offloaded to the GPU.
   final int? resolvedGpuLayers;
+
+  /// Runtime-reported configuration for the active model load, if available.
+  final LlamaLoadReport? loadReport;
+
+  /// The memory estimator's input context when Studio changed it for this load.
+  final int? autoTunedFromContextSize;
 
   /// Signature of load-time engine settings active when the model was loaded.
   final String? loadedEngineSignature;
@@ -157,6 +165,10 @@ class StudioRuntimeSnapshot {
     bool clearResolvedContextSize = false,
     int? resolvedGpuLayers,
     bool clearResolvedGpuLayers = false,
+    LlamaLoadReport? loadReport,
+    bool clearLoadReport = false,
+    int? autoTunedFromContextSize,
+    bool clearAutoTunedFromContextSize = false,
     String? loadedEngineSignature,
     bool clearLoadedEngineSignature = false,
     int? vramTotalBytes,
@@ -193,6 +205,10 @@ class StudioRuntimeSnapshot {
       resolvedGpuLayers: clearResolvedGpuLayers
           ? null
           : (resolvedGpuLayers ?? this.resolvedGpuLayers),
+      loadReport: clearLoadReport ? null : (loadReport ?? this.loadReport),
+      autoTunedFromContextSize: clearAutoTunedFromContextSize
+          ? null
+          : (autoTunedFromContextSize ?? this.autoTunedFromContextSize),
       loadedEngineSignature: clearLoadedEngineSignature
           ? null
           : (loadedEngineSignature ?? this.loadedEngineSignature),

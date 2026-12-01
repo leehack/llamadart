@@ -225,6 +225,7 @@ class StudioDependencies {
         mcpManager ?? McpManager(keyValueStore: keyValueStore);
     final skillRegistry = SkillRegistry(keyValueStore: keyValueStore);
 
+    late final ChatWorkspaceController chat;
     final hub = ModelHubController(
       deps: StudioStorageAndInferenceDeps(
         storagePort: storagePort,
@@ -234,14 +235,16 @@ class StudioDependencies {
       isWeb: isWeb,
       isMobile: isMobile,
       autoLoadStarterOnFirstLaunch: autoLoadStarterOnFirstLaunch,
+      onExplicitChatModelLoaded: () => chat.prepareChatPrefixAfterLoad(),
     );
     late final CodingWorkspaceController coding;
-    final chat = ChatWorkspaceController(
+    chat = ChatWorkspaceController(
       conversationStore: conversationStore,
       inferencePort: inferencePort,
       shellController: shell,
       mcpManager: resolvedMcpManager,
       skillRegistry: skillRegistry,
+      settingsUpdates: shell.store.select((state) => state.settings),
       ensureModelReady: hub.ensureChatModelReady,
       workspaceInstructionsProvider: () =>
           coding.state.agentsContext.hasInstructions
