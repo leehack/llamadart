@@ -342,3 +342,42 @@ on stdout, making strict JSON parsing fail; only `vendor stderr` remains on
 stderr. Compilation alone establishes no channel behavior. The operator owns
 execution and raw-channel capture; this fixture grants no runtime/model, APK,
 emulator or device-run authorization.
+
+## Retained S24 grading baseline
+
+The S24 grader compares corrected replies with the LiteRT-LM `v0.19.1-7`
+baseline from Test Lab matrix `5637049545946379077`. Keep the original journal
+and receipt together in the evidence archive at
+`s24-baselines/w2134a-litert0191-7-s24-20261121/`, outside run collection
+cleanup. The grader takes that directory as its baseline argument. It expects
+`w2134a-s24-run-receipt.json` at the root and
+`w2134a-results/s24-litert-public.jsonl` beneath it.
+
+If the archive copy is missing, set `evidence_root` to the existing
+`llamadart-evidence` directory and recover the provider object at its recorded
+generation using a Google Cloud configuration with read access:
+
+```sh
+baseline_run=w2134a-litert0191-7-s24-20261121
+baseline_dir="$(mktemp -d)"
+receipt=w2134a-s24-run-receipt.json
+journal=w2134a-results/s24-litert-public.jsonl
+prefix="gs://test-lab-1n887sadk9146-nutipz3qn65as/$baseline_run/SC-51E-36-en-portrait"
+files="$prefix/artifacts/sdcard/Android/data/com.example.llamadart_chat_example/files"
+object="$files/$baseline_run/s24-litert-public.jsonl#1795301456145783"
+mkdir -p "$baseline_dir/w2134a-results" &&
+  cp "$evidence_root/release-0.20.5/w2134a-sdk/$receipt" "$baseline_dir/" &&
+  gcloud --project=llamadart-cuda-qa-20260916 storage cp "$object" "$baseline_dir/$journal" &&
+  (
+    cd "$baseline_dir" &&
+      shasum -a 256 -c <<'SHA256'
+7b407caf6dfe2d3dcd4cc5e2c3d61f4710fc3ca77a04e3f95dd571b30bed7e8b  w2134a-s24-run-receipt.json
+2dcd81526363b3571a5f5dce29e886a5b029e21ce5b2146e6ec74db2daa238ea  w2134a-results/s24-litert-public.jsonl
+SHA256
+  )
+```
+
+Grade from the verified directory and preserve both files in the evidence
+archive for offline reruns. Check the same digests when reusing an archived
+copy. The grader also checks the journal digest against the receipt and
+requires the original matrix ID.
