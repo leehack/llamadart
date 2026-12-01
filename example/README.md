@@ -109,6 +109,12 @@ template/thinking controls, tool-result `content`, `ToolChoice.required` and
 loops run only when the load-time token-count probes pass; see
 [Tool calling](https://llamadart.leehack.com/docs/guides/tool-calling#runtime-notes).
 
+For image tool results with a Qwen3-VL GGUF and vision projector, return
+`LlamaToolOutput(content: [LlamaImageContent(bytes: photo)], output: 'ok')`
+from the tool handler when `engine.capabilities` reports image tool results.
+The same handler works with qualifying Web bridge assets. See
+[Tool-result media](https://llamadart.leehack.com/docs/guides/tool-calling#tool-result-media).
+
 ### 3. API Server (`llamadart_server/`)
 A Relic-based HTTP server example showing:
 - OpenAI-compatible endpoint surface (`/v1/models`, `/v1/chat/completions`)

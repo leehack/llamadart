@@ -2125,12 +2125,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     return _generationCancellation.request((request) {
       Stream<LlamaCompletionChunk> chunks() async* {
         _ensureReady();
-        final structuredChat = backend;
-        if (structuredChat is BackendChatMessageValidation) {
-          (structuredChat as BackendChatMessageValidation).validateChatMessages(
-            messages,
-          );
-        }
+        _validateBackendChatMessages(messages);
         _rejectUnsupportedToolMedia(messages);
         await _rejectUnsupportedVideoInput(
           messages.expand((message) => message.parts),
@@ -2180,6 +2175,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           includeTokenCount: false,
           keepChatMarker: chatMediaMarker != null,
         );
+        // Rendering awaits metadata. Revalidate mutable tool-result content
+        // before extracting the media that will reach the backend.
+        if (toolResultMediaIn(messages).isNotEmpty) {
+          _validateBackendChatMessages(messages);
+        }
         final plan = ChatCompletionRequestPlanner.build(
           backend: backend,
           templateResult: result,
@@ -2498,6 +2498,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     bool renderRuntimePrompt = false,
   }) async {
     _ensureReady(requireContext: false);
+    if (renderRuntimePrompt && toolResultMediaIn(messages).isNotEmpty) {
+      _validateBackendChatMessages(messages);
+    }
     _rejectUnsupportedToolMedia(messages);
     await _rejectUnsupportedToolResultMedia(messages);
     final runtimePromptTokenizer = runtimePromptTokenizerOf(backend);
@@ -2526,6 +2529,15 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       keepChatMarker: keepChatMarker,
       renderRuntimePrompt: renderRuntimePrompt,
     );
+  }
+
+  void _validateBackendChatMessages(List<LlamaChatMessage> messages) {
+    final candidate = backend;
+    if (candidate is BackendChatMessageValidation) {
+      (candidate as BackendChatMessageValidation).validateChatMessages(
+        messages,
+      );
+    }
   }
 
   void _rejectUnsupportedToolMedia(List<LlamaChatMessage> messages) {
@@ -2565,9 +2577,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final names = missing.map((type) => type.name).join(' and ');
     throw LlamaUnsupportedException(
       'Tool-result $names in LlamaToolResultContent.content '
-      '${missing.length == 1 ? 'is' : 'are'} unsupported here: it needs '
-      'native llama.cpp with a loaded multimodal projector that takes '
-      '$names, and only images are qualified. Check '
+      '${missing.length == 1 ? 'is' : 'are'} unsupported here. '
+      'Tool-result images need a loaded multimodal projector with vision '
+      'on native llama.cpp or WebGPU. WebGPU requires bridge assets '
+      'v0.1.75+ exposing supportsVision() and '
+      'getCompletionCapabilities().lazyGrammar. Check '
       'LlamaEngineCapabilities.toolResultMedia, or return the result '
       'without media.',
     );
