@@ -3,10 +3,32 @@ part of 'litert_lm_runtime.dart';
 // Activation changes only after artifact and public-path qualification.
 const bool _liteRtLmV1ProductionSelection = true;
 
-/// Opens the runtime used by the default Android client for dispatch probing.
-DynamicLibrary openLiteRtLmRuntimeForNpuProbe() {
+/// Opens the selected runtime for dispatch probing. Call `close` after use
+/// to release the primary library and any preloaded companion libraries.
+({DynamicLibrary library, void Function() close})
+openLiteRtLmRuntimeForNpuProbe() {
   final owner = _LegacyLiteRtLmRuntimeClient(allowV1Inventory: true);
-  return owner._discoverLibraries().library;
+  final handles = <DynamicLibrary>[];
+
+  void close() {
+    for (final handle in handles.reversed) {
+      handle.close();
+    }
+  }
+
+  try {
+    final selected = owner._discoverLibraries(
+      openLibrary: (candidate) {
+        final handle = _openLiteRtLmLibraryCandidate(candidate);
+        if (candidate != _processLibraryCandidate) handles.add(handle);
+        return handle;
+      },
+    );
+    return (library: selected.library, close: close);
+  } catch (_) {
+    close();
+    rethrow;
+  }
 }
 
 /// Internal selection seam for ABI and compatibility qualification.

@@ -251,9 +251,9 @@ LiteRtLmNpuRuntimeInspection _inspectRuntime({
   required bool resolvePath,
   DynamicLibrary? library,
 }) {
-  final DynamicLibrary runtime;
+  final ({DynamicLibrary library, void Function() close})? probe;
   try {
-    runtime = library ?? openLiteRtLmRuntimeForNpuProbe();
+    probe = library == null ? openLiteRtLmRuntimeForNpuProbe() : null;
   } on Object {
     // dlopen errors can include private paths from the app or loader.
     return (
@@ -263,6 +263,7 @@ LiteRtLmNpuRuntimeInspection _inspectRuntime({
       libraryLoaded: false,
     );
   }
+  final runtime = library ?? probe!.library;
   try {
     final abiError = _checkRuntimeAbi(runtime);
     final dliFname = resolvePath ? liteRtLmLoadedLibraryPath(runtime) : null;
@@ -279,7 +280,7 @@ LiteRtLmNpuRuntimeInspection _inspectRuntime({
       libraryLoaded: true,
     );
   } finally {
-    if (library == null) runtime.close();
+    probe?.close();
   }
 }
 
