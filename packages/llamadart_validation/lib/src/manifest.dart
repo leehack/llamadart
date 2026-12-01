@@ -210,6 +210,7 @@ class ValidationProfile {
                         'next_token_scoring',
                         'sampler_controls',
                         'native_sampler_tokens',
+                        'extended_sampler_controls',
                         'generated_token_logprobs',
                         'multimodal_chat',
                       }.contains(entry.key) &&
@@ -463,6 +464,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 18) resolved.remove('extended_sampler_controls');
     if (version < 17) resolved.remove('multimodal_chat');
     if (version < 16) {
       resolved.remove('native_sampler_tokens');
@@ -541,6 +543,12 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < 18 &&
+        overrides?.containsKey('extended_sampler_controls') == true) {
+      throw const FormatException(
+        'Extended sampler fixtures require catalog 18',
+      );
+    }
     if (version < 16 &&
         (overrides?.containsKey('native_sampler_tokens') == true ||
             overrides?.containsKey('generated_token_logprobs') == true)) {
@@ -691,7 +699,8 @@ class ValidationProfile {
     if (!id.startsWith('G')) return null;
     if (nativeReference) return 'outside_native_reference_scope';
     if (id == 'G01.capability') return null;
-    if (isNativeSamplerTokenCase(id) && this.id != 'sampler-gguf-cpu') {
+    if ((isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) &&
+        this.id != 'sampler-gguf-cpu') {
       return 'outside_locked_sampler_token_profile';
     }
     if (runtime != 'gguf' || backend != 'cpu') {

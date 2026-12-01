@@ -318,6 +318,7 @@ void main() {
                   'next_token_scoring',
                   'sampler_controls',
                   'native_sampler_tokens',
+                  'extended_sampler_controls',
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',

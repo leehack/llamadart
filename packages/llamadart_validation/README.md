@@ -112,8 +112,12 @@ See [the case contract](../../doc/cross_platform_validation.md#catalog-9-tokeniz
 token IDs to detect ignored frequency penalties, history windows and logit
 bias. Both the runner and importer check the default control, changed
 request and repeat. The pack also checks generated tokens, ranked alternatives
-and their log-probabilities against a recorded baseline. See the
-[case contract and local run](../../doc/cross_platform_validation.md#catalog-16-native-sampler-token-baselines).
+and their log-probabilities against a recorded baseline.
+Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2
+and DRY. The greedy cases use locked token sequences, and the seeded cases
+check output changes and repeatability on the same host. See the
+[Catalog 18 case contract](../../doc/cross_platform_validation.md#catalog-18-extended-native-sampler-and-dry-baselines)
+and the [local run command](../../doc/cross_platform_validation.md#catalog-15-sampler-controls).
 
 ## Running validation
 

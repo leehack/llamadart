@@ -185,12 +185,18 @@
         "G06.frequency_penalty",
         "G07.penalty_last_n",
         "G08.logit_bias",
-        "G09.token_logprobs"
+        "G09.token_logprobs",
+        "G10.typical_p",
+        "G11.top_n_sigma",
+        "G12.xtc",
+        "G13.dynamic_temperature",
+        "G14.mirostat",
+        "G15.dry"
       ],
       "profiles": [
         "assets/profiles/sampler-gguf-cpu.json"
       ],
-      "notes": "Catalog 16 adds token baselines for native frequency penalties, penalty history windows and logit bias on CPU Stories15M, plus measured generation-time log-probabilities. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
+      "notes": "On locked CPU Stories15M, Catalog 16 checks native frequency penalties, penalty history windows, logit bias and generated-token log-probabilities. Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2 and DRY using greedy token baselines or seeded controls and repeats. The pack also checks Min-P, repetition and presence penalties, raw-prompt thinking-budget forcing and typed LiteRT-LM Min-P rejection in G01. Template-derived budget tags, WebGPU bridge skew, LiteRT penalties/budgets and other models or platforms are not qualified by this mapping."
     },
     {
       "id": "state_persistence",
@@ -471,21 +477,13 @@
       "surfaces": [
         "matrix:typicalP, topNSigma, xtcProbability/xtcThreshold, dynatempRange/dynatempExponent, mirostat/mirostatTau/mirostatEta"
       ],
-      "exemption": {
-        "id": "native-extended-sampler-controls",
-        "reason": "The sampler_controls pack has no cases for typical-P, top-n-sigma, XTC, dynamic temperature or Mirostat. Synthetic GGUF VM tests check sampler-chain order, deterministic behavior, single-token grammars and pre-decode validation; VM and Chrome tests check unavailable runtimes, and model-free VM tests cover the reset hints for disabled samplers. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [
         "matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, drySequenceBreakers"
       ],
-      "exemption": {
-        "id": "native-dry-sampler",
-        "reason": "The sampler_controls pack has no case for DRY. Synthetic GGUF VM tests check sampler-chain order, penalty math, history, context cap, sequence breakers, repetition suppression, grammar and thinking-budget refusal, and pre-decode rejection when bans and DRY can exhaust finite candidates. VM and Chrome tests check unavailable runtimes. The pack follow-up adds model-backed reproducibility.",
-        "issue": "https://github.com/leehack/llamadart/issues/2307"
-      }
+      "pack": "sampler_controls"
     },
     {
       "surfaces": [

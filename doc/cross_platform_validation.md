@@ -2620,8 +2620,32 @@ The token baselines were measured on macOS arm64 with llama.cpp runtime
 `v1.1.0-3`. Run the profile locally as shown above. For portable qualification,
 build and run a desktop bundle with `--profile sampler-gguf-cpu`. Keep the
 generated journal, report, and bundle manifest together. Only this profile
-selects the new cases. Extended samplers and DRY have separate registry
-exemptions.
+selects these cases.
+
+## Catalog 18: extended native sampler and DRY baselines
+
+Catalog 18 adds six native cases for [#2295](https://github.com/leehack/llamadart/issues/2295)
+to `sampler-gguf-cpu`. Catalogs 15–17 keep their inventories, fixtures and
+hashes. The new cases reuse the Catalog 16 Stories15M model, CPU context 256,
+two threads, raw Lily prompt, and 12-token limit with prompt reuse disabled.
+Each case requires the reported sampler capability and records generated token
+IDs using `topLogprobs: 0`.
+
+| Case | Control and expected observation |
+| --- | --- |
+| `G10.typical_p` | Typical-P 0.2 changes the locked greedy token sequence. |
+| `G11.top_n_sigma` | At temperature 1.5, sigma 0.001 matches the greedy token sequence for seeds 1–4. At least one seed differs with sigma disabled. |
+| `G12.xtc` | XTC probability 1 and threshold 0.15 change the locked greedy token sequence. Probability 1 always enables the filter when eligible candidates exist. |
+| `G13.dynamic_temperature` | At base temperature 1.5, range 1.4 and exponent 100 change the fixed-temperature output for at least one of seeds 1–4. |
+| `G14.mirostat` | At temperature 1.5, Mirostat v2 with tau 0.5 and eta 0.1 changes the output for at least one of seeds 1–4 versus Mirostat off. |
+| `G15.dry` | DRY multiplier 2, base 1.75, allowed length 2 and history 64 change the locked greedy token sequence with the default sequence breakers. |
+
+The runner and importer check an exact enabled repeat for every case. Seeded
+cases compare token IDs from the same host and seed. The sampled sequences can
+vary with the C++ standard library. The new cases are omitted outside the
+locked native CPU profile. Use the
+[Catalog 15 local command](#catalog-15-sampler-controls) to run all cases and
+reimport the resulting journal.
 
 ## Android Vulkan embedding performance (#1304)
 

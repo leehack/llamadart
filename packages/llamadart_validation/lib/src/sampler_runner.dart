@@ -140,7 +140,7 @@ extension _SamplerValidation on ValidationRunner {
     }
     evidence['model_sha256'] = profile.model['sha256'];
     evidence['config_hash'] = jsonHash(profile.effectiveConfig);
-    if (isNativeSamplerTokenCase(id)) {
+    if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
       final tokenSampler = engine;
       if (tokenSampler is! SamplerTokenValidationEngine) {
         return {
@@ -272,6 +272,21 @@ extension _SamplerValidation on ValidationRunner {
       maxTokens: fixture['max_tokens'] as int,
       topLogprobs: 0,
     );
+    Future<List<int>?> sampleIds(GenerationParams params) async {
+      final records = await sample(params);
+      return records?.map((record) => record.sampled.token).toList();
+    }
+
+    if (isExtendedSamplerCase(id)) {
+      await _observeExtendedSampler(
+        id,
+        capabilities,
+        greedy,
+        evidence,
+        sampleIds,
+      );
+      return;
+    }
     final frequency = greedy.copyWith(
       frequencyPenalty: fixture['frequency_penalty'] as double,
     );
@@ -297,22 +312,119 @@ extension _SamplerValidation on ValidationRunner {
       ),
       _ => throw StateError('Unknown native sampler case: $id'),
     };
+    if (!_requireSamplerTokenCapability(control, capabilities, evidence)) {
+      return;
+    }
+    evidence['control_tokens'] = await sampleIds(baseline);
+    evidence['applied_tokens'] = await sampleIds(variant);
+    evidence['repeat_tokens'] = await sampleIds(variant);
+  }
+
+  Future<void> _observeExtendedSampler(
+    String id,
+    LlamaEngineCapabilities capabilities,
+    GenerationParams greedy,
+    Map<String, dynamic> evidence,
+    Future<List<int>?> Function(GenerationParams) sampleIds,
+  ) async {
+    final fixture = profile.fixtures['extended_sampler_controls'] as Map;
+    final sampled = greedy.copyWith(
+      temp: fixture['sampling_temperature'] as double,
+    );
+    final (control, baseline, variant) = switch (id) {
+      'G10.typical_p' => (
+        SamplerControl.typicalP,
+        greedy,
+        greedy.copyWith(typicalP: fixture['typical_p'] as double),
+      ),
+      'G11.top_n_sigma' => (
+        SamplerControl.topNSigma,
+        sampled,
+        sampled.copyWith(topNSigma: fixture['top_n_sigma'] as double),
+      ),
+      'G12.xtc' => (
+        SamplerControl.xtc,
+        greedy,
+        greedy.copyWith(
+          xtcProbability: fixture['xtc_probability'] as double,
+          xtcThreshold: fixture['xtc_threshold'] as double,
+        ),
+      ),
+      'G13.dynamic_temperature' => (
+        SamplerControl.dynamicTemperature,
+        sampled,
+        sampled.copyWith(
+          dynatempRange: fixture['dynatemp_range'] as double,
+          dynatempExponent: fixture['dynatemp_exponent'] as double,
+        ),
+      ),
+      'G14.mirostat' => (
+        SamplerControl.mirostat,
+        sampled,
+        sampled.copyWith(
+          mirostat: fixture['mirostat'] as int,
+          mirostatTau: fixture['mirostat_tau'] as double,
+          mirostatEta: fixture['mirostat_eta'] as double,
+        ),
+      ),
+      'G15.dry' => (
+        SamplerControl.dry,
+        greedy,
+        greedy.copyWith(
+          dryMultiplier: fixture['dry_multiplier'] as double,
+          dryBase: fixture['dry_base'] as double,
+          dryAllowedLength: fixture['dry_allowed_length'] as int,
+          dryPenaltyLastN: fixture['dry_penalty_last_n'] as int,
+        ),
+      ),
+      _ => throw StateError('Unknown extended sampler case: $id'),
+    };
+    if (!_requireSamplerTokenCapability(control, capabilities, evidence)) {
+      return;
+    }
+
+    Future<Map<String, Object?>> trial(
+      GenerationParams disabled,
+      GenerationParams enabled,
+    ) async => {
+      'control_tokens': await sampleIds(disabled),
+      'applied_tokens': await sampleIds(enabled),
+      'repeat_tokens': await sampleIds(enabled),
+    };
+
+    if (baseline.temp == 0) {
+      evidence.addAll(await trial(baseline, variant));
+      return;
+    }
+    if (id == 'G11.top_n_sigma') {
+      evidence['greedy_tokens'] = await sampleIds(greedy);
+    }
+    final trials = <Map<String, Object?>>[];
+    evidence['trials'] = trials;
+    for (final seed in (fixture['seeds'] as List).cast<int>()) {
+      trials.add({
+        'seed': seed,
+        ...await trial(
+          baseline.copyWith(seed: seed),
+          variant.copyWith(seed: seed),
+        ),
+      });
+    }
+  }
+
+  bool _requireSamplerTokenCapability(
+    SamplerControl control,
+    LlamaEngineCapabilities capabilities,
+    Map<String, dynamic> evidence,
+  ) {
     final supported =
         capabilities.supportsTokenLogprobs &&
         capabilities.samplerControls.contains(control);
     evidence['capability_reported'] = supported;
     if (!supported) {
       evidence['reason'] = 'required_sampler_token_capability_missing';
-      return;
     }
-    Future<List<int>?> sampleIds(GenerationParams params) async {
-      final records = await sample(params);
-      return records?.map((record) => record.sampled.token).toList();
-    }
-
-    evidence['control_tokens'] = await sampleIds(baseline);
-    evidence['applied_tokens'] = await sampleIds(variant);
-    evidence['repeat_tokens'] = await sampleIds(variant);
+    return supported;
   }
 
   bool _validSampler(
