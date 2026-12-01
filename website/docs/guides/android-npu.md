@@ -10,9 +10,9 @@ description: Package the Google Tensor dispatch library, load a compiled LiteRT-
   `v0.20.0-1` or newer with that ABI.
 - A `.litertlm` bundle compiled for the device's SoC and a matching vendor
   dispatch library implementing LiteRT dispatch interface ABI 1.
-- For the qualified path, Google Tensor G6 on Android API 37 or later and
-  [Gemma 4 E2B compiled for Tensor G6][model]. Choose the
-  `gemma-4-E2B-it_Google_Tensor_G6.litertlm` variant. Verify the download
+- The qualified setup uses Google Tensor G6 and
+  [Gemma 4 E2B compiled for Tensor G6][model]. Testing covered Android API 37.
+  Choose the `gemma-4-E2B-it_Google_Tensor_G6.litertlm` variant. Verify the download
   against SHA-256
   `d6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58`.
   The generic Gemma 4 E2B bundle is suitable for CPU or GPU.
@@ -20,10 +20,11 @@ description: Package the Google Tensor dispatch library, load a compiled LiteRT-
 ## Package the Tensor dispatch library
 
 Resolve `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1@aar`
-from Google Maven in a non-transitive Gradle configuration. The AAR includes
-Apache-2.0 licensing and third-party notices. Ship the original `LICENSE`
-and `THIRD_PARTY_NOTICE.txt` unmodified with the dispatch library. This is
-packaging guidance and does not constitute legal advice.
+from Google Maven in a non-transitive Gradle configuration. The AAR ships
+`LICENSE` and `THIRD_PARTY_NOTICE.txt`, which cover several licenses,
+including GPL-2.0 text. Review both files yourself before distributing your
+app, and ship them unmodified with the dispatch library. This is packaging
+guidance and does not constitute legal advice.
 
 The worked example below uses the same input files and Android packaging
 settings as the Studio bundling proposed in [draft PR #2467][studio]. The

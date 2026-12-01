@@ -38,6 +38,7 @@
         "guides/lora-adapters",
         "guides/model-downloads",
         "guides/model-lifecycle",
+        "guides/android-npu",
         "guides/observability",
         "configuration/logging"
       ]
@@ -131,7 +132,6 @@
       "label": "Internals",
       "items": [
         "guides/template-engine-internals",
-        "guides/android-npu",
         "guides/backend-benchmarks"
       ]
     },
