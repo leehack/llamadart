@@ -30,12 +30,29 @@ It configures device targeting, `minSdk = 31`, and the `arm64-v8a` ABI filter.
 The example shows `useLegacyPackaging = true` for the Qualcomm runtime
 libraries. See [Google's Play Feature Delivery setup][play-delivery].
 
-llamadart has not yet verified that a Play-delivered split's library directory
-works as `dispatchLibDir`. App-packaged dispatch libraries are the only
-delivery path qualified for llamadart today. See
-[issue #2549][play-qualification].
+### Install-time split tested with bundletool
 
-### App-packaged dispatch (what Studio does and what is qualified)
+On a Tensor G6 DDP Pixel 11 Pro, `bundletool install-apks` simulated
+install-time delivery of the Tensor dynamic feature. With native-library
+extraction enabled (`useLegacyPackaging = true`), Android extracted
+`libLiteRtDispatch_GoogleTensor.so` from
+`split_google_tensor_runtime.config.arm64_v8a.apk` alongside the base
+`libLiteRtLm.so`. The base and feature contexts reported the same
+`ApplicationInfo.nativeLibraryDir`. Passing either directory value as
+`dispatchLibDir` produced a turn that reported `participated`, as did the
+base-bundled control.
+
+With extraction disabled, both contexts reported the same empty directory.
+The base directory input, the feature directory input, and the APK-backed
+directory input ending in
+`split_google_tensor_runtime.config.arm64_v8a.apk!/lib/arm64-v8a` each threw
+`LlamaUnsupportedException` with zero output.
+
+The test covered local installation on one device. Play Console delivery,
+Play's device-group assignment, and other vendors remain untested. See
+[issue #2549][play-qualification] for the test results and scope.
+
+### App-packaged dispatch (qualified Studio setup)
 
 Resolve `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1@aar`
 from Google Maven in a non-transitive Gradle configuration. The AAR ships
