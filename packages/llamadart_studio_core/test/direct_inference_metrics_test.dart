@@ -44,6 +44,8 @@ void main() {
     _MetricsBackend backend, {
     StudioSettings settings = _settings,
     ToolDefinition? tool,
+    List<StudioAttachment> attachments = const [],
+    String? jsonSchema,
     void Function(StudioRuntimeSnapshot)? onLoaded,
     void Function(StudioRuntimeSnapshot)? onCompleted,
     void Function(DirectLlamaInferencePort)? beforeTurn,
@@ -62,9 +64,11 @@ void main() {
                 role: StudioRole.user,
                 text: 'Respond to the user.',
                 createdAt: DateTime.utc(2026),
+                attachments: attachments,
               ),
             ],
             settings: settings,
+            jsonSchema: jsonSchema,
             includeBuiltInTools: false,
             extraTools: [?tool],
           ),
@@ -713,6 +717,114 @@ void main() {
       expect(result.text, _answer.join());
     },
   );
+
+  group('reasoning recovery follows effective MTP settings', () {
+    void testRecovery(
+      String name, {
+      required List<bool> speculativeAttempts,
+      List<StudioAttachment> attachments = const [],
+      String? jsonSchema,
+      int thinkingBudgetTokens = 0,
+      LlamaUnsupportedException? unsupportedSpeculation,
+    }) {
+      test(name, () async {
+        const answer = '{"answer":"done"}';
+        final backend = _RecoveryBackend(
+          unsupportedSpeculation: unsupportedSpeculation,
+          outputs: [
+            ['<|channel>thought\nConsidering the answer.<channel|>'],
+            [answer],
+          ],
+        );
+        final events = await runTurn(
+          backend,
+          settings: _settings.copyWith(
+            thinkingEnabled: true,
+            thinkingBudgetTokens: thinkingBudgetTokens,
+            speculativeMode: StudioSpeculativeMode.mtp,
+          ),
+          attachments: attachments,
+          jsonSchema: jsonSchema,
+        );
+
+        final params = backend.generationParams;
+        expect(params.map((p) => p.speculativeDecoding), speculativeAttempts);
+        expect(params.map((p) => p.speculativeDecodingConfig), [
+          for (final speculative in speculativeAttempts)
+            speculative ? isNotNull : isNull,
+        ]);
+        if (jsonSchema != null) {
+          expect(params.map((p) => p.grammar), everyElement(isNotNull));
+        }
+        if (thinkingBudgetTokens > 0) {
+          expect(params.first.thinkingBudget?.maxTokens, thinkingBudgetTokens);
+        }
+        expect(params.last.thinkingBudget, isNull);
+        expect(events.whereType<StudioSpeculativeFallbackEvent>(), isEmpty);
+        final result = events
+            .whereType<StudioTurnCompletedEvent>()
+            .single
+            .result;
+        expect(result.thinkingText, 'Considering the answer.');
+        expect(result.text, answer);
+      });
+    }
+
+    testRecovery(
+      'media turns stay plain',
+      speculativeAttempts: [false, false],
+      attachments: const [
+        StudioAttachment(
+          id: 'image',
+          kind: StudioAttachmentKind.image,
+          name: 'image.png',
+          localPath: 'image.png',
+        ),
+      ],
+    );
+    testRecovery(
+      'JSON Schema turns stay plain',
+      speculativeAttempts: [false, false],
+      jsonSchema:
+          '{"type":"object","properties":{"answer":{"type":"string"}},'
+          '"required":["answer"],"additionalProperties":false}',
+    );
+    testRecovery(
+      'turns with an explicit thinking cap stay plain',
+      speculativeAttempts: [false, false],
+      thinkingBudgetTokens: 64,
+    );
+    testRecovery(
+      'plain retries after an untyped unsupported error stay plain',
+      speculativeAttempts: [true, false, false],
+      unsupportedSpeculation: LlamaUnsupportedException(
+        'Bundled MTP requires the model to be loaded with loadMtp.',
+      ),
+    );
+    testRecovery(
+      'working MTP stays enabled',
+      speculativeAttempts: [true, true],
+    );
+  });
+}
+
+class _RecoveryBackend extends _MetricsBackend
+    implements BackendGenerationCapabilitiesSupport, BackendDirectMediaInput {
+  _RecoveryBackend({required super.outputs, super.unsupportedSpeculation})
+    : super(runtime: LlamaRuntime.llamaCpp);
+
+  @override
+  Future<BackendGenerationCapabilities> generationCapabilities() async =>
+      const BackendGenerationCapabilities(
+        presencePenalty: false,
+        minP: false,
+        thinkingBudget: true,
+        speculativeDecodingStrategies: {SpeculativeDecodingStrategy.mtp},
+      );
+
+  @override
+  Future<({bool vision, bool audio})> directMediaInput() async =>
+      (vision: true, audio: false);
 }
 
 class _LoadReportingBackend extends _MetricsBackend
@@ -935,7 +1047,7 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
   final LlamaGenerationUsage? usage;
   final List<List<String>> outputs;
   final double? evalMs;
-  final LlamaSpeculativeDecodingUnsupportedException? unsupportedSpeculation;
+  final LlamaUnsupportedException? unsupportedSpeculation;
   final generationParams = <GenerationParams>[];
   int runs = 0;
 
