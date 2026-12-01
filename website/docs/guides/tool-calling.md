@@ -349,7 +349,7 @@ Support is a chat-format property:
 | Requirement | Supported |
 | --- | --- |
 | Runtime | Native llama.cpp with a loaded projector that reports vision |
-| Chat format | Hermes-style `<tool_call>` templates, smoke-tested on macOS CPU and Metal with Qwen3.5-0.8B weights, a `qwen3vl_merger` projector and the Qwen3-VL template |
+| Chat format | Hermes-style `<tool_call>` templates. On macOS, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `tool-result-image-smoke` on CPU and the `tools` pack case `M01.tool_result_image` on CPU and Metal. |
 | Media | Images with a `path` or `bytes` |
 
 `LlamaEngineCapabilities.toolResultMedia` reports `{image}` when the runtime,
@@ -364,6 +364,12 @@ history budgeting:
 - audio or video parts, and URL-only images (the URL is not fetched or echoed;
   resolve it in the app and pass bytes or a path);
 - a template that renders a tool result's marker other than once.
+
+Core sets no global byte or pixel limit for image bytes or paths. Apply size
+and dimension limits in the app and resolve remote URLs before returning
+`LlamaToolOutput`. Genkit apps can use
+[`LlamaDartMediaResolver`](../integrations/genkit) for media resolution.
+Use `ImageGenerationEngine` for batch image generation.
 
 Nested tool calls, tool results or thinking parts throw
 `LlamaArgumentException`. Image/audio parts beside `LlamaToolResultContent`,

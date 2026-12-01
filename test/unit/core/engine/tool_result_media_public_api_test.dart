@@ -305,19 +305,19 @@ void main() {
       'front': Qwen3VlToolMediaFixture.red,
       'back': Qwen3VlToolMediaFixture.blue,
     };
-    ToolDefinition camera({bool withHandler = true}) => ToolDefinition(
+    Future<Object?> takePhoto(ToolParams params) async {
+      final side = params.getRequiredString('camera');
+      return LlamaToolOutput(
+        output: const {'ok': true},
+        content: [LlamaTextContent('$side camera'), photos[side]!],
+      );
+    }
+
+    ToolDefinition camera([ToolHandler? handler]) => ToolDefinition(
       name: 'take_photo',
       description: 'Takes a photo.',
       parameters: [ToolParam.string('camera')],
-      handler: withHandler
-          ? (params) async {
-              final side = params.getRequiredString('camera');
-              return LlamaToolOutput(
-                output: const {'ok': true},
-                content: [LlamaTextContent('$side camera'), photos[side]!],
-              );
-            }
-          : null,
+      handler: handler,
     );
     String call(String side) =>
         '<tool_call>\n{"name": "take_photo", "arguments": '
@@ -333,7 +333,7 @@ void main() {
 
       final result = await session.sendWithTools(
         'Take a photo with each camera.',
-        tools: [camera()],
+        tools: [camera(takePhoto)],
         parallelToolCalls: true,
       );
 
@@ -367,7 +367,7 @@ void main() {
       final backend = _ScriptedBackend([call('front'), 'It is red.']);
       final engine = await _loaded(backend);
       final session = ChatSession(engine, maxContextTokens: 0);
-      final tool = camera(withHandler: false);
+      final tool = camera();
 
       final interrupted = await session.sendWithTools(
         'Take a photo.',
@@ -409,7 +409,7 @@ void main() {
 
       await session.sendWithTools(
         'Take a photo.',
-        tools: [camera(withHandler: false)],
+        tools: [camera()],
         onToolCall: (call) =>
             LlamaToolOutput(output: 'saved', content: [photos['back']!]),
       );
@@ -421,6 +421,163 @@ void main() {
       expect(stored.result, 'saved');
       expect(stored.content.single, same(photos['back']));
       expect(backend.media.last, [same(photos['back'])]);
+    });
+
+    test(
+      'cancelling the media follow-up rolls back the turn and allows reuse',
+      () async {
+        late final LlamaEngine engine;
+        final backend = _ScriptedBackend(
+          [call('front'), 'Ready.'],
+          followUp: () {
+            engine.cancelGeneration();
+            return const Stream.empty();
+          },
+        );
+        engine = await _loaded(backend);
+        final session = ChatSession(engine, maxContextTokens: 0);
+
+        final result = await session.sendWithTools(
+          'Take a photo.',
+          tools: [camera(takePhoto)],
+        );
+
+        expect(backend.media.last, [same(photos['front'])]);
+        expect(result.stopReason, LlamaToolLoopStopReason.cancelled);
+        expect(result.rolledBack, isTrue);
+        expect(session.history, isEmpty);
+        final rolledBack = result.messages
+            .expand((message) => message.parts)
+            .whereType<LlamaToolResultContent>()
+            .single;
+        expect(rolledBack.result, {'ok': true});
+        expect(rolledBack.content.last, same(photos['front']));
+
+        final next = await session.sendWithTools(
+          'Are you ready?',
+          tools: [camera(takePhoto)],
+        );
+
+        expect(next.stopReason, LlamaToolLoopStopReason.completed);
+        expect(next.text, 'Ready.');
+        expect(backend.media.last, isEmpty);
+      },
+    );
+
+    test(
+      'a generation error on the media follow-up rolls back the turn',
+      () async {
+        final backend = _ScriptedBackend(
+          [call('front')],
+          followUp: () => Stream.error(LlamaModelException('context overflow')),
+        );
+        final engine = await _loaded(backend);
+        final session = ChatSession(engine, maxContextTokens: 0);
+
+        await expectLater(
+          session.sendWithTools('Take a photo.', tools: [camera(takePhoto)]),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              'context overflow',
+            ),
+          ),
+        );
+
+        expect(backend.media.last, [same(photos['front'])]);
+        expect(session.history, isEmpty);
+      },
+    );
+
+    test(
+      'onToolError redacts handler errors in the prompt and history',
+      () async {
+        const secret = 'https://camera.example.test/photo?sig=test-secret';
+        final backend = _ScriptedBackend([
+          call('front'),
+          'Camera unavailable.',
+        ]);
+        final engine = await _loaded(backend);
+        final session = ChatSession(engine, maxContextTokens: 0);
+
+        final result = await session.sendWithTools(
+          'Take a photo.',
+          tools: [
+            camera((_) async => throw StateError('Camera error at $secret')),
+          ],
+          onToolError: (_, _, _) => const {'error': 'camera unavailable'},
+        );
+
+        expect(result.stopReason, LlamaToolLoopStopReason.completed);
+        expect(backend.prompts.last, isNot(contains(secret)));
+        expect(
+          backend.prompts.last,
+          contains('{"error":"camera unavailable"}'),
+        );
+        final history = session.history.map((message) => message.toJson());
+        expect(jsonEncode(history.toList()), isNot(contains(secret)));
+        final stored = session.history
+            .expand((message) => message.parts)
+            .whereType<LlamaToolResultContent>()
+            .single;
+        expect(stored.result, {'error': 'camera unavailable'});
+      },
+    );
+
+    test('a finite context budget handles local images and refuses URL-only '
+        'tool results before dispatch', () async {
+      final backend = _ScriptedBackend([
+        call('front'),
+        'It is red.',
+        call('back'),
+        'It is blue.',
+      ]);
+      final engine = await _loaded(backend);
+      final session = ChatSession(engine, maxContextTokens: 4096);
+      final tool = camera();
+      late int tokensBeforeImage;
+
+      final result = await session.sendWithTools(
+        'Take a photo.',
+        tools: [tool],
+        onToolCall: (_) {
+          tokensBeforeImage = backend.tokenizeCalls;
+          return LlamaToolOutput(
+            output: {'ok': true},
+            content: [photos['front']!],
+          );
+        },
+      );
+
+      expect(result.stopReason, LlamaToolLoopStopReason.completed);
+      expect(session.lastRequestFitContext, isTrue);
+      expect(backend.tokenizeCalls, greaterThan(tokensBeforeImage));
+      expect(backend.media.last, [same(photos['front'])]);
+      final history = session.history.toList();
+      final dispatches = backend.prompts.length;
+      late int tokensBeforeUrl;
+
+      await expectLater(
+        session.sendWithTools(
+          'Take another photo.',
+          tools: [tool],
+          onToolCall: (_) {
+            tokensBeforeUrl = backend.tokenizeCalls;
+            return const LlamaToolOutput(
+              output: {'ok': true},
+              content: [
+                LlamaImageContent(url: 'https://camera.example.test/photo'),
+              ],
+            );
+          },
+        ),
+        _unsupported('path or bytes'),
+      );
+
+      expect(backend.tokenizeCalls, tokensBeforeUrl);
+      expect(backend.prompts, hasLength(dispatches + 1));
+      expect(session.history, orderedEquals(history));
     });
   });
 }
@@ -486,9 +643,10 @@ class _ImageOnlyAudioProjectorBackend extends _ToolMediaBackend {
 
 /// Replies with [replies] in order, recording each prompt and its media.
 class _ScriptedBackend extends _ToolMediaBackend {
-  _ScriptedBackend(this.replies);
+  _ScriptedBackend(this.replies, {this.followUp});
 
   final List<String> replies;
+  final Stream<List<int>> Function()? followUp;
   final List<String> prompts = [];
   final List<List<LlamaContentPart>> media = [];
 
@@ -498,6 +656,7 @@ class _ScriptedBackend extends _ToolMediaBackend {
       for (final part in parts ?? const <LlamaContentPart>[])
         if (part is LlamaImageContent || part is LlamaAudioContent) part,
     ]);
+    if (prompts.length == 2 && followUp != null) return followUp!();
     return Stream.value(utf8.encode(replies.removeAt(0)));
   }
 
