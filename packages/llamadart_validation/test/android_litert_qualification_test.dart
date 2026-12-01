@@ -196,10 +196,9 @@ void main() {
       expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
     }
   });
-  test('the pinned rebuild is bound for one prospective S24 run', () {
+  test('the pinned rebuild binds the exact published S24 artifact', () {
     const tag = 'v0.20.0-1';
     final candidate = binding(tag);
-    expect(s24LiteRtProspectiveRuntimeTag, tag);
     expect(liteRtLmReleaseTag, tag);
     expect(
       candidate['runtime_archive_sha256'],

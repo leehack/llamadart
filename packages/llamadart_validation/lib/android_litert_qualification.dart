@@ -37,15 +37,12 @@ const _s24LiteRtInProcessProvenance = {
     manifest:
         '25f13e745b428e0c427f90f9820655ffa98762aee345595d5d105a471fb58e29',
   ),
-  s24LiteRtProspectiveRuntimeTag: (
+  'v0.20.0-1': (
     ownerCommit: 'fe03d1ea5ca452321cd9eb416b64b1e491db848e',
     manifest:
         '8337273a67dc3d891ca1b75188b04476bc6501094050da9386b4781951f0bf05',
   ),
 };
-
-/// Runtime bound for one prospective S24 qualification run.
-const s24LiteRtProspectiveRuntimeTag = 'v0.20.0-1';
 
 /// Owner runtime tags the S24 binding admits. `v0.19.1-2` changes only the
 /// Android `libLiteRtLm.so` and passed the full S24 graph again
@@ -64,7 +61,7 @@ const s24LiteRtRuntimeTags = {
   'v0.19.1-6',
   'v0.19.1-7',
   'v0.20.0',
-  s24LiteRtProspectiveRuntimeTag,
+  'v0.20.0-1',
 };
 
 // Pin the exact Android archive for every tag, including rebuilds that share
@@ -125,7 +122,7 @@ const _s24LiteRtPublishedDigests =
         libraries:
             '893c572d4ca9b5b357206abb86c387b5733d3962a2d760e5da7d0c7e6c6dcc49',
       ),
-      s24LiteRtProspectiveRuntimeTag: (
+      'v0.20.0-1': (
         archive:
             'ad2422846d3673a3c61fa8a5bd5093be0c38c8853ded2e1bf8fcdd23bb9552a2',
         libraries:
@@ -299,7 +296,7 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
     inventory.keys.toSet().containsAll(requiredLibraries),
     'Incomplete Android owner runtime inventory',
   );
-  if (runtimeTag == s24LiteRtProspectiveRuntimeTag) {
+  if (runtimeTag == 'v0.20.0-1') {
     _require(
       !inventory.containsKey('libLiteRt.so') &&
           !s24LiteRtNativeLibraries
