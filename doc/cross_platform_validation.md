@@ -1767,6 +1767,23 @@ OpenCL library declaration to exercise Vulkan. The run reported neither
 a Vulkan device loss nor a Dawn validation error.
 [Test Lab matrix `6720190835810639683`](https://console.firebase.google.com/project/llamadart-cuda-qa-20260916/testlab/histories/bh.192ffd589740b368/matrices/6720190835810639683)
 
+The published LiteRT-LM `v0.20.0-1` Android arm64 rebuild from owner
+`fe03d1ea` passed the fixed graph on Galaxy S24 SC-51E, API 36.
+[Test Lab matrix `5977616256567740191`](https://console.firebase.google.com/project/llamadart-cuda-qa-20260916/testlab/histories/bh.192ffd589740b368/matrices/5977616256567740191)
+(`matrix-ffubswrw5wp7a`, run `core023-litert020-1-s24-20261201`) used consumer
+`edef664a` and archive SHA-256
+`ad2422846d3673a3c61fa8a5bd5093be0c38c8853ded2e1bf8fcdd23bb9552a2`.
+All 20 cases passed, six engine lifetimes closed, and the 12 corrected
+replies matched the `v0.19.1-7` baseline byte for byte. Provider logcat
+corroborated full OpenCL delegation for native GPU and both corrected auto
+lifetimes (1306/1306 decode and 1358/1358 prefill). Legacy auto fell back to
+CPU and reproduced the four expected semantic failures.
+
+Both provider journal aliases contained final completion and matched SHA-256
+`e954739e0911cd9203b793d9a673fbe46d6d2032a65ea342d9a8a1aac7a8812f`.
+The decoder verified 259 embedded captures and replayed the 15 sidecars
+omitted by the provider export.
+
 ## Qwen3 LiteRT-LM Unicode (#554)
 
 The native `chat-litert-cpu-unicode` and `chat-litert-gpu-unicode` profiles add
