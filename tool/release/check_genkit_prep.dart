@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 final _branch = RegExp(r'^release/genkit_llamadart-v(\d+\.\d+\.\d+)$');
-final _version = RegExp(r'^version:[ \t]*(\S+)[ \t]*$', multiLine: true);
+// The release workflow keeps CR in the version field, while Dart's `$` can
+// match immediately before it.
+final _version = RegExp(r'^version:[ \t]+(\S+)[ \t]*$(?!\r)', multiLine: true);
 final _heading = RegExp(r'^## (\S+) - (\d{4})-(\d{2})-(\d{2})$');
 
 /// Returns why a Genkit release-prep branch is inconsistent, or no entries.
@@ -22,6 +25,11 @@ List<String> genkitPrepProblems({
       'pubspec version ${pubspecVersion ?? '<missing>'} does not match '
       'branch version $branchVersion.',
     );
+  }
+
+  if (changelog.startsWith('\uFEFF')) {
+    problems.add('CHANGELOG.md must not start with a UTF-8 byte-order mark.');
+    return problems;
   }
 
   final firstHeading = changelog
@@ -51,6 +59,21 @@ List<String> genkitPrepProblems({
   return problems;
 }
 
+String _readChangelog() {
+  final bytes = File(
+    'packages/genkit_llamadart/CHANGELOG.md',
+  ).readAsBytesSync();
+  final text = utf8.decode(bytes);
+  // The UTF-8 decoder drops an initial BOM that the release workflow sees.
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xEF &&
+      bytes[1] == 0xBB &&
+      bytes[2] == 0xBF) {
+    return '\uFEFF$text';
+  }
+  return text;
+}
+
 void main(List<String> args) {
   if (args.length != 1) {
     stderr.writeln('usage: check_genkit_prep.dart <head-branch>');
@@ -59,9 +82,7 @@ void main(List<String> args) {
   final problems = genkitPrepProblems(
     branch: args.single,
     pubspec: File('packages/genkit_llamadart/pubspec.yaml').readAsStringSync(),
-    changelog: File(
-      'packages/genkit_llamadart/CHANGELOG.md',
-    ).readAsStringSync(),
+    changelog: _readChangelog(),
   );
   if (problems.isEmpty) return;
   problems.forEach(stderr.writeln);
