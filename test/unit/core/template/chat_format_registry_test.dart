@@ -314,13 +314,13 @@ void main() {
     expect(parsed.content, '{"a":1}');
   });
 
-  test('only Hermes renders tool-result content', () {
+  test('Hermes and Qwen3 XML render tool-result content', () {
     expect(
       [
         for (final registration in chatFormatRegistrations)
           if (registration.traits.rendersToolResultContent) registration.format,
       ],
-      [ChatFormat.hermes],
+      [ChatFormat.qwen3CoderXml, ChatFormat.hermes],
     );
   });
 

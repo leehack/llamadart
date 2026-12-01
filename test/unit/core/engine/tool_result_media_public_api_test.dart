@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
@@ -50,6 +51,9 @@ Matcher _unsupported(Object fragment) => throwsA(
 
 void main() {
   final upstream = Qwen3VlToolMediaFixture.load();
+  final qwenXml = File(
+    'test/fixtures/templates/Qwen3_5-0_8B.jinja',
+  ).readAsStringSync();
 
   group('capabilities.toolResultMedia', () {
     test('reports images for native llama.cpp, a vision projector and a '
@@ -63,6 +67,13 @@ void main() {
     test('is empty without a projector', () async {
       final engine = await _loaded(_ToolMediaBackend(), projector: false);
       expect((await engine.capabilities).toolResultMedia, isEmpty);
+    });
+
+    test('reports images for Qwen3.5 XML with a vision projector', () async {
+      final engine = await _loaded(_ToolMediaBackend(), template: qwenXml);
+      expect((await engine.capabilities).toolResultMedia, {
+        LlamaToolResultMedia.image,
+      });
     });
 
     test('is empty when the backend places no tool-result media', () async {
@@ -163,6 +174,24 @@ void main() {
       }
     });
   }
+
+  test('create sends a Qwen3.5 XML tool image at its marker', () async {
+    final backend = _ToolMediaBackend();
+    final engine = await _loaded(backend, template: qwenXml);
+    final image = Qwen3VlToolMediaFixture.red;
+
+    await engine
+        .create(
+          Qwen3VlToolMediaFixture.singleResult(result: null, parts: [image]),
+        )
+        .drain<void>();
+
+    expect(
+      backend.chatPrompt,
+      contains('<tool_response>\n${backend.marker}\n</tool_response>'),
+    );
+    expect(backend.parts!.whereType<LlamaImageContent>().single, same(image));
+  });
 
   group('create and chatTemplate refuse before rendering', () {
     for (final renderOnly in [false, true]) {
@@ -322,6 +351,34 @@ void main() {
     String call(String side) =>
         '<tool_call>\n{"name": "take_photo", "arguments": '
         '{"camera": "$side"}}\n</tool_call>';
+
+    test('a handler output reaches the next Qwen3.5 XML turn', () async {
+      final backend = _ScriptedBackend([
+        '<tool_call>\n<function=take_photo>\n<parameter=camera>\n'
+            'front\n</parameter>\n</function>\n</tool_call>',
+        'Red.',
+      ]);
+      final engine = await _loaded(backend, template: qwenXml);
+      final session = ChatSession(engine, maxContextTokens: 0);
+
+      final result = await session.sendWithTools(
+        'Take a photo.',
+        tools: [camera(takePhoto)],
+        enableThinking: false,
+      );
+
+      expect(result.stopReason, LlamaToolLoopStopReason.completed);
+      expect(result.completion.text, 'Red.');
+      expect(backend.prompts, hasLength(2));
+      expect(
+        backend.prompts.last,
+        contains(
+          '<tool_response>\n{"ok":true}\nfront camera${backend.marker}\n'
+          '</tool_response>',
+        ),
+      );
+      expect(backend.media.last, [same(photos['front'])]);
+    });
 
     test('a handler output reaches the next turn with its media', () async {
       final backend = _ScriptedBackend([
