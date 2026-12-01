@@ -144,7 +144,7 @@ sealed class StudioTurnEvent {
   const StudioTurnEvent();
 }
 
-/// A turn retried with speculative decoding disabled.
+/// A turn using plain decoding after speculative decoding failed to start.
 final class StudioSpeculativeFallbackEvent extends StudioTurnEvent {
   /// Creates a fallback notice for the requested decoding mode.
   const StudioSpeculativeFallbackEvent(this.requestedMode, {this.hint});
@@ -155,7 +155,7 @@ final class StudioSpeculativeFallbackEvent extends StudioTurnEvent {
   /// Optional guidance specific to the loaded model.
   final String? hint;
 
-  /// Notice to display alongside the reply if the retry produces output.
+  /// Notice to display alongside the reply if the turn produces output.
   String get notice {
     final message =
         'This reply fell back to plain decoding because ${requestedMode.label} could not start.';
