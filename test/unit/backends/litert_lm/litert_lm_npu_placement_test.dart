@@ -197,6 +197,25 @@ void main() {
     },
   );
 
+  test('preflight rejects admission without dispatch compatibility', () async {
+    client = open('v1');
+    for (final (compatibility, expected) in [
+      (0, LiteRtLmNpuCompatibility.unavailable),
+      (2, LiteRtLmNpuCompatibility.unsupportedProtocol),
+      (3, LiteRtLmNpuCompatibility.incompatible),
+      (4, LiteRtLmNpuCompatibility.unknown),
+    ]) {
+      preflight(compatibility, 1);
+      await expectLater(
+        initialize(),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(client.npuPlacement?.compatibility, expected);
+      expect(client.npuPlacement?.engine, LiteRtLmNpuEnginePlacement.admitted);
+      expect(count('live'), 0);
+    }
+  });
+
   test(
     'an admitted NPU engine requires fresh participation for every send',
     () async {
