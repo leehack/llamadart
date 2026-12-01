@@ -4150,6 +4150,7 @@ class LlamaCppService {
     bool requireMultiEnd = false,
     List<String>? candidates,
     DynamicLibrary Function(String)? open,
+    Pointer<NativeType> Function(String)? assetSymbol,
   }) {
     final cached = _reasoningBudgetApi;
     if (cached != null) {
@@ -4162,6 +4163,17 @@ class LlamaCppService {
       );
     }
     _reasoningBudgetApiLookupAttempted = true;
+
+    // Code asset URIs are identifiers for @Native, not dlopen file names.
+    final direct = _ReasoningBudgetApi.tryLoad(
+      assetSymbol ??
+          (name) => _reasoningBudgetAssetSymbol(name, isWindows: _isWindows),
+    );
+    if (direct != null) {
+      _reasoningBudgetApi = direct;
+      _reasoningBudgetLoadFailures.clear();
+      return direct.requireMultiEnd(requireMultiEnd);
+    }
 
     for (final candidate
         in candidates ?? _llamadartWrapperLibraryCandidates()) {
@@ -4187,6 +4199,9 @@ class LlamaCppService {
       return api.requireMultiEnd(requireMultiEnd);
     }
 
+    if (_reasoningBudgetLoadFailures.isEmpty) {
+      _reasoningBudgetLoadFailures['lookup: required export unavailable'] = 1;
+    }
     throw LlamaUnsupportedException(
       _reasoningBudgetUnavailableMessage(requireMultiEnd: requireMultiEnd),
     );
