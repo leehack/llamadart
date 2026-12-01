@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/backend.dart' as backend;
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -127,6 +129,60 @@ void main() {
       expect(calls(3), 1);
     }
   });
+
+  test(
+    'the direct v1 client guards overrides before native preflight',
+    () async {
+      native = DynamicLibrary.open(libraries['v1']!);
+      addTearDown(native.close);
+      final dir = Directory.systemTemp.createTempSync('litert_dispatch_v1_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final tensor = File('${dir.path}/libLiteRtDispatch_GoogleTensor.so')
+        ..writeAsStringSync('fixture');
+      final other = File('${dir.path}/libLiteRtDispatch_Qualcomm.so')
+        ..writeAsStringSync('fixture');
+      final direct = LiteRtLmV1RuntimeClient(
+        native,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+        ),
+      );
+      addTearDown(direct.dispose);
+      final before = count('npu_preflights');
+      Future<void> initialize(String directory) => direct.initialize(
+        modelPath: '/secret/model.litertlm',
+        backend: 'npu',
+        dispatchLibDir: directory,
+        speculativeDecoding: false,
+      );
+
+      await expectLater(
+        initialize(dir.path),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('LiteRT#11250'), isNot(contains(dir.path))),
+          ),
+        ),
+      );
+      expect(
+        direct.npuPlacement?.compatibility,
+        LiteRtLmNpuCompatibility.incompatible,
+      );
+      expect(count('npu_preflights'), before);
+
+      other.deleteSync();
+      // A directory with a library-like name is not a vendor dispatcher.
+      Directory(other.path).createSync();
+      expect(tensor.existsSync(), isTrue);
+      preflight(1, 1);
+      await initialize(dir.path);
+      expect(direct.npuPlacement?.engine, LiteRtLmNpuEnginePlacement.admitted);
+      expect(count('npu_preflights'), before + 1);
+    },
+  );
 
   test(
     'preflight maps evidence and releases fallback and failing owners',

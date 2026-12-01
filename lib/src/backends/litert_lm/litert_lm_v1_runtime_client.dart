@@ -12,9 +12,14 @@ final class LiteRtLmV1RuntimeClient
     DynamicLibrary library, {
     LiteRtLmV1CreateRunner? createRunner,
     int? inProcessLiteRtAbiVersion,
-  }) : _runtime = LiteRtLmV1Runtime(library, createRunner: createRunner),
+    LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+  }) : _npuDispatchResolver =
+           npuDispatchResolver ??
+           (Platform.isAndroid ? const LiteRtLmNpuDispatchResolver() : null),
+       _runtime = LiteRtLmV1Runtime(library, createRunner: createRunner),
        _inProcessLiteRtAbiVersion = inProcessLiteRtAbiVersion;
 
+  final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
   final LiteRtLmV1Runtime _runtime;
   final int? _inProcessLiteRtAbiVersion;
   LiteRtLmV1Conversation? _conversation;
@@ -292,8 +297,25 @@ final class LiteRtLmV1RuntimeClient
         'Image history requires a vision encoder.',
       );
     }
+    final device = _device(backend);
+    if (device == ComputeDevice.npu) {
+      final report = _npuDispatchResolver?.resolve(
+        dispatchLibDir: dispatchLibDir,
+        library: _runtime._library,
+      );
+      if (report != null) {
+        if (!report.isAvailable) {
+          _runtime._lastNpuPreflight = liteRtLmNpuDispatchRefusalPlacement(
+            report,
+          );
+          _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
+          throw LlamaUnsupportedException(report.unsupportedReason!);
+        }
+        dispatchLibDir = report.dispatchLibDir;
+      }
+    }
     final options = LiteRtLmV1EngineSettings(
-      backend: _device(backend),
+      backend: device,
       visionBackend: visionBackend == null ? null : _device(visionBackend),
       audioBackend: audioBackend == null ? null : _device(audioBackend),
       contextSize: maxTokens,

@@ -36,6 +36,7 @@ import 'litert_lm_gpu_adapter.dart';
 import 'litert_lm_chat_template.dart';
 import 'litert_lm_chat_templates.dart';
 import 'litert_lm_model_link.dart';
+import 'litert_lm_npu_dispatch_resolver.dart';
 import 'litert_lm_npu_placement.dart';
 import 'litert_lm_platform.dart';
 import 'litert_lm_runtime.dart';
@@ -138,6 +139,7 @@ class LiteRtLmService {
   /// [probeGpuAdapters] lists the Vulkan devices a GPU engine can use; by
   /// default the system Vulkan loader on Linux when neither factory is
   /// injected, and nothing otherwise.
+  /// [npuDispatchResolver] replaces Android NPU dispatch discovery in tests.
   LiteRtLmService({
     LiteRtLmRuntimeClient Function()? clientFactory,
     LiteRtLmRuntimeClientContract Function()? runtimeClientFactory,
@@ -150,7 +152,15 @@ class LiteRtLmService {
     String? finishReasonProbeLibraryPath,
     Set<String> Function()? jsonSchemaQualifiedBackends,
     LiteRtLmVulkanAdapters Function()? probeGpuAdapters,
-  }) : _probeGpuAdapters =
+    LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+  }) : _npuDispatchResolver =
+           npuDispatchResolver ??
+           (Platform.isAndroid &&
+                   clientFactory == null &&
+                   runtimeClientFactory == null
+               ? const LiteRtLmNpuDispatchResolver()
+               : null),
+       _probeGpuAdapters =
            probeGpuAdapters ??
            (_isLinuxAbi(liteRtLmGateAbi()) &&
                    clientFactory == null &&
@@ -193,6 +203,7 @@ class LiteRtLmService {
 
   final LiteRtLmRuntimeClientContract Function() _clientFactory;
   final LiteRtLmVulkanAdapters Function()? _probeGpuAdapters;
+  final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
   final LiteRtLmBundleCapabilitiesReader _readBundleCapabilities;
   final LiteRtLmBundleChatTemplateReader _readBundleChatTemplate;
   final LiteRtLmBundleFirstChannelReader _readBundleFirstChannel;
@@ -1596,6 +1607,20 @@ class LiteRtLmService {
     _activeMaxNumImages = null;
     _activeVisionEnabled = null;
     _activeAudioEnabled = null;
+    String? dispatchLibDir;
+    if (backend == liteRtLmNpuBackend) {
+      dispatchLibDir = modelParams.liteRtLmDispatchLibDir;
+      final report = _npuDispatchResolver?.resolve(
+        dispatchLibDir: dispatchLibDir,
+      );
+      if (report != null) {
+        if (!report.isAvailable) {
+          _rejectedNpuPlacement = liteRtLmNpuDispatchRefusalPlacement(report);
+          throw LlamaUnsupportedException(report.unsupportedReason!);
+        }
+        dispatchLibDir = report.dispatchLibDir;
+      }
+    }
     final responseThinkingTags = _responseThinkingTagsForModel(modelPath);
     final cacheDir = _effectiveCacheDir(modelParams);
     final runtimeModelPath = _modelLink?.path ?? modelPath;
@@ -1671,9 +1696,7 @@ class LiteRtLmService {
               : null,
           parallelFileSectionLoading:
               modelParams.liteRtLmParallelFileSectionLoading,
-          dispatchLibDir: engineBackend == liteRtLmNpuBackend
-              ? modelParams.liteRtLmDispatchLibDir
-              : null,
+          dispatchLibDir: dispatchLibDir,
           numberOfThreads: usesCpu && modelParams.numberOfThreads != 0
               ? modelParams.numberOfThreads
               : null,
@@ -2127,6 +2150,9 @@ class LiteRtLmService {
     liteRtLmEnsureNativeBackendSupported(backend);
     final available = getAvailableBackendInfo();
     if (!available.contains(backend)) {
+      if (backend == liteRtLmNpuBackend) {
+        liteRtLmEnsureDeviceAvailable(ComputeDevice.npu);
+      }
       throw ArgumentError(
         'LiteRtLmBackend backend $backend is not available on '
         '${Platform.operatingSystem}. Available LiteRT-LM backends: '

@@ -201,10 +201,11 @@ A llama.cpp runtime older than ggml `0.28.0` (llamadart-native `v0.8.0`)
 limits native Qwen3.5 on Android Vulkan to ordinary text on some GPUs; the
 bundled runtime does not. See [Android Vulkan](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).
 
-LiteRT-LM can also use GPU. Explicit Android NPU requests require a compatible
-bundle, vendor dispatch library, and NPU placement ABI 1 from litert-lm-native
-`v0.20.0-1` or newer. The pinned runtime provides this ABI. An older custom
-runtime throws `LlamaUnsupportedException`. Inspect
+LiteRT-LM can also use GPU. On Android arm64, `ComputeDevice.npu` discovers
+the vendor dispatcher in the app's extracted native library directory. Call
+`probeLiteRtLmNpuDispatch()` to check the dispatcher and NPU placement ABI 1
+before downloading a compatible compiled bundle. The pinned litert-lm-native
+runtime provides this ABI. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
 turn's observed participation. An explicit NPU turn releases output after
 participation is confirmed. See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)

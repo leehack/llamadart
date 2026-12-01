@@ -4,6 +4,7 @@ import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
+import '../../core/models/config/compute_device.dart';
 import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/gpu_device_info.dart';
 import '../../core/models/config/log_level.dart';
@@ -23,6 +24,7 @@ import '../../core/template/handlers/translate_gemma_handler.dart';
 import '../../core/template/media_placeholders.dart';
 import '../backend.dart';
 import '../litert_lm/litert_lm_backend.dart';
+import '../litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import '../litert_lm/litert_lm_platform.dart';
 import '../litert_lm/litert_lm_runtime.dart';
 import '../llama_cpp/llama_cpp_backend.dart';
@@ -266,7 +268,14 @@ class NativeAutoBackend
       final unsupported = liteRtLmUnsupportedAbiException(liteRtLmGateAbi());
       if (unsupported != null) throw unsupported;
     }
-    liteRtLmEnsureDeviceAvailable(params.device);
+    final npu =
+        params.device == ComputeDevice.npu ||
+        (params.device == ComputeDevice.auto &&
+            params.liteRtLmBackend.nativeName == liteRtLmNpuBackend);
+    liteRtLmEnsureDeviceAvailable(npu ? ComputeDevice.npu : params.device);
+    if (npu && (params.liteRtLmDispatchLibDir?.contains('!/') ?? false)) {
+      throw LlamaUnsupportedException(liteRtLmNpuExtractionDisabledReason);
+    }
     if (params.liteRtLmEmbeddingEngine) {
       liteRtLmEnsureNativeEmbeddingsQualified();
     }

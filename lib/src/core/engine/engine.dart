@@ -479,6 +479,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// [capabilities] keeps describing the loaded model only. A supported
   /// report is not proof the load succeeds: the file, its memory and the
   /// runtime's native library or browser assets are checked by the load.
+  /// Use `probeLiteRtLmNpuDispatch` to inspect Android NPU dispatch libraries
+  /// before engine initialization. This check only rejects explicit APK paths.
   /// LiteRT-LM is judged by platform, since no runtime library is opened: a
   /// legacy (v0.18.x) `LLAMADART_LITERT_LM_LIB_DIR` runtime on Linux or
   /// Windows reports embeddings as supported, then throws

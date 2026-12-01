@@ -38,6 +38,7 @@
 /// ```
 library;
 
+export 'src/core/diagnostics/litert_lm_npu_probe.dart';
 export 'src/core/diagnostics/runtime_setup_report.dart'
     show
         LlamaRuntimeSetupReport,
@@ -50,6 +51,11 @@ export 'src/core/engine/engine.dart'
 export 'src/core/engine/engine_capabilities.dart';
 export 'src/core/engine/llamadart_engine.dart';
 export 'src/core/engine/engine_observer.dart';
+export 'src/core/engine/litert_lm_npu_dispatch_report.dart'
+    show
+        LiteRtLmNpuDispatchReport,
+        LiteRtLmNpuDispatchStatus,
+        LiteRtLmNpuVendor;
 export 'src/core/engine/litert_lm_npu_placement_report.dart';
 export 'src/core/engine/load_report.dart';
 export 'src/core/engine/load_check_report.dart'

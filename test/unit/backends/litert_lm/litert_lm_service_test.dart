@@ -15,6 +15,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart'
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_templates.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_gpu_adapter.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_platform.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
@@ -3105,7 +3106,7 @@ void main() {
         );
       }
 
-      if (Platform.isAndroid) {
+      if (liteRtLmGateAbi() == Abi.androidArm64) {
         modelHandle = await service.loadModel(
           modelFile.path,
           const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
@@ -3117,7 +3118,7 @@ void main() {
             modelFile.path,
             const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
           ),
-          throwsArgumentError,
+          throwsA(isA<LlamaUnsupportedException>()),
         );
       }
     } finally {
@@ -7607,6 +7608,189 @@ void main() {
         service.dispose();
       }
     }, testOn: '!windows');
+  });
+
+  group('Android NPU dispatch at engine initialization', () {
+    const resolvedDir = '/private/extracted/lib/arm64';
+    const explicitDir = '/private/custom/dispatch';
+    const apk = '/private/base.apk!/lib/arm64-v8a';
+    const tensor = 'libLiteRtDispatch_GoogleTensor.so';
+    const qualcomm = 'libLiteRtDispatch_Qualcomm.so';
+    late _FakeLiteRtLmRuntimeClient client;
+    late List<bool> inspections;
+    late List<String> scannedDirectories;
+
+    setUp(() {
+      client = _FakeLiteRtLmRuntimeClient()
+        ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
+          compatibility: api.LiteRtLmNpuCompatibility.compatible,
+          engine: api.LiteRtLmNpuEnginePlacement.admitted,
+        );
+      addTearDown(() async {
+        if (!client.generated.isClosed) {
+          final drained = client.generated.stream.drain<void>();
+          await client.generated.close();
+          await drained;
+        }
+      });
+      inspections = [];
+      scannedDirectories = [];
+    });
+
+    LiteRtLmService service({
+      List<String> entries = const [tensor],
+      String libraryPath = '$resolvedDir/libLiteRtLm.so',
+      bool forceAndroidAbi = true,
+    }) {
+      if (forceAndroidAbi) {
+        debugLiteRtLmAbiOverride = Abi.androidArm64;
+        addTearDown(() => debugLiteRtLmAbiOverride = null);
+      }
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          inspectLoadedRuntime: ({required bool resolvePath}) {
+            inspections.add(resolvePath);
+            return (
+              dliFname: resolvePath ? libraryPath : null,
+              procMaps: null,
+              abiError: null,
+              libraryLoaded: true,
+            );
+          },
+          directoryExists: (_) => true,
+          canReadFile: (_) => true,
+          listDirectoryFileNames: (directory) {
+            scannedDirectories.add(directory);
+            return entries;
+          },
+        ),
+      );
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    for (final directory in [null, explicitDir]) {
+      test(
+        'forwards the selected directory (override: ${directory != null})',
+        () async {
+          final runtime = service();
+          final params = LiteRtLmModelParams(
+            device: ComputeDevice.npu,
+            dispatchLibDir: directory,
+          );
+          final model = await runtime.loadModel(modelFile.path, params);
+          runtime.createContext(model, params);
+          await runtime.tokenize(model, 'hi', true);
+          expect(inspections, [directory == null]);
+          expect(scannedDirectories, [directory ?? resolvedDir]);
+          expect(client.lastDispatchLibDir, directory ?? resolvedDir);
+        },
+      );
+    }
+
+    for (final (
+          description,
+          override,
+          libraryPath,
+          entries,
+          diagnostic,
+          compatibility,
+        )
+        in [
+          (
+            'APK-backed runtime',
+            null,
+            '$apk/libLiteRtLm.so',
+            [tensor],
+            'useLegacyPackaging = true',
+            api.LiteRtLmNpuCompatibility.unavailable,
+          ),
+          (
+            'APK-backed override',
+            apk,
+            '$resolvedDir/libLiteRtLm.so',
+            [tensor],
+            'useLegacyPackaging = true',
+            api.LiteRtLmNpuCompatibility.unavailable,
+          ),
+          (
+            'no dispatcher',
+            null,
+            '$resolvedDir/libLiteRtLm.so',
+            <String>[],
+            'no vendor dispatch library',
+            api.LiteRtLmNpuCompatibility.unavailable,
+          ),
+          (
+            'multiple extracted dispatchers',
+            null,
+            '$resolvedDir/libLiteRtLm.so',
+            [qualcomm, tensor],
+            '$tensor, $qualcomm',
+            api.LiteRtLmNpuCompatibility.incompatible,
+          ),
+          (
+            'multiple explicit dispatchers',
+            explicitDir,
+            '$resolvedDir/libLiteRtLm.so',
+            [qualcomm, tensor],
+            '$tensor, $qualcomm',
+            api.LiteRtLmNpuCompatibility.incompatible,
+          ),
+        ]) {
+      test('refuses $description before initialization', () async {
+        final runtime = service(entries: entries, libraryPath: libraryPath);
+        final params = LiteRtLmModelParams(
+          device: ComputeDevice.npu,
+          dispatchLibDir: override,
+        );
+        final model = await runtime.loadModel(modelFile.path, params);
+        final context = runtime.createContext(model, params);
+        await expectLater(
+          runtime.tokenize(model, 'hi', true),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains(diagnostic), isNot(contains('/private'))),
+            ),
+          ),
+        );
+        expect(client.initializeStarted.isCompleted, isFalse);
+        final placement = runtime.getLoadReport(context)!.liteRtLmNpuPlacement!;
+        expect(placement.compatibility, compatibility);
+        expect(placement.engine, api.LiteRtLmNpuEnginePlacement.unknown);
+        expect(placement.turn, api.LiteRtLmNpuTurnPlacement.none);
+      });
+    }
+
+    for (final device in [
+      ComputeDevice.auto,
+      ComputeDevice.cpu,
+      ComputeDevice.gpu,
+    ]) {
+      test(
+        'does not inspect or scan dispatch libraries for ${device.name}',
+        () async {
+          if (device == ComputeDevice.gpu &&
+              !liteRtLmNativeGpuSupportedOnCurrentPlatform()) {
+            return;
+          }
+          final runtime = service(forceAndroidAbi: false);
+          final params = LiteRtLmModelParams(device: device);
+          final model = await runtime.loadModel(modelFile.path, params);
+          runtime.createContext(model, params);
+          await runtime.tokenize(model, 'hi', true);
+          expect(client.initializeStarted.isCompleted, isTrue);
+          expect(inspections, isEmpty);
+          expect(scannedDirectories, isEmpty);
+          expect(client.lastDispatchLibDir, isNull);
+        },
+      );
+    }
   });
 
   test(

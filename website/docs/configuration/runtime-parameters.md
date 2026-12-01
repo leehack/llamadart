@@ -318,8 +318,10 @@ engine. It has no batch thread count. For explicit NPU, read
 model. A `participated` turn observed NPU execution in a successful send.
 A turn can use other devices for some work, including vision or audio. Until
 admission is established, the load report includes `devicePlacementUnverified`.
-See [Enable the Android NPU in your app](../guides/android-npu) for
-dispatch packaging and a complete Dart example.
+Call `probeLiteRtLmNpuDispatch()` before downloading an NPU model to check the
+installed dispatcher and placement ABI. See
+[Enable the Android NPU in your app](../guides/android-npu) for delivery and a
+complete Dart example.
 
 ## LiteRT-LM runtime controls
 
@@ -337,7 +339,7 @@ deprecated until 1.0.
 | `activationDataType` | Activation type override: `float32`, `float16`, `int16`, or `int8`. Forwarded to `litert_lm_engine_settings_set_activation_data_type`. |
 | `prefillChunkSize` | Positive prefill chunk size for dynamic models. Used on CPU only, including an automatic CPU retry. An explicit `gpu` or `npu` device rejects it at load. |
 | `parallelFileSectionLoading` | `false` disables parallel `.litertlm` file-section loading, for diagnostics. `null` keeps parallel loading. |
-| `dispatchLibDir` | Non-empty LiteRT dispatch library directory for Android NPU deployments. Used on NPU only. An explicit `cpu` or `gpu` device rejects it at load. |
+| `dispatchLibDir` | Optional override for the extracted native library directory discovered on Android NPU. The directory must contain one readable vendor dispatcher. An explicit `cpu` or `gpu` device rejects this option at load. |
 | `cacheDir`, `maxProgramCacheBytes` | Runtime cache directory and GPU program cache size cap; see [LiteRT-LM cache directory](#litert-lm-cache-directory). |
 | `numberOfThreads` | CPU generation thread count, including on an automatic CPU retry. `0` keeps the runtime default. GPU and NPU ignore it. |
 | `embeddingEngine` | `true` selects the separate LiteRT-LM embedding engine, qualified on CPU on macOS, iOS and Android arm64, Linux x64 and arm64, and Windows x64; defaults to `false`, not `null`. See [Embeddings](../guides/embeddings). |
