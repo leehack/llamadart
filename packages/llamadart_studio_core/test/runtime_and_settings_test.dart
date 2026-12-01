@@ -662,18 +662,19 @@ void main() {
       return (port, backend);
     }
 
-    StudioTurnRequest textRequest() => StudioTurnRequest(
-      history: <StudioMessage>[
-        StudioMessage(
-          id: 'u1',
-          role: StudioRole.user,
-          text: 'hi',
-          createdAt: DateTime.utc(2026, 1, 1),
-        ),
-      ],
-      settings: settings,
-      systemPrompt: '',
-    );
+    StudioTurnRequest textRequest({StudioSettings? turnSettings}) =>
+        StudioTurnRequest(
+          history: <StudioMessage>[
+            StudioMessage(
+              id: 'u1',
+              role: StudioRole.user,
+              text: 'hi',
+              createdAt: DateTime.utc(2026, 1, 1),
+            ),
+          ],
+          settings: turnSettings ?? settings,
+          systemPrompt: '',
+        );
 
     test(
       'streamTurn reports a typed MTP failure before the plain retry',
@@ -694,6 +695,21 @@ void main() {
             .single
             .result;
         expect(completed.text, 'hello');
+
+        final plainEvents = await port
+            .streamTurn(
+              textRequest(
+                turnSettings: settings.copyWith(
+                  speculativeMode: StudioSpeculativeMode.off,
+                ),
+              ),
+            )
+            .toList();
+        expect(backend.recordedSpeculativeFlags, <bool>[true, false, false]);
+        expect(
+          plainEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
+        );
       },
     );
 
@@ -800,6 +816,11 @@ void main() {
         expect(
           events.whereType<StudioTurnCompletedEvent>().single.result.text,
           'hello',
+        );
+        final laterEvents = await port.streamTurn(textRequest()).toList();
+        expect(
+          laterEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
         );
       });
     }

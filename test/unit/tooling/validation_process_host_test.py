@@ -64,7 +64,7 @@ class ProcessHostTest(unittest.TestCase):
                                       'recorded_child_absent': child_absent}}), flush=True)
         self.scratch.cleanup()
 
-    def launch(self, mode, child_source):
+    def launch(self, mode, child_source, *, stdin=None):
         script = '''
 import importlib.util, json, os, pathlib, signal, subprocess, sys, time
 spec = importlib.util.spec_from_file_location('owned_host', sys.argv[1])
@@ -85,13 +85,15 @@ if mode.startswith('denied-'):
     host.os.killpg = denied
 if mode == 'exited-leader-inherited-pipe':
     original_waitid = host.os.waitid
+    completion = root / 'completion.json'
     def observed_completion(kind, pid, flags):
         result = original_waitid(kind, pid, flags)
-        if result is not None and not (root / 'completion.json').exists():
-            with (root / 'completion.json').open('x') as stream:
-                stream.write(json.dumps({'pid': result.si_pid,
-                                         'WNOWAIT': bool(flags & host.os.WNOWAIT)}))
-                stream.flush()
+        if result is not None and not completion.exists():
+            pending = completion.with_suffix('.tmp')
+            with pending.open('x') as stream:
+                json.dump({'pid': result.si_pid,
+                           'WNOWAIT': bool(flags & host.os.WNOWAIT)}, stream)
+            pending.replace(completion)
         return result
     host.os.waitid = observed_completion
 def wait_for_zombie(pid):
@@ -160,7 +162,7 @@ finally:
 '''
         self.host = subprocess.Popen(
             [sys.executable, '-c', script, str(HOST), str(self.root), mode, child_source],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
 
     def complete(self):
@@ -321,32 +323,37 @@ finally:
 
     @unittest.skipUnless(HELD_CHILD, 'os.waitid is unavailable on this host')
     def test_exited_leader_with_inherited_pipe_stays_reserved_until_stop(self):
-        descendant = (
-            'import time; from pathlib import Path; time.sleep(0.7); '
-            f'Path({str(self.root / "leaked")!r}).write_text("leaked")'
-        )
-        child = (
-            'import subprocess,sys; '
-            f'subprocess.Popen([sys.executable,"-c",{descendant!r}]); '
-            'print("leader", flush=True)'
-        )
-        self.launch('exited-leader-inherited-pipe', child)
+        receipt = self.root / 'receipt.json'
+        descendant = 'import os; os.read(0, 1)'
+        child = f'''
+import subprocess, sys, time
+from pathlib import Path
+# The receipt callback needs a live leader for getpgid() on macOS.
+while not Path({str(receipt)!r}).exists():
+    time.sleep(0.005)
+subprocess.Popen([sys.executable, '-c', {descendant!r}])
+print('leader', flush=True)
+'''
         completion = self.root / 'completion.json'
-        for _ in range(200):
-            if completion.exists() and (self.root / 'receipt.json').exists():
-                break
-            time.sleep(0.005)
-        self.assertTrue(completion.exists())
-        observed = json.loads(completion.read_text())
-        receipt = json.loads((self.root / 'receipt.json').read_text())
-        self.assertEqual(observed, {'pid': receipt['pid'], 'WNOWAIT': True})
-        self.host.send_signal(signal.SIGTERM)
-        status, output, error = self.complete()
-        # The retained stop contract covers status and actual retirement.
-        # Existing buffered daemon readers do not promise a delivered prefix
-        # before stop; ordinary successful stdout/status has its own tests.
-        self.assertEqual((status, error), (143, b''))
-        self.assert_child_retired()
+        read_fd, write_fd = os.pipe()
+        # Keep the descendant's inherited output pipes open until host retirement.
+        with os.fdopen(read_fd, 'rb') as gate, os.fdopen(write_fd, 'wb'):
+            self.launch('exited-leader-inherited-pipe', child, stdin=gate)
+            deadline = time.monotonic() + 3
+            while not completion.exists() and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertTrue(completion.exists())
+            observed = json.loads(completion.read_text())
+            self.assertEqual(observed, {
+                'pid': json.loads(receipt.read_text())['pid'], 'WNOWAIT': True,
+            })
+            self.host.send_signal(signal.SIGTERM)
+            status, _, error = self.complete()
+            self.assertEqual((status, error), (143, b''))
+            with self.assertRaises(ProcessLookupError):
+                os.kill(self.child['pid'], 0)
+            with self.assertRaises(ProcessLookupError):
+                os.killpg(self.child['pgid'], 0)
 
 
 @unittest.skipIf(os.name == 'nt', 'POSIX reservation source controls')
