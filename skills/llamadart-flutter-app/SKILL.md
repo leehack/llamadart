@@ -251,8 +251,11 @@ or shipping runtimes the app does not use.
   qualify every Qwen artifact/device or release profile; see
   [the platform limits](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android)
   and #1677 / litert-lm-native#51. `ComputeDevice.npu` needs a
-  supporting SoC and bundle, and throws `LlamaUnsupportedException` without
-  one.
+  supporting SoC, bundle, vendor dispatch library, and NPU placement ABI 1
+  from litert-lm-native `v0.20.0-1` or newer. The pinned runtime provides this
+  ABI. Forced NPU throws `LlamaUnsupportedException` with an older custom
+  runtime, when initialization cannot confirm admission, or when a completed
+  turn cannot confirm participation.
 - Budget memory for phones: 1B-3B parameter models, a `contextSize` no larger
   than the app needs, and one loaded model at a time.
 

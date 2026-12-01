@@ -39,6 +39,13 @@ void main() {
       );
     }
 
+    LiteRtLmNpuPlacementReport? placement(LiteRtLmRuntimeClient client) =>
+        client.npuPlacement;
+
+    expect(
+      placement,
+      isA<LiteRtLmNpuPlacementReport? Function(LiteRtLmRuntimeClient)>(),
+    );
     expect(configureThinkingTags, isA<void Function(LiteRtLmRuntimeClient)>());
     expect(LiteRtLmRuntimeClient.new, throwsUnsupportedError);
   });

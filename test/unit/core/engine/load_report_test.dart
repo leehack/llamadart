@@ -36,4 +36,30 @@ void main() {
       ),
     );
   });
+
+  test('toString includes NPU placement evidence', () {
+    const report = LlamaLoadReport(
+      runtime: LlamaRuntime.liteRtLm,
+      requestedDevice: ComputeDevice.npu,
+      device: ComputeDevice.npu,
+      backendName: 'LiteRT-LM npu',
+      gpuLayers: 0,
+      contextSize: 1024,
+      threads: null,
+      threadsBatch: null,
+      liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+        compatibility: LiteRtLmNpuCompatibility.compatible,
+        engine: LiteRtLmNpuEnginePlacement.admitted,
+        turn: LiteRtLmNpuTurnPlacement.participated,
+      ),
+    );
+
+    expect(
+      report.toString(),
+      contains(
+        'liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport('
+        'compatibility: compatible, engine: admitted, turn: participated)',
+      ),
+    );
+  });
 }

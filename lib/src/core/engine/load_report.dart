@@ -1,5 +1,6 @@
 import '../models/config/compute_device.dart';
 import 'engine_observer.dart';
+import 'litert_lm_npu_placement_report.dart';
 
 /// The kind of adjustment made while loading a model.
 ///
@@ -55,6 +56,7 @@ final class LlamaLoadReport {
     required this.threads,
     required this.threadsBatch,
     this.isProvisional = false,
+    this.liteRtLmNpuPlacement,
     this.adjustments = const [],
   }) : assert(device != ComputeDevice.auto);
 
@@ -66,9 +68,8 @@ final class LlamaLoadReport {
 
   /// The device the runtime was asked to use after backend selection.
   ///
-  /// This is never [ComputeDevice.auto]. If [adjustments] includes
-  /// [LlamaLoadAdjustmentKind.devicePlacementUnverified], actual placement
-  /// may be CPU.
+  /// This is never [ComputeDevice.auto]. Use [liteRtLmNpuPlacement] for
+  /// LiteRT-LM NPU engine and turn evidence.
   final ComputeDevice device;
 
   /// The selected backend's display name.
@@ -91,6 +92,10 @@ final class LlamaLoadReport {
   /// Whether the selected configuration is awaiting engine initialization.
   final bool isProvisional;
 
+  /// LiteRT-LM placement for an NPU request, including the latest turn.
+  /// Null for other devices and runtimes.
+  final LiteRtLmNpuPlacementReport? liteRtLmNpuPlacement;
+
   /// Adjustments and placement caveats recorded for this load.
   final List<LlamaLoadAdjustment> adjustments;
 
@@ -101,5 +106,5 @@ final class LlamaLoadReport {
       'backendName: $backendName, gpuLayers: $gpuLayers, '
       'contextSize: $contextSize, threads: $threads, '
       'threadsBatch: $threadsBatch, isProvisional: $isProvisional, '
-      'adjustments: $adjustments)';
+      'liteRtLmNpuPlacement: $liteRtLmNpuPlacement, adjustments: $adjustments)';
 }

@@ -173,8 +173,11 @@ feature. For which runtime supports which feature, see the
   GPU engine cannot start fails under `ComputeDevice.gpu` and runs on the CPU
   under `auto`.
 - Android NPU depends on the device SoC, the `.litertlm` bundle and the LiteRT
-  dispatch libraries (`LiteRtLmModelParams.dispatchLibDir`). If native
-  LiteRT-LM cannot create an NPU engine, use `cpu` or `gpu`.
+  dispatch libraries (`LiteRtLmModelParams.dispatchLibDir`). Explicit NPU also
+  requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer.
+  The pinned runtime provides this ABI. An older custom runtime throws
+  `LlamaUnsupportedException`. Engine admission and turn participation are
+  checked separately.
 - Android llama.cpp Vulkan is experimental and device-dependent. The default
   `ComputeDevice.auto` without a backend preference runs on the CPU. Use
   `ComputeDevice.gpu` or prefer `GpuBackend.vulkan` to request Vulkan.
