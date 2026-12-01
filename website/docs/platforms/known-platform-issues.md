@@ -178,6 +178,12 @@ feature. For which runtime supports which feature, see the
   dispatch configurations. Set `packaging.jniLibs.useLegacyPackaging = true`
   to enable extraction. Engine admission and turn participation are checked
   separately. See [Android NPU setup](../guides/android-npu).
+- The bundled llama.cpp OpenCL backend is opt-in. Its device filter accepts
+  Adreno and Intel GPU families, so Mali and PowerVR cannot use it even if
+  the vendor exposes `libOpenCL.so`. A Pixel 9 Pro (Tensor G4, Mali-G715,
+  Android 15) logged `drop unsupported device 'Mali-G715 r0p0'` and ran on
+  the CPU in the OpenCL qualification run.
+  [OpenCL device filter](https://github.com/ggml-org/llama.cpp/blob/171527522610996f5f0acf12334e185156ca8f44/ggml/src/ggml-opencl/ggml-opencl.cpp#L9665-L9702).
 - Android llama.cpp Vulkan is experimental and device-dependent. The default
   `ComputeDevice.auto` without a backend preference runs on the CPU. Use
   `ComputeDevice.gpu` or prefer `GpuBackend.vulkan` to request Vulkan.
@@ -210,8 +216,8 @@ feature. For which runtime supports which feature, see the
   Gemma 4 E2B Q4_K_S could diverge from the CPU near token-selection ties; the
   mean absolute logprob differences over the shared prefix were 0.048 and
   0.024. Other GPUs and other Qwen3.5 sizes or quantizations were not
-  measured, and Vulkan was slower than the CPU on all three phones. On those GPUs (subgroup
-  size below 32 other than 8, or unknown facts), a Qwen3.5 projector, or one
+  measured in that comparison. On those GPUs (subgroup size below 32 other
+  than 8, or unknown facts), a Qwen3.5 projector, or one
   whose model architecture is unreadable, runs its image encoder on the CPU
   while the model stays on Vulkan: the encoder on Vulkan is not validated.
   Qwen3.5-0.8B files keep their projector on the CPU on every Android GPU.
@@ -256,8 +262,9 @@ feature. For which runtime supports which feature, see the
   the normal Vulkan checks.
   See [issue #2348](https://github.com/leehack/llamadart/issues/2348).
 
-  The same refusal covers the Imagination proprietary PowerVR driver, matched
-  by vendor `0x1010` and a device name starting with `PowerVR`. On a Pixel 11
+  The same refusal covers the Imagination proprietary driver, matched by
+  vendor `0x1010` and a device name starting with `PowerVR`. This includes
+  Tensor G5 and G6. On a Pixel 11
   (Tensor G6, PowerVR C-Series CXTP-48-1536 MC1, Android 17) Qwen3.5 Q4_K_M,
   Q8_0 and Q4_0 produced unrelated or blank output, and Gemma 4 E2B aborted
   at `mul_mat_vec_bf16_f32_f32` pipeline creation. Disabling cooperative
@@ -265,23 +272,25 @@ feature. For which runtime supports which feature, see the
   as the Pixel 9 Pro are unaffected. These results are from a Pixel 11 device
   run with native `v1.0.0-3`. A different PowerVR part, the DXT-48-1536 in
   Tensor G5, also produces garbled Vulkan output
-  ([llama.cpp#28502](https://github.com/ggml-org/llama.cpp/issues/28502)).
+  ([llama.cpp#28502](https://github.com/ggml-org/llama.cpp/issues/28502),
+  [llamadart#2384](https://github.com/leehack/llamadart/pull/2384)).
   After an automatic load falls back to CPU for this driver,
   [`getLoadReport()`](../configuration/runtime-parameters#inspect-the-selected-configuration)
   reports `gpuDeviceRefused` with the driver details.
 
-  Embeddings on a Pixel 8a (Tensor G3, Mali-G715, Android 14) with native
-  `v0.9.0` (llama.cpp `cd959bae9`) and EmbeddingGemma 2 Q8_0 were slower on
-  Vulkan than on the CPU, and the vectors matched the CPU. Warm medians for 9 /
-  46 tokens were 50.8 / 145.7 ms on the CPU and 1251 / 1571 ms with llamadart's
-  settings (24.6x / 10.8x the CPU). llama.cpp's own context defaults (KQV and
-  op offload on, flash attention auto) were also slower, at 903 / 1119 ms
-  (17.8x / 7.7x), so the cause is upstream, not llamadart's policy: Q8_0
-  `MUL_MAT` took 89.9% of attributed GPU time. This is one device, model and
-  quantization ([#1304](https://github.com/leehack/llamadart/issues/1304)).
+  Vulkan ran on these Tensor phones but was slower than CPU for the workloads
+  below:
 
-  Keep `auto` or `cpu` on Android unless the app has validated Vulkan on its
-  target devices.
+  | Device | Model and workload | CPU | Vulkan |
+  | --- | --- | --- | --- |
+  | Pixel 7 (Tensor G2, Mali-G710, Android 13) | Qwen3.5-0.8B Q4_0, native `v0.9.0` | Faster | Slower; the [qualification report](https://github.com/leehack/llamadart/issues/948#issuecomment-6721219524) gives no Pixel 7 timings |
+  | Pixel 8a (Tensor G3, Mali-G715, Android 14) | EmbeddingGemma 2 Q8_0, warm median for 9 / 46 tokens, native `v0.9.0` | 50.8 / 145.7 ms | 1251 / 1571 ms with llamadart's settings; 903 / 1119 ms with [llama.cpp defaults](https://github.com/leehack/llamadart/issues/1304#issuecomment-6842357070) |
+  | Pixel 9 Pro (Tensor G4, Mali-G715, Android 15) | Qwen3.5-0.8B Q4_0, 32-token decode, native `v1.0.0-1` | 18.87 tokens/s | 2.42 tokens/s |
+
+  Pixel 8a Vulkan embeddings matched the CPU vectors in that run. This
+  comparison has no Tensor G1 Vulkan measurements. Keep `auto` or `cpu` on
+  Tensor phones unless your own Vulkan measurements on the target device and
+  model justify using the GPU.
 
 - Android llama.cpp CPU generation on Tensor G6 (Pixel 11 and 11 Pro, Linux
   6.12) fell to about 4 tokens per second with a native runtime older than

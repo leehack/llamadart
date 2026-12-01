@@ -179,6 +179,12 @@ proprietary Vulkan device is registered, including loads that prefer another GPU
 `ComputeDevice.auto` falls back to CPU and logs a warning.
 See the [Android Vulkan driver check](../platforms/known-platform-issues#android).
 
+For llama.cpp on Google Tensor phones, start with `auto` (the Android CPU
+default) or `cpu`. Try Vulkan only if your own measurements on the target
+device and model justify it. The bundled llama.cpp OpenCL backend cannot use
+Mali or PowerVR. See the [Android measurements](../platforms/known-platform-issues#android).
+For the Tensor G6 NPU, use [LiteRT-LM's Android NPU setup](./android-npu).
+
 After a native load, `getLoadReport()` shows what automatic selection chose
 and records adjustments such as `platformDefaultCpu` for the Android llama.cpp
 CPU default or `gpuDeviceRefused` when the Vulkan driver guard forced CPU.
