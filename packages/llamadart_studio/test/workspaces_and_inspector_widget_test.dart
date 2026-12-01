@@ -169,6 +169,40 @@ void main() {
     },
   );
 
+  testWidgets('Hardware ignores NPU placement from a CPU-requested load', (
+    tester,
+  ) async {
+    await showHardware(
+      tester,
+      const StudioRuntimeSnapshot(
+        phase: StudioEnginePhase.ready,
+        activeDescriptor: CuratedModelCatalog.tensorG6Gemma,
+        activeModelLabel: 'Gemma',
+        loadReport: LlamaLoadReport(
+          runtime: LlamaRuntime.liteRtLm,
+          requestedDevice: ComputeDevice.cpu,
+          device: ComputeDevice.cpu,
+          backendName: 'LiteRT-LM CPU',
+          gpuLayers: 0,
+          contextSize: 4096,
+          threads: null,
+          threadsBatch: null,
+          liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+            compatibility: LiteRtLmNpuCompatibility.compatible,
+            engine: LiteRtLmNpuEnginePlacement.admitted,
+            turn: LiteRtLmNpuTurnPlacement.participated,
+          ),
+        ),
+      ),
+      tensorG6: true,
+    );
+    expect(
+      find.text('NPU requested · TPU execution unverified'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('TPU participated'), findsNothing);
+  });
+
   for (final (engine, turn, expected) in const [
     (
       LiteRtLmNpuEnginePlacement.admitted,

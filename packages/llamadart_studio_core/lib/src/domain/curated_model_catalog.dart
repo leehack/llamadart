@@ -21,7 +21,7 @@ abstract final class CuratedModelCatalog {
     quantizationLabel: 'INT4 · Tensor G6',
     minRamGb: 8,
     availability: StudioModelAvailability.nativeOnly,
-    preset: StudioModelTuningPreset(contextSize: 8192),
+    preset: StudioModelTuningPreset(contextSize: 4096),
   );
 
   /// Full curated model catalog ordered by category and footprint.

@@ -63,6 +63,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Model Hub disables Download & Load on an ineligible G6 host', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final deps = await buildTestDeps(
+      storagePort: _UnavailableStorage(),
+      tensorNpu: const StudioTensorNpu.unavailable('Requires Tensor G6'),
+    );
+    addTearDown(deps.dispose);
+    const model = CuratedModelCatalog.tensorG6Gemma;
+    await tester.pumpWidget(
+      StudioScope(
+        deps: deps,
+        child: MaterialApp(
+          theme: StudioTheme.dark(),
+          home: const Scaffold(body: ModelHubWorkspaceView()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('model_hub_search_field')),
+      model.name,
+    );
+    await tester.pumpAndSettle();
+
+    final load = find.byKey(Key('activate_model_${model.id}'));
+    expect(
+      find.descendant(of: load, matching: find.text('Download & Load')),
+      findsOneWidget,
+    );
+    expect(tester.widget<FilledButton>(load).onPressed, isNull);
+  });
+
   for (final modelId in <String>[
     'qwen3.5-0.8b-q4-k-m',
     'sdxs-512-q8_0',

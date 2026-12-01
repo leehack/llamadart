@@ -319,8 +319,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
               <int>[
                 2048,
                 4096,
-                8192,
-                if (!tensorModel) ...[16384, 32768],
+                if (!tensorModel) ...[8192, 16384, 32768],
               ].map((int ctx) {
                 final selected = settings.contextSize == ctx;
                 return ChoiceChip(

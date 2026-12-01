@@ -30,6 +30,7 @@ void main() {
       isFalse,
     );
     expect(model.isRecommended, isFalse);
+    expect(model.preset.contextSize, 4096);
     expect(
       CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!.sizeBytes,
       2588147712,
@@ -75,7 +76,7 @@ void main() {
       final params = backend.modelParams! as LiteRtLmModelParams;
       expect(params.device, ComputeDevice.npu);
       expect(params.dispatchLibDir, '/app/lib/arm64');
-      expect(params.contextSize, 8192);
+      expect(params.contextSize, 4096);
     },
   );
 

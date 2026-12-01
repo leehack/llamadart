@@ -79,10 +79,11 @@ class StudioTensorNpu {
         'Download it from Model Hub or verify the local copy.',
       );
     }
+    final maxContextSize = CuratedModelCatalog.tensorG6Gemma.preset.contextSize;
     return LiteRtLmModelParams(
       contextSize: settings.contextSize <= 0
-          ? 8192
-          : settings.contextSize.clamp(1, 8192),
+          ? maxContextSize
+          : settings.contextSize.clamp(1, maxContextSize),
       device: ComputeDevice.npu,
       dispatchLibDir: dispatchDirectory,
     );
