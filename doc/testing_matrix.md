@@ -762,7 +762,10 @@ directly for ad hoc runs.
 
 `tool-result-image-smoke` checks that a photo in a tool result reaches the
 model: the model names the color of a red and a blue tool-turn photo, and a
-`sendWithTools` handler's `LlamaToolOutput` photo reaches the next round. For
+`sendWithTools` handler's `LlamaToolOutput` photo reaches the next round.
+Set `LLAMADART_TOOL_MEDIA_CASES=history` or `loop` to run either check
+independently. Set `LLAMADART_TOOL_MEDIA_ENABLE_THINKING=false` to run with
+thinking disabled. For
 a closest-family model without Qwen3-VL weights, set
 `LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE=test/fixtures/templates/Qwen3-VL-2B-Instruct.jinja`
 so the Qwen3-VL template is used. Its prompts match llama-server

@@ -64,8 +64,15 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   The initial Hermes parity work also smoke-tested Qwen3.5-0.8B with a
   `qwen3vl_merger` projector and the Qwen3-VL template on macOS CPU and Metal
   ([#1462](https://github.com/leehack/llamadart/pull/1462)).
-  In Chrome 158 on macOS arm64 (Apple M4 Max), the same Q8_0 model and
-  projector passed `web-tool-result-image` in direct and worker
+  The `tool-result-image-smoke` history cases also passed on macOS arm64 CPU
+  and Metal with `Qwen3.5-0.8B Q4_K_M`, its F16 projector and its embedded
+  Qwen3.5 XML template. Both thinking modes identified the red and blue
+  images from tool-result history.
+  `Qwen3.5-2B Q4_K_M` with its F16 projector and embedded XML template
+  completed the `sendWithTools` loop for both colors in all three runs per
+  backend and thinking mode.
+  In Chrome 158 on macOS arm64 (Apple M4 Max), the Qwen3-VL Q8_0 model and
+  its Q8_0 projector passed `web-tool-result-image` in direct and worker
   runtimes, on CPU Wasm and WebGPU, with memory64 and with wasm32 using
   JavaScript-backed staging. All eight routes read red and blue from existing
   history and through the tool handler. The two-thread CPU cap was 160 tokens,
