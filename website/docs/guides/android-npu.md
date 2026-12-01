@@ -223,12 +223,45 @@ recovery. Play Console delivery, Play device-group assignment, on-demand
 splits remain untested. The Qualcomm and MediaTek observations above used
 local bundletool delivery.
 
-With the Tensor 2.4.1 dispatcher and the tested generation-matched Gemma 3
-1B builds, Pixel 10, Pixel 10 Pro, Pixel 10 Pro XL and Pixel 10 Pro Fold
-(Tensor G5) crashed in the device's `libedgetpu_litert.so`. Pixel 9 Pro
-(Tensor G4) and Pixel 8 Pro (Tensor G3) returned typed `incompatible`
-refusals with no output. These observations apply to the tested models
-and firmware. See [issue #2555][tensor-crash].
+### Google Tensor G3, G4 and G5
+
+For Tensor NPU, require Android 16 (API 36) or later and firmware that
+exposes `libedgetpu_litert.so`. The tested Android 15 builds on Pixel 9 Pro
+(`BP1A.250505.005`) and Pixel 8 Pro (`BP1A.250505.005.B1`) lacked that
+library. The dispatcher failed to load it and explicit NPU requests threw
+`LlamaUnsupportedException` with `incompatible` placement.
+
+With the Tensor 2.4.1 dispatcher, these Android 16 runs reported
+`compatible / admitted / participated` with community Gemma 3 1B builds.
+
+| Device | Firmware | SouthBound | Model bundle |
+| --- | --- | --- | --- |
+| Pixel 9 (G4) | `CP1A.260505.005` | 0.14.0 | `Gemma3-1B-IT_int4hadamard_aot_ekv4096_G4.litertlm` |
+| Pixel 9 Pro Fold (G4) | `CP1A.260305.018` | 0.14.0 | `Gemma3-1B-IT_int4hadamard_aot_ekv4096_G4.litertlm` |
+| Pixel 8 (G3) | `BP4A.260205.001` | 0.11.0 | `Gemma3-1B-IT_int4hadamard_aot_ekv4096_G3.litertlm` |
+
+[Google's Tensor SDK][tensor-sdk] lists G5 and G6 as supported targets.
+These G3 and G4 configurations fall outside Google's documented support.
+
+With the same dispatcher on Tensor G5 (Android 16):
+
+- Google's `Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G5.litertlm` crashed in
+  the device's `libedgetpu_litert.so` on all three tested firmware builds
+  (`BD1A.250702.001`, `BD3A.251005.003` and `CP1A.260505.005`, with
+  SouthBound 0.8.0, 0.9.0 and 0.14.0 respectively) across Pixel 10, Pixel
+  10 Pro, Pixel 10 Pro XL and Pixel 10 Pro Fold. Google's LiteRT-LM
+  Android SDK 0.20.0 reproduced the firmware fault on Pixel 10 running
+  `CP1A.260505.005`.
+- The community `Gemma3-1B-IT_int8_aot_ekv4096_G5.litertlm` reported
+  `participated` on Pixel 10 and Pixel 10 Pro XL running
+  `CP1A.260505.005` (SouthBound 0.14.0).
+- Google's `gemma-4-E2B-it_Google_Tensor_G5.litertlm` returned a typed
+  refusal on Pixel 10 Pro XL running that same firmware. The bundle
+  requires graph version 7 and the firmware supports up to version 6.
+
+Treat NPU as opt-in for each verified model and firmware pairing. Keep a
+CPU-compatible bundle as a fallback. A dispatcher probe cannot predict
+these outcomes. Additional guards are tracked in [issue #2555][tensor-crash].
 
 [Intel OpenVINO on Windows][openvino] is tracked separately.
 
@@ -246,6 +279,7 @@ evaluation is tracked in [issue #2549][qualification].
 [core]: https://github.com/leehack/llamadart/pull/2473
 [studio]: https://github.com/leehack/llamadart/pull/2467
 [qairt-pin]: https://github.com/google-ai-edge/LiteRT/blob/v2.4.1/third_party/qairt/workspace.bzl
+[tensor-sdk]: https://developers.google.com/edge/tensor-sdk/release-notes
 [tensor-crash]: https://github.com/leehack/llamadart/issues/2555
 [qualcomm]: https://github.com/leehack/llamadart/issues/2454
 [mediatek]: https://github.com/leehack/llamadart/issues/2455
