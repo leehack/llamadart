@@ -10,7 +10,17 @@ abstract interface class SamplerValidationEngine {
   Future<String> generateSampled(String prompt, GenerationParams params);
 }
 
-mixin _PublicSamplerValidation implements SamplerValidationEngine {
+/// Optional generation-time token records for the native sampler cases.
+abstract interface class SamplerTokenValidationEngine {
+  /// Returns the original stream's token records after raw generation ends.
+  Future<List<LlamaGeneratedTokenLogprobs>?> generateSampledTokens(
+    String prompt,
+    GenerationParams params,
+  );
+}
+
+mixin _PublicSamplerValidation
+    implements SamplerValidationEngine, SamplerTokenValidationEngine {
   LlamaEngine get _engine;
 
   @override
@@ -21,6 +31,16 @@ mixin _PublicSamplerValidation implements SamplerValidationEngine {
     String prompt,
     GenerationParams params,
   ) async => (await _engine.generate(prompt, params: params).toList()).join();
+
+  @override
+  Future<List<LlamaGeneratedTokenLogprobs>?> generateSampledTokens(
+    String prompt,
+    GenerationParams params,
+  ) async {
+    final stream = _engine.generate(prompt, params: params);
+    await stream.drain<void>();
+    return rawTokenLogprobs(stream);
+  }
 }
 
 extension _SamplerValidation on ValidationRunner {
@@ -120,6 +140,27 @@ extension _SamplerValidation on ValidationRunner {
     }
     evidence['model_sha256'] = profile.model['sha256'];
     evidence['config_hash'] = jsonHash(profile.effectiveConfig);
+    if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
+      final tokenSampler = engine;
+      if (tokenSampler is! SamplerTokenValidationEngine) {
+        return {
+          ...evidence,
+          'status': 'NOT_RUN',
+          'reason': 'sampler_token_adapter_unavailable',
+        };
+      }
+      await _observeSamplerTokens(
+        id,
+        tokenSampler as SamplerTokenValidationEngine,
+        capabilities,
+        base,
+        evidence,
+      );
+      return {
+        ...evidence,
+        'status': _validSampler(id, evidence, diagnostics) ? 'PASS' : 'FAIL',
+      };
+    }
     switch (id) {
       case 'G02.min_p':
         final seeds = (fixture['seeds'] as List).cast<int>();
@@ -192,6 +233,219 @@ extension _SamplerValidation on ValidationRunner {
       ...evidence,
       'status': _validSampler(id, evidence, diagnostics) ? 'PASS' : 'FAIL',
     };
+  }
+
+  Future<void> _observeSamplerTokens(
+    String id,
+    SamplerTokenValidationEngine sampler,
+    LlamaEngineCapabilities capabilities,
+    GenerationParams base,
+    Map<String, dynamic> evidence,
+  ) async {
+    final fixture = profile.fixtures['native_sampler_tokens'] as Map;
+    final prompt = fixture['prompt'] as String;
+    Future<List<LlamaGeneratedTokenLogprobs>?> sample(
+      GenerationParams params,
+    ) => _checked(() => sampler.generateSampledTokens(prompt, params));
+
+    if (id == 'G09.token_logprobs') {
+      evidence['capability_reported'] = capabilities.supportsTokenLogprobs;
+      if (!capabilities.supportsTokenLogprobs) {
+        evidence['reason'] = 'required_sampler_token_capability_missing';
+        return;
+      }
+      final baseline = profile.fixtures['generated_token_logprobs'] as Map;
+      final params = base.copyWith(
+        maxTokens: (baseline['positions'] as List).length,
+        topLogprobs: baseline['top_logprobs'] as int,
+      );
+      final trials = <Object?>[];
+      evidence['trials'] = trials;
+      for (var i = 0; i < 2; i++) {
+        final tokens = await sample(params);
+        trials.add(tokens?.map((record) => record.toJson()).toList());
+      }
+      return;
+    }
+
+    final greedy = base.copyWith(
+      maxTokens: fixture['max_tokens'] as int,
+      topLogprobs: 0,
+    );
+    Future<List<int>?> sampleIds(GenerationParams params) async {
+      final records = await sample(params);
+      return records?.map((record) => record.sampled.token).toList();
+    }
+
+    if (isExtendedSamplerCase(id)) {
+      await _observeExtendedSampler(
+        id,
+        capabilities,
+        greedy,
+        evidence,
+        sampleIds,
+      );
+      return;
+    }
+    final frequency = greedy.copyWith(
+      frequencyPenalty: fixture['frequency_penalty'] as double,
+    );
+    final (control, baseline, variant) = switch (id) {
+      'G06.frequency_penalty' => (
+        SamplerControl.frequencyPenalty,
+        greedy,
+        frequency,
+      ),
+      'G07.penalty_last_n' => (
+        SamplerControl.penaltyLastN,
+        frequency,
+        frequency.copyWith(penaltyLastN: fixture['penalty_last_n'] as int),
+      ),
+      'G08.logit_bias' => (
+        SamplerControl.logitBias,
+        greedy,
+        greedy.copyWith(
+          logitBias: {
+            fixture['bias_token'] as int: fixture['logit_bias'] as double,
+          },
+        ),
+      ),
+      _ => throw StateError('Unknown native sampler case: $id'),
+    };
+    if (!_requireSamplerTokenCapability(control, capabilities, evidence)) {
+      return;
+    }
+    evidence['control_tokens'] = await sampleIds(baseline);
+    evidence['applied_tokens'] = await sampleIds(variant);
+    evidence['repeat_tokens'] = await sampleIds(variant);
+  }
+
+  Future<void> _observeExtendedSampler(
+    String id,
+    LlamaEngineCapabilities capabilities,
+    GenerationParams greedy,
+    Map<String, dynamic> evidence,
+    Future<List<int>?> Function(GenerationParams) sampleIds,
+  ) async {
+    final fixture = profile.fixtures['extended_sampler_controls'] as Map;
+    final variants = profile.fixtures['sampler_variants'] as Map;
+    final sampled = greedy.copyWith(
+      temp: fixture['sampling_temperature'] as double,
+    );
+    final mirostatV1 = id == 'G16.mirostat_v1';
+    final mirostatSettings = mirostatV1
+        ? profile.fixtures['mirostat_v1_sampling'] as Map
+        : fixture;
+    GenerationParams mirostat(int mode) => sampled.copyWith(
+      mirostat: mode,
+      mirostatTau: mirostatSettings['mirostat_tau'] as double,
+      mirostatEta: mirostatSettings['mirostat_eta'] as double,
+    );
+    GenerationParams dry() => greedy.copyWith(
+      dryMultiplier: fixture['dry_multiplier'] as double,
+      dryBase: fixture['dry_base'] as double,
+      dryAllowedLength: fixture['dry_allowed_length'] as int,
+      dryPenaltyLastN: fixture['dry_penalty_last_n'] as int,
+    );
+
+    final (control, baseline, variant) = switch (id) {
+      'G10.typical_p' => (
+        SamplerControl.typicalP,
+        greedy,
+        greedy.copyWith(typicalP: fixture['typical_p'] as double),
+      ),
+      'G11.top_n_sigma' => (
+        SamplerControl.topNSigma,
+        sampled,
+        sampled.copyWith(topNSigma: fixture['top_n_sigma'] as double),
+      ),
+      'G12.xtc' => (
+        SamplerControl.xtc,
+        greedy,
+        greedy.copyWith(
+          xtcProbability: fixture['xtc_probability'] as double,
+          xtcThreshold: fixture['xtc_threshold'] as double,
+        ),
+      ),
+      'G13.dynamic_temperature' => (
+        SamplerControl.dynamicTemperature,
+        sampled,
+        sampled.copyWith(
+          dynatempRange: fixture['dynatemp_range'] as double,
+          dynatempExponent: fixture['dynatemp_exponent'] as double,
+        ),
+      ),
+      'G14.mirostat' => (
+        SamplerControl.mirostat,
+        sampled,
+        mirostat(fixture['mirostat'] as int),
+      ),
+      'G15.dry' => (SamplerControl.dry, greedy, dry()),
+      'G16.mirostat_v1' => (
+        SamplerControl.mirostat,
+        sampled,
+        mirostat(variants['mirostat'] as int),
+      ),
+      'G17.dry_sequence_breakers' => (
+        SamplerControl.dry,
+        dry(),
+        dry().copyWith(
+          drySequenceBreakers: (variants['dry_sequence_breakers'] as List)
+              .cast<String>(),
+        ),
+      ),
+      _ => throw StateError('Unknown extended sampler case: $id'),
+    };
+    if (!_requireSamplerTokenCapability(control, capabilities, evidence)) {
+      return;
+    }
+
+    Future<Map<String, Object?>> trial(
+      GenerationParams disabled,
+      GenerationParams enabled,
+    ) async => {
+      'control_tokens': await sampleIds(disabled),
+      'applied_tokens': await sampleIds(enabled),
+      'repeat_tokens': await sampleIds(enabled),
+    };
+
+    if (baseline.temp == 0) {
+      evidence.addAll(await trial(baseline, variant));
+      return;
+    }
+    if (id == 'G11.top_n_sigma' || mirostatV1) {
+      evidence['greedy_tokens'] = await sampleIds(greedy);
+    }
+    final trials = <Map<String, Object?>>[];
+    evidence['trials'] = trials;
+    for (final seed in (fixture['seeds'] as List).cast<int>()) {
+      trials.add({
+        'seed': seed,
+        ...await trial(
+          baseline.copyWith(seed: seed),
+          variant.copyWith(seed: seed),
+        ),
+        if (mirostatV1)
+          'mirostat_v2_tokens': await sampleIds(
+            mirostat(fixture['mirostat'] as int).copyWith(seed: seed),
+          ),
+      });
+    }
+  }
+
+  bool _requireSamplerTokenCapability(
+    SamplerControl control,
+    LlamaEngineCapabilities capabilities,
+    Map<String, dynamic> evidence,
+  ) {
+    final supported =
+        capabilities.supportsTokenLogprobs &&
+        capabilities.samplerControls.contains(control);
+    evidence['capability_reported'] = supported;
+    if (!supported) {
+      evidence['reason'] = 'required_sampler_token_capability_missing';
+    }
+    return supported;
   }
 
   bool _validSampler(

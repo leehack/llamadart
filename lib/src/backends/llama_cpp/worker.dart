@@ -401,10 +401,20 @@ void runLlamaWorkerForTesting(
                 }
 
                 final chatMediaMarker = message.chatMediaMarker;
-                final stream = chatMediaMarker == null
+                final tokenIds = message.tokenIds;
+                final stream = tokenIds != null
+                    ? service.generateFromTokens(
+                        message.contextHandle,
+                        tokenIds,
+                        message.params,
+                        message.cancelTokenAddress,
+                        onLimit: (reached) => limit = reached,
+                        onTokenLogprobs: recordLogprobs,
+                      )
+                    : chatMediaMarker == null
                     ? service.generate(
                         message.contextHandle,
-                        message.prompt,
+                        message.prompt!,
                         message.params,
                         message.cancelTokenAddress,
                         parts: message.parts,
@@ -415,7 +425,7 @@ void runLlamaWorkerForTesting(
                       )
                     : service.generateChatPrompt(
                         message.contextHandle,
-                        message.prompt,
+                        message.prompt!,
                         message.params,
                         message.cancelTokenAddress,
                         mediaMarker: chatMediaMarker,

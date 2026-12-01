@@ -1767,6 +1767,23 @@ OpenCL library declaration to exercise Vulkan. The run reported neither
 a Vulkan device loss nor a Dawn validation error.
 [Test Lab matrix `6720190835810639683`](https://console.firebase.google.com/project/llamadart-cuda-qa-20260916/testlab/histories/bh.192ffd589740b368/matrices/6720190835810639683)
 
+The published LiteRT-LM `v0.20.0-1` Android arm64 rebuild from owner
+`fe03d1ea` passed the fixed graph on Galaxy S24 SC-51E, API 36.
+[Test Lab matrix `5977616256567740191`](https://console.firebase.google.com/project/llamadart-cuda-qa-20260916/testlab/histories/bh.192ffd589740b368/matrices/5977616256567740191)
+(`matrix-ffubswrw5wp7a`, run `core023-litert020-1-s24-20261201`) used consumer
+`edef664a` and archive SHA-256
+`ad2422846d3673a3c61fa8a5bd5093be0c38c8853ded2e1bf8fcdd23bb9552a2`.
+All 20 cases passed, six engine lifetimes closed, and the 12 corrected
+replies matched the `v0.19.1-7` baseline byte for byte. Provider logcat
+corroborated full OpenCL delegation for native GPU and both corrected auto
+lifetimes (1306/1306 decode and 1358/1358 prefill). Legacy auto fell back to
+CPU and reproduced the four expected semantic failures.
+
+Both provider journal aliases contained final completion and matched SHA-256
+`e954739e0911cd9203b793d9a673fbe46d6d2032a65ea342d9a8a1aac7a8812f`.
+The decoder verified 259 embedded captures and replayed the 15 sidecars
+omitted by the provider export.
+
 ## Qwen3 LiteRT-LM Unicode (#554)
 
 The native `chat-litert-cpu-unicode` and `chat-litert-gpu-unicode` profiles add
@@ -1898,7 +1915,7 @@ still required for every actual run.
 
 ### Native video input
 
-The pinned `llamadart-native` `v1.1.0-3` macOS, Linux and Windows archives are
+The pinned `llamadart-native` `v1.1.0-4` macOS, Linux and Windows archives are
 built with `LLAMA_SUBPROCESS`/`MTMD_VIDEO`, so
 `mtmd_helper_get_capabilities().video` there reports whether the loaded
 projector has a vision encoder (an audio-only projector reports `false`). The
@@ -2595,6 +2612,58 @@ G05 passes explicit tags to raw generation; tags derived from a chat template,
 WebGPU bridge capability skew and the LiteRT-LM Qwen3 thinking switch remain
 unqualified, as do accelerators, other models and physical devices.
 
+## Catalog 16: native sampler token baselines
+
+Catalog 16 extends the `sampler-gguf-cpu` profile with fixed token-ID baselines
+for [#2307](https://github.com/leehack/llamadart/issues/2307) and generated-token
+log-probabilities for [#2317](https://github.com/leehack/llamadart/issues/2317).
+Catalog 15 keeps its original case inventory and fixtures. The new cases use the locked
+Stories15M model, context 256, two threads, the raw Lily prompt and greedy
+generation without prompt reuse. The fixture records the control and changed
+token sequences. The runner and importer both check the control, the changed
+request and a repeat against the fixture.
+
+| Case | Control | Changed request |
+| --- | --- | --- |
+| `G06.frequency_penalty` | Frequency penalty 0 | Frequency penalty 2 changes the sixth token from ` to` to ` outside`. |
+| `G07.penalty_last_n` | Frequency penalty 2 and default history 64 | History 8 changes the sixth token to ` to` and the ninth token from the unpenalized default's ` to` to ` with`. |
+| `G08.logit_bias` | Empty bias map | Bias +8 for token 2296 changes the first token from ` One` to ` She`. |
+| `G09.token_logprobs` | Recorded raw-distribution baseline | Request three alternatives and check the first three sampled tokens and their ordered alternatives, including IDs, UTF-8 bytes and log-probabilities within 0.01, on two runs. |
+
+G09 reads `rawTokenLogprobs` from the original generation stream after it
+closes. Its scores describe the raw distribution before sampling controls.
+
+The token baselines were measured on macOS arm64 with llama.cpp runtime
+`v1.1.0-3`. Run the profile locally as shown above. For portable qualification,
+build and run a desktop bundle with `--profile sampler-gguf-cpu`. Keep the
+generated journal, report, and bundle manifest together. Only this profile
+selects these cases.
+
+## Catalog 18: extended native sampler and DRY baselines
+
+Catalog 18 adds six native cases for [#2295](https://github.com/leehack/llamadart/issues/2295)
+to `sampler-gguf-cpu`. Catalogs 15–17 keep their inventories, fixtures and
+hashes. The new cases reuse the Catalog 16 Stories15M model, CPU context 256,
+two threads, raw Lily prompt, and 12-token limit with prompt reuse disabled.
+Each case requires the reported sampler capability and records generated token
+IDs using `topLogprobs: 0`.
+
+| Case | Control and expected observation |
+| --- | --- |
+| `G10.typical_p` | Typical-P 0.2 changes the locked greedy token sequence. |
+| `G11.top_n_sigma` | At temperature 1.5, sigma 0.001 matches the greedy token sequence for seeds 1–4. At least one seed differs with sigma disabled. |
+| `G12.xtc` | XTC probability 1 and threshold 0.15 change the locked greedy token sequence. Probability 1 always enables the filter when eligible candidates exist. |
+| `G13.dynamic_temperature` | At base temperature 1.5, range 1.4 and exponent 100 change the fixed-temperature output for at least one of seeds 1–4. |
+| `G14.mirostat` | At temperature 1.5, Mirostat v2 with tau 0.5 and eta 0.1 changes the output for at least one of seeds 1–4 versus Mirostat off. |
+| `G15.dry` | DRY multiplier 2, base 1.75, allowed length 2 and history 64 change the locked greedy token sequence with the default sequence breakers. |
+
+The runner and importer check an exact enabled repeat for every case. Seeded
+cases compare token IDs from the same host and seed. The sampled sequences can
+vary with the C++ standard library. The new cases are omitted outside the
+locked native CPU profile. Use the
+[Catalog 15 local command](#catalog-15-sampler-controls) to run all cases and
+reimport the resulting journal.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |
@@ -2690,3 +2759,36 @@ through `ImageGenerationEngine`, with no bypass.
 Only that recipe is device-qualified. External VAE/TAESD components, SDXL-size
 VAEs, larger resolutions and SDXS through `sd_dart_new_sd_ctx` are admitted but
 not qualified on iOS Metal.
+
+
+## Catalog 17 multimodal chat
+
+The `multimodal-chat-gemma4-cpu` profile locks the Gemma 4 E2B Q4_K_S model and
+its F16 projector from the same immutable revision. The dedicated profile runs
+the load case and three public user-media cases.
+
+| Case | Passing evidence |
+| --- | --- |
+| `V01.image` | With the same prompt, red and blue PNGs yield their respective color. The text-only request returns `MISSING`. |
+| `V02.audio` | The same prompt gives both choices for each synthetic WAV. The model selects the word carried by that clip, `banana` or `penguin`. The text-only request returns `MISSING`. |
+| `V03.projector` | The public flags and capability report agree before and after unloading. Both media requests throw `LlamaUnsupportedException` identifying the missing projector. The structured-source and path reload APIs each restore advertised media support, and the final image request recovers. |
+
+The media cases allow three minutes each on CPU. The runner checks the synthetic file bytes against the fixture digests. The
+journal keeps a digest and part type from each recorded user request alongside
+its raw answer and completion. The importer independently rechecks the
+locked prompts, digests, answers, capability transitions and typed refusal
+records. Both answers must finish normally. Earlier catalogs retain their
+case inventory, fixtures and hashes.
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario validation-multimodal-chat \
+  --model-path /path/to/gemma-4-E2B-it-Q4_K_S.gguf \
+  --mmproj-path /path/to/mmproj-F16.gguf --dry-run
+```
+
+Remove `--dry-run` to build the portable desktop runner and execute the pack.
+When local model files are omitted, the runner downloads the profile's locked
+artifacts. The run directory printed by the scenario contains the bundle and
+the evidence journal. Qualification applies to the recorded native CPU host
+and artifacts. Web, mobile, GPU, LiteRT-LM, and other models need their own
+evidence.

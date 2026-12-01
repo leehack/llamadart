@@ -58,9 +58,20 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   cancellation cleanup and recovery. `example/basic_app/bin/local_image_set.dart`
   is its runnable consumer. Approximation-cache modes are tracked in
   [#1233](https://github.com/leehack/llamadart/issues/1233).
-- **Tool results with media.** The Hermes-style `<tool_call>` path was
-  smoke-tested on macOS CPU and Metal with Qwen3.5-0.8B weights, a
-  `qwen3vl_merger` projector and the Qwen3-VL template.
+- **Tool results with media.** `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0
+  projector passed `tool-result-image-smoke` on macOS CPU and the `tools` pack
+  case `M01.tool_result_image` on `qwen3vl-gguf-cpu` and `qwen3vl-gguf-metal`.
+  The initial Hermes parity work also smoke-tested Qwen3.5-0.8B with a
+  `qwen3vl_merger` projector and the Qwen3-VL template on macOS CPU and Metal
+  ([#1462](https://github.com/leehack/llamadart/pull/1462)).
+  In Chrome 158 on macOS arm64 (Apple M4 Max), the same Q8_0 model and
+  projector passed `web-tool-result-image` in direct and worker
+  runtimes, on CPU Wasm and WebGPU, with memory64 and with wasm32 using
+  JavaScript-backed staging. All eight routes read red and blue from existing
+  history and through the tool handler. The two-thread CPU cap was 160 tokens,
+  and WebGPU used the bridge's 256-token cap. The v0.1.74 control loaded the
+  vision projector and refused the request before completion. The exact bridge
+  build and model hashes are in [#2546](https://github.com/leehack/llamadart/pull/2546).
 
 ## Studio Android model downloads
 

@@ -44,8 +44,8 @@ abstract base class LlamaOperationObserver {
   /// receives it.
   void onChunk(LlamaCompletionChunk chunk) {}
 
-  /// Called with each text piece of a [LlamaTextCompletionOperation], as
-  /// the caller receives it.
+  /// Called with each text piece of a [LlamaTextCompletionOperation] or
+  /// [LlamaTokenCompletionOperation], as the caller receives it.
   void onText(String text) {}
 
   /// Called once when the operation ends: completed, failed or cancelled.
@@ -147,6 +147,23 @@ final class LlamaTextCompletionOperation extends LlamaOperation {
            ? null
            : List<LlamaContentPart>.unmodifiable(parts),
        super._();
+}
+
+/// A completion from exact token IDs: `LlamaEngine.generateFromTokens`.
+final class LlamaTokenCompletionOperation extends LlamaOperation {
+  /// The number of input IDs supplied by the caller.
+  final int promptTokenCount;
+
+  /// The generation parameters.
+  final GenerationParams params;
+
+  /// Creates a [LlamaTokenCompletionOperation].
+  const LlamaTokenCompletionOperation({
+    required super.model,
+    required super.runtime,
+    required this.promptTokenCount,
+    required this.params,
+  }) : super._();
 }
 
 /// A text or content embeddings request.

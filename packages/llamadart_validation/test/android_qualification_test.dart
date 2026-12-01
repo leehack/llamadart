@@ -404,9 +404,9 @@ void main() {
         'hook_sha256': hash,
         'probe_sha256': hash,
         'selector_sha256': hash,
-        'native_tag': 'v1.1.0-3',
+        'native_tag': 'v1.1.0-4',
         'native_archive_sha256':
-            '7c2d4ce53fab144c35445160ee759022f4c3ac0980a520c32830b33afc67a917',
+            '6a95c5e73c4061e43bfd8295cbf4eeb27731db588ab374da3f98baa837154e56',
         'libraries': {
           for (final name in selection['packaged'] as List<String>)
             name: archive[name],

@@ -317,7 +317,13 @@ void main() {
                   'state_persistence',
                   'next_token_scoring',
                   'sampler_controls',
+                  'native_sampler_tokens',
+                  'extended_sampler_controls',
+                  'sampler_variants',
+                  'mirostat_v1_sampling',
+                  'generated_token_logprobs',
                   'tool_result_media',
+                  'multimodal_chat',
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

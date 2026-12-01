@@ -79,7 +79,14 @@ void main() {
       final grammar = JsonSchemaConverter.convert(_schema);
 
       for (final (label, params) in [
+        (
+          'greedy typical',
+          _params.copyWith(grammar: grammar, topK: 40, typicalP: 0.9),
+        ),
         ('greedy', _params.copyWith(grammar: grammar)),
+        ('greedy K=40', _params.copyWith(grammar: grammar, topK: 40)),
+        ('greedy K=0', _params.copyWith(grammar: grammar, topK: 0)),
+        ('greedy K=65', _params.copyWith(grammar: grammar, topK: 65)),
         ('seeded', _params.copyWith(grammar: grammar, topK: 64, temp: 0.8)),
       ]) {
         final fullWarmup = await full.run(params, cancel);
@@ -136,7 +143,7 @@ void main() {
       fast.reload(modelPath);
       expect((await fast.run(escapedParams, cancel)).ids, fullEscaped.ids);
     },
-    timeout: const Timeout(Duration(minutes: 4)),
+    timeout: const Timeout(Duration(minutes: 12)),
   );
 }
 

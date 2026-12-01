@@ -40,6 +40,11 @@ set `GenerationParams(topLogprobs: 5)` after checking
 model's raw distribution, before sampling settings. See
 [runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters).
 
+Use `engine.generateFromTokens(ids)` with a native llama.cpp decoder-only GGUF
+when the prompt must contain exactly the supplied token IDs. For prefill timing,
+set `maxTokens: 0` and `reusePromptPrefix: false` to evaluate every ID without
+sampling. See the [exact-token guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#exact-token-prompts).
+
 Choose [direct llamadart, Genkit, or Flutter Edge AI](https://llamadart.leehack.com/docs/integrations/choosing-an-api)
 for your application. Genkit is a
 [separate package](https://github.com/leehack/llamadart/tree/main/packages/genkit_llamadart);
@@ -52,6 +57,7 @@ concrete engine; see [shared lifecycle ownership](https://llamadart.leehack.com/
 
 LFM2 Python-style tool calls use declared argument types and preserve copied string backslashes; see [tool calling](https://llamadart.leehack.com/docs/guides/tool-calling). The automatic grammar preserves copied singleton string spellings and can use an existing Python arguments wrapper for unambiguous JSON-escaped string values. Foreign XML closing tags remain raw diagnostics with no executable calls.
 Native llama.cpp applies schema-directed lazy grammar to LFM2 automatic Python tool calls. Web additionally requires bridge assets v0.1.82+ with a loaded-core prompt-penalty capability; older runtimes reject before inference.
+Tools can return images with a compatible chat template and vision projector. Web requires non-empty bytes and bridge assets v0.1.75+ reporting `lazyGrammar`. See [tool-result media](https://llamadart.leehack.com/docs/guides/tool-calling#tool-result-media).
 Native LiteRT-LM enforces strict JSON Schema output for Qwen3 and Gemma 4 on the macOS arm64 CPU and GPU, the iOS arm64 CPU, the Android arm64 CPU and GPU, the Linux x64 and Windows x64 GPU and CPU, and the Linux arm64 CPU, and for Qwen3 on the iOS arm64 GPU (Gemma 4 cannot create a GPU engine there; per-host model evidence in the structured-output guide), for the schemas llama.cpp's GBNF converter also enforces; see [structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output) and the [support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix).
 LFM2 replies cut off at a reported length limit expose raw `partialToolCalls` diagnostics separately from executable calls and history. LFM2 tool markers inside reasoning stay in reasoning and produce no executable calls. Explicit parallel-tool requests reach supported Dart tool grammars even when template probes do not recognize parallel history.
 
@@ -195,7 +201,13 @@ A llama.cpp runtime older than ggml `0.28.0` (llamadart-native `v0.8.0`)
 limits native Qwen3.5 on Android Vulkan to ordinary text on some GPUs; the
 bundled runtime does not. See [Android Vulkan](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).
 
-LiteRT-LM can also use GPU and, on compatible Android deployments, NPU.
+LiteRT-LM can also use GPU. Explicit Android NPU requests require a compatible
+bundle, vendor dispatch library, and NPU placement ABI 1 from litert-lm-native
+`v0.20.0-1` or newer. The pinned runtime provides this ABI. An older custom
+runtime throws `LlamaUnsupportedException`. Inspect
+`getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
+turn's observed participation. An explicit NPU turn releases output after
+participation is confirmed.
 On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
 retry under automatic device selection.
 Android 12+ apps targeting API 31+ must request the optional vendor OpenCL
@@ -227,8 +239,8 @@ Current default runtime pins:
 
 | Runtime | Pin |
 | --- | --- |
-| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.0-3` |
-| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0` |
+| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.0-4` |
+| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0-1` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.96` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
 
@@ -245,8 +257,8 @@ llamadart-native `v1.0.0-4` or a WebGPU bridge core reporting
 Native LiteRT-LM uses a lazy ABI-aware client for direct calls, services and
 speech. The public selector admits legacy runtimes and C API 1.0.x and 1.1.x.
 It refuses unknown or future versions before engine calls. The pin is published native
-[v0.20.0](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0)
-(owner `d73bca7c` / upstream `95df4c2a`). It uses C API 1.1.0
+[v0.20.0-1](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0-1)
+(owner `fe03d1ea` / upstream `95df4c2a`). It uses C API 1.1.0
 and links LiteRT and the GPU accelerators into the runtime. The selected loader
 requires macOS 14+ before owned library loads, including legacy libraries and
 custom paths. Web LiteRT-LM uses `@litert-lm/core@0.20.0`; through
@@ -268,7 +280,7 @@ overrides select backend modules; use `llamadart_native_path` to replace the
 complete runtime. The full override rules are in [Native runtime configuration](https://llamadart.leehack.com/docs/platforms/native-build-hooks#override-the-llamacpp-release).
 
 Await engine disposal before host shutdown. Forced worker cleanup during
-native creation uses owner API v1 in the pinned `v1.1.0-3` runtime. Raw
+native creation uses owner API v1 in the pinned `v1.1.0-4` runtime. Raw
 allocation-to-registration gaps remain; see the
 [shutdown contract](https://github.com/leehack/llamadart/blob/main/doc/llama_cpp_exit_teardown.md#creation-time-owner-preparation).
 

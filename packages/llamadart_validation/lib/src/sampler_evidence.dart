@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'case_catalog.dart';
 import 'manifest.dart';
 
 const _samplerModel =
@@ -73,19 +76,25 @@ bool validSamplerCaseEvidence(
   ValidationProfile profile, {
   required bool web,
   required Map diagnostics,
+  int catalogVersion = validationCatalogVersion,
 }) {
   if (record['web'] != web ||
       canonicalJson(record['diagnostics']) != canonicalJson(diagnostics)) {
     return false;
   }
   try {
-    return _valid(id, record, profile);
+    return _valid(id, record, profile, catalogVersion);
   } on Object {
     return false;
   }
 }
 
-bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
+bool _valid(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+  int catalogVersion,
+) {
   final expected = expectedSamplerCapabilities(
     profile,
     web: record['web'] as bool,
@@ -121,15 +130,20 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
         recovery['stream_completed'] == true &&
         _text(recovery['content']);
   }
-  if (!const [
-        'G02.min_p',
-        'G03.repeat_penalty',
-        'G04.presence_penalty',
-        'G05.thinking_budget',
-      ].contains(id) ||
-      expected.values.any((flag) => flag != true) ||
+  if (expected.values.any((flag) => flag != true) ||
       record['model_sha256'] != profile.model['sha256'] ||
       record['config_hash'] != jsonHash(profile.effectiveConfig)) {
+    return false;
+  }
+  if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
+    return _validSamplerTokenEvidence(id, record, profile, catalogVersion);
+  }
+  if (!const [
+    'G02.min_p',
+    'G03.repeat_penalty',
+    'G04.presence_penalty',
+    'G05.thinking_budget',
+  ].contains(id)) {
     return false;
   }
   final fixture = profile.fixtures['sampler_controls'] as Map;
@@ -191,9 +205,164 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
   }
 }
 
-/// Whether every passing case that decoded the shared prompt greedily (the
-/// G02 greedy run and the G03/G04 baselines) saw the same text. Each case is
-/// self-consistent alone, so only this catches one fabricated baseline.
+bool _validSamplerTokenEvidence(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+  int catalogVersion,
+) {
+  if (profile.id != 'sampler-gguf-cpu' ||
+      record['capability_reported'] != true) {
+    return false;
+  }
+  if (id == 'G09.token_logprobs') {
+    return _validGeneratedLogprobs(record['trials'], profile);
+  }
+  final fixture = profile.fixtures['native_sampler_tokens'] as Map;
+  if (isExtendedSamplerCase(id)) {
+    return _validExtendedSamplerEvidence(
+      id,
+      record,
+      profile,
+      fixture,
+      catalogVersion,
+    );
+  }
+  final (control, applied) = switch (id) {
+    'G06.frequency_penalty' => ('greedy', 'frequency'),
+    'G07.penalty_last_n' => ('frequency', 'short_history'),
+    'G08.logit_bias' => ('greedy', 'biased'),
+    _ => throw StateError('Unknown native sampler case: $id'),
+  };
+  final expected = canonicalJson(fixture[applied]);
+  return canonicalJson(record['control_tokens']) ==
+          canonicalJson(fixture[control]) &&
+      canonicalJson(record['applied_tokens']) == expected &&
+      canonicalJson(record['repeat_tokens']) == expected;
+}
+
+bool _validExtendedSamplerEvidence(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+  Map nativeFixture,
+  int catalogVersion,
+) {
+  final fixture = profile.fixtures['extended_sampler_controls'] as Map;
+  final greedy = canonicalJson(nativeFixture['greedy']);
+  final customBreakers = id == 'G17.dry_sequence_breakers';
+  final exactTokens = customBreakers ? nativeFixture['greedy'] : fixture[id];
+  if (exactTokens case final List tokens) {
+    final control = customBreakers ? canonicalJson(fixture['G15.dry']) : greedy;
+    final applied = canonicalJson(tokens);
+    return canonicalJson(record['control_tokens']) == control &&
+        canonicalJson(record['applied_tokens']) == applied &&
+        canonicalJson(record['repeat_tokens']) == applied &&
+        applied != control;
+  }
+
+  final sigma = id == 'G11.top_n_sigma';
+  final mirostatV1 = id == 'G16.mirostat_v1';
+  final mirostatSettings = mirostatV1
+      ? profile.caseFixtures(
+              id,
+              catalogVersion: catalogVersion,
+            )['mirostat_v1_sampling']
+            as Map?
+      : null;
+  final minimumNonGreedy =
+      mirostatSettings?['minimum_non_greedy_seeds'] as int? ?? 0;
+  if ((sigma || mirostatSettings != null) &&
+      canonicalJson(record['greedy_tokens']) != greedy) {
+    return false;
+  }
+  final trials = record['trials'];
+  final seeds = fixture['seeds'] as List;
+  if (trials is! List || trials.length != seeds.length) return false;
+
+  final maxTokens = nativeFixture['max_tokens'] as int;
+  bool validTokens(Object? tokens) =>
+      tokens is List &&
+      tokens.isNotEmpty &&
+      tokens.length <= maxTokens &&
+      tokens.every((token) => token is int && token >= 0);
+
+  var changed = false;
+  var differsFromMirostatV2 = false;
+  var nonGreedySeeds = 0;
+  for (var i = 0; i < seeds.length; i++) {
+    final trial = trials[i];
+    if (trial is! Map || trial['seed'] is! int || trial['seed'] != seeds[i]) {
+      return false;
+    }
+    final control = trial['control_tokens'];
+    final applied = trial['applied_tokens'];
+    final repeat = trial['repeat_tokens'];
+    if (!validTokens(control) ||
+        !validTokens(applied) ||
+        !validTokens(repeat)) {
+      return false;
+    }
+    final appliedJson = canonicalJson(applied);
+    if (canonicalJson(repeat) != appliedJson ||
+        (sigma && appliedJson != greedy)) {
+      return false;
+    }
+    if (canonicalJson(control) != appliedJson) changed = true;
+    if (mirostatV1) {
+      if (appliedJson != greedy) nonGreedySeeds++;
+      final mirostatV2 = trial['mirostat_v2_tokens'];
+      if (!validTokens(mirostatV2)) return false;
+      if (canonicalJson(mirostatV2) != appliedJson) {
+        differsFromMirostatV2 = true;
+      }
+    }
+  }
+  return changed &&
+      (!mirostatV1 ||
+          (differsFromMirostatV2 && nonGreedySeeds >= minimumNonGreedy));
+}
+
+bool _validGeneratedLogprobs(Object? trials, ValidationProfile profile) {
+  if (trials is! List || trials.length != 2) return false;
+  final fixture = profile.fixtures['generated_token_logprobs'] as Map;
+  final positions = (fixture['positions'] as List).cast<List>();
+  final tolerance = fixture['tolerance'] as double;
+
+  bool matches(Object? observed, List expected) {
+    if (observed is! Map) return false;
+    final logprob = observed['logprob'];
+    return observed['id'] is int &&
+        observed['id'] == expected[0] &&
+        observed['token'] == expected[1] &&
+        canonicalJson(observed['bytes']) ==
+            canonicalJson(utf8.encode(expected[1] as String)) &&
+        logprob is num &&
+        logprob.isFinite &&
+        logprob <= 0 &&
+        (logprob - (expected[2] as double)).abs() <= tolerance;
+  }
+
+  for (final trial in trials) {
+    if (trial is! List || trial.length != positions.length) return false;
+    for (var i = 0; i < positions.length; i++) {
+      final ranked = positions[i].cast<List>();
+      final sampled = trial[i];
+      if (sampled is! Map || !matches(sampled, ranked.first)) return false;
+      final top = sampled['top_logprobs'];
+      if (top is! List || top.length != ranked.length) return false;
+      for (var j = 0; j < ranked.length; j++) {
+        if (!matches(top[j], ranked[j])) return false;
+      }
+      if (sampled['logprob'] != (top.first as Map)['logprob']) return false;
+    }
+  }
+  return true;
+}
+
+/// Whether passing cases agree on the shared greedy text and token baselines.
+/// The runs have different token limits, so compare text and token evidence
+/// within their respective groups.
 bool samplerBaselinesAgree(Iterable<Map<String, dynamic>> passedRecords) {
   final baselines = {
     for (final record in passedRecords)
@@ -203,5 +372,20 @@ bool samplerBaselinesAgree(Iterable<Map<String, dynamic>> passedRecords) {
         _ => null,
       },
   }..remove(null);
-  return baselines.length <= 1;
+  final tokenBaselines = <String>{};
+  for (final record in passedRecords) {
+    final tokens = switch (record['case_id']) {
+      'G06.frequency_penalty' ||
+      'G08.logit_bias' ||
+      'G10.typical_p' ||
+      'G12.xtc' ||
+      'G15.dry' => record['control_tokens'],
+      'G11.top_n_sigma' => record['greedy_tokens'],
+      _ => null,
+    };
+    if (tokens is List && tokens.every((token) => token is int)) {
+      tokenBaselines.add(tokens.join(','));
+    }
+  }
+  return baselines.length <= 1 && tokenBaselines.length <= 1;
 }

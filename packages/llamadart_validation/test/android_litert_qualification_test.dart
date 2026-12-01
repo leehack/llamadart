@@ -164,8 +164,7 @@ void main() {
       }
     },
   );
-  test('binding admits only the listed runtime tags, including the pin', () {
-    expect(s24LiteRtRuntimeTags, unorderedEquals(publishedRuntimeDigests.keys));
+  test('binding accepts only the listed runtime tags', () {
     expect(
       s24LiteRtRuntimeTags,
       contains(liteRtLmReleaseTag),
@@ -173,6 +172,7 @@ void main() {
           'Requalify S24 on $liteRtLmReleaseTag, or admit it only if its '
           'Android arm64 binaries match an admitted tag.',
     );
+    expect(s24LiteRtRuntimeTags, unorderedEquals(publishedRuntimeDigests.keys));
     for (final tag in s24LiteRtRuntimeTags) {
       requireS24LiteRtBinding(binding(tag));
     }
@@ -193,20 +193,46 @@ void main() {
       );
     }
   });
-  test('v0.20.0 binds the published owner, manifest and hook archive', () {
+  test('v0.20.0 binds the published owner and manifest', () {
     final published = binding('v0.20.0');
-    expect(
-      published['runtime_archive_sha256'],
-      liteRtLmBundleSpecs
-          .singleWhere((spec) => spec.bundle == 'android-arm64')
-          .sha256,
-    );
     for (final key in ['owner_commit', 'runtime_manifest_sha256']) {
       final changed = {
         ...published,
         key: repeated('f', key == 'owner_commit' ? 40 : 64),
       };
       expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
+    }
+  });
+  test('the pinned rebuild binds the exact published S24 artifact', () {
+    const tag = 'v0.20.0-1';
+    final candidate = binding(tag);
+    expect(liteRtLmReleaseTag, tag);
+    expect(
+      candidate['runtime_archive_sha256'],
+      liteRtLmBundleSpecs
+          .singleWhere((spec) => spec.bundle == 'android-arm64')
+          .sha256,
+    );
+    requireS24LiteRtBinding(candidate);
+    final previous = binding('v0.20.0');
+    for (final key in [
+      'owner_commit',
+      'runtime_manifest_sha256',
+      'runtime_archive_sha256',
+    ]) {
+      final changed = {...candidate, key: previous[key]};
+      expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
+    }
+    const core = 'libLiteRtLm.so';
+    final wrongCore = binding(tag);
+    for (final key in ['libraries', 'owner_libraries', 'archive_libraries']) {
+      wrongCore[key][core] = previous[key][core];
+    }
+    expect(() => requireS24LiteRtBinding(wrongCore), throwsFormatException);
+    for (final name in ['libLiteRt.so', 'libLiteRtOpenClAccelerator.so']) {
+      final wrongLayout = binding(tag);
+      wrongLayout['libraries'][name] = wrongLayout['libraries'][core];
+      expect(() => requireS24LiteRtBinding(wrongLayout), throwsFormatException);
     }
   });
   test('binding rejects v0.19.1-6 payload metadata relabeled as v0.19.1-7', () {

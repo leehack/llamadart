@@ -166,6 +166,7 @@ void main() {
       'v1.1.0-1',
       'v1.1.0-2',
       'v1.1.0-3',
+      'v1.1.0-4',
     ]) {
       test('execution forwards $tag and opaque paths as argv', () async {
         var launches = 0;
@@ -358,6 +359,7 @@ Future<void> main(List<String> args) async {
         final runner = File(
           'tool/testing/run_local_e2e.dart',
         ).copySync('${directory.path}/runner.dart');
+        final packages = File('.dart_tool/package_config.json').absolute.path;
         final shim = File('${directory.path}/dart');
         String quote(String value) => "'${value.replaceAll("'", "'\\''")}'";
         for (final stream in ['stdout', 'stderr']) {
@@ -369,7 +371,12 @@ Future<void> main(List<String> args) async {
             expect((await Process.run('chmod', ['+x', shim.path])).exitCode, 0);
             final result = await Process.run(
               Platform.resolvedExecutable,
-              [runner.path, '--scenario', 'gguf-stop-sequences'],
+              [
+                '--packages=$packages',
+                runner.path,
+                '--scenario',
+                'gguf-stop-sequences',
+              ],
               workingDirectory: directory.path,
               environment: {
                 'PATH': '${directory.path}:${Platform.environment['PATH']}',
@@ -387,6 +394,7 @@ Future<void> main(List<String> args) async {
         final protocol = await Process.run(
           Platform.resolvedExecutable,
           [
+            '--packages=$packages',
             runner.path,
             '--scenario',
             'qwen3-litert-cpu-unicode',
@@ -1741,6 +1749,7 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('chat-app-web-real-model-smoke'));
       expect(result.stdout, contains('chat-app-web-tool-penalty-smoke'));
       expect(result.stdout, contains('web-tool-choice-grammar'));
+      expect(result.stdout, contains('web-tool-result-image'));
       expect(result.stdout, contains('chat-app-web-speech-to-text-smoke'));
       expect(result.stdout, contains('chat-app-web-text-to-speech-smoke'));
       expect(result.stdout, contains('chat-app-web-mock-smoke'));
@@ -3969,6 +3978,38 @@ dev_dependencies:
       );
     });
 
+    test('dry-runs the packaged multimodal chat runner on CPU', () async {
+      final args = [
+        '--scenario',
+        'validation-multimodal-chat',
+        '--model-path',
+        'model.gguf',
+        '--mmproj-path',
+        'mmproj.gguf',
+        '--dry-run',
+      ];
+      final result = await runLocalE2e(
+        args,
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0);
+      expect(result.stdout, contains('validation.dart build --target desktop'));
+      expect(result.stdout, contains('--profile multimodal-chat-gemma4-cpu'));
+      expect(result.stdout, contains("LD_LIBRARY_PATH=''"));
+      expect(
+        result.stdout,
+        contains('--model model.gguf --projector mmproj.gguf'),
+      );
+      final rejected = await runLocalE2e([
+        ...args,
+        '--backend',
+        'metal',
+      ], projectRoot: '/repo');
+      expect(rejected.exitCode, 64);
+      expect(rejected.stderr, contains('requires the locked CPU backend'));
+    });
+
     test(
       'dry-runs the tool-result image smoke with model and projector',
       () async {
@@ -4196,6 +4237,41 @@ dev_dependencies:
       expect(e2e, contains("@Tags(['local-only', 'e2e'])"));
       expect(e2e, contains("'../../../build/decision_web_e2e/'"));
     });
+
+    test(
+      'dry-runs Web image tool results with pinned and legacy assets',
+      () async {
+        final result = await runLocalE2e(
+          const ['--scenario', 'web-tool-result-image', '--dry-run'],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+
+        expect(result.exitCode, 0, reason: result.stderr);
+        expect(result.stdout, contains('build/web_tool_result_image/bridge '));
+        expect(
+          result.stdout,
+          contains(RegExp(r'WEBGPU_BRIDGE_ASSETS_TAG=v0\.1\.74 ')),
+        );
+        expect(
+          result.stdout,
+          contains('build/web_tool_result_image/bridge_legacy '),
+        );
+        expect(
+          result.stdout,
+          contains(
+            'dart test -p chrome-webgpu --run-skipped -t local-only '
+            '-r expanded test/e2e/webgpu/tool_result_media_e2e_test.dart',
+          ),
+        );
+        expect(
+          RegExp(
+            'bash scripts/fetch_webgpu_bridge_assets.sh',
+          ).allMatches(result.stdout),
+          hasLength(2),
+        );
+      },
+    );
 
     test('dry-runs the Web tool-choice suite with pinned and legacy assets '
         'before the WebGPU Chrome test', () async {

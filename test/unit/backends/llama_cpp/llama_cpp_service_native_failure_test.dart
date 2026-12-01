@@ -239,6 +239,45 @@ void main() {
     );
   });
 
+  test('a bare LLAMA_TOKEN_NULL ends generation before token conversion or '
+      'decode and leaves the context usable', () async {
+    start();
+    final fail = recorder.fail!;
+    const tokenToPiece = 'llama_dart_token_to_piece';
+    recorder.fail = (name) {
+      if (name == _sample) {
+        // Prevent the regression or mutation from decoding an invalid token.
+        barrier.failing.add(tokenToPiece);
+        failing.add(_decode);
+        return true;
+      }
+      return fail(name);
+    };
+
+    await expectLater(
+      _generate(service, context, 'ab', _greedy),
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (error) => error.message,
+          'message',
+          'llama_sampler_sample returned no valid token (LLAMA_TOKEN_NULL).',
+        ),
+      ),
+    );
+    final sampleIndex = recorder.calls.indexOf(_sample);
+    expect(sampleIndex, greaterThanOrEqualTo(0));
+    expect(recorder.calls.skip(sampleIndex + 1), isNot(contains(_decode)));
+    expect(barrier.calls, isNot(contains(tokenToPiece)));
+
+    recorder.fail = fail;
+    barrier.failing.clear();
+    failing.clear();
+    expect(
+      await _generate(service, context, 'ab', _greedy),
+      BackendGenerationLimit.maxTokens,
+    );
+  });
+
   for (final isWindows in [false, true]) {
     test('a sample that throws is a typed error; the context stays usable '
         'except under the Windows rule ($isWindows)', () async {

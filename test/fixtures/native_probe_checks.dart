@@ -104,6 +104,7 @@ void main(List<String> arguments) {
     case 'cold':
       final capabilities = service.generationCapabilities(1);
       _check(capabilities.thinkingBudget, isTrue);
+      _check(capabilities.tokenPromptGeneration, isFalse);
       _check(_read(service, '_reasoningBudgetApiLookupAttempted'), isTrue);
       final api = _read(service, '_reasoningBudgetApi');
       _check(api, isNotNull);

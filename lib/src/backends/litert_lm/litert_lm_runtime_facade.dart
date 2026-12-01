@@ -221,6 +221,13 @@ class LiteRtLmRuntimeClient {
     return _runtime.createAsrSession(config);
   }
 
+  /// The latest NPU placement evidence, or null before any NPU request or
+  /// when using another backend. Older runtimes report unknown placement.
+  LiteRtLmNpuPlacementReport? get npuPlacement =>
+      _selected?.reportedNpuPlacement ?? _unavailableNpuPlacement;
+
+  LiteRtLmNpuPlacementReport? _unavailableNpuPlacement;
+
   /// Initializes the native LiteRT-LM engine for a `.litertlm` model bundle.
   ///
   /// [visionBackend] and [audioBackend] enable the native media executors for
@@ -229,6 +236,8 @@ class LiteRtLmRuntimeClient {
   /// images dynamically without enforcing a capacity. [outputTokens]
   /// is the per-request fallback when generation does not provide an explicit
   /// maximum; it is not an upstream benchmark decode-step count.
+  /// An explicit `npu` engine must establish NPU admission or initialization
+  /// throws [LlamaUnsupportedException].
   Future<void> initialize({
     required String modelPath,
     String backend = 'gpu',
@@ -259,6 +268,10 @@ class LiteRtLmRuntimeClient {
       dispatchLibDir: dispatchLibDir,
       numberOfThreads: numberOfThreads,
     );
+    _unavailableNpuPlacement =
+        backend.trim().toLowerCase() == liteRtLmNpuBackend
+        ? const LiteRtLmNpuPlacementReport()
+        : null;
     return _runtime.initialize(
       modelPath: modelPath,
       backend: backend,
@@ -352,7 +365,8 @@ class LiteRtLmRuntimeClient {
   /// Streams generated text from the active conversation.
   ///
   /// [repetitionPenalty] and [presencePenalty] apply as in
-  /// [generateMessageJson].
+  /// [generateMessageJson]. Explicit NPU generation releases output when
+  /// the completed turn establishes participation.
   Stream<String> generate(
     String prompt, {
     int? maxOutputTokens,
@@ -378,6 +392,10 @@ class LiteRtLmRuntimeClient {
   }
 
   /// Streams generated text by sending a native LiteRT-LM message JSON object.
+  ///
+  /// Explicit NPU output is available after terminal participation is
+  /// confirmed. A completed turn without evidence throws
+  /// [LlamaUnsupportedException].
   ///
   /// [visualTokenBudget] configures the native image-token budget for
   /// multimodal messages.
@@ -455,5 +473,8 @@ class LiteRtLmRuntimeClient {
   void cancel() => _selected?.cancel();
 
   /// Releases native LiteRT-LM resources.
-  void dispose() => _selected?.dispose();
+  void dispose() {
+    _selected?.dispose();
+    _unavailableNpuPlacement = null;
+  }
 }

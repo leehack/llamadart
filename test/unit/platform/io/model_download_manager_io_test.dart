@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -20,6 +21,8 @@ import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
+
+import '../../../support/fake_android_file_sha256.dart';
 
 void main() {
   group('DefaultModelDownloadManager IO', () {
@@ -1374,6 +1377,99 @@ void main() {
       );
     });
 
+    group('native download SHA-256', () {
+      late DefaultModelDownloadManager manager;
+      late ModelSource source;
+      late String expectedDigest;
+
+      setUp(() {
+        manager = DefaultModelDownloadManager(
+          defaultCacheDirectory: tempDir.path,
+        );
+        source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+        server.payload = utf8.encode('checksummed-model');
+        expectedDigest = sha256.convert(server.payload).toString();
+        final originalHasher = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = originalHasher);
+      });
+
+      void useBindings(FakeAndroidFileSha256 fake) {
+        modelDownloadFileSha256 = (file, {cancelToken}) => modelFileSha256(
+          file,
+          cancelToken: cancelToken,
+          androidBindings: fake.bindings,
+        );
+      }
+
+      test(
+        'rejects a native digest mismatch without a fallback read',
+        () async {
+          useBindings(const FakeAndroidFileSha256());
+
+          await expectLater(
+            manager.ensureModel(
+              source,
+              options: ModelLoadOptions(sha256: expectedDigest),
+            ),
+            throwsA(
+              isA<LlamaModelException>().having(
+                (error) => error.message,
+                'message',
+                startsWith('Checksum mismatch'),
+              ),
+            ),
+          );
+
+          expect(await manager.get(source.cacheKey), isNull);
+          expect(
+            await tempDir
+                .list(recursive: true)
+                .where((entry) => entry is File && entry.path.endsWith('.part'))
+                .toList(),
+            isEmpty,
+          );
+        },
+      );
+
+      test(
+        'cancels while checking the downloaded part and leaves it unpublished',
+        () async {
+          final started = ReceivePort();
+          addTearDown(started.close);
+          useBindings(
+            FakeAndroidFileSha256(status: 5, waitForCancel: started.sendPort),
+          );
+          final token = ModelDownloadCancelToken();
+          final download = manager.ensureModel(
+            source,
+            options: ModelLoadOptions(
+              sha256: expectedDigest,
+              cancelToken: token,
+            ),
+          );
+          final assertion = expectLater(
+            download,
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                'Model download was cancelled.',
+              ),
+            ),
+          );
+
+          expect(
+            await started.first.timeout(const Duration(seconds: 5)),
+            endsWith('.part'),
+          );
+          token.cancel();
+          await assertion;
+          expect(await manager.get(source.cacheKey), isNull);
+          expect(server.requestCount, 1);
+        },
+      );
+    });
+
     group('verified cache markers', () {
       late DefaultModelDownloadManager manager;
       late ModelSource source;
@@ -1390,9 +1486,9 @@ void main() {
         hashedPaths = [];
         final originalHasher = modelDownloadFileSha256;
         addTearDown(() => modelDownloadFileSha256 = originalHasher);
-        modelDownloadFileSha256 = (file) {
+        modelDownloadFileSha256 = (file, {cancelToken}) {
           hashedPaths.add(file.path);
-          return originalHasher(file);
+          return originalHasher(file, cancelToken: cancelToken);
         };
       });
 
@@ -2673,6 +2769,104 @@ void main() {
       );
     }
 
+    test('waits for the last byte before writing a full batch', () async {
+      const batchBytes = 1024 * 1024;
+      final payload = Uint8List(batchBytes);
+      for (var i = 0; i < payload.length; i++) {
+        payload[i] = i % 251;
+      }
+      final digest = sha256.convert(payload).toString();
+      final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+      final manager = DefaultModelDownloadManager.appPrivate(
+        cacheDirectory: tempDir.path,
+      );
+      final directory = Directory(
+        path.join(tempDir.path, source.cacheDirectoryName),
+      );
+      final http = _FakeHttp(
+        (_) => Stream<List<int>>.fromIterable([
+          Uint8List.sublistView(payload, 0, batchBytes - 1),
+          Uint8List.sublistView(payload, batchBytes - 1),
+        ]),
+      );
+      final events = <(int, int?)>[];
+
+      final entry = await http.run(
+        () => manager.ensureModel(
+          source,
+          options: ModelLoadOptions(sha256: digest),
+          onProgress: (event) {
+            final parts = directory.listSync().whereType<File>().where(
+              (file) => file.path.endsWith('.part'),
+            );
+            final partLength = parts.isEmpty ? null : parts.single.lengthSync();
+            if (event.receivedBytes == batchBytes - 1) {
+              expect(partLength, 0, reason: 'The batch still needs one byte.');
+            }
+            events.add((event.receivedBytes, partLength));
+          },
+        ),
+      );
+
+      expect(events, [
+        (batchBytes - 1, 0),
+        (batchBytes, batchBytes),
+        (batchBytes, null),
+      ]);
+      expect(entry.sha256, digest);
+      expect(await File(entry.filePath).readAsBytes(), payload);
+    });
+
+    test('resumes after a partial batch write fails with ENOSPC', () async {
+      const batchBytes = 1024 * 1024;
+      const resumeOffset = batchBytes + batchBytes ~/ 2;
+      final payload = Uint8List(2 * batchBytes + batchBytes ~/ 2);
+      for (var i = 0; i < payload.length; i++) {
+        payload[i] = i % 251;
+      }
+      server
+        ..payload = payload
+        ..supportRanges = true;
+      final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+      final manager = DefaultModelDownloadManager(
+        defaultCacheDirectory: tempDir.path,
+      );
+      final digest = sha256.convert(payload).toString();
+      final options = ModelLoadOptions(
+        maxRetries: 0,
+        resume: true,
+        sha256: digest,
+      );
+      final partFile = File(
+        path.join(tempDir.path, source.cacheDirectoryName, 'tiny.gguf.part'),
+      );
+      final system = IOOverrides.current ?? _SystemIO();
+      final writeSizes = <int>[];
+
+      await expectLater(
+        IOOverrides.runZoned(
+          () => manager.ensureModel(source, options: options),
+          createFile: (filePath) {
+            final file = system.createFile(filePath);
+            return filePath.endsWith('.part')
+                ? _FileWithPartialWrite(file, writeSizes, resumeOffset)
+                : file;
+          },
+        ),
+        throwsA(isA<LlamaModelException>()),
+      );
+
+      expect(writeSizes, [batchBytes, batchBytes]);
+      expect(await partFile.length(), resumeOffset);
+      expect(await partFile.readAsBytes(), payload.sublist(0, resumeOffset));
+
+      final entry = await manager.ensureModel(source, options: options);
+      expect(server.rangeHistory, [null, 'bytes=$resumeOffset-']);
+      expect(server.lastIfRange, server.etag);
+      expect(entry.sha256, digest);
+      expect(await File(entry.filePath).readAsBytes(), payload);
+    });
+
     test(
       'resumes a partial download only when the server returns matching 206',
       () async {
@@ -3484,6 +3678,76 @@ class _ModelHttpFixture {
 }
 
 final class _SystemIO extends IOOverrides {}
+
+final class _FileWithPartialWrite implements File {
+  _FileWithPartialWrite(this._file, this._writeSizes, this._writeBudget);
+
+  final File _file;
+  final List<int> _writeSizes;
+  final int _writeBudget;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Future<bool> exists() => _file.exists();
+
+  @override
+  Future<File> rename(String newPath) => _file.rename(newPath);
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async =>
+      _PartialWriteHandle(
+        await _file.open(mode: mode),
+        _writeSizes,
+        _writeBudget,
+      );
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('${invocation.memberName} on $path');
+}
+
+final class _PartialWriteHandle implements RandomAccessFile {
+  _PartialWriteHandle(this._file, this._writeSizes, this._remaining);
+
+  final RandomAccessFile _file;
+  final List<int> _writeSizes;
+  int? _remaining;
+
+  @override
+  Future<RandomAccessFile> writeFrom(
+    List<int> buffer, [
+    int start = 0,
+    int? end,
+  ]) async {
+    final stop = end ?? buffer.length;
+    final count = stop - start;
+    _writeSizes.add(count);
+    final remaining = _remaining;
+    if (remaining != null) {
+      if (count > remaining) {
+        _remaining = null;
+        await _file.writeFrom(buffer, start, start + remaining);
+        throw FileSystemException(
+          'No space left on device',
+          _file.path,
+          const OSError('No space left on device', 28),
+        );
+      }
+      _remaining = remaining - count;
+    }
+    await _file.writeFrom(buffer, start, stop);
+    return this;
+  }
+
+  @override
+  Future<void> close() => _file.close();
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('${invocation.memberName} on ${_file.path}');
+}
 
 final class _FileAfterRead implements File {
   _FileAfterRead(this._file, this._afterRead);

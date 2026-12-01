@@ -7609,38 +7609,127 @@ void main() {
     }, testOn: '!windows');
   });
 
-  test('an NPU load report warns that placement is unverified', () async {
-    final client = _FakeLiteRtLmRuntimeClient();
-    final service = _NpuLoadReportService(() => client);
-    addTearDown(service.dispose);
-    const params = ModelParams(
-      liteRtLmBackend: LiteRtLmBackendPreference.npu,
-      numberOfThreads: 4,
-    );
-    final model = await service.loadModel(modelFile.path, params);
-    final context = service.createContext(model, params);
-    final provisional = service.getLoadReport(context)!;
-    expect(provisional.isProvisional, isTrue);
-    expect(
-      provisional.adjustments.single.message,
-      contains('for initialization'),
-    );
-    await service.tokenize(model, 'hi', true);
+  test(
+    'forced NPU rejects an engine that accepts NPU without evidence',
+    () async {
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = _NpuLoadReportService(() => client);
+      addTearDown(service.dispose);
+      const params = ModelParams(
+        liteRtLmBackend: LiteRtLmBackendPreference.npu,
+        numberOfThreads: 4,
+      );
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      final provisional = service.getLoadReport(context)!;
+      expect(provisional.isProvisional, isTrue);
+      expect(
+        provisional.adjustments.single.message,
+        contains('for initialization'),
+      );
+      await expectLater(
+        service.tokenize(model, 'hi', true),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(service.getLoadReport(context)!.isProvisional, isTrue);
+    },
+  );
 
-    final report = service.getLoadReport(context)!;
-    expect(report.device, ComputeDevice.npu);
-    expect(report.isProvisional, isFalse);
-    expect(report.threads, isNull);
-    expect(report.threadsBatch, isNull);
-    expect(
-      report.adjustments.single.kind,
-      api.LlamaLoadAdjustmentKind.devicePlacementUnverified,
+  test(
+    'forced NPU rejects a CPU engine returned after initialization',
+    () async {
+      final client = _FakeLiteRtLmRuntimeClient()
+        ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
+          compatibility: api.LiteRtLmNpuCompatibility.compatible,
+          engine: api.LiteRtLmNpuEnginePlacement.resolvedElsewhere,
+        );
+      final service = _NpuLoadReportService(() => client);
+      addTearDown(service.dispose);
+      const params = ModelParams(
+        liteRtLmBackend: LiteRtLmBackendPreference.npu,
+      );
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      await expectLater(
+        service.tokenize(model, 'hi', true),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('resolvedElsewhere'),
+          ),
+        ),
+      );
+      expect(client.lastBackend, 'npu');
+      expect(
+        service.getLoadReport(context)!.liteRtLmNpuPlacement!.engine,
+        api.LiteRtLmNpuEnginePlacement.resolvedElsewhere,
+      );
+    },
+  );
+
+  for (final (participates, chat) in [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
+    test(
+      'service requires NPU turn evidence (participates: $participates, chat: $chat)',
+      () async {
+        final client = _FakeLiteRtLmRuntimeClient()
+          ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
+            compatibility: api.LiteRtLmNpuCompatibility.compatible,
+            engine: api.LiteRtLmNpuEnginePlacement.admitted,
+          );
+        final service = _NpuLoadReportService(() => client);
+        addTearDown(service.dispose);
+        const params = ModelParams(
+          liteRtLmBackend: LiteRtLmBackendPreference.npu,
+        );
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        final chunks = <String>[];
+        const generation = GenerationParams();
+        final stream = chat
+            ? service.generateChat(context, const [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: 'hello',
+                ),
+              ], generation)
+            : service.generate(context, 'hello', generation);
+        final completion = stream.forEach(
+          (bytes) => chunks.add(utf8.decode(bytes)),
+        );
+        final result = expectLater(
+          completion,
+          participates ? completes : throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await client.generateStarted.future;
+        expect(service.getLoadReport(context)!.isProvisional, isFalse);
+        expect(service.getLoadReport(context)!.adjustments, isEmpty);
+        client.generated.add('answer');
+        await Future<void>.delayed(Duration.zero);
+        expect(chunks, isEmpty);
+        final turn = participates
+            ? api.LiteRtLmNpuTurnPlacement.participated
+            : api.LiteRtLmNpuTurnPlacement.cpuFallback;
+        client.npuPlacement = api.LiteRtLmNpuPlacementReport(
+          compatibility: api.LiteRtLmNpuCompatibility.compatible,
+          engine: api.LiteRtLmNpuEnginePlacement.admitted,
+          turn: turn,
+        );
+        await client.generated.close();
+        await result;
+        expect(chunks, participates ? ['answer'] : isEmpty);
+        expect(
+          service.getLoadReport(context)!.liteRtLmNpuPlacement!.turn,
+          turn,
+        );
+      },
     );
-    expect(
-      report.adjustments.single.message,
-      allOf(contains('initialized with NPU selected'), contains('issues/2398')),
-    );
-  });
+  }
 
   test('passes LiteRT-LM runtime tuning options to the client', () async {
     final fakeClient = _FakeLiteRtLmRuntimeClient();
@@ -9503,6 +9592,9 @@ class _NpuLoadReportService extends LiteRtLmService {
 
 class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   LiteRtLmNativeSettlement settlement = LiteRtLmNativeSettlement.settled;
+
+  @override
+  api.LiteRtLmNpuPlacementReport? npuPlacement;
 
   @override
   LiteRtLmNativeSettlement get nativeSettlement => settlement;

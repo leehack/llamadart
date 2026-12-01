@@ -24,11 +24,11 @@ interface does not establish backend/model support; read `await engine.capabilit
 
 ## Guidelines
 
-- Use the pinned native LiteRT-LM v0.20.0 runtime. Direct calls, service
+- Use the pinned native LiteRT-LM v0.20.0-1 runtime. Direct calls, service
   probes and speech share ABI-aware discovery. Public selection admits legacy
   runtimes and C API 1.0.x and 1.1.x. Unknown versions are refused before engine
-  calls. The pin is published native v0.20.0
-  (owner `d73bca7c` / upstream `95df4c2a`) and reports C API 1.1.0. The selected
+  calls. The pin is published native v0.20.0-1
+  (owner `fe03d1ea` / upstream `95df4c2a`) and reports C API 1.1.0. The selected
   loader requires macOS 14+ even for legacy libraries and custom paths. Web uses
   `@litert-lm/core@0.20.0`.
 
@@ -81,7 +81,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   token they receive, even though disposal no longer waits for their work.
 - Await `dispose()` before host shutdown. Killing a worker is not cooperative
   cancellation. Reclaiming models/contexts created during a forced kill needs
-  owner API v1, supplied by the pinned `v1.1.0-3` runtime. Custom runtimes
+  owner API v1, supplied by the pinned `v1.1.0-4` runtime. Custom runtimes
   without it retain that gap. Other raw allocations have separate limits.
 - `LlamaBackend()` routes by model format: LiteRT-LM bundles run on LiteRT-LM
   and GGUF on llama.cpp. Native targets read the file header, so extensionless
@@ -183,11 +183,16 @@ interface does not establish backend/model support; read `await engine.capabilit
   `LlamaUnsupportedException`, never on another device (`gpu` always throws
   on an iOS simulator, whose GPU cannot run llama.cpp's Metal kernels, and an
   explicit `GpuBackend.metal` there loads on the CPU with a warning); native LiteRT-LM
-  reports a GPU or NPU delegate that fails to start from the first
-  generation or `tokenize`. Under `auto` it retries a GPU engine that fails
-  to start on the CPU with a warning (`getBackendName()` then reports
-  `LiteRT-LM cpu`) and throws the GPU error if the CPU fails too. If `auto`
-  already selects CPU, an engine-create failure has no second attempt.
+  reports initialization failures from the first generation or `tokenize`.
+  Explicit Android NPU requires placement ABI 1 from litert-lm-native
+  `v0.20.0-1` or newer, engine admission, and observed participation per
+  completed turn. The pinned runtime provides this ABI. An older custom runtime
+  throws `LlamaUnsupportedException`. Inspect
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. Under `auto` LiteRT-LM
+  retries a GPU engine that fails to start on the CPU with a warning
+  (`getBackendName()` then reports `LiteRT-LM cpu`) and throws the GPU error if
+  the CPU fails too. If `auto` already selects CPU, an engine-create failure
+  has no second attempt.
   On Linux, when every Vulkan device is software (llvmpipe, SwiftShader),
   LiteRT-LM GPU throws at load and a GPU hint under `auto` loads on the CPU.
   Backend-SPI context recreation preserves a successful CPU fallback when

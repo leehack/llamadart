@@ -83,6 +83,8 @@ const oldHashes = <String, String>{
       "688fc4c9bc10129689c2e8e95f3933e837a0e3082be60859ab05551b3a517d24",
   "sampler-gguf-cpu.json":
       "b9f39172ef2883e0067ec9d54382eb835b1e161e016a2e59833d911560f1fe4e",
+  "multimodal-chat-gemma4-cpu.json":
+      "5494bc841f68c6f42dd93b70e245a9019fa614d7fc8b3951ce5221305c8e3ecd",
   "scoring-litert-cpu.json":
       "35e2f644c19d7727ba4cdb6ae02fd4f3bc8e2fe5eca7ca89515e9410a90b9f56",
   "decision-gguf-webgpu.json":
@@ -154,6 +156,10 @@ void main() {
             oldHashes[file.uri.pathSegments.last],
           );
           for (final id in profile.caseIds) {
+            if (profile.isMultimodalChat && id.startsWith('V')) {
+              expect(runner.caseDeadline(id), const Duration(minutes: 3));
+              continue;
+            }
             final reload = ValidationRunner.engineReloadCaseIds.contains(id);
             expect(
               runner.caseDeadline(id),

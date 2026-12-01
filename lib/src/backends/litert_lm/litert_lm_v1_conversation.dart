@@ -386,6 +386,8 @@ final class LiteRtLmV1Turn {
   late final StreamController<String> _chunks;
   late final NativeCallable<_OwnedCallbackN> _callback;
   Pointer<Void> _proxy = nullptr;
+  Pointer<Pointer<Void>> _npuTurn = nullptr;
+  LiteRtLmNpuTurnPlacement? _npuPlacement;
   Pointer<Utf8> _message = nullptr;
   Pointer<Utf8> _extraContext = nullptr;
   bool _cancelled = false;
@@ -424,14 +426,7 @@ final class LiteRtLmV1Turn {
       // Read the thread-local error on this same thread before any other call.
       try {
         _conversation._runtime._check(
-          _conversation._send(
-            _conversation._handle,
-            _message,
-            _extraContext,
-            args,
-            out.value,
-            _proxy,
-          ),
+          _send(args, out.value),
           'conversation_send_message_stream',
         );
       } on LlamaModelException catch (error, stackTrace) {
@@ -446,6 +441,46 @@ final class LiteRtLmV1Turn {
     } finally {
       calloc.free(out);
     }
+  }
+
+  int _send(
+    Pointer<Void> args,
+    Pointer<NativeFunction<_ChunkCallbackN>> callback,
+  ) {
+    final runtime = _conversation._runtime;
+    if (runtime._activeNpuPlacement != null) {
+      final library = runtime._library;
+      _npuTurn = calloc<Pointer<Void>>();
+      _npuTurn.value = library
+          .lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
+            liteRtLmNpuTurnCreateSymbol,
+          )();
+      if (_npuTurn.value == nullptr) {
+        throw liteRtLmNpuPlacementUnsupported(
+          'the runtime could not allocate a placement observation for the turn',
+        );
+      }
+      final send = library.lookupFunction<_NpuStreamSendN, _NpuStreamSendD>(
+        liteRtLmNpuSendStreamSymbol,
+      );
+      return send(
+        _npuTurn.value,
+        _conversation._handle,
+        _message,
+        _extraContext,
+        args,
+        callback,
+        _proxy,
+      );
+    }
+    return _conversation._send(
+      _conversation._handle,
+      _message,
+      _extraContext,
+      args,
+      callback,
+      _proxy,
+    );
   }
 
   /// Requests cancellation without freeing callbacks or waiting for native work.
@@ -524,6 +559,14 @@ final class LiteRtLmV1Turn {
       );
     }
     _finishReason = reason;
+    if (_npuTurn != nullptr) {
+      _npuPlacement = liteRtLmNpuTurnFromWire(
+        library.lookupFunction<
+          Int32 Function(Pointer<Void>),
+          int Function(Pointer<Void>)
+        >(liteRtLmNpuTurnReadSymbol)(_npuTurn.value),
+      );
+    }
     // The sticky allocation-free status is readable only while the proxy is
     // alive, after final+drain. A clean final must not hide an earlier lost copy.
     if (_conversation._proxyHasAllocationFailure(_proxy) != 0) {
@@ -558,6 +601,14 @@ final class LiteRtLmV1Turn {
   }
 
   void _cleanup() {
+    if (_npuTurn != nullptr) {
+      _conversation._runtime._library.lookupFunction<
+        Void Function(Pointer<Pointer<Void>>),
+        void Function(Pointer<Pointer<Void>>)
+      >(liteRtLmNpuTurnDeleteSymbol)(_npuTurn);
+      calloc.free(_npuTurn);
+      _npuTurn = nullptr;
+    }
     if (_proxy != nullptr) _conversation._proxyDelete(_proxy);
     _proxy = nullptr;
     _callback.close();
@@ -567,3 +618,24 @@ final class LiteRtLmV1Turn {
     _extraContext = nullptr;
   }
 }
+
+typedef _NpuStreamSendN =
+    Int Function(
+      Pointer<Void>,
+      Pointer<Void>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Void>,
+      Pointer<NativeFunction<_ChunkCallbackN>>,
+      Pointer<Void>,
+    );
+typedef _NpuStreamSendD =
+    int Function(
+      Pointer<Void>,
+      Pointer<Void>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Void>,
+      Pointer<NativeFunction<_ChunkCallbackN>>,
+      Pointer<Void>,
+    );

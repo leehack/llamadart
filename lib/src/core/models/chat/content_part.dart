@@ -217,6 +217,7 @@ class LlamaToolResultContent extends LlamaContentPart {
   /// Only formats qualified for tool-result content take a non-empty list;
   /// others throw [LlamaUnsupportedException]. Media also need the engine
   /// to report the modality in `LlamaEngineCapabilities.toolResultMedia`.
+  /// On Web, tool-result images require non-empty [LlamaImageContent.bytes].
   /// A video part, a URL-only image, or a nested tool call, tool result or
   /// thinking part is rejected before rendering.
   final List<LlamaContentPart> content;

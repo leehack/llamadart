@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
+
 /// Result returned by [runLocalE2e].
 class LocalE2eResult {
   const LocalE2eResult(this.exitCode, {this.stdout = '', this.stderr = ''});
@@ -436,6 +439,7 @@ const Set<String> _dartWebE2eScenarios = {
   'decision-model-web-smoke',
   'web-lazy-grammar',
   'web-tool-choice-grammar',
+  'web-tool-result-image',
   'web-speech-task-cancel',
   'web-multimodal-embeddings',
   'web-multimodal-embeddings-webgpu',
@@ -884,6 +888,60 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description: 'GGUF exact-answer audio chat smoke',
         ),
       ],
+    ),
+    LocalE2eScenario(
+      name: 'validation-multimodal-chat',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Locked Gemma 4 CPU image/audio chat and projector refusal.',
+      requiresDevice: false,
+      stepsBuilder: (context) {
+        final root = context.projectRoot;
+        final validation = '$root/.dart_tool/validation';
+        final run =
+            '$validation/runs/multimodal-chat-${DateTime.now().microsecondsSinceEpoch}';
+        final bundle = '$run/desktop';
+        return [
+          LocalE2eCommandStep(
+            workingDirectory: root,
+            executable: 'dart',
+            arguments: [
+              'run',
+              'tool/testing/validation.dart',
+              'build',
+              '--target',
+              'desktop',
+              '--profile',
+              'multimodal-chat-gemma4-cpu',
+              '--out',
+              bundle,
+            ],
+            description:
+                'Build the portable validation runner with runtime inventory',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: root,
+            executable:
+                '$bundle/bin/llamadart-validate${Platform.isWindows ? '.exe' : ''}',
+            // Dart's JIT launcher supplies its own native asset search path.
+            environment: const {'LD_LIBRARY_PATH': ''},
+            arguments: [
+              '--profile',
+              'multimodal-chat-gemma4-cpu',
+              '--cache',
+              '$validation/model-cache',
+              '--out',
+              '$run/evidence',
+              if (context.modelPath != null) ...['--model', context.modelPath!],
+              if (context.mmprojPath != null) ...[
+                '--projector',
+                context.mmprojPath!,
+              ],
+            ],
+            description:
+                'Run the native CPU pack with verified model and media inputs',
+          ),
+        ];
+      },
     ),
     LocalE2eScenario(
       name: 'validation-voice-round-trip',
@@ -1978,6 +2036,49 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/webgpu/tool_choice_grammar_e2e_test.dart',
           ],
           description: 'Web ToolChoice grammar enforcement on LFM2.5',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-tool-result-image',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Check Qwen3-VL image tool-result history and handler loops on the '
+          'pinned bridge through direct and worker, CPU Wasm and WebGPU, '
+          'wasm32 and memory64, plus typed refusal on v0.1.74.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        for (final (tag, directory) in [
+          (webBridgeAssetsTag, 'bridge'),
+          ('v0.1.74', 'bridge_legacy'),
+        ])
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+            environment: {
+              'WEBGPU_BRIDGE_ASSETS_TAG': tag,
+              'WEBGPU_BRIDGE_OUT_DIR':
+                  '${context.projectRoot}/build/web_tool_result_image/$directory',
+            },
+            description: 'Fetch WebGPU bridge assets $tag',
+          ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'chrome-webgpu',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            '-r',
+            'expanded',
+            'test/e2e/webgpu/tool_result_media_e2e_test.dart',
+          ],
+          description: 'Web image tool results on Qwen3-VL and legacy refusal',
+          inheritStdio: true,
         ),
       ],
     ),
@@ -3627,6 +3728,7 @@ Future<LocalE2eResult> runLocalE2e(
       'v1.1.0-1',
       'v1.1.0-2',
       'v1.1.0-3',
+      'v1.1.0-4',
     ];
     if (sha.length != 40 ||
         !RegExp(r'^[0-9a-f]{40}$').hasMatch(sha) ||
@@ -3730,6 +3832,14 @@ Future<LocalE2eResult> runLocalE2e(
     return LocalE2eResult(
       64,
       stderr: '--head-path is not supported by ${scenario.name}.\n',
+    );
+  }
+  if (scenario.name == 'validation-multimodal-chat' &&
+      parsed.backendProvided &&
+      parsed.backend != 'cpu') {
+    return const LocalE2eResult(
+      64,
+      stderr: 'validation-multimodal-chat requires the locked CPU backend.\n',
     );
   }
   if (scenario.name == 'tool-result-image-smoke' &&
@@ -4231,6 +4341,31 @@ Future<LocalE2eResult> runLocalE2e(
           'from test/fixtures/bos_eos_prompt_tokens_upstream.json; see '
           'test/e2e/webgpu/bos_eos_prompt_tokens_e2e_test.dart.\n',
     );
+  }
+
+  if (scenario.name == 'web-tool-result-image' && !parsed.dryRun) {
+    final profile =
+        jsonDecode(
+              File(
+                '$root/packages/llamadart_validation/assets/profiles/qwen3vl-gguf-cpu.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    for (final key in ['model', 'projector']) {
+      final fixture = profile[key] as Map<String, dynamic>;
+      final filename = fixture['filename'];
+      final model = File('$root/build/web_tool_result_image/models/$filename');
+      if (!model.existsSync() ||
+          model.lengthSync() != fixture['bytes'] ||
+          '${await sha256.bind(model.openRead()).first}' != fixture['sha256']) {
+        return LocalE2eResult(
+          64,
+          stderr:
+              'NOT_RUN: stage the pinned $filename under '
+              'build/web_tool_result_image/models/ (see doc/testing_matrix.md).\n',
+        );
+      }
+    }
   }
 
   if (scenario.name == 'web-multimodal-embeddings-webgpu' && !parsed.dryRun) {

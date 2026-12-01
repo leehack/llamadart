@@ -103,7 +103,9 @@ or shipping runtimes the app does not use.
   ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly))` on that manager;
   it checks the retained file's recorded length and any stored or supplied
   SHA-256. A manager configured with `appPrivate()` can reuse a prior SHA-256
-  check while the digest, file size and timestamps match its marker. On web the
+  check while the digest, file size and timestamps match its marker. Android
+  can hash on the worker isolate through the native wrapper's optional
+  version 1 file SHA-256 API and uses Dart verification if unavailable. On web the
   default manager's operations throw
   `LlamaUnsupportedException`.
 - For a model the user picks or grants (Android Storage Access Framework,
@@ -249,8 +251,11 @@ or shipping runtimes the app does not use.
   qualify every Qwen artifact/device or release profile; see
   [the platform limits](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android)
   and #1677 / litert-lm-native#51. `ComputeDevice.npu` needs a
-  supporting SoC and bundle, and throws `LlamaUnsupportedException` without
-  one.
+  supporting SoC, bundle, vendor dispatch library, and NPU placement ABI 1
+  from litert-lm-native `v0.20.0-1` or newer. The pinned runtime provides this
+  ABI. Forced NPU throws `LlamaUnsupportedException` with an older custom
+  runtime, when initialization cannot confirm admission, or when a completed
+  turn cannot confirm participation.
 - Budget memory for phones: 1B-3B parameter models, a `contextSize` no larger
   than the app needs, and one loaded model at a time.
 

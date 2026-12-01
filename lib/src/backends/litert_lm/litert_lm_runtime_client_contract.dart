@@ -1,3 +1,4 @@
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/model_params.dart';
 import 'litert_lm_asr_types.dart';
@@ -161,4 +162,21 @@ abstract interface class LiteRtLmRuntimeClientContract {
 
   /// Releases only settled native owners; failure must preserve quarantine.
   void dispose();
+}
+
+/// Optional observation for clients with an NPU placement capability probe.
+abstract interface class LiteRtLmNpuPlacementClient {
+  /// The latest preflight and send observation for an NPU request.
+  LiteRtLmNpuPlacementReport? get npuPlacement;
+}
+
+/// Reads placement from clients that implement the optional observation.
+extension LiteRtLmRuntimePlacement on LiteRtLmRuntimeClientContract {
+  /// Null for clients without placement evidence.
+  LiteRtLmNpuPlacementReport? get reportedNpuPlacement {
+    final client = this;
+    return client is LiteRtLmNpuPlacementClient
+        ? (client as LiteRtLmNpuPlacementClient).npuPlacement
+        : null;
+  }
 }

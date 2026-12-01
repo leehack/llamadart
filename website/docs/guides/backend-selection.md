@@ -34,9 +34,11 @@ Terms such as runtime and backend module are defined in the
   your app mainly needs text generation or chat on mobile or web.
 - On desktop, GGUF / llama.cpp is usually the more complete production runtime
   unless your product specifically ships LiteRT-LM bundles.
-- On Android, benchmark LiteRT-LM `gpu` and `npu` separately when the model and
-  device support them. NPU is a LiteRT-LM deployment path, not a general
-  replacement for GGUF/Vulkan.
+- On Android, benchmark LiteRT-LM `cpu`, `gpu`, and `npu` separately when the
+  model and device support them. See
+  [Pixel Tensor LiteRT-LM measurements](./performance-tuning#litert-lm-on-pixel-tensor-devices)
+  for the latency and throughput trade-off when choosing `ComputeDevice.cpu`
+  or `auto`. NPU applies to LiteRT-LM bundles.
 - If both formats exist for your model, [measure](#measure-before-choosing)
   before choosing.
 - Log `engine.getBackendName()` so support reports name the actual runtime.
@@ -184,11 +186,16 @@ The [load report](../configuration/runtime-parameters#inspect-the-selected-confi
 also reports a completed LiteRT-LM GPU-to-CPU retry.
 
 Native LiteRT-LM starts its runtime on the first call that needs it, such as
-the first generation or `tokenize`, so a GPU or NPU delegate that fails to
-start throws `LlamaUnsupportedException` there rather than from the load. The
-runtime does not say why it could not start, so under `gpu` or `npu` a
-corrupt or truncated `.litertlm` file throws the same exception, whose
-message names both causes. Under `auto`, a GPU engine that fails to start is
+the first generation or `tokenize`. An explicit GPU that fails to start
+throws `LlamaUnsupportedException` at that point. An explicit NPU requires
+NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer to confirm
+admission during initialization. The pinned runtime provides this ABI. After
+upgrading llamadart, an explicit NPU request on an older custom runtime now
+throws `LlamaUnsupportedException` and prevents silent CPU fallback. Dart
+holds output until the runtime confirms participation at turn completion.
+A cancelled NPU turn releases no output. A CPU-only or unverified turn throws
+`LlamaUnsupportedException`.
+Under `auto`, a GPU engine that fails to start is
 retried on the CPU with a `LlamaLogLevel.warn` record, and
 `getBackendName()` then reports `LiteRT-LM cpu`; if the CPU engine fails too,
 the GPU error is thrown, as `LlamaModelException` when the runtime reports no

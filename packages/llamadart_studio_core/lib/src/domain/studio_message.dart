@@ -259,6 +259,7 @@ class StudioTurnMetrics {
     required this.generatedTokens,
     required this.elapsedMs,
     required this.decodeElapsedMs,
+    this.hasRuntimeTokenCount = false,
     this.promptTokens,
     this.firstTokenLatencyMs,
     this.reachedTokenLimit = false,
@@ -266,8 +267,11 @@ class StudioTurnMetrics {
     this.backendLabel,
   });
 
-  /// Number of completion tokens generated.
+  /// Runtime completion tokens, or a fallback count when unavailable.
   final int generatedTokens;
+
+  /// Whether [generatedTokens] is a runtime token count for the whole turn.
+  final bool hasRuntimeTokenCount;
 
   /// Total wall-clock turn duration in milliseconds.
   final int elapsedMs;
@@ -303,6 +307,7 @@ class StudioTurnMetrics {
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'generatedTokens': generatedTokens,
+      if (hasRuntimeTokenCount) 'hasRuntimeTokenCount': true,
       'elapsedMs': elapsedMs,
       'decodeElapsedMs': decodeElapsedMs,
       if (promptTokens != null) 'promptTokens': promptTokens,
@@ -318,6 +323,7 @@ class StudioTurnMetrics {
   factory StudioTurnMetrics.fromJson(Map<String, Object?> json) {
     return StudioTurnMetrics(
       generatedTokens: (json['generatedTokens'] as num?)?.toInt() ?? 0,
+      hasRuntimeTokenCount: json['hasRuntimeTokenCount'] == true,
       elapsedMs: (json['elapsedMs'] as num?)?.toInt() ?? 0,
       decodeElapsedMs: (json['decodeElapsedMs'] as num?)?.toInt() ?? 0,
       promptTokens: (json['promptTokens'] as num?)?.toInt(),

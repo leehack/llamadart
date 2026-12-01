@@ -35,6 +35,9 @@ cd basic_app
 dart pub get
 dart run
 
+# Prefill exactly 256 IDs on a native CPU GGUF
+dart run bin/llamadart_token_prefill_example.dart /path/to/model.gguf 256
+
 # Embedding demo
 dart run bin/llamadart_embedding_example.dart -i "hello world"
 
@@ -105,6 +108,12 @@ template/thinking controls, tool-result `content`, `ToolChoice.required` and
 ([#1152](https://github.com/leehack/llamadart/issues/1152)). Automatic tool
 loops run only when the load-time token-count probes pass; see
 [Tool calling](https://llamadart.leehack.com/docs/guides/tool-calling#runtime-notes).
+
+For image tool results with a Qwen3-VL GGUF and vision projector, return
+`LlamaToolOutput(content: [LlamaImageContent(bytes: photo)], output: 'ok')`
+from the tool handler when `engine.capabilities` reports image tool results.
+The same handler works with qualifying Web bridge assets. See
+[Tool-result media](https://llamadart.leehack.com/docs/guides/tool-calling#tool-result-media).
 
 ### 3. API Server (`llamadart_server/`)
 A Relic-based HTTP server example showing:

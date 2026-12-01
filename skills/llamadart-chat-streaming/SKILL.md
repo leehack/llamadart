@@ -18,6 +18,11 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
+- For explicit Android LiteRT-LM NPU, output is buffered until the completed
+  turn confirms NPU participation. Cancelled NPU turns release no output.
+  Failed admission or missing participation raises `LlamaUnsupportedException`.
+  Read the latest observation from
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement`.
 - With Gemma 4 tools enabled, ordinary prose before a loose JSON call can
   stream immediately. A potential JSON tool suffix is held while it is ambiguous.
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected
@@ -40,6 +45,12 @@ modalities and speculative strategies before offering them.
     the chat template, except on LiteRT-LM Web, which sends the prompt as one
     user turn through the bundle's template (`@litert-lm/core@0.20.0` has no
     raw streaming route), so never pass it a `chatTemplate()`-rendered prompt.
+  - `engine.generateFromTokens(ids)` for exact vocabulary IDs on native
+    llama.cpp decoder-only GGUFs. Check `supportsTokenPromptGeneration`. The
+    caller supplies any BOS or other special IDs. For an exact prefill
+    measurement, set `GenerationParams(maxTokens: 0, reusePromptPrefix: false)`,
+    drain the stream, and read `getPerformanceContext().promptEvalTokens`.
+    Speculation, Web and LiteRT-LM throw `LlamaUnsupportedException`.
 - Opt in with the portable `LlamaBackend.withTextHistory()` factory, or the
   direct Web `LiteRtLmBackend.withTextHistory()` factory, for ordered
   system/user/assistant text through
@@ -224,11 +235,15 @@ modalities and speculative strategies before offering them.
   DRY window and temperature. If those bounds cannot guarantee a finite
   candidate, generation throws `LlamaArgumentException` before decoding.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
-- Native llama.cpp automatically checks a shortlist for eligible strict
-  grammars with ordinary `topK` 1–64 and at least 131,072 vocabulary tokens
-  when the loaded runtime exports the wrapper introduced in v1.1.0-3.
-  Grammar falls back to the full vocabulary when the shortlist cannot be
-  certified. Selection and seeded sampling keep their existing semantics.
+- Native llama.cpp checks a shortlist for eligible strict grammars with at
+  least 131,072 vocabulary tokens when the runtime exports the wrapper from
+  v1.1.0-3. With `temp <= 0` and typical sampling, XTC and dynamic temperature
+  disabled, it checks only the highest-logit candidate at any `topK`. Other
+  eligible requests use the ordinary shortlist for `topK` 1–64. Grammar falls
+  back to the full vocabulary when certification fails. For structured output
+  on large vocabularies, prefer `temp: 0` when deterministic generation is
+  acceptable. Structural JSON positions often admit too few candidates to
+  certify a stochastic `topK > 1` shortlist.
 - Check `(await engine.capabilities).supportsTokenLogprobs` before setting
   `GenerationParams(topLogprobs: n)` (0 to 20) on native llama.cpp. They are
   raw-distribution values, before logit bias, penalties, grammar and

@@ -3,7 +3,7 @@
 The public lazy facade, default service probes and speech worker now share
 ABI-aware discovery. Public production selection now admits C API 1.0.x and 1.1.x;
 unknown/future versions remain unsupported. The native hook and Apple companion
-source pin `v0.20.0` (upstream `95df4c2a`, C API 1.1.0). The upstream
+source pin `v0.20.0-1` (upstream `95df4c2a`, C API 1.1.0). The upstream
 step-zero reset fix replaces the recurrent-state and macOS lookahead carries,
 and iOS Metal uses a statically registered accelerator. The spatial-tensor
 staging carry and the Android Dawn rollbacks remain in the owner build. See the

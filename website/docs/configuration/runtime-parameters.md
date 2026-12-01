@@ -312,9 +312,12 @@ Native LiteRT-LM reports a provisional selection through deferred
 initialization, including an automatic GPU-to-CPU retry. Read the report again
 after a successful generation or tokenizer call to see the final selection.
 LiteRT-LM reports a thread count only when a nonzero count was applied to a CPU
-engine. It has no batch thread count. An NPU report includes
-`devicePlacementUnverified` because the runtime cannot confirm accelerator
-placement and inference may run on CPU ([#2398](https://github.com/leehack/llamadart/issues/2398)).
+engine. It has no batch thread count. For explicit NPU, read
+`LlamaLoadReport.liteRtLmNpuPlacement` for compilation and turn evidence. An
+`admitted` engine compiled at least one NPU partition for the primary text
+model. A `participated` turn observed NPU execution in a successful send.
+A turn can use other devices for some work, including vision or audio. Until
+admission is established, the load report includes `devicePlacementUnverified`.
 
 ## LiteRT-LM runtime controls
 

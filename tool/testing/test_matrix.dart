@@ -126,6 +126,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Real-model qualification; see doc/cross_platform_validation.md for bundles and cloud lifecycle.',
   ),
   TestMatrixRow(
+    id: 'validation-multimodal-chat',
+    tier: 'platform',
+    mode: 'opt-in; local model-backed',
+    covers:
+        'Gemma 4 CPU image and audio chat, text-only controls, and typed projector refusals and recovery',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario validation-multimodal-chat',
+    useWhen:
+        'Public native chat media, projector lifecycle or multimodal journal grading changes.',
+  ),
+  TestMatrixRow(
     id: 'validation-speech',
     tier: 'platform',
     mode: 'opt-in; local model-backed',
@@ -563,7 +574,8 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         '--benchmark-max-tokens 32 --draft-token-max 1',
     useWhen:
         'Omit --draft-model-path for a target with embedded MTP. The smoke '
-        'exits nonzero and reports the error in JSON if the MTP turn fails. '
+        'exits nonzero and reports a typed JSON error if the MTP turn fails '
+        'or the drafter runs and proposes zero tokens. '
         'Run locally before the llama-cpp-speculative-benchmark row.',
   ),
   TestMatrixRow(
@@ -1063,6 +1075,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'or bridge pin changes. Stage '
         'build/web_tool_choice_grammar/config.json as doc/testing_matrix.md '
         'describes.',
+  ),
+  TestMatrixRow(
+    id: 'web-tool-result-image',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Qwen3-VL red/blue tool-result history and handler loops through '
+        'pinned-asset direct and worker, WebGPU and CPU Wasm, wasm32 and '
+        'memory64; media limits, runtime placement and a v0.1.74 typed refusal',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-tool-result-image',
+    useWhen:
+        'Web tool-result media, multimodal completion transport or bridge '
+        'capability changes. Stage the pinned model and projector as '
+        'doc/testing_matrix.md describes.',
   ),
   TestMatrixRow(
     id: 'web-speech-task-cancel',

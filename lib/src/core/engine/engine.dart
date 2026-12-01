@@ -330,6 +330,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       supportsIgnoreEos: generation.ignoreEos,
       samplerControls: Set.unmodifiable(generation.samplerControls),
       supportsTokenLogprobs: generation.tokenLogprobs,
+      supportsTokenPromptGeneration:
+          candidate is BackendTokenPromptGeneration &&
+          generation.tokenPromptGeneration,
       speculativeDecodingStrategies: Set.unmodifiable(
         generation.speculativeDecodingStrategies,
       ),
@@ -2122,12 +2125,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     return _generationCancellation.request((request) {
       Stream<LlamaCompletionChunk> chunks() async* {
         _ensureReady();
-        final structuredChat = backend;
-        if (structuredChat is BackendChatMessageValidation) {
-          (structuredChat as BackendChatMessageValidation).validateChatMessages(
-            messages,
-          );
-        }
+        _validateBackendChatMessages(messages);
         _rejectUnsupportedToolMedia(messages);
         await _rejectUnsupportedVideoInput(
           messages.expand((message) => message.parts),
@@ -2177,6 +2175,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           includeTokenCount: false,
           keepChatMarker: chatMediaMarker != null,
         );
+        // Rendering awaits metadata. Revalidate mutable tool-result content
+        // before extracting the media that will reach the backend.
+        if (toolResultMediaIn(messages).isNotEmpty) {
+          _validateBackendChatMessages(messages);
+        }
         final plan = ChatCompletionRequestPlanner.build(
           backend: backend,
           templateResult: result,
@@ -2495,6 +2498,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     bool renderRuntimePrompt = false,
   }) async {
     _ensureReady(requireContext: false);
+    if (renderRuntimePrompt && toolResultMediaIn(messages).isNotEmpty) {
+      _validateBackendChatMessages(messages);
+    }
     _rejectUnsupportedToolMedia(messages);
     await _rejectUnsupportedToolResultMedia(messages);
     final runtimePromptTokenizer = runtimePromptTokenizerOf(backend);
@@ -2523,6 +2529,15 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       keepChatMarker: keepChatMarker,
       renderRuntimePrompt: renderRuntimePrompt,
     );
+  }
+
+  void _validateBackendChatMessages(List<LlamaChatMessage> messages) {
+    final candidate = backend;
+    if (candidate is BackendChatMessageValidation) {
+      (candidate as BackendChatMessageValidation).validateChatMessages(
+        messages,
+      );
+    }
   }
 
   void _rejectUnsupportedToolMedia(List<LlamaChatMessage> messages) {
@@ -2562,9 +2577,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final names = missing.map((type) => type.name).join(' and ');
     throw LlamaUnsupportedException(
       'Tool-result $names in LlamaToolResultContent.content '
-      '${missing.length == 1 ? 'is' : 'are'} unsupported here: it needs '
-      'native llama.cpp with a loaded multimodal projector that takes '
-      '$names, and only images are qualified. Check '
+      '${missing.length == 1 ? 'is' : 'are'} unsupported here. '
+      'Tool-result images need a loaded multimodal projector with vision '
+      'on native llama.cpp or WebGPU. WebGPU requires bridge assets '
+      'v0.1.75+ exposing supportsVision() and '
+      'getCompletionCapabilities().lazyGrammar. Check '
       'LlamaEngineCapabilities.toolResultMedia, or return the result '
       'without media.',
     );
@@ -2596,9 +2613,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     String prompt, {
     GenerationParams params = const GenerationParams(),
     List<LlamaContentPart>? parts,
-  }) {
-    final zone = Zone.current;
-    final operation = observers.isEmpty
+  }) => _generateRaw(
+    prompt,
+    params: params,
+    parts: parts,
+    operation: observers.isEmpty
         ? null
         : LlamaTextCompletionOperation(
             model: _observedModel,
@@ -2606,7 +2625,54 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             prompt: prompt,
             params: params,
             parts: parts,
-          );
+          ),
+  );
+
+  /// Streams a text completion from exactly the supplied [tokenIds].
+  ///
+  /// The IDs are copied when called and must belong to the loaded model's
+  /// vocabulary. Supply any BOS, EOS or other special IDs the prompt needs.
+  /// This method applies no chat template, tokenization or automatic tokens.
+  /// An empty list or an invalid ID throws [LlamaArgumentException] on the
+  /// stream. A prompt longer than the allocated context throws
+  /// [LlamaContextException]. A prompt that fills it leaves no room to decode.
+  ///
+  /// Set [GenerationParams.maxTokens] to zero to prefill without sampling or
+  /// emitting text. Set [GenerationParams.reusePromptPrefix] to false to
+  /// evaluate every prompt ID even when the context contains a shared prefix.
+  ///
+  /// Built-in support requires native llama.cpp with a decoder-only model. Check
+  /// [LlamaEngineCapabilities.supportsTokenPromptGeneration]. Unsupported
+  /// backends and requests that enable speculative decoding throw
+  /// [LlamaUnsupportedException] on the stream.
+  Stream<String> generateFromTokens(
+    List<int> tokenIds, {
+    GenerationParams params = const GenerationParams(),
+  }) {
+    final snapshot = List<int>.unmodifiable(tokenIds);
+    return _generateRaw(
+      null,
+      tokenIds: snapshot,
+      params: params,
+      operation: observers.isEmpty
+          ? null
+          : LlamaTokenCompletionOperation(
+              model: _observedModel,
+              runtime: _observedRuntime,
+              promptTokenCount: snapshot.length,
+              params: params,
+            ),
+    );
+  }
+
+  Stream<String> _generateRaw(
+    String? prompt, {
+    List<int>? tokenIds,
+    required GenerationParams params,
+    required LlamaOperation? operation,
+    List<LlamaContentPart>? parts,
+  }) {
+    final zone = Zone.current;
     final logprobs = params.topLogprobs == null
         ? null
         : TokenLogprobCollector(retain: true);
@@ -2620,27 +2686,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         }
       }
 
-      if (operation == null) {
-        return _generate(
-          prompt,
-          params: params,
-          parts: parts,
-          onLimit: recordLimit,
-          logprobs: logprobs,
-          request: request,
-        );
-      }
       LlamaGenerationUsage? usage;
+      final stream = _generate(
+        prompt,
+        tokenIds: tokenIds,
+        params: params,
+        parts: parts,
+        onLimit: recordLimit,
+        onUsage: operation == null ? null : (reported) => usage = reported,
+        logprobs: logprobs,
+        request: request,
+      );
+      if (operation == null) return stream;
       return observeStream(
-        _generate(
-          prompt,
-          params: params,
-          parts: parts,
-          onLimit: recordLimit,
-          onUsage: (reported) => usage = reported,
-          logprobs: logprobs,
-          request: request,
-        ),
+        stream,
         observers: observers,
         zone: zone,
         operation: operation,
@@ -2692,7 +2751,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// With [chatMediaMarker], [prompt] is one a chat template rendered with
   /// that marker, for a backend that takes it apart from a caller's prompt.
   Stream<String> _generate(
-    String prompt, {
+    String? prompt, {
+    List<int>? tokenIds,
     GenerationParams params = const GenerationParams(),
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
@@ -2708,9 +2768,37 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final requestEpoch = _modelEpoch;
     var reachedBackend = false;
     try {
-      await _rejectUnsupportedVideoInput(parts ?? const <LlamaContentPart>[]);
+      final candidate = backend;
+      if (tokenIds != null) {
+        final supported =
+            candidate is BackendTokenPromptGeneration &&
+            (await _generationCapabilities()).tokenPromptGeneration;
+        if (request.isCancelled()) return;
+        if (_modelEpoch != requestEpoch) {
+          throw LlamaStateException(
+            'The model changed during generation setup.',
+          );
+        }
+        if (!supported) {
+          throw LlamaUnsupportedException(
+            '${await _backendNameOf(candidate)} does not support token prompt '
+            'generation. Built-in support requires native llama.cpp with a '
+            'decoder-only model.',
+          );
+        }
+        if (params.isSpeculativeDecodingEnabled) {
+          throw LlamaUnsupportedException(
+            'Token prompt generation does not support speculative decoding. '
+            'Disable it in GenerationParams.',
+          );
+        }
+      } else {
+        await _rejectUnsupportedVideoInput(parts ?? const <LlamaContentPart>[]);
+      }
       if (request.isCancelled()) return;
-      final draftParams = await _resolveDraftModel(params, request);
+      final draftParams = tokenIds == null
+          ? await _resolveDraftModel(params, request)
+          : params;
       if (draftParams == null) return;
       final resolvedParams = _snapshotLogitBias(draftParams);
       final samplerControls = requestedSamplerControls(resolvedParams);
@@ -2732,7 +2820,6 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       _ensureReady();
 
       try {
-        final candidate = backend;
         reachedBackend = true;
         _beginContextCall(requestContext, requestEpoch);
         if (includePromptInPenalties &&
@@ -2743,11 +2830,17 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             'The loaded runtime no longer supports grammar with prompt penalties.',
           );
         }
-        final stream = includePromptInPenalties
+        final stream = tokenIds != null
+            ? (candidate as BackendTokenPromptGeneration).generateFromTokens(
+                requestContext,
+                tokenIds,
+                resolvedParams,
+              )
+            : includePromptInPenalties
             ? (candidate as BackendPromptPenaltyGeneration)
                   .generateWithPromptPenalties(
                     _contextHandle!,
-                    prompt,
+                    prompt!,
                     resolvedParams,
                     mediaMarker: chatMediaMarker,
                     parts: parts,
@@ -2756,14 +2849,14 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                   candidate is BackendChatPromptGeneration
             ? (candidate as BackendChatPromptGeneration).generateChatPrompt(
                 _contextHandle!,
-                prompt,
+                prompt!,
                 resolvedParams,
                 mediaMarker: chatMediaMarker,
                 parts: parts,
               )
             : backend.generate(
                 _contextHandle!,
-                prompt,
+                prompt!,
                 resolvedParams,
                 parts: parts,
               );
@@ -4686,8 +4779,9 @@ final Expando<List<LlamaGeneratedTokenLogprobs>> _rawTokenLogprobs =
 BackendGenerationLimit? rawGenerationLimit(Stream<String> generation) =>
     _rawGenerationLimits[generation];
 
-/// The token log-probabilities of a [LlamaEngine.generate] stream that
-/// set `GenerationParams.topLogprobs`, or null for any other stream.
+/// The token log-probabilities of a [LlamaEngine.generate] or
+/// [LlamaEngine.generateFromTokens] stream that set
+/// `GenerationParams.topLogprobs`, or null for any other stream.
 ///
 /// Read the original stream's list while it runs: it grows as bytes arrive,
 /// in generation order, and holds every generated token once the stream is

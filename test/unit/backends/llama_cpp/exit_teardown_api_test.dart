@@ -615,7 +615,6 @@ void main() {
       expect(calls.decode(context, batch), _statusException);
       expect(calls.encode(context, batch), _statusException);
       calls.synchronize(context);
-      expect(calls.samplerSample(sampler, context, -1), LLAMA_TOKEN_NULL);
       calls.samplerAccept(sampler, 1);
       expect(
         calls.samplerInitGrammarLazyPatterns(
@@ -654,6 +653,25 @@ void main() {
       for (final object in <Pointer<NativeType>>[model, context, vocab]) {
         calls.failures.ensureUsable(object, 'This object');
       }
+    });
+
+    test('a bare LLAMA_TOKEN_NULL is a typed inference error', () {
+      exitThrows = false;
+      final calls = tracked(isWindows: true);
+
+      expect(
+        () => calls.samplerSample(sampler, context, -1),
+        throwsA(
+          isA<LlamaInferenceException>()
+              .having(
+                (error) => error.message,
+                'message',
+                'llama_sampler_sample returned no valid token (LLAMA_TOKEN_NULL).',
+              )
+              .having((error) => error.details, 'details', isNull),
+        ),
+      );
+      calls.failures.ensureUsable(context, 'This context');
     });
 
     test('routes the calls that used to reach an upstream function that '

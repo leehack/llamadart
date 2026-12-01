@@ -39,9 +39,9 @@ void main() {
       'consumer_pubspec_sha256': 'a' * 64,
       'hook_sha256': 'a' * 64,
       'selector_sha256': 'a' * 64,
-      'native_tag': 'v1.1.0-3',
+      'native_tag': 'v1.1.0-4',
       'native_archive_sha256':
-          '7c2d4ce53fab144c35445160ee759022f4c3ac0980a520c32830b33afc67a917',
+          '6a95c5e73c4061e43bfd8295cbf4eeb27731db588ab374da3f98baa837154e56',
       'archive_libraries': archive,
       'packaging_selection': selection,
       'libraries': {
@@ -95,11 +95,17 @@ void main() {
         consumerCpuProfile: profile,
         consumerPlanHash: plan.hash,
       );
-      expect(read(good)['native_tag'], 'v1.1.0-3');
+      expect(read(good)['native_tag'], 'v1.1.0-4');
       for (final bad in [
         {...good, 'source_dirty': true},
         {...good, 'consumer_pubspec_sha256': ''},
         {...good, 'native_tag': 'v0.8.0-1'},
+        {
+          ...good,
+          'native_tag': 'v1.1.0-3',
+          'native_archive_sha256':
+              '7c2d4ce53fab144c35445160ee759022f4c3ac0980a520c32830b33afc67a917',
+        },
         {
           ...good,
           'native_tag': 'v1.1.0-2',

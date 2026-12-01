@@ -458,6 +458,32 @@ void main() {
     }
   });
 
+  test('Web tool-result image is a documented local-only matrix row', () async {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-tool-result-image',
+    );
+    expect(row.mode, 'local-only');
+    expect(
+      row.covers,
+      allOf(contains('CPU Wasm'), contains('memory64'), contains('v0.1.74')),
+    );
+    final command = row.command.split(' ');
+    expect(command.take(3), ['dart', 'run', 'tool/testing/run_local_e2e.dart']);
+    final result = await runLocalE2e([
+      ...command.skip(3),
+      '--dry-run',
+    ], projectRoot: '/repo');
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      contains('test/e2e/webgpu/tool_result_media_e2e_test.dart'),
+    );
+    expect(
+      File('doc/testing_matrix.md').readAsStringSync(),
+      contains('## Web image tool results'),
+    );
+  });
+
   test('Web tool-choice matrix row fetches pinned and legacy assets then runs '
       'the suite', () async {
     final row = testMatrixRows.singleWhere(

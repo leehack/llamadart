@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/config/compute_device.dart';
 import '../../core/models/inference/model_params.dart';
@@ -21,6 +22,7 @@ import 'litert_lm_bundle_template.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_finish_reason.dart';
 import 'litert_lm_native_settlement.dart';
+import 'litert_lm_npu_placement.dart';
 import 'litert_lm_runtime.dart' as legacy;
 import 'litert_lm_runtime_client_contract.dart';
 import 'litert_lm_sampler_params.dart';
@@ -160,6 +162,8 @@ final class LiteRtLmV1Runtime {
   _V1EngineCreationResources? _pendingCreation;
   Pointer<Void> _engine = nullptr;
   ComputeDevice? _engineBackend;
+  LiteRtLmNpuPlacementReport? _activeNpuPlacement;
+  LiteRtLmNpuPlacementReport? _lastNpuPreflight;
   bool _engineSpeculativeDecoding = false;
   bool _disposed = false;
   LiteRtLmV1Conversation? _conversation;

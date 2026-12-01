@@ -157,11 +157,11 @@ Pick targeted rows based on the touched surface:
 | Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
-| Chat template, parser, tools, thinking extraction | `template-parity`, `llama-cpp-chat-template-smoke`, `gguf-chat-features-smoke`, `litert-lm-chat-features-smoke`, `web-tool-choice-grammar` (Web LFM2), `web-bos-eos-prompt-tokens` (Web BOS/EOS prompts) |
+| Chat template, parser, tools, thinking extraction | `template-parity`, `llama-cpp-chat-template-smoke`, `gguf-chat-features-smoke`, `litert-lm-chat-features-smoke`, `web-tool-choice-grammar` (Web LFM2), `web-tool-result-image` (Web Qwen3-VL), `web-bos-eos-prompt-tokens` (Web BOS/EOS prompts) |
 | Tool-result media (`LlamaToolResultContent.content`, `LlamaToolOutput`) | `root-vm`, `tool-result-image-smoke`, validation `qwen3vl-gguf-cpu` / `-metal` (`M01`) |
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
-| Web bridge bootstrap or interop | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar` |
+| Web bridge bootstrap or interop | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
 | WebGPU multimodal | `webgpu-multimodal-regression`, `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
 | Web microphone recorder (`record` bump, permission or interruption handling) | `web-microphone-lifecycle`, `chat-app-web-microphone-device-smoke` for real hardware |
 | Large WebGPU GGUF / wasm64 selection | `gemma4-webgpu-mem64` |
@@ -777,8 +777,9 @@ audio bytes.
 
 `gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
 `--draft-model-path`. Inspect the JSON for plain output and either MTP output
-or an MTP error. The command can exit successfully after reporting an MTP
-error, so use it for manual inspection. For MTP and n-gram performance
+or an MTP error. Omit the drafter path for a target with embedded MTP.
+The smoke exits nonzero with a typed JSON error when the MTP turn fails
+or the drafter runs and proposes zero tokens. For MTP and n-gram performance
 numbers, use `llama-cpp-speculative-benchmark` with
 `--speculative-cases draft-mtp,ngram-simple`, which supersedes the older
 env-var-driven benchmark script. Like every `local-only` row, neither runs in CI.
@@ -855,6 +856,9 @@ When an agent creates or updates a PR:
 The executable quick suite and provider commands are documented in the
 [cross-platform validation runbook](cross_platform_validation.md). Discover the
 model-free `validation-harness` and opt-in `validation-model-core` matrix rows.
+Use `validation-multimodal-chat` for the locked native CPU Gemma 4 image/audio
+pack. The [runbook](cross_platform_validation.md#catalog-17-multimodal-chat)
+records the scenario arguments and evidence scope.
 
 
 ### LiteRT-LM public utility preservation
@@ -1567,7 +1571,7 @@ it produces no qualification result. Before real local execution set all four:
 - `LLAMADART_DEFAULT_AOT_EXPECTED_NATIVE_TAG` must match the source pin. The
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
-  `v1.1.0-2` and `v1.1.0-3`.
+  `v1.1.0-2`, `v1.1.0-3` and `v1.1.0-4`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.
@@ -1786,6 +1790,34 @@ metadata, so this scenario fails on them. Stage
 Copy the models beside it. Each must be a fixture model whose SHA-256 matches
 (OLMoE and TranslateGemma exceed what the Wasm core loads comfortably). The
 runner fetches the pinned assets into `bridge/` and uses `chrome-webgpu`.
+
+## Web image tool results
+
+`web-tool-result-image` checks a red and a blue image in existing tool
+history and through `ChatSession.sendWithTools`. It checks direct and worker
+execution, WebGPU and CPU Wasm, and wasm32 and memory64. The v0.1.74 control
+loads the vision projector and requires typed refusal before any completion.
+
+Stage `Qwen3-VL-2B-Instruct-Q8_0.gguf` and
+`mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf` under
+`build/web_tool_result_image/models/`. The runner checks both against the
+size and SHA-256 in `packages/llamadart_validation/assets/profiles/qwen3vl-gguf-cpu.json`
+before fetching the pinned and legacy bridge assets. It uses
+`chrome-webgpu`; WebGPU rows require a working adapter. On macOS, a
+`CHROME_EXECUTABLE` wrapper can pass `--use-angle=metal` to Chrome.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --list
+dart run tool/testing/run_local_e2e.dart --scenario web-tool-result-image --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario web-tool-result-image
+```
+
+The suite checks actual runtime placement and logs the assets, model, browser,
+answers and media limits. The wasm32 rows use JavaScript-backed staging for the
+1.83 GB model and 445 MB projector. The CPU Wasm rows select CPU explicitly
+with zero GPU layers and use its thread-dependent cap. WebGPU uses the pinned
+bridge's 256-token cap. A fallback to another runtime or memory mode fails the
+requested matrix row.
 
 ## Web tool-choice grammar
 

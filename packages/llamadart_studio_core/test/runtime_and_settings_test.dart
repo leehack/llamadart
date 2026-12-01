@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'package:test/test.dart';
@@ -11,7 +13,43 @@ import 'studio_test_fakes.dart';
 const int _mib = 1024 * 1024;
 const int _gib = 1024 * _mib;
 
+class _LlamaCppSpeculativeBackend extends FakeSpeculativeFallbackBackend
+    implements BackendRuntimeIdentity {
+  @override
+  LlamaRuntime get runtime => LlamaRuntime.llamaCpp;
+}
+
 void main() {
+  group('Qwen3.5 0.8B catalog pin', () {
+    const source =
+        'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/'
+        '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0';
+    final model = CuratedModelCatalog.byId('qwen3.5-0.8b-q4-k-m')!;
+
+    test('pins weights and records the combined download size', () {
+      const url = '$source/Qwen3.5-0.8B-Q4_K_M.gguf?download=true';
+      expect(model.sourceUri, url);
+      expect(model.webSourceUri ?? model.sourceUri, url);
+      expect(model.sizeBytes, 532517120 + 204987232);
+      expect(
+        model.sha256,
+        'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
+      );
+    });
+
+    test('pins the matching projector and records its size', () {
+      const url = '$source/mmproj-F16.gguf?download=true';
+      final projector = model.projectorCompanion!;
+      expect(projector.sourceUri, url);
+      expect(projector.webSourceUri ?? projector.sourceUri, url);
+      expect(projector.sizeBytes, 204987232);
+      expect(
+        projector.sha256,
+        '56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453',
+      );
+    });
+  });
+
   group('StateStore', () {
     test('deduplicates equal states and emits sliced updates', () async {
       final store = StateStore<int>(1);
@@ -71,6 +109,45 @@ void main() {
       expect(restored.siblingIdsOf('a1'), <String>['a1', 'a2']);
       expect(codec.encodeMarkdown(restored), contains('First reply'));
     });
+
+    for (final (label, extraMetrics, footer) in const [
+      (
+        'retains TTFT for legacy metrics',
+        {'firstTokenLatencyMs': 40},
+        '\n_TTFT 40 ms_\n',
+      ),
+      ('omits an empty legacy metrics footer', <String, Object?>{}, ''),
+      (
+        'shows throughput and count for runtime metrics',
+        {'hasRuntimeTokenCount': true, 'firstTokenLatencyMs': 40},
+        '\n_12.0 tok/s · TTFT 40 ms · 12 tokens_\n',
+      ),
+    ]) {
+      test('Markdown export $label', () {
+        const codec = StudioConversationCodec();
+        final conversation = codec.decodeJson(
+          jsonEncode({
+            'nodes': [
+              {
+                'id': 'a1',
+                'role': 'assistant',
+                'text': 'Reply',
+                'metrics': {
+                  'generatedTokens': 12,
+                  'elapsedMs': 1200,
+                  'decodeElapsedMs': 1000,
+                  ...extraMetrics,
+                },
+              },
+            ],
+          }),
+        );
+        expect(
+          codec.encodeMarkdown(conversation),
+          endsWith('## Assistant\n\nReply\n$footer'),
+        );
+      });
+    }
   });
 
   group('StudioSettings runtime param mapping', () {
@@ -608,7 +685,7 @@ void main() {
       final dummyFile = File('${tempDir.path}/gemma-4-test.gguf')
         ..writeAsBytesSync(<int>[0x47, 0x47, 0x55, 0x46]);
 
-      final backend = FakeSpeculativeFallbackBackend()
+      final backend = _LlamaCppSpeculativeBackend()
         ..speculativeFailure = failure
         ..architecture = architecture;
       final port = DirectLlamaInferencePort(backend: backend);
@@ -632,18 +709,19 @@ void main() {
       return (port, backend);
     }
 
-    StudioTurnRequest textRequest() => StudioTurnRequest(
-      history: <StudioMessage>[
-        StudioMessage(
-          id: 'u1',
-          role: StudioRole.user,
-          text: 'hi',
-          createdAt: DateTime.utc(2026, 1, 1),
-        ),
-      ],
-      settings: settings,
-      systemPrompt: '',
-    );
+    StudioTurnRequest textRequest({StudioSettings? turnSettings}) =>
+        StudioTurnRequest(
+          history: <StudioMessage>[
+            StudioMessage(
+              id: 'u1',
+              role: StudioRole.user,
+              text: 'hi',
+              createdAt: DateTime.utc(2026, 1, 1),
+            ),
+          ],
+          settings: turnSettings ?? settings,
+          systemPrompt: '',
+        );
 
     test(
       'streamTurn reports a typed MTP failure before the plain retry',
@@ -664,50 +742,62 @@ void main() {
             .single
             .result;
         expect(completed.text, 'hello');
+
+        final plainEvents = await port
+            .streamTurn(
+              textRequest(
+                turnSettings: settings.copyWith(
+                  speculativeMode: StudioSpeculativeMode.off,
+                ),
+              ),
+            )
+            .toList();
+        expect(backend.recordedSpeculativeFlags, <bool>[true, false, false]);
+        expect(
+          plainEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
+        );
       },
     );
 
     test(
-      'streamTurn disables speculative decoding for prior image history',
+      'streamTurn omits the MTP fallback notice for prior image history',
       () async {
         final (port, backend) = await loadSpeculativePort(failure: mtpFailure);
-        final multimodalHistoryEvents = await port
-            .streamTurn(
-              StudioTurnRequest(
-                history: <StudioMessage>[
-                  StudioMessage(
-                    id: 'u1',
-                    role: StudioRole.user,
-                    text: 'describe this image',
-                    createdAt: DateTime.utc(2026, 1, 1),
-                    attachments: <StudioAttachment>[
-                      StudioAttachment(
-                        id: 'att1',
-                        kind: StudioAttachmentKind.image,
-                        name: 'photo.png',
-                        bytes: Uint8List.fromList(<int>[1, 2, 3]),
-                      ),
-                    ],
-                  ),
-                  StudioMessage(
-                    id: 'a1',
-                    role: StudioRole.assistant,
-                    text: 'A still life photo.',
-                    createdAt: DateTime.utc(2026, 1, 1, 0, 1),
-                  ),
-                  StudioMessage(
-                    id: 'u2',
-                    role: StudioRole.user,
-                    text: 'hi',
-                    createdAt: DateTime.utc(2026, 1, 1, 0, 2),
-                  ),
-                ],
-                settings: settings,
-                systemPrompt: '',
-              ),
-            )
-            .toList();
+        final request = StudioTurnRequest(
+          history: <StudioMessage>[
+            StudioMessage(
+              id: 'u1',
+              role: StudioRole.user,
+              text: 'describe this image',
+              createdAt: DateTime.utc(2026, 1, 1),
+              attachments: <StudioAttachment>[
+                StudioAttachment(
+                  id: 'att1',
+                  kind: StudioAttachmentKind.image,
+                  name: 'photo.png',
+                  bytes: Uint8List.fromList(<int>[1, 2, 3]),
+                ),
+              ],
+            ),
+            StudioMessage(
+              id: 'a1',
+              role: StudioRole.assistant,
+              text: 'A still life photo.',
+              createdAt: DateTime.utc(2026, 1, 1, 0, 1),
+            ),
+            StudioMessage(
+              id: 'u2',
+              role: StudioRole.user,
+              text: 'hi',
+              createdAt: DateTime.utc(2026, 1, 1, 0, 2),
+            ),
+          ],
+          settings: settings,
+          systemPrompt: '',
+        );
 
+        final multimodalHistoryEvents = await port.streamTurn(request).toList();
         expect(backend.recordedSpeculativeFlags, <bool>[false]);
         expect(
           multimodalHistoryEvents.whereType<StudioSpeculativeFallbackEvent>(),
@@ -718,6 +808,63 @@ void main() {
             .single
             .result;
         expect(multimodalCompleted.text, 'hello');
+
+        final mtpEvents = await port.streamTurn(textRequest()).toList();
+        expect(
+          mtpEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          hasLength(1),
+        );
+        final laterEvents = await port.streamTurn(request).toList();
+        expect(backend.recordedSpeculativeFlags, <bool>[
+          false,
+          true,
+          false,
+          false,
+        ]);
+        expect(
+          laterEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
+        );
+        expect(
+          laterEvents.whereType<StudioTurnCompletedEvent>().single.result.text,
+          'hello',
+        );
+      },
+    );
+
+    test(
+      'streamTurn omits the MTP fallback notice for N-gram Simple',
+      () async {
+        final (port, backend) = await loadSpeculativePort(failure: mtpFailure);
+        final mtpEvents = await port.streamTurn(textRequest()).toList();
+        expect(
+          mtpEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          hasLength(1),
+        );
+
+        final ngramSettings = settings.copyWith(
+          speculativeMode: StudioSpeculativeMode.ngramSimple,
+        );
+        expect(
+          ngramSettings
+              .toGenerationParams(
+                capabilities: port.runtimeStore.state.capabilities!,
+              )
+              .isSpeculativeDecodingEnabled,
+          isTrue,
+        );
+        final ngramEvents = await port
+            .streamTurn(textRequest(turnSettings: ngramSettings))
+            .toList();
+        expect(backend.recordedSpeculativeFlags, <bool>[true, false, false]);
+        expect(
+          ngramEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
+        );
+        expect(
+          ngramEvents.whereType<StudioTurnCompletedEvent>().single.result.text,
+          'hello',
+        );
       },
     );
 
@@ -770,6 +917,11 @@ void main() {
         expect(
           events.whereType<StudioTurnCompletedEvent>().single.result.text,
           'hello',
+        );
+        final laterEvents = await port.streamTurn(textRequest()).toList();
+        expect(
+          laterEvents.whereType<StudioSpeculativeFallbackEvent>(),
+          isEmpty,
         );
       });
     }

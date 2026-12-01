@@ -121,9 +121,12 @@ ffigen_litert_lm_embedding.yaml @leehack
 lib/src/backends/litert_lm/litert_lm_embedding_bindings.dart @leehack
 
 # Independent Genkit publication and archive boundaries.
+/.github/workflows/genkit_prep_check.yml @leehack
 /packages/genkit_llamadart/ @leehack
 /.pubignore @leehack
 /tool/release/ @leehack
+/tool/release/check_genkit_prep.dart @leehack
+/test/unit/tooling/check_genkit_prep_test.dart @leehack
 /test/ci/test_genkit_release.py @leehack
 
 /tool/ci/check_genkit_package_score.py @leehack

@@ -17,8 +17,7 @@ dart test -p vm test/unit/tooling/validation_coverage_test.dart
 CI rejects missing/stale/duplicate mappings, invented cases, missing profiles
 and cases that no declared profile selects. Exemptions need a concrete reason
 and a GitHub issue. The test prints the current gap inventory; do not maintain
-a second copied list. Multimodal chat, LoRA and speculative
-decoding still need dedicated pack work.
+a second copied list. LoRA and speculative decoding still need dedicated pack work.
 Speech/image profiles exist, while their individual reported capability
 contracts remain explicitly exempt pending case-ID bindings.
 
@@ -106,6 +105,33 @@ engine/adapter and reject corrupted evidence; they qualify no tokenizer, model,
 backend or device. Exact upstream token IDs, `addSpecial: true`, special-token
 rendering and normalization-specific model families need separate evidence.
 See [the case contract](../../doc/cross_platform_validation.md#catalog-9-tokenization-pack).
+
+## Sampler controls pack
+
+`sampler-gguf-cpu` locks Stories15M on native CPU. Catalog 16 uses recorded
+token IDs to detect ignored frequency penalties, history windows and logit
+bias. Both the runner and importer check the default control, changed
+request and repeat. The pack also checks generated tokens, ranked alternatives
+and their log-probabilities against a recorded baseline.
+Catalog 18 adds typical-P, top-n-sigma, XTC, dynamic temperature, Mirostat v2
+and DRY. The greedy cases use locked token sequences, and the seeded cases
+check output changes and repeatability on the same host. See the
+[Catalog 18 case contract](../../doc/cross_platform_validation.md#catalog-18-extended-native-sampler-and-dry-baselines)
+and the [local run command](../../doc/cross_platform_validation.md#catalog-15-sampler-controls).
+
+Catalog 19 adds two cases to the same locked profile. `G16.mirostat_v1`
+requires a repeat for every seed and a difference from both Mirostat off and
+Mirostat v2 across the fixed seeds. `G17.dry_sequence_breakers` keeps DRY
+enabled and changes only the breaker list to `['with']`. The default breakers
+must reproduce the Catalog 18 DRY sequence. The custom breaker must restore
+the locked greedy sequence on both trials. Catalog 18 journals retain their
+original cases and hashes.
+
+Catalog 20 raises G16's Mirostat tau to 3.0 for both modes and keeps eta at
+0.1 and seeds 1–4. G16 records the locked greedy baseline and requires
+Mirostat v1 to differ from it on at least two seeds. The other comparisons
+and repeat checks still apply on the same host. Catalog 19 journals retain
+their original G16 oracle and fixture hash.
 
 ## Running validation
 
@@ -258,6 +284,20 @@ LiteRT-LM tag), subgraphs LiteRT lets delegation skip, the closed ML Drift
 delegate internals, or the identity of the shipped binary, and the embedding
 and other side models run on the XNNPACK CPU delegate, not the GPU. The
 predicate and its limits are in `doc/cross_platform_validation.md`.
+
+## Multimodal chat pack
+
+Catalog 17 adds user-image and user-audio requests through the public engine.
+The native CPU profile verifies the matched Gemma 4 E2B model and projector.
+Each modality uses two fixed inputs and a text-only control with the same
+prompt. The projector case exercises both reload APIs and requires typed
+refusal for each modality after unload. The reporter rechecks the input
+digests, completion and answer predicates, capabilities, and refusal evidence.
+
+Run the opt-in `validation-multimodal-chat` scenario with the portable runner.
+The [runbook](../../doc/cross_platform_validation.md#catalog-17-multimodal-chat)
+documents the profile and scope. The [fixture notes](assets/multimodal_chat/README.md)
+record how the synthetic audio was made.
 
 ## Multimodal embeddings
 

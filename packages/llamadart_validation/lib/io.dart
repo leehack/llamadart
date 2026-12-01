@@ -100,9 +100,8 @@ prepareEmbeddingProjector(
   onProgress: onProgress,
 );
 
-/// Verifies a tool-result media profile's vision projector.
-Future<({String path, Map<String, dynamic> evidence})>
-prepareToolResultProjector(
+/// Verifies the locked projector for a chat media profile.
+Future<({String path, Map<String, dynamic> evidence})> prepareChatProjector(
   ValidationProfile profile,
   Directory cache, {
   String? suppliedPath,
@@ -111,7 +110,7 @@ prepareToolResultProjector(
   Future<void> Function(Map<String, dynamic>)? onProgress,
 }) => _prepareArtifact(
   profile,
-  profile.toolResultProjector!,
+  profile.chatProjector!,
   cache,
   artifact: 'projector',
   suppliedPath: suppliedPath,

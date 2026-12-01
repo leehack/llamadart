@@ -154,9 +154,11 @@ tree repointed at the checkout without a token, or a callee dispatched by name
 across a process boundary. Three shapes found by audit also pass: a walk root
 handed to a helper in another file, since the root and the walk token must share
 a file; `Directory.fromUri(Uri.base)`, since `Uri.base` is not a root token; and
-a script directory held in a variable rather than a literal. Evidence records
-token types per file, so a new walk that reuses a token type already recorded
-for an exempt file is not detected. Discovery over-approximates reach, so every
+a script directory held in a variable rather than a literal. These, and any
+path or script built at runtime, need explicit classification: list the suite
+or exempt it after reading the code. A new read that reuses a recorded token is
+caught only through the line digest below; a read split across lines or hidden
+in a line without any token is not. Discovery over-approximates reach, so every
 exemption holds the evidence found today, not proof of absence. The runtime
 check behind it is a run with every tracked Markdown file outside `test/`
 removed; that run and any runtime tracing of exempt suites stay a manual audit
@@ -165,9 +167,12 @@ step ([#1670](https://github.com/leehack/llamadart/issues/1670)).
 **Exemption contract.** Each entry is `({reason, evidence, gate})`.
 
 - `evidence` maps every reached file with a token to its sorted tokens joined
-  by ` | `. The check compares it exactly, so a new file, a new token type, a renamed
-  or deleted file, or a helper that gains a `README` read fails until someone
-  re-reads the walk root or git call and updates the entry. Evidence is never
+  by ` | `, then ` @` and an FNV-1a digest of the file's token-bearing source
+  lines (comments dropped, whitespace collapsed, order ignored). The check
+  compares it exactly, so a new file, a new token type, a second read that
+  reuses a recorded token, a renamed or deleted file, or a helper that gains a
+  `README` read fails until someone re-reads the walk root or git call and
+  updates the entry. Edits to other lines keep the digest. Evidence is never
   inferred from emptiness.
 - A suite exemption needs a `reason` and evidence; one with none is stale. A
   suite cannot be both exempt and listed.
@@ -396,7 +401,7 @@ The synthetic Actions upload/download roundtrip now runs on workflow/selector
 changes; ordinary runtime work retains real failure-diagnostic upload behavior.
 The new workflow contract tests validate the actual selection/aggregate wiring.
 
-Coverage tooling is pinned to **1.16.1**, with the **70%** threshold retained
+Coverage tooling is pinned to **1.16.2**, with the **70%** threshold retained
 and enforced post-merge.
 This version parses `--workers` but does not forward it to `HitMap.parseFiles`,
 which loops over inputs sequentially. Adding `--workers 2` or `4` therefore
@@ -425,6 +430,15 @@ diagnostic as evidence before the second invocation: that invocation excludes
 only this known schema diagnostic for the listed workflows. Workflow tests
 cover queue settings and require the preview sweep to share the preview write
 group. Other lint diagnostics still fail.
+
+The scheduled preview sweep checks candidate Space PR numbers in ascending
+order, up to ten GitHub GraphQL requests with 100 numbers each. It warns when
+the request cap leaves candidates unqueried. The next sweep starts at the
+oldest remaining candidate, so newer candidates can stay beyond the cap while
+1,000 older candidates remain. Missing PRs and failed batches stay out of the
+delete matrix. The matrix takes up to 256 confirmed closed or merged previews,
+and each delete job checks its PR again while holding the preview write queue.
+This bounds a sweep to ten discovery requests and up to 256 delete-time checks.
 
 Tests cover docs-only and package changes, shared/runtime/unknown inputs,
 platform targets, workflow changes, actual Git rename/deletion histories,

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'case_catalog.dart';
 import 'inflight_evidence.dart';
 import 'manifest.dart';
+import 'multimodal_chat_evidence.dart';
 import 'placement.dart';
 import 'structured_output_evidence.dart';
 import 'tokenization_evidence.dart';
@@ -240,6 +241,12 @@ class ValidationReport {
         problems.add('Invalid tool-result media case evidence: $id');
       }
       if (profile != null &&
+          id.startsWith('V') &&
+          event['status'] == 'PASS' &&
+          !validMultimodalChatEvidence(id, event, profile)) {
+        problems.add('Invalid multimodal chat case evidence: $id');
+      }
+      if (profile != null &&
           id.startsWith('N') &&
           event['status'] == 'PASS' &&
           !validScoringCaseEvidence(
@@ -268,6 +275,7 @@ class ValidationReport {
             id,
             event,
             profile,
+            catalogVersion: knownCatalog ?? validationCatalogVersion,
             web: (manifest['environment'] as Map?)?['web'] == true,
             diagnostics:
                 events

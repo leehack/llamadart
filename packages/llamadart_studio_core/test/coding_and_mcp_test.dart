@@ -760,7 +760,7 @@ Future<void> main() async {
         expect(extraContext, contains('truncated for fast prompt evaluation'));
         expect(extraContext.length, lessThan(6000));
 
-        // 20 rapid synchronous deltas are coalesced by 40ms stream throttle.
+        // 20 rapid synchronous deltas are paced into fewer store updates.
         expect(streamUpdates, lessThan(10));
 
         await coding.dispose();
