@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 17;
+const int validationCatalogVersion = 18;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -107,6 +107,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'native_sampler_tokens': nativeSamplerTokensFixture,
   'generated_token_logprobs': generatedTokenLogprobsFixture,
   'multimodal_chat': multimodalChatFixture,
+  'extended_sampler_controls': extendedSamplerControlsFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -261,6 +262,7 @@ const extendedValidationCases = [
   ...samplerControlValidationCases,
   ...nativeSamplerTokenValidationCases,
   ...multimodalChatValidationCases,
+  ...extendedSamplerValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -281,7 +283,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    multimodalChatValidationCases.any((definition) => definition.id == id)
+    isExtendedSamplerCase(id)
+    ? catalogVersion >= 18
+    : multimodalChatValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 17
     : isNativeSamplerTokenCase(id)
     ? catalogVersion >= 16
@@ -989,6 +993,105 @@ const nativeSamplerTokenValidationCases = [
 /// Whether this case uses generation-time sampled token IDs.
 bool isNativeSamplerTokenCase(String id) =>
     nativeSamplerTokenValidationCases.any((definition) => definition.id == id);
+
+/// Catalog 18 requests and greedy token baselines on locked Stories15M CPU.
+const extendedSamplerControlsFixture = <String, Object>{
+  'typical_p': 0.2,
+  'top_n_sigma': 0.001,
+  'xtc_probability': 1.0,
+  'xtc_threshold': 0.15,
+  'sampling_temperature': 1.5,
+  'dynatemp_range': 1.4,
+  'dynatemp_exponent': 100.0,
+  'mirostat': 2,
+  'mirostat_tau': 0.5,
+  'mirostat_eta': 0.1,
+  'dry_multiplier': 2.0,
+  'dry_base': 1.75,
+  'dry_allowed_length': 2,
+  'dry_penalty_last_n': 64,
+  'seeds': [1, 2, 3, 4],
+  'G10.typical_p': [
+    3118,
+    2462,
+    29892,
+    1183,
+    4446,
+    263,
+    8023,
+    1058,
+    5148,
+    14610,
+    29889,
+    2296,
+  ],
+  'G12.xtc': [
+    3118,
+    2462,
+    29892,
+    1183,
+    4446,
+    902,
+    5121,
+    29892,
+    4335,
+    29892,
+    8743,
+    411,
+  ],
+  'G15.dry': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    304,
+    1708,
+    29889,
+    2296,
+  ],
+};
+
+/// Extended native sampler and DRY obligations introduced in catalog 18.
+const extendedSamplerValidationCases = [
+  ValidationCaseDefinition(
+    'G10.typical_p',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls'],
+  ),
+  ValidationCaseDefinition(
+    'G11.top_n_sigma',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls'],
+  ),
+  ValidationCaseDefinition(
+    'G12.xtc',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls'],
+  ),
+  ValidationCaseDefinition(
+    'G13.dynamic_temperature',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls'],
+  ),
+  ValidationCaseDefinition(
+    'G14.mirostat',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls'],
+  ),
+  ValidationCaseDefinition(
+    'G15.dry',
+    ['sampler_controls'],
+    ['native_sampler_tokens', 'extended_sampler_controls'],
+  ),
+];
+
+/// Whether this case qualifies a catalog 18 extended sampler control.
+bool isExtendedSamplerCase(String id) =>
+    extendedSamplerValidationCases.any((definition) => definition.id == id);
 
 /// Greedy sampled tokens and ordered raw-distribution alternatives on Stories15M.
 /// Each row records token ID, token text and natural-log probability.

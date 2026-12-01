@@ -129,7 +129,7 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
       record['config_hash'] != jsonHash(profile.effectiveConfig)) {
     return false;
   }
-  if (isNativeSamplerTokenCase(id)) {
+  if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
     return _validSamplerTokenEvidence(id, record, profile);
   }
   if (!const [
@@ -212,6 +212,9 @@ bool _validSamplerTokenEvidence(
     return _validGeneratedLogprobs(record['trials'], profile);
   }
   final fixture = profile.fixtures['native_sampler_tokens'] as Map;
+  if (isExtendedSamplerCase(id)) {
+    return _validExtendedSamplerEvidence(id, record, profile, fixture);
+  }
   final (control, applied) = switch (id) {
     'G06.frequency_penalty' => ('greedy', 'frequency'),
     'G07.penalty_last_n' => ('frequency', 'short_history'),
@@ -223,6 +226,59 @@ bool _validSamplerTokenEvidence(
           canonicalJson(fixture[control]) &&
       canonicalJson(record['applied_tokens']) == expected &&
       canonicalJson(record['repeat_tokens']) == expected;
+}
+
+bool _validExtendedSamplerEvidence(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+  Map nativeFixture,
+) {
+  final fixture = profile.fixtures['extended_sampler_controls'] as Map;
+  final greedy = canonicalJson(nativeFixture['greedy']);
+  if (fixture[id] case final List tokens) {
+    final applied = canonicalJson(tokens);
+    return canonicalJson(record['control_tokens']) == greedy &&
+        canonicalJson(record['applied_tokens']) == applied &&
+        canonicalJson(record['repeat_tokens']) == applied &&
+        applied != greedy;
+  }
+
+  final sigma = id == 'G11.top_n_sigma';
+  if (sigma && canonicalJson(record['greedy_tokens']) != greedy) return false;
+  final trials = record['trials'];
+  final seeds = fixture['seeds'] as List;
+  if (trials is! List || trials.length != seeds.length) return false;
+
+  final maxTokens = nativeFixture['max_tokens'] as int;
+  bool validTokens(Object? tokens) =>
+      tokens is List &&
+      tokens.isNotEmpty &&
+      tokens.length <= maxTokens &&
+      tokens.every((token) => token is int && token >= 0);
+
+  var changed = false;
+  for (var i = 0; i < seeds.length; i++) {
+    final trial = trials[i];
+    if (trial is! Map || trial['seed'] is! int || trial['seed'] != seeds[i]) {
+      return false;
+    }
+    final control = trial['control_tokens'];
+    final applied = trial['applied_tokens'];
+    final repeat = trial['repeat_tokens'];
+    if (!validTokens(control) ||
+        !validTokens(applied) ||
+        !validTokens(repeat)) {
+      return false;
+    }
+    final appliedJson = canonicalJson(applied);
+    if (canonicalJson(repeat) != appliedJson ||
+        (sigma && appliedJson != greedy)) {
+      return false;
+    }
+    if (canonicalJson(control) != appliedJson) changed = true;
+  }
+  return changed;
 }
 
 bool _validGeneratedLogprobs(Object? trials, ValidationProfile profile) {
@@ -262,9 +318,9 @@ bool _validGeneratedLogprobs(Object? trials, ValidationProfile profile) {
   return true;
 }
 
-/// Whether every passing case that decoded the shared prompt greedily (the
-/// G02 greedy run and the G03/G04 baselines) saw the same text. Each case is
-/// self-consistent alone, so only this catches one fabricated baseline.
+/// Whether passing cases agree on the shared greedy text and token baselines.
+/// The runs have different token limits, so compare text and token evidence
+/// within their respective groups.
 bool samplerBaselinesAgree(Iterable<Map<String, dynamic>> passedRecords) {
   final baselines = {
     for (final record in passedRecords)
@@ -274,5 +330,20 @@ bool samplerBaselinesAgree(Iterable<Map<String, dynamic>> passedRecords) {
         _ => null,
       },
   }..remove(null);
-  return baselines.length <= 1;
+  final tokenBaselines = <String>{};
+  for (final record in passedRecords) {
+    final tokens = switch (record['case_id']) {
+      'G06.frequency_penalty' ||
+      'G08.logit_bias' ||
+      'G10.typical_p' ||
+      'G12.xtc' ||
+      'G15.dry' => record['control_tokens'],
+      'G11.top_n_sigma' => record['greedy_tokens'],
+      _ => null,
+    };
+    if (tokens is List && tokens.every((token) => token is int)) {
+      tokenBaselines.add(tokens.join(','));
+    }
+  }
+  return baselines.length <= 1 && tokenBaselines.length <= 1;
 }

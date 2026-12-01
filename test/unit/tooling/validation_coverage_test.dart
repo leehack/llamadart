@@ -69,6 +69,36 @@ void main() {
     expect(mapping['exemption'], isNull);
   });
 
+  test('extended native samplers and DRY map to the locked CPU pack', () {
+    final data = registry();
+    final pack = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'sampler_controls',
+    );
+    expect(
+      pack['cases'],
+      containsAll([
+        'G10.typical_p',
+        'G11.top_n_sigma',
+        'G12.xtc',
+        'G13.dynamic_temperature',
+        'G14.mirostat',
+        'G15.dry',
+      ]),
+    );
+    for (final surface in [
+      'matrix:typicalP, topNSigma, xtcProbability/xtcThreshold, '
+          'dynatempRange/dynatempExponent, mirostat/mirostatTau/mirostatEta',
+      'matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, '
+          'drySequenceBreakers',
+    ]) {
+      final mapping = (data['mappings'] as List).cast<Map>().singleWhere(
+        (entry) => (entry['surfaces'] as List).contains(surface),
+      );
+      expect(mapping['pack'], 'sampler_controls', reason: surface);
+      expect(mapping['exemption'], isNull, reason: surface);
+    }
+  });
+
   test('the registry note names the models and backends the native JSON '
       'Schema scenario qualifies', () {
     final row = testMatrixRows.singleWhere(
