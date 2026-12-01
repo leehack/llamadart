@@ -121,6 +121,55 @@ void main() {
     );
   }
 
+  for (final validPrimary in [true, false]) {
+    test('dispatch probe closes override companions with '
+        '${validPrimary ? 'an inspected' : 'an invalid'} primary', () async {
+      final libraryDir = Directory('${directory.path}/npu-probe-$validPrimary')
+        ..createSync();
+      final abi = Abi.current();
+      final primary = liteRtLmPrimaryLibraryForAbi(abi);
+      final companions = liteRtLmCompanionLibrariesForAbi(abi, cApiV1: true);
+      for (final library in liteRtLmRequiredLibrariesForAbi(
+        abi,
+        cApiV1: true,
+      )) {
+        final fixture = library == primary && validPrimary
+            ? 'validation-v1'
+            : 'validation-companion';
+        File(paths[fixture]!).copySync('${libraryDir.path}/$library');
+      }
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          '--packages=.dart_tool/package_config.json',
+          'test/fixtures/litert_lm/facade_validation_probe.dart',
+          'npu-probe',
+        ],
+        environment: {'LLAMADART_LITERT_LM_LIB_DIR': libraryDir.path},
+      );
+      final output = '${result.stderr}';
+      expect(result.exitCode, 0, reason: '${result.stdout}\n$output');
+      final lines = output.split('\n');
+      expect(lines, contains('FACADE_NPU_PROBE_COMPLETE'), reason: output);
+      final beforeReturn = lines.take(
+        lines.indexOf('FACADE_NPU_PROBE_COMPLETE'),
+      );
+      expect(
+        beforeReturn.where((line) => line == 'FACADE_LIBRARY_OPEN'),
+        hasLength(companions.length + 1),
+        reason: output,
+      );
+      expect(
+        beforeReturn.where((line) => line == 'FACADE_COMPANION_CLOSE'),
+        hasLength(companions.length + (validPrimary ? 0 : 1)),
+        reason: output,
+      );
+      if (validPrimary) {
+        expect(beforeReturn, contains('FACADE_PRIMARY_CLOSE'), reason: output);
+      }
+    });
+  }
+
   test('invalid arguments precede public platform refusal', () async {
     debugLiteRtLmAbiOverride = Abi.macosX64;
     addTearDown(() => debugLiteRtLmAbiOverride = null);

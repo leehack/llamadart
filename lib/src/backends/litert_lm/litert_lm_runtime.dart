@@ -2059,9 +2059,11 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   }
 
   ({String path, DynamicLibrary library})? _discoveredLibrary;
-  ({String path, DynamicLibrary library}) _discoverLibraries() {
+  ({String path, DynamicLibrary library}) _discoverLibraries({
+    DynamicLibrary Function(String)? openLibrary,
+  }) {
     try {
-      return _discoverLibrariesImpl();
+      return _discoverLibrariesImpl(openLibrary: openLibrary);
     } on ArgumentError catch (error) {
       final explicitLibrary = _libraryPathOverride?.trim().isNotEmpty ?? false;
       final explicitDirectory =
@@ -2075,7 +2077,9 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     }
   }
 
-  ({String path, DynamicLibrary library}) _discoverLibrariesImpl() {
+  ({String path, DynamicLibrary library}) _discoverLibrariesImpl({
+    DynamicLibrary Function(String)? openLibrary,
+  }) {
     final existing = _discoveredLibrary;
     if (existing != null) return existing;
     final libraryPathOverride = _libraryPathOverride?.trim();
@@ -2092,11 +2096,13 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
 
     final companionLibraries = liteRtLmOpenCompanionLibraries(
       libraries.companions,
+      openLibrary: openLibrary,
     );
 
     final liteRtLm = _openFirstAvailableWithPath(
       libraries.liteRtLmCandidates,
       description: 'LiteRT-LM library',
+      openLibrary: openLibrary ?? _openLiteRtLmLibraryCandidate,
     );
     final inventory = _discoveryInventory;
     final legacyCompanionPaths = <String>[];
@@ -2132,7 +2138,10 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
               .map((file) => path.join(inventory.directory.path, file)),
         );
         companionLibraries.addAll(
-          liteRtLmOpenCompanionLibraries(legacyCompanionPaths),
+          liteRtLmOpenCompanionLibraries(
+            legacyCompanionPaths,
+            openLibrary: openLibrary,
+          ),
         );
       }
     }
@@ -2296,11 +2305,12 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   ({String path, DynamicLibrary library}) _openFirstAvailableWithPath(
     List<String> candidates, {
     required String description,
+    required DynamicLibrary Function(String) openLibrary,
   }) {
     final errors = <String>[];
     for (final candidate in candidates) {
       try {
-        final library = _openLiteRtLmLibraryCandidate(candidate);
+        final library = openLibrary(candidate);
         if (!library.providesSymbol('litert_lm_get_api_version')) {
           _validateLiteRtLmLibrary(library);
         }
