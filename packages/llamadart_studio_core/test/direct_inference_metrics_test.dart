@@ -617,6 +617,45 @@ void main() {
     expect(events.whereType<StudioThinkingDeltaEvent>(), hasLength(1));
     _expectChunkMetrics(events, 3);
   });
+
+  test(
+    'reasoning recovery stays plain on the first MTP fallback turn',
+    () async {
+      final backend = _MetricsBackend(
+        runtime: LlamaRuntime.llamaCpp,
+        unsupportedSpeculation: LlamaSpeculativeDecodingUnsupportedException(
+          'Speculative session setup failed.',
+          strategies: [SpeculativeDecodingStrategy.mtp],
+        ),
+        outputs: [
+          ['<|channel>thought\nConsidering the answer.<channel|>'],
+          _answer,
+        ],
+      );
+      final events = await runTurn(
+        backend,
+        settings: _settings.copyWith(
+          thinkingEnabled: true,
+          speculativeMode: StudioSpeculativeMode.mtp,
+        ),
+      );
+
+      expect(
+        backend.generationParams.map((params) => params.speculativeDecoding),
+        [true, false, false],
+      );
+      expect(
+        backend.generationParams.map(
+          (params) => params.speculativeDecodingConfig,
+        ),
+        [isNotNull, isNull, isNull],
+      );
+      expect(events.whereType<StudioSpeculativeFallbackEvent>(), hasLength(1));
+      final result = events.whereType<StudioTurnCompletedEvent>().single.result;
+      expect(result.thinkingText, 'Considering the answer.');
+      expect(result.text, _answer.join());
+    },
+  );
 }
 
 class _LoadReportingBackend extends _MetricsBackend
@@ -826,6 +865,7 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
     this.usage,
     this.outputs = const [_answer],
     this.evalMs = 800,
+    this.unsupportedSpeculation,
   });
 
   @override
@@ -833,6 +873,8 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
   final LlamaGenerationUsage? usage;
   final List<List<String>> outputs;
   final double? evalMs;
+  final LlamaSpeculativeDecodingUnsupportedException? unsupportedSpeculation;
+  final generationParams = <GenerationParams>[];
   int runs = 0;
 
   @override
@@ -849,6 +891,11 @@ class _MetricsBackend extends FakeSpeculativeFallbackBackend
     GenerationParams params, {
     List<LlamaContentPart>? parts,
   }) async* {
+    generationParams.add(params);
+    final failure = unsupportedSpeculation;
+    if (failure != null && params.isSpeculativeDecodingEnabled) {
+      throw failure;
+    }
     for (final batch in outputs[runs++]) {
       yield utf8.encode(batch);
     }
