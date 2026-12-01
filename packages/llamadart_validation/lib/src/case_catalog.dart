@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 20;
+const int validationCatalogVersion = 21;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -110,6 +110,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'extended_sampler_controls': extendedSamplerControlsFixture,
   'sampler_variants': samplerVariantsFixture,
   'mirostat_v1_sampling': mirostatV1SamplingFixture,
+  'dry_breaker_discrimination': dryBreakerDiscriminationFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -328,6 +329,11 @@ ValidationCaseDefinition validationCase(
   }
   if (catalogVersion == 19 && id == 'G16.mirostat_v1') {
     return const ValidationCaseDefinition('G16.mirostat_v1', [
+      'sampler_controls',
+    ], _samplerVariantCaseFixtures);
+  }
+  if (catalogVersion < 21 && id == 'G17.dry_sequence_breakers') {
+    return const ValidationCaseDefinition('G17.dry_sequence_breakers', [
       'sampler_controls',
     ], _samplerVariantCaseFixtures);
   }
@@ -1112,6 +1118,66 @@ const mirostatV1SamplingFixture = <String, Object>{
   'minimum_non_greedy_seeds': 2,
 };
 
+/// Catalog 21 sequences for default DRY, custom breakers, and DRY off.
+const dryBreakerDiscriminationFixture = <String, Object>{
+  'max_tokens': 16,
+  'dry_sequence_breakers': ['to'],
+  'default_tokens': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    304,
+    1708,
+    29889,
+    2296,
+    4446,
+    263,
+    8023,
+    8743,
+  ],
+  'custom_tokens': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    304,
+    1708,
+    411,
+    902,
+    7875,
+    29889,
+    2688,
+    892,
+  ],
+  'off_tokens': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    304,
+    278,
+    14089,
+    304,
+    1708,
+    411,
+    902,
+    8287,
+    29889,
+    2296,
+    4446,
+  ],
+};
+
 const _samplerVariantCaseFixtures = [
   'native_sampler_tokens',
   'extended_sampler_controls',
@@ -1126,9 +1192,16 @@ const samplerVariantValidationCases = [
     [..._samplerVariantCaseFixtures, 'mirostat_v1_sampling'],
     version: 2,
   ),
-  ValidationCaseDefinition('G17.dry_sequence_breakers', [
-    'sampler_controls',
-  ], _samplerVariantCaseFixtures),
+  ValidationCaseDefinition(
+    'G17.dry_sequence_breakers',
+    ['sampler_controls'],
+    [
+      'native_sampler_tokens',
+      'extended_sampler_controls',
+      'dry_breaker_discrimination',
+    ],
+    version: 2,
+  ),
 ];
 
 /// Whether this case checks an extended sampler control.

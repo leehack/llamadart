@@ -102,8 +102,37 @@ class SamplerEngine extends harness.FakeEngine
         return LlamaGeneratedTokenLogprobs(sampled: top.first, top: top);
       }).toList();
     }
-    expect(params.maxTokens, 12);
     expect(params.topLogprobs, 0);
+    if (params.maxTokens == 16) {
+      if (fault == 'missing_token_records') return null;
+      expect(params.temp, 0);
+      final dry = profile().fixtures['dry_breaker_discrimination'] as Map;
+      final key = switch (params) {
+        GenerationParams(dryMultiplier: 0) => 'off_tokens',
+        GenerationParams(
+          dryMultiplier: 2,
+          dryBase: 1.75,
+          dryAllowedLength: 2,
+          dryPenaltyLastN: 64,
+          drySequenceBreakers: ['to'],
+        ) =>
+          switch (fault) {
+            'dry_disabled_with_custom_breakers' => 'off_tokens',
+            'ignore_G17.dry_sequence_breakers' => 'default_tokens',
+            _ => 'custom_tokens',
+          },
+        GenerationParams(
+          dryMultiplier: 2,
+          dryBase: 1.75,
+          dryAllowedLength: 2,
+          dryPenaltyLastN: 64,
+        ) =>
+          'default_tokens',
+        _ => throw StateError('Unexpected DRY breaker request'),
+      };
+      return tokenRecords((dry[key] as List).cast<int>());
+    }
+    expect(params.maxTokens, 12);
     final extended = switch (params) {
       GenerationParams(typicalP: 0.2) => 'G10.typical_p',
       GenerationParams(topNSigma: 0.001, temp: 1.5) => 'G11.top_n_sigma',
@@ -136,14 +165,6 @@ class SamplerEngine extends harness.FakeEngine
         dryBase: 1.75,
         dryAllowedLength: 2,
         dryPenaltyLastN: 64,
-        drySequenceBreakers: ['with'],
-      ) =>
-        'G17.dry_sequence_breakers',
-      GenerationParams(
-        dryMultiplier: 2,
-        dryBase: 1.75,
-        dryAllowedLength: 2,
-        dryPenaltyLastN: 64,
       ) =>
         'G15.dry',
       _ => null,
@@ -169,11 +190,6 @@ class SamplerEngine extends harness.FakeEngine
       );
     }
     expect(params.temp, 0);
-    if (extended == 'G17.dry_sequence_breakers') {
-      final locked = profile().fixtures['extended_sampler_controls'] as Map;
-      final tokens = active ? fixture['greedy'] : locked['G15.dry'];
-      return tokenRecords((tokens as List).cast<int>());
-    }
     if (active) {
       final locked = profile().fixtures['extended_sampler_controls'] as Map;
       return tokenRecords((locked[extended] as List).cast<int>());
@@ -519,8 +535,37 @@ void main() {
     );
   });
 
+  test('G17 rejects DRY disabled with custom breakers', () async {
+    const id = 'G17.dry_sequence_breakers';
+    final fallback = await runSampler(
+      fault: 'dry_disabled_with_custom_breakers',
+    );
+    expect(record(fallback, id)['status'], 'FAIL');
+
+    final events = await runSampler();
+    final row = record(events, id);
+    expect(row['applied_tokens'], isNot(row['control_tokens']));
+    expect(row['applied_tokens'], isNot(row['dry_off_tokens']));
+    expect(row['dry_off_tokens'], isNot(row['control_tokens']));
+    final forged = copy(events);
+    final disabled = record(forged, id);
+    disabled['applied_tokens'] = disabled['repeat_tokens'] =
+        disabled['dry_off_tokens'];
+    expect(
+      report(forged).problems,
+      contains('Invalid sampler-control case evidence: $id'),
+    );
+
+    final missingOff = copy(events);
+    record(missingOff, id).remove('dry_off_tokens');
+    expect(
+      report(missingOff).problems,
+      contains('Invalid sampler-control case evidence: $id'),
+    );
+  });
+
   test(
-    'catalogs 15 through 19 preserve their sampler inventories and hashes',
+    'catalogs 15 through 20 preserve their sampler inventories and hashes',
     () async {
       const hashes = {
         15: 'a5d9f4367ecd93dda96016e9edb98f783676a54cc17105d038b519dea4c16b10',
@@ -528,6 +573,7 @@ void main() {
         17: '9db51d7e5b6b0bb93a49b5fb5a1065d913fba97c97e08714455f3f956621bdcb',
         18: '79008d2ee7fdb456c0a4aeb8f1438e59575b56dcbf1ff9e33fb0fee7803c2e4d',
         19: '702c3553ce4e5e42ce1e27b9ef9c50f250b2993b5044c974fc67c1201c806bb0',
+        20: 'dd2a2d98e2873a8a35ffd0a3b7c30fe35900d7ced1f98ba8b82297bf9e100ba5',
       };
       final selected = profile();
       final events = await runSampler();
@@ -535,7 +581,13 @@ void main() {
         final version = entry.key;
         final catalog = selected.catalogForVersion(version);
         expect(jsonHash(catalog), entry.value);
-        expect(catalog['fixtures'], isNot(contains('mirostat_v1_sampling')));
+        expect(
+          catalog['fixtures'],
+          isNot(contains('dry_breaker_discrimination')),
+        );
+        if (version < 20) {
+          expect(catalog['fixtures'], isNot(contains('mirostat_v1_sampling')));
+        }
         if (version < 19) {
           expect(catalog['fixtures'], isNot(contains('sampler_variants')));
         }
@@ -548,7 +600,7 @@ void main() {
         for (final id in extendedCaseControls.keys) {
           expect(
             catalogDeclaresCase(id, version),
-            version == 19 || (version == 18 && !catalog19CaseIds.contains(id)),
+            version >= 19 || (version == 18 && !catalog19CaseIds.contains(id)),
           );
         }
         final historical = copy(events);
@@ -561,6 +613,15 @@ void main() {
           for (final trial in (mirostat['trials'] as List).cast<Map>()) {
             trial['applied_tokens'] = trial['repeat_tokens'] = greedy;
           }
+        }
+        if (version >= 19) {
+          final dry = record(historical, 'G17.dry_sequence_breakers')
+            ..remove('dry_off_tokens');
+          final native = selected.fixtures['native_sampler_tokens'] as Map;
+          final extended =
+              selected.fixtures['extended_sampler_controls'] as Map;
+          dry['control_tokens'] = extended['G15.dry'];
+          dry['applied_tokens'] = dry['repeat_tokens'] = native['greedy'];
         }
         historical.first['catalog'] = catalog;
         historical.first['catalog_hash'] = entry.value;
@@ -618,6 +679,7 @@ void main() {
       'extended_sampler_controls',
       'sampler_variants',
       'mirostat_v1_sampling',
+      'dry_breaker_discrimination',
     ]) {
       (data['fixtures'] as Map)[key] = {'prompt': 'other'};
       expect(() => ValidationProfile.fromJson(data), throwsFormatException);

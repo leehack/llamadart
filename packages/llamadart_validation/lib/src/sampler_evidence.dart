@@ -248,28 +248,32 @@ bool _validExtendedSamplerEvidence(
   Map nativeFixture,
   int catalogVersion,
 ) {
-  final fixture = profile.fixtures['extended_sampler_controls'] as Map;
+  final caseFixtures = profile.caseFixtures(id, catalogVersion: catalogVersion);
+  final fixture = caseFixtures['extended_sampler_controls'] as Map;
   final greedy = canonicalJson(nativeFixture['greedy']);
   final customBreakers = id == 'G17.dry_sequence_breakers';
-  final exactTokens = customBreakers ? nativeFixture['greedy'] : fixture[id];
+  final dryBreakers = caseFixtures['dry_breaker_discrimination'] as Map?;
+  final exactTokens = customBreakers
+      ? (dryBreakers?['custom_tokens'] ?? nativeFixture['greedy'])
+      : fixture[id];
   if (exactTokens case final List tokens) {
-    final control = customBreakers ? canonicalJson(fixture['G15.dry']) : greedy;
+    final control = customBreakers
+        ? canonicalJson(dryBreakers?['default_tokens'] ?? fixture['G15.dry'])
+        : greedy;
     final applied = canonicalJson(tokens);
+    final dryOff = canonicalJson(dryBreakers?['off_tokens']);
     return canonicalJson(record['control_tokens']) == control &&
         canonicalJson(record['applied_tokens']) == applied &&
         canonicalJson(record['repeat_tokens']) == applied &&
-        applied != control;
+        applied != control &&
+        (dryBreakers == null ||
+            (canonicalJson(record['dry_off_tokens']) == dryOff &&
+                applied != dryOff));
   }
 
   final sigma = id == 'G11.top_n_sigma';
   final mirostatV1 = id == 'G16.mirostat_v1';
-  final mirostatSettings = mirostatV1
-      ? profile.caseFixtures(
-              id,
-              catalogVersion: catalogVersion,
-            )['mirostat_v1_sampling']
-            as Map?
-      : null;
+  final mirostatSettings = caseFixtures['mirostat_v1_sampling'] as Map?;
   final minimumNonGreedy =
       mirostatSettings?['minimum_non_greedy_seeds'] as int? ?? 0;
   if ((sigma || mirostatSettings != null) &&

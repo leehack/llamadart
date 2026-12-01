@@ -133,6 +133,11 @@ Mirostat v1 to differ from it on at least two seeds. The other comparisons
 and repeat checks still apply on the same host. Catalog 19 journals retain
 their original G16 oracle and fixture hash.
 
+Catalog 21 gives G17 a 16-token limit and a custom breaker list of `['to']`.
+The default breakers, custom breakers, and DRY off must produce three
+distinct locked sequences. The custom sequence must repeat exactly. G17 in
+Catalogs 19–20 retains its original 12-token oracle.
+
 ## Running validation
 
 Start from the repository root:
