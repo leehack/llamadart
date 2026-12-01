@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:llamadart/llamadart.dart';
 
+import '../../domain/curated_model_catalog.dart';
 import '../../domain/studio_model_descriptor.dart';
+import '../../domain/studio_tensor_npu.dart';
 import '../../ports/model_storage_port.dart';
 import '../../services/discovery/local_model_scanner.dart';
 import 'model_partial_bytes_stub.dart'
@@ -128,6 +130,7 @@ class DefaultStudioModelStorageAdapter
   }) async {
     _interrupted.remove(descriptor.id);
     final primary = descriptor.primarySource(isWeb: isWeb);
+    final tensorModel = StudioTensorNpu.isTensorModel(descriptor);
     if (isWeb) {
       // On WebGPU, engines stream remote URLs directly via browser Fetch/Cache.
       final webCompanions = <String, ModelSource>{
@@ -171,7 +174,32 @@ class DefaultStudioModelStorageAdapter
 
     // Zero-copy fast path 2: Curated model already matched on local disk.
     final scannedCurated = _latestScan.curatedAssetsById[descriptor.id];
-    if (scannedCurated != null) {
+    if (scannedCurated != null &&
+        (!tensorModel || await _manager.get(primary.cacheKey) == null)) {
+      var resolved = scannedCurated;
+      if (tensorModel) {
+        final pinned = CuratedModelCatalog.tensorG6Gemma;
+        try {
+          final verified = await _manager.ensureModel(
+            scannedCurated.primarySource,
+            options: ModelLoadOptions(sha256: pinned.sha256),
+          );
+          if (verified.bytes != pinned.sizeBytes ||
+              verified.sha256 != pinned.sha256) {
+            throw LlamaModelException('Tensor G6 model verification failed.');
+          }
+          resolved = ResolvedModelAssets(
+            descriptor: descriptor,
+            primarySource: scannedCurated.primarySource,
+            verifiedPrimarySha256: verified.sha256,
+          );
+        } on LlamaModelException {
+          throw LlamaUnsupportedException(
+            'The local Tensor G6 model does not match the pinned Gemma bundle. '
+            'Remove it from the scanned folder and download the verified model.',
+          );
+        }
+      }
       _emit(
         StudioModelDownloadProgress(
           modelId: descriptor.id,
@@ -180,7 +208,7 @@ class DefaultStudioModelStorageAdapter
           statusLabel: 'Cached locally',
         ),
       );
-      return scannedCurated;
+      return resolved;
     }
 
     _activeTokens[descriptor.id]?.cancel();
@@ -202,6 +230,9 @@ class DefaultStudioModelStorageAdapter
         source,
         options: ModelLoadOptions(
           sha256: sha256,
+          cachePolicy: tensorModel && !userInitiated
+              ? ModelCachePolicy.cacheOnly
+              : ModelCachePolicy.preferCached,
           bearerToken: bearerToken,
           cancelToken: cancelToken,
         ),
@@ -262,6 +293,12 @@ class DefaultStudioModelStorageAdapter
         descriptor.filename,
         descriptor.sha256,
       );
+      if (tensorModel &&
+          primaryEntry.bytes != CuratedModelCatalog.tensorG6Gemma.sizeBytes) {
+        throw LlamaUnsupportedException(
+          'The Tensor G6 model must match the pinned bundle size.',
+        );
+      }
 
       final resolvedCompanions = <String, ModelSource>{};
       for (final companion in descriptor.companions) {
@@ -289,6 +326,7 @@ class DefaultStudioModelStorageAdapter
 
       return ResolvedModelAssets(
         descriptor: descriptor,
+        verifiedPrimarySha256: primaryEntry.sha256,
         primarySource: ModelSource.path(
           primaryEntry.filePath,
           format: descriptor.format,

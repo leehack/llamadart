@@ -3,6 +3,7 @@ part of 'model_hub_workspace_view.dart';
 class _ModelDescriptorCard extends StatelessWidget {
   const _ModelDescriptorCard({
     required this.descriptor,
+    this.unavailableReason,
     required this.fit,
     required this.progress,
     required this.isCached,
@@ -17,6 +18,7 @@ class _ModelDescriptorCard extends StatelessWidget {
   });
 
   final StudioModelDescriptor descriptor;
+  final String? unavailableReason;
   final MemoryFitAssessment fit;
   final StudioModelDownloadProgress? progress;
   final bool isCached;
@@ -97,6 +99,13 @@ class _ModelDescriptorCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: palette.textSecondary),
             ),
+            if (unavailableReason case final reason?) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                reason,
+                style: TextStyle(fontSize: 12, color: palette.textMuted),
+              ),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,
@@ -117,7 +126,9 @@ class _ModelDescriptorCard extends StatelessWidget {
                     foreground: palette.amber,
                   ),
                 StudioPillBadge(
-                  label: descriptor.sizeLabel(isWeb: isWeb),
+                  label: StudioTensorNpu.isTensorModel(descriptor)
+                      ? '${(descriptor.sizeBytes / 1e9).toStringAsFixed(2)} GB'
+                      : descriptor.sizeLabel(isWeb: isWeb),
                   monospace: true,
                 ),
                 for (final badge in descriptor.capabilityBadges(isWeb: isWeb))
@@ -178,7 +189,10 @@ class _ModelDescriptorCard extends StatelessWidget {
                   ),
                 FilledButton.tonalIcon(
                   key: Key('activate_model_${descriptor.id}'),
-                  onPressed: downloading || !canActivate ? null : onActivate,
+                  onPressed:
+                      downloading || !canActivate || unavailableReason != null
+                      ? null
+                      : onActivate,
                   icon: Icon(
                     isActive
                         ? Icons.check_circle_outline_rounded

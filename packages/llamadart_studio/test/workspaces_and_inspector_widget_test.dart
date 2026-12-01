@@ -20,13 +20,22 @@ void main() {
     WidgetTester tester,
     StudioRuntimeSnapshot snapshot, {
     int? contextSize,
+    bool tensorG6 = false,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1360, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final deps = await buildTestDeps(
+      tensorNpu: tensorG6
+          ? const StudioTensorNpu.available('/app/lib/arm64')
+          : const StudioTensorNpu.unavailable(),
       inferencePort: FakeInferencePort(snapshot: snapshot),
     );
     addTearDown(deps.dispose);
+    if (tensorG6) {
+      await deps.shellController.updateSettings(
+        (settings) => settings.copyWith(computeDevice: ComputeDevice.npu),
+      );
+    }
     if (contextSize != null) {
       await deps.shellController.updateSettings(
         (settings) => settings.copyWith(contextSize: contextSize),
@@ -142,7 +151,10 @@ void main() {
       );
       expect(find.text('Pending first generation'), findsOneWidget);
       expect(find.text('runtime default'), findsOneWidget);
-      expect(find.text('NPU'), findsOneWidget);
+      expect(
+        find.text('NPU requested · TPU execution unverified'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining(
           'NPU placement is not confirmed',
@@ -156,6 +168,111 @@ void main() {
       );
     },
   );
+
+  testWidgets('Hardware ignores NPU placement from a CPU-requested load', (
+    tester,
+  ) async {
+    await showHardware(
+      tester,
+      const StudioRuntimeSnapshot(
+        phase: StudioEnginePhase.ready,
+        activeDescriptor: CuratedModelCatalog.tensorG6Gemma,
+        activeModelLabel: 'Gemma',
+        loadReport: LlamaLoadReport(
+          runtime: LlamaRuntime.liteRtLm,
+          requestedDevice: ComputeDevice.cpu,
+          device: ComputeDevice.cpu,
+          backendName: 'LiteRT-LM CPU',
+          gpuLayers: 0,
+          contextSize: 4096,
+          threads: null,
+          threadsBatch: null,
+          liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+            compatibility: LiteRtLmNpuCompatibility.compatible,
+            engine: LiteRtLmNpuEnginePlacement.admitted,
+            turn: LiteRtLmNpuTurnPlacement.participated,
+          ),
+        ),
+      ),
+      tensorG6: true,
+    );
+    expect(
+      find.text('NPU requested · TPU execution unverified'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('TPU participated'), findsNothing);
+  });
+
+  for (final (engine, turn, expected) in const [
+    (
+      LiteRtLmNpuEnginePlacement.admitted,
+      LiteRtLmNpuTurnPlacement.participated,
+      'TPU participated (CPU partition coverage unknown)',
+    ),
+    (
+      LiteRtLmNpuEnginePlacement.admitted,
+      LiteRtLmNpuTurnPlacement.none,
+      'Awaiting a verified TPU turn',
+    ),
+    (
+      LiteRtLmNpuEnginePlacement.admitted,
+      LiteRtLmNpuTurnPlacement.pending,
+      'Awaiting a verified TPU turn',
+    ),
+    (
+      LiteRtLmNpuEnginePlacement.unknown,
+      LiteRtLmNpuTurnPlacement.none,
+      'TPU execution unverified',
+    ),
+    (
+      LiteRtLmNpuEnginePlacement.admitted,
+      LiteRtLmNpuTurnPlacement.aborted,
+      'TPU execution unverified',
+    ),
+    (
+      LiteRtLmNpuEnginePlacement.admitted,
+      LiteRtLmNpuTurnPlacement.cpuFallback,
+      'TPU execution refused (CPU fallback)',
+    ),
+    (
+      LiteRtLmNpuEnginePlacement.resolvedElsewhere,
+      LiteRtLmNpuTurnPlacement.none,
+      'TPU placement refused',
+    ),
+  ]) {
+    testWidgets('Hardware reports NPU placement for $engine / $turn', (
+      tester,
+    ) async {
+      await showHardware(
+        tester,
+        StudioRuntimeSnapshot(
+          phase: StudioEnginePhase.ready,
+          activeDescriptor: CuratedModelCatalog.tensorG6Gemma,
+          activeModelLabel: 'Gemma',
+          loadReport: LlamaLoadReport(
+            runtime: LlamaRuntime.liteRtLm,
+            requestedDevice: ComputeDevice.npu,
+            device: ComputeDevice.npu,
+            backendName: 'LiteRT-LM (NPU)',
+            gpuLayers: 99,
+            contextSize: 2048,
+            threads: null,
+            threadsBatch: null,
+            liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+              compatibility:
+                  engine == LiteRtLmNpuEnginePlacement.resolvedElsewhere
+                  ? LiteRtLmNpuCompatibility.incompatible
+                  : LiteRtLmNpuCompatibility.compatible,
+              engine: engine,
+              turn: turn,
+            ),
+          ),
+        ),
+        tensorG6: true,
+      );
+      expect(find.text('NPU requested · $expected'), findsNWidgets(2));
+    });
+  }
 
   testWidgets('Hardware separates Auto-Tune from a subsequent runtime cap', (
     tester,

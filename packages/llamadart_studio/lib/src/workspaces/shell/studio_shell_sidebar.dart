@@ -501,6 +501,14 @@ class _StudioSidebarContent extends StatelessWidget {
                 },
               ),
             ),
+            if (hasAndroidTensorNpuHost)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: TextButton(
+                  onPressed: () => showStudioTensorNpuNotices(context),
+                  child: const Text('Google Tensor notices'),
+                ),
+              ),
           ],
         ),
       ),

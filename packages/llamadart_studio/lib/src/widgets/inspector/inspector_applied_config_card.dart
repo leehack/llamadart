@@ -40,7 +40,12 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
         autoTunedFrom != null && autoTunedFrom != requestedContext;
     final gpuLayers = report?.gpuLayers ?? runtime.resolvedGpuLayers;
     final rows = <(String, String)>[
-      ('Backend', report?.backendName ?? runtime.backendName),
+      (
+        'Backend',
+        StudioTensorNpu.isTensorModel(runtime.activeDescriptor)
+            ? 'LiteRT-LM'
+            : report?.backendName ?? runtime.backendName,
+      ),
       if (report != null) ...[
         ('Device', _deviceLabel(report)),
         ('Threads (decode / batch)', _threadsLabel(report)),
@@ -175,6 +180,9 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
   }
 
   static String _deviceLabel(LlamaLoadReport report) {
+    if (report.requestedDevice == ComputeDevice.npu) {
+      return _npuDeviceLabel(report.liteRtLmNpuPlacement);
+    }
     String displayName(ComputeDevice device) =>
         device == ComputeDevice.auto ? 'Auto' : device.name.toUpperCase();
     final applied = displayName(report.device);
@@ -208,4 +216,28 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
     };
     return '$headline. ${adjustment.message}';
   }
+}
+
+String _npuDeviceLabel(LiteRtLmNpuPlacementReport? placement) {
+  final observed = switch (placement) {
+    LiteRtLmNpuPlacementReport(turn: LiteRtLmNpuTurnPlacement.participated) =>
+      'TPU participated (CPU partition coverage unknown)',
+    LiteRtLmNpuPlacementReport(turn: LiteRtLmNpuTurnPlacement.cpuFallback) =>
+      'TPU execution refused (CPU fallback)',
+    LiteRtLmNpuPlacementReport(
+      engine: LiteRtLmNpuEnginePlacement.resolvedElsewhere,
+    ) ||
+    LiteRtLmNpuPlacementReport(
+      compatibility: LiteRtLmNpuCompatibility.unavailable ||
+          LiteRtLmNpuCompatibility.incompatible ||
+          LiteRtLmNpuCompatibility.unsupportedProtocol,
+    ) => 'TPU placement refused',
+    LiteRtLmNpuPlacementReport(
+      engine: LiteRtLmNpuEnginePlacement.admitted,
+      turn: LiteRtLmNpuTurnPlacement.none || LiteRtLmNpuTurnPlacement.pending,
+    ) =>
+      'Awaiting a verified TPU turn',
+    _ => 'TPU execution unverified',
+  };
+  return 'NPU requested · $observed';
 }

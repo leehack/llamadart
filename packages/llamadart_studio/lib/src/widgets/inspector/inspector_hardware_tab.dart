@@ -22,6 +22,11 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
     final expertMode = settings.inspectorExpertMode;
     final isLiteRt = runtime.capabilities?.runtime == LlamaRuntime.liteRtLm;
     final nativeLlamaCpp = !deps.isWeb && !isLiteRt;
+    final tensorModel = StudioTensorNpu.isTensorModel(runtime.activeDescriptor);
+    final npuReason = deps.modelHubController.tensorNpu.reasonForModel(
+      runtime.isReady ? runtime.activeDescriptor : null,
+    );
+    final report = runtime.loadReport;
 
     final list = ListView(
       key: const Key('inspector_hardware_list'),
@@ -148,7 +153,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             ],
           ),
         ),
-        if (!expertMode) ...<Widget>[
+        if (!expertMode && !tensorModel) ...<Widget>[
           const SizedBox(height: 14),
           _SectionLabel(label: 'Performance Preset'),
           const SizedBox(height: 6),
@@ -228,22 +233,23 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             ),
         ],
         const SizedBox(height: 8),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: const Text(
-            'Auto-Tune Layers & Context',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        if (!tensorModel)
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text(
+              'Auto-Tune Layers & Context',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              'Automatically fit GPU layers & context window to free VRAM',
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
+            ),
+            value: settings.autoTuneHardware,
+            onChanged: (bool v) => deps.shellController.updateSettings(
+              (StudioSettings s) => s.copyWith(autoTuneHardware: v),
+            ),
           ),
-          subtitle: Text(
-            'Automatically fit GPU layers & context window to free VRAM',
-            style: TextStyle(fontSize: 11, color: palette.textMuted),
-          ),
-          value: settings.autoTuneHardware,
-          onChanged: (bool v) => deps.shellController.updateSettings(
-            (StudioSettings s) => s.copyWith(autoTuneHardware: v),
-          ),
-        ),
         const SizedBox(height: 8),
         _SectionLabel(label: 'Compute Target'),
         const SizedBox(height: 6),
@@ -259,20 +265,23 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             segments: <ButtonSegment<ComputeDevice>>[
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.auto,
+                enabled: !tensorModel,
                 label: Text('Auto', style: TextStyle(fontSize: 11)),
               ),
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.gpu,
+                enabled: !tensorModel,
                 label: Text('GPU', style: TextStyle(fontSize: 11)),
               ),
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.npu,
-                enabled: !deps.isWeb && isLiteRt,
-                tooltip: 'NPU requires a supported native LiteRT-LM model.',
+                enabled: !deps.isWeb && npuReason == null,
+                tooltip: npuReason,
                 label: Text('NPU', style: TextStyle(fontSize: 11)),
               ),
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.cpu,
+                enabled: !tensorModel,
                 label: Text('CPU', style: TextStyle(fontSize: 11)),
               ),
             ],
@@ -284,45 +293,67 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             },
           ),
         ),
+        if (!deps.isWeb &&
+            (deps.isMobile || settings.computeDevice == ComputeDevice.npu))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              npuReason ??
+                  (settings.computeDevice == ComputeDevice.npu
+                      ? _npuDeviceLabel(
+                          report?.requestedDevice == ComputeDevice.npu
+                              ? report?.liteRtLmNpuPlacement
+                              : null,
+                        )
+                      : 'NPU available for this model.'),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
+            ),
+          ),
         const SizedBox(height: 14),
         _SectionLabel(label: 'Context Window (n_ctx)'),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: <int>[2048, 4096, 8192, 16384, 32768].map((int ctx) {
-            final selected = settings.contextSize == ctx;
-            return ChoiceChip(
-              label: Text(
-                ctx >= 1024 ? '${ctx ~/ 1024}K' : '$ctx',
-                style: const TextStyle(fontSize: 11.5),
-              ),
-              selected: selected,
-              onSelected: (_) => deps.shellController.updateSettings(
-                (StudioSettings s) => s.copyWith(
-                  contextSize: ctx,
-                  requestedContextSize: ctx,
-                  autoTuneHardware: false,
-                ),
-              ),
-            );
-          }).toList(),
+          children:
+              <int>[
+                2048,
+                4096,
+                if (!tensorModel) ...[8192, 16384, 32768],
+              ].map((int ctx) {
+                final selected = settings.contextSize == ctx;
+                return ChoiceChip(
+                  label: Text(
+                    ctx >= 1024 ? '${ctx ~/ 1024}K' : '$ctx',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  selected: selected,
+                  onSelected: (_) => deps.shellController.updateSettings(
+                    (StudioSettings s) => s.copyWith(
+                      contextSize: ctx,
+                      requestedContextSize: ctx,
+                      autoTuneHardware: false,
+                    ),
+                  ),
+                );
+              }).toList(),
         ),
         const SizedBox(height: 14),
-        _SliderControl(
-          label: 'GPU Layers (ngl)',
-          valueLabel: settings.gpuLayers >= 99
-              ? 'All (99)'
-              : '${settings.gpuLayers}',
-          value: settings.gpuLayers.clamp(0, 99).toDouble(),
-          min: 0,
-          max: 99,
-          divisions: 99,
-          onChanged: (double v) => deps.shellController.updateSettings(
-            (StudioSettings s) =>
-                s.copyWith(gpuLayers: v.round(), autoTuneHardware: false),
+        if (!tensorModel)
+          _SliderControl(
+            label: 'GPU Layers (ngl)',
+            valueLabel: settings.gpuLayers >= 99
+                ? 'All (99)'
+                : '${settings.gpuLayers}',
+            value: settings.gpuLayers.clamp(0, 99).toDouble(),
+            min: 0,
+            max: 99,
+            divisions: 99,
+            onChanged: (double v) => deps.shellController.updateSettings(
+              (StudioSettings s) =>
+                  s.copyWith(gpuLayers: v.round(), autoTuneHardware: false),
+            ),
           ),
-        ),
         if (!expertMode) ...<Widget>[
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,

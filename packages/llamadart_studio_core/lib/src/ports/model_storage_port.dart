@@ -71,6 +71,7 @@ class ResolvedModelAssets {
     required this.descriptor,
     required this.primarySource,
     this.companionSources = const <String, ModelSource>{},
+    this.verifiedPrimarySha256,
   });
 
   /// Original model descriptor.
@@ -78,6 +79,9 @@ class ResolvedModelAssets {
 
   /// Resolved primary [ModelSource] (local path on native, URL on Web).
   final ModelSource primarySource;
+
+  /// SHA-256 verified by storage for this local primary file, if available.
+  final String? verifiedPrimarySha256;
 
   /// Resolved companion [ModelSource]s keyed by companion `role`
   /// (`projector`, `taesd`, `tokenizer`, `decisionHead`).

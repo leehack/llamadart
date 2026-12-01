@@ -457,7 +457,10 @@ class StudioSettings {
         capabilities.supportsPresencePenalty && presencePenalty != 0.0;
 
     final SpeculativeDecodingConfig? speculativeConfig =
-        switch (speculativeMode) {
+        switch (computeDevice == ComputeDevice.npu &&
+            capabilities.runtime == LlamaRuntime.liteRtLm
+        ? StudioSpeculativeMode.off
+        : speculativeMode) {
           StudioSpeculativeMode.off => null,
           StudioSpeculativeMode.ngramCache =>
             capabilities.runtime == LlamaRuntime.llamaCpp

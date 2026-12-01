@@ -170,6 +170,10 @@ class _SessionInspectorPanelState extends State<SessionInspectorPanel>
                                         context,
                                         deps,
                                         shellState.settings,
+                                        tensorModel:
+                                            StudioTensorNpu.isTensorModel(
+                                              runtimeSnapshot.activeDescriptor,
+                                            ),
                                       ),
                                       _buildToolsTab(
                                         context,

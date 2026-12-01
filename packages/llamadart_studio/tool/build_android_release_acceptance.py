@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 
 import mobile_default_assets as mobile
+import verify_android_tensor_dispatch as tensor_dispatch
 
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parents[1]
@@ -201,7 +202,9 @@ def main():
         classes = run([str(analyzer), "dex", "packages", "--defined-only", str(output / "app.apk")],
                       APP, "app-dex-packages.txt")
         check_classes(classes, args.ordinary)
-        if not args.ordinary:
+        if args.ordinary:
+            tensor_dispatch.verify(output / "app.apk")
+        else:
             wiring = run([str(analyzer), "dex", "code", "--class", "dev.llamadart.studio.MainActivity",
                           str(output / "app.apk")],
                          APP, "engine-registration.txt")
