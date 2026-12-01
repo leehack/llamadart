@@ -54,6 +54,25 @@ in-file MTP requires an MTP head and `ModelParams(loadMtp: true)`.
 Other external-draft strategies throw `LlamaArgumentException` at generation
 start if `draftModel` is missing.
 
+## Inspect Android LiteRT-LM NPU placement
+
+When a native Android app loads a `.litertlm` model with
+`ModelParams(device: ComputeDevice.npu)`, inspect the report after consuming
+the response stream:
+
+```dart
+final placement = (await engine.getLoadReport())?.liteRtLmNpuPlacement;
+if (placement?.turn == LiteRtLmNpuTurnPlacement.participated) {
+  print('The latest turn used the NPU for some primary-model work.');
+}
+```
+
+This requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer,
+a compatible model, and a vendor dispatch library. The pinned runtime provides
+this ABI. An older custom runtime, initialization without admission, or a
+completed turn without confirmed participation throws
+`LlamaUnsupportedException`.
+
 ## Usage
 
 Custom Jinja chat templates accept `\xHH` string escapes. Use
@@ -81,7 +100,7 @@ see the [schema subset](https://llamadart.leehack.com/docs/guides/tool-calling#i
 Tool results are text or JSON here. A tool's images go in
 `LlamaToolResultContent.content` (or a handler's `LlamaToolOutput`) only where
 `LlamaEngineCapabilities.toolResultMedia` reports them. Native llama.cpp
-needs a vision projector and a qualified Hermes or Gemma 4 template.
+needs a vision projector and a Hermes-style, Qwen XML or Gemma 4 template.
 Image/audio parts in tool-role messages or alongside `LlamaToolResultContent` throw
 `LlamaUnsupportedException`.
 

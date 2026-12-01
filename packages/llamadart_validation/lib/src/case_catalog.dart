@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 19;
+const int validationCatalogVersion = 20;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -109,6 +109,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'multimodal_chat': multimodalChatFixture,
   'extended_sampler_controls': extendedSamplerControlsFixture,
   'sampler_variants': samplerVariantsFixture,
+  'mirostat_v1_sampling': mirostatV1SamplingFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -324,6 +325,11 @@ ValidationCaseDefinition validationCase(
   }
   if (!catalogDeclaresCase(id, catalogVersion)) {
     throw FormatException('Catalog $catalogVersion does not declare $id');
+  }
+  if (catalogVersion == 19 && id == 'G16.mirostat_v1') {
+    return const ValidationCaseDefinition('G16.mirostat_v1', [
+      'sampler_controls',
+    ], _samplerVariantCaseFixtures);
   }
   if (catalogVersion < 10 && id == 'S01.capabilities') {
     return const ValidationCaseDefinition(
@@ -1099,18 +1105,30 @@ const samplerVariantsFixture = <String, Object>{
   'dry_sequence_breakers': ['with'],
 };
 
+/// Catalog 20 settings for distinguishing Mirostat v1 from greedy fallback.
+const mirostatV1SamplingFixture = <String, Object>{
+  'mirostat_tau': 3.0,
+  'mirostat_eta': 0.1,
+  'minimum_non_greedy_seeds': 2,
+};
+
+const _samplerVariantCaseFixtures = [
+  'native_sampler_tokens',
+  'extended_sampler_controls',
+  'sampler_variants',
+];
+
 /// Additional native sampler obligations introduced in catalog 19.
 const samplerVariantValidationCases = [
   ValidationCaseDefinition(
     'G16.mirostat_v1',
     ['sampler_controls'],
-    ['native_sampler_tokens', 'extended_sampler_controls', 'sampler_variants'],
+    [..._samplerVariantCaseFixtures, 'mirostat_v1_sampling'],
+    version: 2,
   ),
-  ValidationCaseDefinition(
-    'G17.dry_sequence_breakers',
-    ['sampler_controls'],
-    ['native_sampler_tokens', 'extended_sampler_controls', 'sampler_variants'],
-  ),
+  ValidationCaseDefinition('G17.dry_sequence_breakers', [
+    'sampler_controls',
+  ], _samplerVariantCaseFixtures),
 ];
 
 /// Whether this case checks an extended sampler control.

@@ -216,6 +216,13 @@ physical playback, intelligibility or speaker-reference fidelity.
   behind a `lazyGrammar` probe
   ([#199](https://github.com/leehack/llama-web-bridge/pull/199)); llamadart
   forwards them when that probe is true and reports it as `supportsLazyGrammar`.
+  Image tool results also require that probe and a loaded projector that
+  reports `supportsVision()`. A qualifying chat template preserves the image
+  marker in the tool turn. Web accepts only non-empty image bytes in tool
+  results, so an image path or URL cannot reach the bridge's fetch path.
+  Tool-result images share the ordinary Web media limits. Dart passes a
+  thread-dependent `mediaMaxPredict` on CPU Wasm. WebGPU uses the bridge's
+  default media cap of 256 generated tokens.
 - `v0.1.76+`: the projector GGUF is freed once loaded, removing the retained
   copy behind the repeated wasm32 media batch abort; wasm32 stays unqualified
   ([#1189](https://github.com/leehack/llamadart/issues/1189)) and larger

@@ -240,8 +240,9 @@ class ChatTemplateEngine {
         throw LlamaUnsupportedException(
           'LlamaToolResultContent.content is not qualified for '
           '$effectiveFormat chat templates. Use a Hermes-style <tool_call> '
-          'or Gemma 4 template, or return a text or JSON result without '
-          'content for this template.',
+          'template, a Qwen XML (qwen3CoderXml) template, or a Gemma 4 '
+          'template. For this format, return a text or JSON result without '
+          'content.',
         );
       }
     }

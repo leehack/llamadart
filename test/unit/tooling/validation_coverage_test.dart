@@ -69,6 +69,29 @@ void main() {
     expect(mapping['exemption'], isNull);
   });
 
+  test('tool-result image coverage distinguishes native profiles and Web', () {
+    final data = registry();
+    final tools = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'tools',
+    );
+    expect(tools['cases'], contains('M01.tool_result_image'));
+    final mappings = (data['mappings'] as List).cast<Map>();
+    Map mappingFor(String surface) => mappings.singleWhere(
+      (entry) => (entry['surfaces'] as List).contains(surface),
+    );
+    expect(
+      mappingFor('capability:LlamaEngineCapabilities.toolResultMedia')['pack'],
+      'tools',
+    );
+    final exemption =
+        mappingFor('matrix:Tool-result media')['exemption'] as Map;
+    expect(exemption['id'], 'web-tool-result-image-profile');
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-tool-result-image',
+    );
+    expect(exemption['reason'], contains(row.id));
+  });
+
   test('extended native samplers and DRY map to the locked CPU pack', () {
     final data = registry();
     final pack = (data['packs'] as List).cast<Map>().singleWhere(

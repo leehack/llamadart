@@ -314,13 +314,13 @@ void main() {
     expect(parsed.content, '{"a":1}');
   });
 
-  test('Hermes and Gemma 4 render tool-result content', () {
+  test('Qwen XML, Hermes and Gemma 4 render tool-result content', () {
     expect(
       [
         for (final registration in chatFormatRegistrations)
           if (registration.traits.rendersToolResultContent) registration.format,
       ],
-      [ChatFormat.hermes, ChatFormat.gemma4],
+      [ChatFormat.qwen3CoderXml, ChatFormat.hermes, ChatFormat.gemma4],
     );
   });
 

@@ -62,14 +62,16 @@ extension _V1EngineCreation on LiteRtLmV1Runtime {
   void _adoptEngine(
     Pointer<Void> engine,
     LiteRtLmV1EngineSettings options,
-    List<String> diagnosticPaths,
-  ) {
+    List<String> diagnosticPaths, {
+    LiteRtLmNpuPlacementReport? npuPlacement,
+  }) {
     if (_engine != nullptr) _engineDelete(_engine);
     _engine = engine;
     _engineModelPath = diagnosticPaths.first;
     _engineOptions = options;
     _mediaSupport = null;
     _engineBackend = options.backend;
+    _activeNpuPlacement = npuPlacement;
     _engineSpeculativeDecoding = options.speculativeDecoding;
     _diagnosticPaths = diagnosticPaths;
   }
@@ -86,6 +88,14 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
     _requireLive();
     _requireNoConversation();
     options._validate(modelPath);
+    final npu = options.backend == ComputeDevice.npu;
+    _lastNpuPreflight = npu ? const LiteRtLmNpuPlacementReport() : null;
+    if (npu) {
+      final reason = liteRtLmNpuPlacementAbiUnsupported(_library);
+      if (reason != null) {
+        throw liteRtLmNpuPlacementUnsupported(reason);
+      }
+    }
     final oldDiagnosticPaths = _diagnosticPaths;
     final diagnosticPaths = [
       modelPath,
@@ -100,7 +110,12 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
       _pendingCreation = resources;
       _creationSettlement = LiteRtLmNativeSettlement.pending;
       final request = (
-        createAddress: _library.lookup<Void>('litert_lm_engine_create').address,
+        createAddress: _library
+            .lookup<Void>(
+              npu ? liteRtLmNpuPreflightSymbol : 'litert_lm_engine_create',
+            )
+            .address,
+        npuPreflight: npu,
         configAddress: resources.settings.address,
         deleteAddress: _library.lookup<Void>('litert_lm_engine_delete').address,
         errors: errors,
@@ -123,6 +138,18 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
         Error.throwWithStackTrace(error, completion.stackTrace!);
       }
       final result = completion.value!;
+      if (npu) {
+        final placement = _lastNpuPreflight =
+            result.npuPlacement ?? const LiteRtLmNpuPlacementReport();
+        if (result.status != 0) {
+          throw liteRtLmNpuPlacementUnsupported(
+            'engine preflight failed with status ${result.status} and '
+            '${placement.compatibility.name} compatibility',
+            nativeError: result.nativeError,
+          );
+        }
+        requireLiteRtLmNpuAdmission(placement);
+      }
       legacy.liteRtLmCheckEngineCreated(
         result.ownerAddress,
         backend: options.backend.name,
@@ -133,6 +160,7 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
         Pointer<Void>.fromAddress(result.ownerAddress),
         options,
         diagnosticPaths,
+        npuPlacement: _lastNpuPreflight,
       );
     } on Object {
       _diagnosticPaths = oldDiagnosticPaths;

@@ -1,14 +1,17 @@
 @TestOn('browser')
 library;
 
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/web/web_backend.dart';
 import 'package:llamadart/src/backends/webgpu/interop.dart';
 import 'package:llamadart/src/backends/webgpu/webgpu_backend.dart';
 import 'package:test/test.dart';
+import 'package:web/web.dart' show window;
 
 import '../../../support/fake_cross_origin_isolation.dart';
 
@@ -32,6 +35,11 @@ void main() {
     late List<bool?> bridgePreferMemory64Values;
     late List<bool?> loadForceRemoteFetchValues;
     late List<String> completionPrompts;
+    late List<JSObject> completionOptions;
+    late List<String> completionReplies;
+    late bool supportsVision;
+    late bool gpuActive;
+    late int tokenizeCalls;
 
     setUp(() {
       addTearDown(fakeCrossOriginIsolation());
@@ -53,6 +61,11 @@ void main() {
       bridgePreferMemory64Values = <bool?>[];
       loadForceRemoteFetchValues = <bool?>[];
       completionPrompts = <String>[];
+      completionOptions = [];
+      completionReplies = [];
+      supportsVision = false;
+      gpuActive = true;
+      tokenizeCalls = 0;
 
       bridge.setProperty(
         'loadModelFromUrl'.toJS,
@@ -98,6 +111,9 @@ void main() {
       bridge.setProperty(
         'createCompletion'.toJS,
         ((String prompt, JSObject opts) {
+          if (opts['warmup'].dartify() == true) {
+            return Future<void>.value().toJS;
+          }
           final parts = opts.getProperty('parts'.toJS);
           if (parts.isA<JSArray>()) {
             final jsParts = parts as JSArray;
@@ -118,11 +134,13 @@ void main() {
           }
 
           completionPrompts.add(prompt);
+          completionOptions.add(opts);
           final onToken = opts.getProperty('onToken'.toJS) as JSFunction?;
           if (onToken != null) {
-            final piece = JSUint8Array.withLength(5);
-            piece.toDart.setAll(0, <int>[72, 101, 108, 108, 111]);
-            onToken.callAsFunction(null, piece, 'Hello'.toJS);
+            final reply = completionReplies.isEmpty
+                ? 'Hello'
+                : completionReplies.removeAt(0);
+            onToken.callAsFunction(null, utf8.encode(reply).toJS, reply.toJS);
           }
 
           return Future<void>.value().toJS;
@@ -143,12 +161,13 @@ void main() {
           return Future<void>.value().toJS;
         }).toJS,
       );
-      bridge.setProperty('supportsVision'.toJS, (() => false).toJS);
+      bridge.setProperty('supportsVision'.toJS, (() => supportsVision).toJS);
       bridge.setProperty('supportsAudio'.toJS, (() => mmLoaded).toJS);
 
       bridge.setProperty(
         'tokenize'.toJS,
         ((String text, bool addSpecial) {
+          tokenizeCalls++;
           final arr = JSUint32Array.withLength(3);
           arr.toDart[0] = 1;
           arr.toDart[1] = 2;
@@ -269,7 +288,7 @@ void main() {
       );
 
       bridge.setProperty('getContextSize'.toJS, (() => 1024).toJS);
-      bridge.setProperty('isGpuActive'.toJS, (() => true).toJS);
+      bridge.setProperty('isGpuActive'.toJS, (() => gpuActive).toJS);
       bridge.setProperty('getBackendName'.toJS, (() => 'WebGPU (Mock)').toJS);
       bridge.setProperty('cancel'.toJS, (() {}).toJS);
       bridge.setProperty(
@@ -307,6 +326,312 @@ void main() {
       await engine.dispose();
       globalContext.delete('__llamadartBridgeAllowAutoRemoteFetchBackend'.toJS);
       globalContext.delete('__llamadartBridgeForceRemoteFetchBackend'.toJS);
+    });
+
+    group('Web tool-result media', () {
+      late String hermesTemplate;
+      late String llama3Template;
+
+      Future<String> template(String name) async {
+        final url = Uri.base.resolve('../../../fixtures/templates/$name.jinja');
+        final response = await window.fetch(url.toString().toJS).toDart;
+        expect(response.ok, isTrue, reason: 'Missing template $name');
+        return (await response.text().toDart).toDart;
+      }
+
+      setUpAll(() async {
+        hermesTemplate = await template('Qwen3-VL-2B-Instruct');
+        llama3Template = await template('Llama-3_2-3B-Instruct');
+      });
+
+      Future<void> load({
+        bool? lazyGrammar = true,
+        bool projector = true,
+        bool vision = true,
+        bool visionProbe = true,
+        bool qualifiedTemplate = true,
+        String? chatTemplate,
+        bool routed = true,
+      }) async {
+        if (routed) engine = LlamaEngine(WebAutoBackend(webBackend: backend));
+        supportsVision = vision;
+        if (!visionProbe) bridge.delete('supportsVision'.toJS);
+        if (lazyGrammar != null) {
+          bridge['getCompletionCapabilities'] = (() => Future.value(
+            JSObject()..['lazyGrammar'] = lazyGrammar.toJS,
+          ).toJS).toJS;
+        }
+        await engine.loadModelFromUrl(
+          'https://example.com/model.gguf',
+          modelParams: ModelParams(
+            contextSize: 1024,
+            chatTemplate:
+                chatTemplate ??
+                (qualifiedTemplate ? hermesTemplate : llama3Template),
+          ),
+        );
+        if (projector) {
+          await engine.loadMultimodalProjector(
+            'https://example.com/mmproj.gguf',
+          );
+        }
+      }
+
+      final photo = LlamaImageContent(bytes: Uint8List.fromList([20, 21]));
+      List<LlamaChatMessage> history(
+        LlamaContentPart result, {
+        bool userImage = false,
+      }) => [
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.user,
+          content: [
+            const LlamaTextContent('Take a photo.'),
+            if (userImage) LlamaImageContent(bytes: Uint8List.fromList([10])),
+          ],
+        ),
+        const LlamaChatMessage.withContent(
+          role: LlamaChatRole.assistant,
+          content: [
+            LlamaToolCallContent(
+              id: 'call_0',
+              name: 'take_photo',
+              arguments: {},
+              rawJson: '{}',
+            ),
+          ],
+        ),
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.tool,
+          content: [
+            LlamaToolResultContent(
+              id: 'call_0',
+              name: 'take_photo',
+              result: const {'ok': true},
+              content: [result],
+            ),
+          ],
+        ),
+      ];
+
+      const toolMarker =
+          '<tool_response>\n{"ok":true}<__media__>\n</tool_response>';
+      const params = GenerationParams(maxTokens: 512);
+      Matcher rejects(Matcher message) => throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          message,
+        ),
+      );
+
+      Future<void> rejectedBeforeDispatch(
+        List<LlamaChatMessage> messages,
+        Matcher message,
+      ) async {
+        final before = tokenizeCalls;
+        await expectLater(engine.chatTemplate(messages), rejects(message));
+        await expectLater(
+          engine.create(messages).drain<void>(),
+          rejects(message),
+        );
+        expect(tokenizeCalls, before);
+        expect(completionPrompts, isEmpty);
+      }
+
+      for (final cpu in [false, true]) {
+        test(
+          'forwards tool-result media in order (${cpu ? 'CPU' : 'WebGPU'})',
+          () async {
+            gpuActive = !cpu;
+            await load();
+            expect((await engine.capabilities).toolResultMedia, {
+              LlamaToolResultMedia.image,
+            });
+            final messages = history(photo, userImage: true);
+            expect(
+              (await engine.chatTemplate(messages)).prompt,
+              contains(toolMarker),
+            );
+            await engine.create(messages, params: params).drain<void>();
+            final prompt = completionPrompts.single;
+            expect(prompt, contains(toolMarker));
+            expect('<__media__>'.allMatches(prompt), hasLength(2));
+            expect(
+              prompt.indexOf('<__media__>'),
+              lessThan(prompt.indexOf('<tool_response>')),
+            );
+
+            void expectOptions(
+              JSObject options,
+              List<List<int>> expectedBytes,
+            ) {
+              final parts = (options['parts']! as JSArray<JSObject>).toDart;
+              expect(
+                parts.map((p) => (p['bytes']! as JSUint8Array).toDart),
+                expectedBytes,
+              );
+              expect(
+                options['mediaMaxImagePixels'].dartify(),
+                cpu ? 262144 : 1048576,
+              );
+              expect(options['mediaMaxImageEdge'].dartify(), cpu ? 704 : 1280);
+              expect(options['mediaMaxPredict'].dartify(), cpu ? 160 : null);
+            }
+
+            expectOptions(completionOptions.single, [
+              [10],
+              [20, 21],
+            ]);
+            completionReplies.addAll([
+              '<tool_call>\n{"name":"take_photo","arguments":{}}\n</tool_call>',
+              'Red.',
+            ]);
+            final session = ChatSession(engine, maxContextTokens: 1024);
+            final result = await session.sendWithTools(
+              'Take a photo and tell me what color it shows.',
+              tools: [
+                ToolDefinition(
+                  name: 'take_photo',
+                  description: 'Take a photo.',
+                  parameters: const [],
+                  handler: (_) async => LlamaToolOutput(
+                    output: const {'ok': true},
+                    content: [photo],
+                  ),
+                ),
+              ],
+              toolChoice: ToolChoice.required,
+              params: params,
+            );
+            expect(result.stopReason, LlamaToolLoopStopReason.completed);
+            expect(result.completion.text, 'Red.');
+            expect(completionPrompts.last, contains(toolMarker));
+            expectOptions(completionOptions.last, [
+              [20, 21],
+            ]);
+          },
+        );
+      }
+
+      for (final (name, image) in [
+        ('path', const LlamaImageContent(path: '/secret/token.png')),
+        (
+          'signed URL as path',
+          const LlamaImageContent(
+            path: 'https://example.com/photo.png?sig=secret',
+          ),
+        ),
+        (
+          'signed URL',
+          const LlamaImageContent(
+            url: 'https://example.com/photo.png?sig=secret',
+          ),
+        ),
+        ('empty bytes', LlamaImageContent(bytes: Uint8List(0))),
+      ]) {
+        test('refuses $name before rendering or dispatch', () async {
+          await load();
+          await rejectedBeforeDispatch(
+            history(image),
+            allOf(
+              contains('non-empty bytes'),
+              isNot(contains('secret')),
+              isNot(contains('token.png')),
+            ),
+          );
+        });
+      }
+
+      for (final lazy in [null, false]) {
+        test('refuses a legacy bridge (lazyGrammar: $lazy)', () async {
+          await load(lazyGrammar: lazy, routed: false);
+          expect((await engine.capabilities).supportsVision, isTrue);
+          expect((await engine.capabilities).toolResultMedia, isEmpty);
+          await rejectedBeforeDispatch(
+            history(photo),
+            allOf(contains('v0.1.75'), contains('lazyGrammar')),
+          );
+        });
+      }
+
+      test('reports no tool-result media without a vision probe', () async {
+        await load(visionProbe: false);
+        expect((await engine.capabilities).toolResultMedia, isEmpty);
+        await rejectedBeforeDispatch(history(photo), contains('v0.1.75'));
+      });
+
+      test(
+        'rechecks tool-result bytes after the projector probe yields',
+        () async {
+          await load();
+          final messages = history(photo);
+          final result = messages.last.parts.single as LlamaToolResultContent;
+          bridge['supportsVision'] = (() {
+            result.content[0] = const LlamaImageContent(
+              path: 'https://example.com/photo.png?sig=secret',
+            );
+            return true;
+          }).toJS;
+
+          await expectLater(
+            engine.create(messages).drain<void>(),
+            rejects(
+              allOf(contains('non-empty bytes'), isNot(contains('secret'))),
+            ),
+          );
+          expect(completionPrompts, isEmpty);
+        },
+      );
+
+      for (final (projector, vision, qualified) in [
+        (false, true, true),
+        (true, false, true),
+        (true, true, false),
+      ]) {
+        test(
+          'reports no tool-result media (projector: $projector, vision: $vision, template: $qualified)',
+          () async {
+            await load(
+              projector: projector,
+              vision: vision,
+              qualifiedTemplate: qualified,
+            );
+            expect((await engine.capabilities).toolResultMedia, isEmpty);
+          },
+        );
+      }
+
+      for (final name in ['Qwen3_5-0_8B', 'gemma-4-E2B-it']) {
+        test('admits a tool image with the $name template', () async {
+          await load(chatTemplate: await template(name));
+          expect((await engine.capabilities).toolResultMedia, {
+            LlamaToolResultMedia.image,
+          });
+
+          await engine.create(history(photo), params: params).drain<void>();
+
+          expect(completionPrompts.single, contains('<__media__>'));
+          expect(
+            '<__media__>'.allMatches(completionPrompts.single),
+            hasLength(1),
+          );
+          final parts =
+              (completionOptions.single['parts']! as JSArray<JSObject>).toDart;
+          expect((parts.single['bytes']! as JSUint8Array).toDart, [20, 21]);
+        });
+      }
+
+      test('audio and video tool results stay unsupported', () async {
+        await load();
+        await rejectedBeforeDispatch(
+          history(const LlamaAudioContent(path: '/sound.wav')),
+          contains('Tool-result audio'),
+        );
+        await rejectedBeforeDispatch(
+          history(LlamaVideoContent(path: '/clip.mp4')),
+          contains('Video in LlamaToolResultContent.content'),
+        );
+      });
     });
 
     test('WebGPU load bounds Gemma 4 batches for browser memory', () async {

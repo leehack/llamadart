@@ -76,19 +76,25 @@ bool validSamplerCaseEvidence(
   ValidationProfile profile, {
   required bool web,
   required Map diagnostics,
+  int catalogVersion = validationCatalogVersion,
 }) {
   if (record['web'] != web ||
       canonicalJson(record['diagnostics']) != canonicalJson(diagnostics)) {
     return false;
   }
   try {
-    return _valid(id, record, profile);
+    return _valid(id, record, profile, catalogVersion);
   } on Object {
     return false;
   }
 }
 
-bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
+bool _valid(
+  String id,
+  Map<String, dynamic> record,
+  ValidationProfile profile,
+  int catalogVersion,
+) {
   final expected = expectedSamplerCapabilities(
     profile,
     web: record['web'] as bool,
@@ -130,7 +136,7 @@ bool _valid(String id, Map<String, dynamic> record, ValidationProfile profile) {
     return false;
   }
   if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
-    return _validSamplerTokenEvidence(id, record, profile);
+    return _validSamplerTokenEvidence(id, record, profile, catalogVersion);
   }
   if (!const [
     'G02.min_p',
@@ -203,6 +209,7 @@ bool _validSamplerTokenEvidence(
   String id,
   Map<String, dynamic> record,
   ValidationProfile profile,
+  int catalogVersion,
 ) {
   if (profile.id != 'sampler-gguf-cpu' ||
       record['capability_reported'] != true) {
@@ -213,7 +220,13 @@ bool _validSamplerTokenEvidence(
   }
   final fixture = profile.fixtures['native_sampler_tokens'] as Map;
   if (isExtendedSamplerCase(id)) {
-    return _validExtendedSamplerEvidence(id, record, profile, fixture);
+    return _validExtendedSamplerEvidence(
+      id,
+      record,
+      profile,
+      fixture,
+      catalogVersion,
+    );
   }
   final (control, applied) = switch (id) {
     'G06.frequency_penalty' => ('greedy', 'frequency'),
@@ -233,6 +246,7 @@ bool _validExtendedSamplerEvidence(
   Map<String, dynamic> record,
   ValidationProfile profile,
   Map nativeFixture,
+  int catalogVersion,
 ) {
   final fixture = profile.fixtures['extended_sampler_controls'] as Map;
   final greedy = canonicalJson(nativeFixture['greedy']);
@@ -249,7 +263,19 @@ bool _validExtendedSamplerEvidence(
 
   final sigma = id == 'G11.top_n_sigma';
   final mirostatV1 = id == 'G16.mirostat_v1';
-  if (sigma && canonicalJson(record['greedy_tokens']) != greedy) return false;
+  final mirostatSettings = mirostatV1
+      ? profile.caseFixtures(
+              id,
+              catalogVersion: catalogVersion,
+            )['mirostat_v1_sampling']
+            as Map?
+      : null;
+  final minimumNonGreedy =
+      mirostatSettings?['minimum_non_greedy_seeds'] as int? ?? 0;
+  if ((sigma || mirostatSettings != null) &&
+      canonicalJson(record['greedy_tokens']) != greedy) {
+    return false;
+  }
   final trials = record['trials'];
   final seeds = fixture['seeds'] as List;
   if (trials is! List || trials.length != seeds.length) return false;
@@ -263,6 +289,7 @@ bool _validExtendedSamplerEvidence(
 
   var changed = false;
   var differsFromMirostatV2 = false;
+  var nonGreedySeeds = 0;
   for (var i = 0; i < seeds.length; i++) {
     final trial = trials[i];
     if (trial is! Map || trial['seed'] is! int || trial['seed'] != seeds[i]) {
@@ -283,6 +310,7 @@ bool _validExtendedSamplerEvidence(
     }
     if (canonicalJson(control) != appliedJson) changed = true;
     if (mirostatV1) {
+      if (appliedJson != greedy) nonGreedySeeds++;
       final mirostatV2 = trial['mirostat_v2_tokens'];
       if (!validTokens(mirostatV2)) return false;
       if (canonicalJson(mirostatV2) != appliedJson) {
@@ -290,7 +318,9 @@ bool _validExtendedSamplerEvidence(
       }
     }
   }
-  return changed && (!mirostatV1 || differsFromMirostatV2);
+  return changed &&
+      (!mirostatV1 ||
+          (differsFromMirostatV2 && nonGreedySeeds >= minimumNonGreedy));
 }
 
 bool _validGeneratedLogprobs(Object? trials, ValidationProfile profile) {

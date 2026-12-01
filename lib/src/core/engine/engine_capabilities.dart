@@ -191,15 +191,19 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// The media types `LlamaToolResultContent.content` can carry to the model;
   /// empty when it can carry none.
   ///
-  /// [LlamaToolResultMedia.image] is reported by native llama.cpp with a
-  /// loaded projector that reports vision, for a model whose chat template
-  /// (`ModelParams.chatTemplate` or the model's own) is in a format
-  /// qualified for tool-result content: Hermes-style `<tool_call>`
-  /// templates or Gemma 4 (`ChatFormat.gemma4`) templates.
-  /// A request that renders through
-  /// another format, such as a per-call `customTemplate` or a response
-  /// schema with tools, still throws `LlamaUnsupportedException`, as does a
-  /// template that does not render each media part once in the prompt.
+  /// Native llama.cpp and the WebGPU bridge report [LlamaToolResultMedia.image]
+  /// with a loaded vision projector and a model whose chat template
+  /// (`ModelParams.chatTemplate` or the model's own) uses a format
+  /// that renders tool-result content: Hermes-style `<tool_call>`
+  /// templates, Qwen3.5 and Qwen3-Coder XML (`ChatFormat.qwen3CoderXml`)
+  /// templates, or Gemma 4 (`ChatFormat.gemma4`) templates.
+  /// Web requires bridge assets v0.1.75+ whose completion probe reports
+  /// `lazyGrammar`, and non-empty image bytes for each tool result. Web
+  /// real-model qualification covers Qwen3-VL with a Hermes-style template.
+  /// A request that renders through another format, such as a per-call
+  /// `customTemplate` or a response schema with tools, still throws
+  /// `LlamaUnsupportedException`, as does a template that does not render
+  /// each media part once in the prompt.
   /// No runtime reports [LlamaToolResultMedia.audio] yet.
   final Set<LlamaToolResultMedia> toolResultMedia;
 
