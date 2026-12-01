@@ -8,18 +8,22 @@ final class LiteRtLmV1RuntimeClient
   ///
   /// [inProcessLiteRtAbiVersion] is the library's
   /// `litert_lm_native_in_process_litert_abi_version`, null when not exported.
+  /// [resolvedNpuDispatch] lets the service reuse its dispatch check.
   LiteRtLmV1RuntimeClient(
     DynamicLibrary library, {
     LiteRtLmV1CreateRunner? createRunner,
     int? inProcessLiteRtAbiVersion,
     LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+    LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
   }) : _npuDispatchResolver =
            npuDispatchResolver ??
            (Platform.isAndroid ? const LiteRtLmNpuDispatchResolver() : null),
+       _resolvedNpuDispatch = resolvedNpuDispatch,
        _runtime = LiteRtLmV1Runtime(library, createRunner: createRunner),
        _inProcessLiteRtAbiVersion = inProcessLiteRtAbiVersion;
 
   final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
+  final LiteRtLmNpuDispatchReport? _resolvedNpuDispatch;
   final LiteRtLmV1Runtime _runtime;
   final int? _inProcessLiteRtAbiVersion;
   LiteRtLmV1Conversation? _conversation;
@@ -299,12 +303,18 @@ final class LiteRtLmV1RuntimeClient
     }
     final device = _device(backend);
     final resolver = _npuDispatchResolver;
-    if (device == ComputeDevice.npu && resolver != null) {
+    final cachedReport = _resolvedNpuDispatch?.dispatchLibDir == dispatchLibDir
+        ? _resolvedNpuDispatch
+        : null;
+    if (device == ComputeDevice.npu &&
+        (resolver != null || cachedReport != null)) {
       _requireSettledConversation();
-      final report = resolver.resolve(
-        dispatchLibDir: dispatchLibDir,
-        library: _runtime._library,
-      );
+      final report =
+          cachedReport ??
+          resolver!.resolve(
+            dispatchLibDir: dispatchLibDir,
+            library: _runtime._library,
+          );
       if (!report.isAvailable) {
         _runtime._lastNpuPreflight = liteRtLmNpuDispatchRefusalPlacement(
           report,

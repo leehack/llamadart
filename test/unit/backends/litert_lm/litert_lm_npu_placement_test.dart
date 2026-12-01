@@ -196,6 +196,55 @@ void main() {
   );
 
   test(
+    'v1 reuses the service dispatch result and still checks native admission',
+    () async {
+      const resolvedDirectory = '/resolved/dispatch';
+      const overrideDirectory = '/override/dispatch';
+      native = DynamicLibrary.open(libraries['v1']!);
+      addTearDown(native.close);
+      final scans = <String>[];
+      final direct = LiteRtLmV1RuntimeClient(
+        native,
+        npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          directoryExists: (_) => true,
+          listDirectoryFileNames: (directory) {
+            scans.add(directory);
+            return ['libLiteRtDispatch_GoogleTensor.so'];
+          },
+          canReadFile: (_) => true,
+        ),
+        resolvedNpuDispatch: LiteRtLmNpuDispatchReport(
+          status: LiteRtLmNpuDispatchStatus.available,
+          dispatchLibDir: resolvedDirectory,
+          hasPlacementAbi: true,
+        ),
+      );
+      addTearDown(direct.dispose);
+      preflight(1, 1);
+      final before = count('npu_preflights');
+      final nativeSetting = native
+          .lookupFunction<
+            Pointer<Utf8> Function(Int),
+            Pointer<Utf8> Function(int)
+          >('fixture_text');
+
+      for (final directory in [resolvedDirectory, overrideDirectory]) {
+        await direct.initialize(
+          modelPath: '/secret/model.litertlm',
+          backend: 'npu',
+          dispatchLibDir: directory,
+          speculativeDecoding: false,
+        );
+        expect(nativeSetting(5).toDartString(), directory);
+      }
+      expect(scans, [overrideDirectory]);
+      expect(count('npu_preflights'), before + 2);
+    },
+  );
+
+  test(
     'the direct v1 client guards overrides before native preflight',
     () async {
       native = DynamicLibrary.open(libraries['v1']!);

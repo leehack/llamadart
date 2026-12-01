@@ -7620,8 +7620,8 @@ void main() {
     late List<bool> inspections;
     late List<String> scannedDirectories;
 
-    setUp(() {
-      client = _FakeLiteRtLmRuntimeClient()
+    _FakeLiteRtLmRuntimeClient createClient() {
+      final client = _FakeLiteRtLmRuntimeClient()
         ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
           compatibility: api.LiteRtLmNpuCompatibility.compatible,
           engine: api.LiteRtLmNpuEnginePlacement.admitted,
@@ -7633,6 +7633,11 @@ void main() {
           await drained;
         }
       });
+      return client;
+    }
+
+    setUp(() {
+      client = createClient();
       inspections = [];
       scannedDirectories = [];
     });
@@ -7641,13 +7646,14 @@ void main() {
       List<String> entries = const [tensor],
       String libraryPath = '$resolvedDir/libLiteRtLm.so',
       bool forceAndroidAbi = true,
+      _FakeLiteRtLmRuntimeClient Function()? clientFactory,
     }) {
       if (forceAndroidAbi) {
         debugLiteRtLmAbiOverride = Abi.androidArm64;
         addTearDown(() => debugLiteRtLmAbiOverride = null);
       }
       final service = LiteRtLmService(
-        clientFactory: () => client,
+        clientFactory: clientFactory ?? () => client,
         npuDispatchResolver: LiteRtLmNpuDispatchResolver(
           isAndroid: () => true,
           currentAbi: () => Abi.androidArm64,
@@ -7690,6 +7696,49 @@ void main() {
         },
       );
     }
+
+    test('reuses dispatch on client recreation and resolves a new override or '
+        'model load', () async {
+      final forwarded = <String?>[];
+      final runtime = service(
+        clientFactory: () {
+          final next = createClient();
+          next.onInitialize = () => forwarded.add(next.lastDispatchLibDir);
+          return next;
+        },
+      );
+      const automatic = LiteRtLmModelParams(device: ComputeDevice.npu);
+      const explicit = LiteRtLmModelParams(
+        device: ComputeDevice.npu,
+        dispatchLibDir: explicitDir,
+      );
+
+      Future<void> initializeContext(
+        int model,
+        LiteRtLmModelParams params,
+      ) async {
+        runtime.createContext(model, params);
+        await runtime.tokenize(model, 'hi', true);
+      }
+
+      final model = await runtime.loadModel(modelFile.path, automatic);
+      await initializeContext(model, automatic);
+      await initializeContext(model, automatic);
+      await initializeContext(model, explicit);
+      await initializeContext(model, explicit);
+      final reloaded = await runtime.loadModel(modelFile.path, explicit);
+      await initializeContext(reloaded, explicit);
+
+      expect(inspections, [true, false, false]);
+      expect(scannedDirectories, [resolvedDir, explicitDir, explicitDir]);
+      expect(forwarded, [
+        resolvedDir,
+        resolvedDir,
+        explicitDir,
+        explicitDir,
+        explicitDir,
+      ]);
+    });
 
     for (final (
           description,

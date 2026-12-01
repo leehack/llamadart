@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../core/engine/chat_template_renderer.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/json_schema_chat_request.dart';
+import '../../core/engine/litert_lm_npu_dispatch_report.dart';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
@@ -170,11 +171,13 @@ class LiteRtLmService {
        _jsonSchemaQualifiedBackends =
            jsonSchemaQualifiedBackends ??
            (() => _jsonSchemaQualifiedBackendsByAbi[liteRtLmGateAbi()] ?? {}),
-       _clientFactory =
-           runtimeClientFactory ??
-           (() => clientFactory == null
-               ? createLiteRtLmSelectedServiceClient()
-               : LiteRtLmLegacyServiceClient(clientFactory())),
+       _clientFactory = (([resolvedNpuDispatch]) =>
+           runtimeClientFactory?.call() ??
+           (clientFactory == null
+               ? createLiteRtLmSelectedServiceClient(
+                   resolvedNpuDispatch: resolvedNpuDispatch,
+                 )
+               : LiteRtLmLegacyServiceClient(clientFactory()))),
        _injectedFinishReasonProbe = runtimeClientFactory == null
            ? null
            : (() => runtimeClientFactory().supportsFinishReasons),
@@ -201,7 +204,8 @@ class LiteRtLmService {
     }
   }
 
-  final LiteRtLmRuntimeClientContract Function() _clientFactory;
+  final LiteRtLmRuntimeClientContract Function([LiteRtLmNpuDispatchReport?])
+  _clientFactory;
   final LiteRtLmVulkanAdapters Function()? _probeGpuAdapters;
   final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
   final LiteRtLmBundleCapabilitiesReader _readBundleCapabilities;
@@ -217,6 +221,7 @@ class LiteRtLmService {
   bool _embeddingPreparing = false;
   bool _nativeInitializationPending = false;
   bool _engineSettled = false;
+  LiteRtLmNpuDispatchReport? _resolvedNpuDispatch;
   LiteRtLmNpuPlacementReport? _rejectedNpuPlacement;
   LlamaLoadAdjustment? _gpuEngineFallback;
   ComputeDevice _requestedDevice = ComputeDevice.auto;
@@ -343,6 +348,7 @@ class LiteRtLmService {
     _modelLink = modelLink;
     _modelParams = params;
     _activeBackend = engineBackend;
+    _resolvedNpuDispatch = null;
     _gpuEngineFallback = null;
     _requestedDevice = params.device;
     _loadedBackend = resolvedBackend;
@@ -373,6 +379,7 @@ class LiteRtLmService {
     _modelLink = null;
     _modelPath = null;
     _modelParams = null;
+    _resolvedNpuDispatch = null;
     _activeBackend = null;
     _gpuEngineFallback = null;
     _loadedBackend = null;
@@ -405,6 +412,9 @@ class LiteRtLmService {
       );
     }
     _disposeContextRuntimeState();
+    if (params.liteRtLmDispatchLibDir != _modelParams!.liteRtLmDispatchLibDir) {
+      _resolvedNpuDispatch = null;
+    }
     _modelParams = params;
     _contextHandle = _nextContextHandle++;
     _contextCreated = true;
@@ -1533,6 +1543,7 @@ class LiteRtLmService {
     _modelLink = null;
     _modelPath = null;
     _modelParams = null;
+    _resolvedNpuDispatch = null;
     _activeBackend = null;
     _gpuEngineFallback = null;
     _loadedBackend = null;
@@ -1608,17 +1619,19 @@ class LiteRtLmService {
     _activeVisionEnabled = null;
     _activeAudioEnabled = null;
     String? dispatchLibDir;
+    LiteRtLmNpuDispatchReport? resolvedNpuDispatch;
     if (backend == liteRtLmNpuBackend) {
       dispatchLibDir = modelParams.liteRtLmDispatchLibDir;
-      final report = _npuDispatchResolver?.resolve(
-        dispatchLibDir: dispatchLibDir,
-      );
+      final report =
+          _resolvedNpuDispatch ??
+          _npuDispatchResolver?.resolve(dispatchLibDir: dispatchLibDir);
       if (report != null) {
         if (!report.isAvailable) {
           _rejectedNpuPlacement = liteRtLmNpuDispatchRefusalPlacement(report);
           throw LlamaUnsupportedException(report.unsupportedReason!);
         }
         dispatchLibDir = report.dispatchLibDir;
+        resolvedNpuDispatch = report;
       }
     }
     final responseThinkingTags = _responseThinkingTagsForModel(modelPath);
@@ -1670,7 +1683,7 @@ class LiteRtLmService {
         modelParams.liteRtLmMaxProgramCacheBytes,
         cacheLease,
       );
-      final client = _clientFactory();
+      final client = _clientFactory(resolvedNpuDispatch);
       _client = client;
       _cacheLease = cacheLease;
       _nativeInitializationPending = true;
@@ -1705,12 +1718,14 @@ class LiteRtLmService {
           requireLiteRtLmNpuAdmission(
             client.reportedNpuPlacement ?? const LiteRtLmNpuPlacementReport(),
           );
+          _resolvedNpuDispatch = resolvedNpuDispatch;
         }
         _nativeInitializationPending = false;
         return client;
       } catch (_) {
         _nativeInitializationPending = false;
         if (engineBackend == liteRtLmNpuBackend) {
+          _resolvedNpuDispatch = null;
           _rejectedNpuPlacement = client.reportedNpuPlacement;
         }
         if (_retainUnsettledClient(client, cacheLease)) {
