@@ -1194,6 +1194,9 @@ final class LlamaCppObjectCalls {
             LlamaInferenceException.new,
             windowsFreeOnly: [ctx],
           );
+          throw LlamaInferenceException(
+            'llama_sampler_sample returned no valid token (LLAMA_TOKEN_NULL).',
+          );
         }
         return token;
       },
