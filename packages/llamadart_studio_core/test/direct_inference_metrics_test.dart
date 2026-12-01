@@ -541,6 +541,16 @@ void main() {
       expect(events.whereType<StudioTextDeltaEvent>(), hasLength(2));
       final metrics = _metrics(events);
       expect(metrics.generatedTokens, 24);
+      expect(metrics.hasRuntimeTokenCount, isTrue);
+      expect(
+        StudioTurnMetrics.fromJson(metrics.toJson()).hasRuntimeTokenCount,
+        isTrue,
+      );
+      final legacyJson = metrics.toJson()..remove('hasRuntimeTokenCount');
+      expect(
+        StudioTurnMetrics.fromJson(legacyJson).hasRuntimeTokenCount,
+        isFalse,
+      );
       expect(metrics.decodeElapsedMs, 800);
       expect(metrics.tokensPerSecond, 30);
     },
@@ -560,6 +570,7 @@ void main() {
       final metrics = _metrics(events);
       expect(metrics.promptTokens, 9);
       expect(metrics.generatedTokens, 7);
+      expect(metrics.hasRuntimeTokenCount, isTrue);
       expect(metrics.decodeElapsedMs, inInclusiveRange(1, metrics.elapsedMs));
     },
   );
@@ -600,6 +611,29 @@ void main() {
     expect(backend.runs, 2);
     expect(events.whereType<StudioToolInvocationEvent>(), hasLength(2));
     _expectChunkMetrics(events, 4);
+  });
+
+  test('per-round usage does not certify a multi-round turn', () async {
+    final backend = _MetricsBackend(
+      usage: const LlamaGenerationUsage(promptTokens: 9, completionTokens: 7),
+      outputs: [
+        ['Inspecting files. ', '<|tool_call>call:read{}<tool_call|>'],
+        _answer,
+      ],
+    );
+    final events = await runTurn(
+      backend,
+      tool: ToolDefinition(
+        name: 'read',
+        description: 'Reads a fixture',
+        parameters: const [],
+        handler: (_) async => 'fixture',
+      ),
+    );
+    expect(backend.runs, 2);
+    final metrics = _metrics(events);
+    expect(metrics.promptTokens, 9);
+    expect(metrics.hasRuntimeTokenCount, isFalse);
   });
 
   test('LiteRT-LM keeps chunk metrics across reasoning recovery', () async {
@@ -682,6 +716,11 @@ StudioTurnMetrics _metrics(List<StudioTurnEvent> events) =>
 void _expectChunkMetrics(List<StudioTurnEvent> events, int expectedCount) {
   final metrics = _metrics(events);
   expect(metrics.generatedTokens, expectedCount);
+  expect(metrics.hasRuntimeTokenCount, isFalse);
+  expect(
+    StudioTurnMetrics.fromJson(metrics.toJson()).hasRuntimeTokenCount,
+    isFalse,
+  );
   expect(metrics.decodeElapsedMs, inInclusiveRange(1, metrics.elapsedMs));
 }
 

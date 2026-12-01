@@ -652,6 +652,7 @@ class DirectLlamaInferencePort
     int? thinkingEndMs;
     var generatedTokens = 0;
     int? promptTokens;
+    var hasReportedCompletionTokens = false;
     var reachedTokenLimit = false;
     final textBuffer = StringBuffer();
     final thinkingBuffer = StringBuffer();
@@ -742,6 +743,7 @@ class DirectLlamaInferencePort
               promptTokens = usage.promptTokens;
               if (usage.completionTokens > 0) {
                 generatedTokens = usage.completionTokens;
+                hasReportedCompletionTokens = true;
               }
             }
           }
@@ -1130,9 +1132,11 @@ class DirectLlamaInferencePort
         : totalMs;
     // LiteRT-LM reports only the latest generation, so a multi-pass turn
     // cannot use this sample for its turn-wide metrics.
-    if (!_cancelRequested &&
-        round == 0 &&
-        !needsReasoningRecovery &&
+    final completedSinglePass =
+        !_cancelRequested && round == 0 && !needsReasoningRecovery;
+    var hasRuntimeTokenCount =
+        completedSinglePass && hasReportedCompletionTokens;
+    if (completedSinglePass &&
         capabilities.runtime == LlamaRuntime.liteRtLm &&
         promptTokens == null &&
         perf != null &&
@@ -1140,6 +1144,7 @@ class DirectLlamaInferencePort
         perf.evalMs.isFinite &&
         perf.evalMs > 0) {
       generatedTokens = perf.evalTokens;
+      hasRuntimeTokenCount = true;
       decodeMs = math.max(1, perf.evalMs.round());
     }
     final thinkingDuration = (thinkingStartMs != null && thinkingEndMs != null)
@@ -1159,6 +1164,7 @@ class DirectLlamaInferencePort
         structuredJsonError: jsonError,
         metrics: StudioTurnMetrics(
           generatedTokens: generatedTokens,
+          hasRuntimeTokenCount: hasRuntimeTokenCount,
           elapsedMs: totalMs,
           decodeElapsedMs: decodeMs,
           promptTokens: promptTokens,
