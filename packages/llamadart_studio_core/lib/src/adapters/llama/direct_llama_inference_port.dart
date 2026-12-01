@@ -1054,6 +1054,8 @@ class DirectLlamaInferencePort
         recoverySession.addMessage(msg);
       }
       final recoveryParams = baseGenParams.copyWith(
+        speculativeDecoding: speculativeFallbackActive ? false : null,
+        clearSpeculativeDecodingConfig: speculativeFallbackActive,
         clearThinkingBudget: true,
         maxTokens: math.max(512, baseGenParams.maxTokens),
       );
