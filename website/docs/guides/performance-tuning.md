@@ -137,7 +137,9 @@ phases. C API 1.1.x reports engine creation alone, or zero when that phase
 was not recorded. Compare like runtime versions when measuring load latency.
 [Upstream timer change](https://github.com/google-ai-edge/LiteRT-LM/commit/eefda36067)
 
-### LiteRT-LM on Pixel 11 Pro XL
+### LiteRT-LM on Pixel Tensor devices
+
+#### Studio on Pixel 11 Pro XL
 
 Studio 0.23.1 RC with LiteRT-LM `v0.20.0` ran the same text prompt with
 Gemma 4 E2B LiteRT-LM INT4 on a Pixel 11 Pro XL (Tensor G6, Android 17).
@@ -155,14 +157,62 @@ The decode estimates use visible text retokenized with a Gemma-family GGUF
 tokenizer and the RC's rounded decode timing. Studio reported the selected
 CPU and GPU paths. GPU operator placement was unmeasured. For this prompt,
 GPU streamed the first output sooner and CPU completed the turn sooner.
-Android LiteRT-LM Auto still tries GPU first. The policy is under review in
-[#2453](https://github.com/leehack/llamadart/issues/2453).
+
+Studio main (`a8712e9b`) with native evaluation counters confirmed the same
+trade-off on LiteRT-LM `v0.20.0`. Across three reasoning-enabled turns per
+backend at thermal status 0, median decode was 18.5 tok/s on CPU and 14.8 tok/s
+on GPU. Median time to first streamed token was 4.43 s on CPU and 2.23 s on
+GPU, including tokens on the reasoning channel. In a single control turn per
+backend with thinking off and a 128-token cap, CPU decoded at 19.6 tok/s with a
+3.90 s first token, and GPU decoded at 14.1 tok/s with a 1.66 s first token.
 
 A separate diagnostic app on the same phone used the G6-compiled Gemma 4 E2B
 bundle and verified calls to Google's Tensor dispatch. Its median native
 decode rate was 26.6 tok/s and time to first token was 0.148 s after engine
 creation. The diagnostic used a different model artifact and timing boundary.
 Tensor G6 NPU execution in ordinary Studio installs is pending qualification.
+
+#### Four-Pixel native C API harness
+
+The shell harness ran LiteRT-LM `v0.20.0` (C API `1.1.0`) with the generic
+`gemma-4-E2B-it.litertlm` bundle (2,588,147,712 bytes,
+SHA-256 `181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c`).
+Each condition ran one blocking turn with a 2,048-token context, 28 prefill
+tokens, 128 decode tokens, greedy sampling (`top_k=1`, `top_p=0.95`,
+`temp=0`, `seed=1`), and default runtime threads (`threads=0`). Cold runs
+started with an empty program cache, and warm runs reused that cache. Engine
+creation was timed separately from native time to first token (TTFT) and
+decode. Thermal status was unrecorded.
+
+| Device and Android build | CPU engine creation, cold / warm (s) | CPU warm TTFT (s) / decode (tok/s) | GPU engine creation, cold / warm (s) | GPU warm TTFT (s) / decode (tok/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Pixel 11 (`cubs`, Tensor G6, Android 17 `CD1A.260714.001.A9`) | 1.96 / 0.33 | 0.578 / 30.54 | 24.59 / 1.99 | 0.235 / 16.96 |
+| Pixel 11 Pro (`grizzly`, Tensor G6, Android 17 `CD1A.260714.001.A9`) | 2.09 / 0.32 | 0.558 / 30.36 | 24.16 / 2.01 | 0.237 / 16.70 |
+| Pixel 11 Pro XL (`kodiak`, Tensor G6, Android 17 `CP4A.261105.040.D1`) | 4.04 / 0.64 | 0.505 / 27.66 | 27.86 / 3.53 | 0.334 / 15.45 |
+| Pixel 9 Pro (`caiman`, Tensor G4 / Mali-G715, Android 15 `BP1A.250505.005`) | 2.47 / 0.32 | 0.557 / 25.42 | 25.89 / 1.57 | 0.336 / 14.19 |
+
+CPU logs recorded creation of the XNNPACK delegate. GPU logs recorded the
+OpenCL library loading via `dlopen` and buffer requirements warnings for
+KV-cache tensors. Operator-level GPU placement was unmeasured.
+
+#### Choosing CPU vs GPU on Android
+
+LiteRT-LM `ComputeDevice.auto` tries GPU first with automatic CPU fallback on
+Android. The policy is under review in
+[#2453](https://github.com/leehack/llamadart/issues/2453).
+
+- Keep `auto` when the first token after model load is the priority. Warm
+  native TTFT was 34–59% lower on GPU, with reductions of 59% on Pixel 11,
+  58% on Pixel 11 Pro, 34% on Pixel 11 Pro XL, and 40% on Pixel 9 Pro. GPU
+  engine creation took about 24–28 s with an empty program cache and 1.6–3.5 s
+  with a warm cache.
+- Pass `LiteRtLmModelParams(device: ComputeDevice.cpu)` or choose CPU in
+  Studio when sustained decode throughput or shorter cold initialization
+  matters more. CPU led on both measures in the native runs.
+
+These measurements cover `gemma-4-E2B-it.litertlm` on the tested Pixel builds.
+Benchmark other models and non-Tensor Android GPUs such as Adreno before
+overriding `auto`.
 
 ## Generation tuning (`GenerationParams`)
 
