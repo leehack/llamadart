@@ -46,9 +46,23 @@ optional children of `<application>` in `AndroidManifest.xml`.
 <uses-native-library android:name="libedgetpu_util.so" android:required="false" />
 ```
 
-Check the vendor package's license and third-party notices before distributing
-your app. Adding the Maven dependency directly to the base app module is
-unverified for this workflow.
+### Single-vendor builds outside Play
+
+For a Tensor-only build, add the Google Maven runtime to the app module with
+`google()` in the project's dependency repositories. Keep the extraction
+settings above.
+
+```kotlin
+dependencies {
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1")
+}
+```
+
+A Flutter release APK built this way included the arm64 dispatcher and passed
+an NPU turn on Tensor G6. The APK omitted the AAR's `LICENSE` and
+`THIRD_PARTY_NOTICE.txt`. Review the vendor notices and verify their inclusion
+before distributing your app. Use device-targeted delivery if you support
+multiple vendors.
 
 ## Probe before downloading the model
 
@@ -142,10 +156,13 @@ this can happen on first use after `setModel` returns.
 
 ## Device evidence
 
-Testing on a DDP Pixel 11 Pro (Tensor G6, Android API 37) with
-`bundletool --local-testing` installed the Tensor dynamic feature alongside the
-base runtime. Android extracted both libraries into the app's native library
-directory when legacy packaging was enabled. See [issue #2549][qualification].
+On a DDP Pixel 11 Pro (Tensor G6, Android API 37), APKs built with
+`bundletool --local-testing` delivered the Tensor feature. With extraction
+enabled, auto-discovery found the dispatcher and the compiled Gemma 4 E2B
+model reported `compatible / admitted / participated`. With extraction
+disabled or the feature absent, the probe diagnosed the missing prerequisite
+and the forced NPU request refused with no output. See
+[issue #2549][qualification].
 
 The [placement qualification][core] observed participation on short text turns
 with the compiled Tensor G6 model, including after reload and cancellation

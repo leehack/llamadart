@@ -181,6 +181,28 @@ void main() {
       await initialize(dir.path);
       expect(direct.npuPlacement?.engine, LiteRtLmNpuEnginePlacement.admitted);
       expect(count('npu_preflights'), before + 1);
+
+      direct.createConversation();
+      turnResult(1);
+      final completion = direct.generate('hi').toList();
+      try {
+        expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.pending);
+        await expectLater(
+          initialize('${dir.path}/missing'),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(direct.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.pending);
+        expect(
+          direct.npuPlacement?.engine,
+          LiteRtLmNpuEnginePlacement.admitted,
+        );
+      } finally {
+        emit(text: answer);
+        emit(done: true);
+        expect(await completion.timeout(const Duration(seconds: 5)), [
+          'answer',
+        ]);
+      }
     },
   );
 

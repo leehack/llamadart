@@ -114,7 +114,10 @@ void main() {
       expect(liteRtLmNpu.status, LlamaLoadCheckStatus.unsupported);
       expect(
         liteRtLmNpu.reason,
-        contains('ComputeDevice.npu is not available'),
+        allOf(
+          contains('ComputeDevice.npu'),
+          contains('requires Android arm64 (android_arm64)'),
+        ),
       );
     });
 
