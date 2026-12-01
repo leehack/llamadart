@@ -19,6 +19,41 @@ description: Package the Google Tensor dispatch library, load a compiled LiteRT-
 
 ## Package the Tensor dispatch library
 
+Google documents install-time Play Feature Delivery for Android NPU runtime
+libraries. Starting with LiteRT 2.3.0, Google publishes those libraries as
+Maven packages, including
+`com.google.ai.edge.litert:litert-npu-runtime-google-tensor:<VERSION>`.
+For Tensor, Google's example registers
+`:litert_npu_runtime_libraries:google_tensor_runtime` as a dynamic feature and
+adds `:litert_npu_runtime_libraries:runtime_strings` as a project dependency.
+It configures device targeting, `minSdk = 31`, and the `arm64-v8a` ABI filter.
+The example shows `useLegacyPackaging = true` for the Qualcomm runtime
+libraries. See [Google's Play Feature Delivery setup][play-delivery].
+
+### Install-time split tested with bundletool
+
+On a Tensor G6 DDP Pixel 11 Pro, `bundletool install-apks` simulated
+install-time delivery of the Tensor dynamic feature. With native-library
+extraction enabled (`useLegacyPackaging = true`), Android extracted
+`libLiteRtDispatch_GoogleTensor.so` from
+`split_google_tensor_runtime.config.arm64_v8a.apk` alongside the base
+`libLiteRtLm.so`. The base and feature contexts reported the same
+`ApplicationInfo.nativeLibraryDir`. Passing either directory value as
+`dispatchLibDir` produced a turn that reported `participated`, as did the
+base-bundled control.
+
+With extraction disabled, both contexts reported the same empty directory.
+The base directory input, the feature directory input, and the APK-backed
+directory input ending in
+`split_google_tensor_runtime.config.arm64_v8a.apk!/lib/arm64-v8a` each threw
+`LlamaUnsupportedException` with zero output.
+
+The test covered local installation on one device. Play Console delivery,
+Play's device-group assignment, and other vendors remain untested. See
+[issue #2549][play-qualification] for the test results and scope.
+
+### App-packaged dispatch (qualified Studio setup)
+
 Resolve `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1@aar`
 from Google Maven in a non-transitive Gradle configuration. The AAR ships
 `LICENSE` and `THIRD_PARTY_NOTICE.txt`, which cover several licenses,
@@ -27,7 +62,7 @@ app, and ship them unmodified with the dispatch library. This is packaging
 guidance and does not constitute legal advice.
 
 The worked example below uses the same input files and Android packaging
-settings as the Studio bundling proposed in [draft PR #2467][studio]. The
+settings as the Studio bundling in [PR #2467][studio]. The
 application owns the dispatch packaging. Core llamadart supplies the LiteRT-LM
 runtime. Studio resolves and verifies the AAR and the three extracted entries
 in a Gradle task before registering the generated JNI and asset directories.
@@ -88,8 +123,9 @@ that lack them.
 ```
 
 Build an arm64 APK and verify its manifest has `extractNativeLibs=true` and its
-archive contains the dispatch and both notices. For app bundles, verify the
-installed splits. In your Android app code, read
+archive contains the dispatch and both notices. When using this app-packaged
+setup with an app bundle, verify both in the installed splits. In your
+Android app code, read
 `applicationContext.applicationInfo.nativeLibraryDir`. In Flutter, return this
 value to Dart through a platform channel and pass the directory itself as
 `dispatchLibDir`.
@@ -170,7 +206,7 @@ Edge TPU firmware activity corroborated those turns. An independent per-turn
 completed-call counter was unavailable. Studio testing used an Android Debug
 qualification certificate, with ordinary release-signed verification still
 pending. The Pixel 9 Pro's Tensor G4 was refused by the Studio model gate.
-See the [core placement PR][core] and [Studio distribution draft][studio].
+See the [core placement PR][core] and [Studio distribution PR][studio].
 
 Other SoCs and vendor paths remain unsupported and unqualified, including
 [Qualcomm](https://github.com/leehack/llamadart/issues/2454),
@@ -180,3 +216,5 @@ Other SoCs and vendor paths remain unsupported and unqualified, including
 [model]: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/2e12bfd869b2962984f97a1f2a26807316d534cc/README.md
 [core]: https://github.com/leehack/llamadart/pull/2473
 [studio]: https://github.com/leehack/llamadart/pull/2467
+[play-delivery]: https://developers.google.com/edge/litert/next/npu#deploy-npu-libraries
+[play-qualification]: https://github.com/leehack/llamadart/issues/2549
