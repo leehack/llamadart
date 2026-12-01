@@ -332,10 +332,14 @@ extension _SamplerValidation on ValidationRunner {
     final sampled = greedy.copyWith(
       temp: fixture['sampling_temperature'] as double,
     );
+    final mirostatV1 = id == 'G16.mirostat_v1';
+    final mirostatSettings = mirostatV1
+        ? profile.fixtures['mirostat_v1_sampling'] as Map
+        : fixture;
     GenerationParams mirostat(int mode) => sampled.copyWith(
       mirostat: mode,
-      mirostatTau: fixture['mirostat_tau'] as double,
-      mirostatEta: fixture['mirostat_eta'] as double,
+      mirostatTau: mirostatSettings['mirostat_tau'] as double,
+      mirostatEta: mirostatSettings['mirostat_eta'] as double,
     );
     GenerationParams dry() => greedy.copyWith(
       dryMultiplier: fixture['dry_multiplier'] as double,
@@ -409,7 +413,7 @@ extension _SamplerValidation on ValidationRunner {
       evidence.addAll(await trial(baseline, variant));
       return;
     }
-    if (id == 'G11.top_n_sigma') {
+    if (id == 'G11.top_n_sigma' || mirostatV1) {
       evidence['greedy_tokens'] = await sampleIds(greedy);
     }
     final trials = <Map<String, Object?>>[];
@@ -421,7 +425,7 @@ extension _SamplerValidation on ValidationRunner {
           baseline.copyWith(seed: seed),
           variant.copyWith(seed: seed),
         ),
-        if (id == 'G16.mirostat_v1')
+        if (mirostatV1)
           'mirostat_v2_tokens': await sampleIds(
             mirostat(fixture['mirostat'] as int).copyWith(seed: seed),
           ),

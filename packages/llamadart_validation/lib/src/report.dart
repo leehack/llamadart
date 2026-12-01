@@ -275,6 +275,7 @@ class ValidationReport {
             id,
             event,
             profile,
+            catalogVersion: knownCatalog ?? validationCatalogVersion,
             web: (manifest['environment'] as Map?)?['web'] == true,
             diagnostics:
                 events

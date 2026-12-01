@@ -320,6 +320,7 @@ void main() {
                   'native_sampler_tokens',
                   'extended_sampler_controls',
                   'sampler_variants',
+                  'mirostat_v1_sampling',
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',
