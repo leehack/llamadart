@@ -348,9 +348,9 @@ Support is a chat-format property:
 
 | Requirement | Supported |
 | --- | --- |
-| Runtime | Native llama.cpp with a loaded projector that reports vision |
+| Runtime | Native llama.cpp or the WebGPU bridge with a loaded vision projector. Web requires bridge assets v0.1.75+ with the `supportsVision()` and `getCompletionCapabilities().lazyGrammar` probes. |
 | Chat format | Hermes-style `<tool_call>` templates. On macOS, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `tool-result-image-smoke` on CPU and the `tools` pack case `M01.tool_result_image` on CPU and Metal. |
-| Media | Images with a `path` or `bytes` |
+| Media | Native images take a local `path` or `bytes`. Web images require non-empty `bytes` and use the bridge's image and generation limits. |
 
 `LlamaEngineCapabilities.toolResultMedia` reports `{image}` when the runtime,
 projector and the loaded model's template all qualify. Everything else throws
@@ -360,13 +360,17 @@ history budgeting:
 - other formats, such as Qwen3.5's XML tool format or Gemma 4, even for text
   `content`, and a request that routes to the generic format (a response
   schema with tools);
-- WebGPU, LiteRT-LM and other runtimes, or no vision projector;
-- audio or video parts, and URL-only images (the URL is not fetched or echoed;
-  resolve it in the app and pass bytes or a path);
+- LiteRT-LM and other runtimes, a missing vision projector, or older Web bridge assets;
+- audio or video parts, URL-only images, or Web images without non-empty
+  bytes. Resolve images in the app before returning them on Web;
 - a template that renders a tool result's marker other than once.
 
-Core sets no global byte or pixel limit for image bytes or paths. Apply size
-and dimension limits in the app and resolve remote URLs before returning
+Core sets no global byte or pixel limit for native images. The Web bridge uses
+the same limits for images in tool results and user messages. WebGPU supplies
+an image limit of 1,048,576 pixels and a maximum edge of 1,280 pixels. Its bridge
+defaults to 256 generated tokens per media completion. The CPU Wasm route uses
+thread-dependent image limits and a generation cap of up to 256 tokens. Apply
+size and dimension limits in the app and resolve remote URLs before returning
 `LlamaToolOutput`. Genkit apps can use
 [`LlamaDartMediaResolver`](../integrations/genkit) for media resolution.
 Use `ImageGenerationEngine` for batch image generation.

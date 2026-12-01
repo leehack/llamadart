@@ -7,9 +7,11 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart';
 
+import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
-import '../../core/models/chat/content_part.dart';
 import '../../core/exceptions.dart';
+import '../../core/models/chat/chat_message.dart';
+import '../../core/models/chat/content_part.dart';
 import '../../core/models/config/compute_device.dart';
 import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/llama_cpp_param_values.dart';
@@ -79,6 +81,8 @@ class WebGpuLlamaBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendToolResultMedia,
+        BackendChatMessageValidation,
         BackendBatchEmbeddings,
         BackendMultimodalEmbeddings,
         BackendPromptSpeechToTextSupport,
@@ -191,6 +195,38 @@ class WebGpuLlamaBackend
   /// Whether the loaded core reports lazy-grammar and custom-root support.
   @override
   bool get supportsLazyGrammar => _completionCapabilities.lazyGrammar;
+
+  @override
+  Set<LlamaToolResultMedia> get toolResultMedia {
+    final bridge = _bridge;
+    if (!_usingBridge ||
+        bridge == null ||
+        !_hasBridgeFunction(bridge, 'supportsVision') ||
+        !_completionCapabilities.lazyGrammar) {
+      return const {};
+    }
+    return const {LlamaToolResultMedia.image};
+  }
+
+  @override
+  bool get requiresStructuredChatInput => false;
+
+  @override
+  void validateChatMessages(List<LlamaChatMessage> messages) {
+    for (final message in messages) {
+      for (final result in message.parts.whereType<LlamaToolResultContent>()) {
+        for (final image in result.content.whereType<LlamaImageContent>()) {
+          if (image.bytes?.isNotEmpty != true) {
+            throw LlamaUnsupportedException(
+              'Web tool-result images in LlamaToolResultContent.content '
+              'require non-empty bytes. Resolve the image in the application '
+              'and pass LlamaImageContent(bytes: ...).',
+            );
+          }
+        }
+      }
+    }
+  }
 
   @override
   bool get supportsPromptPenaltiesWithGrammar =>
@@ -2428,6 +2464,7 @@ class WebGpuLlamaBackend
   }) async {
     if (isCpuMultimodalRuntime ||
         !_mmContextActive ||
+        !_hasBridgeFunction(bridge, 'supportsVision') ||
         !(bridge.supportsVision() ?? false)) {
       return;
     }
@@ -4210,8 +4247,7 @@ class WebGpuLlamaBackend
       }
       _mmContextActive = true;
       _resetWebGpuMultimodalWarmupState();
-      if ((bridge.supportsVision() ?? false) &&
-          !await _projectorEmbedsMedia()) {
+      if (await supportsVision(1) && !await _projectorEmbedsMedia()) {
         await _ensureWebGpuMultimodalWarmup(
           bridge,
           isCpuMultimodalRuntime: _isCpuRuntimeForMultimodal(bridge),
@@ -4340,7 +4376,7 @@ class WebGpuLlamaBackend
     }
 
     final bridge = _bridge;
-    if (bridge == null) {
+    if (bridge == null || !_hasBridgeFunction(bridge, 'supportsVision')) {
       return false;
     }
 

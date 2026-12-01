@@ -1077,6 +1077,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'describes.',
   ),
   TestMatrixRow(
+    id: 'web-tool-result-image',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Qwen3-VL red/blue tool-result history and handler loops through '
+        'pinned-asset direct and worker, WebGPU and CPU Wasm, wasm32 and '
+        'memory64; media limits, runtime placement and a v0.1.74 typed refusal',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-tool-result-image',
+    useWhen:
+        'Web tool-result media, multimodal completion transport or bridge '
+        'capability changes. Stage the pinned model and projector as '
+        'doc/testing_matrix.md describes.',
+  ),
+  TestMatrixRow(
     id: 'web-speech-task-cancel',
     tier: 'targeted',
     mode: 'local-only',

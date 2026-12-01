@@ -734,10 +734,19 @@
     },
     {
       "surfaces": [
-        "capability:LlamaEngineCapabilities.toolResultMedia",
-        "matrix:Tool-result media"
+        "capability:LlamaEngineCapabilities.toolResultMedia"
       ],
       "pack": "tools"
+    },
+    {
+      "surfaces": [
+        "matrix:Tool-result media"
+      ],
+      "exemption": {
+        "id": "web-tool-result-image-profile",
+        "issue": "https://github.com/leehack/llamadart/issues/1196",
+        "reason": "The tools pack case M01.tool_result_image covers native GGUF on CPU and Metal. Web has no versioned validation profile. Production-route Chrome tests cover byte order, marker placement, media limits and typed refusals. The web-tool-result-image local scenario checks pinned Qwen3-VL red/blue history and handler loops, execution placement and refusal on older bridge assets. This mapping does not establish qualification."
+      }
     },
     {
       "surfaces": [

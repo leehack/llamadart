@@ -1,3 +1,4 @@
+import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/content_part.dart';
@@ -41,6 +42,8 @@ class WebAutoBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendToolResultMedia,
+        BackendChatMessageValidation,
         BackendChatScope,
         BackendEmbeddingsSupport,
         BackendMultimodalEmbeddings,
@@ -110,6 +113,31 @@ class WebAutoBackend
 
   @override
   bool get isReady => _delegate?.isReady ?? false;
+
+  @override
+  Set<LlamaToolResultMedia> get toolResultMedia {
+    final delegate = _delegate;
+    return delegate is BackendToolResultMedia
+        ? (delegate as BackendToolResultMedia).toolResultMedia
+        : const {};
+  }
+
+  @override
+  bool get requiresStructuredChatInput => false;
+
+  @override
+  void validateChatMessages(List<LlamaChatMessage> messages) {
+    if (_delegateKind == LlamaRuntime.llamaCpp) {
+      _validateDelegateChatMessages(messages);
+    }
+  }
+
+  void _validateDelegateChatMessages(List<LlamaChatMessage> messages) {
+    final delegate = _delegate;
+    if (delegate is BackendChatMessageValidation) {
+      (delegate as BackendChatMessageValidation).validateChatMessages(messages);
+    }
+  }
 
   @override
   String? checkLoad(ModelParams params, ModelFormat? format) {
@@ -915,7 +943,7 @@ class WebAutoBackend
 // The explicit text-history factory selects this private subtype without
 // changing the required members or dispatch of the public generative class.
 final class _TextHistoryWebAutoBackend extends WebAutoBackend
-    implements BackendNativeChatGeneration, BackendChatMessageValidation {
+    implements BackendNativeChatGeneration {
   _TextHistoryWebAutoBackend({
     super.webBackend,
     super.webGpuFactory,
@@ -939,12 +967,8 @@ final class _TextHistoryWebAutoBackend extends WebAutoBackend
   }
 
   @override
-  void validateChatMessages(List<LlamaChatMessage> messages) {
-    final delegate = _delegate;
-    if (delegate is BackendChatMessageValidation) {
-      (delegate as BackendChatMessageValidation).validateChatMessages(messages);
-    }
-  }
+  void validateChatMessages(List<LlamaChatMessage> messages) =>
+      _validateDelegateChatMessages(messages);
 
   @override
   Stream<List<int>> generateChat(
