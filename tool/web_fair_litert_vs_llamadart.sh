@@ -23,6 +23,12 @@ LLAMADART_GPU_LAYERS="${LLAMADART_GPU_LAYERS:-99}"
 LITERT_GPU_LAYERS="${LITERT_GPU_LAYERS:-999}"
 LOAD_TIMEOUT_MS="${LOAD_TIMEOUT_MS:-2400000}"
 RESPONSE_TIMEOUT_MS="${RESPONSE_TIMEOUT_MS:-1200000}"
+TURNS="${TURNS:-1}"
+SECOND_PROMPT="${SECOND_PROMPT:-}"
+TURN_ARGS=(--turns "$TURNS")
+if [[ -n "$SECOND_PROMPT" ]]; then
+  TURN_ARGS+=(--second-prompt "$SECOND_PROMPT")
+fi
 PROMPT="${PROMPT:-Write a detailed practical guide for product engineers who want to use on-device language models in mobile and desktop apps. Cover privacy, latency, offline behavior, personalization, battery tradeoffs, model format choices, benchmarking methodology, rollout strategy, and failure modes. Use clear paragraphs and continue until the answer is complete.}"
 
 target_enabled() {
@@ -149,6 +155,7 @@ if target_enabled llamadart; then
     --load-timeout-ms "$LOAD_TIMEOUT_MS" \
     --response-timeout-ms "$RESPONSE_TIMEOUT_MS" \
     --mem64 \
+    "${TURN_ARGS[@]}" \
     --prompt "$PROMPT"
 else
   echo "== Skipping web llama.cpp / GGUF WebGPU =="
@@ -172,6 +179,7 @@ if target_enabled litert_lm; then
     --thread-pool-size "$THREAD_POOL_SIZE" \
     --load-timeout-ms "$LOAD_TIMEOUT_MS" \
     --response-timeout-ms "$RESPONSE_TIMEOUT_MS" \
+    "${TURN_ARGS[@]}" \
     --prompt "$PROMPT"
 else
   echo "== Skipping web LiteRT-LM / WebGPU =="

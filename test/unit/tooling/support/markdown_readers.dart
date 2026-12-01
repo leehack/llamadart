@@ -7,7 +7,9 @@ import 'package:path/path.dart' as p;
 /// needing to run it, with the evidence that was checked.
 ///
 /// [evidence] maps each file to the sorted tokens discovery finds in it, joined
-/// by ` | `, so a changed read fails until someone re-checks it. A non-null
+/// by ` | `, then ` @` and a digest of the source lines that carry them, so a
+/// changed or added read fails until someone re-checks it even when it reuses a
+/// recorded token. A non-null
 /// [gate] names a tag the suite must declare to be excluded from the job.
 typedef Exemption = ({
   String reason,
@@ -90,6 +92,7 @@ final RegExp _repositoryRoot = RegExp(
 
 class _FileInfo {
   final Set<String> tokens = {};
+  final List<String> readerLines = [];
   final Set<String> edges = {};
 }
 
@@ -98,11 +101,25 @@ class Reach {
   final Map<String, Set<String>> evidence = {};
   final Set<String> files = {};
 
-  /// Evidence as `{path: 'a | b'}`, the form exemptions record.
+  final Map<String, String> digests = {};
+
+  /// Evidence as `{path: 'a | b @digest'}`, the form exemptions record.
   Map<String, String> get recorded => {
     for (final entry in evidence.entries)
-      entry.key: (entry.value.toList()..sort()).join(' | '),
+      entry.key: formatEvidence(entry.value, digests[entry.key] ?? ''),
   };
+}
+
+/// Sorted [tokens] and the [digest] of their source lines.
+String formatEvidence(Set<String> tokens, String digest) =>
+    '${(tokens.toList()..sort()).join(' | ')} @$digest';
+
+String _digest(List<String> lines) {
+  var hash = 0x811c9dc5;
+  for (final unit in (lines.toList()..sort()).join('\n').codeUnits) {
+    hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
 }
 
 /// Static discovery of the files a test suite can reach and which of them name
@@ -182,17 +199,34 @@ class MarkdownReaders {
     }
     final text = '$code\n$constructed';
 
+    final patterns = <RegExp>[];
     for (final entry in _nameTokens.entries) {
-      if (entry.value.hasMatch(text)) info.tokens.add(entry.key);
+      if (entry.value.hasMatch(text)) {
+        info.tokens.add(entry.key);
+        patterns.add(entry.value);
+      }
     }
     if (_repositoryRoot.hasMatch(code)) {
       for (final entry in _walkTokens.entries) {
-        if (entry.value.hasMatch(code)) info.tokens.add(entry.key);
+        if (entry.value.hasMatch(code)) {
+          info.tokens.add(entry.key);
+          patterns.addAll([entry.value, _repositoryRoot]);
+        }
       }
     }
     if (_mentionsGit.hasMatch(code)) {
       for (final entry in _gitTokens.entries) {
-        if (entry.value.hasMatch(code)) info.tokens.add(entry.key);
+        if (entry.value.hasMatch(code)) {
+          info.tokens.add(entry.key);
+          patterns.addAll([entry.value, _mentionsGit]);
+        }
+      }
+    }
+    if (patterns.isNotEmpty) {
+      for (final line in text.split('\n')) {
+        if (patterns.any((pattern) => pattern.hasMatch(line))) {
+          info.readerLines.add(line.trim().replaceAll(RegExp(r'\s+'), ' '));
+        }
       }
     }
 
@@ -288,6 +322,14 @@ class MarkdownReaders {
   Set<String> tokensOf(String path) =>
       files.contains(path) ? _analyze(path).tokens : const {};
 
+  /// [tokensOf] with the digest of the lines that carry them; empty when the
+  /// file has no tokens.
+  String evidenceOf(String path) {
+    final tokens = tokensOf(path);
+    if (tokens.isEmpty) return '';
+    return formatEvidence(tokens, _digest(_analyze(path).readerLines));
+  }
+
   /// Everything [suite] can reach. Tokens of a path in [helpers] are not
   /// evidence, but its own imports and scripts are still followed.
   Reach reach(String suite, {Set<String> helpers = const {}}) {
@@ -300,6 +342,7 @@ class MarkdownReaders {
       final info = _analyze(path);
       if (info.tokens.isNotEmpty && !helpers.contains(path)) {
         result.evidence[path] = info.tokens;
+        result.digests[path] = _digest(info.readerLines);
       }
       queue.addAll(info.edges.where((e) => !result.files.contains(e)));
     }
@@ -393,9 +436,7 @@ List<String> readerProblems({
       problems.add('helper $path: no such file; remove or rename the entry');
       continue;
     }
-    final current = {
-      path: (readers.tokensOf(path).toList()..sort()).join(' | '),
-    };
+    final current = {path: readers.evidenceOf(path)};
     if (readers.tokensOf(path).isEmpty) {
       problems.add('helper $path: names no Markdown; remove the exemption');
     } else if (!_sameEvidence(exemption.evidence, current)) {
