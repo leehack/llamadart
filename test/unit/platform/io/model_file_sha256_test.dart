@@ -160,6 +160,21 @@ void main() {
       },
     );
 
+    test('a pre-cancelled token skips the native bindings', () async {
+      final token = ModelDownloadCancelToken()..cancel();
+      await expectLater(
+        modelFileSha256(
+          file,
+          cancelToken: token,
+          androidBindings: (
+            version: _unexpectedBindingCall,
+            resolveHash: _unexpectedBindingCall,
+          ),
+        ),
+        cancelled,
+      );
+    });
+
     test('a cancelled token takes precedence over a successful hash', () async {
       final started = ReceivePort();
       addTearDown(started.close);
@@ -181,3 +196,6 @@ void main() {
     });
   });
 }
+
+Never _unexpectedBindingCall() =>
+    throw AssertionError('Must not invoke native bindings after cancellation');
