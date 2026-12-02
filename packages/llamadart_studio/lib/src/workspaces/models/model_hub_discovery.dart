@@ -289,7 +289,11 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
           children: [
             for (final (device, label, tooltip) in const [
               (ComputeDevice.gpu, 'GPU', 'Estimated full GPU memory fit'),
-              (ComputeDevice.npu, 'NPU', 'Eligible on this device'),
+              (
+                ComputeDevice.npu,
+                'NPU',
+                'Eligible Android chat models with a system RAM check for GGUF',
+              ),
               (ComputeDevice.cpu, 'CPU', 'Estimated system RAM fit'),
             ])
               ChoiceChip(

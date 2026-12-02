@@ -637,21 +637,16 @@ class ModelHubController {
     if (device == ComputeDevice.npu) {
       return !isWeb &&
           model.category == StudioModelCategory.chat &&
-          androidNpu.reasonForModel(model) == null;
+          androidNpu.reasonForModel(model) == null &&
+          (model.format != ModelFormat.gguf || _fitsInSystemRam(model));
     }
     if (StudioAndroidNpu.isNpuModel(model)) return false;
 
-    final runtime = runtimeStore.state;
     if (device == ComputeDevice.cpu) {
-      return !isWeb &&
-          model.effectiveSizeBytes(isWeb: false) > 0 &&
-          MemoryFitEstimator.fitsInSystemRam(
-            evaluateFit(model),
-            availableBytes: runtime.systemRamAvailableBytes,
-            totalBytes: runtime.systemRamTotalBytes,
-          );
+      return !isWeb && _fitsInSystemRam(model);
     }
     if (ModelFormat.fromPath(model.filename) == null) return false;
+    final runtime = runtimeStore.state;
     final reportsGpu = runtime.gpuDevices.isEmpty
         ? runtime.vramFreeBytes > 0 || runtime.vramTotalBytes > 0
         : runtime.gpuDevices.any(
@@ -661,6 +656,16 @@ class ModelHubController {
           );
     return (isWeb || reportsGpu) &&
         evaluateFit(model).status == MemoryFitStatus.fitsInVram;
+  }
+
+  bool _fitsInSystemRam(StudioModelDescriptor model) {
+    final runtime = runtimeStore.state;
+    return model.effectiveSizeBytes(isWeb: false) > 0 &&
+        MemoryFitEstimator.fitsInSystemRam(
+          evaluateFit(model),
+          availableBytes: runtime.systemRamAvailableBytes,
+          totalBytes: runtime.systemRamTotalBytes,
+        );
   }
 
   int _compareRecommended(StudioModelDescriptor a, StudioModelDescriptor b) {
