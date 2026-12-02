@@ -325,7 +325,8 @@ model. A `participated` turn observed NPU execution in a successful send.
 A turn can use other devices for some work, including vision or audio. Until
 admission is established, the load report includes `devicePlacementUnverified`.
 Call `probeLiteRtLmNpuDispatch()` before downloading an NPU model to check the
-installed dispatcher and placement ABI. See
+installed dispatcher, placement ABI and Android firmware requirements for
+Google Tensor. See
 [Enable the Android NPU in your app](../guides/android-npu) for delivery and a
 complete Dart example.
 
@@ -346,7 +347,8 @@ deprecated until 1.0.
 | `prefillChunkSize` | Positive prefill chunk size for dynamic models. Used on CPU only, including an automatic CPU retry. An explicit `gpu` or `npu` device rejects it at load. |
 | `parallelFileSectionLoading` | `false` disables parallel `.litertlm` file-section loading, for diagnostics. `null` keeps parallel loading. |
 | `dispatchLibDir` | Optional override for the extracted native library directory discovered on Android NPU. The directory must contain one readable vendor dispatcher. An explicit `cpu` or `gpu` device rejects this option at load. |
-| `cacheDir`, `maxProgramCacheBytes` | Runtime cache directory and GPU program cache size cap; see [LiteRT-LM cache directory](#litert-lm-cache-directory). |
+| `cacheDir`, `maxProgramCacheBytes` | Runtime cache directory and GPU program cache size cap. See [LiteRT-LM cache directory](#litert-lm-cache-directory). |
+| `retryUnfinishedNpuAttempt` | Defaults to `false`. Enables a deliberate retry after unfinished Google Tensor NPU engine creation. An underlying native fault can recur. This option applies only to Google Tensor NPU on Android. |
 | `numberOfThreads` | CPU generation thread count, including on an automatic CPU retry. `0` keeps the runtime default. GPU and NPU ignore it. |
 | `embeddingEngine` | `true` selects the separate LiteRT-LM embedding engine, qualified on CPU on macOS, iOS and Android arm64, Linux x64 and arm64, and Windows x64; defaults to `false`, not `null`. See [Embeddings](../guides/embeddings). |
 | `loras` | Native LiteRT-LM text LoRA is unsupported by the current advanced engine, including initial adapters. Use a compatible llama.cpp model/adapter pair; see [LoRA platform support](../guides/lora-adapters#platform-notes). |
@@ -361,8 +363,8 @@ tuning profile never appears to apply silently. That includes `loadMtp`,
 `speculativeRollbackTokenMax`, `cpuMoeLayers`, `moeCacheBytes`,
 `cpuMoeLayers`, `moeCacheBytes`, `gpuMemoryFit`, `hexagonAssetsDir`, `preferMemory64`, `modelBytesHint` and `jsBackedModelStaging`.
 LiteRT-LM Web accepts `device` or `liteRtLmBackend` for CPU or GPU selection
-and `loadMtp` on a compatible WebGPU bundle. The native-only settings in
-the table are rejected.
+and `loadMtp` on a compatible WebGPU bundle. Web ignores the Tensor retry
+option and rejects native runtime settings.
 
 Benchmark load time, prefill and decode throughput, and output quality on the
 deployment device after changing the activation type or prefill chunk size.
@@ -377,6 +379,10 @@ The native LiteRT-LM runtime writes cache files such as
 | --- | --- | --- |
 | `null` (default) | `llamadart_litert_lm` under `Directory.systemTemp` | No directory is passed; the runtime caches next to the model file |
 | A path | That directory, created when missing | That directory, created when missing |
+
+For Google's Tensor NPU dispatcher, a supplied `cacheDir` must be
+persistent and app-private. When unset, attempt markers use the app's
+`no_backup` directory. See [Tensor NPU](../guides/android-npu#google-tensor-g3-g4-and-g5).
 
 On Linux and iOS, when the model file is in a directory the process cannot
 write, such as an iOS app bundle, one named without `.litertlm` loads with the

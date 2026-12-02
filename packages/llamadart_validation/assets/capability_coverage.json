@@ -263,7 +263,7 @@
       "exemption": {
         "id": "litert-lm-npu-placement",
         "issue": "https://github.com/leehack/llamadart/issues/2549",
-        "reason": "Host C fixtures and service tests cover dispatch discovery, extraction, collisions, ABI skew, admission, CPU fallback and turn participation. The public probe checks runtime and dispatcher presence before a model is loaded. DDP Tensor G6 evidence uses a separate Flutter app with install-time splits. No Android validation pack combines this delivery path with placement ABI 1 and the SoC-compiled model. Placement contract: https://github.com/leehack/llamadart/issues/2398."
+        "reason": "Host C fixtures and service tests cover dispatch discovery, extraction, collisions, ABI skew, admission, CPU fallback and turn participation. The public probe also checks Google's Tensor firmware floor. Host tests exercise attempt-marker ownership, typed refusals, native creation settlement and explicit retries. A DDP crash-and-relaunch sequence needs a separate Android app and SoC-compiled model. No validation pack currently combines deployment with process-crash recovery. Tensor attempt guard: https://github.com/leehack/llamadart/issues/2555. Placement contract: https://github.com/leehack/llamadart/issues/2398."
       }
     },
     {

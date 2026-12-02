@@ -10,6 +10,7 @@ import '../../core/engine/litert_lm_npu_placement_report.dart';
 import 'litert_lm_c_api_version.dart';
 import 'litert_lm_npu_placement.dart';
 import 'litert_lm_runtime.dart';
+import 'litert_lm_tensor_npu_guard.dart';
 
 const _runtimeRequirement =
     'Use litert-lm-native v0.20.0-1 or newer with C API 1 and '
@@ -53,12 +54,14 @@ final class LiteRtLmNpuDispatchResolver {
     bool Function(String)? directoryExists,
     List<String> Function(String)? listDirectoryFileNames,
     bool Function(String)? canReadFile,
+    String? Function(String)? readAndroidProperty,
   }) : _isAndroid = isAndroid,
        _currentAbi = currentAbi,
        _inspectLoadedRuntime = inspectLoadedRuntime,
        _directoryExists = directoryExists,
        _listDirectoryFileNames = listDirectoryFileNames,
-       _canReadFile = canReadFile;
+       _canReadFile = canReadFile,
+       _readAndroidProperty = readAndroidProperty;
 
   final bool Function()? _isAndroid;
   final Abi Function()? _currentAbi;
@@ -67,6 +70,7 @@ final class LiteRtLmNpuDispatchResolver {
   final bool Function(String)? _directoryExists;
   final List<String> Function(String)? _listDirectoryFileNames;
   final bool Function(String)? _canReadFile;
+  final String? Function(String)? _readAndroidProperty;
 
   /// Resolves [dispatchLibDir] or discovers the directory by its runtime image.
   ///
@@ -143,6 +147,20 @@ final class LiteRtLmNpuDispatchResolver {
       final basename = matches.single;
       final filePath = p.posix.join(directory, basename);
       if (!(_canReadFile ?? _canRead)(filePath)) return _missing(matches);
+      if (basename == liteRtLmGoogleTensorDispatcher) {
+        final reason = _tensorFirmwareRefusal(
+          _readAndroidProperty ?? readLiteRtLmAndroidProperty,
+        );
+        if (reason != null) {
+          return LiteRtLmNpuDispatchReport(
+            status: LiteRtLmNpuDispatchStatus.unsupportedTensorFirmware,
+            discoveredLibraries: matches,
+            vendor: LiteRtLmNpuVendor.googleTensor,
+            hasPlacementAbi: true,
+            unsupportedReason: reason,
+          );
+        }
+      }
       return LiteRtLmNpuDispatchReport(
         status: LiteRtLmNpuDispatchStatus.available,
         dispatchLibDir: directory,
@@ -172,6 +190,20 @@ Future<LiteRtLmNpuDispatchReport> probeLiteRtLmNpuDispatchPlatform(
   LiteRtLmNpuDispatchReport resolve() => const LiteRtLmNpuDispatchResolver()
       .resolve(dispatchLibDir: dispatchLibDir);
   return Platform.isAndroid ? Isolate.run(resolve) : resolve();
+}
+
+String? _tensorFirmwareRefusal(String? Function(String) readProperty) {
+  const requirement =
+      'LiteRT-LM NPU dispatch on Android arm64 with Google Tensor requires '
+      'Android 16 (API 36) or later and excludes BP2A builds.';
+  final sdk = int.tryParse(readProperty('ro.build.version.sdk') ?? '');
+  if (sdk != null && sdk < 36) {
+    return '$requirement This device runs API $sdk.';
+  }
+  if (readProperty('ro.build.id')?.startsWith('BP2A') ?? false) {
+    return '$requirement This device runs a BP2A build.';
+  }
+  return null;
 }
 
 LiteRtLmNpuDispatchReport _unresolvable() => LiteRtLmNpuDispatchReport(

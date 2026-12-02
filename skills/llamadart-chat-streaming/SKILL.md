@@ -18,17 +18,17 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
-- For explicit Android LiteRT-LM NPU, output is buffered until the completed turn confirms NPU
-  participation; cancelled NPU turns release no output and failed admission or missing participation
-  raises `LlamaUnsupportedException`. Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement`
-  (`admitted` is partition compilation; `participated` records an NPU invocation in a successful turn
-  and leaves CPU partition coverage unknown). For the qualified Tensor G6 path, call
-  `probeLiteRtLmNpuDispatch()` to check placement ABI and dispatch delivery before download, and load
-  the compiled Gemma 4 E2B bundle with `LiteRtLmModelParams(device: ComputeDevice.npu)`. For opt-in
-  Android arm64 GGUF Hexagon HTP (`hexagon` sidecar), call `probeLlamaCppHexagon()` and pass
-  `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`. Follow the
-  [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu) for dispatch
-  packaging and device requirements.
+- For explicit Android LiteRT-LM NPU, output is buffered until the completed turn confirms NPU participation; cancelled NPU turns
+  release no output and failed admission or missing participation raises `LlamaUnsupportedException`. Read
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` (`admitted` is partition compilation; `participated` records an NPU invocation
+  in a successful turn and leaves CPU partition coverage unknown). For the qualified Tensor G6 path, call `probeLiteRtLmNpuDispatch()`
+  to check placement ABI and dispatch delivery before download; with Google's Tensor dispatcher, the probe also rejects Android API
+  levels below 36 and `BP2A` builds. Load the compiled Gemma 4 E2B bundle with `LiteRtLmModelParams(device: ComputeDevice.npu)`.
+  The Tensor path records an app-private marker before native creation; an unfinished attempt refuses subsequent loads for that
+  model and firmware. Use a persistent app-private `cacheDir` if supplied, and set `retryUnfinishedNpuAttempt: true` on
+  `LiteRtLmModelParams` only for a deliberate retry that can fault again. For opt-in Android arm64 GGUF Hexagon HTP (`hexagon` sidecar),
+  call `probeLlamaCppHexagon()` and pass `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`. Follow the
+  [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu) for dispatch packaging and device requirements.
 - With Gemma 4 tools enabled, ordinary prose before a loose JSON call can
   stream immediately. A potential JSON tool suffix is held while it is ambiguous.
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected

@@ -6,8 +6,10 @@ import 'litert_lm_npu_probe_stub.dart'
 /// Checks LiteRT-LM NPU dispatch before downloading or loading a model.
 ///
 /// On Android arm64 this opens the installed LiteRT-LM runtime and inspects
-/// its placement ABI and extracted dispatch directory. Pass [dispatchLibDir]
-/// to check an explicit directory instead. No engine or model is created.
+/// its placement ABI and extracted dispatch directory. It also checks the
+/// Android API level and build ID for the Google Tensor dispatcher. Pass
+/// [dispatchLibDir] to check an explicit directory instead. No engine or model
+/// is created.
 /// Other platforms return [LiteRtLmNpuDispatchStatus.unsupportedPlatform].
 ///
 /// A positive result establishes the presence of a dispatcher and placement

@@ -20,6 +20,9 @@ enum LiteRtLmNpuDispatchStatus {
 
   /// The extracted directory could not be identified or inspected.
   unresolvableDirectory,
+
+  /// Google Tensor dispatch requires API 36 or later and a non-BP2A build.
+  unsupportedTensorFirmware,
 }
 
 /// Vendor inferred from the name of the discovered dispatch library.
@@ -43,6 +46,7 @@ enum LiteRtLmNpuVendor {
 /// Model-free result of `probeLiteRtLmNpuDispatch`.
 ///
 /// Availability establishes placement ABI 1 and a discoverable dispatcher.
+/// The Google Tensor dispatcher also checks the Android firmware requirement.
 /// Model and SoC compatibility, engine admission, and turn participation are
 /// measured separately by the engine's LiteRT-LM NPU placement report.
 final class LiteRtLmNpuDispatchReport {
@@ -59,7 +63,8 @@ final class LiteRtLmNpuDispatchReport {
   /// Outcome of the probe.
   final LiteRtLmNpuDispatchStatus status;
 
-  /// Inferred vendor when [isAvailable] is true.
+  /// Inferred vendor when a single dispatcher is available or its firmware
+  /// is unsupported.
   final LiteRtLmNpuVendor? vendor;
 
   /// Sorted library basenames found in the dispatch directory.
