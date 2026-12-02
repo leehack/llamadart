@@ -6,7 +6,6 @@ import 'package:test/test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
-import 'package:llamadart/src/core/image/image_generation_engine.dart';
 
 import '../../../support/legacy_image_model_params.dart';
 import '../../../support/legacy_image_generation_request.dart';
@@ -3347,26 +3346,32 @@ void main() {
 
   group('memory preflight', () {
     test('refuses a model whose estimate exceeds the budget', () async {
+      const source = 'MemAvailable in /proc/meminfo';
       driver.sizes[_model] = 2 * _gib;
-      driver.budget = (
-        bytes: 2 * _gib,
-        source: 'MemAvailable in /proc/meminfo',
-      );
+      driver.budget = (bytes: 2 * _gib, source: source);
 
       await expectLater(
         load(_sdxs()),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
-            allOf(
-              contains('about 3.00 GiB'),
-              contains('2.00 GiB of weights'),
-              contains('only 2.00 GiB is available'),
-              contains('MemAvailable in /proc/meminfo'),
-              contains('checkMemory'),
-            ),
-          ),
+          isA<LlamaImageMemoryException>()
+              .having((error) => error, 'base type', isA<LlamaModelException>())
+              .having((error) => error.requiredBytes, 'requiredBytes', 3 * _gib)
+              .having(
+                (error) => error.availableBytes,
+                'availableBytes',
+                2 * _gib,
+              )
+              .having((error) => error.weightBytes, 'weightBytes', 2 * _gib)
+              .having((error) => error.source, 'source', source)
+              .having(
+                (error) => error.message,
+                'message',
+                'The image model needs about 3.00 GiB '
+                    '(2.00 GiB of weights plus working memory), but only 2.00 '
+                    'GiB is available ($source). Use a smaller or more '
+                    'quantized model, free memory, or set '
+                    'ImageModelParams.checkMemory to false to try anyway.',
+              ),
         ),
       );
       expect(driver.started, isEmpty);
