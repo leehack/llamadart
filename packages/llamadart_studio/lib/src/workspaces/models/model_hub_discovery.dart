@@ -153,8 +153,10 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        'Get ${StudioAndroidNpu.mediaTekFilename} from the '
-                        'publisher and import it as a local file. Studio '
+                        'This model is an experimental preview pending '
+                        'semantic qualification (#2455). Accept the publisher’s '
+                        'terms before obtaining ${StudioAndroidNpu.mediaTekFilename}, '
+                        'then import it as a local file. Studio '
                         'verifies the checksum before loading it.',
                       ),
                       const SizedBox(height: 8),
