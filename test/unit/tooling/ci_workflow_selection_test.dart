@@ -1675,6 +1675,7 @@ for event,flag,native,cancel,good,main in itertools.product(('push','pull_reques
     });
     // A lower-bound failure must not hide later checks of the same leg.
     for (final step in steps.skip(restore)) {
+      if (step['name'] == 'Run existing native real-model contracts') continue;
       expect(
         step['if'],
         anyOf(
@@ -1838,6 +1839,10 @@ for event,flag,native,cancel,good,main in itertools.product(('push','pull_reques
       expect(provision.containsKey('continue-on-error'), isFalse);
 
       final runContracts = steps[runContractsIdx];
+      expect(
+        runContracts['if'],
+        r"${{ !cancelled() && matrix.part == 'local core' && steps.provision-qwen3-tool-model.outcome == 'success' }}",
+      );
       expect(runContracts['working-directory'], 'packages/genkit_llamadart');
       expect(runContracts['env'], <String, Object?>{
         'LLAMADART_AUTO_DOWNLOAD_TEST_MODELS': '1',

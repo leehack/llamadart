@@ -315,7 +315,7 @@ jobs:
           --cache-dir packages/genkit_llamadart/.dart_tool/llamadart_tool_model
           --github-output "$GITHUB_OUTPUT"
       - name: Run existing native real-model contracts
-        if: ${{ !cancelled() && matrix.part == 'local core' }}
+        if: ${{ !cancelled() && matrix.part == 'local core' && steps.provision-qwen3-tool-model.outcome == 'success' }}
         working-directory: packages/genkit_llamadart
         env:
           LLAMADART_AUTO_DOWNLOAD_TEST_MODELS: '1'
