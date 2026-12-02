@@ -83,8 +83,9 @@ Dart 3.12.0, before Flutter is set up, it uses exact runtime dependency minima,
 including published llamadart 0.21.0, then restores the package. It then
 resolves published dependencies and checks docs, tests and publication. The
 second creates an ignored `pubspec_overrides.yaml` to test against checkout
-core, analyzes/tests again, runs the real-model contracts and checks browser
-contracts. The checkout-core leg also runs the DartPad example's Flutter
+core, analyzes/tests again, caches and provisions the pinned Qwen3 tool fixture,
+runs the real-model contracts with a fail-closed skip guard on the required Qwen3
+tool and constrained-grammar tests, and checks browser contracts. The checkout-core leg also runs the DartPad example's Flutter
 analysis, widget tests and browser bootstrap test. It deletes both overrides
 even on failure. Overrides and lockfiles are excluded from the standalone
 adapter archive.
