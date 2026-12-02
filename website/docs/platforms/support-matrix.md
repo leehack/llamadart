@@ -201,7 +201,7 @@ firmware or model updates.
 | Pixel 8 (Android 16; `BP4A.260205.001`) | Google Tensor G3 (SouthBound 0.11.0) | Google Maven Tensor 2.4.1 | `Gemma3-1B-IT_int4hadamard_aot_ekv4096_G3.litertlm` | Participated with the community build | Observed |
 | Galaxy S24 / SM8650 (Android 14; `UP1A.231005.007/S921USQS3AXFC`) | Qualcomm Hexagon v75 | Google Maven Qualcomm 2.4.1 + QAIRT 2.52.0.261104 | `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm` | Participated | Observed |
 | Galaxy Tab S9 / SM8550 (Android 14; `UP1A.231005.007/X710XXU5BYA1`) | Qualcomm Hexagon v73 | Google Maven Qualcomm 2.4.1 + QAIRT 2.52.0.261104 | `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm` | Refused the v75 model. Studio’s base-only APK set also refused explicit NPU and reported a missing dispatcher. | Observed |
-| Galaxy Tab S10+ / MT6989 (Android 16; `BP2A.250605.031.A3/X820XXS7CZB5`) | MediaTek | Google Maven MediaTek 2.4.1 + firmware adapters | `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` | Participated | Observed |
+| Galaxy Tab S10+ / MT6989 (Android 16; `BP2A.250605.031.A3/X820XXS7CZB5`) | MediaTek | Google Maven MediaTek 2.4.1 + firmware adapters | `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` | Studio verified participation with the local MediaTek split. Two fresh-process prompts returned empty code fences. | Observed |
 
 A CPU-compatible Gemma 3 1B bundle also answered a simple arithmetic prompt incorrectly, so wrong replies from these small bundles are not evidence of an NPU defect; reply quality was not qualified in these runs.
 

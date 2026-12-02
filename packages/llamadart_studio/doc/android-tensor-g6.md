@@ -114,9 +114,12 @@ and choose it using Studio's custom model file picker. Studio copies the
 1,032,830,976-byte file to private storage and verifies SHA-256
 `10b10bb55851448c54840d3730650f6242245828a904d0baa2255ec5c0e8ff89`
 before admitting it for MT6989 text chat at up to 1,280 tokens of context.
-Studio uses the device's public Neuron libraries. The MT6991 path is
-unqualified. See the [device evidence matrix][tested-devices].
+Studio uses the device's public Neuron libraries. On the Galaxy Tab S10+,
+Studio reported NPU participation and returned empty answers for the tested
+prompts. Semantic qualification remains open in [#2455][mediatek-qualification].
+See the [device evidence matrix][tested-devices].
 
 [model]: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/2e12bfd869b2962984f97a1f2a26807316d534cc/README.md
 [mediatek-model]: https://huggingface.co/litert-community/Gemma3-1B-IT/blob/a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm
 [tested-devices]: ../../../website/docs/platforms/support-matrix.md#android-npu-tested-devices
+[mediatek-qualification]: https://github.com/leehack/llamadart/issues/2455

@@ -135,7 +135,9 @@ LiteRT-LM placement ABI before offering a compiled model for NPU text chat.
   publisher after accepting its access terms. In Model Hub, choose **Load
   Custom Model Path or URL** and browse to the local file. Studio verifies
   the file against the pinned size and SHA-256 in private app storage. The
-  model is available only through local import.
+  model is available only through local import. DDP confirmed NPU
+  participation, and semantic qualification remains open in
+  [#2455](https://github.com/leehack/llamadart/issues/2455).
 
 The Inspector shows **TPU participated** for Tensor or **NPU participated**
 for MediaTek after the runtime confirms work on that turn. CPU partition
