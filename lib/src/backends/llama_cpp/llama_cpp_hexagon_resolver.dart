@@ -779,29 +779,15 @@ LlamaCppLibraryCandidates _defaultLibraryCandidates({
 );
 
 LlamaCppHexagonRuntimeProbe _defaultInspectRuntime() {
-  DynamicLibrary? opened;
-  final candidates = _defaultLibraryCandidates();
-  for (final name in candidates.wrapperPaths([
-    path.dirname(Platform.resolvedExecutable),
-    Directory.current.path,
-  ])) {
-    try {
-      opened = DynamicLibrary.open(name);
-      break;
-    } on ArgumentError {
-      continue;
-    }
-  }
-  final identity = opened != null
-      ? readLibraryBuildIdentity(opened)
-      : readNativeBuildIdentity(isWindows: false);
+  final identity = readNativeBuildIdentity(isWindows: false);
   final admitted = admitsRuntimeBuildIdentity(identity);
-  final primaryPath = _dladdrSymbolPath(
-    NativeBarrierApi.symbolAddress(
-      'llama_dart_build_identity',
-      isWindows: false,
-    ).cast<Void>(),
-  );
+  final primaryPath = identity == null
+      ? null
+      : _dladdrSymbolPath(
+          Native.addressOf<NativeFunction<Pointer<Char> Function()>>(
+            llama_dart_build_identity,
+          ).cast<Void>(),
+        );
   final barrier = NativeBarrierApi.tryResolve(isWindows: false);
   final exitTeardown = ExitTeardownApi.tryResolve(isWindows: false);
   Pointer<NativeFunction<Void Function(Pointer<Void>)>>? freePtr;
@@ -813,14 +799,14 @@ LlamaCppHexagonRuntimeProbe _defaultInspectRuntime() {
     freePtr = null;
   }
   return (
-    libraryLoaded: opened != null || identity != null,
+    libraryLoaded: identity != null,
     admitted: admitted,
     buildIdentity: identity,
     primaryLibraryPath: primaryPath,
     barrier: barrier,
     exitTeardown: exitTeardown,
     ggmlBackendFreeAddress: freePtr,
-    close: opened?.close,
+    close: null,
   );
 }
 

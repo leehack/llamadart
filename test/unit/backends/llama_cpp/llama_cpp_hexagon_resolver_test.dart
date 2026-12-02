@@ -32,6 +32,23 @@ void main() {
     }
   });
 
+  test('production runtime probe reaches a typed result', () {
+    final resolution = LlamaCppHexagonResolver(
+      isAndroid: () => true,
+      currentAbi: () => Abi.androidArm64,
+      locateHostModule: () =>
+          (present: false, loadTarget: null, filePath: null),
+    ).resolve();
+
+    expect(
+      resolution.report.status,
+      anyOf(
+        LlamaCppHexagonStatus.missingHostModule,
+        LlamaCppHexagonStatus.runtimeUnsupported,
+      ),
+    );
+  });
+
   const validIdentity =
       'llamadart-native-build/1;owner=1eb8d501d1f20e1a0311c1d1727c42d393b5a6a9;'
       'llama.cpp=171527522610996f5f0acf12334e185156ca8f44;ggml=10fcd50d;'
