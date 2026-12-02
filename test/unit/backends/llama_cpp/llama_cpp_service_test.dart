@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/build_identity.dart';
 import 'package:llamadart/src/backends/llama_cpp/decision_head.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/ggml_graph_api.dart';
@@ -4234,6 +4235,8 @@ void main() {
           abi: Abi.linuxX64,
           isMacosX64: false,
           registeredDevices: registry == null ? null : () => registry,
+          buildIdentity: () =>
+              readNativeBuildIdentity(isWindows: Platform.isWindows),
           objectCalls: LlamaCppObjectCalls.tracked(
             recorder.api,
             isWindows: Platform.isWindows,
