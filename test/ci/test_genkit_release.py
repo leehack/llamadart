@@ -59,13 +59,25 @@ else: sys.exit('Unexpected command: ' + name)
 
 class ReleaseAutomationTests(unittest.TestCase):
     def setUp(self):
+        dart_path = shutil.which("dart")
+        self.assertIsNotNone(
+            dart_path,
+            "Dart SDK must be on PATH to replay release_genkit_on_prep_merge.yml",
+        )
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         (self.root / "bin").mkdir()
+        # Flutter's bin/dart wrapper runs `git -C $FLUTTER_ROOT`, which would hit
+        # our strict fake git shim; link the SDK binary directly when present.
+        resolved_dart = Path(dart_path).resolve()
+        sdk_dart = resolved_dart.parent / "cache/dart-sdk/bin/dart"
+        if sdk_dart.is_file():
+            (self.root / "bin/dart").symlink_to(sdk_dart)
         (self.root / "tool/release").mkdir(parents=True)
         (self.root / "packages/genkit_llamadart").mkdir(parents=True)
         shutil.copy(ROOT / "tool/release/genkit_release_helpers.sh", self.root / "tool/release")
+        shutil.copy(ROOT / "tool/release/check_genkit_prep.dart", self.root / "tool/release")
         for name in ("git", "gh", "curl"):
             p = self.root / "bin" / name
             p.write_text(FAKE)
@@ -74,6 +86,7 @@ class ReleaseAutomationTests(unittest.TestCase):
         (self.root / "packages/genkit_llamadart/CHANGELOG.md").write_text("## 1.5.0 - 2026-09-28\n")
         self.event = {"pull_request": {"head": {"ref": "release/genkit_llamadart-v1.5.0", "repo": {"full_name": "leehack/llamadart"}}, "labels": []}}
         self.scenario = {}
+        self.last_result = None
         self.env = {**os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
                     "GITHUB_WORKSPACE": str(self.root), "GITHUB_REPOSITORY": "leehack/llamadart", "GITHUB_EVENT_PATH": str(self.root / "event.json"),
                     "GITHUB_OUTPUT": str(self.root / "output"), "MUTATIONS": str(self.root / "mutations"),
@@ -81,15 +94,19 @@ class ReleaseAutomationTests(unittest.TestCase):
                     "RELEASE_SHA": SHA, "TAG": "genkit_llamadart-v1.5.0", "PACKAGE_NAME": "genkit_llamadart", "VERSION": "1.5.0",
                     "RELEASE_WAIT_ATTEMPTS": "1", "RELEASE_WAIT_INTERVAL_SECONDS": "1"}
 
-    def run_step(self, name, success=True, workflow="release_genkit_on_prep_merge.yml"):
+    def run_step(self, name, success=True, workflow="release_genkit_on_prep_merge.yml", expected_error=None):
         (self.root / "event.json").write_text(json.dumps(self.event))
         (self.root / "output").write_text("")
         result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step(name, workflow)], cwd=self.root,
                                 env={**self.env, "SCENARIO": json.dumps(self.scenario)}, text=True, capture_output=True)
+        self.last_result = result
         if success:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            if expected_error is not None:
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(expected_error, result.stderr, result.stdout + result.stderr)
         return dict(line.split("=", 1) for line in (self.root / "output").read_text().splitlines())
 
     def mutations(self):
@@ -271,6 +288,124 @@ class ReleaseAutomationTests(unittest.TestCase):
         for kind, name in [("branch", "main"), ("tag", "v1.5.1"), ("tag", "v1.5.0-rc1")]:
             self.env.update(GITHUB_REF_TYPE=kind, GITHUB_REF_NAME=name)
             self.run_step("Verify package-specific stable tag", success=False, workflow="publish_genkit_pubdev.yml")
+
+    def test_noncanonical_heading_whitespace_and_impossible_dates_fail(self):
+        pubspec = self.root / "packages/genkit_llamadart/pubspec.yaml"
+        changelog = self.root / "packages/genkit_llamadart/CHANGELOG.md"
+        for branch_version in ("1.5.0", ""):
+            self.env["BRANCH_VERSION"] = branch_version
+            pubspec.write_text("name: genkit_llamadart\nversion: 1.5.0\n")
+
+            changelog.write_text("## 1.5.0 - 2024-02-29\n")
+            output = self.run_step("Validate release state")
+            self.assertEqual(output["should_dispatch"], "true")
+            self.assertEqual(output["version"], "1.5.0")
+
+            for heading in [
+                "##  1.5.0 - 2026-09-28",
+                "## 1.5.0  - 2026-09-28",
+                "## 1.5.0 -  2026-09-28",
+                "## 1.5.0 - 2026-09-28 ",
+                "## 1.5.0 - 2026-09-28\t",
+                "## 1.5.0\t-\t2026-09-28",
+            ]:
+                with self.subTest(branch_version=branch_version, heading=heading):
+                    changelog.write_text(heading + "\n")
+                    output = self.run_step("Validate release state", success=False, expected_error="CHANGELOG.md must start with")
+                    self.assertEqual(output, {})
+
+            for heading in [
+                "## 1.5.0 - 2026-02-30",
+                "## 1.5.0 - 2026-02-29",
+                "## 1.5.0 - 2026-13-01",
+                "## 1.5.0 - 2026-00-10",
+                "## 1.5.0 - 2026-04-31",
+            ]:
+                with self.subTest(branch_version=branch_version, heading=heading):
+                    changelog.write_text(heading + "\n")
+                    output = self.run_step("Validate release state", success=False, expected_error="is invalid")
+                    self.assertEqual(output, {})
+        self.assertEqual(self.mutations(), [])
+
+    def test_crlf_bom_and_malformed_inputs_fail(self):
+        pubspec = self.root / "packages/genkit_llamadart/pubspec.yaml"
+        changelog = self.root / "packages/genkit_llamadart/CHANGELOG.md"
+        good_pubspec = b"name: genkit_llamadart\nversion: 1.5.0\n"
+        good_changelog = b"## 1.5.0 - 2026-09-28\n"
+
+        for branch_version in ("1.5.0", ""):
+            self.env["BRANCH_VERSION"] = branch_version
+            cases = [
+                ("pubspec_crlf_all", b"name: genkit_llamadart\r\nversion: 1.5.0\r\n", good_changelog, "pubspec version <missing>"),
+                ("pubspec_crlf_version", b"name: genkit_llamadart\nversion: 1.5.0\r\n", good_changelog, "pubspec version <missing>"),
+                ("changelog_crlf", good_pubspec, b"## 1.5.0 - 2026-09-28\r\n", "CHANGELOG.md must start with"),
+                ("changelog_bom", good_pubspec, b"\xef\xbb\xbf## 1.5.0 - 2026-09-28\n", "UTF-8 byte-order mark"),
+                ("pubspec_bom", b"\xef\xbb\xbfname: genkit_llamadart\nversion: 1.5.0\n", good_changelog, "UTF-8 byte-order mark"),
+                ("pubspec_no_space", b"name: genkit_llamadart\nversion:1.5.0\n", good_changelog, "pubspec version <missing>"),
+                ("pubspec_indented", b"name: genkit_llamadart\ndependencies:\n  version: 1.5.0\n", good_changelog, "pubspec version <missing>"),
+                ("pubspec_extra_token", b"name: genkit_llamadart\nversion: 1.5.0 extra\n", good_changelog, "pubspec version <missing>"),
+                ("pubspec_duplicate_first_matches", b"name: genkit_llamadart\nversion: 1.5.0\nversion: 1.4.0\n", good_changelog, "single top-level version line"),
+                ("pubspec_duplicate_second_matches", b"name: genkit_llamadart\nversion: 1.4.0\nversion: 1.5.0\n", good_changelog, "single top-level version line"),
+            ]
+            for label, pubspec_bytes, changelog_bytes, expected_error in cases:
+                with self.subTest(branch_version=branch_version, case=label):
+                    pubspec.write_bytes(pubspec_bytes)
+                    changelog.write_bytes(changelog_bytes)
+                    output = self.run_step("Validate release state", success=False, expected_error=expected_error)
+                    self.assertEqual(output, {})
+
+        self.env["BRANCH_VERSION"] = ""
+        pubspec.write_bytes(b"name: genkit_llamadart\nversion: 1.5.0-rc.1\n")
+        changelog.write_bytes(b"## 1.5.0-rc.1 - 2026-09-28\n")
+        output = self.run_step("Validate release state", success=False, expected_error="not a stable X.Y.Z version")
+        self.assertEqual(output, {})
+        self.assertEqual(self.mutations(), [])
+
+    def test_label_only_prep_validates_checked_out_metadata(self):
+        self.event = {
+            "pull_request": {
+                "head": {"ref": "prepare-release", "repo": {"full_name": "leehack/llamadart"}},
+                "labels": [{"name": "release-prep:genkit_llamadart"}],
+            }
+        }
+        gate_output = self.run_step("Check release-prep gate")
+        self.assertEqual(gate_output["should_release"], "true")
+        self.assertEqual(gate_output["branch_version"], "")
+        self.run_step("Validate release-prep scope")
+
+        self.env["BRANCH_VERSION"] = gate_output["branch_version"]
+        output = self.run_step("Validate release state")
+        self.assertEqual(output["should_dispatch"], "true")
+        self.assertEqual(output["version"], "1.5.0")
+        self.assertEqual(output["tag"], "genkit_llamadart-v1.5.0")
+        self.assertEqual(output["release_sha"], SHA)
+        self.assertEqual(output["tag_sha"], "")
+        self.assertEqual(self.mutations(), [])
+
+        changelog = self.root / "packages/genkit_llamadart/CHANGELOG.md"
+        changelog.write_text("## 1.4.0 - 2026-09-28\n")
+        output = self.run_step("Validate release state", success=False, expected_error="does not match pubspec version 1.5.0")
+        self.assertEqual(output, {})
+
+        changelog.write_text("## 1.5.0 - 2026-09-28\n")
+        self.scenario["tags"] = f"{'2' * 40}\trefs/tags/genkit_llamadart-v1.5.0"
+        self.run_step("Validate release state", success=False)
+
+        self.scenario["tags"] = f"{SHA}\trefs/tags/genkit_llamadart-v1.5.0"
+        self.scenario["pub_http"] = "200"
+        retry_output = self.run_step("Validate release state")
+        self.assertEqual(retry_output["should_dispatch"], "false")
+        self.assertEqual(retry_output["tag_sha"], SHA)
+        self.assertEqual(retry_output["pub_live"], "true")
+        self.assertEqual(self.mutations(), [])
+
+    def test_malformed_branch_version_env_fails_closed(self):
+        for bad in ("1.5.0-rc1", "1.5.0 extra"):
+            with self.subTest(branch_version=bad):
+                self.env["BRANCH_VERSION"] = bad
+                output = self.run_step("Validate release state", success=False, expected_error="is not release/genkit_llamadart-vX.Y.Z")
+                self.assertEqual(output, {})
+        self.assertEqual(self.mutations(), [])
 
 
 if __name__ == "__main__":
