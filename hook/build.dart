@@ -27,6 +27,7 @@ import 'package:llamadart/src/hook/native_extraction_marker.dart';
 import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/hook/native_runtime_coexistence.dart';
+import 'package:llamadart/src/hook/openvino_sidecar_manifest.dart';
 import 'package:llamadart/src/hook/windows_file_version.dart';
 
 const _nativeRepoSlug = 'leehack/llamadart-native';
@@ -358,6 +359,37 @@ void main(List<String> args) async {
     }
     log.info('Selected native runtimes: ${selectedRuntimes.join(', ')}.');
 
+    final rawBackendConfig = input.userDefines[nativeBackendUserDefineKey];
+    final requestedBackends = parseRequestedBackends(
+      bundle: spec.bundle,
+      rawUserConfig: rawBackendConfig,
+    );
+    final requestsOpenVino = requestedBackends?.contains('openvino') ?? false;
+    final includeOpenVino = requestsOpenVino && spec.bundle == 'linux-x64';
+    if (requestsOpenVino &&
+        !includeOpenVino &&
+        selectedRuntimes.contains(nativeRuntimeLlamaCpp)) {
+      const linuxOnly =
+          'Experimental OpenVINO NPU bundling is available only for linux-x64.';
+      if (isBackendNamedForExactBundle(
+        bundle: spec.bundle,
+        rawUserConfig: rawBackendConfig,
+        backend: 'openvino',
+      )) {
+        final reason = spec.bundle.startsWith('windows-')
+            ? 'OpenVINO is not published for Windows pending DLL search-policy '
+                  'qualification (https://github.com/leehack/llamadart/issues/2554).'
+            : linuxOnly;
+        throw NativeHookContractException(
+          '$reason Remove openvino from the ${spec.bundle} entry of '
+          'hooks.user_defines.$_packageName.$nativeBackendUserDefineKey.',
+        );
+      }
+      final warning = '$linuxOnly Ignoring openvino for ${spec.bundle}.';
+      log.warning(warning);
+      stderr.writeln('warning: llamadart: $warning');
+    }
+
     final appleSpmHandledRuntimes = await _emitAppleSpmAssetsIfEnabled(
       code: code,
       output: output,
@@ -471,22 +503,66 @@ void main(List<String> args) async {
         nativeConfig: nativeConfig,
         bundle: spec.bundle,
         log: log,
+        localOpenVino: includeOpenVino,
       );
 
-      final libraryPaths = _collectDynamicLibraryPaths(bundleDir);
+      final libraryPaths = _collectDynamicLibraryPaths(
+        bundleDir,
+        additionalFileNames: includeOpenVino
+            ? const {openVinoPluginsXmlFileName}
+            : const {},
+      );
+      if (!includeOpenVino && spec.bundle == 'linux-x64') {
+        final localCombined =
+            nativeConfig.localPath != null &&
+            File(
+              path.join(bundleDir.path, openVinoSidecarManifestFileName),
+            ).existsSync();
+        libraryPaths.removeWhere((libraryPath) {
+          final name = path.basename(libraryPath).toLowerCase();
+          return (localCombined && _openVinoPayloadKeys.contains(name)) ||
+              name.startsWith('libllamadart-openvino.so') ||
+              name.startsWith('libopenvino');
+        });
+      }
       if (libraryPaths.isEmpty) {
         throw Exception('No dynamic libraries found in ${bundleDir.path}.');
       }
-      libraryPaths.addAll(
-        await _acquireBackendSidecarLibraryPaths(
-          packageRoot: pkgRoot,
-          nativeConfig: nativeConfig,
-          bundle: spec.bundle,
-          coreLibraryPaths: libraryPaths,
-          rawBackendConfig: input.userDefines[nativeBackendUserDefineKey],
-          log: log,
-        ),
+      final sidecars = await _acquireBackendSidecarLibraryPaths(
+        packageRoot: pkgRoot,
+        nativeConfig: nativeConfig,
+        bundle: spec.bundle,
+        bundleDir: bundleDir,
+        coreLibraryPaths: libraryPaths,
+        requested: [
+          for (final backend in requestedBackends ?? const <String>[])
+            if (backend != 'openvino' || includeOpenVino) backend,
+        ],
+        log: log,
       );
+      libraryPaths.addAll(sidecars.libraryPaths);
+      final openVino = sidecars.openVino;
+      if (openVino != null) {
+        final payload = {
+          for (final sourcePath in openVino.verifiedFilePaths)
+            path.basename(sourcePath).toLowerCase(): sourcePath,
+        };
+        for (final sourcePath in libraryPaths) {
+          final verifiedPath = payload[path.basename(sourcePath).toLowerCase()];
+          if (verifiedPath != null && sourcePath != verifiedPath) {
+            await _shareBundledLibrary(
+              sourcePath: sourcePath,
+              sourceOwner: 'llama.cpp',
+              existing: (path: verifiedPath, owner: _openVinoAssetOwner),
+              log: log,
+            );
+          }
+        }
+        libraryPaths.removeWhere(
+          (sourcePath) =>
+              payload.containsKey(path.basename(sourcePath).toLowerCase()),
+        );
+      }
 
       final libraries = describeNativeLibraries(libraryPaths);
       if (!libraries.any((library) => library.isPrimary)) {
@@ -495,11 +571,7 @@ void main(List<String> args) async {
         );
       }
       if (nativeConfig.localPath != null && spec.bundle == 'android-arm64') {
-        final requested = parseRequestedBackends(
-          bundle: spec.bundle,
-          rawUserConfig: input.userDefines[nativeBackendUserDefineKey],
-        );
-        if ((requested?.contains('hexagon') ?? false) &&
+        if ((requestedBackends?.contains('hexagon') ?? false) &&
             !libraries.any((library) => library.backend == 'hexagon')) {
           throw NativeHookContractException(
             'hooks.user_defines.$_packageName.$nativeBackendUserDefineKey '
@@ -513,8 +585,9 @@ void main(List<String> args) async {
       final selectedLibraries = selectLibrariesForBundling(
         spec: spec,
         libraries: libraries,
-        rawUserConfig: input.userDefines[nativeBackendUserDefineKey],
+        rawUserConfig: rawBackendConfig,
         warn: log.warning,
+        excludedBackends: const {'openvino'},
       );
       final selectedHexagon = selectedLibraries
           .where((library) => library.backend == 'hexagon')
@@ -566,6 +639,17 @@ void main(List<String> args) async {
           await File(library.filePath).copy(destinationPath);
           emittedLibraries.add(describeNativeLibrary(destinationPath));
         }
+      }
+      if (openVino != null) {
+        await _emitOpenVinoAssets(
+          sidecar: openVino,
+          workspaceRoot: _consumerPackageRoot(input)?.path ?? pkgRoot,
+          output: output,
+          reportDirPath: reportDirPath,
+          emittedFiles: emittedFiles,
+          usedAssetNames: usedAssetNames,
+          log: log,
+        );
       }
     }
 
@@ -1628,6 +1712,68 @@ Future<void> _emitLiteRtLmAssets({
   }
 }
 
+const _openVinoAssetOwner = 'OpenVINO sidecar';
+final _openVinoPayloadKeys = openVinoRequiredFileNames
+    .map((name) => name.toLowerCase())
+    .toSet();
+
+Future<void> _emitOpenVinoAssets({
+  required OpenVinoVerifiedSidecar sidecar,
+  required String workspaceRoot,
+  required BuildOutputBuilder output,
+  required String reportDirPath,
+  required Map<String, _EmittedFile> emittedFiles,
+  required Set<String> usedAssetNames,
+  required Logger log,
+}) async {
+  for (final sourcePath in sidecar.verifiedFilePaths) {
+    final fileName = path.basename(sourcePath);
+    final key = fileName.toLowerCase();
+    final existing = emittedFiles[key];
+    if (existing != null) {
+      emittedFiles[key] = await _shareBundledLibrary(
+        sourcePath: sourcePath,
+        sourceOwner: _openVinoAssetOwner,
+        existing: existing,
+        log: log,
+      );
+      continue;
+    }
+    final destination = path.join(reportDirPath, fileName);
+    await File(sourcePath).copy(destination);
+    emittedFiles[key] = (path: destination, owner: _openVinoAssetOwner);
+    output.assets.code.add(
+      CodeAsset(
+        package: _packageName,
+        name: _dedupeAssetName(
+          'openvino_${fileName.toLowerCase().replaceAll('.', '_')}',
+          usedAssetNames,
+        ),
+        linkMode: DynamicLoadingBundled(),
+        file: Uri.file(path.absolute(destination)),
+      ),
+    );
+  }
+
+  final noticeDir = Directory(
+    path.joinAll([workspaceRoot, ...openVinoNoticesDestinationSegments]),
+  );
+  if (await noticeDir.exists()) {
+    await noticeDir.delete(recursive: true);
+  }
+  for (final MapEntry(:key, :value) in sidecar.verifiedNoticePaths.entries) {
+    final destination = File(
+      path.joinAll([noticeDir.path, ...key.split('/').skip(1)]),
+    );
+    await destination.parent.create(recursive: true);
+    await File(value).copy(destination.path);
+  }
+  log.info(
+    'Include ${path.joinAll(openVinoNoticesDestinationSegments)} from the '
+    'consumer workspace when redistributing the OpenVINO sidecar.',
+  );
+}
+
 typedef _EmittedFile = ({String path, String owner});
 
 /// Keeps one app-local DLL. Microsoft supports using the newer Visual C++
@@ -1639,6 +1785,20 @@ Future<_EmittedFile> _shareBundledLibrary({
   required Logger log,
 }) async {
   final fileName = path.basename(existing.path);
+  if (sourceOwner == _openVinoAssetOwner ||
+      existing.owner == _openVinoAssetOwner) {
+    if (path.basename(sourcePath) != fileName ||
+        FileSystemEntity.typeSync(sourcePath, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await fileSha256(File(sourcePath)) !=
+            await fileSha256(File(existing.path))) {
+      throw NativeHookContractException(
+        '${existing.owner} and $sourceOwner conflict on $fileName. '
+        'Build with runtime bundles that ship identical files, or remove one of the runtimes.',
+      );
+    }
+    return (path: existing.path, owner: _openVinoAssetOwner);
+  }
   final sourceBytes = await File(sourcePath).readAsBytes();
   final existingBytes = await File(existing.path).readAsBytes();
   final sourceVersion = windowsFileVersion(sourceBytes);
@@ -2363,8 +2523,11 @@ Future<Directory> _acquireBundleDirectory({
   required _NativeBundleConfig nativeConfig,
   required String bundle,
   required Logger log,
+  bool localOpenVino = false,
   ({String bundle, String backend, List<String> coreLibraryPaths})? sidecar,
 }) async {
+  final isOpenVino = sidecar?.backend == 'openvino';
+  final archiveLayout = isOpenVino ? _OpenVinoArchiveLayout.sidecar : null;
   bool holdsSidecarBackend(List<String> libraryPaths) =>
       collectAvailableBackends(
         describeNativeLibraries(libraryPaths),
@@ -2386,14 +2549,17 @@ Future<Directory> _acquireBundleDirectory({
         );
   }
 
-  final allowLegacyLocalBundles = _isLegacyLocalBundleEnabled();
+  final allowLegacyLocalBundles = !isOpenVino && _isLegacyLocalBundleEnabled();
   final archiveName = 'llamadart-native-$bundle-${nativeConfig.tag}.tar.gz';
   final cacheDir = _bundleCacheDirectory(
     packageRoot: packageRoot,
     nativeConfig: nativeConfig,
     bundle: bundle,
   );
-  final extractedDir = Directory(path.join(cacheDir, 'extracted'));
+  // Earlier extractors could turn a tar symlink into an ordinary file.
+  final extractedDir = Directory(
+    path.join(cacheDir, isOpenVino ? 'extracted-openvino-v1' : 'extracted'),
+  );
   final archivePath = path.join(cacheDir, archiveName);
   final archiveFile = File(archivePath);
 
@@ -2439,11 +2605,22 @@ Future<Directory> _acquireBundleDirectory({
       cacheDir: cacheDir,
       extractedDir: extractedDir,
       log: log,
+      openVino: localOpenVino,
     );
   }
 
+  bool completeCache(List<String> paths) {
+    if (!isOpenVino) return paths.isNotEmpty && isComplete(paths);
+    try {
+      _verifyOpenVinoDirectory(extractedDir);
+      return true;
+    } on NativeHookContractException {
+      return false;
+    }
+  }
+
   final cachedLibraryPaths = _collectDynamicLibraryPaths(extractedDir);
-  if (cachedLibraryPaths.isNotEmpty && isComplete(cachedLibraryPaths)) {
+  if (completeCache(cachedLibraryPaths)) {
     if (await nativeExtractionMatchesArchive(
       extractedDir: extractedDir,
       archive: archiveFile,
@@ -2451,7 +2628,8 @@ Future<Directory> _acquireBundleDirectory({
       log.info('Using cached native bundle: ${extractedDir.path}');
       return extractedDir;
     }
-    if (!nativeExtractionMarkerFile(extractedDir).existsSync() &&
+    if (!isOpenVino &&
+        !nativeExtractionMarkerFile(extractedDir).existsSync() &&
         archiveFile.existsSync() &&
         !_hasOfflineArchiveDigest(
           nativeConfig: nativeConfig,
@@ -2534,8 +2712,9 @@ Future<Directory> _acquireBundleDirectory({
         cacheDir: cacheDir,
         archiveSha256: cachedArchiveSha256,
         log: log,
+        openVinoLayout: archiveLayout,
       );
-      if (isComplete(extractedLibraryPaths)) {
+      if (isOpenVino || isComplete(extractedLibraryPaths)) {
         log.info('Using cached native bundle archive: $archivePath');
         return extractedDir;
       }
@@ -2609,8 +2788,9 @@ Future<Directory> _acquireBundleDirectory({
     cacheDir: cacheDir,
     archiveSha256: expectedDigest.sha256,
     log: log,
+    openVinoLayout: archiveLayout,
   );
-  if (!isComplete(extractedLibraryPaths)) {
+  if (!isOpenVino && !isComplete(extractedLibraryPaths)) {
     throwIncomplete(extractedLibraryPaths);
   }
   return extractedDir;
@@ -2642,26 +2822,33 @@ final _pinnedReleaseManifest = NativeReleaseManifest(
 /// gets only the sidecars [_cachedSidecarLibraryPaths] finds, so an offline
 /// build over a cached core still succeeds. A local
 /// `llamadart_native_path` bundle must already hold every module it ships.
-Future<List<String>> _acquireBackendSidecarLibraryPaths({
+Future<({List<String> libraryPaths, OpenVinoVerifiedSidecar? openVino})>
+_acquireBackendSidecarLibraryPaths({
   required String packageRoot,
   required _NativeBundleConfig nativeConfig,
   required String bundle,
   required List<String> coreLibraryPaths,
-  required Object? rawBackendConfig,
+  required Directory bundleDir,
+  required List<String> requested,
   required Logger log,
 }) async {
+  final requiresOpenVino = requested.contains('openvino');
   if (nativeConfig.localPath != null) {
-    return const [];
+    return (
+      libraryPaths: const <String>[],
+      openVino: requiresOpenVino
+          ? _verifyOpenVinoDirectory(bundleDir, includesCore: true)
+          : null,
+    );
   }
-  final requested =
-      parseRequestedBackends(bundle: bundle, rawUserConfig: rawBackendConfig) ??
-      const <String>[];
   final coreBackends = collectAvailableBackends(
     describeNativeLibraries(coreLibraryPaths),
   );
-  final missing = requested.where((backend) => !coreBackends.contains(backend));
+  final missing = requested.where(
+    (backend) => backend == 'openvino' || !coreBackends.contains(backend),
+  );
   if (missing.isEmpty) {
-    return const [];
+    return (libraryPaths: const <String>[], openVino: null);
   }
 
   ({String failure, Object error, String remedy})? unreachable;
@@ -2676,7 +2863,13 @@ Future<List<String>> _acquireBackendSidecarLibraryPaths({
         )
       : _pinnedReleaseManifest;
   if (unreachable case final unreachable?) {
-    return _cachedSidecarLibraryPaths(
+    if (requiresOpenVino) {
+      throw NativeHookContractException(
+        'Unable to verify that the selected release publishes an OpenVINO '
+        'sidecar. ${unreachable.remedy}',
+      );
+    }
+    final cached = await _cachedSidecarLibraryPaths(
       packageRoot: packageRoot,
       nativeConfig: nativeConfig,
       bundle: bundle,
@@ -2685,7 +2878,9 @@ Future<List<String>> _acquireBackendSidecarLibraryPaths({
       unreachable: unreachable,
       log: log,
     );
+    return (libraryPaths: cached, openVino: null);
   }
+  OpenVinoVerifiedSidecar? openVino;
   final sidecarPaths = <String>[];
   for (final backend in missing) {
     final sidecar = manifest?.sidecarFor(bundle: bundle, backend: backend);
@@ -2705,6 +2900,12 @@ Future<List<String>> _acquireBackendSidecarLibraryPaths({
           '$overrideAdvice',
         );
       }
+      if (backend == 'openvino') {
+        throw NativeHookContractException(
+          '${nativeConfig.sourceLabel} does not publish an OpenVINO sidecar '
+          'for linux-x64. Remove openvino or select a release that publishes it.',
+        );
+      }
       continue;
     }
     final sidecarDir = await _acquireBundleDirectory(
@@ -2719,9 +2920,13 @@ Future<List<String>> _acquireBackendSidecarLibraryPaths({
       ),
     );
     log.info('Using the $backend backend sidecar: ${sidecarDir.path}');
-    sidecarPaths.addAll(_collectDynamicLibraryPaths(sidecarDir));
+    if (backend == 'openvino') {
+      openVino = _verifyOpenVinoDirectory(sidecarDir);
+    } else {
+      sidecarPaths.addAll(_collectDynamicLibraryPaths(sidecarDir));
+    }
   }
-  return sidecarPaths;
+  return (libraryPaths: sidecarPaths, openVino: openVino);
 }
 
 /// Library paths of the cached sidecars that add [backends] to [bundle] of an
@@ -3196,6 +3401,7 @@ Future<Directory> _acquireLocalBundleDirectory({
   required String cacheDir,
   required Directory extractedDir,
   required Logger log,
+  required bool openVino,
 }) async {
   final localFilePath = localPath.toFilePath();
 
@@ -3207,6 +3413,7 @@ Future<Directory> _acquireLocalBundleDirectory({
       cacheDir: cacheDir,
       extractedDir: extractedDir,
       log: log,
+      openVino: openVino,
     );
   }
 
@@ -3244,6 +3451,7 @@ Future<Directory> _acquireLocalBundleDirectory({
       cacheDir: cacheDir,
       extractedDir: extractedDir,
       log: log,
+      openVino: openVino,
     );
   }
 
@@ -3300,12 +3508,14 @@ Future<Directory> _extractLocalBundleArchive({
   required String cacheDir,
   required Directory extractedDir,
   required Logger log,
+  required bool openVino,
 }) async {
   final extractedLibraryPaths = await _extractCachedArchive(
     archivePath: archivePath,
     extractedDir: extractedDir,
     cacheDir: cacheDir,
     archiveSha256: null,
+    openVinoLayout: openVino ? _OpenVinoArchiveLayout.combined : null,
     log: log,
   );
   if (!_isBundleLayoutCompatible(
@@ -3518,6 +3728,7 @@ Future<List<String>> _extractCachedArchive({
   required String cacheDir,
   required String? archiveSha256,
   required Logger log,
+  _OpenVinoArchiveLayout? openVinoLayout,
 }) async {
   final tmpExtractDir = Directory(path.join(cacheDir, 'extracting'));
   if (tmpExtractDir.existsSync()) {
@@ -3529,7 +3740,14 @@ Future<List<String>> _extractCachedArchive({
     archivePath: archivePath,
     outputDirectory: tmpExtractDir.path,
     log: log,
+    openVinoLayout: openVinoLayout,
   );
+  if (openVinoLayout != null) {
+    _verifyOpenVinoDirectory(
+      tmpExtractDir,
+      includesCore: openVinoLayout == _OpenVinoArchiveLayout.combined,
+    );
+  }
 
   final extractedLibraryPaths = _collectDynamicLibraryPaths(tmpExtractDir);
   if (extractedLibraryPaths.isEmpty) {
@@ -3923,18 +4141,62 @@ Future<void> extractArchiveForTesting({
   );
 }
 
+enum _OpenVinoArchiveLayout { sidecar, combined }
+
+OpenVinoVerifiedSidecar _verifyOpenVinoDirectory(
+  Directory directory, {
+  bool includesCore = false,
+}) {
+  try {
+    return verifyOpenVinoSidecarDirectorySync(
+      sidecarDir: directory.path,
+      includesCore: includesCore,
+    );
+  } on OpenVinoSidecarManifestException catch (error) {
+    throw NativeHookContractException(error.message);
+  } on FileSystemException {
+    throw NativeHookContractException(
+      'Could not read the OpenVINO sidecar files.',
+    );
+  }
+}
+
 Future<void> _extractArchive({
   required String archivePath,
   required String outputDirectory,
   required Logger log,
+  _OpenVinoArchiveLayout? openVinoLayout,
 }) async {
   final outputRoot = path.normalize(path.absolute(outputDirectory));
   final archiveBytes = await File(archivePath).readAsBytes();
 
   Archive archive;
   try {
-    archive = TarDecoder().decodeBytes(GZipDecoder().decodeBytes(archiveBytes));
+    final tarBytes = GZipDecoder().decodeBytes(archiveBytes);
+    if (openVinoLayout != null) {
+      final files = readOpenVinoSidecarTar(
+        tarBytes: tarBytes,
+        includesCore: openVinoLayout == _OpenVinoArchiveLayout.combined,
+      );
+      if (openVinoLayout == _OpenVinoArchiveLayout.sidecar) {
+        for (final MapEntry(:key, :value) in files.entries) {
+          await _writeExtractionFile(
+            path.joinAll([outputRoot, ...key.split('/')]),
+            value,
+          );
+        }
+        return;
+      }
+    }
+    archive = TarDecoder().decodeBytes(tarBytes);
+  } on OpenVinoSidecarManifestException catch (error) {
+    throw NativeHookContractException(error.message);
   } catch (error) {
+    if (openVinoLayout != null) {
+      throw NativeHookContractException(
+        'Could not decode or extract the OpenVINO archive.',
+      );
+    }
     log.severe('Failed to decode archive $archivePath: $error');
     throw Exception('Failed to decode native bundle archive: $archivePath');
   }

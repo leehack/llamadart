@@ -242,7 +242,7 @@ Modules in the pinned bundles:
 | `android-arm64` | `cpu`, `vulkan`, `opencl`, `hexagon` (opt-in, release-gated) |
 | `android-x64` | `cpu`, `vulkan`, `opencl` |
 | `linux-arm64` | `cpu`, `vulkan`, `blas` |
-| `linux-x64` | `cpu`, `vulkan`, `blas`, `cuda`, `hip` |
+| `linux-x64` | `cpu`, `vulkan`, `blas`, `cuda`, `hip`, `openvino` ([experimental packaging opt-in](#package-the-openvino-sidecar-on-linux-x64)) |
 | `windows-arm64` | `cpu`, `vulkan`, `blas` |
 | `windows-x64` | `cpu`, `vulkan`, `blas`, `cuda` |
 | `ios-*`, `macos-*` | One consolidated CPU and Metal runtime; not configurable |
@@ -303,6 +303,35 @@ version. `vulkan` also needs a GPU driver that
 provides the Vulkan loader, `vulkan-1.dll`, and `cuda` an NVIDIA driver,
 which provides `nvcuda.dll`. When one of those is missing, the module's
 startup diagnostic, which a failed model load reports, names it.
+
+### Package the OpenVINO sidecar on Linux x64
+
+The build hook can package the experimental OpenVINO NPU sidecar from the
+pinned native release. The default CPU and Vulkan selection leaves it out.
+Add the following to your app's `pubspec.yaml` to opt in.
+
+```yaml
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_backends:
+        platforms:
+          linux-x64: [cpu, vulkan, openvino]
+```
+
+The hook checks the archive's SHA-256 before extraction. It admits only the
+eight exact payload files and the manifest-listed notices, and verifies the
+payload sizes and hashes in `llamadart-sidecar.json`. The app's native library
+directory receives all eight payload files, including the original
+`plugins.xml`. Include the notices from the consumer workspace's
+`.dart_tool/llamadart/licenses/openvino/` when redistributing the sidecar.
+A local `llamadart_native_path` bundle must include the core, the manifest, all
+eight files and their notices. The sidecar requires glibc 2.38 or newer.
+
+The hook rejects requests on other exact bundle keys before downloading.
+An OS-scoped `linux` entry ignores `openvino` with a warning on arm64. Windows
+publication, Dart NPU selection and Intel NPU hardware qualification are tracked
+in [#2554](https://github.com/leehack/llamadart/issues/2554).
 
 ### When a requested backend is not bundled
 

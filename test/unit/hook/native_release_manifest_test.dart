@@ -136,6 +136,26 @@ void main() {
     );
   });
 
+  test('publishes Linux x64 OpenVINO only as a contract 2 sidecar', () {
+    for (final version in [1, 2]) {
+      final manifest = _parse({'hook_contract_version': version});
+      expect(
+        manifest.publishesOnlyAsSidecar(
+          bundle: 'linux-x64',
+          backend: 'openvino',
+        ),
+        version == 2,
+      );
+      expect(
+        manifest.publishesOnlyAsSidecar(
+          bundle: 'linux-arm64',
+          backend: 'openvino',
+        ),
+        isFalse,
+      );
+    }
+  });
+
   test('reads a contract 2 android-arm64 hexagon backend sidecar', () {
     final manifest = _parse({
       'hook_contract_version': 2,

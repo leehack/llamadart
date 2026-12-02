@@ -19,6 +19,7 @@ const Set<int> supportedNativeHookContractVersions = {1, 2};
 /// instead of falling back to the default backends.
 const Map<String, Set<String>> backendsOnlyInSidecarsFromContract2 = {
   'android-arm64': {'hexagon'},
+  'linux-x64': {'openvino'},
   'windows-x64': {'cuda'},
 };
 

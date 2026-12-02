@@ -346,10 +346,23 @@ const Map<String, Exemption> suiteExemptions = {
     gate: null,
   ),
   'test/unit/hook/build_hook_backend_sidecar_test.dart': (
-    reason: _pinTables,
+    reason:
+        '$_pinTables OpenVINO reads synthetic archive notices and walks '
+        'only temporary output directories.',
     evidence: {
       ..._pinTableFiles,
-      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find @1d8d6477',
+      'test/unit/hook/build_hook_backend_sidecar_test.dart':
+          'find | listSync @344c9db3',
+      'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
+    },
+    gate: null,
+  ),
+  'test/unit/hook/openvino_sidecar_manifest_test.dart': (
+    reason:
+        'Reads only synthetic OpenVINO notices under a temporary directory.',
+    evidence: {
+      'test/unit/hook/openvino_sidecar_manifest_test.dart': '.md @03a4d305',
+      'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
     },
     gate: null,
   ),

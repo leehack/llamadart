@@ -43,6 +43,12 @@ interface does not establish backend/model support; read `await engine.capabilit
   validate a Flutter app/device/browser. Keep `web_setup --check` as separate
   offline asset advice and use loaded-model capabilities for feature decisions.
 
+- On Linux x64, a consumer can add `openvino` to the
+  `llamadart_native_backends.platforms.linux-x64` list under
+  `hooks.user_defines.llamadart` to bundle the experimental sidecar.
+  Redistribute the notices in `.dart_tool/llamadart/licenses/openvino/`.
+  Dart NPU selection and hardware qualification are pending #2554.
+
 - For an opt-in native artifact check, use
   `dart run llamadart:doctor_native --runtime llama_cpp --json`, or explicitly
   choose `litert_lm` / `stable_diffusion`. It opens local manifest declarations
