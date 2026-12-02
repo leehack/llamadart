@@ -5,7 +5,7 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.1.0-4';
+const llamaCppTag = 'v1.1.0-5';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -16,7 +16,7 @@ const llamaCppTag = 'v1.1.0-4';
 /// `MAJOR.MINOR`, and its own minor's first release otherwise. The native pin
 /// sync sets it to the companion's next release whenever it moves the
 /// companion pin.
-const llamaCppAppleCompanionVersion = '0.24.0';
+const llamaCppAppleCompanionVersion = '0.24.1';
 
 /// Earlier `leehack/llamadart-native` tags that a published Apple llama.cpp
 /// companion pins and the build still accepts, each mapped to what its
@@ -34,8 +34,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.1.0-4':
-      'f1c584494d42b11ef423b56e30319a590f2182ded58f607da61a8f157efa974f',
+  'v1.1.0-5':
+      '71e036e71c24dcba8a18d92d05ddf12214952668bbdfccc853c2c1735dbf9343',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -45,27 +45,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      '6a95c5e73c4061e43bfd8295cbf4eeb27731db588ab374da3f98baa837154e56',
+      '38459ca5c59938def24812a2aab817c827958866f7f43f6f7b666b18b37527d9',
   'android-x64':
-      'd70df41f5b443c32ee59262e17d519d2b456c14b4572fecba130721f516b5ee5',
+      'a402f9fe00ef4841609665fefec1a61c4964ddcf711db38c3f715d9b81ec8f5e',
   'ios-arm64':
-      'dd9e5e772405713bc292488d6357fb4ff3acee2cce515bd90457be21b08e55fc',
+      'adc035d2ab190e688d469bfddabc0635350454bf089c6940a5479bcb4bab34b7',
   'ios-arm64-sim':
-      '1373dbd949842d109ee8d744e9495f5894f50c56d5a94836830702b81b82438d',
+      '7d5375c63e65476888836717ea050e39524a8d9ca3592d9ec22273b3246fe4b0',
   'ios-x86_64-sim':
-      '65ce6976f369e22124d15841834d578d334813f2511afdcc2c78353b52fb25b3',
+      'eb338991d98470967d30123072ecac50252ff5f9f66cb0af18725d8cc014f4f3',
   'linux-arm64':
-      '8719f816b79725e25504be810378a5551edecaaccc2bd1ea18e0bf56b32296c4',
+      '5a0046c4f70f731211d9d72542c5e9726ce45458585e7d3597eaa2d77f19c0f1',
   'linux-x64':
-      '12bef1b09e555a68d0533b89ee3b564c1decbc7ac271e4a9d58c54104164e84b',
+      '6cfb7cba458e00b34e3fe2980dbd779d547101742e6de2a847424b6c0b4c31b6',
   'macos-arm64':
-      'a5ae1749bbf29ed12a68a4af9f907784a476d6c74e88dd1ea2f8cdc0a69cccaa',
+      '1641aac1f1c157d8360d2d6220a972ffffeb9ae0d9ec683177aabb2118cfa333',
   'macos-x86_64':
-      'b6ad10ba3720d4967f5a461dc9fca2015822dad5df1d552600648a7e5783df24',
+      'f4834a623a1a378a49e57feac033856be29d6cc2c819a7350e34239afaa35aa7',
   'windows-arm64':
-      '7b0e96b44ad42abfbe8a0ef7d90e67a326bcd57c93e958dd2647445c7ed01568',
+      '16869bde3fef93d36431adebef9d79f140f5a06683537360104524e5aff5478d',
   'windows-x64':
-      '11919697d3edb36021462e5f238e292010023ef31fb7d0270c3910eb9c0ce9c4',
+      '6fcbd97178005e093014d73b66965a79c66ab67899f3bc3f63f1f3b769962270',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -99,10 +99,16 @@ class LlamaCppBackendSidecarSpec {
 /// Every backend sidecar archive the [llamaCppTag] release publishes.
 const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
   LlamaCppBackendSidecarSpec(
+    bundle: 'linux-x64',
+    backend: 'openvino',
+    archive: 'linux-x64-openvino',
+    sha256: '99656a95dc1bc5449bfb18c95831ceb346d2b62e2f811c5355adbeedf0b13354',
+  ),
+  LlamaCppBackendSidecarSpec(
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: '92992200fccb171b71479c45e3524c7299f7c8c57605c99a3b3b23a124324b6c',
+    sha256: 'dabf868966729d6a107bf0434bfbebac83e61ab293b2ad755ffc0dd5b181a032',
   ),
 ];
 
