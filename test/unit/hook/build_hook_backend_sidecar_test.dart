@@ -20,6 +20,7 @@ import 'package:llamadart/src/hook/native_release_pins.dart';
 import '../../../hook/build.dart' as build_hook;
 import '../../support/hook_core_version.dart';
 import '../../support/native_bundle_cache.dart';
+import '../../support/openvino_sidecar_fixture.dart';
 import '../../support/runtime_bundle_http_fixture.dart';
 
 const _tag = 'v9.9.8';
@@ -962,6 +963,384 @@ void main() {
     });
   });
 
+  group('Linux x64 OpenVINO', () {
+    const coreArchive = 'llamadart-native-linux-x64-$_tag.tar.gz';
+    const sidecarArchive = 'llamadart-native-linux-x64-openvino-$_tag.tar.gz';
+    const config = {
+      'linux-x64': ['cpu', 'openvino'],
+    };
+    final coreFiles = {
+      for (final name in _coreLibraries)
+        'lib${name.replaceFirst('.dll', '.so')}': utf8.encode(name),
+      'llamadart-native-build-identity.txt': utf8.encode(
+        'core;backends=cpu,vulkan;options=core',
+      ),
+    };
+
+    RuntimeBundleHttpFixture release({
+      List<int>? sidecar,
+      Map<String, List<int>>? core,
+      bool listSidecar = true,
+      String arch = 'x64',
+    }) {
+      final coreName = arch == 'x64'
+          ? coreArchive
+          : 'llamadart-native-linux-$arch-$_tag.tar.gz';
+      final archive = _archiveFromMap(core ?? coreFiles);
+      final sidecarBytes = sidecar ?? openVinoArchive();
+      final assets = {
+        coreName: archive,
+        if (listSidecar) sidecarArchive: sidecarBytes,
+      };
+      return RuntimeBundleHttpFixture({
+        _sumsUrl: utf8.encode(sha256SumsFor(assets)),
+        _manifestUrl: utf8.encode(
+          jsonEncode({
+            'tag': _tag,
+            'native_release_tag': _tag,
+            'hook_contract_version': 2,
+            'artifacts': [
+              {
+                'module': 'core',
+                'platform': 'linux',
+                'arch': arch,
+                'backend': 'core',
+                'file': coreName,
+              },
+              if (listSidecar)
+                {
+                  'module': 'backend-openvino',
+                  'platform': 'linux',
+                  'arch': 'x64',
+                  'backend': 'openvino',
+                  'file': sidecarArchive,
+                },
+            ],
+          }),
+        ),
+        for (final entry in assets.entries) _url(entry.key): entry.value,
+      });
+    }
+
+    Future<Map<String, String>> build(
+      RuntimeBundleHttpFixture fixture, {
+      Object? requested = config,
+      OS os = OS.linux,
+      Architecture arch = Architecture.x64,
+      String? nativePath,
+    }) => _runHookInRoot(
+      packageRoot,
+      fixture,
+      targetOS: os,
+      targetArchitecture: arch,
+      rawBackendConfig: requested,
+      nativePath: nativePath,
+    );
+
+    Matcher contractError(String message) => isA<NativeHookContractException>()
+        .having((error) => error.message, 'message', contains(message));
+
+    test('installs the published archive layout under exact names', () async {
+      final warnings = _captureWarnings();
+      final fixture = release();
+      final emitted = await build(fixture);
+
+      expect(fixture.requests, [
+        _sumsUrl,
+        _manifestUrl,
+        _url(coreArchive),
+        _sumsUrl,
+        _url(sidecarArchive),
+      ]);
+      for (final name in openVinoFiles) {
+        expect(emitted, containsPair(name, 'sidecar-$name'));
+        expect(emitted, isNot(contains('$name.0')));
+      }
+      expect(emitted, isNot(contains('libggml-vulkan.so')));
+      expect(warnings, isNot(contains(contains('unavailable'))));
+      final noticeDir = path.join(
+        packageRoot.path,
+        '.dart_tool',
+        'llamadart',
+        'licenses',
+        'openvino',
+      );
+      for (final name in openVinoNotices) {
+        expect(
+          File(
+            path.join(noticeDir, name.substring('licenses/'.length)),
+          ).readAsStringSync(),
+          name,
+        );
+      }
+    });
+
+    test('does not fetch OpenVINO for the default backend selection', () async {
+      final fixture = release();
+      final emitted = await build(fixture, requested: null);
+      expect(fixture.requests, [_sumsUrl, _manifestUrl, _url(coreArchive)]);
+      expect(emitted, contains('libggml-vulkan.so'));
+      expect(emitted, isNot(contains('libllamadart-openvino.so')));
+    });
+
+    test('adds the sidecar beside explicitly selected Vulkan', () async {
+      final emitted = await build(
+        release(),
+        requested: const {
+          'linux-x64': {
+            'backends': ['cpu', 'vulkan', 'openvino'],
+          },
+        },
+      );
+      expect(
+        emitted.keys,
+        containsAll(['libggml-vulkan.so', ...openVinoFiles]),
+      );
+    });
+
+    test('fails closed when contract 2 lists no OpenVINO sidecar', () async {
+      final fixture = release(listSidecar: false);
+      await expectLater(
+        build(fixture),
+        throwsA(contractError('only as a sidecar archive')),
+      );
+      expect(fixture.requests, [_sumsUrl, _manifestUrl, _url(coreArchive)]);
+    });
+
+    for (final (os, arch, bundle, message) in [
+      (OS.windows, Architecture.x64, 'windows-x64', 'issues/2554'),
+      (OS.linux, Architecture.arm64, 'linux-arm64', 'Remove openvino'),
+      (OS.android, Architecture.arm64, 'android-arm64', 'Remove openvino'),
+      (OS.macOS, Architecture.arm64, 'macos-arm64', 'Remove openvino'),
+    ]) {
+      test('rejects exact $bundle requests before downloading', () async {
+        final fixture = RuntimeBundleHttpFixture.offline();
+        await expectLater(
+          build(
+            fixture,
+            os: os,
+            arch: arch,
+            requested: {
+              bundle: ['cpu', 'openvino'],
+            },
+          ),
+          throwsA(contractError(message)),
+        );
+        expect(fixture.requests, isEmpty);
+      });
+    }
+
+    test('warns and drops an OS-scoped request on Linux arm64', () async {
+      final warnings = _captureWarnings();
+      final fixture = release(arch: 'arm64', listSidecar: false);
+      final emitted = await build(
+        fixture,
+        arch: Architecture.arm64,
+        requested: const {
+          'linux': ['cpu', 'openvino'],
+        },
+      );
+      expect(emitted, contains('libggml-cpu.so'));
+      expect(emitted, isNot(contains('libggml-vulkan.so')));
+      expect(warnings, contains(contains('linux-x64')));
+      expect(fixture.requests, [
+        _sumsUrl,
+        _manifestUrl,
+        _url('llamadart-native-linux-arm64-$_tag.tar.gz'),
+      ]);
+    });
+
+    for (final (label, filename, type, message) in [
+      ('symlink', 'plugins.xml', TarFile.symbolicLink, 'regular file'),
+      ('hardlink', 'plugins.xml', TarFile.hardLink, 'regular file'),
+      ('special file', 'plugins.xml', TarFile.fifo, 'regular file'),
+      (
+        'unlisted file',
+        'licenses/openvino/extra.txt',
+        TarFile.normalFile,
+        'unlisted',
+      ),
+      ('traversal', 'licenses/../plugins.xml', TarFile.normalFile, 'unsafe'),
+      ('absolute path', '/plugins.xml', TarFile.normalFile, 'unsafe'),
+      ('duplicate', 'libtbb.so.12', TarFile.normalFile, 'duplicate'),
+      (
+        'runtime search directory',
+        'glibc-hwcaps/',
+        TarFile.directory,
+        'unlisted',
+      ),
+    ]) {
+      test('rejects an archive with a $label', () async {
+        final sidecar = openVinoArchive(
+          omit: type != TarFile.normalFile && type != TarFile.directory
+              ? filename
+              : null,
+          extra: TarFile()
+            ..filename = filename
+            ..typeFlag = type
+            ..nameOfLinkedFile =
+                type == TarFile.symbolicLink || type == TarFile.hardLink
+                ? 'libtbb.so.12'
+                : null,
+        );
+        await expectLater(
+          build(release(sidecar: sidecar)),
+          throwsA(contractError(message)),
+        );
+      });
+    }
+
+    test('rejects a missing runtime file', () async {
+      await expectLater(
+        build(release(sidecar: openVinoArchive(omit: 'plugins.xml'))),
+        throwsA(contractError('plugins.xml')),
+      );
+    });
+
+    for (final replacement in ['Sidecar-plugins.xml', 'short']) {
+      test('rejects changed plugins.xml: $replacement', () async {
+        await expectLater(
+          build(release(sidecar: openVinoArchive(replacement: replacement))),
+          throwsA(contractError('plugins.xml')),
+        );
+      });
+    }
+
+    test(
+      'refreshes an earlier extraction and rehashes cached payloads',
+      () async {
+        final fixture = release();
+        await build(fixture);
+        final cache = Directory(
+          path.join(releaseCacheDir.path, 'linux-x64-openvino'),
+        );
+        final validated = cache.listSync().whereType<Directory>().single;
+        final stale = Directory(path.join(cache.path, 'extracted'));
+        await validated.rename(stale.path);
+        final marker = File('${validated.path}.json');
+        await marker.rename('${stale.path}.json');
+        final staleXml = File(path.join(stale.path, 'plugins.xml'));
+        staleXml.writeAsStringSync('Sidecar-plugins.xml');
+        final offline = RuntimeBundleHttpFixture.offline();
+        expect(
+          await build(offline),
+          containsPair('plugins.xml', 'sidecar-plugins.xml'),
+        );
+        expect(staleXml.readAsStringSync(), 'Sidecar-plugins.xml');
+
+        File(
+          path.join(validated.path, 'plugins.xml'),
+        ).writeAsStringSync('Sidecar-plugins.xml');
+        expect(
+          await build(offline),
+          containsPair('plugins.xml', 'sidecar-plugins.xml'),
+        );
+        expect(offline.requests, isEmpty);
+      },
+    );
+
+    test('rejects different bytes for a colliding filename', () async {
+      final fixture = release(
+        core: {
+          ...coreFiles,
+          'libtbb.so.12': [0],
+        },
+      );
+      await expectLater(build(fixture), throwsA(contractError('libtbb.so.12')));
+    });
+
+    test(
+      'detects a core collision even when the core does not select OpenCL',
+      () async {
+        final fixture = release(
+          core: {
+            ...coreFiles,
+            'libOpenCL.so.1': [0],
+          },
+        );
+        await expectLater(
+          build(fixture),
+          throwsA(contractError('libOpenCL.so.1')),
+        );
+      },
+    );
+
+    test('detects a core collision with plugins.xml', () async {
+      final fixture = release(
+        core: {
+          ...coreFiles,
+          'plugins.xml': [0],
+        },
+      );
+      await expectLater(build(fixture), throwsA(contractError('plugins.xml')));
+    });
+
+    test('reports one asset for an identical colliding filename', () async {
+      final fixture = release(
+        core: {
+          ...coreFiles,
+          'libtbb.so.12': utf8.encode('sidecar-libtbb.so.12'),
+        },
+      );
+      expect(
+        await build(fixture),
+        containsPair('libtbb.so.12', 'sidecar-libtbb.so.12'),
+      );
+    });
+
+    test(
+      'verifies the original payload types in a combined local archive',
+      () async {
+        final archive = File(path.join(packageRoot.path, 'combined.tar.gz'));
+        final offline = RuntimeBundleHttpFixture.offline();
+        archive.writeAsBytesSync(openVinoArchive(coreFiles: coreFiles));
+        expect(
+          await build(offline, nativePath: archive.path),
+          containsPair('plugins.xml', 'sidecar-plugins.xml'),
+        );
+        archive.writeAsBytesSync(
+          openVinoArchive(
+            coreFiles: coreFiles,
+            omit: 'plugins.xml',
+            extra: TarFile()
+              ..filename = 'plugins.xml'
+              ..typeFlag = TarFile.symbolicLink
+              ..nameOfLinkedFile = 'libtbb.so.12',
+          ),
+        );
+        await expectLater(
+          build(offline, nativePath: archive.path),
+          throwsA(contractError('regular file')),
+        );
+        expect(offline.requests, isEmpty);
+      },
+    );
+
+    test('verifies a local directory and refuses missing manifest', () async {
+      final local = packageRoot.createTempSync('openvino-local-');
+      for (final entry in {...coreFiles, ...openVinoArchiveFiles()}.entries) {
+        File(path.join(local.path, entry.key))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(entry.value);
+      }
+      final offline = RuntimeBundleHttpFixture.offline();
+      expect(
+        await build(offline, nativePath: local.path),
+        containsPair('plugins.xml', 'sidecar-plugins.xml'),
+      );
+      expect(
+        await build(offline, requested: null, nativePath: local.path),
+        isNot(contains('libllamadart-openvino.so')),
+      );
+      File(path.join(local.path, 'llamadart-sidecar.json')).deleteSync();
+      await expectLater(
+        build(offline, nativePath: local.path),
+        throwsA(contractError('llamadart-sidecar.json')),
+      );
+      expect(offline.requests, isEmpty);
+    });
+  });
+
   test('a local native path bundle needs no manifest or sidecar', () async {
     Future<Map<String, String>> build(List<String> libraries) async {
       final local = Directory.systemTemp.createTempSync('sidecar-local-');
@@ -1383,16 +1762,28 @@ Future<Map<String, String>> _runHookInRoot(
             'llamadart_native_backends': ?rawBackendConfig,
             'llamadart_native_path': ?nativePath,
           },
-          basePath: Directory.current.uri,
+          basePath: packageRoot.uri.resolve('pubspec.yaml'),
         ),
       ),
       check: (_, output) {
+        Directory? openVinoReportDir;
         for (final asset
             in output.assets.encodedAssets
                 .where((asset) => asset.isCodeAsset)
                 .map((asset) => asset.asCodeAsset)) {
           final file = File.fromUri(asset.file!);
-          libraries[path.basename(file.path)] = file.readAsStringSync();
+          final name = path.basename(file.path);
+          expect(libraries, isNot(contains(name)));
+          libraries[name] = file.readAsStringSync();
+          if (name == 'plugins.xml') openVinoReportDir = file.parent;
+        }
+        if (openVinoReportDir != null) {
+          final reportFiles = openVinoReportDir.listSync(followLinks: false);
+          expect(reportFiles, everyElement(isA<File>()));
+          expect(
+            reportFiles.map((file) => path.basename(file.path)),
+            unorderedEquals(libraries.keys),
+          );
         }
       },
     ),

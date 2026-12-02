@@ -33,8 +33,8 @@ import 'package:path/path.dart' as path;
 export 'native_release_tag.dart';
 
 /// User-define key selecting which llama.cpp backend modules to bundle (`cpu`,
-/// `vulkan`, `cuda`, `blas`, `opencl`, `hip`); also carries the Android arm64
-/// `cpu_profile`/`cpu_variants` policy. [parseRequestedBackends] decodes the
+/// `vulkan`, `cuda`, `blas`, `opencl`, `hip`, `hexagon`, `openvino`); also
+/// carries the Android arm64 `cpu_profile`/`cpu_variants` policy. [parseRequestedBackends] decodes the
 /// backend list; [selectLibrariesForBundling] decodes the CPU policy.
 const String nativeBackendUserDefineKey = 'llamadart_native_backends';
 
@@ -769,12 +769,13 @@ String? stableDiffusionBundleForNativeBundle({
 /// nothing while the bundle does contain modules, every available module is
 /// bundled in sort order with a [warn] of its own — a second one on the
 /// rejected-request path, which has already warned about the missing
-/// backends.
+/// backends. [excludedBackends] are handled separately from ggml modules.
 List<String> selectBackendsForBundle({
   required NativeBundleSpec spec,
   required Set<String> availableBackends,
   required Object? rawUserConfig,
   required void Function(String message) warn,
+  Set<String> excludedBackends = const {},
 }) {
   if (!spec.configurableBackends) {
     return const [];
@@ -788,7 +789,7 @@ List<String> selectBackendsForBundle({
   final requested = parseRequestedBackends(
     bundle: spec.bundle,
     rawUserConfig: rawUserConfig,
-  );
+  )?.where((backend) => !excludedBackends.contains(backend)).toList();
 
   if (requested == null || requested.isEmpty) {
     if (effectiveDefaults.isNotEmpty || availableBackends.isEmpty) {
@@ -1093,6 +1094,7 @@ List<NativeLibraryDescriptor> selectLibrariesForBundling({
   required List<NativeLibraryDescriptor> libraries,
   required Object? rawUserConfig,
   required void Function(String message) warn,
+  Set<String> excludedBackends = const {},
 }) {
   if (!spec.configurableBackends) {
     return libraries;
@@ -1100,7 +1102,10 @@ List<NativeLibraryDescriptor> selectLibrariesForBundling({
 
   final selectedBackends = selectBackendsForBundle(
     spec: spec,
-    availableBackends: collectAvailableBackends(libraries),
+    availableBackends: collectAvailableBackends(
+      libraries,
+    ).difference(excludedBackends),
+    excludedBackends: excludedBackends,
     rawUserConfig: rawUserConfig,
     warn: warn,
   );

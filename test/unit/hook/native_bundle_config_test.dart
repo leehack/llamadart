@@ -215,7 +215,55 @@ void main() {
     });
   });
 
+  test('Linux x64 defaults exclude the private OpenVINO sidecar', () {
+    final spec = resolveNativeBundleSpec(
+      os: OS.linux,
+      arch: Architecture.x64,
+      isIosSimulator: false,
+    )!;
+    expect(spec.defaultBackends, ['cpu', 'vulkan']);
+    expect(
+      selectBackendsForBundle(
+        spec: spec,
+        availableBackends: {'cpu', 'vulkan'},
+        rawUserConfig: {
+          'linux-x64': ['cpu', 'openvino'],
+        },
+        warn: fail,
+        excludedBackends: {'openvino'},
+      ),
+      ['cpu'],
+    );
+  });
+
   group('isBackendNamedForExactBundle', () {
+    test('distinguishes exact OpenVINO entries from OS-scoped entries', () {
+      for (final bundle in ['linux-x64', 'linux-arm64', 'windows-x64']) {
+        expect(
+          isBackendNamedForExactBundle(
+            bundle: bundle,
+            rawUserConfig: {
+              'platforms': {
+                bundle: ['cpu', 'openvino'],
+              },
+            },
+            backend: 'openvino',
+          ),
+          isTrue,
+        );
+        expect(
+          isBackendNamedForExactBundle(
+            bundle: bundle,
+            rawUserConfig: {
+              'linux': ['cpu', 'openvino'],
+            },
+            backend: 'openvino',
+          ),
+          isFalse,
+        );
+      }
+    });
+
     test('detects hexagon only when named on the exact bundle key', () {
       expect(
         isBackendNamedForExactBundle(

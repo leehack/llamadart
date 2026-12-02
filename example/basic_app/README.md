@@ -74,6 +74,22 @@ ABI. Call `probeLiteRtLmNpuDispatch()` before downloading the model. An older cu
 completed turn without confirmed participation throws
 `LlamaUnsupportedException`.
 
+## Package the OpenVINO sidecar on Linux x64
+
+Add this build-time opt-in to the example's `pubspec.yaml` to inspect the
+packaged sidecar in a `dart build cli` output. The executable uses its regular
+CPU or Vulkan paths. Intel NPU routing is tracked in
+[#2554](https://github.com/leehack/llamadart/issues/2554).
+
+```yaml
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_backends:
+        platforms:
+          linux-x64: [cpu, vulkan, openvino]
+```
+
 ## Usage
 
 Custom Jinja chat templates accept `\xHH` string escapes. Use

@@ -221,6 +221,10 @@ via `ModelParams.hexagonAssetsDir`, and `probeLlamaCppHexagon()` verifies host
 prerequisites (release-gated sidecar; SM8650/SM8750 hardware qualification
 pending `#2553`). See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
 for Tensor G6 and Qualcomm packaging and verification.
+On Linux x64, the build hook can [bundle the experimental OpenVINO sidecar](https://llamadart.leehack.com/docs/next/platforms/native-build-hooks#package-the-openvino-sidecar-on-linux-x64).
+Dart NPU selection and Intel hardware qualification are tracked in
+[#2554](https://github.com/leehack/llamadart/issues/2554).
+
 On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
 retry under automatic device selection.
 Android 12+ apps targeting API 31+ must request the optional vendor OpenCL
