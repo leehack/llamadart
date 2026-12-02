@@ -24,6 +24,32 @@ abstract final class CuratedModelCatalog {
     preset: StudioModelTuningPreset(contextSize: 4096),
   );
 
+  /// Pinned Qwen3 text model qualified for Qualcomm Hexagon HTP.
+  static const StudioModelDescriptor hexagonQwen3 = StudioModelDescriptor(
+    id: 'qwen3-0.6b-q4-0',
+    name: 'Qwen3 0.6B (Q4_0)',
+    description: 'Compact text chat model qualified for Qualcomm Hexagon HTP.',
+    category: StudioModelCategory.chat,
+    filename: 'Qwen3-0.6B-Q4_0.gguf',
+    sourceUri:
+        'https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_0.gguf?download=true',
+    sizeBytes: 382156480,
+    sha256: '33bcc57074ec7b6eada5a90651ee546ec0c2b271002c22baf9f1b2dd1e8f75cb',
+    publisher: 'Unsloth (Apache-2.0)',
+    quantizationLabel: 'Q4_0',
+    availability: StudioModelAvailability.nativeOnly,
+    supportsToolCalling: true,
+    supportsThinking: true,
+    preset: StudioModelTuningPreset(
+      temperature: 0.7,
+      topK: 20,
+      topP: 0.8,
+      penalty: 1.0,
+      contextSize: 1024,
+      maxTokens: 512,
+    ),
+  );
+
   /// Full curated model catalog ordered by category and footprint.
   static const List<StudioModelDescriptor> models = <StudioModelDescriptor>[
     StudioModelDescriptor(
@@ -171,6 +197,7 @@ abstract final class CuratedModelCatalog {
       ),
     ),
     tensorG6Gemma,
+    hexagonQwen3,
     StudioModelDescriptor(
       id: 'gemma-4-e4b-it-q4-k-s',
       name: 'Gemma 4 E4B it',

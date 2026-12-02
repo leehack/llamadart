@@ -4,23 +4,36 @@ import 'curated_model_catalog.dart';
 import 'studio_model_descriptor.dart';
 import 'studio_settings.dart';
 
-/// Eligibility for Studio's packaged Android NPU dispatch kits.
+/// Eligibility for Studio's packaged Android NPU runtimes.
 class StudioAndroidNpu {
+  static const _defaultUnavailableReason =
+      'NPU requires an Android arm64 Tensor G6 or MediaTek MT6989 device '
+      'and its verified LiteRT-LM bundle.';
+
   /// The Android app and LiteRT-LM verified the same installed dispatch kit.
   const StudioAndroidNpu.available(
     String directory, {
     this.vendor = LiteRtLmNpuVendor.googleTensor,
     this.noticeVendor,
+    this.hexagon = const StudioHexagonNpu.unavailable(),
   }) : dispatchDirectory = directory,
        unavailableReason = null;
 
-  /// The host cannot run Studio's supported Android NPU models.
+  /// The host cannot run Studio's LiteRT-LM NPU models.
   const StudioAndroidNpu.unavailable([
-    String reason =
-        'NPU requires an Android arm64 Tensor G6 or MediaTek MT6989 device '
-        'and its verified LiteRT-LM bundle.',
+    String reason = _defaultUnavailableReason,
     this.noticeVendor,
+    this.hexagon = const StudioHexagonNpu.unavailable(),
   ]) : unavailableReason = reason,
+       dispatchDirectory = null,
+       vendor = null;
+
+  /// Records Hexagon eligibility on a host without LiteRT-LM NPU support.
+  const StudioAndroidNpu.hexagon(
+    this.hexagon, {
+    String? liteRtUnavailableReason,
+    this.noticeVendor,
+  }) : unavailableReason = liteRtUnavailableReason ?? _defaultUnavailableReason,
        dispatchDirectory = null,
        vendor = null;
 
@@ -33,8 +46,11 @@ class StudioAndroidNpu {
   /// Directory that LiteRT-LM discovered for the verified dispatcher.
   final String? dispatchDirectory;
 
-  /// Host-side reason the NPU kit is unavailable.
+  /// Host-side reason the LiteRT-LM NPU kit is unavailable.
   final String? unavailableReason;
+
+  /// Eligibility for llama.cpp's Qualcomm Hexagon backend.
+  final StudioHexagonNpu hexagon;
 
   /// Publisher filename for Studio's local-only MediaTek model.
   static const mediaTekFilename = 'Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm';
@@ -92,6 +108,13 @@ class StudioAndroidNpu {
 
   /// Whether the selected model can offer the NPU compute option.
   String? reasonForModel(StudioModelDescriptor? descriptor) {
+    if (descriptor?.format == ModelFormat.gguf) {
+      if (hexagon.isAvailable) return null;
+      if (vendor == null) return hexagon.unavailableReason ?? unavailableReason;
+    }
+    if (descriptor == null && hexagon.isAvailable && vendor == null) {
+      return 'Select a GGUF model to run on Hexagon NPU.';
+    }
     if (unavailableReason != null) return unavailableReason;
     return switch (vendor) {
       LiteRtLmNpuVendor.googleTensor =>
@@ -136,6 +159,7 @@ class StudioAndroidNpu {
         'Import the MediaTek MT6989 model from a verified local file.',
       );
     }
+    if (descriptor.format != ModelFormat.liteRtLm) return null;
     if (!isNpuModel(descriptor) &&
         settings.computeDevice != ComputeDevice.npu) {
       return null;
@@ -163,4 +187,74 @@ class StudioAndroidNpu {
       device: ComputeDevice.npu,
     );
   }
+
+  /// Builds GGUF parameters for an explicit request to use verified Hexagon assets.
+  LlamaCppModelParams? hexagonModelParams({
+    required StudioModelDescriptor descriptor,
+    required StudioSettings settings,
+    required bool isWeb,
+  }) {
+    if (descriptor.format != ModelFormat.gguf ||
+        settings.computeDevice != ComputeDevice.npu) {
+      return null;
+    }
+    final reason = isWeb
+        ? 'NPU requires an Android arm64 device.'
+        : reasonForModel(descriptor);
+    if (reason != null) throw LlamaUnsupportedException(reason);
+    final assetsDir = hexagon.assetsDir;
+    if (assetsDir == null || assetsDir.trim().isEmpty) {
+      throw LlamaUnsupportedException(
+        'Hexagon NPU requires extracted HTP assets.',
+      );
+    }
+    final params =
+        settings
+                .copyWith(
+                  preferredBackend: GpuBackend.auto,
+                  gpuLayers: settings.gpuLayers <= 0
+                      ? ModelParams.maxGpuLayers
+                      : settings.gpuLayers,
+                  moeCacheBytes: 0,
+                )
+                .toModelParams(format: ModelFormat.gguf, isWeb: false)
+            as LlamaCppModelParams;
+    return params.copyWith(hexagonAssetsDir: assetsDir);
+  }
+}
+
+/// The verified Android llama.cpp Hexagon assets and device, when available.
+class StudioHexagonNpu {
+  /// The host verified the extracted assets and Hexagon runtime.
+  const StudioHexagonNpu.available(
+    String this.assetsDir, {
+    this.deviceName,
+    this.hasNotices = false,
+  }) : unavailableReason = null;
+
+  /// The host could not verify Hexagon execution.
+  const StudioHexagonNpu.unavailable([
+    String reason =
+        'Hexagon NPU requires an Android arm64 Qualcomm Snapdragon device '
+        'with Hexagon HTP support.',
+    this.hasNotices = false,
+  ]) : unavailableReason = reason,
+       assetsDir = null,
+       deviceName = null;
+
+  /// Directory containing the verified, extracted Hexagon assets.
+  final String? assetsDir;
+
+  /// Device reported by llama.cpp, such as `HTP0`.
+  final String? deviceName;
+
+  /// Whether the installed Hexagon assets supply attribution notices.
+  final bool hasNotices;
+
+  /// Path-free reason the host could not verify Hexagon execution.
+  final String? unavailableReason;
+
+  /// Whether Studio can request Hexagon for a GGUF load.
+  bool get isAvailable =>
+      unavailableReason == null && (assetsDir?.trim().isNotEmpty ?? false);
 }

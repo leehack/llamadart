@@ -335,18 +335,26 @@ class DirectLlamaInferencePort
             'Import the MediaTek MT6989 model from a verified local file.',
           );
         }
-        final npuParams = _androidNpu.modelParams(
-          descriptor: descriptor,
-          settings: tunedSettings,
-          isWeb: isWeb,
-          verifiedPrimarySha256: verifiedPrimarySha256,
-        );
+        final format = descriptor.format;
+        final liteRtNpuParams = format == ModelFormat.liteRtLm
+            ? _androidNpu.modelParams(
+                descriptor: descriptor,
+                settings: tunedSettings,
+                isWeb: isWeb,
+                verifiedPrimarySha256: verifiedPrimarySha256,
+              )
+            : null;
+        final hexagonParams = format == ModelFormat.gguf
+            ? _androidNpu.hexagonModelParams(
+                descriptor: descriptor,
+                settings: tunedSettings,
+                isWeb: isWeb,
+              )
+            : null;
         final params =
-            npuParams ??
-            tunedSettings.toModelParams(
-              format: descriptor.format,
-              isWeb: isWeb,
-            );
+            liteRtNpuParams ??
+            hexagonParams ??
+            tunedSettings.toModelParams(format: format, isWeb: isWeb);
 
         final check = await _engine.checkLoad(model, params: params);
         if (check.status == LlamaLoadCheckStatus.unsupported) {
@@ -376,7 +384,7 @@ class DirectLlamaInferencePort
         );
 
         final runtimeCapabilities = await _engine.capabilities;
-        final capabilities = npuParams == null
+        final capabilities = liteRtNpuParams == null
             ? runtimeCapabilities
             : StudioAndroidNpu.textChatCapabilities(runtimeCapabilities);
         final backendName = await _safeString(_engine.getBackendName, 'Auto');
