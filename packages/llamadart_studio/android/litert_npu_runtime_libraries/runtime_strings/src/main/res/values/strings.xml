@@ -1,0 +1,4 @@
+<resources>
+    <string name="title_google_tensor_runtime">Google Tensor runtime</string>
+    <string name="title_mediatek_runtime_common">MediaTek NeuroPilot runtime</string>
+</resources>

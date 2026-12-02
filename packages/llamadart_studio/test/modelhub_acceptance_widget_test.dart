@@ -70,7 +70,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final deps = await buildTestDeps(
       storagePort: _UnavailableStorage(),
-      tensorNpu: const StudioTensorNpu.unavailable('Requires Tensor G6'),
+      androidNpu: const StudioAndroidNpu.unavailable('Requires Tensor G6'),
     );
     addTearDown(deps.dispose);
     const model = CuratedModelCatalog.tensorG6Gemma;

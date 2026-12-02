@@ -185,7 +185,7 @@ void main() {
 
     test('claims ${model.id} in the download manager layout', () async {
       final primaryFile = await _writeCacheFile(root, primary);
-      if (StudioTensorNpu.isTensorModel(model)) {
+      if (StudioAndroidNpu.isTensorModel(model)) {
         final wrongSize = await scanner.scan();
         expect(wrongSize.curatedAssetsById, isEmpty);
         expect(wrongSize.standaloneModels, isEmpty);

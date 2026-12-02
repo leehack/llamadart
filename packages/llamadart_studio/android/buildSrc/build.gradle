@@ -1,0 +1,3 @@
+plugins { id 'java' }
+
+dependencies { implementation gradleApi() }

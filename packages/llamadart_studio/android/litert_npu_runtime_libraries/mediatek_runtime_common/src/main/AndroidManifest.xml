@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:dist="http://schemas.android.com/apk/distribution">
+    <application android:hasCode="false" />
+    <dist:module dist:title="@string/title_mediatek_runtime_common">
+        <dist:delivery>
+            <dist:install-time>
+                <dist:removable dist:value="true" />
+                <dist:conditions>
+                    <dist:min-sdk dist:value="31" />
+                    <dist:device-groups>
+                        <dist:device-group dist:name="Mediatek_MT6989" />
+                    </dist:device-groups>
+                </dist:conditions>
+            </dist:install-time>
+        </dist:delivery>
+        <dist:fusing dist:include="false" />
+    </dist:module>
+</manifest>

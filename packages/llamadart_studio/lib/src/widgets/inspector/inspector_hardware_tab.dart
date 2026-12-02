@@ -22,8 +22,11 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
     final expertMode = settings.inspectorExpertMode;
     final isLiteRt = runtime.capabilities?.runtime == LlamaRuntime.liteRtLm;
     final nativeLlamaCpp = !deps.isWeb && !isLiteRt;
-    final tensorModel = StudioTensorNpu.isTensorModel(runtime.activeDescriptor);
-    final npuReason = deps.modelHubController.tensorNpu.reasonForModel(
+    final npuModel = StudioAndroidNpu.isNpuModel(runtime.activeDescriptor);
+    final mediaTekModel = StudioAndroidNpu.isMediaTekModel(
+      runtime.activeDescriptor,
+    );
+    final npuReason = deps.modelHubController.androidNpu.reasonForModel(
       runtime.isReady ? runtime.activeDescriptor : null,
     );
     final report = runtime.loadReport;
@@ -153,7 +156,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             ],
           ),
         ),
-        if (!expertMode && !tensorModel) ...<Widget>[
+        if (!expertMode && !npuModel) ...<Widget>[
           const SizedBox(height: 14),
           _SectionLabel(label: 'Performance Preset'),
           const SizedBox(height: 6),
@@ -233,7 +236,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             ),
         ],
         const SizedBox(height: 8),
-        if (!tensorModel)
+        if (!npuModel)
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             dense: true,
@@ -265,12 +268,12 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             segments: <ButtonSegment<ComputeDevice>>[
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.auto,
-                enabled: !tensorModel,
+                enabled: !npuModel,
                 label: Text('Auto', style: TextStyle(fontSize: 11)),
               ),
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.gpu,
-                enabled: !tensorModel,
+                enabled: !npuModel,
                 label: Text('GPU', style: TextStyle(fontSize: 11)),
               ),
               ButtonSegment<ComputeDevice>(
@@ -281,7 +284,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
               ),
               ButtonSegment<ComputeDevice>(
                 value: ComputeDevice.cpu,
-                enabled: !tensorModel,
+                enabled: !npuModel,
                 label: Text('CPU', style: TextStyle(fontSize: 11)),
               ),
             ],
@@ -304,6 +307,11 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
                           report?.requestedDevice == ComputeDevice.npu
                               ? report?.liteRtLmNpuPlacement
                               : null,
+                          StudioAndroidNpu.isMediaTekModel(
+                                runtime.activeDescriptor,
+                              )
+                              ? 'NPU'
+                              : 'TPU',
                         )
                       : 'NPU available for this model.'),
               style: TextStyle(fontSize: 11, color: palette.textMuted),
@@ -317,14 +325,19 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
           runSpacing: 6,
           children:
               <int>[
-                2048,
-                4096,
-                if (!tensorModel) ...[8192, 16384, 32768],
+                if (mediaTekModel) ...[
+                  1024,
+                  1280,
+                ] else ...[
+                  2048,
+                  4096,
+                  if (!npuModel) ...[8192, 16384, 32768],
+                ],
               ].map((int ctx) {
                 final selected = settings.contextSize == ctx;
                 return ChoiceChip(
                   label: Text(
-                    ctx >= 1024 ? '${ctx ~/ 1024}K' : '$ctx',
+                    ctx % 1024 == 0 ? '${ctx ~/ 1024}K' : '$ctx',
                     style: const TextStyle(fontSize: 11.5),
                   ),
                   selected: selected,
@@ -339,7 +352,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
               }).toList(),
         ),
         const SizedBox(height: 14),
-        if (!tensorModel)
+        if (!npuModel)
           _SliderControl(
             label: 'GPU Layers (ngl)',
             valueLabel: settings.gpuLayers >= 99

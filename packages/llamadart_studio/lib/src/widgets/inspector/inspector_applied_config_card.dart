@@ -42,12 +42,12 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
     final rows = <(String, String)>[
       (
         'Backend',
-        StudioTensorNpu.isTensorModel(runtime.activeDescriptor)
+        StudioAndroidNpu.isNpuModel(runtime.activeDescriptor)
             ? 'LiteRT-LM'
             : report?.backendName ?? runtime.backendName,
       ),
       if (report != null) ...[
-        ('Device', _deviceLabel(report)),
+        ('Device', _deviceLabel(report, runtime.activeDescriptor)),
         ('Threads (decode / batch)', _threadsLabel(report)),
       ],
       if (contextSize != null)
@@ -179,9 +179,15 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
     );
   }
 
-  static String _deviceLabel(LlamaLoadReport report) {
+  static String _deviceLabel(
+    LlamaLoadReport report,
+    StudioModelDescriptor? descriptor,
+  ) {
     if (report.requestedDevice == ComputeDevice.npu) {
-      return _npuDeviceLabel(report.liteRtLmNpuPlacement);
+      return _npuDeviceLabel(
+        report.liteRtLmNpuPlacement,
+        StudioAndroidNpu.isMediaTekModel(descriptor) ? 'NPU' : 'TPU',
+      );
     }
     String displayName(ComputeDevice device) =>
         device == ComputeDevice.auto ? 'Auto' : device.name.toUpperCase();
@@ -218,12 +224,15 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
   }
 }
 
-String _npuDeviceLabel(LiteRtLmNpuPlacementReport? placement) {
+String _npuDeviceLabel(
+  LiteRtLmNpuPlacementReport? placement,
+  String accelerator,
+) {
   final observed = switch (placement) {
     LiteRtLmNpuPlacementReport(turn: LiteRtLmNpuTurnPlacement.participated) =>
-      'TPU participated (CPU partition coverage unknown)',
+      '$accelerator participated (CPU partition coverage unknown)',
     LiteRtLmNpuPlacementReport(turn: LiteRtLmNpuTurnPlacement.cpuFallback) =>
-      'TPU execution refused (CPU fallback)',
+      '$accelerator execution refused (CPU fallback)',
     LiteRtLmNpuPlacementReport(
       engine: LiteRtLmNpuEnginePlacement.resolvedElsewhere,
     ) ||
@@ -231,13 +240,13 @@ String _npuDeviceLabel(LiteRtLmNpuPlacementReport? placement) {
       compatibility: LiteRtLmNpuCompatibility.unavailable ||
           LiteRtLmNpuCompatibility.incompatible ||
           LiteRtLmNpuCompatibility.unsupportedProtocol,
-    ) => 'TPU placement refused',
+    ) => '$accelerator placement refused',
     LiteRtLmNpuPlacementReport(
       engine: LiteRtLmNpuEnginePlacement.admitted,
       turn: LiteRtLmNpuTurnPlacement.none || LiteRtLmNpuTurnPlacement.pending,
     ) =>
-      'Awaiting a verified TPU turn',
-    _ => 'TPU execution unverified',
+      'Awaiting a verified $accelerator turn',
+    _ => '$accelerator execution unverified',
   };
   return 'NPU requested · $observed';
 }

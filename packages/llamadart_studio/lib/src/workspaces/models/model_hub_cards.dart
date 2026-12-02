@@ -126,7 +126,7 @@ class _ModelDescriptorCard extends StatelessWidget {
                     foreground: palette.amber,
                   ),
                 StudioPillBadge(
-                  label: StudioTensorNpu.isTensorModel(descriptor)
+                  label: StudioAndroidNpu.isNpuModel(descriptor)
                       ? '${(descriptor.sizeBytes / 1e9).toStringAsFixed(2)} GB'
                       : descriptor.sizeLabel(isWeb: isWeb),
                   monospace: true,

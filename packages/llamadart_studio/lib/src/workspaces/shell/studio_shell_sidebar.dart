@@ -85,6 +85,7 @@ class _StudioSidebarContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final deps = StudioScope.of(context);
     final palette = StudioPalette.of(context);
+    final noticeVendor = deps.modelHubController.androidNpu.noticeVendor;
 
     return Container(
       decoration: BoxDecoration(
@@ -501,12 +502,13 @@ class _StudioSidebarContent extends StatelessWidget {
                 },
               ),
             ),
-            if (hasAndroidTensorNpuHost)
+            if (noticeVendor != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: TextButton(
-                  onPressed: () => showStudioTensorNpuNotices(context),
-                  child: const Text('Google Tensor notices'),
+                  onPressed: () =>
+                      showStudioAndroidNpuNotices(context, noticeVendor),
+                  child: Text('${androidNpuVendorLabel(noticeVendor)} notices'),
                 ),
               ),
           ],

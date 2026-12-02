@@ -81,7 +81,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final descriptor = CuratedModelCatalog.tensorG6Gemma;
     final deps = await buildTestDeps(
-      tensorNpu: const StudioTensorNpu.available('/app/lib/arm64'),
+      androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
       inferencePort: FakeInferencePort(
         snapshot: StudioRuntimeSnapshot(
           phase: StudioEnginePhase.ready,
@@ -105,28 +105,77 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, '32K'), findsNothing);
   });
 
+  testWidgets('MT6989 Inspector shows NPU participation and its context cap', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1360, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final descriptor = StudioAndroidNpu.mediaTekModel(
+      '/app/files/model.litertlm',
+    );
+    final deps = await buildTestDeps(
+      androidNpu: const StudioAndroidNpu.available(
+        '/app/lib/arm64',
+        vendor: LiteRtLmNpuVendor.mediaTek,
+      ),
+      inferencePort: FakeInferencePort(
+        snapshot: StudioRuntimeSnapshot(
+          phase: StudioEnginePhase.ready,
+          activeDescriptor: descriptor,
+          activeModelLabel: descriptor.name,
+          capabilities: const LlamaEngineCapabilities(
+            isSupported: true,
+            runtime: LlamaRuntime.liteRtLm,
+          ),
+          loadReport: const LlamaLoadReport(
+            runtime: LlamaRuntime.liteRtLm,
+            requestedDevice: ComputeDevice.npu,
+            device: ComputeDevice.npu,
+            backendName: 'LiteRT-LM (NPU)',
+            gpuLayers: 0,
+            contextSize: 1280,
+            threads: null,
+            threadsBatch: null,
+            liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+              compatibility: LiteRtLmNpuCompatibility.compatible,
+              engine: LiteRtLmNpuEnginePlacement.admitted,
+              turn: LiteRtLmNpuTurnPlacement.participated,
+            ),
+          ),
+        ),
+      ),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('NPU participated'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '1280'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '2K'), findsNothing);
+  });
+
   for (final (label, host, g6, reason) in [
     (
       'wrong SoC',
-      const StudioTensorNpu.unavailable('Requires Tensor G6'),
+      const StudioAndroidNpu.unavailable('Requires Tensor G6'),
       true,
       'Requires Tensor G6',
     ),
     (
       'missing dispatch',
-      const StudioTensorNpu.unavailable('Missing dispatch library'),
+      const StudioAndroidNpu.unavailable('Missing dispatch library'),
       true,
       'Missing dispatch library',
     ),
     (
       'generic LiteRT',
-      const StudioTensorNpu.available('/app/lib/arm64'),
+      const StudioAndroidNpu.available('/app/lib/arm64'),
       false,
       'verified Tensor G6 Gemma',
     ),
     (
       'verified G6',
-      const StudioTensorNpu.available('/app/lib/arm64'),
+      const StudioAndroidNpu.available('/app/lib/arm64'),
       true,
       null,
     ),
@@ -138,7 +187,7 @@ void main() {
           ? CuratedModelCatalog.tensorG6Gemma
           : CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
       final deps = await buildTestDeps(
-        tensorNpu: host,
+        androidNpu: host,
         inferencePort: FakeInferencePort(
           snapshot: StudioRuntimeSnapshot(
             phase: StudioEnginePhase.ready,

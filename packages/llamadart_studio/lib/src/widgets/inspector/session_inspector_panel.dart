@@ -171,7 +171,7 @@ class _SessionInspectorPanelState extends State<SessionInspectorPanel>
                                         deps,
                                         shellState.settings,
                                         tensorModel:
-                                            StudioTensorNpu.isTensorModel(
+                                            StudioAndroidNpu.isNpuModel(
                                               runtimeSnapshot.activeDescriptor,
                                             ),
                                       ),
