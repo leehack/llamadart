@@ -7,6 +7,8 @@ extension _InspectorAdvancedEngineExtension on _SessionInspectorPanelState {
     StudioPalette palette,
     StudioSettings settings,
   ) {
+    final npuSelected = settings.computeDevice == ComputeDevice.npu;
+    final canSetMoeCache = !npuSelected && settings.cpuMoeLayers != 0;
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
@@ -187,7 +189,9 @@ extension _InspectorAdvancedEngineExtension on _SessionInspectorPanelState {
           const _SectionLabel(label: 'MoE Host Cache Budget'),
           const SizedBox(height: 4),
           Text(
-            settings.cpuMoeLayers == 0
+            npuSelected
+                ? 'MoE host caching is unavailable with NPU.'
+                : settings.cpuMoeLayers == 0
                 ? 'Enable CPU MoE Offload Layers above to bound MoE host cache.'
                 : 'Caps host RAM used by cached CPU-offloaded MoE experts.',
             style: TextStyle(fontSize: 11, color: palette.textMuted),
@@ -213,7 +217,7 @@ extension _InspectorAdvancedEngineExtension on _SessionInspectorPanelState {
                   return ChoiceChip(
                     label: Text(label, style: const TextStyle(fontSize: 11.5)),
                     selected: selected,
-                    onSelected: settings.cpuMoeLayers == 0
+                    onSelected: !canSetMoeCache
                         ? null
                         : (_) => deps.shellController.updateSettings(
                             (StudioSettings s) =>

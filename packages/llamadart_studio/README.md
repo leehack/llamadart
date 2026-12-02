@@ -125,29 +125,41 @@ for the service timeout and recovery behavior.
 
 ### Android NPU preview
 
-Studio verifies the installed dispatcher, system firmware libraries, and
-LiteRT-LM placement ABI before offering a compiled model for NPU text chat.
+Studio probes the Android host before enabling NPU for a compatible model.
 
 - **Google Tensor G6, API 37+**. In Model Hub, select **Gemma 4 E2B for Tensor
-  G6** and choose **Download & Load** to fetch the pinned 3.45 GB model.
+  G6** under **Recommended · Tensor G6 NPU** and choose **Download & Load** to
+  fetch the pinned 3.45 GB model.
 - **MediaTek MT6989, API 31+**. Use a Studio build with the MediaTek runtime
   feature installed. Obtain `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` from the
-  publisher after accepting its access terms. In Model Hub, choose **Load
-  Custom Model Path or URL** and browse to the local file. Studio verifies
-  the file against the pinned size and SHA-256 in private app storage. The
-  model is available only through local import. DDP confirmed NPU
-  participation, and semantic qualification remains open in
+  publisher after accepting its access terms. In Model Hub, choose **Import
+  MT6989 model** and browse to the local file. Studio verifies the pinned size
+  and SHA-256 in private app storage. Device tests confirmed NPU participation,
+  and semantic qualification remains open in
   [#2455](https://github.com/leehack/llamadart/issues/2455).
+- **Qualcomm Hexagon HTP, Android arm64**. On a host that passes the HTP
+  probe, Model Hub puts **Qwen3 0.6B (Q4_0)** first with the badge
+  **Recommended · Hexagon NPU**. Loading that recommendation selects NPU.
+  To change the target for a loaded GGUF, choose **NPU**, **CPU**, **GPU**, or
+  **Auto** in **Inspector → Hardware → Compute Target**, then select
+  **Apply & Reload**. A successful HTP load reports **NPU · Hexagon (HTP0)**
+  under **Applied configuration**. **Hexagon notices** in the sidebar and
+  Inspector opens the sidecar attribution when installed. Close the model
+  through Studio before shutdown. Forced native process exit can still
+  produce fatal signals.
 
-The Inspector shows **TPU participated** for Tensor or **NPU participated**
-for MediaTek after the runtime confirms work on that turn. CPU partition
-coverage remains unknown. For CPU, GPU, or Auto, load a compatible generic
-model. The sidebar shows the installed kit's license and attribution.
+For Tensor and MediaTek, Studio verifies the dispatcher, system firmware
+libraries, and LiteRT-LM placement ABI. The Inspector shows **TPU participated**
+or **NPU participated** after the runtime confirms work on that turn. CPU
+partition coverage remains unknown. For CPU, GPU, or Auto, load a compatible
+generic model. The sidebar shows the installed kit's license and attribution.
 
 The [Android build and verification procedure](doc/android-tensor-g6.md)
-covers the standalone Tensor APK and the opt-in arm64 app bundle with
-device-targeted features. The [support matrix](../../website/docs/platforms/support-matrix.md#android-npu-tested-devices)
-tracks the tested models and firmware.
+covers the standalone APK, the Hexagon sidecar, and the opt-in arm64 app
+bundle with device-targeted LiteRT-LM features. The [support matrix](../../website/docs/platforms/support-matrix.md#android-npu-tested-devices)
+tracks the tested models and firmware. Studio's Intel OpenVINO NPU support
+awaits hardware qualification and Windows sidecar publication in
+[#2554](https://github.com/leehack/llamadart/issues/2554).
 
 ## Qualification scope
 

@@ -107,6 +107,35 @@ qualification still requires the release signing setup, a Play-served
 install with automatic group assignment, and an upgrade from the
 standalone APK.
 
+## Qualcomm Hexagon HTP
+
+Ordinary arm64 Studio APKs and the base of the device-targeted arm64 app
+bundle include the pinned llama.cpp Hexagon sidecar. The native-assets hook
+provides the paired host libraries and Gradle adds the DSP skeletons,
+`hexagon-assets.json`, and `HEXAGON-NOTICES.txt` under `assets/hexagon/`.
+The app declares the firmware's `libcdsprpc.so` as optional and extracts the
+assets to private storage before probing HTP. The installed firmware, DSP
+skeletons, and runtime must pass the probe before Studio enables GGUF NPU.
+
+After building the standalone arm64 APK above, verify the manifest,
+payload digests, and optional FastRPC declaration:
+
+```sh
+python3 tool/verify_android_hexagon_assets.py "$apk" --aapt2 "$build_tools/aapt2"
+```
+
+The app-bundle verifier also checks the paired Hexagon payload in the base
+module. For device qualification, use a Galaxy S24 (SM8650/v75) or S25 Ultra
+(SM8750/v79) and a signed Studio build. Record the APK digest, firmware,
+sidecar and model digests. In Model Hub, check the **Recommended · Hexagon
+NPU** badge on **Qwen3 0.6B (Q4_0)**, load it, and confirm **NPU · Hexagon
+(HTP0)** in the Inspector. Check generation, a JSON-schema-constrained turn,
+a tool-call turn, and reloads between CPU and NPU. Open **Hexagon notices**.
+On a non-Qualcomm control, verify a GGUF disables NPU and exposes the reason.
+Also verify the Tensor G6 flow on a supported Tensor device. Use cooperative
+engine disposal during teardown. Forced-exit qualification remains open in
+[#2553](https://github.com/leehack/llamadart/issues/2553).
+
 ## MediaTek model import
 
 Obtain the [pinned publisher file][mediatek-model] under its access terms

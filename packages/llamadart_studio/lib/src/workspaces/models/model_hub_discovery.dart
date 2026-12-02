@@ -52,12 +52,10 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
     StudioRuntimeSnapshot runtime,
   ) {
     final palette = StudioPalette.of(context);
-    final curated = deps.modelHubController.filteredCuratedModels();
+    final hub = deps.modelHubController;
+    final curated = hub.filteredCuratedModels();
     final models =
-        <StudioModelDescriptor>[
-              ...curated,
-              ...deps.modelHubController.filteredLocalModels(),
-            ]
+        <StudioModelDescriptor>[...curated, ...hub.filteredLocalModels()]
             .where(
               (m) =>
                   _capability.matches(m) &&
@@ -65,6 +63,11 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
                       _isOnDevice(m, state)),
             )
             .toList();
+    int recommendationPriority(StudioModelDescriptor model) {
+      if (hub.hostRecommendationBadge(model) != null) return 2;
+      return hub.isRecommendedForHost(model) ? 1 : 0;
+    }
+
     models.sort((a, b) {
       if (_sort == _ModelSort.smallest) {
         final aBytes = a.effectiveSizeBytes(isWeb: deps.isWeb);
@@ -74,9 +77,8 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
         if (bySize != 0) return bySize;
       }
       if (_sort == _ModelSort.recommended) {
-        final byRecommended = (b.isRecommended ? 1 : 0).compareTo(
-          a.isRecommended ? 1 : 0,
-        );
+        final byRecommended = recommendationPriority(b)
+            .compareTo(recommendationPriority(a));
         if (byRecommended != 0) return byRecommended;
         final byInstalled = (_isOnDevice(b, state) ? 1 : 0).compareTo(
           _isOnDevice(a, state) ? 1 : 0,
@@ -90,6 +92,8 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
         (_capability == _ModelCapability.any ? 0 : 1) +
         (_sort == _ModelSort.recommended ? 0 : 1);
     final isRemote = _section == _ModelHubSection.huggingFace;
+    final canAddModel =
+        state.activatingDescriptor == null && !runtime.isLoading;
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
@@ -120,10 +124,9 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
                 ),
                 OutlinedButton.icon(
                   key: const Key('open_custom_model_button'),
-                  onPressed:
-                      state.activatingDescriptor != null || runtime.isLoading
-                      ? null
-                      : () => _showCustomModelDialog(context),
+                  onPressed: canAddModel
+                      ? () => _showCustomModelDialog(context)
+                      : null,
                   icon: const Icon(Icons.add_rounded, size: 16),
                   label: const Text('Add model'),
                 ),
@@ -134,6 +137,39 @@ extension _ModelHubDiscovery on _ModelHubWorkspaceViewState {
               'Find a model for your task, or use one already on your device.',
               style: TextStyle(color: palette.textSecondary),
             ),
+            if (!deps.isWeb &&
+                hub.androidNpu.vendor == LiteRtLmNpuVendor.mediaTek) ...[
+              const SizedBox(height: 12),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MediaTek MT6989 NPU',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Get ${StudioAndroidNpu.mediaTekFilename} from the '
+                        'publisher and import it as a local file. Studio '
+                        'verifies the checksum before loading it.',
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        key: const Key('model_hub_import_mt6989'),
+                        onPressed: canAddModel
+                            ? () => _showCustomModelDialog(context)
+                            : null,
+                        child: const Text('Import MT6989 model'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 18),
             Wrap(
               spacing: 8,

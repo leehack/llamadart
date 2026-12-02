@@ -9,6 +9,36 @@ import '../app/studio_android_npu_host.dart';
 String androidNpuVendorLabel(LiteRtLmNpuVendor vendor) =>
     vendor == LiteRtLmNpuVendor.mediaTek ? 'MediaTek' : 'Google Tensor';
 
+/// Opens the attribution included with the Hexagon sidecar.
+Future<void> showStudioAndroidHexagonNotice(BuildContext context) {
+  final notices = readAndroidHexagonNotices();
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text('Hexagon notices')),
+        body: FutureBuilder<List<String>>(
+          future: notices,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final documents = snapshot.data;
+            if (documents == null || documents.length != 1) {
+              return const Center(
+                child: Text('Hexagon notices are unavailable.'),
+              );
+            }
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(documents.single),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
 /// Opens the license and attribution included with the installed dispatch.
 Future<void> showStudioAndroidNpuNotices(
   BuildContext context,

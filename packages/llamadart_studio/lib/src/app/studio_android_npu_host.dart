@@ -94,7 +94,12 @@ Future<StudioHexagonNpu> _probeHexagon(
       hasNotices,
     );
   }
-  final report = await probe(hexagonAssetsDir: directory);
+  final LlamaCppHexagonReport report;
+  try {
+    report = await probe(hexagonAssetsDir: directory);
+  } catch (_) {
+    return StudioHexagonNpu.unavailable(_hexagonUnverified, hasNotices);
+  }
   if (!report.isAvailable) {
     return StudioHexagonNpu.unavailable(
       report.unsupportedReason ?? _hexagonUnverified,
@@ -109,12 +114,16 @@ Future<StudioHexagonNpu> _probeHexagon(
 }
 
 /// Reads the original attribution documents from the vendor's installed kit.
-Future<List<String>> readAndroidNpuNotices(LiteRtLmNpuVendor vendor) async {
+Future<List<String>> readAndroidNpuNotices(LiteRtLmNpuVendor vendor) =>
+    _readAndroidNotices(vendor.name);
+
+/// Reads the notices included in the packaged Hexagon sidecar.
+Future<List<String>> readAndroidHexagonNotices() =>
+    _readAndroidNotices('hexagon');
+
+Future<List<String>> _readAndroidNotices(String kit) async {
   try {
-    return await _channel.invokeListMethod<String>(
-          'readNotices',
-          vendor.name,
-        ) ??
+    return await _channel.invokeListMethod<String>('readNotices', kit) ??
         const [];
   } on PlatformException {
     return const [];
