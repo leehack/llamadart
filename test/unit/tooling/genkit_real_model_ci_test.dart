@@ -448,6 +448,39 @@ const HuggingFaceModelSpec integrationToolModel = HuggingFaceModelSpec(
       );
     });
 
+    test('passes when a required contract succeeds on retry', () async {
+      final temp = await Directory.systemTemp.createTemp('genkit-retry-');
+      addTearDown(() => temp.delete(recursive: true));
+      final suite = File('${temp.path}/retry_test.dart')
+        ..writeAsStringSync('''
+import 'package:test/test.dart';
+
+void main() {
+  var attempts = 0;
+  test('required contract', () => expect(++attempts, 2), retry: 1);
+}
+''');
+      final reporter = File('${temp.path}/reporter.jsonl');
+      final run = await Process.run(Platform.resolvedExecutable, <String>[
+        'test',
+        '-p',
+        'vm',
+        '--reporter=silent',
+        '--file-reporter=json:${reporter.path}',
+        suite.path,
+      ]);
+      expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
+
+      final result = verifyGenkitRealModelContracts(
+        lines: reporter.readAsLinesSync(),
+        packageRoot: temp.path,
+        requiredSuites: ['retry_test.dart'],
+        requiredNamedTests: const {},
+      );
+      expect(result.ok, isTrue, reason: result.failures.join('\n'));
+      expect(result.verifiedTests.single.name, 'required contract');
+    });
+
     test('normalizes absolute POSIX and Windows paths under packageRoot', () {
       final posixResult = verifyGenkitRealModelContracts(
         lines: _buildReporterLines(
