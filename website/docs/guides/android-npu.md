@@ -26,17 +26,37 @@ For Tensor, Google's sample uses
 in the `google_tensor_runtime` dynamic feature, with the `runtime_strings`
 project dependency. It targets `arm64-v8a` with `minSdk = 31`.
 
-Enable native-library extraction in the app module's
-`android/app/build.gradle.kts`. The runtime needs an extracted directory to
-scan for dispatch libraries. Preserve the dispatch library bytes during
-packaging.
+Enable native-library extraction in the base app's
+`android/app/build.gradle.kts`. Android reads `extractNativeLibs` from
+the base APK and applies that setting across the package, including feature
+splits. In the AGP 9.3.1 spike, changing `useLegacyPackaging` in the base
+app changed both the base and feature APK manifests. [Android package parsing][aosp-package],
+[native-library extraction][aosp-extraction].
 
 ```kotlin
 android {
     packaging.jniLibs.useLegacyPackaging = true
+}
+```
+
+Preserve dispatcher bytes in the module that packages them.
+
+```kotlin
+android {
     packaging.jniLibs.keepDebugSymbols += "**/libLiteRtDispatch_*.so"
 }
 ```
+
+For install-time splits, the probe and model load can discover the
+dispatcher automatically when it is extracted alongside `libLiteRtLm.so`.
+Verify the installed files on your target device.
+
+In the local Tensor spike, the APK set was about 281 MB with legacy
+packaging disabled and 74.7 MB with it enabled. The base ARM64 APK stored
+its JNI entries uncompressed for direct loading in the first build and
+deflated them in the second. The feature split's JNI entries were stored
+in both builds. These sizes describe local `bundletool` output.
+[Spike size report][apk-size].
 
 For Tensor, the app can request the Android-provided Edge TPU libraries as
 optional children of `<application>` in `AndroidManifest.xml`.
@@ -46,11 +66,28 @@ optional children of `<application>` in `AndroidManifest.xml`.
 <uses-native-library android:name="libedgetpu_util.so" android:required="false" />
 ```
 
+### On-demand feature modules
+
+- **After restarting the app.** Once the module is installed, call
+  `probeLiteRtLmNpuDispatch()` again. Auto-discovery succeeds when the
+  dispatcher is readable alongside `libLiteRtLm.so`. An extracted base
+  directory without a readable dispatcher reports `missingDispatcher`.
+- **In the running process.** Follow Android's [SplitCompat setup][on-demand].
+  If Android exposes the installed module's dispatcher in a separate
+  app-private directory, pass that directory to both
+  `probeLiteRtLmNpuDispatch(dispatchLibDir: directory)` and
+  `LiteRtLmModelParams(device: ComputeDevice.npu, dispatchLibDir: directory)`.
+  Use the directory containing the actual library files for one vendor.
+  An APK-backed path containing `!/` reports `extractionDisabled`.
+
+The app handles feature installation and SplitCompat. Resolver tests cover
+directory selection. On-demand delivery through Google Play remains untested.
+
 ### Single-vendor builds outside Play
 
 For a Tensor-only build, add the Google Maven runtime to the app module with
-`google()` in the project's dependency repositories. Keep the extraction
-settings above.
+`google()` in the project's dependency repositories. Keep the base app's
+extraction setting and preserve dispatcher bytes there.
 
 ```kotlin
 dependencies {
@@ -72,9 +109,9 @@ For `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm`, pair
 Google's linked sample pairing (Maven 2.3.0 and QAIRT 2.50) returned
 `unsupportedProtocol`. Updating Maven alone left a QNN System API mismatch.
 
-In the device-targeted feature modules, enable extraction and preserve the
-dispatcher and QAIRT library bytes. Declare Android's `libcdsprpc.so` as an
-optional `<uses-native-library>` and pass
+Enable extraction in the base app and preserve dispatcher and QAIRT
+library bytes in the device-targeted feature modules. Declare Android's
+`libcdsprpc.so` as an optional `<uses-native-library>` and pass
 `applicationContext.applicationInfo.nativeLibraryDir` as `dispatchLibDir`.
 The smallest tested set that reported `participated` contained five
 Qualcomm-specific libraries (23,814,804 bytes uncompressed):
@@ -201,7 +238,7 @@ this can happen on first use after `setModel` returns.
 
 | Condition | Diagnostic |
 | --- | --- |
-| `extractionDisabled` | The runtime or override points inside an APK. Set `packaging.jniLibs.useLegacyPackaging = true` and rebuild. |
+| `extractionDisabled` | The runtime or override points inside an APK. Enable extraction in the base app and rebuild, or pass a readable directory of extracted libraries. |
 | `missingDispatcher` | The installed app has no readable dispatcher in the selected directory. Check that the vendor split for this device was delivered and extracted. |
 | `multipleDispatchers` | LiteRT loads the first matching library regardless of SoC. Target one vendor runtime per device. An explicit override also requires a single dispatcher. See [LiteRT #11250][collision]. |
 | `unresolvableDirectory` | The runtime could not identify or inspect an extracted directory. Check extraction, or pass a known readable single-vendor directory. |
@@ -221,7 +258,7 @@ and the forced NPU request refused with no output. See
 
 The [placement qualification][core] observed participation on short text turns
 with the compiled Tensor G6 model, including after reload and cancellation
-recovery. Play Console delivery, Play device-group assignment, on-demand
+recovery. Play Console delivery, Play device-group assignment and on-demand
 splits remain untested. The Qualcomm and MediaTek observations above used
 local bundletool delivery.
 
@@ -351,6 +388,10 @@ evaluation is tracked in [issue #2549][qualification].
 
 [model]: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/2e12bfd869b2962984f97a1f2a26807316d534cc/README.md
 [play-delivery]: https://developers.google.com/edge/litert/next/npu#deploy-npu-libraries
+[on-demand]: https://developer.android.com/guide/playcore/feature-delivery/on-demand
+[aosp-package]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/content/pm/parsing/PackageLite.java#L138-L158
+[aosp-extraction]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/com/android/internal/content/NativeLibraryHelper.java#L195-L204
+[apk-size]: https://github.com/leehack/llamadart/issues/2549#issuecomment-7320680101
 [collision]: https://github.com/google-ai-edge/LiteRT/issues/11250
 [qualification]: https://github.com/leehack/llamadart/issues/2549
 [core]: https://github.com/leehack/llamadart/pull/2473
