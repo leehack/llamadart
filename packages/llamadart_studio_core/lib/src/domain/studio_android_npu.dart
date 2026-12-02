@@ -10,6 +10,11 @@ class StudioAndroidNpu {
       'NPU requires an Android arm64 Tensor G6 or MediaTek MT6989 device '
       'and its verified LiteRT-LM bundle.';
 
+  /// Why Studio hides tools and reasoning for verified LiteRT-LM NPU models.
+  static const String textChatOnlyReason =
+      'This NPU model runs text chat only. '
+      'Choose a compatible CPU or GPU model to use tools and reasoning.';
+
   /// The Android app and LiteRT-LM verified the same installed dispatch kit.
   const StudioAndroidNpu.available(
     String directory, {

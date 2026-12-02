@@ -152,6 +152,9 @@ class _SessionInspectorPanelState extends State<SessionInspectorPanel>
                                     chatState.activeConversation,
                                     shellState.settings,
                                   );
+                                  final npuModel = StudioAndroidNpu.isNpuModel(
+                                    runtimeSnapshot.activeDescriptor,
+                                  );
                                   return TabBarView(
                                     controller: _tabController,
                                     children: <Widget>[
@@ -171,15 +174,13 @@ class _SessionInspectorPanelState extends State<SessionInspectorPanel>
                                         context,
                                         deps,
                                         shellState.settings,
-                                        tensorModel:
-                                            StudioAndroidNpu.isNpuModel(
-                                              runtimeSnapshot.activeDescriptor,
-                                            ),
+                                        npuModel: npuModel,
                                       ),
                                       _buildToolsTab(
                                         context,
                                         deps,
                                         shellState.settings,
+                                        npuModel: npuModel,
                                       ),
                                     ],
                                   );

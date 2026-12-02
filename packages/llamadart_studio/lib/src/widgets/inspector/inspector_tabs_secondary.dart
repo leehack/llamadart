@@ -136,15 +136,17 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
     BuildContext context,
     StudioDependencies deps,
     StudioSettings settings, {
-    required bool tensorModel,
+    required bool npuModel,
   }) {
     final palette = StudioPalette.of(context);
     return ListView(
       padding: const EdgeInsets.all(14),
       children: <Widget>[
-        if (tensorModel)
-          const Text('The Tensor G6 bundle uses its compiled sampler.')
-        else ...[
+        if (npuModel) ...[
+          const Text('The NPU bundle uses its compiled sampler.'),
+          const SizedBox(height: 8),
+          const Text(StudioAndroidNpu.textChatOnlyReason),
+        ] else ...[
           Row(
             children: <Widget>[
               Expanded(child: _SectionLabel(label: 'Generation Sampling')),
@@ -247,7 +249,7 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
             (StudioSettings s) => s.copyWith(maxTokens: v.round()),
           ),
         ),
-        if (!tensorModel) ...[
+        if (!npuModel) ...[
           Divider(height: 24, color: palette.borderSubtle),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -288,8 +290,9 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
   Widget _buildToolsTab(
     BuildContext context,
     StudioDependencies deps,
-    StudioSettings settings,
-  ) {
+    StudioSettings settings, {
+    required bool npuModel,
+  }) {
     final palette = StudioPalette.of(context);
     bool customValid = true;
     try {
@@ -301,6 +304,10 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: <Widget>[
+        if (npuModel) ...[
+          const Text(StudioAndroidNpu.textChatOnlyReason),
+          const SizedBox(height: 8),
+        ],
         StoreBuilder<McpManagerState>(
           store: deps.mcpManager.store,
           builder: (BuildContext context, McpManagerState mcpState) {

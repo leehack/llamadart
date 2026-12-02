@@ -13,6 +13,99 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
+  testWidgets('LiteRT-LM NPU controls explain text-only chat on a phone', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final inference = FakeInferencePort();
+    await _loadTestDescriptor(inference, CuratedModelCatalog.tensorG6Gemma);
+    final deps = await buildTestDeps(isMobile: true, inferencePort: inference);
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    await deps.shellController.updateSettings(
+      (s) => s.copyWith(thinkingEnabled: true, toolsEnabled: true),
+    );
+    await tester.pumpAndSettle();
+
+    const reason =
+        'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.';
+    for (final key in [
+      'composer_toggle_think_chip',
+      'composer_toggle_tools_chip',
+    ]) {
+      final chip = find.byKey(Key(key));
+      await tester.tap(chip);
+      await tester.pump();
+      final settings = deps.shellController.state.settings;
+      expect(settings.thinkingEnabled, isTrue);
+      expect(settings.toolsEnabled, isTrue);
+      expect(tester.widget<InkWell>(chip).onTap, isNull);
+      final tooltip = find.ancestor(of: chip, matching: find.byType(Tooltip));
+      expect(tester.widget<Tooltip>(tooltip).message, reason);
+    }
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('toggle_inspector_button')));
+    await tester.pumpAndSettle();
+    for (final tab in ['Sampling', 'Tools']) {
+      await tester.tap(find.widgetWithText(Tab, tab));
+      await tester.pumpAndSettle();
+      expect(find.text(reason).hitTestable(), findsOneWidget);
+      expect(find.text('Chain-of-Thought Reasoning'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  for (final (model, label) in [
+    (
+      CuratedModelCatalog.tensorG6Gemma,
+      'Running on NPU. The reply appears when the turn completes.',
+    ),
+    (CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!, 'Evaluating prompt...'),
+  ]) {
+    testWidgets('Pending chat turn shows the wait label for ${model.id}', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final inference = ControllableStreamingInferencePort()..manualMode = true;
+      await _loadTestDescriptor(inference, model);
+      final deps = await buildTestDeps(inferencePort: inference);
+      addTearDown(deps.dispose);
+      await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+      await tester.pumpAndSettle();
+
+      final send = deps.chatController.sendMessage('Hello');
+      try {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final pending = find.text(label);
+        expect(pending.hitTestable(), findsOneWidget);
+        if (StudioAndroidNpu.isNpuModel(model)) {
+          expect(tester.widget<Text>(pending).maxLines, isNull);
+        }
+        expect(tester.takeException(), isNull);
+      } finally {
+        inference.complete(finalText: 'Hello back');
+        await send;
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(label), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ChatWorkspaceView),
+          matching: find.text('Hello back'),
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
   testWidgets(
     'Desktop 3-zone layout streams chat, renders tools/thinking, and branches non-destructively',
     (WidgetTester tester) async {
@@ -527,3 +620,15 @@ void main() {
     },
   );
 }
+
+Future<void> _loadTestDescriptor(
+  FakeInferencePort inference,
+  StudioModelDescriptor descriptor,
+) => inference.loadModel(
+  assets: ResolvedModelAssets(
+    descriptor: descriptor,
+    primarySource: ModelSource.parse(descriptor.sourceUri),
+  ),
+  settings: const StudioSettings(),
+  isWeb: false,
+);
