@@ -565,10 +565,31 @@ closed in `finally` before returning. The startup rollback patch included in
 `llamadart-native v1.1.0-6` lets the initialization error reach
 `llama_dart_last_error()` when cleanup of a partially started session fails.
 Once a session is constructed, failed DSP stop or queue close in its destructor
-still calls `GGML_ABORT`, which bypasses the C++ exception barrier. Await
-`engine.dispose()` for cooperative shutdown. SM8650/SM8750 process exit,
-forced worker kill and next-launch recovery still need device qualification
-([#2553](https://github.com/leehack/llamadart/issues/2553)).
+still calls `GGML_ABORT`, which bypasses the C++ exception barrier.
+
+The Flutter arm64 release APK with `llamadart-native v1.1.0-6` ran Qwen3-0.6B
+Q4_0 on SM8650/v75 and SM8750/v79. Both devices completed three cooperative
+load/generate/dispose cycles and generated again after stream cancellation.
+Forcing the worker isolate to exit, while idle and after the first output
+chunk, invalidated the old engine with `LlamaStateException`. A fresh engine
+generated on HTP0 in the same process.
+
+| Forced C `exit(0)` case | Galaxy S24 (SM8650) | Galaxy S25 Ultra (SM8750) |
+| --- | --- | --- |
+| Loaded HTP model, before generation | Exit 0, no fatal signal | `SIGABRT`, HWUI thread |
+| During HTP generation | `SIGSEGV`, Dart worker | `SIGSEGV`, Dart worker |
+| After HTP generation, before disposal | Exit 0, no fatal signal | `SIGABRT`, HWUI thread |
+| After HTP disposal | Exit 0, no fatal signal | `SIGABRT`, HWUI thread |
+
+Fresh processes reopened HTP0 and generated after each exit case. Native logs
+showed no completed-session Hexagon `GGML_ABORT`. Flutter with no llama.cpp
+runtime initialized also logged fatal signals during C exit. The S25 Ultra
+logged destroyed-mutex errors in both the CPU-disposed and HTP-disposed
+controls. The CPU mid-generation exit also emitted a ggml scheduler abort
+backtrace. Android sometimes reported `EXIT_SELF` and status 0 for the same
+PID as a fatal signal. Await `engine.dispose()` for cooperative shutdown and
+let Android manage process exit. Crash-free forced exit remains unqualified.
+See [#2553](https://github.com/leehack/llamadart/issues/2553).
 
 ## Image models
 

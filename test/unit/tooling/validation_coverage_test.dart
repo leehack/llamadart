@@ -209,9 +209,9 @@ void main() {
       (hexagon['exemption'] as Map)['reason'],
       allOf(
         contains('published v1.1.0-6 Hexagon sidecar'),
-        contains(
-          'real-device inference and exit-teardown qualification are pending',
-        ),
+        contains('Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75'),
+        contains('Galaxy S25 Ultra SM8750/v79'),
+        contains('a versioned validation pack, and crash-free teardown'),
       ),
     );
   });

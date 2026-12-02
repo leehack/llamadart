@@ -931,7 +931,7 @@
       "exemption": {
         "id": "llama-cpp-hexagon-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2553",
-        "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, opt-in hook selection, digest and core binding checks, DSP skeleton CodeAsset exclusion, manifest/build-identity verification, process-wide registration ordering, barrier/teardown HTP0 session probing, ModelParams validation, GPU exclusion, and ComputeDevice.npu routing. SM8650/SM8750 real-device inference and exit-teardown qualification are pending on the issue."
+        "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. Release Flutter device runs observed CPU and HTP0 generation with Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75 and Galaxy S25 Ultra SM8750/v79, and typed refusal on Tensor G4. Forced C process exit can produce fatal signals. Broader model coverage, a versioned validation pack, and crash-free teardown remain open."
       }
     }
   ]

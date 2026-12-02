@@ -173,16 +173,6 @@ const Map<String, Exemption> helperExemptions = {
     },
     gate: null,
   ),
-  'lib/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart': (
-    reason:
-        'Hexagon asset directory lookup lists extracted runtime module and DSP '
-        'skeleton directories; it reads no Markdown.',
-    evidence: {
-      'lib/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart':
-          'listSync @0a448d2d',
-    },
-    gate: null,
-  ),
 };
 
 /// Suites that name Markdown, directly or through a file they reach, without
