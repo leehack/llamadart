@@ -155,7 +155,8 @@ class ModelParams {
   ///   the Web a WebGPU adapter.
   /// - [ComputeDevice.npu] selects Android arm64 NPU execution: LiteRT-LM on
   ///   Android arm64, or opt-in experimental llama.cpp Qualcomm Hexagon HTP on
-  ///   Android arm64 with [hexagonAssetsDir].
+  ///   Android arm64 with [hexagonAssetsDir], or experimental OpenVINO NPU on
+  ///   Linux x64 with [openVinoCacheDir].
   ///
   /// Native LiteRT-LM starts its runtime on the first call that needs it, so
   /// a GPU or NPU that fails to start throws `LlamaUnsupportedException`
@@ -594,6 +595,11 @@ class ModelParams {
   /// devices or when [ComputeDevice.npu] selects LiteRT-LM.
   final String? hexagonAssetsDir;
 
+  /// Existing absolute directory for compiled graphs on Linux x64 llama.cpp
+  /// OpenVINO NPU. If set in the environment, `GGML_OPENVINO_CACHE_DIR` must
+  /// match this value exactly. Use the same directory for the process.
+  final String? openVinoCacheDir;
+
   /// Web/WebGPU only: prefer the 64-bit (wasm64/mem64) bridge core.
   ///
   /// The default 32-bit core has a 4 GiB linear-memory limit, but large models
@@ -728,6 +734,7 @@ class ModelParams {
     this.moeCacheBytes = 0,
     this.gpuMemoryFit,
     this.hexagonAssetsDir,
+    this.openVinoCacheDir,
     this.preferMemory64,
     this.modelBytesHint,
     this.jsBackedModelStaging,
@@ -772,6 +779,7 @@ class ModelParams {
       moeCacheBytes = other.moeCacheBytes,
       gpuMemoryFit = other.gpuMemoryFit,
       hexagonAssetsDir = other.hexagonAssetsDir,
+      openVinoCacheDir = other.openVinoCacheDir,
       preferMemory64 = other.preferMemory64,
       modelBytesHint = other.modelBytesHint,
       jsBackedModelStaging = other.jsBackedModelStaging;
@@ -792,6 +800,8 @@ class ModelParams {
   ///   negative [mainGpu];
   /// - a blank [hexagonAssetsDir] or a non-null [hexagonAssetsDir] when
   ///   [device] is not [ComputeDevice.npu].
+  /// - a blank [openVinoCacheDir], a cache on a non-NPU device, or a cache
+  ///   combined with [hexagonAssetsDir].
   ///
   /// It also checks [gpuDevices] and [tensorSplit] as their documentation
   /// describes.
@@ -817,6 +827,16 @@ class ModelParams {
           'applies only when device is ComputeDevice.npu',
         );
       }
+    }
+    if (openVinoCacheDir != null &&
+        (openVinoCacheDir!.trim().isEmpty ||
+            device != ComputeDevice.npu ||
+            hexagonAssetsDir != null)) {
+      throw LlamaArgumentException(
+        'ModelParams.openVinoCacheDir must be non-blank and requires '
+        'ComputeDevice.npu with hexagonAssetsDir unset.',
+        name: 'openVinoCacheDir',
+      );
     }
     if (liteRtLmPrefillChunkSize != null && liteRtLmPrefillChunkSize! <= 0) {
       throw _invalid(
@@ -1226,6 +1246,8 @@ class ModelParams {
     bool clearGpuMemoryFit = false,
     String? hexagonAssetsDir,
     bool clearHexagonAssetsDir = false,
+    String? openVinoCacheDir,
+    bool clearOpenVinoCacheDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1297,6 +1319,9 @@ class ModelParams {
       hexagonAssetsDir: clearHexagonAssetsDir
           ? null
           : (hexagonAssetsDir ?? this.hexagonAssetsDir),
+      openVinoCacheDir: clearOpenVinoCacheDir
+          ? null
+          : (openVinoCacheDir ?? this.openVinoCacheDir),
       preferMemory64: clearPreferMemory64
           ? null
           : (preferMemory64 ?? this.preferMemory64),
@@ -1392,6 +1417,7 @@ class LlamaCppModelParams extends ModelParams {
     super.moeCacheBytes,
     super.gpuMemoryFit,
     super.hexagonAssetsDir,
+    super.openVinoCacheDir,
     super.preferMemory64,
     super.modelBytesHint,
     super.jsBackedModelStaging,
@@ -1514,6 +1540,8 @@ class LlamaCppModelParams extends ModelParams {
     bool clearGpuMemoryFit = false,
     String? hexagonAssetsDir,
     bool clearHexagonAssetsDir = false,
+    String? openVinoCacheDir,
+    bool clearOpenVinoCacheDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1579,6 +1607,8 @@ class LlamaCppModelParams extends ModelParams {
         clearGpuMemoryFit: clearGpuMemoryFit,
         hexagonAssetsDir: hexagonAssetsDir,
         clearHexagonAssetsDir: clearHexagonAssetsDir,
+        openVinoCacheDir: openVinoCacheDir,
+        clearOpenVinoCacheDir: clearOpenVinoCacheDir,
         preferMemory64: preferMemory64,
         clearPreferMemory64: clearPreferMemory64,
         modelBytesHint: modelBytesHint,
@@ -1813,6 +1843,8 @@ class LiteRtLmModelParams extends ModelParams {
     bool clearGpuMemoryFit = false,
     String? hexagonAssetsDir,
     bool clearHexagonAssetsDir = false,
+    String? openVinoCacheDir,
+    bool clearOpenVinoCacheDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1842,6 +1874,7 @@ class LiteRtLmModelParams extends ModelParams {
       'moeCacheBytes': moeCacheBytes,
       'gpuMemoryFit': gpuMemoryFit,
       'hexagonAssetsDir': hexagonAssetsDir,
+      'openVinoCacheDir': openVinoCacheDir,
       'preferMemory64': preferMemory64,
       'modelBytesHint': modelBytesHint,
       'jsBackedModelStaging': jsBackedModelStaging,
@@ -1849,6 +1882,7 @@ class LiteRtLmModelParams extends ModelParams {
       if (clearTensorSplit) 'clearTensorSplit': true,
       if (clearGpuMemoryFit) 'clearGpuMemoryFit': true,
       if (clearHexagonAssetsDir) 'clearHexagonAssetsDir': true,
+      if (clearOpenVinoCacheDir) 'clearOpenVinoCacheDir': true,
       if (clearKvUnified) 'clearKvUnified': true,
       if (clearRopeFrequencyBase) 'clearRopeFrequencyBase': true,
       if (clearRopeFrequencyScale) 'clearRopeFrequencyScale': true,

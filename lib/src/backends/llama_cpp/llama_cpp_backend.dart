@@ -28,6 +28,7 @@ import '../../core/models/inference/infill_request.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import 'llama_cpp_hexagon_resolver.dart';
+import 'llama_cpp_openvino_resolver.dart';
 import 'worker.dart';
 import 'llama_cpp_service.dart';
 
@@ -187,6 +188,8 @@ class NativeLlamaBackend
           response.message,
           strategies: response.speculativeDecodingStrategies,
         );
+      case WorkerErrorKind.openVinoUnsupported:
+        return openVinoRefusal(response.openVinoReport!);
       case WorkerErrorKind.unsupported:
         return LlamaUnsupportedException(response.message);
       case WorkerErrorKind.state:
@@ -571,7 +574,7 @@ class NativeLlamaBackend
     }
     checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
     if (format.runtime == LlamaRuntime.llamaCpp) {
-      llamaCppEnsureHexagonLoadParamsSupported(params);
+      llamaCppEnsureNpuLoadParamsSupported(params);
     }
     return null;
   }
@@ -586,7 +589,7 @@ class NativeLlamaBackend
       );
     }
     checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
-    llamaCppEnsureHexagonLoadParamsSupported(params);
+    llamaCppEnsureNpuLoadParamsSupported(params);
     await _ensureIsolate();
     final rp = _openResponsePort();
     _dispatchRequest(rp, ModelLoadRequest(path, params, rp.sendPort));
@@ -622,7 +625,7 @@ class NativeLlamaBackend
       );
     }
     checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
-    llamaCppEnsureHexagonLoadParamsSupported(params);
+    llamaCppEnsureNpuLoadParamsSupported(params);
     await _ensureIsolate();
     final rp = _openResponsePort();
     _dispatchRequest(

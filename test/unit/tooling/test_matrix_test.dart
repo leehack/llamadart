@@ -11,6 +11,20 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('OpenVINO NPU row renders the three process controls', () async {
+    final row = testMatrixRows.singleWhere(
+      (item) => item.id == 'openvino-npu-smoke',
+    );
+    expect(row.command, contains('--scenario openvino-npu-smoke'));
+    final dryRun = await runLocalE2e(['--scenario', row.id, '--dry-run']);
+    expect(dryRun.exitCode, 0, reason: dryRun.stderr);
+    expect(dryRun.stdout, contains('Linux x64'));
+    expect(dryRun.stdout, contains('LLAMADART_OPENVINO_ORACLE'));
+    for (final phase in ['invalid-setting', 'cold', 'warm']) {
+      expect(dryRun.stdout, contains('OpenVINO NPU $phase control'));
+    }
+  });
+
   test('documents Gemma 4 MTP smoke with bundled and external drafters', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-mtp-smoke',

@@ -205,6 +205,21 @@ const params = LlamaCppModelParams(
   blank strings, non-`ComputeDevice.npu` loads, LiteRT-LM, Web, and APK-backed
   `!/` or symlink paths. Call `probeLlamaCppHexagon()` before loading; see
   [Qualcomm Hexagon HTP](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64).
+- `openVinoCacheDir`: optional existing absolute directory for compiled
+  OpenVINO graphs with llama.cpp `ComputeDevice.npu` on Linux x64. Pass the
+  same directory to `probeLlamaCppOpenVino(cacheDir: ...)` and model params.
+  The first successful open fixes the OpenVINO device and settings for the
+  process. Set required environment variables before starting threads if the
+  host cannot change its environment in a multithreaded process. Keep the
+  settings stable and use a path without private data.
+  The native owner rejects nonempty `GGML_OPENVINO_*` variables outside this
+  policy. `GGML_OPENVINO_DEVICE` must match `NPU` and
+  `GGML_OPENVINO_CACHE_DIR` must exactly match the requested directory.
+  Accepted tuning values are `STATEFUL_EXECUTION=0`, `PROFILING=0|1|2`,
+  `LOG_UNSUPPORTED_OPS=0|1`, `LOG_SUPPORTS_OP=0|1|2` and
+  `NPU_COMPILER_TYPE=DRIVER|PLUGIN|PREFER_PLUGIN`, each with the
+  `GGML_OPENVINO_` prefix. See
+  [OpenVINO NPU on Linux x64](../guides/backend-selection#openvino-npu-on-linux-x64).
 - `batchSize`: context logical batch size (`n_batch`). On native,
   decoder/generative models use the llama.cpp-aligned `min(n_ctx, 2048)`
   default when this is `0`. Native encoder-only models retain a full-context

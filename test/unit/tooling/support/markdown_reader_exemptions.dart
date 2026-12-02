@@ -113,7 +113,7 @@ const Map<String, String> _ciToolFiles = {
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @c59cbcee',
-  'tool/testing/run_local_e2e.dart': '.md @e3b57252',
+  'tool/testing/run_local_e2e.dart': '.md @143dd73f',
   'tool/testing/test_matrix.dart':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbab5534',
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',

@@ -4,6 +4,11 @@ part of 'llama_cpp_service.dart';
 extension NativeReranking on LlamaCppService {
   /// Explicit owning-load path, requiring a real classifier tensor directory.
   int createRerankingContext(int modelHandle, ModelParams params) {
+    if (_modelUsesOpenVinoNpu(modelHandle)) {
+      throw LlamaUnsupportedException(
+        LlamaCppService._openVinoRerankingUnsupported,
+      );
+    }
     final model = _models[modelHandle];
     if (model == null) {
       throw LlamaStateException('The reranker model is no longer loaded.');
@@ -28,6 +33,12 @@ extension NativeReranking on LlamaCppService {
       return LlamaRerankingCapabilities(
         isSupported: false,
         unsupportedReason: 'Load a native llama.cpp reranker model first.',
+      );
+    }
+    if (_modelUsesOpenVinoNpu(_contextToModel[contextHandle])) {
+      return LlamaRerankingCapabilities(
+        isSupported: false,
+        unsupportedReason: LlamaCppService._openVinoRerankingUnsupported,
       );
     }
     _ensureContextUsable(contextHandle, context);
