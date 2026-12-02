@@ -1,3 +1,4 @@
+import dev.llamadart.studio.gradle.StageHexagonAssets
 import dev.llamadart.studio.gradle.StageNpuDispatch
 import java.util.Properties
 
@@ -12,6 +13,18 @@ val playFeatureDelivery = providers.gradleProperty("studioPlayFeatureDelivery")
 val npuStage = System.getenv("LLAMADART_VALIDATION_NPU_STAGE")
 val qualificationStage = System.getenv("LLAMADART_ANDROID_QUALIFICATION_STAGE")
 val consumerProfileStage = System.getenv("LLAMADART_ANDROID_CONSUMER_PROFILE_STAGE")
+val stageHexagon = npuStage == null && qualificationStage == null && consumerProfileStage == null &&
+    providers.gradleProperty("target-platform").map { "android-arm64" in it.split(",") }.getOrElse(true)
+val repoRoot = rootProject.layout.projectDirectory.dir("../../..")
+val nativeReleasePins = repoRoot.file("lib/src/hook/native_release_pins.dart")
+val hexagonAssetsOverride = providers.gradleProperty("studioHexagonAssetsDir")
+    .orElse(providers.environmentVariable("STUDIO_HEXAGON_ASSETS_DIR"))
+val hexagonAssetsSource = layout.dir(hexagonAssetsOverride.map { file(it) }.orElse(
+    providers.fileContents(nativeReleasePins).asText.map {
+        val tag = StageHexagonAssets.releaseTag(it)
+        repoRoot.dir(".dart_tool/llamadart/native_bundles_v2/$tag/android-arm64-hexagon/extracted").asFile
+    },
+))
 check(!playFeatureDelivery || (npuStage == null && qualificationStage == null && consumerProfileStage == null)) {
     "Studio Play Feature Delivery cannot be combined with native qualification staging."
 }
@@ -34,6 +47,16 @@ androidComponents.onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(stageTensor, StageNpuDispatch::getLibraries)
         variant.sources.assets?.addGeneratedSourceDirectory(stageTensor, StageNpuDispatch::getAssets)
     }
+    val variantCap = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val hexagon = tasks.register<StageHexagonAssets>("stageHexagonAssets$variantCap") {
+        releasePins.set(nativeReleasePins)
+        if (stageHexagon) {
+            // The Flutter native-assets hook populates the sidecar cache.
+            dependsOn(tasks.matching { it.name == "compileFlutterBuild$variantCap" })
+            sidecar.set(hexagonAssetsSource)
+        }
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(hexagon, StageHexagonAssets::getAssets)
 }
 
 val keystoreProperties = Properties()
@@ -109,7 +132,11 @@ android {
     }
     // LiteRT scans the installed directory for dispatch libraries.
     packaging.jniLibs.useLegacyPackaging = true
-    packaging.jniLibs.keepDebugSymbols += "**/libLiteRtDispatch_GoogleTensor.so"
+    packaging.jniLibs.keepDebugSymbols += setOf(
+        "**/libLiteRtDispatch_GoogleTensor.so",
+        "**/libllamadart.so",
+        "**/libggml-hexagon.so",
+    )
     // Flutter excludes dev plugins from release dependencies and registration.
     // Select both halves explicitly, without changing ordinary release inputs.
     sourceSets.getByName("main").java.srcDir(

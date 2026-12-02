@@ -17,6 +17,7 @@
             android:required="false" />
         <uses-native-library android:name="libedgetpu_litert.so" android:required="false" />
         <uses-native-library android:name="libedgetpu_util.so" android:required="false" />
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libneuronusdk_adapter.mtk.so" android:required="false" />
         <uses-native-library android:name="libneuron_sys_util.mtk.so" android:required="false" />
         <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" android:required="false" />
