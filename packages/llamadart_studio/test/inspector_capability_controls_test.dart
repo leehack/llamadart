@@ -9,6 +9,144 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
+  const hexagonHost = StudioAndroidNpu.hexagon(
+    StudioHexagonNpu.available('/app/hexagon', deviceName: 'HTP0'),
+  );
+  const gguf = CuratedModelCatalog.hexagonQwen3;
+
+  FakeInferencePort loadedGguf({LlamaLoadReport? report}) => FakeInferencePort(
+    snapshot: StudioRuntimeSnapshot(
+      phase: StudioEnginePhase.ready,
+      activeDescriptor: gguf,
+      activeModelLabel: gguf.name,
+      capabilities: const LlamaEngineCapabilities(
+        isSupported: true,
+        runtime: LlamaRuntime.llamaCpp,
+      ),
+      loadReport: report,
+    ),
+  );
+
+  testWidgets('Hexagon GGUF normalizes NPU settings and shows HTP0 controls', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1360, 1050));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final deps = await buildTestDeps(
+      androidNpu: hexagonHost,
+      inferencePort: loadedGguf(),
+    );
+    addTearDown(deps.dispose);
+    await deps.shellController.updateSettings(
+      (s) => s.copyWith(
+        inspectorExpertMode: true,
+        computeDevice: ComputeDevice.cpu,
+        preferredBackend: GpuBackend.vulkan,
+        gpuLayers: 0,
+        cpuMoeLayers: 2,
+        moeCacheBytes: 512 * 1024 * 1024,
+      ),
+    );
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    final selector = find.byType(SegmentedButton<ComputeDevice>);
+    expect(
+      tester
+          .widget<SegmentedButton<ComputeDevice>>(selector)
+          .segments
+          .where((segment) => segment.enabled)
+          .map((segment) => segment.value),
+      containsAll(ComputeDevice.values),
+    );
+    expect(find.text('GPU Layers (ngl)'), findsOneWidget);
+    await tester.ensureVisible(selector);
+    await tester.tap(find.descendant(of: selector, matching: find.text('NPU')));
+    await tester.pumpAndSettle();
+
+    final settings = deps.shellController.state.settings;
+    expect(settings.computeDevice, ComputeDevice.npu);
+    expect(settings.preferredBackend, GpuBackend.auto);
+    expect(settings.gpuLayers, 99);
+    expect(settings.moeCacheBytes, 0);
+    expect(find.text('NPU selected · Hexagon (HTP0)'), findsOneWidget);
+    expect(find.textContaining('TPU execution unverified'), findsNothing);
+    expect(find.text('GPU Layers (ngl)'), findsNothing);
+
+    final hardwareScrollable = find.descendant(
+      of: find.byKey(const Key('inspector_hardware_list')),
+      matching: find.byType(Scrollable),
+    );
+    final advanced = find.byKey(const Key('inspector_advanced_engine_tile'));
+    await tester.scrollUntilVisible(
+      advanced,
+      200,
+      scrollable: hardwareScrollable,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+    final cacheBudget = find.widgetWithText(ChoiceChip, '512 MB');
+    await tester.ensureVisible(cacheBudget);
+    expect(tester.widget<ChoiceChip>(cacheBudget).onSelected, isNull);
+    expect(
+      find.text('MoE host caching is unavailable with NPU.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Applied configuration reports the loaded Hexagon device', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1360, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final deps = await buildTestDeps(
+      androidNpu: hexagonHost,
+      inferencePort: loadedGguf(
+        report: const LlamaLoadReport(
+          runtime: LlamaRuntime.llamaCpp,
+          requestedDevice: ComputeDevice.npu,
+          device: ComputeDevice.npu,
+          backendName: 'Hexagon (HTP0)',
+          gpuLayers: 29,
+          contextSize: 1024,
+          threads: null,
+          threadsBatch: null,
+        ),
+      ),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    expect(find.text('Applied configuration'), findsOneWidget);
+    expect(find.text('NPU · Hexagon (HTP0)'), findsOneWidget);
+    expect(find.textContaining('TPU execution unverified'), findsNothing);
+  });
+
+  testWidgets('Unavailable Hexagon gives the exact GGUF NPU probe reason', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1360, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const reason = 'This device has no supported Hexagon DSP skeleton.';
+    final deps = await buildTestDeps(
+      androidNpu: const StudioAndroidNpu.hexagon(
+        StudioHexagonNpu.unavailable(reason),
+      ),
+      inferencePort: loadedGguf(),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+    await tester.pumpAndSettle();
+    final selector = tester.widget<SegmentedButton<ComputeDevice>>(
+      find.byType(SegmentedButton<ComputeDevice>),
+    );
+    final npu = selector.segments.singleWhere(
+      (segment) => segment.value == ComputeDevice.npu,
+    );
+    expect(npu.enabled, isFalse);
+    expect(npu.tooltip, reason);
+  });
+
   testWidgets(
     'Web Expert exposes honored batching and explains managed controls',
     (tester) async {

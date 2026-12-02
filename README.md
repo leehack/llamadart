@@ -224,6 +224,12 @@ Qwen3-0.6B Q4_0 on Galaxy S24 (SM8650/v75) and S25 Ultra (SM8750/v79).
 Await cooperative disposal before shutdown. Forced native process exit
 can still produce fatal signals. See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
 for Tensor G6 and Qualcomm packaging and verification.
+
+The experimental Studio app recommends Qwen3 0.6B (Q4_0) for verified
+Hexagon hosts and Gemma 4 E2B for verified Tensor G6 hosts. Studio also guides
+MT6989 users through local import of the publisher's compiled LiteRT-LM model.
+See the [Studio Android NPU preview](https://github.com/leehack/llamadart/tree/main/packages/llamadart_studio#android-npu-preview).
+
 On Linux x64, opt into the experimental Intel OpenVINO NPU sidecar in the
 [build hook](https://llamadart.leehack.com/docs/next/platforms/native-build-hooks#package-the-openvino-sidecar-on-linux-x64).
 Call `probeLlamaCppOpenVino()`, then use `ComputeDevice.npu` with optional

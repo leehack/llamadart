@@ -3,6 +3,7 @@ part of 'model_hub_workspace_view.dart';
 class _ModelDescriptorCard extends StatelessWidget {
   const _ModelDescriptorCard({
     required this.descriptor,
+    required this.hostRecommendationBadge,
     this.unavailableReason,
     required this.fit,
     required this.progress,
@@ -18,6 +19,7 @@ class _ModelDescriptorCard extends StatelessWidget {
   });
 
   final StudioModelDescriptor descriptor;
+  final String? hostRecommendationBadge;
   final String? unavailableReason;
   final MemoryFitAssessment fit;
   final StudioModelDownloadProgress? progress;
@@ -119,9 +121,9 @@ class _ModelDescriptorCard extends StatelessWidget {
                     icon: Icons.check_circle_outline_rounded,
                     foreground: palette.teal,
                   ),
-                if (descriptor.isRecommended)
+                if (hostRecommendationBadge != null || descriptor.isRecommended)
                   StudioPillBadge(
-                    label: 'Recommended',
+                    label: hostRecommendationBadge ?? 'Recommended',
                     icon: Icons.star_rounded,
                     foreground: palette.amber,
                   ),

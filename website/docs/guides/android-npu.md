@@ -455,9 +455,20 @@ dispatcher and notices. Studio's opt-in arm64 app bundle puts the Tensor G6
 and MediaTek MT6989 kits in separate conditional install-time features.
 Studio matches the device SoC and verified dispatcher to the vendor and
 directory returned by `probeLiteRtLmNpuDispatch()` before enabling NPU.
-Tensor G6 uses the pinned Model Hub bundle. For MT6989, import the pinned
-Gemma 3 1B file locally so Studio can verify its SHA-256. The Studio Play
-internal-track check remains open in [issue #2549][qualification].
+Model Hub recommends the pinned Gemma 4 E2B bundle on Tensor G6. On a verified
+MT6989 host, **Import MT6989 model** opens the local model picker workflow.
+Studio verifies the pinned Gemma 3 1B file's SHA-256 before loading it.
+The Studio Play internal-track check remains open in [issue #2549][qualification].
+
+Studio's arm64 base packages the llama.cpp Hexagon sidecar and extracts its
+DSP assets before calling `probeLlamaCppHexagon()`. The Hexagon and LiteRT-LM
+probes run independently. Model Hub recommends **Qwen3 0.6B (Q4_0)** when
+the Hexagon probe succeeds. For a loaded GGUF, use the Inspector's **NPU**
+compute target and **Apply & Reload**. Check **NPU · Hexagon (HTP0)** under
+**Applied configuration**. **Hexagon notices** opens the packaged attribution
+from the sidebar or Inspector. The [device evidence](#hexagon-device-evidence)
+above describes the tested release harness. Studio device qualification is a
+separate step.
 
 [model]: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/2e12bfd869b2962984f97a1f2a26807316d534cc/README.md
 [play-delivery]: https://developers.google.com/edge/litert/next/npu#deploy-npu-libraries

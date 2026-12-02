@@ -85,7 +85,8 @@ class _StudioSidebarContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final deps = StudioScope.of(context);
     final palette = StudioPalette.of(context);
-    final noticeVendor = deps.modelHubController.androidNpu.noticeVendor;
+    final androidNpu = deps.modelHubController.androidNpu;
+    final noticeVendor = androidNpu.noticeVendor;
 
     return Container(
       decoration: BoxDecoration(
@@ -509,6 +510,15 @@ class _StudioSidebarContent extends StatelessWidget {
                   onPressed: () =>
                       showStudioAndroidNpuNotices(context, noticeVendor),
                   child: Text('${androidNpuVendorLabel(noticeVendor)} notices'),
+                ),
+              ),
+            if (androidNpu.hexagon.hasNotices)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: TextButton(
+                  key: const Key('sidebar_hexagon_notices'),
+                  onPressed: () => showStudioAndroidHexagonNotice(context),
+                  child: const Text('Hexagon notices'),
                 ),
               ),
           ],

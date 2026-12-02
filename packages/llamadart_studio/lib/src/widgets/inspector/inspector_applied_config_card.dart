@@ -183,11 +183,16 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
     LlamaLoadReport report,
     StudioModelDescriptor? descriptor,
   ) {
-    if (report.requestedDevice == ComputeDevice.npu) {
+    if (report.runtime == LlamaRuntime.liteRtLm &&
+        report.requestedDevice == ComputeDevice.npu) {
       return _npuDeviceLabel(
         report.liteRtLmNpuPlacement,
         StudioAndroidNpu.isMediaTekModel(descriptor) ? 'NPU' : 'TPU',
       );
+    }
+    if (report.runtime == LlamaRuntime.llamaCpp &&
+        report.device == ComputeDevice.npu) {
+      return 'NPU · ${report.backendName}';
     }
     String displayName(ComputeDevice device) =>
         device == ComputeDevice.auto ? 'Auto' : device.name.toUpperCase();

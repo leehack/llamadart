@@ -26,10 +26,25 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
     final mediaTekModel = StudioAndroidNpu.isMediaTekModel(
       runtime.activeDescriptor,
     );
-    final npuReason = deps.modelHubController.androidNpu.reasonForModel(
-      runtime.isReady ? runtime.activeDescriptor : null,
-    );
+    final androidNpu = deps.modelHubController.androidNpu;
+    final selectedModel = runtime.isReady ? runtime.activeDescriptor : null;
+    final npuReason = androidNpu.reasonForModel(selectedModel);
+    final ggufModel = selectedModel?.format == ModelFormat.gguf;
+    final npuSelected = settings.computeDevice == ComputeDevice.npu;
     final report = runtime.loadReport;
+    final computeTargetCaption =
+        npuReason ??
+        switch ((npuSelected, npuModel, ggufModel)) {
+          (true, true, _) => _npuDeviceLabel(
+            report?.requestedDevice == ComputeDevice.npu
+                ? report?.liteRtLmNpuPlacement
+                : null,
+            mediaTekModel ? 'NPU' : 'TPU',
+          ),
+          (true, false, true) =>
+            'NPU selected · Hexagon (${androidNpu.hexagon.deviceName ?? 'HTP0'})',
+          _ => 'NPU available for this model.',
+        };
 
     final list = ListView(
       key: const Key('inspector_hardware_list'),
@@ -290,31 +305,35 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
             ],
             selected: <ComputeDevice>{settings.computeDevice},
             onSelectionChanged: (Set<ComputeDevice> next) {
+              final device = next.first;
               deps.shellController.updateSettings(
-                (StudioSettings s) => s.copyWith(computeDevice: next.first),
+                (StudioSettings s) => ggufModel && device == ComputeDevice.npu
+                    ? s.copyWith(
+                        computeDevice: device,
+                        preferredBackend: GpuBackend.auto,
+                        gpuLayers: s.gpuLayers <= 0 ? 99 : s.gpuLayers,
+                        moeCacheBytes: 0,
+                      )
+                    : s.copyWith(computeDevice: device),
               );
             },
           ),
         ),
-        if (!deps.isWeb &&
-            (deps.isMobile || settings.computeDevice == ComputeDevice.npu))
+        if (!deps.isWeb && (deps.isMobile || npuSelected))
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              npuReason ??
-                  (settings.computeDevice == ComputeDevice.npu
-                      ? _npuDeviceLabel(
-                          report?.requestedDevice == ComputeDevice.npu
-                              ? report?.liteRtLmNpuPlacement
-                              : null,
-                          StudioAndroidNpu.isMediaTekModel(
-                                runtime.activeDescriptor,
-                              )
-                              ? 'NPU'
-                              : 'TPU',
-                        )
-                      : 'NPU available for this model.'),
+              computeTargetCaption,
               style: TextStyle(fontSize: 11, color: palette.textMuted),
+            ),
+          ),
+        if (androidNpu.hexagon.hasNotices)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('inspector_hexagon_notices'),
+              onPressed: () => showStudioAndroidHexagonNotice(context),
+              child: const Text('Hexagon notices'),
             ),
           ),
         const SizedBox(height: 14),
@@ -352,7 +371,7 @@ extension _InspectorHardwareTab on _SessionInspectorPanelState {
               }).toList(),
         ),
         const SizedBox(height: 14),
-        if (!npuModel)
+        if (!npuModel && !(nativeLlamaCpp && npuSelected))
           _SliderControl(
             label: 'GPU Layers (ngl)',
             valueLabel: settings.gpuLayers >= 99
