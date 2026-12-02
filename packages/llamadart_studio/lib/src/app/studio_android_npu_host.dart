@@ -94,7 +94,12 @@ Future<StudioHexagonNpu> _probeHexagon(
       hasNotices,
     );
   }
-  final report = await probe(hexagonAssetsDir: directory);
+  final LlamaCppHexagonReport report;
+  try {
+    report = await probe(hexagonAssetsDir: directory);
+  } catch (_) {
+    return StudioHexagonNpu.unavailable(_hexagonUnverified, hasNotices);
+  }
   if (!report.isAvailable) {
     return StudioHexagonNpu.unavailable(
       report.unsupportedReason ?? _hexagonUnverified,

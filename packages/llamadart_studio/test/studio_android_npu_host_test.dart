@@ -280,6 +280,39 @@ void main() {
     });
   }
 
+  test('keeps LiteRT-LM available when the Hexagon probe throws', () async {
+    mockProbeChannel(
+      (call) async => switch (call.method) {
+        'probe' => tensorHost,
+        'prepareHexagonAssets' => hexagonAssets,
+        _ => throw MissingPluginException(),
+      },
+    );
+
+    final result = await probeStudioAndroidNpu(
+      isAndroidHost: true,
+      probeHexagon: ({String? hexagonAssetsDir, String? manifestPath}) async {
+        throw StateError('Unexpected probe failure: /private/runtime.so');
+      },
+      probeDispatch: ({String? dispatchLibDir}) async =>
+          LiteRtLmNpuDispatchReport(
+            status: LiteRtLmNpuDispatchStatus.available,
+            vendor: LiteRtLmNpuVendor.googleTensor,
+            dispatchLibDir: '/app/lib/arm64',
+            hasPlacementAbi: true,
+          ),
+    );
+
+    expect(result.vendor, LiteRtLmNpuVendor.googleTensor);
+    expect(result.dispatchDirectory, '/app/lib/arm64');
+    expect(result.hexagon.isAvailable, isFalse);
+    expect(
+      result.hexagon.unavailableReason,
+      'Studio could not verify the Hexagon NPU runtime.',
+    );
+    expect(result.hexagon.hasNotices, isTrue);
+  });
+
   for (final prepare in <Object? Function()>[
     () => const {
       'reason': 'Hexagon DSP assets are not packaged in this build.',
