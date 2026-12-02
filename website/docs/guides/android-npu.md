@@ -341,7 +341,7 @@ hooks:
       llamadart_native_backends:
         platforms:
           android-arm64:
-            backends: [vulkan, hexagon]
+            backends: [cpu, vulkan, hexagon]
 ```
 
 2. Declare Android's FastRPC library in `android/app/src/main/AndroidManifest.xml`:
@@ -350,14 +350,29 @@ hooks:
 <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 ```
 
-3. The hook caches the verified sidecar under
+3. Configure the app's `android/app/build.gradle.kts` to extract the JNI
+   libraries and keep the bytes that the runtime verifies. Android Gradle
+   Plugin 9.1.0 changed both library SHA-256 digests with default stripping.
+   The following settings preserved both digests in the arm64 release APK:
+
+```kotlin
+android {
+    packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols += setOf(
+        "**/libllamadart.so",
+        "**/libggml-hexagon.so",
+    )
+}
+```
+
+4. The hook caches the verified sidecar under
    `.dart_tool/llamadart/native_bundles_v2/v1.1.0-6/android-arm64-hexagon/extracted/`
    in the llamadart package directory. It emits `libggml-hexagon.so` as a native
    code asset. Stage `hexagon-assets.json`, `HEXAGON-NOTICES.txt` and the
    `assets/hexagon/libggml-htp-v*.so` skeletons as app assets. Preserve the
    manifest, notice and skeleton bytes. The hook verifies those files and
    checks that the manifest binds the sidecar to the core `libllamadart.so`.
-4. At runtime, extract the skeletons, manifest and notice into a regular,
+5. At runtime, extract the skeletons, manifest and notice into a regular,
    app-private directory. Place the skeletons directly in that directory
    beside the manifest and notice, then pass it as `hexagonAssetsDir`.
    Paths inside an APK (`!/`) and symlinks are rejected.
@@ -397,10 +412,41 @@ Future<String> runHexagonGguf(
 
 `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)` verifies `libllamadart.so` admission/barriers, `libggml-hexagon.so`, `libcdsprpc.so`, skeleton digests, and `owner_build_identity`, configures `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR` once per process before loading `libggml-hexagon.so`, and routes single-device inference exclusively to `HTP0` (`LlamaLoadReport.device == ComputeDevice.npu`, `backendName == 'Hexagon (HTP0)'`). Once a process initializes Hexagon for a directory, switching to another directory returns `LlamaCppHexagonStatus.reinitializationRequired`.
 
-Await `engine.dispose()` before shutting down. Once an HTP session has been
-constructed, DSP stop or queue-close errors can still abort the process via
-`GGML_ABORT`. Public Dart APK inference on SM8650 and SM8750, Android
-Gradle Plugin strip behavior and exit teardown remain pending qualification in [#2553](https://github.com/leehack/llamadart/issues/2553).
+### Hexagon device evidence
+
+A Flutter 3.47.1 arm64 release APK ran Qwen3-0.6B Q4_0 through the public
+`LlamaEngine` with the published `llamadart-native v1.1.0-6` core and sidecar.
+The first successful device run measured three generations per backend, with
+two CPU threads, a 58-token prompt, and prompt-prefix reuse disabled.
+Throughput is the median native prefill and decode rate in tokens per second.
+Load time is the first model load in each process and excludes the explicit
+model-free HTP probe.
+
+| Device | CPU / HTP0 prefill | CPU / HTP0 decode | CPU / HTP0 model load |
+| --- | ---: | ---: | ---: |
+| Galaxy S24, SM8650/v75, Android 14 | 234 / 2,105 | 75 / 104 | 810 / 449 ms |
+| Galaxy S25 Ultra, SM8750/v79, Android 15 | 382 / 2,773 | 112 / 126 | 548 / 344 ms |
+
+Both phones completed repeated load/generate/dispose cycles and resumed
+generation after stream cancellation. FastRPC opened the matching unsigned
+skeleton in CDSP domain 3 on each phone. llama.cpp placed 29 of 29 model layers
+on HTP0, and profiling recorded 97 DSP batches on the S24 and 94 on the S25
+Ultra with nonzero operations and cycles. After HTP0 registration, GPU enumeration
+excluded HTP0, `ComputeDevice.auto` selected CPU, and an explicit GPU request
+was refused by the Qualcomm Vulkan driver guard. A Tensor G4 Pixel 9 Pro and
+an otherwise identical Galaxy APK without the FastRPC manifest declaration
+returned `missingFastRpc` and rejected an explicit NPU load with
+`LlamaUnsupportedException`. Missing and tampered skeletons, a second skeleton
+directory, and an intentionally unavailable v99 skeleton also failed closed.
+
+Await `engine.dispose()` before shutting down and let Android handle process
+lifecycle. Forcing C `exit(0)` from the Flutter app produced signals during
+HTP generation on both phones and after completed or disposed HTP sessions on
+the S25 Ultra. CPU and no-runtime exit controls also produced signals. The
+completed-session Hexagon `GGML_ABORT` path did not reproduce. DSP stop or
+queue-close errors can still take that path. Hexagon HTP remains experimental,
+with inference evidence for this Q4_0 model on the two tested SoCs. Follow the teardown work
+in [#2553](https://github.com/leehack/llamadart/issues/2553).
 
 ### Studio internals
 

@@ -262,10 +262,13 @@ or shipping runtimes the app does not use.
   directory of extracted libraries for one vendor, pass it as `dispatchLibDir`
   to both the probe and the model params. Check
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation.
-  For experimental GGUF Qualcomm Hexagon HTP on `android-arm64`, opt into the `hexagon` sidecar from `llamadart-native v1.1.0-6` or later.
-  Declare `libcdsprpc.so` and stage the DSP skeletons, `hexagon-assets.json` and `HEXAGON-NOTICES.txt` as Flutter assets.
-  Extract them into an app-private directory and pass it to `probeLlamaCppHexagon()` and
-  `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`. Await `engine.dispose()` before shutdown. A constructed HTP session can still abort on DSP teardown errors.
+  For experimental GGUF Hexagon HTP on Android arm64, opt into the `hexagon` sidecar from `llamadart-native v1.1.0-6` or later and declare `libcdsprpc.so`.
+  Set `packaging.jniLibs.useLegacyPackaging = true` and add
+  `**/libllamadart.so` and `**/libggml-hexagon.so` to `keepDebugSymbols`.
+  Extract the DSP skeletons, `hexagon-assets.json` and `HEXAGON-NOTICES.txt` to
+  app-private files. Pass the directory to `probeLlamaCppHexagon()` and
+  `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`.
+  Await `engine.dispose()` before shutdown. DSP teardown errors can still abort.
 - For experimental Linux x64 GGUF OpenVINO NPU, bundle `openvino`, call `probeLlamaCppOpenVino(cacheDir: ...)` and use `LlamaCppModelParams(device: ComputeDevice.npu, openVinoCacheDir: ...)`. Intel hardware qualification is pending.
 - Budget memory for phones: 1B-3B parameter models, a `contextSize` no larger
   than the app needs, and one loaded model at a time.
