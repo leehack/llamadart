@@ -197,6 +197,24 @@ class ModelHubController {
   /// Eligibility of the host's installed Android dispatch kit.
   final StudioAndroidNpu androidNpu;
 
+  /// Whether the model is recommended in the catalog or for this host's NPU.
+  bool isRecommendedForHost(StudioModelDescriptor descriptor) =>
+      descriptor.isRecommended || hostRecommendationBadge(descriptor) != null;
+
+  /// Labels a model recommended specifically for this host's verified NPU.
+  String? hostRecommendationBadge(StudioModelDescriptor descriptor) {
+    if (isWeb) return null;
+    if (StudioAndroidNpu.isTensorModel(descriptor) &&
+        androidNpu.vendor == LiteRtLmNpuVendor.googleTensor) {
+      return 'Recommended · Tensor G6 NPU';
+    }
+    if (descriptor.id == CuratedModelCatalog.hexagonQwen3.id &&
+        androidNpu.hexagon.isAvailable) {
+      return 'Recommended · Hexagon NPU';
+    }
+    return null;
+  }
+
   /// Explains why a model card cannot be activated on this host.
   String? modelUnavailableReason(StudioModelDescriptor descriptor) {
     if (StudioAndroidNpu.isUnpinnedTensorModel(descriptor)) {
@@ -268,6 +286,15 @@ class ModelHubController {
         }
         final cached = await _storage.isCached(descriptor, isWeb: isWeb);
         if (cached) {
+          if (settings.computeDevice == ComputeDevice.npu) {
+            final reason = isWeb
+                ? 'NPU requires an Android arm64 device.'
+                : androidNpu.reasonForModel(descriptor);
+            if (reason != null) {
+              _store.update((s) => s.copyWith(activationErrorMessage: reason));
+              return;
+            }
+          }
           unawaited(activateChatModel(descriptor, applyModelPreset: false));
           return;
         }
@@ -820,6 +847,7 @@ class ModelHubController {
     if (descriptor.id.startsWith('custom:')) {
       await _loadCustomModel(
         pathOrUrl: descriptor.sourceUri,
+        applyModelPreset: applyModelPreset,
         mmprojPathOrUrl: descriptor.companions
             .where((companion) => companion.role == 'projector')
             .firstOrNull
@@ -833,6 +861,11 @@ class ModelHubController {
     );
     if (_disposed) return;
     final npuModel = StudioAndroidNpu.isNpuModel(descriptor);
+    final defaultToHexagon =
+        applyModelPreset &&
+        !isWeb &&
+        descriptor.id == CuratedModelCatalog.hexagonQwen3.id &&
+        androidNpu.hexagon.isAvailable;
     final current = _shell.currentSettings;
     var nextSettings = current.copyWith(
       activeModelId: descriptor.id,
@@ -840,10 +873,22 @@ class ModelHubController {
       mmprojPath: assets.companionSources['projector']?.path,
       clearMmprojPath: assets.companionSources['projector'] == null,
       modelBytesHint: descriptor.effectiveSizeBytes(isWeb: isWeb),
-      computeDevice: npuModel
+      computeDevice: npuModel || defaultToHexagon
           ? ComputeDevice.npu
-          : _computeDeviceOutsideNpuBundle(current),
+          : _computeDeviceForTarget(
+              current,
+              descriptor,
+              sameModelReload:
+                  !applyModelPreset && current.activeModelId == descriptor.id,
+            ),
     );
+    if (defaultToHexagon) {
+      nextSettings = nextSettings.copyWith(
+        preferredBackend: GpuBackend.auto,
+        gpuLayers: current.gpuLayers <= 0 ? 99 : current.gpuLayers,
+        moeCacheBytes: 0,
+      );
+    }
 
     final fitContextSize = _fitContextSize(descriptor, nextSettings);
     final fit = nextSettings.autoTuneHardware && !npuModel
@@ -867,7 +912,11 @@ class ModelHubController {
     if (fit != null) {
       nextSettings = nextSettings.copyWith(
         contextSize: fit.recommendedContextSize,
-        gpuLayers: fit.recommendedGpuLayers,
+        gpuLayers:
+            descriptor.format == ModelFormat.gguf &&
+                nextSettings.computeDevice == ComputeDevice.npu
+            ? nextSettings.gpuLayers
+            : fit.recommendedGpuLayers,
       );
     }
     if (npuModel) {
@@ -902,12 +951,18 @@ class ModelHubController {
     }
   }
 
-  ComputeDevice _computeDeviceOutsideNpuBundle(StudioSettings settings) =>
-      (settings.activeModelId == CuratedModelCatalog.tensorG6Gemma.id ||
-              settings.activeModelId == StudioAndroidNpu.mediaTekModelId) &&
-          settings.computeDevice == ComputeDevice.npu
-      ? ComputeDevice.auto
-      : settings.computeDevice;
+  ComputeDevice _computeDeviceForTarget(
+    StudioSettings current,
+    StudioModelDescriptor target, {
+    required bool sameModelReload,
+  }) {
+    if (current.computeDevice != ComputeDevice.npu || sameModelReload) {
+      return current.computeDevice;
+    }
+    return isWeb || androidNpu.reasonForModel(target) != null
+        ? ComputeDevice.auto
+        : ComputeDevice.npu;
+  }
 
   /// Loads a custom local file path or remote URL directly into the Chat engine.
   Future<void> loadCustomModel({
@@ -917,12 +972,14 @@ class ModelHubController {
     () => _loadCustomModel(
       pathOrUrl: pathOrUrl,
       mmprojPathOrUrl: mmprojPathOrUrl,
+      applyModelPreset: true,
     ),
   );
 
   Future<void> _loadCustomModel({
     required String pathOrUrl,
     String? mmprojPathOrUrl,
+    required bool applyModelPreset,
   }) async {
     final trimmed = pathOrUrl.trim();
     if (trimmed.isEmpty) {
@@ -958,8 +1015,13 @@ class ModelHubController {
       ],
     );
 
-    _retryLastLoad = () =>
-        loadCustomModel(pathOrUrl: pathOrUrl, mmprojPathOrUrl: mmprojPathOrUrl);
+    _retryLastLoad = () => _queueModelOperation(
+      () => _loadCustomModel(
+        pathOrUrl: pathOrUrl,
+        mmprojPathOrUrl: mmprojPathOrUrl,
+        applyModelPreset: applyModelPreset,
+      ),
+    );
     _store.update(
       (ModelHubState s) => s.copyWith(
         activatingDescriptor: descriptor,
@@ -973,7 +1035,11 @@ class ModelHubController {
       );
       if (_disposed) return;
       final current = _shell.currentSettings;
-      final computeDevice = _computeDeviceOutsideNpuBundle(current);
+      final computeDevice = _computeDeviceForTarget(
+        current,
+        descriptor,
+        sameModelReload: !applyModelPreset,
+      );
       if (computeDevice != current.computeDevice) {
         await _shell.updateSettings(
           (settings) => settings.copyWith(computeDevice: computeDevice),
