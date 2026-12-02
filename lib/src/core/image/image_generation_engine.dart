@@ -1519,5 +1519,9 @@ class ImageGenerationEngine
 /// buffers, so the estimate does not model the Metal working set: SD-Turbo at
 /// 512x512 allocates a 1664 MB VAE compute buffer that the footprint does not
 /// show.
-int estimateImageGenerationMemoryBytes(int weightBytes) =>
-    weightBytes + weightBytes ~/ 4 + (512 << 20);
+///
+/// Throws [RangeError] if [weightBytes] is negative.
+int estimateImageGenerationMemoryBytes(int weightBytes) {
+  RangeError.checkNotNegative(weightBytes, 'weightBytes');
+  return weightBytes + weightBytes ~/ 4 + (512 << 20);
+}

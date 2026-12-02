@@ -42,6 +42,15 @@ const Map<String, List<String>> imageSettingsVariants = {
 /// error does not name it is not a memory-check refusal.
 const String imageSettingsMemoryRefusalMarker = 'ImageModelParams.checkMemory';
 
+/// Accepted `error_type` values on a `refused` load record in schema version 1:
+/// `LlamaImageMemoryException` from current builds and legacy
+/// `LlamaModelException` from pre-typed-exception receipts graded against
+/// historical bundles.
+const Set<String> imageSettingsMemoryRefusalErrorTypes = {
+  'LlamaImageMemoryException',
+  'LlamaModelException',
+};
+
 /// The evidence PNG of one arm: its first image.
 String imageSettingsArtifactName(String variant, String arm) =>
     '${variant}__$arm.png';
@@ -314,7 +323,9 @@ Map<String, dynamic> verifyImageSettingsEvidence(
     if (refused.isNotEmpty) {
       // A refusal stops its variant: the test loads none of its other arms.
       if (own.length != 1 ||
-          own.single['error_type'] != 'LlamaModelException' ||
+          !imageSettingsMemoryRefusalErrorTypes.contains(
+            own.single['error_type'],
+          ) ||
           !'${own.single['error_message']}'.contains(
             imageSettingsMemoryRefusalMarker,
           )) {
