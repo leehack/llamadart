@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'package:test/test.dart';
@@ -119,6 +121,61 @@ void main() {
     expect(backend.modelParams, isNull);
   });
 
+  test('LiteRT-LM NPU turns suppress saved thinking settings', () async {
+    final fixture = await _NpuTurnFixture.load();
+    final port = fixture.port;
+    final backend = fixture.backend;
+    final events = await port.streamTurn(fixture.request).toList();
+
+    final npuTurn = backend.chatRequests.single;
+    expect(npuTurn.enableThinking, isFalse);
+    expect(npuTurn.chatTemplateKwargs, {
+      'enable_thinking': false,
+      'thinking': false,
+      'reasoning': false,
+    });
+    expect(npuTurn.thinkingBudget, isNull);
+    expect(
+      events.whereType<StudioTurnCompletedEvent>().single.result.text,
+      'hello',
+    );
+
+    final generic = CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
+    await port.loadModel(
+      assets: ResolvedModelAssets(
+        descriptor: generic,
+        primarySource: ModelSource.path(fixture.path),
+      ),
+      settings: const StudioSettings(computeDevice: ComputeDevice.cpu),
+      isWeb: false,
+    );
+    await port.streamTurn(fixture.request).drain<void>();
+    final cpuTurn = backend.chatRequests.last;
+    expect(cpuTurn.enableThinking, isTrue);
+    expect(cpuTurn.chatTemplateKwargs?['enable_thinking'], isTrue);
+    expect(cpuTurn.chatTemplateKwargs?['thinking_budget'], 64);
+    expect(cpuTurn.thinkingBudget?.maxTokens, 64);
+  });
+
+  test(
+    'LiteRT-LM NPU turns explain why requested tools are unavailable',
+    () async {
+      final fixture = await _NpuTurnFixture.load();
+      final events = await fixture.port.streamTurn(fixture.request).toList();
+      final notice = events
+          .whereType<StudioToolAvailabilityEvent>()
+          .single
+          .notices
+          .single;
+      expect(notice.toolName, 'getWeather');
+      expect(
+        notice.reason,
+        'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.',
+      );
+      expect(fixture.backend.chatRequests.single.tools, isNull);
+    },
+  );
+
   test(
     'wrong SoC, missing dispatch, generic model and Web refuse explicit NPU',
     () {
@@ -221,5 +278,108 @@ class _RecordingBackend extends FakeSpeculativeFallbackBackend {
   Future<int> modelLoad(String path, ModelParams params) {
     modelParams = params;
     return super.modelLoad(path, params);
+  }
+}
+
+class _NpuTurnFixture {
+  _NpuTurnFixture(this.port, this.backend, this.path);
+
+  final DirectLlamaInferencePort port;
+  final _RecordingChatBackend backend;
+  final String path;
+
+  static Future<_NpuTurnFixture> load() async {
+    const model = CuratedModelCatalog.tensorG6Gemma;
+    final directory = await Directory.systemTemp.createTemp('studio-npu-ux-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File(
+      '${directory.path}/${model.filename}',
+    ).writeAsString('Test fixture');
+    final backend = _RecordingChatBackend();
+    final port = DirectLlamaInferencePort(
+      backend: backend,
+      androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
+    );
+    addTearDown(port.dispose);
+    await port.loadModel(
+      assets: ResolvedModelAssets(
+        descriptor: model,
+        primarySource: ModelSource.path(file.path),
+        verifiedPrimarySha256: model.sha256,
+      ),
+      settings: const StudioSettings(),
+      isWeb: false,
+    );
+    return _NpuTurnFixture(port, backend, file.path);
+  }
+
+  StudioTurnRequest get request => StudioTurnRequest(
+    history: [
+      StudioMessage(
+        id: 'user',
+        role: StudioRole.user,
+        text: 'Hello',
+        createdAt: DateTime.utc(2026),
+      ),
+    ],
+    settings: const StudioSettings(
+      thinkingEnabled: true,
+      thinkingBudgetTokens: 64,
+      toolsEnabled: true,
+      enabledBuiltInTools: ['getWeather'],
+    ),
+  );
+}
+
+class _RecordingChatBackend extends _RecordingBackend
+    implements
+        BackendNativeChatGeneration,
+        BackendRuntimeIdentity,
+        BackendGenerationCapabilitiesSupport {
+  final chatRequests =
+      <
+        ({
+          bool enableThinking,
+          Map<String, dynamic>? chatTemplateKwargs,
+          ThinkingBudget? thinkingBudget,
+          List<ToolDefinition>? tools,
+        })
+      >[];
+
+  @override
+  LlamaRuntime get runtime => LlamaRuntime.liteRtLm;
+
+  @override
+  bool get supportsNativeChatGeneration => true;
+
+  @override
+  Future<BackendGenerationCapabilities> generationCapabilities() async =>
+      const BackendGenerationCapabilities(
+        presencePenalty: false,
+        minP: false,
+        thinkingBudget: true,
+      );
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    String? sourceLangCode,
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) async* {
+    chatRequests.add((
+      enableThinking: enableThinking,
+      chatTemplateKwargs: chatTemplateKwargs,
+      thinkingBudget: params.thinkingBudget,
+      tools: tools,
+    ));
+    yield utf8.encode('hello');
   }
 }

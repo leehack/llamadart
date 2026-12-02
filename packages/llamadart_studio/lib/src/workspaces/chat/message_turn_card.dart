@@ -480,13 +480,22 @@ class ActiveStreamingTurnCard extends StatelessWidget {
                   Row(
                     children: <Widget>[
                       Flexible(
-                        child: Text(
-                          streamState.statusLabel ?? 'Evaluating prompt...',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: palette.textMuted,
+                        child: StoreSelector<StudioRuntimeSnapshot, bool>(
+                          store: deps.modelHubController.runtimeStore,
+                          selector: (runtime) => StudioAndroidNpu.isNpuModel(
+                            runtime.activeDescriptor,
+                          ),
+                          builder: (context, npuModel) => Text(
+                            streamState.statusLabel ??
+                                (npuModel
+                                    ? 'Running on NPU. The reply appears when the turn completes.'
+                                    : 'Evaluating prompt...'),
+                            maxLines: npuModel ? null : 1,
+                            overflow: npuModel ? null : TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: palette.textMuted,
+                            ),
                           ),
                         ),
                       ),

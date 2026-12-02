@@ -192,6 +192,7 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                             .trim()
                             .isNotEmpty;
                     final loadedModel = runtime.activeDescriptor;
+                    final npuModel = StudioAndroidNpu.isNpuModel(loadedModel);
                     final hasImageAttachment = chatState.pendingAttachments.any(
                       (StudioAttachment a) =>
                           a.kind == StudioAttachmentKind.image,
@@ -438,12 +439,16 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                   ];
 
                                   final thinkingOn =
+                                      !npuModel &&
                                       shellState.settings.thinkingEnabled;
                                   final toolsOn =
+                                      !npuModel &&
                                       shellState.settings.toolsEnabled;
                                   final statusPills = <Widget>[
                                     Tooltip(
-                                      message: thinkingOn
+                                      message: npuModel
+                                          ? StudioAndroidNpu.textChatOnlyReason
+                                          : thinkingOn
                                           ? 'Reasoning active — tap to disable'
                                           : 'Reasoning off — tap to enable',
                                       child: InkWell(
@@ -451,13 +456,16 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                           'composer_toggle_think_chip',
                                         ),
                                         borderRadius: BorderRadius.circular(7),
-                                        onTap: () =>
-                                            deps.shellController.updateSettings(
-                                              (StudioSettings s) => s.copyWith(
-                                                thinkingEnabled:
-                                                    !s.thinkingEnabled,
-                                              ),
-                                            ),
+                                        onTap: npuModel
+                                            ? null
+                                            : () => deps.shellController
+                                                  .updateSettings(
+                                                    (StudioSettings s) =>
+                                                        s.copyWith(
+                                                          thinkingEnabled: !s
+                                                              .thinkingEnabled,
+                                                        ),
+                                                  ),
                                         child: StudioPillBadge(
                                           label: 'Think',
                                           icon: Icons.psychology_outlined,
@@ -473,7 +481,9 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                       ),
                                     ),
                                     Tooltip(
-                                      message: toolsOn
+                                      message: npuModel
+                                          ? StudioAndroidNpu.textChatOnlyReason
+                                          : toolsOn
                                           ? 'Local tool calling active — tap to disable'
                                           : 'Tool calling off — tap to enable',
                                       child: InkWell(
@@ -481,12 +491,16 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                           'composer_toggle_tools_chip',
                                         ),
                                         borderRadius: BorderRadius.circular(7),
-                                        onTap: () =>
-                                            deps.shellController.updateSettings(
-                                              (StudioSettings s) => s.copyWith(
-                                                toolsEnabled: !s.toolsEnabled,
-                                              ),
-                                            ),
+                                        onTap: npuModel
+                                            ? null
+                                            : () => deps.shellController
+                                                  .updateSettings(
+                                                    (StudioSettings s) =>
+                                                        s.copyWith(
+                                                          toolsEnabled:
+                                                              !s.toolsEnabled,
+                                                        ),
+                                                  ),
                                         child: StudioPillBadge(
                                           label: 'Tools',
                                           icon: Icons.handyman_outlined,

@@ -61,10 +61,12 @@ deltas correlated to each Studio turn and the owner placement evidence. Zero
 completed calls or unknown placement fails qualification. Read the latest-turn
 placement in the Inspector's Hardware tab. **TPU participated** confirms some
 completed TPU work and leaves CPU partition coverage unknown. Studio shows the
-reply after the runtime confirms participation at the end of the turn. Repeat
-after reload and cancellation. Run missing-dispatch and mismatched-device controls on
-separately approved candidates and devices. Verify that the generic bundle
-still offers CPU and GPU and that NPU is disabled for it.
+reply after the runtime confirms participation at the end of the turn. The
+composer and Inspector explain that tools and reasoning need a compatible CPU
+or GPU model. Repeat after reload and cancellation. Run missing-dispatch and
+mismatched-device controls on separately approved candidates and devices.
+Verify that the generic bundle still offers CPU and GPU and that NPU is
+disabled for it.
 
 ## Device-targeted app bundle
 

@@ -54,6 +54,7 @@ class DirectLlamaInferencePort
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
   bool _canPrepareChatPrefix = false;
+  bool _liteRtNpuTextChatOnly = false;
   List<SpeculativeDecodingStrategy>? _unsupportedSpeculativeStrategies;
   int _prefixEpoch = 0;
   TextGenerationTask? _prefixTask;
@@ -383,10 +384,11 @@ class DirectLlamaInferencePort
           },
         );
 
+        _liteRtNpuTextChatOnly = liteRtNpuParams != null;
         final runtimeCapabilities = await _engine.capabilities;
-        final capabilities = liteRtNpuParams == null
-            ? runtimeCapabilities
-            : StudioAndroidNpu.textChatCapabilities(runtimeCapabilities);
+        final capabilities = _liteRtNpuTextChatOnly
+            ? StudioAndroidNpu.textChatCapabilities(runtimeCapabilities)
+            : runtimeCapabilities;
         final backendName = await _safeString(_engine.getBackendName, 'Auto');
         final availableBackends = await _safeString(
           _engine.getAvailableBackends,
@@ -517,7 +519,13 @@ class DirectLlamaInferencePort
   Stream<StudioTurnEvent> _streamTurnBody(StudioTurnRequest request) async* {
     final snapshot = _runtimeStore.state;
     final capabilities = snapshot.capabilities ?? await _engine.capabilities;
-    final requestedGenParams = request.settings.toGenerationParams(
+    final settings = _liteRtNpuTextChatOnly
+        ? request.settings.copyWith(
+            thinkingEnabled: false,
+            thinkingBudgetTokens: 0,
+          )
+        : request.settings;
+    final requestedGenParams = settings.toGenerationParams(
       capabilities: capabilities,
     );
     // llama.cpp clears the KV cache before a speculative attempt fails, which
@@ -635,8 +643,9 @@ class DirectLlamaInferencePort
         for (final tool in requestedTools)
           StudioToolAvailabilityNotice(
             toolName: tool.name,
-            reason:
-                'The loaded runtime does not support tool calling. Choose a compatible model/runtime or disable this tool.',
+            reason: _liteRtNpuTextChatOnly
+                ? StudioAndroidNpu.textChatOnlyReason
+                : 'The loaded runtime does not support tool calling. Choose a compatible model/runtime or disable this tool.',
           ),
       ]);
       yield StudioToolAvailabilityEvent(List.unmodifiable(availabilityNotices));
@@ -659,9 +668,9 @@ class DirectLlamaInferencePort
       );
     }
 
-    final int? effectiveBudgetTokens = request.settings.thinkingEnabled
-        ? (request.settings.thinkingBudgetTokens > 0
-              ? request.settings.thinkingBudgetTokens
+    final int? effectiveBudgetTokens = settings.thinkingEnabled
+        ? (settings.thinkingBudgetTokens > 0
+              ? settings.thinkingBudgetTokens
               : (baseGenParams.maxTokens * 0.55).round().clamp(32, 1536))
         : null;
     final nativeBudgetEligible =
@@ -676,7 +685,7 @@ class DirectLlamaInferencePort
           hasMediaParts: hasMediaParts,
           hasResponseFormat: responseFormat != null,
           effectiveBudgetTokens: effectiveBudgetTokens,
-          explicitThinkingBudgetTokens: request.settings.thinkingBudgetTokens,
+          explicitThinkingBudgetTokens: settings.thinkingBudgetTokens,
         );
     var genParams = resolveParams(baseGenParams);
 
@@ -732,7 +741,7 @@ class DirectLlamaInferencePort
     final usedToolCallIds = <String>{};
 
     final templateKwargs = _buildThinkingTemplateKwargsHelper(
-      settings: request.settings,
+      settings: settings,
       capabilities: capabilities,
       effectiveBudgetTokens: effectiveBudgetTokens,
     );
@@ -751,7 +760,7 @@ class DirectLlamaInferencePort
         toolChoice: rawTools.isEmpty
             ? null
             : (round == 0 ? toolChoice : ToolChoice.auto),
-        enableThinking: request.settings.thinkingEnabled,
+        enableThinking: settings.thinkingEnabled,
         chatTemplateKwargs: templateKwargs,
         responseFormat: responseFormat,
         onMessageAdded: recordMessage,
