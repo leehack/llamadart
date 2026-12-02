@@ -922,6 +922,44 @@ void main() {
       );
       expect(fixture.requests, [sidecarUrl]);
     });
+
+    test('does not fetch the OpenVINO sidecar on default linux-x64', () async {
+      const linuxCoreLibs = [
+        'libllamadart.so',
+        'libllama.so',
+        'libllama-common.so',
+        'libmtmd.so',
+        'libggml.so',
+        'libggml-base.so',
+        'libggml-cpu.so',
+        'libggml-vulkan.so',
+      ];
+      final linuxDir = Directory(
+        path.join(_bundlesDir(packageRoot, llamaCppTag), 'linux-x64'),
+      );
+      await _seedExtracted(linuxDir, 'pinned-linux', linuxCoreLibs);
+      final fixture = RuntimeBundleHttpFixture.offline();
+
+      final libraries = await _runHookInRoot(
+        packageRoot,
+        fixture,
+        targetOS: OS.linux,
+        targetArchitecture: Architecture.x64,
+        tag: null,
+      );
+
+      expect(fixture.requests, isEmpty);
+      expect(
+        libraries,
+        containsPair('libggml-cpu.so', 'pinned-linux-libggml-cpu.so'),
+      );
+      expect(
+        libraries,
+        containsPair('libggml-vulkan.so', 'pinned-linux-libggml-vulkan.so'),
+      );
+      expect(libraries, isNot(contains('libggml-openvino.so')));
+      expect(libraries, isNot(contains('libllamadart-openvino.so')));
+    });
   });
 
   test('a local native path bundle needs no manifest or sidecar', () async {

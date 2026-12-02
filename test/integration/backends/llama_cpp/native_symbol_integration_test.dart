@@ -801,6 +801,52 @@ void main() {
       );
     });
 
+    test('v1.1.0-5 grammar top-k-p and OpenVINO wrappers are declared and '
+        'exported', () {
+      const topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+      const openVinoSymbols = [
+        'llama_dart_openvino_api_version',
+        'llama_dart_openvino_probe',
+        'llama_dart_openvino_open',
+      ];
+      final source = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      expect(
+        _nativeDeclaration(source, topKPSymbol),
+        '@ffi.Native<ffi.Pointer<llama_sampler>Function('
+        'ffi.Pointer<llama_sampler>,ffi.Int32,ffi.Float,ffi.Float,ffi.Size,)>()'
+        'externalffi.Pointer<llama_sampler>$topKPSymbol('
+        'ffi.Pointer<llama_sampler>grammar,inttop_k,doubletop_p,doublemin_p,'
+        'intmin_keep,);',
+      );
+      for (final symbol in openVinoSymbols) {
+        expect(_declaresExternalFunction(source, symbol), isTrue);
+        expect(_nativeDeclaration(source, symbol), isNotNull);
+      }
+      expect(llama_dart_openvino_device.values.map((device) => device.value), [
+        1,
+        2,
+      ]);
+      expect(
+        llama_dart_openvino_status.values.map((status) => status.value),
+        List<int>.generate(17, (int value) => value),
+      );
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull, reason: 'Expected the llama.cpp wrapper.');
+      _expectDynamicLibraryExports(wrapper!, [topKPSymbol, ...openVinoSymbols]);
+
+      final library = ffi.DynamicLibrary.open(wrapper.path);
+      expect(
+        library
+            .lookupFunction<ffi.Uint32 Function(), int Function()>(
+              openVinoSymbols[0],
+            )
+            .call(),
+        LLAMA_DART_OPENVINO_API_VERSION,
+      );
+    });
+
     test('model fd status wire values match the published header', () {
       const statuses = [
         llama_dart_model_fd_status.LLAMA_DART_MODEL_FD_STATUS_SUCCESS,

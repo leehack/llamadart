@@ -6741,6 +6741,33 @@ external int llama_dart_mtmd_tokenize(
   int n_bitmaps,
 );
 
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_openvino_api_version();
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<llama_dart_openvino_request>,
+    ffi.Pointer<llama_dart_openvino_info>,
+    ffi.Pointer<ggml_backend_dev_t>,
+  )
+>()
+external int llama_dart_openvino_open(
+  ffi.Pointer<llama_dart_openvino_request> request,
+  ffi.Pointer<llama_dart_openvino_info> info,
+  ffi.Pointer<ggml_backend_dev_t> out_device,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<llama_dart_openvino_request>,
+    ffi.Pointer<llama_dart_openvino_info>,
+  )
+>()
+external int llama_dart_openvino_probe(
+  ffi.Pointer<llama_dart_openvino_request> request,
+  ffi.Pointer<llama_dart_openvino_info> info,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Void>)>()
 external void llama_dart_owner_abandon(ffi.Pointer<ffi.Void> owner);
 
@@ -6907,6 +6934,23 @@ llama_dart_sampler_init_grammar_lazy_patterns(
 external ffi.Pointer<llama_sampler> llama_dart_sampler_init_grammar_top_k(
   ffi.Pointer<llama_sampler> grammar,
   int top_k,
+);
+
+@ffi.Native<
+  ffi.Pointer<llama_sampler> Function(
+    ffi.Pointer<llama_sampler>,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Float,
+    ffi.Size,
+  )
+>()
+external ffi.Pointer<llama_sampler> llama_dart_sampler_init_grammar_top_k_p(
+  ffi.Pointer<llama_sampler> grammar,
+  int top_k,
+  double top_p,
+  double min_p,
+  int min_keep,
 );
 
 @ffi.Native<
@@ -10115,6 +10159,8 @@ const int LLAMA_DART_ASR_STREAM_API_VERSION = 1;
 
 const int LLAMA_DART_FIT_MAX_DEVICES = 16;
 
+const int LLAMA_DART_OPENVINO_API_VERSION = 1;
+
 const int LLAMA_DART_TTS_API_VERSION = 1;
 
 const int LLAMA_DEFAULT_SEED = 4294967295;
@@ -12291,6 +12337,117 @@ enum llama_dart_mtmd_encode_status {
     2 => LLAMA_DART_MTMD_ENCODE_CANCELLED,
     _ => throw ArgumentError(
       'Unknown value for llama_dart_mtmd_encode_status: $value',
+    ),
+  };
+}
+
+enum llama_dart_openvino_device {
+  LLAMA_DART_OPENVINO_DEVICE_NPU(1),
+  LLAMA_DART_OPENVINO_DEVICE_CPU(2);
+
+  final int value;
+  const llama_dart_openvino_device(this.value);
+
+  static llama_dart_openvino_device fromValue(int value) => switch (value) {
+    1 => LLAMA_DART_OPENVINO_DEVICE_NPU,
+    2 => LLAMA_DART_OPENVINO_DEVICE_CPU,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_openvino_device: $value',
+    ),
+  };
+}
+
+final class llama_dart_openvino_info extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Int32()
+  external int status;
+
+  @ffi.Uint32()
+  external int npu_driver_version;
+
+  @ffi.Array.multi([64])
+  external ffi.Array<ffi.Char> openvino_version;
+
+  @ffi.Array.multi([256])
+  external ffi.Array<ffi.Char> device_description;
+
+  @ffi.Array.multi([512])
+  external ffi.Array<ffi.Char> detail;
+}
+
+final class llama_dart_openvino_request extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Int32()
+  external int device;
+
+  external ffi.Pointer<ffi.Char> sidecar_dir;
+
+  external ffi.Pointer<ffi.Char> cache_dir;
+
+  @ffi.Uint32()
+  external int flags;
+
+  static ffi.Pointer<llama_dart_openvino_request> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required int device,
+    required ffi.Pointer<ffi.Char> sidecar_dir,
+    required ffi.Pointer<ffi.Char> cache_dir,
+    required int flags,
+  }) => $allocator<llama_dart_openvino_request>()
+    ..ref.struct_size = struct_size
+    ..ref.device = device
+    ..ref.sidecar_dir = sidecar_dir
+    ..ref.cache_dir = cache_dir
+    ..ref.flags = flags;
+}
+
+enum llama_dart_openvino_status {
+  LLAMA_DART_OPENVINO_OK(0),
+  LLAMA_DART_OPENVINO_INVALID_ARGUMENT(1),
+  LLAMA_DART_OPENVINO_UNSUPPORTED_PLATFORM(2),
+  LLAMA_DART_OPENVINO_SIDECAR_MISSING(3),
+  LLAMA_DART_OPENVINO_SIDECAR_LOAD_FAILED(4),
+  LLAMA_DART_OPENVINO_VERSION_MISMATCH(5),
+  LLAMA_DART_OPENVINO_INVALID_SETTING(6),
+  LLAMA_DART_OPENVINO_UNSUPPORTED_DEVICE(7),
+  LLAMA_DART_OPENVINO_NO_DEVICE(8),
+  LLAMA_DART_OPENVINO_MISSING_DRIVER(9),
+  LLAMA_DART_OPENVINO_DEVICE_ACCESS_DENIED(10),
+  LLAMA_DART_OPENVINO_DRIVER_VERSION_MISMATCH(11),
+  LLAMA_DART_OPENVINO_DEVICE_CONFLICT(12),
+  LLAMA_DART_OPENVINO_PROBE_FAILED(13),
+  LLAMA_DART_OPENVINO_UNSAFE_PROCESS_POLICY(14),
+  LLAMA_DART_OPENVINO_PROBE_CRASHED(15),
+  LLAMA_DART_OPENVINO_FOREIGN_RUNTIME(16);
+
+  final int value;
+  const llama_dart_openvino_status(this.value);
+
+  static llama_dart_openvino_status fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_OPENVINO_OK,
+    1 => LLAMA_DART_OPENVINO_INVALID_ARGUMENT,
+    2 => LLAMA_DART_OPENVINO_UNSUPPORTED_PLATFORM,
+    3 => LLAMA_DART_OPENVINO_SIDECAR_MISSING,
+    4 => LLAMA_DART_OPENVINO_SIDECAR_LOAD_FAILED,
+    5 => LLAMA_DART_OPENVINO_VERSION_MISMATCH,
+    6 => LLAMA_DART_OPENVINO_INVALID_SETTING,
+    7 => LLAMA_DART_OPENVINO_UNSUPPORTED_DEVICE,
+    8 => LLAMA_DART_OPENVINO_NO_DEVICE,
+    9 => LLAMA_DART_OPENVINO_MISSING_DRIVER,
+    10 => LLAMA_DART_OPENVINO_DEVICE_ACCESS_DENIED,
+    11 => LLAMA_DART_OPENVINO_DRIVER_VERSION_MISMATCH,
+    12 => LLAMA_DART_OPENVINO_DEVICE_CONFLICT,
+    13 => LLAMA_DART_OPENVINO_PROBE_FAILED,
+    14 => LLAMA_DART_OPENVINO_UNSAFE_PROCESS_POLICY,
+    15 => LLAMA_DART_OPENVINO_PROBE_CRASHED,
+    16 => LLAMA_DART_OPENVINO_FOREIGN_RUNTIME,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_openvino_status: $value',
     ),
   };
 }
