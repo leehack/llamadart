@@ -55,6 +55,22 @@ VulkanDeviceProbe Function() _facts(List<VulkanDeviceFacts> facts) =>
     () => VulkanDeviceProbe.devices(facts);
 
 void main() {
+  test('Vulkan and CPU selection exclude a registered OpenVINO device', () {
+    final openVino = _device('OPENVINO0', registry: 'OpenVINO');
+    final vulkan = _device('Vulkan0');
+    for (final mode in [_none, _layer, _row, _tensor]) {
+      expect(
+        selectModelDevices(
+          registered: [openVino, _cpu, vulkan],
+          listed: null,
+          splitMode: mode,
+          mainGpu: 0,
+        ),
+        [vulkan],
+      );
+    }
+  });
+
   test('split modes match the llama_split_mode values', () {
     expect(llama_split_mode.LLAMA_SPLIT_MODE_NONE.value, _none);
     expect(llama_split_mode.LLAMA_SPLIT_MODE_LAYER.value, _layer);

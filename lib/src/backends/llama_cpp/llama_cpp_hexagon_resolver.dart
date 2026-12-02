@@ -6,6 +6,7 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as path;
 
 import '../../core/engine/llama_cpp_hexagon_report.dart';
+import '../../core/engine/llama_cpp_openvino_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/config/compute_device.dart';
 import '../../core/models/inference/model_params.dart';
@@ -23,11 +24,6 @@ Abi? debugLlamaCppAbiOverride;
 
 /// Returns the ABI consulted by pre-load llama.cpp NPU platform gates.
 Abi llamaCppGateAbi() => debugLlamaCppAbiOverride ?? Abi.current();
-
-/// Whether the active llama.cpp gate targets Android arm64.
-bool llamaCppIsAndroidArm64() => debugLlamaCppAbiOverride != null
-    ? debugLlamaCppAbiOverride == Abi.androidArm64
-    : Platform.isAndroid && Abi.current() == Abi.androidArm64;
 
 String _llamaCppGateOperatingSystem() {
   final override = debugLlamaCppAbiOverride;
@@ -54,31 +50,74 @@ String _llamaCppGateOperatingSystem() {
   return Platform.operatingSystem;
 }
 
-/// Validates platform and model-parameter invariants for `ComputeDevice.npu`
-/// on llama.cpp before any download, worker isolate startup, or model open.
-void llamaCppEnsureHexagonLoadParamsSupported(
+/// Validates explicit llama.cpp NPU loads before starting the worker or
+/// handing model weights to the runtime.
+void llamaCppEnsureNpuLoadParamsSupported(
   ModelParams params, {
-  bool? isAndroid,
   Abi? abi,
   String? operatingSystem,
 }) {
   if (params.device != ComputeDevice.npu) return;
 
   final resolvedAbi = abi ?? llamaCppGateAbi();
-  final resolvedOs = operatingSystem ?? _llamaCppGateOperatingSystem();
-  final androidArm64 = isAndroid != null || abi != null
-      ? (isAndroid ?? (resolvedOs == 'android')) &&
-            resolvedAbi == Abi.androidArm64
-      : llamaCppIsAndroidArm64();
-
-  if (!androidArm64) {
+  final os = operatingSystem ?? _llamaCppGateOperatingSystem();
+  if (os == 'linux' && resolvedAbi == Abi.linuxX64) {
+    final cacheDir = params.openVinoCacheDir;
+    final unsupported = [
+      if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
+      if (params.gpuLayers == 0) 'gpuLayers=0',
+      if (params.gpuDevices != null) 'gpuDevices',
+      if (params.tensorSplit != null) 'tensorSplit',
+      if (params.gpuMemoryFit != null) 'gpuMemoryFit',
+      if (params.splitMode == ModelSplitMode.row ||
+          params.splitMode == ModelSplitMode.tensor)
+        'splitMode=${params.splitMode.name}',
+      if (params.moeCacheBytes > 0) 'moeCacheBytes',
+      if (params.maxParallelSequences > 1) 'maxParallelSequences',
+      if (params.loadMtp) 'loadMtp',
+      if (params.speculativeRollbackTokenMax > 0) 'speculativeRollbackTokenMax',
+    ];
+    if (unsupported.isNotEmpty) {
+      throw LlamaUnsupportedException(
+        'llama.cpp OpenVINO NPU on Linux x64 does not support '
+        '${unsupported.join(', ')}. Use the default values for these options.',
+      );
+    }
+    if (cacheDir != null &&
+        (!path.isAbsolute(cacheDir) ||
+            cacheDir.contains('\x00') ||
+            !Directory(cacheDir).existsSync())) {
+      throw LlamaOpenVinoUnsupportedException(
+        'ModelParams.openVinoCacheDir must be an existing absolute directory.',
+        status: LlamaCppOpenVinoStatus.probeFailed,
+      );
+    }
+    return;
+  }
+  if (os != 'android' || resolvedAbi != Abi.androidArm64) {
+    throw llamaCppNpuPlatformUnsupported(os, resolvedAbi);
+  }
+  if (params.openVinoCacheDir != null) {
     throw LlamaUnsupportedException(
-      'ComputeDevice.npu is not available for llama.cpp on '
-      '$resolvedOs ($resolvedAbi). $llamaCppHexagonPlatformRequirement '
-      'Use ComputeDevice.auto, cpu or gpu.',
+      'ModelParams.openVinoCacheDir requires llama.cpp OpenVINO NPU on Linux '
+      'x64. Leave it unset for Android arm64 Hexagon.',
     );
   }
+  _ensureHexagonLoadParamsSupported(params);
+}
 
+/// Produces the explicit NPU refusal for unsupported native platforms.
+LlamaUnsupportedException llamaCppNpuPlatformUnsupported(
+  String os,
+  Abi abi,
+) => LlamaUnsupportedException(
+  'ComputeDevice.npu is not available for llama.cpp on $os ($abi). '
+  '$llamaCppHexagonPlatformRequirement $llamaCppOpenVinoPlatformRequirement '
+  '${os == 'windows' ? '$llamaCppOpenVinoWindowsDeferredReason ' : ''}'
+  'Use ComputeDevice.auto, cpu or gpu.',
+);
+
+void _ensureHexagonLoadParamsSupported(ModelParams params) {
   if (params.hexagonAssetsDir?.contains('!/') ?? false) {
     throw LlamaUnsupportedException(
       'llama.cpp Hexagon NPU on android_arm64 requires extracted DSP skeleton '
@@ -796,7 +835,7 @@ LlamaCppHexagonRuntimeProbe _defaultInspectRuntime() {
       ? readLibraryBuildIdentity(opened)
       : readNativeBuildIdentity(isWindows: false);
   final admitted = admitsRuntimeBuildIdentity(identity);
-  final primaryPath = _dladdrSymbolPath(
+  final primaryPath = dladdrNativeSymbolPath(
     NativeBarrierApi.symbolAddress(
       'llama_dart_build_identity',
       isWindows: false,
@@ -847,7 +886,7 @@ LlamaCppHexagonHostModuleProbe _defaultLocateHostModule(
     try {
       final lib = DynamicLibrary.open(assetUri);
       final assetPath = lib.providesSymbol('ggml_backend_init')
-          ? _dladdrSymbolPath(lib.lookup<Void>('ggml_backend_init'))
+          ? dladdrNativeSymbolPath(lib.lookup<Void>('ggml_backend_init'))
           : null;
       lib.close();
       return (
@@ -864,7 +903,7 @@ LlamaCppHexagonHostModuleProbe _defaultLocateHostModule(
     try {
       final lib = DynamicLibrary.open(fileName);
       final soPath = lib.providesSymbol('ggml_backend_init')
-          ? _dladdrSymbolPath(lib.lookup<Void>('ggml_backend_init'))
+          ? dladdrNativeSymbolPath(lib.lookup<Void>('ggml_backend_init'))
           : null;
       lib.close();
       return (present: true, filePath: soPath, loadTarget: soPath ?? fileName);
@@ -937,7 +976,8 @@ final class _HexagonDlInfo extends Struct {
 typedef _DladdrNative = Int Function(Pointer<Void>, Pointer<_HexagonDlInfo>);
 typedef _DladdrDart = int Function(Pointer<Void>, Pointer<_HexagonDlInfo>);
 
-String? _dladdrSymbolPath(Pointer<Void> address) {
+/// Returns the image path for a bound ELF symbol when the loader knows it.
+String? dladdrNativeSymbolPath(Pointer<Void> address) {
   if (address == nullptr) return null;
   final info = calloc<_HexagonDlInfo>();
   DynamicLibrary? libdl;

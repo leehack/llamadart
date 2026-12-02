@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -2291,6 +2292,47 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'openvino-npu-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Linux x64 Intel NPU driver and opt-in OpenVINO sidecar, '
+          'local GGUF, empty LLAMADART_OPENVINO_CACHE and pinned upstream '
+          'token oracle LLAMADART_OPENVINO_ORACLE. See doc/testing_matrix.md.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        for (final phase in ['invalid-setting', 'cold', 'warm'])
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'test',
+              '-p',
+              'vm',
+              '-j',
+              '1',
+              '--run-skipped',
+              '--tags',
+              'local-only',
+              'test/e2e/backends/llama_cpp_openvino_npu_e2e_test.dart',
+            ],
+            environment: {
+              'LLAMADART_OPENVINO_PHASE': phase,
+              'LLAMADART_OPENVINO_MODEL': context.modelPath ?? '<local.gguf>',
+              'LLAMADART_OPENVINO_CACHE':
+                  context.environment['LLAMADART_OPENVINO_CACHE'] ??
+                  '<empty-absolute-directory>',
+              'LLAMADART_OPENVINO_ORACLE':
+                  context.environment['LLAMADART_OPENVINO_ORACLE'] ??
+                  '<oracle.json>',
+              'GGML_OPENVINO_LLAMADART_INVALID_TEST': phase == 'invalid-setting'
+                  ? '1'
+                  : '',
+            },
+            description: 'OpenVINO NPU $phase control in a fresh process',
+          ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'native-reranking',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -3710,6 +3752,26 @@ Future<LocalE2eResult> runLocalE2e(
       stderr:
           'Unknown local E2E scenario: $scenarioName\nUse --list to inspect scenarios.\n',
     );
+  }
+  if (scenario.name == 'openvino-npu-smoke' && !parsed.dryRun) {
+    if (!Platform.isLinux || Abi.current() != Abi.linuxX64) {
+      return const LocalE2eResult(
+        64,
+        stderr: 'openvino-npu-smoke requires Linux x64.\n',
+      );
+    }
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        !File(parsed.modelPath!).existsSync() ||
+        !Directory(env['LLAMADART_OPENVINO_CACHE'] ?? '').existsSync() ||
+        !File(env['LLAMADART_OPENVINO_ORACLE'] ?? '').existsSync()) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'openvino-npu-smoke requires a local --model-path, '
+            'LLAMADART_OPENVINO_CACHE and LLAMADART_OPENVINO_ORACLE.\n',
+      );
+    }
   }
   if (scenario.name == 'native-default-consumer-aot' && !parsed.dryRun) {
     final env = environment ?? Platform.environment;

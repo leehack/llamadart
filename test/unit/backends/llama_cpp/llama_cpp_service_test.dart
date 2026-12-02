@@ -19,6 +19,8 @@ import 'package:llamadart/src/backends/llama_cpp/ggml_graph_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart';
+import 'package:llamadart/src/backends/llama_cpp/openvino_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
@@ -29,6 +31,7 @@ import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
 import 'package:llamadart/src/core/engine/llama_cpp_hexagon_report.dart';
+import 'package:llamadart/src/core/engine/llama_cpp_openvino_report.dart';
 import 'package:llamadart/src/core/engine/load_report.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
@@ -4132,10 +4135,10 @@ void main() {
       );
     });
 
-    test('npu throws LlamaUnsupportedException off Android arm64 and passes on '
-        'Android arm64', () {
+    test('npu accepts Android arm64 and Linux x64 only', () {
       for (final (isAndroid, abi, platform) in [
-        (false, Abi.linuxX64, 'linux'),
+        (false, Abi.linuxArm64, 'linux'),
+        (false, Abi.windowsX64, 'windows'),
         (false, Abi.macosArm64, 'macos'),
         (true, Abi.androidX64, 'android'),
       ]) {
@@ -4186,6 +4189,245 @@ void main() {
           isAndroid: true,
         ),
         isFalse,
+      );
+    });
+
+    group('OpenVINO NPU routing on Linux x64', () {
+      late Directory bundle;
+      late String modelPath;
+      late RecordingExitTeardown recorder;
+      var openStatus = 0;
+      var opens = 0;
+      final device = Pointer<ggml_backend_device>.fromAddress(0xABC000);
+      const params = ModelParams(
+        device: ComputeDevice.npu,
+        contextSize: 64,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
+        mainGpu: 3,
+      );
+
+      setUp(() {
+        openStatus = 0;
+        opens = 0;
+        bundle = Directory.systemTemp.createTempSync('svc-openvino-');
+        addTearDown(() => bundle.deleteSync(recursive: true));
+        File(path.join(bundle.path, 'libllamadart-openvino.so')).createSync();
+        modelPath = writeSyntheticLlamaGguf(
+          path.join(bundle.path, 'llama.gguf'),
+        ).path;
+        recorder = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        recorder.modelLoad = (model, nativeParams) {
+          nativeParams.devices = nullptr;
+          nativeParams.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(model, nativeParams);
+        };
+      });
+
+      LlamaCppService serviceForLoad({List<GgmlDeviceEntry>? registry}) {
+        final service = LlamaCppService(
+          isAndroid: false,
+          isWindows: false,
+          operatingSystem: 'linux',
+          abi: Abi.linuxX64,
+          isMacosX64: false,
+          registeredDevices: registry == null ? null : () => registry,
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            isWindows: Platform.isWindows,
+            barrier: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+          ),
+          openVinoResolver: LlamaCppOpenVinoResolver(
+            operatingSystem: 'linux',
+            abi: Abi.linuxX64,
+            inspectRuntime: () => (
+              admitted: true,
+              hasExitTeardown: true,
+              hasBarrier: true,
+              moduleDirectory: bundle.path,
+              api: OpenVinoApi(
+                probe: (_, _) => fail('load must open the private device'),
+                open: (request, _, out) {
+                  opens++;
+                  expect(request.ref.device, 1);
+                  if (request.ref.cache_dir != nullptr) {
+                    expect(
+                      request.ref.cache_dir.cast<Utf8>().toDartString(),
+                      bundle.path,
+                    );
+                  }
+                  if (openStatus == 0) out.value = device;
+                  return openStatus;
+                },
+              ),
+            ),
+          ),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+        return service;
+      }
+
+      test(
+        'passes the private device to guarded load and reports NPU',
+        () async {
+          final service = serviceForLoad();
+          final loadParams = params.copyWith(openVinoCacheDir: bundle.path);
+          final model = service.loadModel(modelPath, loadParams);
+          expect(opens, 1);
+          expect(recorder.loadDevices.single, [device.address]);
+          expect(
+            recorder.loadSplitModes.single,
+            llama_split_mode.LLAMA_SPLIT_MODE_NONE.value,
+          );
+          expect(recorder.loadGpuLayers.single, ModelParams.maxGpuLayers);
+          expect(
+            _readPrivateForTesting<Map<int, bool>>(
+              service,
+              '_modelToMtmdUseGpu',
+            )[model],
+            isFalse,
+          );
+
+          final context = service.createContext(model, loadParams);
+          expect(service.getLoadReport(context)!.device, ComputeDevice.npu);
+          expect(service.getLoadReport(context)!.backendName, 'OpenVINO (NPU)');
+          expect(
+            service.generationCapabilities(model).speculativeDecodingStrategies,
+            isEmpty,
+          );
+          expect(service.getEmbeddingCapabilities(context).text, isFalse);
+          expect(
+            service.getRerankingCapabilities(context).isSupported,
+            isFalse,
+          );
+          final unsupported = throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'backend',
+              contains('OpenVINO NPU'),
+            ),
+          );
+          expect(
+            () => service.createContext(
+              model,
+              params.copyWith(maxParallelSequences: 2),
+            ),
+            unsupported,
+          );
+          expect(
+            () => service.createContext(
+              model,
+              params.copyWith(speculativeRollbackTokenMax: 1),
+            ),
+            unsupported,
+          );
+          expect(
+            () => service.createRerankingContext(model, params),
+            unsupported,
+          );
+          expect(() => service.embed(context, 'text'), unsupported);
+          expect(() => service.embedBatch(context, ['text']), unsupported);
+          expect(() => service.embedContentBatch(context, []), unsupported);
+          expect(
+            () => service.rerank(context, 'query', ['document']),
+            unsupported,
+          );
+          final cancel = calloc<Int8>();
+          addTearDown(() => calloc.free(cancel));
+          await expectLater(
+            service
+                .generate(
+                  context,
+                  'a',
+                  const GenerationParams(speculativeDecoding: true),
+                  cancel.address,
+                )
+                .toList(),
+            unsupported,
+          );
+          expect(recorder.decodedTokens, isEmpty);
+          service.freeContext(context);
+          service.freeModel(model);
+          expect(recorder.unfreed, isEmpty);
+        },
+      );
+
+      test(
+        'never falls back after a failed open or enters native on incompatible options',
+        () {
+          final service = serviceForLoad();
+          for (final (code, status) in [
+            (3, LlamaCppOpenVinoStatus.sidecarMissing),
+            (8, LlamaCppOpenVinoStatus.noDevice),
+            (16, LlamaCppOpenVinoStatus.foreignRuntime),
+          ]) {
+            openStatus = code;
+            expect(
+              () => service.loadModel(modelPath, params),
+              throwsA(
+                isA<LlamaOpenVinoUnsupportedException>().having(
+                  (e) => e.status,
+                  'status',
+                  status,
+                ),
+              ),
+            );
+          }
+          expect(opens, 3);
+          for (final bad in [
+            params.copyWith(gpuDevices: [0]),
+            params.copyWith(gpuMemoryFit: const GpuMemoryFit()),
+            params.copyWith(tensorSplit: [1]),
+            params.copyWith(splitMode: ModelSplitMode.row),
+            params.copyWith(splitMode: ModelSplitMode.tensor),
+            params.copyWith(maxParallelSequences: 2),
+            params.copyWith(loadMtp: true),
+            params.copyWith(speculativeRollbackTokenMax: 1),
+            params.copyWith(moeCacheBytes: 1),
+            params.copyWith(hexagonAssetsDir: '/hexagon'),
+          ]) {
+            expect(
+              () => service.loadModel(modelPath, bad),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+          }
+          expect(opens, 3);
+          expect(recorder.loadDevices, isEmpty);
+          service.loadModel(
+            modelPath,
+            params.copyWith(device: ComputeDevice.cpu),
+          );
+          service.loadModel(
+            modelPath,
+            params.copyWith(device: ComputeDevice.auto),
+          );
+          expect(opens, 3);
+        },
+      );
+      test(
+        'excludes a globally registered OpenVINO from the implicit native list',
+        () {
+          final service = serviceForLoad(
+            registry: [
+              GgmlDeviceEntry(
+                name: 'OPENVINO0',
+                type: 1,
+                registry: 'OpenVINO',
+                device: device,
+              ),
+            ],
+          );
+          final model = service.loadModel(
+            modelPath,
+            params.copyWith(device: ComputeDevice.auto),
+          );
+          expect(opens, 0);
+          expect(recorder.loadDevices.single, isEmpty);
+          expect(recorder.loadGpuLayers.single, 0);
+          service.freeModel(model);
+        },
       );
     });
 

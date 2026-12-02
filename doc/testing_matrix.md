@@ -1293,6 +1293,44 @@ Each state runs three times per platform. This qualifies cooperative natural
 VM termination; fatal errors with pending startup or forced termination that
 skips disposal remain outside this evidence.
 
+## OpenVINO NPU on Linux x64
+
+On Ubuntu 24.04 x64 with Lunar Lake or Panther Lake, configure the root
+consumer with the `linux-x64: [cpu, openvino]` hook opt-in and its matching
+`llamadart-native` sidecar. Install the Intel kernel and user-mode drivers,
+firmware and Level Zero loader. Test Qwen3-0.6B Q4_K_M, Q4_0 and Llama 3.2 1B
+Q4_K_M separately with the exact local GGUF and a fresh, empty absolute cache
+directory. Set `LLAMADART_OPENVINO_CACHE` to that directory.
+
+Generate an independent greedy oracle with upstream llama.cpp
+`171527522610996f5f0acf12334e185156ca8f44` using the same GGUF, CPU, two threads,
+context size 512, seed 1, temperature zero and a completion budget of 16
+tokens. Use an exact token prompt and retain the generated IDs, for example
+from the raw completion endpoint of a pinned `llama-server`. Set
+`LLAMADART_OPENVINO_ORACLE` to the JSON file with `model_sha256`,
+`prompt_tokens` and the 16 `completion_tokens`. Run the dry run first.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario openvino-npu-smoke --model-path /path/to/model.gguf --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario openvino-npu-smoke --model-path /path/to/model.gguf
+```
+
+Capture the output for the invalid setting, cold and warm processes.
+Record the platform, kernel, driver/firmware versions, pinned native tag and
+sidecar SHA, actual offload and token parity, separate prefill/decode rates,
+compile latency and peak RSS. Repeat diagnostic controls for missing drivers,
+denied device access, and a non-Intel accelerator. Record driver library
+origins with `LD_DEBUG=files`, cooperative shutdown and the Gated DeltaNet
+outcome. Keep Intel NPU and Windows qualification under
+[#2554](https://github.com/leehack/llamadart/issues/2554).
+
+For CPU pipeline evidence on Linux x64, set
+`LLAMADART_OPENVINO_CPU_PLUGIN_SIDECAR_DIR` to the verified sidecar with the
+matching Intel SDK CPU plugin added as a regular file. Run
+`dart test -p vm --run-skipped -t local-only test/integration/backends/llama_cpp/llama_cpp_openvino_cpu_overlay_integration_test.dart`.
+This checks the Dart owner ABI, model load, decode and cleanup with the CPU
+plugin. The Intel NPU scenario supplies hardware evidence.
+
 ## Native multimodal embeddings
 
 For text task/profile or Matryoshka changes, use the distinct

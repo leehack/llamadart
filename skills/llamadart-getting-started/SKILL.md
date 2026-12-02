@@ -204,6 +204,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   (`getBackendName()` then reports `LiteRT-LM cpu`) and throws the GPU error if
   the CPU fails too. If `auto` already selects CPU, an engine-create failure
   has no second attempt.
+  For experimental GGUF OpenVINO NPU on Linux x64, opt into `openvino`,
+  call `probeLlamaCppOpenVino(cacheDir: ...)` and load with
+  `LlamaCppModelParams(device: ComputeDevice.npu, openVinoCacheDir: ...)`. Intel hardware is unqualified.
   On Linux, when every Vulkan device is software (llvmpipe, SwiftShader),
   LiteRT-LM GPU throws at load and a GPU hint under `auto` loads on the CPU.
   Backend-SPI context recreation preserves a successful CPU fallback when

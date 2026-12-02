@@ -266,6 +266,9 @@ or shipping runtimes the app does not use.
   declare `libcdsprpc.so`, extract `assets/hexagon/` + `hexagon-assets.json`,
   and pass `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`
   after `probeLlamaCppHexagon()`.
+- Linux x64 GGUF OpenVINO NPU is experimental with Intel hardware qualification pending. Bundle `openvino`,
+  call `probeLlamaCppOpenVino(cacheDir: ...)`, then use
+  `LlamaCppModelParams(device: ComputeDevice.npu, openVinoCacheDir: ...)`.
 - Budget memory for phones: 1B-3B parameter models, a `contextSize` no larger
   than the app needs, and one loaded model at a time.
 

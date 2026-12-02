@@ -267,7 +267,7 @@ class NativeAutoBackend
     if (format == null) return null;
     checkModelParamsSupportedBy(params, format.runtime, web: false);
     if (format.runtime == LlamaRuntime.llamaCpp) {
-      llamaCppEnsureHexagonLoadParamsSupported(params);
+      llamaCppEnsureNpuLoadParamsSupported(params);
       return null;
     }
     if (format.runtime != LlamaRuntime.liteRtLm) return null;

@@ -12,6 +12,7 @@ import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart'
     show
         ComputeDevice,
+        LlamaCppOpenVinoStatus,
         LlamaLoadReport,
         LlamaSpeculativeDecodingUnsupportedException;
 import 'package:llamadart/src/backends/backend.dart';
@@ -45,6 +46,39 @@ import 'package:test/test.dart';
 import '../../../support/slow_exiting_worker.dart';
 
 void main() {
+  test(
+    'preserves the typed OpenVINO refusal through the worker isolate',
+    () async {
+      final backend = NativeLlamaBackend(
+        workerEntrypoint: _openVinoRefusalWorkerEntry,
+      );
+      addTearDown(backend.dispose);
+      addTearDown(() => debugLlamaCppAbiOverride = null);
+      debugLlamaCppAbiOverride = Abi.linuxX64;
+      await expectLater(
+        backend.modelLoad(
+          'model.gguf',
+          const LlamaCppModelParams(device: ComputeDevice.npu),
+        ),
+        throwsA(
+          isA<LlamaOpenVinoUnsupportedException>()
+              .having(
+                (error) => error.status,
+                'status',
+                LlamaCppOpenVinoStatus.foreignRuntime,
+              )
+              .having(
+                (error) => error.detail,
+                'detail',
+                'runtime origin: libtbb.so.12',
+              )
+              .having((error) => error.openvinoVersion, 'version', '2026.4.1')
+              .having((error) => error.npuDriverVersion, 'driver', 123),
+        ),
+      );
+    },
+  );
+
   group('NativeLlamaBackend request routing', () {
     late _FakeWorkerHarness harness;
     late _TrackingNativeLlamaBackend backend;
@@ -133,7 +167,12 @@ void main() {
       addTearDown(() => debugLlamaCppAbiOverride = null);
       final checks = backend as BackendLoadCheck;
 
-      for (final abi in [Abi.macosArm64, Abi.linuxX64, Abi.androidX64]) {
+      for (final abi in [
+        Abi.macosArm64,
+        Abi.linuxArm64,
+        Abi.windowsX64,
+        Abi.androidX64,
+      ]) {
         debugLlamaCppAbiOverride = abi;
         expect(
           () => checks.checkLoad(
@@ -3008,6 +3047,23 @@ class _SpeculativeInitFailureService extends _LoggingLlamaCppService {
       debugThrowSpeculativeInitFailureForTesting(params);
     }
     throw LlamaUnsupportedException('missing reasoning-budget wrapper');
+  }
+}
+
+void _openVinoRefusalWorkerEntry(SendPort initialSendPort) {
+  runLlamaWorkerForTesting(initialSendPort, _OpenVinoRefusalService());
+}
+
+class _OpenVinoRefusalService extends _LoggingLlamaCppService {
+  @override
+  int loadModel(String modelPath, ModelParams modelParams) {
+    throw LlamaOpenVinoUnsupportedException(
+      'OpenVINO found a conflicting runtime',
+      status: LlamaCppOpenVinoStatus.foreignRuntime,
+      detail: 'runtime origin: libtbb.so.12',
+      openvinoVersion: '2026.4.1',
+      npuDriverVersion: 123,
+    );
   }
 }
 

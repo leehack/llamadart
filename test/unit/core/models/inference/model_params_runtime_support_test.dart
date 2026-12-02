@@ -57,6 +57,24 @@ void main() {
     required bool web,
   }) => modelParamsUnsupportedBy(params, runtime, web: web);
 
+  test('the OpenVINO cache is only accepted by native llama.cpp', () {
+    const params = ModelParams(
+      device: ComputeDevice.npu,
+      openVinoCacheDir: '/cache',
+    );
+    expect(unsupported(params, LlamaRuntime.llamaCpp, web: false), isEmpty);
+    for (final (runtime, web) in [
+      (LlamaRuntime.llamaCpp, true),
+      (LlamaRuntime.liteRtLm, false),
+      (LlamaRuntime.liteRtLm, true),
+    ]) {
+      expect(
+        unsupported(params, runtime, web: web),
+        contains('openVinoCacheDir'),
+      );
+    }
+  });
+
   test('only Web llama.cpp accepts explicit JS-backed staging', () {
     for (final value in [null, true, false]) {
       final params = ModelParams(jsBackedModelStaging: value);

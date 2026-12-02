@@ -1,3 +1,4 @@
+import 'engine/llama_cpp_openvino_report.dart';
 import 'models/config/gpu_device_info.dart';
 import 'models/inference/generation_params.dart';
 import 'models/model_format.dart';
@@ -184,6 +185,30 @@ class LlamaAudioFormatException extends LlamaSpeechException {
 class LlamaUnsupportedException extends LlamaException {
   /// Creates a new [LlamaUnsupportedException].
   LlamaUnsupportedException(super.message);
+}
+
+/// An explicit llama.cpp OpenVINO NPU request the runtime cannot admit.
+class LlamaOpenVinoUnsupportedException extends LlamaUnsupportedException {
+  /// Creates a typed refusal from the runtime diagnostics.
+  LlamaOpenVinoUnsupportedException(
+    super.message, {
+    required this.status,
+    this.detail,
+    this.openvinoVersion,
+    this.npuDriverVersion,
+  });
+
+  /// Why the OpenVINO request was refused.
+  final LlamaCppOpenVinoStatus status;
+
+  /// The runtime's safe diagnostic value, if available.
+  final String? detail;
+
+  /// The OpenVINO runtime version, if available.
+  final String? openvinoVersion;
+
+  /// The Intel NPU driver version, if available.
+  final int? npuDriverVersion;
 }
 
 /// Native llama.cpp could not initialize a speculative-decoding session for

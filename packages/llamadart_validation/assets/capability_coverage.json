@@ -933,6 +933,16 @@
         "issue": "https://github.com/leehack/llamadart/issues/2553",
         "reason": "Host unit tests cover the build hook fail-closed unpublished Hexagon sidecar gate, DSP skeleton CodeAsset exclusion, hexagon-assets.json manifest/digest/build-identity verification, process-wide registration ordering, barrier/teardown HTP0 session probing, ModelParams validation, GPU exclusion, and ComputeDevice.npu routing. The Hexagon native bundle remains release-gated and unpublished, and SM8650/SM8750 real-device inference and exit-teardown qualification are pending on the issue."
       }
+    },
+    {
+      "surfaces": [
+        "matrix:llama.cpp OpenVINO NPU (Linux x64, opt-in)"
+      ],
+      "exemption": {
+        "id": "llama-cpp-openvino-npu",
+        "issue": "https://github.com/leehack/llamadart/issues/2554",
+        "reason": "Host contracts cover opt-in packaging, exact files and manifest verification, native status and version-skew refusals, GPU exclusion, NPU routing and operation limits. A local Linux x64 CPU-plugin overlay exercises owner FFI open, decode, default-device isolation and cleanup. Intel Lunar Lake and Panther Lake NPU execution and Windows sidecar qualification remain pending on this issue."
+      }
     }
   ]
 }

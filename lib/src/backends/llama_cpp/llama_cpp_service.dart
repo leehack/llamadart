@@ -59,6 +59,7 @@ import 'token_batch.dart';
 import 'token_logprob_recorder.dart';
 import 'bindings.dart';
 import 'llama_cpp_hexagon_resolver.dart';
+import 'llama_cpp_openvino_resolver.dart';
 import 'llama_cpp_raw_bindings.dart' as raw_bindings;
 import 'moe_expert_placement.dart';
 import 'mtmd_chunk_eval.dart';
@@ -392,6 +393,7 @@ class LlamaCppService {
     String? Function()? ggmlVersion,
     Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
     LlamaCppHexagonResolver? hexagonResolver,
+    LlamaCppOpenVinoResolver? openVinoResolver,
   }) : _backendInit = backendInit ?? (() => llama_backend_init()),
        _abi = abi ?? Abi.current(),
        _isWindows = isWindows ?? Platform.isWindows,
@@ -423,7 +425,8 @@ class LlamaCppService {
        _asrStreamApi = asrStreamSymbolLookup == null
            ? null
            : _AsrStreamApi.tryLoad(asrStreamSymbolLookup),
-       _hexagonResolver = hexagonResolver;
+       _hexagonResolver = hexagonResolver,
+       _openVinoResolver = openVinoResolver;
 
   NativeWorkerOwner? _nativeOwner;
 
@@ -556,6 +559,12 @@ class LlamaCppService {
   final Allocator _contextBatchAllocator;
   final String _operatingSystem;
   final LlamaCppHexagonResolver? _hexagonResolver;
+  final LlamaCppOpenVinoResolver? _openVinoResolver;
+  String get _npuOperatingSystem => _isAndroid
+      ? 'android'
+      : _isWindows
+      ? 'windows'
+      : _operatingSystem;
   final GpuMemoryFitRunner? Function()? _gpuMemoryFitRunnerOverride;
   final String? Function()? _readBuildIdentity;
   late final String? _buildIdentity =
@@ -783,7 +792,7 @@ class LlamaCppService {
   /// to Metal, since their `auto` means the CPU. An iOS simulator has no
   /// usable GPU backend, so it throws [LlamaUnsupportedException].
   /// [ComputeDevice.npu] selects Qualcomm Hexagon HTP (`HTP0`) on Android
-  /// arm64 and throws [LlamaUnsupportedException] everywhere else.
+  /// arm64 or experimental OpenVINO NPU on Linux x64.
   static ModelParams resolveComputeDeviceParams(
     ModelParams modelParams, {
     bool isAndroid = false,
@@ -815,15 +824,11 @@ class LlamaCppService {
         return modelParams;
       case ComputeDevice.npu:
         final resolvedAbi = abi ?? Abi.current();
-        if (isAndroid && resolvedAbi == Abi.androidArm64) {
+        if ((isAndroid && resolvedAbi == Abi.androidArm64) ||
+            (platform == 'linux' && resolvedAbi == Abi.linuxX64)) {
           return modelParams;
         }
-        throw LlamaUnsupportedException(
-          'ComputeDevice.npu is not available for llama.cpp on '
-          '$platform ($resolvedAbi): llama.cpp runs GGUF models on the CPU '
-          'or a GPU, and Qualcomm Hexagon HTP requires Android arm64 '
-          '(android_arm64). Use ComputeDevice.auto, cpu or gpu.',
-        );
+        throw llamaCppNpuPlatformUnsupported(platform, resolvedAbi);
     }
   }
 
@@ -1974,19 +1979,32 @@ class LlamaCppService {
     String? modelPath,
     ({int fd, int size})? descriptor,
   }) {
+    final isNpu = modelParams.device == ComputeDevice.npu;
+    final isOpenVino =
+        isNpu && _npuOperatingSystem == 'linux' && _abi == Abi.linuxX64;
+    llamaCppEnsureNpuLoadParamsSupported(
+      modelParams,
+      abi: _abi,
+      operatingSystem: _npuOperatingSystem,
+    );
+    if (isOpenVino) {
+      if (!admitsRuntimeBuildIdentity(_buildIdentity) ||
+          _calls.exit == null ||
+          _calls.failures.barrier == null) {
+        throw openVinoRefusal(openVinoRuntimeUnsupported);
+      }
+    }
     if (modelParams.gpuMemoryFit != null) {
       modelParams.validate();
     }
     if (descriptor != null) _calls.requireModelFd();
     _requireAdmittedRuntime('Model loading');
-    if (descriptor != null) {
-      if (modelParams.gpuMemoryFit != null) {
-        throw LlamaUnsupportedException(
-          'ModelParams.gpuMemoryFit measures the model file by path, so it '
-          'cannot fit a model loaded from a file descriptor. Leave it unset, '
-          'or load the model by path.',
-        );
-      }
+    if (descriptor != null && modelParams.gpuMemoryFit != null) {
+      throw LlamaUnsupportedException(
+        'ModelParams.gpuMemoryFit measures the model file by path, so it '
+        'cannot fit a model loaded from a file descriptor. Leave it unset, '
+        'or load the model by path.',
+      );
     }
     modelParams = resolveComputeDeviceParams(
       modelParams,
@@ -1994,17 +2012,8 @@ class LlamaCppService {
       abi: _abi,
       isIosSimulator: _isIosSimulator,
       isMacosX64: _isMacosX64,
-      platform: Platform.operatingSystem,
+      platform: _npuOperatingSystem,
     );
-    final isNpu = modelParams.device == ComputeDevice.npu;
-    if (isNpu) {
-      llamaCppEnsureHexagonLoadParamsSupported(
-        modelParams,
-        isAndroid: _isAndroid,
-        abi: _abi,
-        operatingSystem: Platform.operatingSystem,
-      );
-    }
     final modelFileSize =
         descriptor?.size ?? _validateGgufModelFile(modelPath!, 'Model');
 
@@ -2034,21 +2043,34 @@ class LlamaCppService {
     late final Pointer<Float>? tensorSplit;
 
     if (isNpu) {
-      final resolution = _resolveHexagonForLoad(modelParams.hexagonAssetsDir);
-      final htp0 = resolution.htp0Device;
-      if (!resolution.report.isAvailable || htp0 == null || htp0 == nullptr) {
-        throw LlamaUnsupportedException(
-          resolution.report.unsupportedReason ??
-              'llama.cpp Hexagon NPU (HTP0) is unavailable.',
-        );
+      final ggml_backend_dev_t npuDevice;
+      if (isOpenVino) {
+        final resolution =
+            (_openVinoResolver ?? const LlamaCppOpenVinoResolver()).open(
+              cacheDir: modelParams.openVinoCacheDir,
+            );
+        if (!resolution.report.isAvailable) {
+          throw openVinoRefusal(resolution.report);
+        }
+        npuDevice = resolution.device;
+      } else {
+        final resolution = _resolveHexagonForLoad(modelParams.hexagonAssetsDir);
+        final htp0 = resolution.htp0Device;
+        if (!resolution.report.isAvailable || htp0 == null || htp0 == nullptr) {
+          throw LlamaUnsupportedException(
+            resolution.report.unsupportedReason ??
+                'llama.cpp Hexagon NPU (HTP0) is unavailable.',
+          );
+        }
+        npuDevice = htp0;
       }
       _prepareBackendsForModelLoad(GpuBackend.cpu);
       preferredDevices = _createDeviceList([
         GgmlDeviceEntry(
-          name: 'HTP0',
+          name: isOpenVino ? 'OPENVINO0' : 'HTP0',
           type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
-          registry: 'HTP',
-          device: htp0,
+          registry: isOpenVino ? 'OpenVINO' : 'HTP',
+          device: npuDevice,
         ),
       ]);
       try {
@@ -2085,10 +2107,13 @@ class LlamaCppService {
           _noGpuMessage(effectiveBackend, forcedCpuFallback: forcedCpuFallback),
         );
       }
+      preferredDevices ??= _excludeRegisteredOpenVino(modelParams.splitMode);
       loadsOnNoGpu =
           gpuLayers != 0 &&
-          preferredDevices == null &&
-          _registryShowsNoGpuDevice();
+          (preferredDevices == null
+              ? _registryShowsNoGpuDevice()
+              : preferredDevices[0] == nullptr);
+      if (loadsOnNoGpu && preferredDevices != null) gpuLayers = 0;
       unusableBackendModule =
           loadsOnNoGpu && explicitGpuBackend && _backendModuleDirectory != null;
       if (unusableBackendModule) {
@@ -2343,7 +2368,7 @@ class LlamaCppService {
       }
     }
     final resolvedBackend = isNpu
-        ? _backendDisplayName('hexagon')
+        ? _backendDisplayName(isOpenVino ? 'openvino' : 'hexagon')
         : _resolveBackendNameForLoad(
             requestedBackend: reportedBackend,
             resolvedGpuLayers: gpuLayers,
@@ -2352,7 +2377,7 @@ class LlamaCppService {
           );
     _modelResolvedBackends[handle] = resolvedBackend;
     _modelBackendNames[handle] = isNpu
-        ? '$resolvedBackend (HTP0)'
+        ? (isOpenVino ? openVinoNpuBackendName : '$resolvedBackend (HTP0)')
         : placement == null
         ? resolvedBackend
         : '$resolvedBackend (${placement.deviceNames})';
@@ -2877,15 +2902,15 @@ class LlamaCppService {
     ];
   }
 
-  /// Registered ggml devices excluding Hexagon HTP (NPU), which must never
+  /// Registered ggml devices excluding explicit NPU backends, which must never
   /// enter GPU enumeration, VRAM queries, or GPU selection.
-  List<GgmlDeviceEntry> _registeredNonHexagonDevices({
+  List<GgmlDeviceEntry> _registeredNonNpuDevices({
     bool queryMemoryFallback = false,
   }) => [
     for (final entry in _registeredDevices(
       queryMemoryFallback: queryMemoryFallback,
     ))
-      if (!entry.isHexagon) entry,
+      if (!entry.isNpuBackend) entry,
   ];
 
   GgmlDeviceEntry _describeDevice(
@@ -2917,7 +2942,7 @@ class LlamaCppService {
           type == ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value;
       if (queryMemoryFallback &&
           total <= 0 &&
-          registry.toLowerCase() != 'htp' &&
+          !{'htp', 'openvino'}.contains(registry.toLowerCase()) &&
           isGpuOrAccel) {
         final freePtr = calloc<Size>();
         final totalPtr = calloc<Size>();
@@ -3058,7 +3083,7 @@ class LlamaCppService {
 
   List<int> _registeredDeviceTypes(GpuBackend backend) {
     if (backend == GpuBackend.auto) {
-      return [for (final entry in _registeredNonHexagonDevices()) entry.type];
+      return [for (final entry in _registeredNonNpuDevices()) entry.type];
     }
     final devices =
         _resolvePreferredDevices(backend) ?? const <ggml_backend_dev_t>[];
@@ -3098,7 +3123,7 @@ class LlamaCppService {
   }
 
   GpuBackend? _registeredGpuBackendOtherThan(GpuBackend backend) {
-    for (final device in _registeredNonHexagonDevices()) {
+    for (final device in _registeredNonNpuDevices()) {
       if (device.type !=
               ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value &&
           device.type !=
@@ -3172,7 +3197,7 @@ class LlamaCppService {
           isMacosX64: _isMacosX64,
         );
     final draftBackend = effectiveBackend;
-    final draftGpuLayers = targetResolvedGpuLayers;
+    var draftGpuLayers = targetResolvedGpuLayers;
     // A draft following a row-split target on the CPU needs no split buffers.
     final draftSplitMode =
         targetOnCpu && targetModelParams.splitMode == ModelSplitMode.row
@@ -3194,7 +3219,10 @@ class LlamaCppService {
 
     _requireAdmittedRuntime('Draft model loading');
     final mparams = llama_model_default_params();
-    var preferredDevices = _createPreferredDeviceList(draftBackend);
+    var preferredDevices =
+        _createPreferredDeviceList(draftBackend) ??
+        _excludeRegisteredOpenVino(draftSplitMode);
+    if (preferredDevices?[0] == nullptr) draftGpuLayers = 0;
     // The target load already decided whether the GPU is usable; a draft
     // only needs the same devices left out.
     final vulkan = _resolveVulkanLoadDevices(
@@ -4232,6 +4260,20 @@ class LlamaCppService {
     _logLevelProbeOutcome = failures.describe();
   }
 
+  bool _modelUsesOpenVinoNpu(int? modelHandle) =>
+      _modelBackendNames[modelHandle] == openVinoNpuBackendName;
+
+  static const _openVinoEmbeddingsUnsupported =
+      'llama.cpp OpenVINO NPU does not support embeddings.';
+  static const _openVinoRerankingUnsupported =
+      'llama.cpp OpenVINO NPU does not support reranking.';
+
+  void _ensureOpenVinoEmbeddingsSupported(int contextHandle) {
+    if (_modelUsesOpenVinoNpu(_contextToModel[contextHandle])) {
+      throw LlamaUnsupportedException(_openVinoEmbeddingsUnsupported);
+    }
+  }
+
   /// Reports generation controls for a loaded model and this runtime bundle.
   BackendGenerationCapabilities generationCapabilities(int modelHandle) {
     final model = _models[modelHandle];
@@ -4267,7 +4309,8 @@ class LlamaCppService {
           _calls.supportsTokenPromptGeneration(model.pointer),
       infill: _supportsInfill(model),
       speculativeDecodingStrategies:
-          _requiresQwen35VulkanRestriction(modelHandle)
+          _modelUsesOpenVinoNpu(modelHandle) ||
+              _requiresQwen35VulkanRestriction(modelHandle)
           ? const <SpeculativeDecodingStrategy>{}
           : const <SpeculativeDecodingStrategy>{
               SpeculativeDecodingStrategy.backendDefault,
@@ -4827,6 +4870,28 @@ class LlamaCppService {
         'registryApisUnavailable=$_backendRegistrySymbolUnavailable}';
   }
 
+  Pointer<ggml_backend_dev_t>? _excludeRegisteredOpenVino(
+    ModelSplitMode splitMode,
+  ) {
+    if (_npuOperatingSystem != 'linux' || _abi != Abi.linuxX64) return null;
+    final registered = _registeredDevices();
+    if (!registered.any((device) => device.isOpenVino)) return null;
+    // Native default selection can see modules registered by another consumer.
+    // Preserve the full GPU order so native can apply mainGpu to a NONE split.
+    return _createDeviceList(
+      selectModelDevices(
+        registered: registered,
+        listed: null,
+        splitMode:
+            (splitMode == ModelSplitMode.none
+                    ? ModelSplitMode.layer
+                    : splitMode)
+                .llamaCppValue,
+        mainGpu: 0,
+      ),
+    );
+  }
+
   Pointer<ggml_backend_dev_t>? _createPreferredDeviceList(GpuBackend backend) {
     final devices = _resolvePreferredDevices(backend);
     if (devices == null || (devices.isEmpty && backend != GpuBackend.cpu)) {
@@ -4991,6 +5056,18 @@ class LlamaCppService {
     if (model == null) {
       throw Exception("Invalid model handle");
     }
+    if (_modelUsesOpenVinoNpu(modelHandle)) {
+      if (reranking) {
+        throw LlamaUnsupportedException(_openVinoRerankingUnsupported);
+      }
+      if (params.maxParallelSequences > 1 ||
+          params.speculativeRollbackTokenMax > 0) {
+        throw LlamaUnsupportedException(
+          'llama.cpp OpenVINO NPU requires maxParallelSequences=1 and '
+          'speculativeRollbackTokenMax=0.',
+        );
+      }
+    }
     _requireAdmittedRuntime('Context creation');
     _ensureModelUsable(model);
     params = resolveComputeDeviceParams(
@@ -4999,7 +5076,7 @@ class LlamaCppService {
       abi: _abi,
       isIosSimulator: _isIosSimulator,
       isMacosX64: _isMacosX64,
-      platform: Platform.operatingSystem,
+      platform: _npuOperatingSystem,
     );
     final qwen35OnSmallTileVulkan = _isQwen35OnSmallTileAndroidVulkan(
       modelHandle,
@@ -6386,6 +6463,12 @@ class LlamaCppService {
   }) async* {
     var ctx = _contexts[contextHandle];
     if (ctx == null) throw Exception("Invalid context handle");
+    if (params.isSpeculativeDecodingEnabled &&
+        _modelUsesOpenVinoNpu(_contextToModel[contextHandle])) {
+      throw LlamaUnsupportedException(
+        'llama.cpp OpenVINO NPU does not support speculative decoding or MTP.',
+      );
+    }
     _ensureNoActiveTts(contextHandle, 'generate text');
     ctx.performanceAvailable = false;
     _ensureContextUsable(contextHandle, ctx);
@@ -6980,6 +7063,7 @@ class LlamaCppService {
 
   /// Generates a single embedding vector for [text].
   List<double> embed(int contextHandle, String text, {bool normalize = true}) {
+    _ensureOpenVinoEmbeddingsSupported(contextHandle);
     _ensureNoActiveTts(contextHandle, 'embed');
     _contexts[contextHandle]?.performanceAvailable = false;
     return _embed(
@@ -7121,6 +7205,7 @@ class LlamaCppService {
     List<String> texts, {
     bool normalize = true,
   }) {
+    _ensureOpenVinoEmbeddingsSupported(contextHandle);
     if (texts.isEmpty) {
       return const <List<double>>[];
     }
@@ -10285,19 +10370,20 @@ class LlamaCppService {
     final resolvedBackend = noGpu
         ? _backendDisplayName('cpu')
         : _modelResolvedBackends[modelHandle]!;
-    final isHexagon =
+    final isNpu =
         !noGpu &&
         gpuLayers > 0 &&
-        resolvedBackend == _backendDisplayName('hexagon');
+        (resolvedBackend == _backendDisplayName('hexagon') ||
+            _modelUsesOpenVinoNpu(modelHandle));
     return LlamaLoadReport(
       runtime: LlamaRuntime.llamaCpp,
       requestedDevice: loadParams.device,
-      device: isHexagon
+      device: isNpu
           ? ComputeDevice.npu
           : gpuLayers == 0
           ? ComputeDevice.cpu
           : ComputeDevice.gpu,
-      backendName: isHexagon
+      backendName: isNpu
           ? (_modelBackendNames[modelHandle] ?? 'Hexagon (HTP0)')
           : resolvedBackend,
       gpuLayers: gpuLayers,
@@ -10386,32 +10472,16 @@ class LlamaCppService {
 
   /// Returns information about currently initialized backend devices.
   List<String> getBackendInfo() {
-    final count = _ggmlBackendDevCount();
-    final devices = <String>{};
-    for (var i = 0; i < count; i++) {
-      final dev = _ggmlBackendDevGet(i);
-      if (dev == nullptr) continue;
-
-      final devNamePtr = _ggmlBackendDevName(dev);
-      if (devNamePtr == nullptr) continue;
-      final devName = devNamePtr.cast<Utf8>().toDartString();
-
-      String label = devName;
-      final reg = _ggmlBackendDevBackendReg(dev);
-      if (reg != nullptr) {
-        final regNamePtr = _ggmlBackendRegName(reg);
-        if (regNamePtr != nullptr) {
-          final regName = regNamePtr.cast<Utf8>().toDartString();
-          if (regName.toLowerCase() == devName.toLowerCase()) {
-            label = regName;
-          } else {
-            label = '$regName ($devName)';
-          }
-        }
-      }
-
-      devices.add(label);
-    }
+    final devices = <String>{
+      for (final device in _registeredNonNpuDevices())
+        if (device.name.isNotEmpty)
+          if (device.registry.isEmpty)
+            device.name
+          else if (device.registry.toLowerCase() == device.name.toLowerCase())
+            device.registry
+          else
+            '${device.registry} (${device.name})',
+    };
     if (devices.isNotEmpty) {
       return devices.toList(growable: false);
     }
@@ -10447,6 +10517,8 @@ class LlamaCppService {
       case 'hexagon':
       case 'htp':
         return 'Hexagon';
+      case 'openvino':
+        return 'OpenVINO';
       default:
         return backend;
     }
@@ -11101,9 +11173,7 @@ class LlamaCppService {
   /// device is reachable through either symbol path AND every
   /// reachable GPU device declines to report memory.
   ({int total, int free}) getVramInfo() {
-    for (final entry in _registeredNonHexagonDevices(
-      queryMemoryFallback: true,
-    )) {
+    for (final entry in _registeredNonNpuDevices(queryMemoryFallback: true)) {
       // Compare via raw int so a future llama.cpp adding a new
       // `ggml_backend_dev_type` variant doesn't crash here via the
       // high-level binding's `fromValue` ArgumentError — unknown
@@ -11143,9 +11213,7 @@ class LlamaCppService {
 
     final result = <GpuDeviceInfo>[];
     final perBackendOrdinal = <GpuBackend, int>{};
-    for (final entry in _registeredNonHexagonDevices(
-      queryMemoryFallback: true,
-    )) {
+    for (final entry in _registeredNonNpuDevices(queryMemoryFallback: true)) {
       final type = _mapGpuDeviceType(entry.type);
       if (type == GpuDeviceType.cpu || type == GpuDeviceType.unknown) {
         continue;
@@ -12027,7 +12095,7 @@ class LlamaCppService {
       return _placedAuxiliaryDevice(modelHandle);
     }
     final devices = [
-      for (final entry in _registeredNonHexagonDevices())
+      for (final entry in _registeredNonNpuDevices())
         if (entry.device != null &&
             entry.device != nullptr &&
             (entry.type ==

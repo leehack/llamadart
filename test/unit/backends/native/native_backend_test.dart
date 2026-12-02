@@ -531,6 +531,37 @@ void main() {
       );
     });
 
+    test('preflights Linux x64 OpenVINO without starting the worker', () {
+      final backend = NativeAutoBackend();
+      const npu = LlamaCppModelParams(device: ComputeDevice.npu);
+      onAbi(Abi.linuxX64);
+      expect(backend.checkLoad(npu, ModelFormat.gguf), isNull);
+      expect(
+        () => backend.checkLoad(
+          npu.copyWith(maxParallelSequences: 2),
+          ModelFormat.gguf,
+        ),
+        unsupported('maxParallelSequences'),
+      );
+      expect(
+        () => backend.checkLoad(npu.copyWith(loadMtp: true), ModelFormat.gguf),
+        unsupported('loadMtp'),
+      );
+      onAbi(Abi.windowsX64);
+      expect(
+        () => backend.checkLoad(npu, ModelFormat.gguf),
+        unsupported('#2554'),
+      );
+      onAbi(Abi.androidArm64);
+      expect(
+        () => backend.checkLoad(
+          npu.copyWith(openVinoCacheDir: '/cache'),
+          ModelFormat.gguf,
+        ),
+        unsupported('openVinoCacheDir'),
+      );
+    });
+
     test('rejects an explicit LiteRT-LM device the target lacks', () {
       onAbi(Abi.linuxArm64);
       expect(

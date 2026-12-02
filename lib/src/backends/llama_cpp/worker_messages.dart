@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../core/engine/llama_cpp_openvino_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 
@@ -1195,6 +1196,9 @@ enum WorkerErrorKind {
 
   /// The GPU memory fit failed or found nothing that fits.
   gpuMemoryFit,
+
+  /// An explicit OpenVINO NPU request was refused.
+  openVinoUnsupported,
 }
 
 /// Response containing an error message and category.
@@ -1216,7 +1220,11 @@ class ErrorResponse {
     this.partialTranscript,
     this.speculativeDecodingStrategies = const [],
     this.details,
+    this.openVinoReport,
   });
+
+  /// Typed diagnostics for an explicit OpenVINO NPU refusal.
+  final LlamaCppOpenVinoReport? openVinoReport;
 
   /// Effective limit for an embedding overflow; null for other errors.
   final int? maxInputTokens;

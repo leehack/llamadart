@@ -77,9 +77,11 @@ completed turn without confirmed participation throws
 ## Package the OpenVINO sidecar on Linux x64
 
 Add this build-time opt-in to the example's `pubspec.yaml` to inspect the
-packaged sidecar in a `dart build cli` output. The executable uses its regular
-CPU or Vulkan paths. Intel NPU routing is tracked in
-[#2554](https://github.com/leehack/llamadart/issues/2554).
+packaged sidecar in a `dart build cli` output. In your app, call
+`probeLlamaCppOpenVino()` before loading with
+`LlamaCppModelParams(device: ComputeDevice.npu, openVinoCacheDir: ...)`.
+The example's default model load uses CPU or Vulkan. Intel NPU hardware
+qualification is pending in [#2554](https://github.com/leehack/llamadart/issues/2554).
 
 ```yaml
 hooks:

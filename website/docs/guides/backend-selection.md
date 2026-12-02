@@ -24,7 +24,7 @@ Terms such as runtime and backend module are defined in the
 
 | Choose this | Best fit | Tradeoffs |
 | --- | --- | --- |
-| `llama.cpp` / GGUF | Broad model catalog, many quantizations, embeddings, LoRA, state persistence, grammar constraints, multimodal, opt-in Android arm64 Hexagon HTP (`npu`), and low-level runtime tuning. | Mobile GPU/NPU performance and compatibility depend heavily on the device, driver, model size, and opt-in native module (`hexagon` is release-gated and pending device qualification). |
+| `llama.cpp` / GGUF | Broad model catalog, many quantizations, embeddings, LoRA, state persistence, grammar constraints, multimodal, opt-in Android arm64 Hexagon HTP and Linux x64 Intel OpenVINO (`npu`), and low-level runtime tuning. | Mobile GPU/NPU performance and compatibility depend heavily on the device, driver, model size, and opt-in native module (`hexagon` is release-gated and pending device qualification). |
 | LiteRT-LM / `.litertlm` | LiteRT-LM bundles, Gemma 4 LiteRT-LM variants, Android GPU/NPU delegate experiments, and app flows that only need text generation/chat. | Smaller model catalog and fewer exposed runtime features today. Unsupported llama.cpp-only options are rejected. |
 
 - Start with GGUF / llama.cpp if you need the broadest model support or
@@ -173,8 +173,35 @@ never falls back to another device:
   no LiteRT-LM runtime.
 - `npu` targets NPU execution on Android arm64: LiteRT-LM vendor NPU dispatch
   (`.litertlm` bundles) or opt-in llama.cpp Qualcomm Hexagon HTP (`HTP0`, GGUF
-  with `hexagon` bundled and extracted `ModelParams.hexagonAssetsDir`);
-  other platforms and unbundled configurations throw `LlamaUnsupportedException`.
+  with `hexagon` bundled and extracted `ModelParams.hexagonAssetsDir`).
+  On Linux x64 it selects experimental OpenVINO for GGUF. Unavailable
+  platforms, devices and bundles throw `LlamaUnsupportedException`.
+
+### OpenVINO NPU on Linux x64
+
+[Bundle the OpenVINO sidecar](../platforms/native-build-hooks#package-the-openvino-sidecar-on-linux-x64)
+with `linux-x64: [cpu, openvino]`. Install the Intel NPU kernel driver,
+firmware, user-mode driver and Level Zero loader. Call
+`probeLlamaCppOpenVino(cacheDir: ...)` before loading models. The probe
+reports a typed status, for example `missingDriver`, `deviceAccessDenied`,
+`versionMismatch`, or `foreignRuntime`. The latter means the owner found a
+different OpenVINO, oneTBB, OpenCL-loader or ggml binding, or a conflicting
+plugin layout. A future LiteRT-LM OpenVINO runtime would need to share the
+same runtime files in the same directory to coexist
+([#2456](https://github.com/leehack/llamadart/issues/2456)).
+
+When the probe is available, load GGUF with
+`LlamaCppModelParams(device: ComputeDevice.npu, openVinoCacheDir: ...)`.
+A failed open throws `LlamaOpenVinoUnsupportedException` with the owner
+status and safe detail. `auto` leaves OpenVINO out of device selection.
+Windows x64 has no published sidecar. Lunar Lake and Panther Lake hardware
+qualification is pending ([#2554](https://github.com/leehack/llamadart/issues/2554)).
+
+OpenVINO NPU uses one sequence and refuses speculative decoding, MTP,
+embeddings, reranking, GPU placement and memory fitting, row/tensor split and
+a GPU MoE cache. Keep the Intel distribution license and oneTBB notices with
+the sidecar when distributing an app. See [runtime parameters](../configuration/runtime-parameters)
+for cache and environment settings.
 
 Android llama.cpp refuses GPU loads when a Qualcomm or Imagination (PowerVR)
 proprietary Vulkan device is registered, including loads that prefer another GPU backend.
