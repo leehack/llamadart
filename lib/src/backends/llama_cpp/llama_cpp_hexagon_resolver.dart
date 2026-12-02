@@ -414,21 +414,21 @@ final class LlamaCppHexagonResolver {
       );
     }
 
-    final hostMismatch = _verifyExtractedHostLibrary(
+    final hostFailure = _verifyHostLibrary(
       filePath: hostModule.filePath,
       expectedDigest: manifest.files[hexagonHostLibraryFileName]!,
       label: hexagonHostLibraryFileName,
     );
-    if (hostMismatch != null) {
-      return _manifestMismatchReport(hostMismatch);
+    if (hostFailure != null) {
+      return hostFailure;
     }
-    final primaryMismatch = _verifyExtractedHostLibrary(
+    final primaryFailure = _verifyHostLibrary(
       filePath: runtime.primaryLibraryPath,
       expectedDigest: manifest.files[hexagonPrimaryLibraryFileName]!,
       label: hexagonPrimaryLibraryFileName,
     );
-    if (primaryMismatch != null) {
-      return _manifestMismatchReport(primaryMismatch);
+    if (primaryFailure != null) {
+      return primaryFailure;
     }
 
     final skeletonScan = _scanAndVerifySkeletons(
@@ -562,27 +562,46 @@ final class LlamaCppHexagonResolver {
     }
   }
 
-  String? _verifyExtractedHostLibrary({
+  LlamaCppHexagonResolution? _verifyHostLibrary({
     required String? filePath,
     required String expectedDigest,
     required String label,
   }) {
-    if (filePath == null || filePath.contains('!/')) return null;
-    final entityType = FileSystemEntity.typeSync(filePath, followLinks: false);
+    final file = filePath == null || filePath.contains('!/')
+        ? null
+        : File(filePath);
+    final entityType = file == null
+        ? null
+        : FileSystemEntity.typeSync(file.path, followLinks: false);
     if (entityType == FileSystemEntityType.link) {
-      return 'Extracted $label must not be a symbolic link.';
+      return _manifestMismatchReport(
+        'Extracted $label must not be a symbolic link.',
+      );
     }
-    if (entityType != FileSystemEntityType.file) {
-      return null;
+    if (file == null || entityType != FileSystemEntityType.file) {
+      return LlamaCppHexagonResolution(
+        report: LlamaCppHexagonReport(
+          status: LlamaCppHexagonStatus.runtimeUnsupported,
+          hasHostModule: true,
+          hasFastRpc: true,
+          unsupportedReason:
+              'Could not verify $label SHA-256 from an extracted library. '
+              'Enable JNI library extraction with '
+              'packaging.jniLibs.useLegacyPackaging = true and rebuild the app.',
+        ),
+      );
     }
     try {
-      final digest = fileSha256Sync(File(filePath));
+      final digest = fileSha256Sync(file);
       if (digest != expectedDigest) {
-        return 'Extracted $label SHA-256 disagrees with '
-            '$hexagonAssetManifestFileName.';
+        return _manifestMismatchReport(
+          'Extracted $label SHA-256 disagrees with $hexagonAssetManifestFileName.',
+        );
       }
     } on FileSystemException {
-      return 'Failed to read extracted $label for SHA-256 verification.';
+      return _manifestMismatchReport(
+        'Failed to read extracted $label for SHA-256 verification.',
+      );
     }
     return null;
   }

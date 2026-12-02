@@ -218,9 +218,9 @@ participation is confirmed. For GGUF on Android arm64, experimental Qualcomm
 Hexagon HTP ships as an opt-in sidecar in `llamadart-native v1.1.0-6`. Select
 `hexagon` in `llamadart_native_backends`, then use
 `ComputeDevice.npu` with extracted DSP skeletons and `hexagon-assets.json` passed
-via `ModelParams.hexagonAssetsDir`, and `probeLlamaCppHexagon()` verifies host
-prerequisites. `ComputeDevice.auto` excludes HTP. A release Flutter APK ran
-Qwen3-0.6B Q4_0 on Galaxy S24 (SM8650/v75) and S25 Ultra (SM8750/v79).
+via `ModelParams.hexagonAssetsDir`. `probeLlamaCppHexagon()` requires extracted
+host libraries for SHA-256 verification. `ComputeDevice.auto` excludes HTP. A
+release Flutter APK ran Qwen3-0.6B Q4_0 on Galaxy S24 (SM8650/v75) and S25 Ultra (SM8750/v79).
 Await cooperative disposal before shutdown. Forced native process exit
 can still produce fatal signals. See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
 for Tensor G6 and Qualcomm packaging and verification.

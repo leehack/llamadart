@@ -332,7 +332,8 @@ into the `litert_lm` native runtime family for supported native targets.
 [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
 shows a complete text turn with an app-packaged Tensor G6 dispatch library.
 The guide also shows how to bundle the experimental `hexagon` sidecar for
-Android arm64 GGUF, probe HTP0 and opt into it with `ComputeDevice.npu`.
+Android arm64 GGUF, extract the JNI libraries for digest verification, probe
+HTP0 and opt into it with `ComputeDevice.npu`.
 
 ## Architecture
 

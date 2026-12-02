@@ -265,6 +265,8 @@ or shipping runtimes the app does not use.
   For experimental GGUF Hexagon HTP on Android arm64, opt into the `hexagon` sidecar from `llamadart-native v1.1.0-6` or later and declare `libcdsprpc.so`.
   Set `packaging.jniLibs.useLegacyPackaging = true` and add
   `**/libllamadart.so` and `**/libggml-hexagon.so` to `keepDebugSymbols`.
+  APK-backed host libraries report `runtimeUnsupported` because their digests
+  cannot be verified by the probe.
   Extract the DSP skeletons, `hexagon-assets.json` and `HEXAGON-NOTICES.txt` to
   app-private files. Pass the directory to `probeLlamaCppHexagon()` and
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`.

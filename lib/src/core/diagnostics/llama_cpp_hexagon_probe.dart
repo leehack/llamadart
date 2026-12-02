@@ -10,6 +10,8 @@ import 'llama_cpp_hexagon_probe_stub.dart'
 /// `hexagon-assets.json` (`owner_build_identity` and SHA-256 digests), sets
 /// `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR`, registers the Hexagon
 /// backend once per process, and runs a caught-exception `HTP0` session probe.
+/// Both host libraries must be extracted for SHA-256 verification. An APK-backed
+/// or unresolved host library returns [LlamaCppHexagonStatus.runtimeUnsupported].
 /// Other platforms return [LlamaCppHexagonStatus.unsupportedPlatform].
 Future<LlamaCppHexagonReport> probeLlamaCppHexagon({
   String? hexagonAssetsDir,
