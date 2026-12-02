@@ -57,6 +57,30 @@ SDK roots. Custom server roots and repository trust remain separately configured
 Revert checks the bounded post-edit UTF-8 bytes and refuses a file changed since
 that edit. Changes without a retained snapshot require manual review.
 
+### Model Hub filters
+
+In **Browse** or **On device** (**Downloaded** on Web), use the **GGUF** and
+**LiteRT-LM** chips to narrow results by file format. **Installed only** in
+Browse includes downloaded weights and discovered local files. Open **Filters
+& sort** for modality, hardware fit, capabilities, and ordering. Selecting
+multiple capabilities requires a model to match all of them. The result count
+updates as you change filters. **Reset** clears the search and selections and
+restores **Recommended first**. Filters are kept in memory for the current app
+session. Live Hugging Face repository search has its own results.
+
+**GPU** selects models estimated to fit fully in GPU memory. It uses reported
+GPU diagnostics on native hosts and Studio's browser memory limits on Web.
+**CPU** estimates fit from reported system RAM on native hosts. Models with
+unverified memory fit stay in unfiltered results. **NPU** uses the host's
+verified Android dispatch or Hexagon eligibility for Chat models. Eligibility
+and memory estimates can change with the device, context, and model.
+
+**Recommended first** keeps host recommendations ahead of catalog
+recommendations, followed by other models. Installed models appear first
+within each group. You can also sort by **Installed first**, **Smallest
+first**, **Largest first**, or **Name A–Z**. Models with unknown sizes appear
+last in either size order.
+
 ## Running Locally
 
 Linux WAV playback needs GStreamer's runtime plugins in addition to the build

@@ -4,6 +4,7 @@ import 'dart:async';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio/llamadart_studio.dart';
 import 'package:llamadart_studio/src/widgets/download_activity_bar.dart';
 import 'package:llamadart_studio/src/widgets/model_load_error_banner.dart';
@@ -68,7 +69,7 @@ void main() {
     );
   }
 
-  testWidgets('drafts and visible search survive workspace remounts', (
+  testWidgets('drafts and Model Hub filters survive workspace remounts', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 840));
@@ -89,6 +90,13 @@ void main() {
       'qwen 27b',
     );
     await tester.pumpAndSettle();
+    final format = find.byKey(const Key('model_hub_runtime_liteRtLm'));
+    await tester.tap(format);
+    await tester.pumpAndSettle();
+    expect(
+      deps.modelHubController.state.browseFilters.format,
+      ModelFormat.liteRtLm,
+    );
     final result = tester
         .widget<Text>(find.byKey(const Key('model_hub_result_count')))
         .data;
@@ -111,6 +119,7 @@ void main() {
     await deps.shellController.selectWorkspace(StudioWorkspace.models);
     await tester.pumpAndSettle();
     expect(_text(tester, 'model_hub_search_field'), 'qwen 27b');
+    expect(tester.widget<ChoiceChip>(format).selected, isTrue);
     expect(
       tester.widget<Text>(find.byKey(const Key('model_hub_result_count'))).data,
       result,
@@ -189,8 +198,8 @@ void main() {
     deps.modelHubController.selectCategory(StudioModelCategory.image);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.byKey(const Key('model_hub_filter_toggle')),
-      -100,
+      find.byKey(const Key('model_hub_filter_toggle')).hitTestable(),
+      -60,
       scrollable: find
           .descendant(
             of: find.byType(ModelHubWorkspaceView),
@@ -200,8 +209,9 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('model_hub_filter_toggle')));
     await tester.pumpAndSettle();
-    expect(find.text('Filters & sort (1 active)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('model_hub_reset_compact')));
+    expect(find.text('1 active'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('model_hub_reset')));
+    await tester.tap(find.byKey(const Key('model_hub_reset')));
     await tester.pumpAndSettle();
     expect(deps.modelHubController.state.selectedCategory, isNull);
     expect(tester.takeException(), isNull);

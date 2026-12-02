@@ -71,6 +71,20 @@ class MemoryFitAssessment {
 abstract final class MemoryFitEstimator {
   static const int _gib = 1024 * 1024 * 1024;
   static const int _mib = 1024 * 1024;
+  static const double _usableMemoryFraction = 0.85;
+
+  /// Whether the estimated footprint fits the reported host RAM budget.
+  static bool fitsInSystemRam(
+    MemoryFitAssessment fit, {
+    required int availableBytes,
+    required int totalBytes,
+  }) =>
+      fit.estimatedTotalBytes <=
+      (_systemRamBudget(availableBytes, totalBytes) * _usableMemoryFraction)
+          .round();
+
+  static int _systemRamBudget(int availableBytes, int totalBytes) =>
+      math.max(availableBytes, totalBytes ~/ 2);
 
   /// Estimates memory fit and safe load parameters for a model of
   /// [modelSizeBytes] at [requestedContextSize].
@@ -148,7 +162,7 @@ abstract final class MemoryFitEstimator {
 
     final vramBudget = vramFreeBytes > 0 ? vramFreeBytes : vramTotalBytes;
     final ramBudget = sharedSystemMemory
-        ? math.max(systemRamAvailableBytes, systemRamTotalBytes ~/ 2)
+        ? _systemRamBudget(systemRamAvailableBytes, systemRamTotalBytes)
         : 0;
     final effectiveBudget = vramBudget > 0 && ramBudget > 0
         ? math.min(vramBudget, ramBudget)
@@ -164,7 +178,7 @@ abstract final class MemoryFitEstimator {
       );
     }
 
-    final usableVram = (effectiveBudget * 0.85).round();
+    final usableVram = (effectiveBudget * _usableMemoryFraction).round();
     if (totalEstimated <= usableVram) {
       return MemoryFitAssessment(
         status: MemoryFitStatus.fitsInVram,

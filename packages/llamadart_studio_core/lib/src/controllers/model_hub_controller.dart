@@ -18,6 +18,95 @@ import '../services/discovery/hugging_face_discovery_service.dart';
 import '../services/discovery/memory_fit_estimator.dart';
 import '../services/studio_error_formatter.dart';
 
+/// Capability metadata used to narrow Model Hub results.
+enum ModelHubCapability {
+  /// Image input.
+  vision('Vision'),
+
+  /// Audio input, speech recognition, or speech synthesis.
+  audio('Audio'),
+
+  /// Structured tool calls.
+  tools('Tools'),
+
+  /// Reasoning output.
+  thinking('Thinking'),
+
+  /// Embedding encoders.
+  embeddings('Embeddings'),
+
+  /// Cross-encoder rerankers.
+  reranking('Reranking');
+
+  const ModelHubCapability(this.label);
+
+  /// Label shown in the Model Hub.
+  final String label;
+
+  bool _matches(StudioModelDescriptor model, {required bool isWeb}) =>
+      switch (this) {
+        vision => model.supportsVision,
+        audio =>
+          model.effectiveSupportsAudio(isWeb: isWeb) ||
+              model.supportsSpeechToText ||
+              model.supportsTextToSpeech,
+        tools => model.supportsToolCalling,
+        thinking => model.supportsThinking,
+        embeddings => model.specialty == StudioModelSpecialty.embedding,
+        reranking => model.specialty == StudioModelSpecialty.reranker,
+      };
+}
+
+/// Ordering options for curated and discovered Model Hub models.
+enum ModelHubSort {
+  /// Host recommendations, then catalog recommendations, then other models.
+  recommended('Recommended first'),
+
+  /// Installed models before models that need to be downloaded.
+  installed('Installed first'),
+
+  /// Known sizes from smallest to largest.
+  smallest('Smallest first'),
+
+  /// Known sizes from largest to smallest.
+  largest('Largest first'),
+
+  /// Alphabetical order by model name.
+  name('Name A–Z');
+
+  const ModelHubSort(this.label);
+
+  /// Label shown in the Model Hub.
+  final String label;
+}
+
+/// Session-scoped selections for the Model Hub catalog and local inventory.
+@immutable
+class ModelHubFilters {
+  const ModelHubFilters._({
+    this.capabilities = const {},
+    this.format,
+    this.computeDevice = ComputeDevice.auto,
+    this.installedOnly = false,
+    this.sort = ModelHubSort.recommended,
+  });
+
+  /// Capabilities a model must have.
+  final Set<ModelHubCapability> capabilities;
+
+  /// Selected file format, or null for all formats.
+  final ModelFormat? format;
+
+  /// Selected compute target, or auto for all targets.
+  final ComputeDevice computeDevice;
+
+  /// Whether to require an installed model in Browse.
+  final bool installedOnly;
+
+  /// Selected result ordering.
+  final ModelHubSort sort;
+}
+
 /// Immutable state for the Model Hub & Cache Manager workspace.
 @immutable
 class ModelHubState {
@@ -25,6 +114,7 @@ class ModelHubState {
   const ModelHubState({
     this.selectedCategory,
     this.searchQuery = '',
+    this.browseFilters = const ModelHubFilters._(),
     this.hfResults = const <HuggingFaceRepoHit>[],
     this.expandedRepoId,
     this.expandedRepoFiles = const <StudioModelDescriptor>[],
@@ -45,6 +135,9 @@ class ModelHubState {
 
   /// Search filter or Hugging Face repository query.
   final String searchQuery;
+
+  /// Browse and installed inventory selections for this app session.
+  final ModelHubFilters browseFilters;
 
   /// Live Hugging Face search results.
   final List<HuggingFaceRepoHit> hfResults;
@@ -100,6 +193,7 @@ class ModelHubState {
     StudioModelCategory? selectedCategory,
     bool clearSelectedCategory = false,
     String? searchQuery,
+    ModelHubFilters? browseFilters,
     List<HuggingFaceRepoHit>? hfResults,
     String? expandedRepoId,
     bool clearExpandedRepoId = false,
@@ -123,6 +217,7 @@ class ModelHubState {
           ? null
           : (selectedCategory ?? this.selectedCategory),
       searchQuery: searchQuery ?? this.searchQuery,
+      browseFilters: browseFilters ?? this.browseFilters,
       hfResults: hfResults ?? this.hfResults,
       expandedRepoId: clearExpandedRepoId
           ? null
@@ -459,6 +554,138 @@ class ModelHubController {
     return base
         .where((m) => _matchesSearch(m, s.searchQuery))
         .toList(growable: false);
+  }
+
+  /// Whether [model] is already cached or points to a native local file.
+  bool isInstalled(StudioModelDescriptor model) =>
+      state.cachedModelIds.contains(model.id) ||
+      (!isWeb && model.primarySource(isWeb: false).isLocal);
+
+  /// Applies the Browse filters to curated and discovered models.
+  ///
+  /// The filters intersect, and a model must match every selected capability.
+  List<StudioModelDescriptor> browseModels({
+    Set<ModelHubCapability> capabilities = const {},
+    ModelFormat? format,
+    ComputeDevice computeDevice = ComputeDevice.auto,
+    bool installedOnly = false,
+    ModelHubSort sort = ModelHubSort.recommended,
+  }) {
+    final models = [...filteredCuratedModels(), ...filteredLocalModels()].where(
+      (model) {
+        return (!installedOnly || isInstalled(model)) &&
+            (format == null ||
+                ModelFormat.fromPath(model.filename) == format) &&
+            capabilities.every((c) => c._matches(model, isWeb: isWeb)) &&
+            _matchesComputeFit(model, computeDevice);
+      },
+    ).toList();
+    return models..sort((a, b) {
+      final order = switch (sort) {
+        ModelHubSort.recommended => _compareRecommended(a, b),
+        ModelHubSort.installed => _compareInstalled(a, b),
+        ModelHubSort.smallest || ModelHubSort.largest => _compareSize(
+          a,
+          b,
+          descending: sort == ModelHubSort.largest,
+        ),
+        ModelHubSort.name => 0,
+      };
+      if (order != 0) return order;
+      final byName = a.name.compareTo(b.name);
+      return byName == 0 ? a.id.compareTo(b.id) : byName;
+    });
+  }
+
+  /// Updates the selected Model Hub filters or ordering for this session.
+  void updateBrowseFilters({
+    Set<ModelHubCapability>? capabilities,
+    ModelFormat? format,
+    bool clearFormat = false,
+    ComputeDevice? computeDevice,
+    bool? installedOnly,
+    ModelHubSort? sort,
+  }) {
+    _store.update((s) {
+      final current = s.browseFilters;
+      return s.copyWith(
+        browseFilters: ModelHubFilters._(
+          capabilities: capabilities == null
+              ? current.capabilities
+              : Set.unmodifiable(capabilities),
+          format: clearFormat ? null : format ?? current.format,
+          computeDevice: computeDevice ?? current.computeDevice,
+          installedOnly: installedOnly ?? current.installedOnly,
+          sort: sort ?? current.sort,
+        ),
+      );
+    });
+  }
+
+  /// Clears Model Hub catalog search and restores default filters and ordering.
+  void resetBrowseFilters() => _store.update(
+    (s) => s.copyWith(
+      clearSelectedCategory: true,
+      searchQuery: '',
+      browseFilters: const ModelHubFilters._(),
+    ),
+  );
+
+  bool _matchesComputeFit(StudioModelDescriptor model, ComputeDevice device) {
+    if (device == ComputeDevice.auto) return true;
+    if (modelUnavailableReason(model) != null) return false;
+    if (device == ComputeDevice.npu) {
+      return !isWeb &&
+          model.category == StudioModelCategory.chat &&
+          androidNpu.reasonForModel(model) == null;
+    }
+    if (StudioAndroidNpu.isNpuModel(model)) return false;
+
+    final runtime = runtimeStore.state;
+    if (device == ComputeDevice.cpu) {
+      return !isWeb &&
+          model.effectiveSizeBytes(isWeb: false) > 0 &&
+          MemoryFitEstimator.fitsInSystemRam(
+            evaluateFit(model),
+            availableBytes: runtime.systemRamAvailableBytes,
+            totalBytes: runtime.systemRamTotalBytes,
+          );
+    }
+    if (ModelFormat.fromPath(model.filename) == null) return false;
+    final reportsGpu = runtime.gpuDevices.isEmpty
+        ? runtime.vramFreeBytes > 0 || runtime.vramTotalBytes > 0
+        : runtime.gpuDevices.any(
+            (device) =>
+                device.type == GpuDeviceType.discreteGpu ||
+                device.type == GpuDeviceType.integratedGpu,
+          );
+    return (isWeb || reportsGpu) &&
+        evaluateFit(model).status == MemoryFitStatus.fitsInVram;
+  }
+
+  int _compareRecommended(StudioModelDescriptor a, StudioModelDescriptor b) {
+    int priority(StudioModelDescriptor model) {
+      if (hostRecommendationBadge(model) != null) return 2;
+      return model.isRecommended ? 1 : 0;
+    }
+
+    final byRecommendation = priority(b).compareTo(priority(a));
+    return byRecommendation == 0 ? _compareInstalled(a, b) : byRecommendation;
+  }
+
+  int _compareInstalled(StudioModelDescriptor a, StudioModelDescriptor b) =>
+      (isInstalled(b) ? 1 : 0).compareTo(isInstalled(a) ? 1 : 0);
+
+  int _compareSize(
+    StudioModelDescriptor a,
+    StudioModelDescriptor b, {
+    required bool descending,
+  }) {
+    final aBytes = a.effectiveSizeBytes(isWeb: isWeb);
+    final bBytes = b.effectiveSizeBytes(isWeb: isWeb);
+    if (aBytes <= 0) return bBytes <= 0 ? 0 : 1;
+    if (bBytes <= 0) return -1;
+    return descending ? bBytes.compareTo(aBytes) : aBytes.compareTo(bBytes);
   }
 
   static bool _matchesSearch(StudioModelDescriptor model, String query) {

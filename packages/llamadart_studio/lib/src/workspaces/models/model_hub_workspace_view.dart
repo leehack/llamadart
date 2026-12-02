@@ -40,8 +40,6 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
   }
 
   _ModelHubSection _section = _ModelHubSection.browse;
-  _ModelCapability _capability = _ModelCapability.any;
-  _ModelSort _sort = _ModelSort.recommended;
 
   void _updateDiscovery(VoidCallback update) => setState(update);
 
@@ -262,7 +260,7 @@ class _ModelHubWorkspaceViewState extends State<ModelHubWorkspaceView> {
           children: models.map((StudioModelDescriptor model) {
             final fit = deps.modelHubController.evaluateFit(model);
             final progress = hubState.downloadsByModelId[model.id];
-            final isCached = _isOnDevice(model, hubState);
+            final isCached = deps.modelHubController.isInstalled(model);
             final isActiveChat =
                 runtime.activeDescriptor?.id == model.id && runtime.isReady;
 
