@@ -74,7 +74,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test CI selection
-        run: python3 -m unittest discover -s test/ci -p 'test_*.py'
+        run: |
+          python3 -B - <<'PY'
+          import pathlib, sys, unittest
+
+          suite = unittest.TestSuite()
+          # test_genkit_release.py replays release_genkit_on_prep_merge.yml with
+          # Dart and runs via test/unit/tooling/genkit_release_routing_test.dart
+          # in the Dart-equipped VM and Markdown lanes.
+          for path in sorted(pathlib.Path('test/ci').glob('test_*.py')):
+              if path.name == 'test_genkit_release.py':
+                  continue
+              suite.addTests(
+                  unittest.TestLoader().discover('test/ci', pattern=path.name)
+              )
+          if suite.countTestCases() == 0:
+              sys.exit('No test/ci suites discovered')
+          result = unittest.TextTestRunner().run(suite)
+          sys.exit(0 if result.wasSuccessful() else 1)
+          PY
       - name: Check whether PR test-suite probe needs Dart
         id: preflight
         run: python3 tool/ci/select_jobs.py preflight

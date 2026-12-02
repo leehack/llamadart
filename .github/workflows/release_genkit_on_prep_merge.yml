@@ -101,6 +101,11 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           persist-credentials: false
 
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.13.1
+
       - name: Validate release state
         id: release
         env:
@@ -113,31 +118,28 @@ jobs:
           source "$GITHUB_WORKSPACE/tool/release/genkit_release_helpers.sh"
           release_validate_wait_settings
 
+          if [[ -n "$BRANCH_VERSION" ]]; then
+            version="$(
+              dart "$GITHUB_WORKSPACE/tool/release/check_genkit_prep.dart" \
+                --print-version \
+                "release/genkit_llamadart-v$BRANCH_VERSION"
+            )"
+          else
+            version="$(
+              dart "$GITHUB_WORKSPACE/tool/release/check_genkit_prep.dart" \
+                --print-version \
+                --label-only
+            )"
+          fi
+
           cd packages/genkit_llamadart
           package_name="$(awk '/^name:[[:space:]]*/ {print $2; exit}' pubspec.yaml)"
-          version="$(awk '/^version:[[:space:]]*/ {print $2; exit}' pubspec.yaml)"
           if [[ ! "$package_name" =~ ^[a-z0-9_]+$ ]]; then
             echo "Unsupported package name: ${package_name:-<missing>}" >&2
             exit 1
           fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Unsupported release version: ${version:-<missing>}" >&2
-            exit 1
-          fi
-          if [[ -n "$BRANCH_VERSION" && "$BRANCH_VERSION" != "$version" ]]; then
-            echo "Release branch version $BRANCH_VERSION does not match pubspec version $version." >&2
-            exit 1
-          fi
-
-          first_heading="$(awk '/^## / {print; exit}' CHANGELOG.md)"
-          read -r marker changelog_version separator changelog_date extra <<< "$first_heading"
-          if [[ "$marker" != "##" ||
-            "$changelog_version" != "$version" ||
-            "$separator" != "-" ||
-            ! "$changelog_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ||
-            -n "${extra:-}" ]]; then
-            echo "CHANGELOG.md must start with: ## $version - YYYY-MM-DD" >&2
-            echo "Found: ${first_heading:-<none>}" >&2
             exit 1
           fi
 

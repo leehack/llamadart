@@ -132,7 +132,10 @@ Genkit prep may modify **only** its existing `pubspec.yaml` and `CHANGELOG.md`.
 The branch version must match the manifest and dated changelog heading. Review
 the **Genkit prep version and changelog** check before merging a same-repository
 `release/genkit_llamadart-vX.Y.Z` PR. For a prep routed by label alone, confirm
-the manifest version and dated changelog heading by hand.
+the manifest version and dated changelog heading by hand. After merge,
+`release_genkit_on_prep_merge.yml` validates the checked-out merge commit with
+the same strict version and dated-changelog checker for both versioned and
+label-only preps before creating a tag or dispatching publication.
 
 A conflicting existing tag, failed HTTP lookup, partial file-list API failure,
 fork prep or invalid wait setting stops before mutation. Retry reuses a tag only
