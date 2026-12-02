@@ -1754,7 +1754,7 @@ class LiteRtLmBackend
   void _validateContextParams(ModelParams params) {
     final requested = _explicitBackendName(params);
     if (requested == 'npu') {
-      throw UnsupportedError('LiteRT-LM web does not support NPU backend.');
+      throw _liteRtLmWebNpuPreferenceUnsupported();
     }
     if (requested != null && requested != _activeBackend) {
       throw ArgumentError(
@@ -2358,6 +2358,13 @@ void liteRtLmWebCheckLoad(ModelParams params, {String? preferredBackend}) {
   _liteRtLmWebDeviceBackendName(params, preferredBackend);
 }
 
+LlamaUnsupportedException _liteRtLmWebNpuPreferenceUnsupported() =>
+    LlamaUnsupportedException(
+      'LiteRtLmBackendPreference.npu is not available for LiteRT-LM on the '
+      'Web, which runs on the CPU or WebGPU; only LiteRT-LM on Android has '
+      'an NPU backend. Use ModelParams.device auto, cpu or gpu.',
+    );
+
 /// The LiteRT-LM Web backend, `cpu` or `gpu`, that [params] selects on a
 /// backend with the deprecated [preferredBackend].
 String liteRtLmWebBackendName(ModelParams params, {String? preferredBackend}) {
@@ -2368,11 +2375,7 @@ String liteRtLmWebBackendName(ModelParams params, {String? preferredBackend}) {
   final explicit = preferredBackend ?? params.liteRtLmBackend.nativeName;
   if (explicit != null) {
     if (explicit == 'npu') {
-      throw LlamaUnsupportedException(
-        'LiteRtLmBackendPreference.npu is not available for LiteRT-LM on the '
-        'Web, which runs on the CPU or WebGPU; only LiteRT-LM on Android has '
-        'an NPU backend. Use ModelParams.device auto, cpu or gpu.',
-      );
+      throw _liteRtLmWebNpuPreferenceUnsupported();
     }
     return explicit;
   }

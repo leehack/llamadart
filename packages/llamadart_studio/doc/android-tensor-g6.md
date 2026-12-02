@@ -41,7 +41,8 @@ With the Android SDK configured, run `flutter pub get` from Studio and
 dispatch bytes and simulate the Android host and system library loader.
 
 After device approval, run the following on the Pixel 11 Pro XL with the
-candidate from [#2398](https://github.com/leehack/llamadart/issues/2398).
+placement ABI 1 runtime (`litert-lm-native` `v0.20.0-1` and
+[#2473](https://github.com/leehack/llamadart/pull/2473)).
 
 ```sh
 adb -s "$XL_SERIAL" shell getprop ro.soc.model

@@ -1775,7 +1775,7 @@ class LiteRtLmService {
             clear:
                 error is LlamaUnsupportedException ||
                 (error is LiteRtLmEngineCreateError &&
-                    modelParams.device == ComputeDevice.npu),
+                    engineBackend == liteRtLmNpuBackend),
           );
         }
         rethrow;
@@ -1903,15 +1903,23 @@ class LiteRtLmService {
         cacheHint = '';
       }
       final device = modelParams.device;
-      if (device != ComputeDevice.gpu && device != ComputeDevice.npu) {
+      final explicitNpu = backend == liteRtLmNpuBackend;
+      if (device != ComputeDevice.gpu &&
+          device != ComputeDevice.npu &&
+          !explicitNpu) {
         Error.throwWithStackTrace(
           LlamaModelException('${error.message}$cacheHint'),
           stackTrace,
         );
       }
+      final requested = device == ComputeDevice.auto
+          ? (modelParams.liteRtLmBackend == LiteRtLmBackendPreference.npu
+                ? 'LiteRtLmBackendPreference.npu'
+                : 'LiteRtLmBackend(preferredBackend: $backend)')
+          : 'ComputeDevice.${device.name}';
       Error.throwWithStackTrace(
         LlamaUnsupportedException(
-          'ComputeDevice.${device.name} was requested, but LiteRT-LM could '
+          '$requested was requested, but LiteRT-LM could '
           'not create a $backend engine on ${Platform.operatingSystem}. '
           'Either the $backend backend cannot start here or the model file '
           'cannot be loaded, and the runtime may not say which. '
@@ -2365,6 +2373,9 @@ class LiteRtLmService {
     liteRtLmEnsureNativeBackendSupported(requestedBackend);
     final available = getAvailableBackendInfo();
     if (!available.contains(requestedBackend)) {
+      if (requestedBackend == liteRtLmNpuBackend) {
+        liteRtLmEnsureDeviceAvailable(ComputeDevice.npu);
+      }
       throw ArgumentError(
         'LiteRtLmBackend backend $requestedBackend is not available on '
         '${Platform.operatingSystem}. Available LiteRT-LM backends: '
