@@ -57,6 +57,10 @@ modalities and speculative strategies before offering them.
     measurement, set `GenerationParams(maxTokens: 0, reusePromptPrefix: false)`,
     drain the stream, and read `getPerformanceContext().promptEvalTokens`.
     Speculation, Web and LiteRT-LM throw `LlamaUnsupportedException`.
+  - `engine.generateInfill(prefix:, suffix:)` for FIM completion on native
+    llama.cpp decoder-only FIM GGUFs (`supportsInfill`). Speculation, Mirostat,
+    `GenerationParams.grammar`, Web and LiteRT-LM throw
+    `LlamaUnsupportedException`.
 - Opt in with the portable `LlamaBackend.withTextHistory()` factory, or the
   direct Web `LiteRtLmBackend.withTextHistory()` factory, for ordered
   system/user/assistant text through
@@ -455,6 +459,17 @@ Future<Ticket> classify(LlamaEngine engine, String text) {
 }
 ```
 
+Fill-in-the-middle infill completion:
+```dart
+import 'package:llamadart/llamadart.dart';
+Future<String> infill(LlamaEngine e) => e.generateInfill(
+  prefix: 'int add(int a, int b) {\n  ',
+  suffix: '\n}\n',
+  extraContext: const [LlamaInfillContextChunk(filename: 'a.dart', text: '// sum\n')],
+  pattern: LlamaInfillPattern.prefixSuffixMiddle,
+  params: const GenerationParams(maxTokens: 32, temp: 0),
+).join();
+```
 ## More
 
 - Generation and streaming: https://llamadart.leehack.com/docs/guides/generation-and-streaming

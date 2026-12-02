@@ -175,6 +175,16 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// `LlamaUnsupportedException`.
   final bool supportsTokenPromptGeneration;
 
+  /// Whether the loaded model supports fill-in-the-middle (infill) completion.
+  ///
+  /// Built-in support requires a native llama.cpp decoder-only GGUF whose
+  /// vocabulary defines `fim_pre`, `fim_suf`, and `fim_mid` tokens as well as
+  /// at least one end-of-generation (`eot` or `eos`) token. Requests that enable
+  /// speculative decoding, Mirostat, or a non-empty `GenerationParams.grammar`
+  /// (including lazy and `thinkingBudget`-wrapped grammars) still throw
+  /// `LlamaUnsupportedException`.
+  final bool supportsInfill;
+
   /// The strategies that [GenerationParams.speculativeDecodingConfig] can use.
   ///
   /// [SpeculativeDecodingStrategy.backendDefault] also stands for the
@@ -231,6 +241,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.samplerControls = const {},
     this.supportsTokenLogprobs = false,
     this.supportsTokenPromptGeneration = false,
+    this.supportsInfill = false,
     this.speculativeDecodingStrategies = const <SpeculativeDecodingStrategy>{},
     this.toolResultMedia = const <LlamaToolResultMedia>{},
   });

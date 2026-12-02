@@ -40,6 +40,7 @@ import '../models/inference/embedding.dart';
 import '../models/inference/reranking.dart';
 import '../models/inference/generation_params.dart';
 import '../models/inference/generation_usage.dart';
+import '../models/inference/infill_request.dart';
 import '../models/inference/next_token_scores.dart';
 import '../models/inference/state_identity.dart';
 import '../models/inference/structured_output.dart';
@@ -333,6 +334,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       supportsTokenPromptGeneration:
           candidate is BackendTokenPromptGeneration &&
           generation.tokenPromptGeneration,
+      supportsInfill: candidate is BackendInfillGeneration && generation.infill,
       speculativeDecodingStrategies: Set.unmodifiable(
         generation.speculativeDecodingStrategies,
       ),
@@ -2667,9 +2669,70 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     );
   }
 
+  /// Streams a fill-in-the-middle completion between [prefix] and [suffix].
+  ///
+  /// Requires a loaded native llama.cpp decoder-only model whose vocabulary
+  /// defines FIM prefix, suffix, and middle tokens as well as at least one
+  /// end-of-generation (`eot` or `eos`) token
+  /// ([LlamaEngineCapabilities.supportsInfill]). Tokenizes [prefix], [suffix],
+  /// [repositoryName], [filename], and [extraContext] literally without parsing
+  /// special-token text, and snapshots [extraContext] at call time. Applies
+  /// `llama_sampler_init_infill` after candidate filtering and before final
+  /// token selection.
+  ///
+  /// Keeping candidate filtering enabled (such as the default `topK: 40`) is
+  /// recommended on large vocabularies: disabling all candidate filters
+  /// (`topK: 0`, `topP: 1.0`, `minP: 0.0`) can make infill prefix-merging very
+  /// slow. At `temp <= 0`, `llama_sampler_init_temp(0)` leaves a single finite
+  /// candidate so infill prefix-merging has no effect; when `temp > 0`, the
+  /// sampler's forced-EOT fallback can still emit EOT/EOS even when `logitBias`
+  /// or `ignoreEos` suppresses end-of-generation tokens.
+  ///
+  /// Throws [LlamaUnsupportedException] on the stream when the backend,
+  /// runtime, model, or [params] (speculative decoding, Mirostat, or a
+  /// non-empty `GenerationParams.grammar`, including lazy grammars and grammars
+  /// combined with `thinkingBudget`, because `llama_sampler_init_infill` can
+  /// force an EOT/EOS token that a grammar rejects) does not support infill.
+  /// Throws [LlamaContextException] when the framed prompt exceeds context
+  /// size.
+  Stream<String> generateInfill({
+    required String prefix,
+    required String suffix,
+    List<LlamaInfillContextChunk> extraContext =
+        const <LlamaInfillContextChunk>[],
+    String? repositoryName,
+    String? filename,
+    LlamaInfillPattern pattern = LlamaInfillPattern.prefixSuffixMiddle,
+    GenerationParams params = const GenerationParams(),
+  }) {
+    final snapshot = List<LlamaInfillContextChunk>.unmodifiable(extraContext);
+    return _generateRaw(
+      null,
+      infill: _InfillRequest(
+        prefix: prefix,
+        suffix: suffix,
+        extraContext: snapshot,
+        repositoryName: repositoryName,
+        filename: filename,
+        pattern: pattern,
+      ),
+      params: params,
+      operation: observers.isEmpty
+          ? null
+          : LlamaInfillOperation(
+              model: _observedModel,
+              runtime: _observedRuntime,
+              extraContextCount: snapshot.length,
+              pattern: pattern,
+              params: params,
+            ),
+    );
+  }
+
   Stream<String> _generateRaw(
     String? prompt, {
     List<int>? tokenIds,
+    _InfillRequest? infill,
     required GenerationParams params,
     required LlamaOperation? operation,
     List<LlamaContentPart>? parts,
@@ -2692,6 +2755,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       final stream = _generate(
         prompt,
         tokenIds: tokenIds,
+        infill: infill,
         params: params,
         parts: parts,
         onLimit: recordLimit,
@@ -2755,6 +2819,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   Stream<String> _generate(
     String? prompt, {
     List<int>? tokenIds,
+    _InfillRequest? infill,
     GenerationParams params = const GenerationParams(),
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
@@ -2771,7 +2836,46 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     var reachedBackend = false;
     try {
       final candidate = backend;
-      if (tokenIds != null) {
+      if (infill != null) {
+        final supported =
+            candidate is BackendInfillGeneration &&
+            (await _generationCapabilities()).infill;
+        if (request.isCancelled()) return;
+        if (_modelEpoch != requestEpoch) {
+          throw LlamaStateException(
+            'The model changed during generation setup.',
+          );
+        }
+        if (!supported) {
+          throw LlamaUnsupportedException(
+            '${await _backendNameOf(candidate)} does not support '
+            'fill-in-the-middle (infill) completion. Built-in support '
+            'requires native llama.cpp with a decoder-only FIM model.',
+          );
+        }
+        if (params.isSpeculativeDecodingEnabled) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion does not support '
+            'speculative decoding. Disable it in GenerationParams.',
+          );
+        }
+        if (params.mirostat != 0) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion does not support '
+            'Mirostat sampling. Set GenerationParams.mirostat to 0.',
+          );
+        }
+        if (params.grammar?.isNotEmpty ?? false) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion does not support '
+            'grammar-constrained decoding (GenerationParams.grammar, including '
+            'lazy grammars and grammars wrapped by thinkingBudget): '
+            'llama_sampler_init_infill can force an EOT/EOS token that a '
+            'grammar rejects. Remove GenerationParams.grammar or use '
+            'LlamaEngine.generate without the infill sampler.',
+          );
+        }
+      } else if (tokenIds != null) {
         final supported =
             candidate is BackendTokenPromptGeneration &&
             (await _generationCapabilities()).tokenPromptGeneration;
@@ -2798,7 +2902,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         await _rejectUnsupportedVideoInput(parts ?? const <LlamaContentPart>[]);
       }
       if (request.isCancelled()) return;
-      final draftParams = tokenIds == null
+      final draftParams = tokenIds == null && infill == null
           ? await _resolveDraftModel(params, request)
           : params;
       if (draftParams == null) return;
@@ -2832,7 +2936,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             'The loaded runtime no longer supports grammar with prompt penalties.',
           );
         }
-        final stream = tokenIds != null
+        final stream = infill != null
+            ? (candidate as BackendInfillGeneration).generateInfill(
+                requestContext,
+                prefix: infill.prefix,
+                suffix: infill.suffix,
+                extraContext: infill.extraContext,
+                repositoryName: infill.repositoryName,
+                filename: infill.filename,
+                pattern: infill.pattern,
+                params: resolvedParams,
+              )
+            : tokenIds != null
             ? (candidate as BackendTokenPromptGeneration).generateFromTokens(
                 requestContext,
                 tokenIds,
@@ -4774,16 +4889,17 @@ final Expando<BackendGenerationLimit> _rawGenerationLimits =
 final Expando<List<LlamaGeneratedTokenLogprobs>> _rawTokenLogprobs =
     Expando<List<LlamaGeneratedTokenLogprobs>>();
 
-/// The runtime-reported limit of a completed [LlamaEngine.generate] stream.
+/// The runtime-reported limit of a completed [LlamaEngine.generate],
+/// [LlamaEngine.generateFromTokens], or [LlamaEngine.generateInfill] stream.
 ///
 /// Inspect the original stream after it closes. Null means no reliable limit
 /// was reported; cancellation and errors never publish a limit here.
 BackendGenerationLimit? rawGenerationLimit(Stream<String> generation) =>
     _rawGenerationLimits[generation];
 
-/// The token log-probabilities of a [LlamaEngine.generate] or
-/// [LlamaEngine.generateFromTokens] stream that set
-/// `GenerationParams.topLogprobs`, or null for any other stream.
+/// The token log-probabilities of a [LlamaEngine.generate],
+/// [LlamaEngine.generateFromTokens], or [LlamaEngine.generateInfill] stream
+/// that set `GenerationParams.topLogprobs`, or null for any other stream.
 ///
 /// Read the original stream's list while it runs: it grows as bytes arrive,
 /// in generation order, and holds every generated token once the stream is
@@ -5271,4 +5387,22 @@ class _LinkedCancelToken extends ModelDownloadCancelToken {
 
   @override
   bool get isCancelled => super.isCancelled || _checks.any((check) => check());
+}
+
+final class _InfillRequest {
+  const _InfillRequest({
+    required this.prefix,
+    required this.suffix,
+    required this.extraContext,
+    required this.repositoryName,
+    required this.filename,
+    required this.pattern,
+  });
+
+  final String prefix;
+  final String suffix;
+  final List<LlamaInfillContextChunk> extraContext;
+  final String? repositoryName;
+  final String? filename;
+  final LlamaInfillPattern pattern;
 }

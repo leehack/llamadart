@@ -4,10 +4,11 @@ sidebar_label: Generation and streaming
 description: Stream tokens with generate, create and ChatSession; use structured JSON output, thinking budgets, operation observers, cancellation and tokenization helpers.
 ---
 
-`llamadart` exposes four generation entry points:
+`llamadart` exposes five generation entry points:
 
 - `engine.generate(prompt)` for raw prompt strings.
 - `engine.generateFromTokens(ids)` for exact token ID prompts.
+- `engine.generateInfill(prefix: ..., suffix: ...)` for fill-in-the-middle (FIM) completion on native FIM GGUFs.
 - `engine.create(messages)` for stateless, chat-template aware completions.
 - `ChatSession.create(parts)` for stateful, multi-turn chat with automatic
   history management.
@@ -18,6 +19,7 @@ description: Stream tokens with generate, create and ChatSession; use structured
 | --- | --- | --- | --- |
 | `engine.generate(prompt)` | No | No | You already rendered the final raw prompt, or you are benchmarking, testing prefix-cache/state flows, or doing other low-level runtime work. |
 | `engine.generateFromTokens(ids)` | No | No | You already have model vocabulary IDs or need to prefill an exact number of tokens. |
+| `engine.generateInfill(prefix: ..., suffix: ...)` | No | No | You need fill-in-the-middle code completion on a native llama.cpp FIM GGUF with literal tokenization and optional repository context. |
 | `engine.create(messages)` | Yes | No | You have the complete `List<LlamaChatMessage>` for each request, such as an OpenAI-compatible server, a one-shot completion, or an app that owns its transcript. |
 | `ChatSession.create(parts)` | Yes | Yes | You are building a multi-turn chat UI/CLI and want the SDK to append user/assistant turns, apply the system prompt, and trim history as the context grows. |
 
@@ -92,6 +94,63 @@ can avoid work. Observer usage reports the total prompt and cached token counts.
 `getPerformanceContext().promptEvalTokens` counts the IDs actually evaluated,
 including a final ID recomputed after an exact state load. Keep warmups,
 repeats and result aggregation in your app.
+
+## Fill-in-the-middle (infill)
+
+Check `(await engine.capabilities).supportsInfill` after load. The built-in
+path requires a native llama.cpp decoder-only GGUF whose vocabulary defines
+`fim_pre`, `fim_suf`, and `fim_mid` tokens as well as at least one
+end-of-generation (`eot` or `eos`) token.
+
+```dart
+if ((await engine.capabilities).supportsInfill) {
+  final middle = await engine.generateInfill(
+    prefix: 'int add(int a, int b) {\n  ',
+    suffix: '\n}\n',
+    extraContext: const [
+      LlamaInfillContextChunk(
+        filename: 'math_docs.dart',
+        text: '/// Returns the sum of two integers.\n',
+      ),
+    ],
+    filename: 'math.dart',
+    pattern: LlamaInfillPattern.prefixSuffixMiddle,
+    params: const GenerationParams(maxTokens: 32, temp: 0),
+  ).join();
+}
+```
+
+The engine tokenizes `prefix`, `suffix`, `repositoryName`, `filename`, and
+`extraContext` chunks literally (`parseSpecial: false`) so source code
+containing strings like `<|fim_prefix|>` or `</s>` cannot inject control
+tokens, and snapshots `extraContext` at call time.
+
+- **Framing:** `LlamaInfillPattern.prefixSuffixMiddle` (default) orders
+  `prefix`, `suffix`, then middle; `LlamaInfillPattern.suffixPrefixMiddle`
+  orders `suffix`, `prefix`, then middle. When `fim_rep` / `fim_sep` tokens are
+  defined, `repositoryName`, `filename`, and `extraContext` use them; otherwise
+  chunks fall back to `\n\n--- snippet ---\n\n` separators (omitted when
+  neither `extraContext` nor `repositoryName`/`filename` is set).
+- **Sampler & performance:** `llama_sampler_init_infill` runs after candidate
+  filtering (`topK`, `topP`, `minP`, `temp`) and before final selection
+  (`greedy`/`dist`). Keeping candidate filtering enabled (such as the default
+  `topK: 40`) is recommended on large vocabularies because disabling all
+  candidate filters (`topK: 0`, `topP: 1.0`, `minP: 0.0`) can make infill
+  prefix-merging slow. At `temp <= 0`, `llama_sampler_init_temp(0)` leaves a
+  single finite candidate so infill prefix-merging has no effect; when
+  `temp > 0`, the sampler's forced-EOT fallback can emit `eot`/`eos` even when
+  `logitBias` or `ignoreEos` suppresses end-of-generation tokens.
+- **Refusals & limits:** WebGPU, LiteRT-LM, non-FIM or encoder-only models,
+  models without `eot`/`eos`, older runtimes without infill symbols, speculative
+  decoding, Mirostat, and grammar-constrained decoding
+  (`GenerationParams.grammar` — strict, lazy, or combined with
+  `thinkingBudget`, because `llama_sampler_init_infill` can force EOT/EOS that
+  a grammar rejects; use `engine.generate` with explicit FIM tokens if
+  grammar-constrained FIM is needed without the infill sampler) throw
+  `LlamaUnsupportedException` on the stream before mutating KV state.
+  Invalid parameters (such as `maxTokens < 0`) throw `LlamaArgumentException`,
+  prompt overflow throws `LlamaContextException` before resetting KV state, and
+  `maxTokens: 0` runs prefill without sampling.
 
 ## Eager task handles
 
@@ -327,9 +386,12 @@ when the native handle is reused.
 
 Pass observers to `LlamaEngine` to trace, measure or log its work. An observer
 sees chat completions (`create`, `createStructuredJson` and
-`ChatSession.create`), `generate`, `generateFromTokens`, `embed`, `embedBatch`
-and model loads. Token prompts report `LlamaTokenCompletionOperation`, which
-exposes `promptTokenCount` and delivers text through `onText`.
+`ChatSession.create`), `generate`, `generateFromTokens`, `generateInfill`,
+`embed`, `embedBatch` and model loads. Token prompts report
+`LlamaTokenCompletionOperation`, which exposes `promptTokenCount` and delivers
+text through `onText`. Infill requests report `LlamaInfillOperation`, which
+exposes `extraContextCount`, `pattern`, and `params` (without raw code or
+filenames) and delivers text through `onText`.
 
 ```dart
 final class TimingObserver extends LlamaEngineObserver {
@@ -338,7 +400,8 @@ final class TimingObserver extends LlamaEngineObserver {
     final name = switch (operation) {
       LlamaChatOperation() => 'chat',
       LlamaTextCompletionOperation() ||
-      LlamaTokenCompletionOperation() => 'text_completion',
+      LlamaTokenCompletionOperation() ||
+      LlamaInfillOperation() => 'text_completion',
       LlamaEmbeddingsOperation() => 'embeddings',
       LlamaModelLoadOperation() => 'model_load',
       _ => 'other',

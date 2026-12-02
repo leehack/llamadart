@@ -105,6 +105,7 @@ void main(List<String> arguments) {
       final capabilities = service.generationCapabilities(1);
       _check(capabilities.thinkingBudget, isTrue);
       _check(capabilities.tokenPromptGeneration, isFalse);
+      _check(capabilities.infill, isFalse);
       _check(_read(service, '_reasoningBudgetApiLookupAttempted'), isTrue);
       final api = _read(service, '_reasoningBudgetApi');
       _check(api, isNotNull);
