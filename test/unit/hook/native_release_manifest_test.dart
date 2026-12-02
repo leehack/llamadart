@@ -16,6 +16,15 @@ const _cudaSidecar = {
   'sha256': 'aa',
 };
 
+const _hexagonSidecar = {
+  'module': 'backend-hexagon',
+  'platform': 'android',
+  'arch': 'arm64',
+  'backend': 'hexagon',
+  'file': 'llamadart-native-android-arm64-hexagon-$_tag.tar.gz',
+  'sha256': 'bb',
+};
+
 const _core = {
   'module': 'core',
   'platform': 'windows',
@@ -73,7 +82,8 @@ void main() {
     expect(manifest.sidecarFor(bundle: 'windows-x64', backend: 'hip'), isNull);
   });
 
-  test('contract 2 publishes Windows x64 CUDA only as a sidecar', () {
+  test('contract 2 publishes Windows x64 CUDA and Android arm64 Hexagon '
+      'only as sidecars', () {
     final contract2 = _parse({'hook_contract_version': 2});
     final contract1 = _parse({'hook_contract_version': 1});
 
@@ -82,7 +92,21 @@ void main() {
       isTrue,
     );
     expect(
+      contract2.publishesOnlyAsSidecar(
+        bundle: 'android-arm64',
+        backend: 'hexagon',
+      ),
+      isTrue,
+    );
+    expect(
       contract2.publishesOnlyAsSidecar(bundle: 'linux-x64', backend: 'cuda'),
+      isFalse,
+    );
+    expect(
+      contract2.publishesOnlyAsSidecar(
+        bundle: 'android-x64',
+        backend: 'hexagon',
+      ),
       isFalse,
     );
     expect(
@@ -93,8 +117,42 @@ void main() {
       isFalse,
     );
     expect(
+      contract2.publishesOnlyAsSidecar(
+        bundle: 'android-arm64',
+        backend: 'vulkan',
+      ),
+      isFalse,
+    );
+    expect(
       contract1.publishesOnlyAsSidecar(bundle: 'windows-x64', backend: 'cuda'),
       isFalse,
+    );
+    expect(
+      contract1.publishesOnlyAsSidecar(
+        bundle: 'android-arm64',
+        backend: 'hexagon',
+      ),
+      isFalse,
+    );
+  });
+
+  test('reads a contract 2 android-arm64 hexagon backend sidecar', () {
+    final manifest = _parse({
+      'hook_contract_version': 2,
+      'artifacts': [_core, _hexagonSidecar],
+    });
+
+    final sidecar = manifest.sidecarFor(
+      bundle: 'android-arm64',
+      backend: 'hexagon',
+    );
+    expect(sidecar, isNotNull);
+    expect(sidecar!.archive, 'android-arm64-hexagon');
+    expect(sidecar.bundle, 'android-arm64');
+    expect(sidecar.backend, 'hexagon');
+    expect(
+      manifest.sidecarFor(bundle: 'android-x64', backend: 'hexagon'),
+      isNull,
     );
   });
 

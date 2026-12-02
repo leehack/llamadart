@@ -6,6 +6,7 @@ import 'dart:ffi';
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:test/test.dart';
 
@@ -13,7 +14,10 @@ import '../../../support/load_check_agreement.dart';
 import 'engine_test.dart' show MockLlamaBackend;
 
 void main() {
-  tearDown(() => debugLiteRtLmAbiOverride = null);
+  tearDown(() {
+    debugLiteRtLmAbiOverride = null;
+    debugLlamaCppAbiOverride = null;
+  });
 
   var llamaCppStarts = 0;
   LlamaBackend countingLlamaCpp() {
@@ -102,23 +106,48 @@ void main() {
       );
     });
 
-    test('rejects an explicit NPU off Android for either runtime', () async {
-      debugLiteRtLmAbiOverride = Abi.macosArm64;
-      const npu = ModelParams(device: ComputeDevice.npu);
+    test('rejects an explicit NPU off Android arm64 for either runtime and '
+        'accepts GGUF NPU on Android arm64 before native discovery', () async {
+      for (final abi in [Abi.macosArm64, Abi.androidX64]) {
+        debugLiteRtLmAbiOverride = abi;
+        debugLlamaCppAbiOverride = abi;
+        const npu = ModelParams(device: ComputeDevice.npu);
 
-      final ggufNpu = await check(gguf, params: npu);
-      expect(ggufNpu.status, LlamaLoadCheckStatus.unsupported);
-      expect(ggufNpu.reason, contains('not available for llama.cpp'));
+        final ggufNpu = await check(gguf, params: npu);
+        expect(
+          ggufNpu.status,
+          LlamaLoadCheckStatus.unsupported,
+          reason: '$abi',
+        );
+        expect(ggufNpu.reason, contains('not available for llama.cpp'));
 
-      final liteRtLmNpu = await check(liteRtLm, params: npu);
-      expect(liteRtLmNpu.status, LlamaLoadCheckStatus.unsupported);
-      expect(
-        liteRtLmNpu.reason,
-        allOf(
-          contains('ComputeDevice.npu'),
-          contains('requires Android arm64 (android_arm64)'),
+        final liteRtLmNpu = await check(liteRtLm, params: npu);
+        expect(
+          liteRtLmNpu.status,
+          LlamaLoadCheckStatus.unsupported,
+          reason: '$abi',
+        );
+        expect(
+          liteRtLmNpu.reason,
+          allOf(
+            contains('ComputeDevice.npu'),
+            contains('requires Android arm64 (android_arm64)'),
+          ),
+        );
+      }
+
+      debugLiteRtLmAbiOverride = Abi.androidArm64;
+      debugLlamaCppAbiOverride = Abi.androidArm64;
+      final androidGgufNpu = await check(
+        gguf,
+        params: const LlamaCppModelParams(
+          device: ComputeDevice.npu,
+          hexagonAssetsDir: '/data/local/hexagon',
         ),
       );
+      expect(androidGgufNpu.status, LlamaLoadCheckStatus.supported);
+      expect(androidGgufNpu.runtime, LlamaRuntime.llamaCpp);
+      expect(androidGgufNpu.device, ComputeDevice.npu);
     });
 
     test('reports a custom LiteRT-LM factory as unknown, but still rejects '
@@ -147,6 +176,7 @@ void main() {
       );
       for (final abi in [Abi.androidX64]) {
         debugLiteRtLmAbiOverride = abi;
+        debugLlamaCppAbiOverride = abi;
         for (final customLiteRtLm in [false, true]) {
           final report = await check(
             liteRtLm,
@@ -256,6 +286,7 @@ void main() {
         Abi.linuxX64,
       ]) {
         debugLiteRtLmAbiOverride = abi;
+        debugLlamaCppAbiOverride = abi;
         for (final customLiteRtLm in [false, true]) {
           final resolver = SentinelResolver();
           final engine = routerEngine(

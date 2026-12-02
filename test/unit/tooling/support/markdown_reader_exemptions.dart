@@ -173,6 +173,16 @@ const Map<String, Exemption> helperExemptions = {
     },
     gate: null,
   ),
+  'lib/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart': (
+    reason:
+        'Hexagon asset directory lookup lists extracted runtime module and DSP '
+        'skeleton directories; it reads no Markdown.',
+    evidence: {
+      'lib/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart':
+          'listSync @0a448d2d',
+    },
+    gate: null,
+  ),
 };
 
 /// Suites that name Markdown, directly or through a file they reach, without
@@ -338,7 +348,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: _pinTables,
     evidence: {
       ..._pinTableFiles,
-      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find @4681128b',
+      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find @1d8d6477',
     },
     gate: null,
   ),

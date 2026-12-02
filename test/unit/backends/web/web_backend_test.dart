@@ -120,6 +120,21 @@ void main() {
         'llama.cpp on the Web does not apply these ModelParams: useMlock.',
       ),
       (
+        gguf,
+        const ModelParams(device: ComputeDevice.npu),
+        LlamaLoadCheckStatus.unsupported,
+        'ComputeDevice.npu is not available for llama.cpp on the Web',
+      ),
+      (
+        gguf,
+        const LlamaCppModelParams(
+          device: ComputeDevice.npu,
+          hexagonAssetsDir: '/secret/hexagon',
+        ),
+        LlamaLoadCheckStatus.unsupported,
+        'hexagonAssetsDir',
+      ),
+      (
         liteRtLm,
         const ModelParams(
           loras: [LoraAdapterConfig(path: 'https://example.com/a.gguf')],

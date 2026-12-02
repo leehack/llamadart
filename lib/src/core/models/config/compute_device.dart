@@ -42,7 +42,10 @@ enum ComputeDevice {
   /// simulator, whose GPU cannot run its Metal kernels.
   gpu,
 
-  /// A neural processing unit: LiteRT-LM on Android only. llama.cpp, image
-  /// generation and every other platform throw `LlamaUnsupportedException`.
+  /// A neural processing unit: LiteRT-LM on Android arm64, or opt-in
+  /// experimental llama.cpp Qualcomm Hexagon HTP on Android arm64 with
+  /// `probeLlamaCppHexagon()` and `ModelParams.hexagonAssetsDir`. Decision
+  /// models, image generation, Web runtimes, and other platforms throw
+  /// `LlamaUnsupportedException`.
   npu,
 }

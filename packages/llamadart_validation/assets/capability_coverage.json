@@ -923,6 +923,16 @@
         "issue": "https://github.com/leehack/llamadart/issues/2294",
         "reason": "Native llama.cpp FIM / infill completion has VM unit tests covering PSM/SPM/extraContext framing, literal tokenization, infill sampler placement, missing FIM/EOG/encoder/version-skew/speculative/Mirostat/grammar (strict, lazy, and thinking-budget-wrapped)/overflow refusals, prefill/KV reuse, worker isolate round-trip, and Chrome/LiteRT-LM refusal tests, plus local-only real FIM, grammar-refusal, and non-FIM GGUF E2E tests. No validation-pack profile covers FIM code models yet; cross-device GPU qualification remains open on the issue."
       }
+    },
+    {
+      "surfaces": [
+        "matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)"
+      ],
+      "exemption": {
+        "id": "llama-cpp-hexagon-npu",
+        "issue": "https://github.com/leehack/llamadart/issues/2553",
+        "reason": "Host unit tests cover the build hook fail-closed unpublished Hexagon sidecar gate, DSP skeleton CodeAsset exclusion, hexagon-assets.json manifest/digest/build-identity verification, process-wide registration ordering, barrier/teardown HTP0 session probing, ModelParams validation, GPU exclusion, and ComputeDevice.npu routing. The Hexagon native bundle remains release-gated and unpublished, and SM8650/SM8750 real-device inference and exit-teardown qualification are pending on the issue."
+      }
     }
   ]
 }

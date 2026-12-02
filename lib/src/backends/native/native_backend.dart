@@ -29,6 +29,7 @@ import '../litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import '../litert_lm/litert_lm_platform.dart';
 import '../litert_lm/litert_lm_runtime.dart';
 import '../llama_cpp/llama_cpp_backend.dart';
+import '../llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'model_format_probe.dart';
 
 /// Creates the native backend for the current platform.
@@ -265,6 +266,10 @@ class NativeAutoBackend
   String? checkLoad(ModelParams params, ModelFormat? format) {
     if (format == null) return null;
     checkModelParamsSupportedBy(params, format.runtime, web: false);
+    if (format.runtime == LlamaRuntime.llamaCpp) {
+      llamaCppEnsureHexagonLoadParamsSupported(params);
+      return null;
+    }
     if (format.runtime != LlamaRuntime.liteRtLm) return null;
     if (_defaultLiteRtLm) {
       final unsupported = liteRtLmUnsupportedAbiException(liteRtLmGateAbi());

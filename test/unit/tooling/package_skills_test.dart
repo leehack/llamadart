@@ -64,6 +64,33 @@ void main() {
     });
   });
 
+  test('Android NPU skills preserve LiteRT-LM and Hexagon guidance', () {
+    String normalize(String markdown) =>
+        markdown.replaceAll(RegExp(r'\s+'), ' ');
+
+    final flutterApp = normalize(skills['llamadart-flutter-app']!);
+    expect(flutterApp, contains('packaging.jniLibs.useLegacyPackaging = true'));
+    expect(flutterApp, contains('probeLiteRtLmNpuDispatch()'));
+    expect(flutterApp, contains('before downloading'));
+    expect(flutterApp, contains('probeLlamaCppHexagon('));
+    expect(
+      flutterApp,
+      contains('LlamaCppModelParams(device: ComputeDevice.npu'),
+    );
+
+    final gettingStarted = normalize(skills['llamadart-getting-started']!);
+    expect(gettingStarted, contains('probeLiteRtLmNpuDispatch()'));
+    expect(gettingStarted, contains('before downloading a compatible bundle'));
+    expect(gettingStarted, contains('litert-lm-native'));
+    expect(gettingStarted, contains('`v0.20.0-1`'));
+    expect(gettingStarted, contains('placement ABI 1'));
+    expect(gettingStarted, contains('probeLlamaCppHexagon('));
+    expect(
+      gettingStarted,
+      contains('LlamaCppModelParams(device: ComputeDevice.npu'),
+    );
+  });
+
   test('Dart examples analyze against the public API', () async {
     final ProcessResult result = await _analyzeDartFences(skills);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');

@@ -1,10 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:code_assets/code_assets.dart';
+import 'package:crypto/crypto.dart';
 import 'package:hooks/hooks.dart';
+import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
@@ -191,6 +195,181 @@ void main() {
       project: project,
     ),
   );
+
+  group('local llamadart_native_path Hexagon bundle handling', () {
+    late Directory localBundleDir;
+
+    setUp(() {
+      localBundleDir = Directory.systemTemp.createTempSync('local-hexagon-');
+    });
+
+    tearDown(() {
+      if (localBundleDir.existsSync()) {
+        localBundleDir.deleteSync(recursive: true);
+      }
+    });
+
+    void writeLocalHexagonBundle({bool includeHexagon = true}) {
+      for (final name in _androidArm64Libraries) {
+        File(
+          path.join(localBundleDir.path, name),
+        ).writeAsStringSync('fake-$name');
+      }
+      if (!includeHexagon) return;
+      final hexagonBytes = utf8.encode('fake-libggml-hexagon.so');
+      final llamadartBytes = File(
+        path.join(localBundleDir.path, 'libllamadart.so'),
+      ).readAsBytesSync();
+      final noticesBytes = utf8.encode('Qualcomm Hexagon Notices');
+      final v75 = Uint8List.fromList([0x7f, 0x45, 0x4c, 0x46, 75]);
+      final v79 = Uint8List.fromList([0x7f, 0x45, 0x4c, 0x46, 79]);
+
+      File(
+        path.join(localBundleDir.path, 'libggml-hexagon.so'),
+      ).writeAsBytesSync(hexagonBytes);
+      File(
+        path.join(localBundleDir.path, 'HEXAGON-NOTICES.txt'),
+      ).writeAsBytesSync(noticesBytes);
+      final htpDir = Directory(
+        path.join(localBundleDir.path, 'assets', 'hexagon'),
+      )..createSync(recursive: true);
+      File(path.join(htpDir.path, 'libggml-htp-v75.so')).writeAsBytesSync(v75);
+      File(path.join(htpDir.path, 'libggml-htp-v79.so')).writeAsBytesSync(v79);
+      File(
+        path.join(localBundleDir.path, 'hexagon-assets.json'),
+      ).writeAsStringSync(
+        jsonEncode({
+          'owner_build_identity': ['llamadart-native-build/1;llama.cpp=abc'],
+          'toolchain_image': 'ghcr.io/snapdragon-toolchain/arm64-android',
+          'android_ndk': '28.2.13676358',
+          'hexagon_sdk': '6.7.0.0',
+          'files': {
+            'HEXAGON-NOTICES.txt': sha256.convert(noticesBytes).toString(),
+            'assets/hexagon/libggml-htp-v75.so': sha256.convert(v75).toString(),
+            'assets/hexagon/libggml-htp-v79.so': sha256.convert(v79).toString(),
+            'libggml-hexagon.so': sha256.convert(hexagonBytes).toString(),
+            'libllamadart.so': sha256.convert(llamadartBytes).toString(),
+          },
+        }),
+      );
+    }
+
+    Future<List<CodeAsset>> runLocal({Object? backends}) async {
+      final emitted = <CodeAsset>[];
+      await project.testCodeBuildHook(
+        mainMethod: build_hook.main,
+        targetOS: OS.android,
+        targetArchitecture: Architecture.arm64,
+        userDefines: PackageUserDefines(
+          workspacePubspec: PackageUserDefinesSource(
+            defines: {
+              'llamadart_native_runtimes': ['llama_cpp'],
+              'llamadart_native_path': localBundleDir.path,
+              'llamadart_native_backends': ?backends,
+            },
+            basePath: Directory.current.uri,
+          ),
+        ),
+        check: (_, output) {
+          emitted.addAll(
+            output.assets.encodedAssets
+                .where((asset) => asset.isCodeAsset)
+                .map((asset) => asset.asCodeAsset),
+          );
+        },
+      );
+      return emitted;
+    }
+
+    test('default android-arm64 selection omits libggml-hexagon.so and DSP '
+        'skeletons', () async {
+      writeLocalHexagonBundle();
+      final assets = await runLocal();
+      final files = assets
+          .map((asset) => path.basename(asset.file!.toFilePath()))
+          .toSet();
+
+      expect(files, contains('libggml-vulkan.so'));
+      expect(files, isNot(contains('libggml-hexagon.so')));
+      expect(files, isNot(contains('libggml-htp-v75.so')));
+      expect(files, isNot(contains('libggml-htp-v79.so')));
+    });
+
+    test('opt-in hexagon emits libggml-hexagon.so as CodeAsset and never '
+        'emits DSP skeletons', () async {
+      writeLocalHexagonBundle();
+      final assets = await runLocal(
+        backends: const {
+          'platforms': {
+            'android-arm64': ['cpu', 'hexagon'],
+          },
+        },
+      );
+      final files = assets
+          .map((asset) => path.basename(asset.file!.toFilePath()))
+          .toSet();
+      final ids = assets.map((asset) => asset.id).toSet();
+
+      expect(files, contains('libggml-hexagon.so'));
+      expect(ids, contains('package:llamadart/ggml-hexagon'));
+      expect(files, isNot(contains('libggml-htp-v75.so')));
+      expect(files, isNot(contains('libggml-htp-v79.so')));
+      expect(files, isNot(contains('libggml-vulkan.so')));
+    });
+
+    test('fails when local bundle omits hexagon, tampers a skeleton, or adds '
+        'an unlisted skeleton', () async {
+      const optIn = {
+        'platforms': {
+          'android-arm64': ['cpu', 'hexagon'],
+        },
+      };
+
+      writeLocalHexagonBundle(includeHexagon: false);
+      await expectLater(
+        runLocal(backends: optIn),
+        throwsA(isA<NativeHookContractException>()),
+      );
+
+      writeLocalHexagonBundle();
+      final v79 = File(
+        path.join(
+          localBundleDir.path,
+          'assets',
+          'hexagon',
+          'libggml-htp-v79.so',
+        ),
+      );
+      final tampered = v79.readAsBytesSync();
+      tampered[0] = tampered[0] ^ 0xff;
+      v79.writeAsBytesSync(tampered);
+      await expectLater(
+        runLocal(backends: optIn),
+        throwsA(isA<NativeHookContractException>()),
+      );
+
+      writeLocalHexagonBundle();
+      File(
+        path.join(
+          localBundleDir.path,
+          'assets',
+          'hexagon',
+          'libggml-htp-v99.so',
+        ),
+      ).writeAsBytesSync([1, 2, 3]);
+      await expectLater(
+        runLocal(backends: optIn),
+        throwsA(isA<NativeHookContractException>()),
+      );
+
+      writeLocalHexagonBundle();
+      File(path.join(localBundleDir.path, 'hexagon-assets.json')).deleteSync();
+      await expectLater(
+        runLocal(backends: optIn),
+        throwsA(isA<NativeHookContractException>()),
+      );
+    });
+  });
 }
 
 const List<String> _androidCpuVariantLibraries = [

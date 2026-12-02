@@ -4,6 +4,7 @@ import '../../core/exceptions.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/completion_chunk.dart';
+import '../../core/models/config/compute_device.dart';
 import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/tools/tool_definition.dart';
 import '../../core/models/config/log_level.dart';
@@ -143,6 +144,14 @@ class WebAutoBackend
   String? checkLoad(ModelParams params, ModelFormat? format) {
     if (format == null) return null;
     checkModelParamsSupportedBy(params, format.runtime, web: true);
+    if (format.runtime == LlamaRuntime.llamaCpp &&
+        params.device == ComputeDevice.npu) {
+      throw LlamaUnsupportedException(
+        'ComputeDevice.npu is not available for llama.cpp on the Web, which '
+        'runs GGUF models on WebGPU or WebAssembly CPU. Use '
+        'ComputeDevice.auto, cpu or gpu.',
+      );
+    }
     if (format.runtime == LlamaRuntime.liteRtLm) liteRtLmWebCheckLoad(params);
     return null;
   }

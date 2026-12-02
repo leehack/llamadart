@@ -19,6 +19,7 @@ List<String> modelParamsUnsupportedBy(
     ..._liteRtLmOnlyFields(params),
     if (web) ...[
       ..._gpuDeviceFields(params),
+      if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
       if (!params.useMmap) 'useMmap=false',
       if (params.useMlock) 'useMlock',
       ..._moeExpertFields(params),
@@ -57,6 +58,7 @@ List<String> modelParamsUnsupportedBy(
     if (params.ropeFrequencyScale != null) 'ropeFrequencyScale',
     ..._moeExpertFields(params),
     if (params.gpuMemoryFit != null) 'gpuMemoryFit',
+    if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
     if (params.preferMemory64 != null) 'preferMemory64',
     if (params.modelBytesHint != null) 'modelBytesHint',
     if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',
