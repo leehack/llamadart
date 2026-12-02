@@ -1127,6 +1127,7 @@ void main() {
         List<String> variants = const ['sdxs', 'sd_turbo_taesd'],
         Map<String, int> runSize = const {'rounds': 1, 'measured_per_load': 1},
         List<String> refused = const [],
+        String refusalErrorType = 'LlamaImageMemoryException',
       }) async {
         final hash = sha256.convert(png).toString();
         await writeImageSettingsEvidence(
@@ -1161,7 +1162,7 @@ void main() {
                     'arm': arms.first,
                     'round': 0,
                     'status': 'refused',
-                    'error_type': 'LlamaModelException',
+                    'error_type': refusalErrorType,
                     'error_message':
                         'Set $imageSettingsMemoryRefusalMarker to false',
                   }
@@ -1271,6 +1272,26 @@ void main() {
           expect(verdict()['reason'], contains(reason));
         }
       });
+
+      test(
+        'grades a legacy schema v1 LlamaModelException refusal receipt',
+        () async {
+          await sealBundle(
+            'image-settings-cpu',
+            editProfile: (profile) =>
+                profile['expected_refusals'] = ['sd_turbo_taesd'],
+          );
+          await write(
+            pulledRun('run-1'),
+            refused: ['sd_turbo_taesd'],
+            refusalErrorType: 'LlamaModelException',
+          );
+          expect(await assess(plan('image-settings-cpu')), isTrue);
+          expect(verdict()['expected']['expected_refusals'], [
+            'sd_turbo_taesd',
+          ]);
+        },
+      );
 
       test(
         'rejects another backend, commit, a second run or e2e evidence',

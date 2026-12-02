@@ -83,8 +83,9 @@ Dart 3.12.0, before Flutter is set up, it uses exact runtime dependency minima,
 including published llamadart 0.21.0, then restores the package. It then
 resolves published dependencies and checks docs, tests and publication. The
 second creates an ignored `pubspec_overrides.yaml` to test against checkout
-core, analyzes/tests again, runs the real-model contracts and checks browser
-contracts. The checkout-core leg also runs the DartPad example's Flutter
+core, analyzes/tests again, caches and provisions the pinned Qwen3 tool fixture,
+runs the real-model contracts with a fail-closed skip guard on the required Qwen3
+tool and constrained-grammar tests, and checks browser contracts. The checkout-core leg also runs the DartPad example's Flutter
 analysis, widget tests and browser bootstrap test. It deletes both overrides
 even on failure. Overrides and lockfiles are excluded from the standalone
 adapter archive.
@@ -131,7 +132,10 @@ Genkit prep may modify **only** its existing `pubspec.yaml` and `CHANGELOG.md`.
 The branch version must match the manifest and dated changelog heading. Review
 the **Genkit prep version and changelog** check before merging a same-repository
 `release/genkit_llamadart-vX.Y.Z` PR. For a prep routed by label alone, confirm
-the manifest version and dated changelog heading by hand.
+the manifest version and dated changelog heading by hand. After merge,
+`release_genkit_on_prep_merge.yml` validates the checked-out merge commit with
+the same strict version and dated-changelog checker for both versioned and
+label-only preps before creating a tag or dispatching publication.
 
 A conflicting existing tag, failed HTTP lookup, partial file-list API failure,
 fork prep or invalid wait setting stops before mutation. Retry reuses a tag only

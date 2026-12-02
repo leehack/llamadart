@@ -1016,7 +1016,8 @@ A settings receipt is graded by `verifyImageSettingsEvidence` against the
 same identity and the profile's three model locks: its summary must be the one
 its per-load records give, every variant must have loaded each arm once per
 round with `measured_per_load` images per load, or been refused once by the
-load-time memory check (a `LlamaModelException` naming
+load-time memory check (a `LlamaImageMemoryException`, or legacy
+`LlamaModelException` in pre-typed schema v1 receipts, naming
 `ImageModelParams.checkMemory`) when the profile's `expected_refusals` lists
 it, at least one arm must have measured, every measured arm must be
 deterministic, and each generating arm's 512x512 PNG must match the arm's
