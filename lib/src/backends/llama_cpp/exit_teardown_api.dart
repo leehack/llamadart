@@ -1132,6 +1132,7 @@ final class LlamaCppObjectCalls {
     required this.samplerAccept,
     required this.samplerInitGrammarLazyPatterns,
     this.samplerInitGrammarTopK,
+    this.samplerInitGrammarTopKP,
     required this.samplerInitDry,
     required this.samplerInitInfill,
     required this.tokenize,
@@ -1180,6 +1181,7 @@ final class LlamaCppObjectCalls {
   }) {
     final failures = NativeCallFailures(barrier, isWindows: isWindows);
     final grammarTopKWrapper = barrier?.samplerInitGrammarTopK;
+    final grammarTopKPWrapper = barrier?.samplerInitGrammarTopKP;
     final dryWrapper = barrier?.samplerInitDry;
     return LlamaCppObjectCalls._(
       exit: exit,
@@ -1310,6 +1312,27 @@ final class LlamaCppObjectCalls {
               if (sampler == nullptr) {
                 failures.throwIfCaught(
                   'llama_dart_sampler_init_grammar_top_k',
+                  LlamaInferenceException.new,
+                );
+                throw LlamaInferenceException(
+                  'llama.cpp failed to wrap the strict grammar sampler.',
+                );
+              }
+              return sampler;
+            },
+      samplerInitGrammarTopKP: grammarTopKPWrapper == null
+          ? null
+          : (grammar, topK, topP, minP, minKeep) {
+              final sampler = grammarTopKPWrapper(
+                grammar,
+                topK,
+                topP,
+                minP,
+                minKeep,
+              );
+              if (sampler == nullptr) {
+                failures.throwIfCaught(
+                  'llama_dart_sampler_init_grammar_top_k_p',
                   LlamaInferenceException.new,
                 );
                 throw LlamaInferenceException(
@@ -1671,6 +1694,17 @@ final class LlamaCppObjectCalls {
     int topK,
   )?
   samplerInitGrammarTopK;
+
+  /// The optional guarded progressive strict-grammar wrapper introduced in
+  /// v1.1.0-5. Takes ownership of [grammar] on success and throws on failure.
+  final Pointer<llama_sampler> Function(
+    Pointer<llama_sampler> grammar,
+    int topK,
+    double topP,
+    double minP,
+    int minKeep,
+  )?
+  samplerInitGrammarTopKP;
 
   /// `llama_sampler_init_dry`; `nullptr` when it fails.
   ///

@@ -23,6 +23,14 @@ typedef _GrammarLazyPatternsNative =
     );
 typedef _GrammarTopKNative =
     Pointer<llama_sampler> Function(Pointer<llama_sampler>, Int32);
+typedef _GrammarTopKPNative =
+    Pointer<llama_sampler> Function(
+      Pointer<llama_sampler>,
+      Int32,
+      Float,
+      Float,
+      Size,
+    );
 typedef _DrySamplerNative =
     Pointer<llama_sampler> Function(
       Pointer<llama_vocab>,
@@ -116,11 +124,13 @@ final class NativeBarrierApi {
     required this.ggmlBackendSchedAllocGraph,
     required this.ggmlBackendSchedSynchronize,
     this.samplerInitGrammarTopK,
+    this.samplerInitGrammarTopKP,
     this.samplerInitDry,
   });
 
   /// The oldest `llamadart-native` release that exports these functions,
-  /// except [samplerInitDry] and [samplerInitGrammarTopK].
+  /// except [samplerInitDry], [samplerInitGrammarTopK] and
+  /// [samplerInitGrammarTopKP].
   static const String minimumNativeRelease = 'v0.6.0-1';
 
   /// The oldest `llamadart-native` release that exports [samplerInitDry].
@@ -229,6 +239,9 @@ final class NativeBarrierApi {
       samplerInitGrammarTopK: optionalFunction<_GrammarTopKNative>(
         'llama_dart_sampler_init_grammar_top_k',
       )?.asFunction(),
+      samplerInitGrammarTopKP: optionalFunction<_GrammarTopKPNative>(
+        'llama_dart_sampler_init_grammar_top_k_p',
+      )?.asFunction(),
       samplerInitDry: optionalFunction<_DrySamplerNative>(
         'llama_dart_sampler_init_dry',
       )?.asFunction(),
@@ -265,6 +278,18 @@ final class NativeBarrierApi {
     int topK,
   )?
   samplerInitGrammarTopK;
+
+  /// Wraps a strict grammar before matching top-k, top-p and min-p filters.
+  /// Success transfers ownership of [grammar] to the result. `nullptr` leaves
+  /// it with the caller.
+  final Pointer<llama_sampler> Function(
+    Pointer<llama_sampler> grammar,
+    int topK,
+    double topP,
+    double minP,
+    int minKeep,
+  )?
+  samplerInitGrammarTopKP;
 
   /// `llama_dart_sampler_init_dry`; `nullptr` after a caught exception, or
   /// `null` when the runtime predates [drySamplerNativeRelease].
@@ -473,6 +498,10 @@ Pointer<NativeType> _bindingsSymbol(String symbol) => switch (symbol) {
     Native.addressOf<NativeFunction<_GrammarTopKNative>>(
       llama_dart_sampler_init_grammar_top_k,
     ),
+  'llama_dart_sampler_init_grammar_top_k_p' =>
+    Native.addressOf<NativeFunction<_GrammarTopKPNative>>(
+      llama_dart_sampler_init_grammar_top_k_p,
+    ),
   'llama_dart_tokenize' => Native.addressOf<NativeFunction<_TokenizeNative>>(
     llama_dart_tokenize,
   ),
@@ -551,6 +580,8 @@ Pointer<NativeType> _wrapperAssetSymbol(String symbol) => switch (symbol) {
     Native.addressOf<NativeFunction<_DrySamplerNative>>(_wrapperSamplerInitDry),
   'llama_dart_sampler_init_grammar_top_k' =>
     Native.addressOf<NativeFunction<_GrammarTopKNative>>(_wrapperGrammarTopK),
+  'llama_dart_sampler_init_grammar_top_k_p' =>
+    Native.addressOf<NativeFunction<_GrammarTopKPNative>>(_wrapperGrammarTopKP),
   'llama_dart_tokenize' => Native.addressOf<NativeFunction<_TokenizeNative>>(
     _wrapperTokenize,
   ),
@@ -634,6 +665,18 @@ external Pointer<llama_sampler> _wrapperGrammarLazyPatterns(
 external Pointer<llama_sampler> _wrapperGrammarTopK(
   Pointer<llama_sampler> grammar,
   int topK,
+);
+
+@Native<_GrammarTopKPNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_sampler_init_grammar_top_k_p',
+)
+external Pointer<llama_sampler> _wrapperGrammarTopKP(
+  Pointer<llama_sampler> grammar,
+  int topK,
+  double topP,
+  double minP,
+  int minKeep,
 );
 
 @Native<_DrySamplerNative>(

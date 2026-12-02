@@ -17,8 +17,9 @@ import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
 import 'package:test/test.dart';
 
 const _sampleSymbol = 'llama_dart_sampler_sample';
-const _wrapSymbol = 'llama_dart_sampler_init_grammar_top_k';
-const _wrapperName = 'llamadart-grammar-top-k';
+const _topKSymbol = 'llama_dart_sampler_init_grammar_top_k';
+const _topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+const _wrapperName = 'llamadart-grammar-top-k-p';
 const _modelParams = ModelParams(
   gpuLayers: 0,
   preferredBackend: GpuBackend.cpu,
@@ -29,6 +30,18 @@ const _modelParams = ModelParams(
 const _prompt =
     'Write a short summary about a lighthouse, give its sentiment, '
     'and list two actions. Output only JSON with summary, sentiment and actionItems.\n';
+const _restrictedPrompt =
+    'Return only a JSON object with keys name, age, and tags, in that order. '
+    'Use name Ada Lovelace, age 36, and two tags: mathematics and computing. '
+    'Each tag has a k string and a v number.\n';
+const _restrictedGrammar = '''
+root ::= "{" ws "\\"name\\"" ws ":" ws string ws "," ws "\\"age\\"" ws ":" ws integer ws "," ws "\\"tags\\"" ws ":" ws "[" ws tag ws "," ws tag ws "]" ws "}"
+tag ::= "{" ws "\\"k\\"" ws ":" ws string ws "," ws "\\"v\\"" ws ":" ws number ws "}"
+string ::= "\\"" [a-zA-Z0-9 .'_-]{1,48} "\\""
+integer ::= [0-9]{1,3}
+number ::= "-"? integer ("." [0-9]{1,4})?
+ws ::= [ \\t\\n\\r]{0,4}
+''';
 const _params = GenerationParams(
   maxTokens: 128,
   topK: 1,
@@ -37,6 +50,16 @@ const _params = GenerationParams(
   temp: 0,
   seed: 7,
   penalty: 1.1,
+  reusePromptPrefix: false,
+);
+const _studioParams = GenerationParams(
+  maxTokens: 128,
+  temp: 1.0,
+  topK: 64,
+  topP: 0.95,
+  minP: 0.0,
+  penalty: 1.0,
+  seed: 7,
   reusePromptPrefix: false,
 );
 const _schema = {
@@ -63,7 +86,7 @@ void main() {
   final modelPath = Platform.environment['LLAMADART_GEMMA4_GRAMMAR_MODEL'];
 
   test(
-    'Gemma 4 token parity and sampling cost for greedy and seeded JSON',
+    'Gemma 4 token parity and sampling cost for greedy and stochastic JSON',
     () async {
       if (modelPath == null || !File(modelPath).existsSync()) {
         fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to a Gemma 4 GGUF.');
@@ -78,17 +101,50 @@ void main() {
       addTearDown(fast.dispose);
       final grammar = JsonSchemaConverter.convert(_schema);
 
-      for (final (label, params) in [
+      final threeFieldCases = [
         (
           'greedy typical',
           _params.copyWith(grammar: grammar, topK: 40, typicalP: 0.9),
+          4,
         ),
-        ('greedy', _params.copyWith(grammar: grammar)),
-        ('greedy K=40', _params.copyWith(grammar: grammar, topK: 40)),
-        ('greedy K=0', _params.copyWith(grammar: grammar, topK: 0)),
-        ('greedy K=65', _params.copyWith(grammar: grammar, topK: 65)),
-        ('seeded', _params.copyWith(grammar: grammar, topK: 64, temp: 0.8)),
-      ]) {
+        ('greedy', _params.copyWith(grammar: grammar), 4),
+        ('greedy K=40', _params.copyWith(grammar: grammar, topK: 40), 4),
+        ('greedy K=0', _params.copyWith(grammar: grammar, topK: 0), 4),
+        ('greedy K=65', _params.copyWith(grammar: grammar, topK: 65), 4),
+        ('seeded', _params.copyWith(grammar: grammar, topK: 64, temp: 0.8), 4),
+        (
+          'studio 3-field seed=1',
+          _studioParams.copyWith(grammar: grammar, seed: 1),
+          2,
+        ),
+        (
+          'studio 3-field seed=7',
+          _studioParams.copyWith(grammar: grammar, seed: 7),
+          4,
+        ),
+        (
+          'studio 3-field seed=42',
+          _studioParams.copyWith(grammar: grammar, seed: 42),
+          2,
+        ),
+        (
+          'topP-only K=0 P=0.95',
+          _studioParams.copyWith(grammar: grammar, topK: 0, topP: 0.95),
+          2,
+        ),
+        (
+          'minP-only K=64 P=1.0 minP=0.05',
+          _studioParams.copyWith(
+            grammar: grammar,
+            topK: 64,
+            topP: 1.0,
+            minP: 0.05,
+          ),
+          2,
+        ),
+      ];
+
+      for (final (label, params, pairs) in threeFieldCases) {
         final fullWarmup = await full.run(params, cancel);
         final fastWarmup = await fast.run(params, cancel);
         expect(fastWarmup.text, fullWarmup.text);
@@ -104,7 +160,10 @@ void main() {
               .having((value) => value['summary'], 'summary', isNotEmpty),
         );
 
-        for (final fastFirst in [false, true, false, true]) {
+        final fullSamples = <double>[];
+        final fastSamples = <double>[];
+        for (var i = 0; i < pairs; i++) {
+          final fastFirst = i.isOdd;
           final first = await (fastFirst ? fast : full).run(params, cancel);
           final second = await (fastFirst ? full : fast).run(params, cancel);
           final fullResult = fastFirst ? second : first;
@@ -112,12 +171,75 @@ void main() {
           expect(fastResult.ids, fullWarmup.ids);
           expect(fullResult.ids, fullWarmup.ids);
           expect(fastResult.text, fullWarmup.text);
+          fullSamples.add(fullResult.sampleMs);
+          fastSamples.add(fastResult.sampleMs);
           stdout.writeln(
             '$label, ${fullResult.ids.length} samples including EOG, '
             'full ${fullResult.sampleMs.toStringAsFixed(3)} ms/token, '
             'fast ${fastResult.sampleMs.toStringAsFixed(3)} ms/token',
           );
         }
+        final fullMedian = _median(fullSamples);
+        final fastMedian = _median(fastSamples);
+        expect(fastMedian, lessThan(fullMedian));
+      }
+
+      for (final seed in [1, 7, 42]) {
+        final params = _studioParams.copyWith(
+          grammar: _restrictedGrammar,
+          seed: seed,
+        );
+        final fullWarmup = await full.run(
+          params,
+          cancel,
+          prompt: _restrictedPrompt,
+        );
+        final fastWarmup = await fast.run(
+          params,
+          cancel,
+          prompt: _restrictedPrompt,
+        );
+        expect(fastWarmup.text, fullWarmup.text);
+        expect(fastWarmup.ids, fullWarmup.ids);
+        expect(
+          jsonDecode(fullWarmup.text),
+          isA<Map<String, dynamic>>()
+              .having(
+                (value) => value.keys,
+                'keys',
+                unorderedEquals(['name', 'age', 'tags']),
+              )
+              .having((value) => value['tags'], 'tags', hasLength(2)),
+        );
+
+        final fullSamples = <double>[];
+        final fastSamples = <double>[];
+        for (final fastFirst in [false, true]) {
+          final first = await (fastFirst ? fast : full).run(
+            params,
+            cancel,
+            prompt: _restrictedPrompt,
+          );
+          final second = await (fastFirst ? full : fast).run(
+            params,
+            cancel,
+            prompt: _restrictedPrompt,
+          );
+          final fullResult = fastFirst ? second : first;
+          final fastResult = fastFirst ? first : second;
+          expect(fastResult.ids, fullWarmup.ids);
+          expect(fullResult.ids, fullWarmup.ids);
+          expect(fastResult.text, fullWarmup.text);
+          fullSamples.add(fullResult.sampleMs);
+          fastSamples.add(fastResult.sampleMs);
+          stdout.writeln(
+            'studio restricted seed=$seed, '
+            '${fullResult.ids.length} samples including EOG, '
+            'full ${fullResult.sampleMs.toStringAsFixed(3)} ms/token, '
+            'fast ${fastResult.sampleMs.toStringAsFixed(3)} ms/token',
+          );
+        }
+        expect(_median(fastSamples), lessThan(_median(fullSamples)));
       }
 
       final escaped = jsonEncode({'summary': 'A quoted "line" beside 𰻞.\n'});
@@ -143,8 +265,13 @@ void main() {
       fast.reload(modelPath);
       expect((await fast.run(escapedParams, cancel)).ids, fullEscaped.ids);
     },
-    timeout: const Timeout(Duration(minutes: 12)),
+    timeout: const Timeout(Duration(minutes: 15)),
   );
+}
+
+double _median(List<double> values) {
+  final sorted = List<double>.of(values)..sort();
+  return sorted[sorted.length ~/ 2];
 }
 
 final class _GenerationProbe {
@@ -185,7 +312,7 @@ final class _GenerationProbe {
     final barrier = NativeBarrierApi.tryResolve(
       isWindows: isWindows,
       symbol: (name) {
-        if (!fast && name == _wrapSymbol) {
+        if (!fast && (name == _topKPSymbol || name == _topKSymbol)) {
           throw ArgumentError.value(name, 'name', 'missing');
         }
         return NativeBarrierApi.symbolAddress(name, isWindows: isWindows);
@@ -212,14 +339,15 @@ final class _GenerationProbe {
 
   Future<({String text, List<int> ids, double sampleMs})> run(
     GenerationParams params,
-    Pointer<Int8> cancel,
-  ) async {
+    Pointer<Int8> cancel, {
+    String prompt = _prompt,
+  }) async {
     _ids.clear();
     final text = await utf8.decoder
         .bind(
           service.generate(
             context,
-            _prompt,
+            prompt,
             params,
             cancel.address,
             countPromptTokensInPenalties: true,
