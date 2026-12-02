@@ -57,6 +57,7 @@ import 'stop_sequence_buffer.dart';
 import 'token_batch.dart';
 import 'token_logprob_recorder.dart';
 import 'bindings.dart';
+import 'llama_cpp_hexagon_resolver.dart';
 import 'llama_cpp_raw_bindings.dart' as raw_bindings;
 import 'moe_expert_placement.dart';
 import 'mtmd_chunk_eval.dart';
@@ -380,6 +381,7 @@ class LlamaCppService {
     String? Function(Pointer<llama_model> model)? modelArchitecture,
     String? Function()? ggmlVersion,
     Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
+    LlamaCppHexagonResolver? hexagonResolver,
   }) : _backendInit = backendInit ?? (() => llama_backend_init()),
        _abi = abi ?? Abi.current(),
        _isWindows = isWindows ?? Platform.isWindows,
@@ -410,7 +412,8 @@ class LlamaCppService {
        _readGgmlVersion = ggmlVersion,
        _asrStreamApi = asrStreamSymbolLookup == null
            ? null
-           : _AsrStreamApi.tryLoad(asrStreamSymbolLookup);
+           : _AsrStreamApi.tryLoad(asrStreamSymbolLookup),
+       _hexagonResolver = hexagonResolver;
 
   NativeWorkerOwner? _nativeOwner;
 
@@ -542,6 +545,7 @@ class LlamaCppService {
   final Allocator _modelLoadAllocator;
   final Allocator _contextBatchAllocator;
   final String _operatingSystem;
+  final LlamaCppHexagonResolver? _hexagonResolver;
   final GpuMemoryFitRunner? Function()? _gpuMemoryFitRunnerOverride;
   final String? Function()? _readBuildIdentity;
   late final String? _buildIdentity =
@@ -768,10 +772,12 @@ class LlamaCppService {
   /// Android resolves [GpuBackend.auto] to Vulkan and macOS x86_64 resolves it
   /// to Metal, since their `auto` means the CPU. An iOS simulator has no
   /// usable GPU backend, so it throws [LlamaUnsupportedException].
-  /// [ComputeDevice.npu] has no llama.cpp backend.
+  /// [ComputeDevice.npu] selects Qualcomm Hexagon HTP (`HTP0`) on Android
+  /// arm64 and throws [LlamaUnsupportedException] everywhere else.
   static ModelParams resolveComputeDeviceParams(
     ModelParams modelParams, {
     bool isAndroid = false,
+    Abi? abi,
     bool isIosSimulator = false,
     bool isMacosX64 = false,
     String platform = 'this platform',
@@ -798,10 +804,15 @@ class LlamaCppService {
         }
         return modelParams;
       case ComputeDevice.npu:
+        final resolvedAbi = abi ?? Abi.current();
+        if (isAndroid && resolvedAbi == Abi.androidArm64) {
+          return modelParams;
+        }
         throw LlamaUnsupportedException(
-          'ComputeDevice.npu is not available for llama.cpp on $platform: '
-          'llama.cpp runs GGUF models on the CPU or a GPU, and only LiteRT-LM '
-          'on Android has an NPU backend. Use ComputeDevice.auto, cpu or gpu.',
+          'ComputeDevice.npu is not available for llama.cpp on '
+          '$platform ($resolvedAbi): llama.cpp runs GGUF models on the CPU '
+          'or a GPU, and Qualcomm Hexagon HTP requires Android arm64 '
+          '(android_arm64). Use ComputeDevice.auto, cpu or gpu.',
         );
     }
   }
@@ -847,6 +858,9 @@ class LlamaCppService {
     bool isIosSimulator = false,
     bool isMacosX64 = false,
   }) {
+    if (modelParams.device == ComputeDevice.npu) {
+      return resolveGpuLayerCount(modelParams.gpuLayers);
+    }
     return resolvePreferredBackendForLoad(
               modelParams,
               isAndroid: isAndroid,
@@ -1150,6 +1164,9 @@ class LlamaCppService {
     String? modelPath,
     bool isAndroid = false,
   }) {
+    if (modelParams.device == ComputeDevice.npu) {
+      return false;
+    }
     if (shouldForceCpuProjectorForAndroid(modelPath, isAndroid: isAndroid)) {
       return false;
     }
@@ -1964,10 +1981,20 @@ class LlamaCppService {
     modelParams = resolveComputeDeviceParams(
       modelParams,
       isAndroid: _isAndroid,
+      abi: _abi,
       isIosSimulator: _isIosSimulator,
       isMacosX64: _isMacosX64,
       platform: Platform.operatingSystem,
     );
+    final isNpu = modelParams.device == ComputeDevice.npu;
+    if (isNpu) {
+      llamaCppEnsureHexagonLoadParamsSupported(
+        modelParams,
+        isAndroid: _isAndroid,
+        abi: _abi,
+        operatingSystem: Platform.operatingSystem,
+      );
+    }
     final modelFileSize =
         descriptor?.size ?? _validateGgufModelFile(modelPath!, 'Model');
 
@@ -1979,10 +2006,8 @@ class LlamaCppService {
       isMacosX64: _isMacosX64,
     );
 
-    _prepareBackendsForModelLoad(effectiveBackend);
-
     final mparams = llama_model_default_params();
-    var preferredDevices = _createPreferredDeviceList(effectiveBackend);
+    Pointer<ggml_backend_dev_t>? preferredDevices;
     var gpuLayers = resolveGpuLayersForLoad(
       modelParams,
       isAndroid: _isAndroid,
@@ -1990,116 +2015,153 @@ class LlamaCppService {
       isMacosX64: _isMacosX64,
     );
     var forcedCpuFallback = false;
+    var loadsOnNoGpu = false;
+    var unusableBackendModule = false;
+    VulkanLoadDecision? vulkan;
+    late final ggml_backend_buffer_type_t? cpuMoeBuffer;
+    late bool mtmdUseGpu;
+    GpuDevicePlacement? placement;
+    late final Pointer<Float>? tensorSplit;
 
-    final explicitGpuBackend =
-        effectiveBackend != GpuBackend.auto &&
-        effectiveBackend != GpuBackend.cpu;
-    if (explicitGpuBackend &&
-        preferredDevices == null &&
-        _shouldForceCpuFallbackForMissingPreferredDevices(effectiveBackend)) {
-      // Honor explicit backend intent: if requested GPU backend is unavailable,
-      // fall back to CPU instead of letting another GPU backend auto-select.
-      preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
-      gpuLayers = 0;
-      forcedCpuFallback = true;
-    }
-    if (modelParams.device == ComputeDevice.gpu &&
-        (forcedCpuFallback || !_hasGpuDevice(effectiveBackend))) {
-      if (preferredDevices != null) {
-        _modelLoadAllocator.free(preferredDevices);
-      }
-      throw LlamaUnsupportedException(
-        _noGpuMessage(effectiveBackend, forcedCpuFallback: forcedCpuFallback),
-      );
-    }
-    final loadsOnNoGpu =
-        gpuLayers != 0 &&
-        preferredDevices == null &&
-        _registryShowsNoGpuDevice();
-    final unusableBackendModule =
-        loadsOnNoGpu && explicitGpuBackend && _backendModuleDirectory != null;
-    if (unusableBackendModule) {
-      gpuLayers = 0;
-    }
-    final vulkan = _resolveVulkanLoadDevices(
-      effectiveBackend,
-      gpuLayers: gpuLayers,
-      splitMode: modelParams.splitMode.llamaCppValue,
-      mainGpu: modelParams.mainGpu,
-    );
-    if (vulkan.refused) {
-      if (preferredDevices != null) {
-        _modelLoadAllocator.free(preferredDevices);
-      }
-      if (modelParams.device == ComputeDevice.gpu) {
+    if (isNpu) {
+      final resolution = _resolveHexagonForLoad(modelParams.hexagonAssetsDir);
+      final htp0 = resolution.htp0Device;
+      if (!resolution.report.isAvailable || htp0 == null || htp0 == nullptr) {
         throw LlamaUnsupportedException(
-          'ComputeDevice.gpu is not available for llama.cpp on '
-          '${Platform.operatingSystem}: ${vulkan.unsupported}. Use '
-          'ComputeDevice.auto to run on the CPU instead.',
+          resolution.report.unsupportedReason ??
+              'llama.cpp Hexagon NPU (HTP0) is unavailable.',
         );
       }
-      preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
-      gpuLayers = 0;
-    } else if (vulkan.devices case final usable?) {
-      if (preferredDevices != null) {
+      _prepareBackendsForModelLoad(GpuBackend.cpu);
+      preferredDevices = _createDeviceList([
+        GgmlDeviceEntry(
+          name: 'HTP0',
+          type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+          registry: 'HTP',
+          device: htp0,
+        ),
+      ]);
+      try {
+        cpuMoeBuffer = _cpuMoeBufferType(modelParams.cpuMoeLayers);
+      } catch (_) {
         _modelLoadAllocator.free(preferredDevices);
+        rethrow;
       }
-      preferredDevices = _createDeviceList(usable);
-    }
-    final ggml_backend_buffer_type_t? cpuMoeBuffer;
-    try {
-      _checkMoeCacheSupported(
-        modelParams,
-        backend: effectiveBackend,
-        gpuLayers: gpuLayers,
-        vulkan: vulkan,
-      );
-      cpuMoeBuffer = _cpuMoeBufferType(modelParams.cpuMoeLayers);
-    } catch (_) {
-      if (preferredDevices != null) {
-        _modelLoadAllocator.free(preferredDevices);
-      }
-      rethrow;
-    }
-    var mtmdUseGpu = resolveMtmdUseGpuForLoad(
-      modelParams,
-      gpuLayers,
-      modelPath: modelPath,
-      isAndroid: _isAndroid,
-    );
+      mtmdUseGpu = false;
+      tensorSplit = null;
+    } else {
+      _prepareBackendsForModelLoad(effectiveBackend);
 
-    GpuDevicePlacement? placement;
-    try {
-      placement = _resolveGpuDevicePlacement(
-        modelParams,
-        backend: effectiveBackend,
+      preferredDevices = _createPreferredDeviceList(effectiveBackend);
+
+      final explicitGpuBackend =
+          effectiveBackend != GpuBackend.auto &&
+          effectiveBackend != GpuBackend.cpu;
+      if (explicitGpuBackend &&
+          preferredDevices == null &&
+          _shouldForceCpuFallbackForMissingPreferredDevices(effectiveBackend)) {
+        // Honor explicit backend intent: if requested GPU backend is unavailable,
+        // fall back to CPU instead of letting another GPU backend auto-select.
+        preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
+        gpuLayers = 0;
+        forcedCpuFallback = true;
+      }
+      if (modelParams.device == ComputeDevice.gpu &&
+          (forcedCpuFallback || !_hasGpuDevice(effectiveBackend))) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        throw LlamaUnsupportedException(
+          _noGpuMessage(effectiveBackend, forcedCpuFallback: forcedCpuFallback),
+        );
+      }
+      loadsOnNoGpu =
+          gpuLayers != 0 &&
+          preferredDevices == null &&
+          _registryShowsNoGpuDevice();
+      unusableBackendModule =
+          loadsOnNoGpu && explicitGpuBackend && _backendModuleDirectory != null;
+      if (unusableBackendModule) {
+        gpuLayers = 0;
+      }
+      final resolvedVulkan = _resolveVulkanLoadDevices(
+        effectiveBackend,
         gpuLayers: gpuLayers,
-        vulkan: vulkan,
+        splitMode: modelParams.splitMode.llamaCppValue,
+        mainGpu: modelParams.mainGpu,
       );
-    } catch (_) {
-      if (preferredDevices != null) {
-        _modelLoadAllocator.free(preferredDevices);
+      vulkan = resolvedVulkan;
+      if (resolvedVulkan.refused) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        if (modelParams.device == ComputeDevice.gpu) {
+          throw LlamaUnsupportedException(
+            'ComputeDevice.gpu is not available for llama.cpp on '
+            '${Platform.operatingSystem}: ${resolvedVulkan.unsupported}. Use '
+            'ComputeDevice.auto to run on the CPU instead.',
+          );
+        }
+        preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
+        gpuLayers = 0;
+      } else if (resolvedVulkan.devices case final usable?) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        preferredDevices = _createDeviceList(usable);
       }
-      rethrow;
-    }
-    if (placement != null) {
-      if (preferredDevices != null) {
-        _modelLoadAllocator.free(preferredDevices);
+      try {
+        _checkMoeCacheSupported(
+          modelParams,
+          backend: effectiveBackend,
+          gpuLayers: gpuLayers,
+          vulkan: resolvedVulkan,
+        );
+        cpuMoeBuffer = _cpuMoeBufferType(modelParams.cpuMoeLayers);
+      } catch (_) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        rethrow;
       }
-      preferredDevices = _createDeviceList(placement.devices);
-    }
-    final Pointer<Float>? tensorSplit;
-    try {
-      _checkRowSplitSupported(modelParams, preferredDevices);
-      tensorSplit = _createTensorSplit(placement);
-    } catch (_) {
-      if (preferredDevices != null) {
-        _modelLoadAllocator.free(preferredDevices);
+      mtmdUseGpu = resolveMtmdUseGpuForLoad(
+        modelParams,
+        gpuLayers,
+        modelPath: modelPath,
+        isAndroid: _isAndroid,
+      );
+
+      try {
+        placement = _resolveGpuDevicePlacement(
+          modelParams,
+          backend: effectiveBackend,
+          gpuLayers: gpuLayers,
+          vulkan: resolvedVulkan,
+        );
+      } catch (_) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        rethrow;
       }
-      rethrow;
-    }
-    if (tensorSplit != null) {
-      mparams.tensor_split = tensorSplit;
+      if (placement != null) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        preferredDevices = _createDeviceList(placement.devices);
+      }
+      try {
+        _checkRowSplitSupported(modelParams, preferredDevices);
+        tensorSplit = _createTensorSplit(placement);
+      } catch (_) {
+        if (preferredDevices != null) {
+          _modelLoadAllocator.free(preferredDevices);
+        }
+        rethrow;
+      }
+      if (tensorSplit != null) {
+        mparams.tensor_split = tensorSplit;
+      }
     }
     final cpuMoeOverrides = cpuMoeBuffer == null
         ? null
@@ -2109,11 +2171,13 @@ class LlamaCppService {
             allocator: _modelLoadAllocator,
           );
     mparams.n_gpu_layers = gpuLayers;
-    mparams.split_modeAsInt = _splitModeForDevices(
-      modelParams.splitMode,
-      preferredDevices,
-    ).llamaCppValue;
-    mparams.main_gpu = modelParams.mainGpu;
+    mparams.split_modeAsInt = isNpu
+        ? llama_split_mode.LLAMA_SPLIT_MODE_NONE.value
+        : _splitModeForDevices(
+            modelParams.splitMode,
+            preferredDevices,
+          ).llamaCppValue;
+    mparams.main_gpu = isNpu ? 0 : modelParams.mainGpu;
     applyModelParams(mparams, modelParams);
     applyMoeCacheModelParams(mparams, modelParams);
     if (preferredDevices != null) {
@@ -2124,68 +2188,70 @@ class LlamaCppService {
     }
     GpuMemoryFitReport? fitReport;
     _GpuMemoryFitLoad? fitLoad;
-    if (modelParams.gpuMemoryFit case final fit?) {
-      final skipReason = gpuMemoryFitSkipReason(
-        operatingSystem: _operatingSystem,
-        gpuLayers: gpuLayers,
-        noGpuDevice:
-            loadsOnNoGpu ||
-            selectsNoGpuDevice(
-              splitMode: modelParams.splitMode.llamaCppValue,
-              mainGpu: modelParams.mainGpu,
-            ),
-      );
-      if (skipReason != null) {
-        fitReport = GpuMemoryFitReport(
-          outcome: GpuMemoryFitOutcome.skipped,
-          reason: skipReason,
-          marginBytes: fit.marginBytes,
+    if (!isNpu) {
+      if (modelParams.gpuMemoryFit case final fit?) {
+        final skipReason = gpuMemoryFitSkipReason(
+          operatingSystem: _operatingSystem,
+          gpuLayers: gpuLayers,
+          noGpuDevice:
+              loadsOnNoGpu ||
+              selectsNoGpuDevice(
+                splitMode: modelParams.splitMode.llamaCppValue,
+                mainGpu: modelParams.mainGpu,
+              ),
         );
-      } else {
-        try {
-          fitLoad = _fitGpuMemory(
-            modelPath!,
-            modelParams,
-            fit,
-            mparams,
-            gpuLayers: gpuLayers,
-          );
-        } catch (_) {
-          if (preferredDevices != null) {
-            _modelLoadAllocator.free(preferredDevices);
-          }
-          if (tensorSplit != null) {
-            _modelLoadAllocator.free(tensorSplit);
-          }
-          if (cpuMoeOverrides != null) {
-            freeTensorBufferOverrides(
-              cpuMoeOverrides,
-              allocator: _modelLoadAllocator,
-            );
-          }
-          rethrow;
-        }
-        fitReport = fitLoad.report;
-        if (fitLoad.loadsOnCpu) {
-          if (preferredDevices != null) {
-            _modelLoadAllocator.free(preferredDevices);
-          }
-          // Exclude GPU devices because even with 0 layers they take compute
-          // buffers on the GPU.
-          preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
-          mparams.devices = preferredDevices ?? nullptr;
-          mparams.tensor_split = nullptr;
-          mparams.n_gpu_layers = 0;
-          placement = null;
-          gpuLayers = 0;
-          mtmdUseGpu = resolveMtmdUseGpuForLoad(
-            modelParams,
-            gpuLayers,
-            modelPath: modelPath,
-            isAndroid: _isAndroid,
+        if (skipReason != null) {
+          fitReport = GpuMemoryFitReport(
+            outcome: GpuMemoryFitOutcome.skipped,
+            reason: skipReason,
+            marginBytes: fit.marginBytes,
           );
         } else {
-          gpuLayers = fitLoad.gpuLayers ?? gpuLayers;
+          try {
+            fitLoad = _fitGpuMemory(
+              modelPath!,
+              modelParams,
+              fit,
+              mparams,
+              gpuLayers: gpuLayers,
+            );
+          } catch (_) {
+            if (preferredDevices != null) {
+              _modelLoadAllocator.free(preferredDevices);
+            }
+            if (tensorSplit != null) {
+              _modelLoadAllocator.free(tensorSplit);
+            }
+            if (cpuMoeOverrides != null) {
+              freeTensorBufferOverrides(
+                cpuMoeOverrides,
+                allocator: _modelLoadAllocator,
+              );
+            }
+            rethrow;
+          }
+          fitReport = fitLoad.report;
+          if (fitLoad.loadsOnCpu) {
+            if (preferredDevices != null) {
+              _modelLoadAllocator.free(preferredDevices);
+            }
+            // Exclude GPU devices because even with 0 layers they take compute
+            // buffers on the GPU.
+            preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
+            mparams.devices = preferredDevices ?? nullptr;
+            mparams.tensor_split = nullptr;
+            mparams.n_gpu_layers = 0;
+            placement = null;
+            gpuLayers = 0;
+            mtmdUseGpu = resolveMtmdUseGpuForLoad(
+              modelParams,
+              gpuLayers,
+              modelPath: modelPath,
+              isAndroid: _isAndroid,
+            );
+          } else {
+            gpuLayers = fitLoad.gpuLayers ?? gpuLayers;
+          }
         }
       }
     }
@@ -2266,14 +2332,18 @@ class LlamaCppService {
         throw LlamaUnsupportedException(problem);
       }
     }
-    final resolvedBackend = _resolveBackendNameForLoad(
-      requestedBackend: reportedBackend,
-      resolvedGpuLayers: gpuLayers,
-      forcedCpuFallback: forcedCpuFallback,
-      filteredDevices: placement == null ? vulkan.devices : null,
-    );
+    final resolvedBackend = isNpu
+        ? _backendDisplayName('hexagon')
+        : _resolveBackendNameForLoad(
+            requestedBackend: reportedBackend,
+            resolvedGpuLayers: gpuLayers,
+            forcedCpuFallback: forcedCpuFallback,
+            filteredDevices: placement == null ? vulkan?.devices : null,
+          );
     _modelResolvedBackends[handle] = resolvedBackend;
-    _modelBackendNames[handle] = placement == null
+    _modelBackendNames[handle] = isNpu
+        ? '$resolvedBackend (HTP0)'
+        : placement == null
         ? resolvedBackend
         : '$resolvedBackend (${placement.deviceNames})';
     _modelResolvedGpuLayers[handle] = gpuLayers;
@@ -2288,10 +2358,11 @@ class LlamaCppService {
       _modelFittedContextSizes[handle] = fittedContextSize;
     }
     if (loadsOnNoGpu ||
-        selectsNoGpuDevice(
-          splitMode: modelParams.splitMode.llamaCppValue,
-          mainGpu: modelParams.mainGpu,
-        )) {
+        (!isNpu &&
+            selectsNoGpuDevice(
+              splitMode: modelParams.splitMode.llamaCppValue,
+              mainGpu: modelParams.mainGpu,
+            ))) {
       _modelsOnNoGpu.add(handle);
     }
     _activateModelReport(handle);
@@ -2323,17 +2394,19 @@ class LlamaCppService {
           LlamaLogger.instance.info(message);
       }
     }
-    if (vulkan.unsupported case final unsupported?) {
-      warn(
-        vulkan.refused
-            ? LlamaLoadAdjustmentKind.gpuDeviceRefused
-            : LlamaLoadAdjustmentKind.gpuDeviceExcluded,
-        vulkan.refused
-            ? '$unsupported, so the model loaded on $resolvedBackend with 0 '
-                  'GPU layers.'
-            : '$unsupported, so the model loaded without that device, on '
-                  '${vulkan.devices!.join(', ')}.',
-      );
+    if (vulkan case final resolvedVulkan?) {
+      if (resolvedVulkan.unsupported case final unsupported?) {
+        warn(
+          resolvedVulkan.refused
+              ? LlamaLoadAdjustmentKind.gpuDeviceRefused
+              : LlamaLoadAdjustmentKind.gpuDeviceExcluded,
+          resolvedVulkan.refused
+              ? '$unsupported, so the model loaded on $resolvedBackend with 0 '
+                    'GPU layers.'
+              : '$unsupported, so the model loaded without that device, on '
+                    '${resolvedVulkan.devices!.join(', ')}.',
+        );
+      }
     }
     if (forcedCpuFallback) {
       final requested = effectiveBackend.name;
@@ -2570,10 +2643,12 @@ class LlamaCppService {
 
   void _activateModelReport(int handle) {
     final params = _modelLoadParams[handle]!;
-    final noGpu = selectsNoGpuDevice(
-      splitMode: params.splitMode.llamaCppValue,
-      mainGpu: params.mainGpu,
-    );
+    final noGpu =
+        params.device != ComputeDevice.npu &&
+        selectsNoGpuDevice(
+          splitMode: params.splitMode.llamaCppValue,
+          mainGpu: params.mainGpu,
+        );
     // Retain load metadata for auxiliary device selection and apply placement
     // separately where a consumer must follow the model onto the CPU.
     _activeBackendName = noGpu
@@ -2922,7 +2997,18 @@ class LlamaCppService {
   bool _registryShowsNoGpuDevice() =>
       !_hasGpuDevice(GpuBackend.auto) && !_backendRegistrySymbolUnavailable;
 
+  LlamaCppHexagonResolution _resolveHexagonForLoad(String? hexagonAssetsDir) =>
+      (_hexagonResolver ?? const LlamaCppHexagonResolver()).resolve(
+        hexagonAssetsDir: hexagonAssetsDir,
+      );
+
   List<int> _registeredDeviceTypes(GpuBackend backend) {
+    if (backend == GpuBackend.auto && _registeredDevicesOverride != null) {
+      return [
+        for (final entry in _registeredDevicesOverride())
+          if (!entry.isHexagon) entry.type,
+      ];
+    }
     final devices = backend == GpuBackend.auto
         ? [
             for (var i = 0; i < _ggmlBackendDevCount(); i++)
@@ -2931,7 +3017,8 @@ class LlamaCppService {
         : _resolvePreferredDevices(backend) ?? const <ggml_backend_dev_t>[];
     return [
       for (final device in devices)
-        if (device != nullptr) _ggmlBackendDevType(device),
+        if (device != nullptr && _registryNameOf(device).toLowerCase() != 'htp')
+          _ggmlBackendDevType(device),
     ];
   }
 
@@ -2966,6 +3053,7 @@ class LlamaCppService {
 
   GpuBackend? _registeredGpuBackendOtherThan(GpuBackend backend) {
     for (final device in _registeredDevices()) {
+      if (device.isHexagon) continue;
       if (device.type !=
               ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value &&
           device.type !=
@@ -3359,6 +3447,11 @@ class LlamaCppService {
 
     switch (preferredBackend) {
       case GpuBackend.auto:
+        if (os == 'android') {
+          loadModule('cpu');
+          loadModule('vulkan');
+          return;
+        }
         final loadedAll = loadAll(backendModuleDirectory);
 
         if (!loadedAll) {
@@ -4857,6 +4950,7 @@ class LlamaCppService {
     params = resolveComputeDeviceParams(
       params,
       isAndroid: _isAndroid,
+      abi: _abi,
       isIosSimulator: _isIosSimulator,
       isMacosX64: _isMacosX64,
       platform: Platform.operatingSystem,
@@ -9849,16 +9943,26 @@ class LlamaCppService {
     if (modelHandle == null || contextParams == null || loadParams == null) {
       return null;
     }
-    final gpuLayers = _modelsOnNoGpu.contains(modelHandle)
-        ? 0
-        : _modelResolvedGpuLayers[modelHandle]!;
+    final noGpu = _modelsOnNoGpu.contains(modelHandle);
+    final gpuLayers = noGpu ? 0 : _modelResolvedGpuLayers[modelHandle]!;
+    final resolvedBackend = noGpu
+        ? _backendDisplayName('cpu')
+        : _modelResolvedBackends[modelHandle]!;
+    final isHexagon =
+        !noGpu &&
+        gpuLayers > 0 &&
+        resolvedBackend == _backendDisplayName('hexagon');
     return LlamaLoadReport(
       runtime: LlamaRuntime.llamaCpp,
       requestedDevice: loadParams.device,
-      device: gpuLayers == 0 ? ComputeDevice.cpu : ComputeDevice.gpu,
-      backendName: _modelsOnNoGpu.contains(modelHandle)
-          ? _backendDisplayName('cpu')
-          : _modelResolvedBackends[modelHandle]!,
+      device: isHexagon
+          ? ComputeDevice.npu
+          : gpuLayers == 0
+          ? ComputeDevice.cpu
+          : ComputeDevice.gpu,
+      backendName: isHexagon
+          ? (_modelBackendNames[modelHandle] ?? 'Hexagon (HTP0)')
+          : resolvedBackend,
       gpuLayers: gpuLayers,
       contextSize: getContextSize(contextHandle),
       threads: contextParams.n_threads,
@@ -10003,6 +10107,9 @@ class LlamaCppService {
         return 'HIP';
       case 'blas':
         return 'BLAS';
+      case 'hexagon':
+      case 'htp':
+        return 'Hexagon';
       default:
         return backend;
     }
@@ -10661,6 +10768,7 @@ class LlamaCppService {
     for (var i = 0; i < count; i++) {
       final dev = _ggmlBackendDevGet(i);
       if (dev == nullptr) continue;
+      if (_registryNameOf(dev).toLowerCase() == 'htp') continue;
       // Compare via raw int so a future llama.cpp adding a new
       // `ggml_backend_dev_type` variant doesn't crash here via the
       // high-level binding's `fromValue` ArgumentError — unknown
@@ -10719,12 +10827,42 @@ class LlamaCppService {
       _tryLoadBackendModuleIfBundled(backend.name);
     }
 
-    final count = _ggmlBackendDevCount();
     final result = <GpuDeviceInfo>[];
     final perBackendOrdinal = <GpuBackend, int>{};
+    final override = _registeredDevicesOverride;
+    if (override != null) {
+      for (final entry in override()) {
+        if (entry.isHexagon) continue;
+        final type = _mapGpuDeviceType(entry.type);
+        if (type == GpuDeviceType.cpu || type == GpuDeviceType.unknown) {
+          continue;
+        }
+        final backend = gpuBackendFromRegName(entry.registry);
+        final mainGpu = perBackendOrdinal[backend] ?? 0;
+        perBackendOrdinal[backend] = mainGpu + 1;
+        result.add(
+          GpuDeviceInfo(
+            backend: backend,
+            mainGpu: mainGpu,
+            name: entry.name,
+            description: entry.description.isEmpty
+                ? entry.name
+                : entry.description,
+            deviceId: entry.deviceId ?? '',
+            type: type,
+            memoryFreeBytes: 0,
+            memoryTotalBytes: 0,
+          ),
+        );
+      }
+      return result;
+    }
+
+    final count = _ggmlBackendDevCount();
     for (var i = 0; i < count; i++) {
       final dev = _ggmlBackendDevGet(i);
       if (dev == nullptr) continue;
+      if (_registryNameOf(dev).toLowerCase() == 'htp') continue;
 
       final propsPtr = calloc<ggml_backend_dev_props>();
       try {
@@ -11661,7 +11799,8 @@ class LlamaCppService {
     }
     final devices = [
       for (final entry in _registeredDevices())
-        if (entry.device != null &&
+        if (!entry.isHexagon &&
+            entry.device != null &&
             entry.device != nullptr &&
             (entry.type ==
                     ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value ||

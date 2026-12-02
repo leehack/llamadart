@@ -37,6 +37,9 @@ final class GgmlDeviceEntry {
   /// Whether the device belongs to ggml-vulkan.
   bool get isVulkan => registry.toLowerCase() == 'vulkan';
 
+  /// Whether the device belongs to ggml-hexagon (HTP).
+  bool get isHexagon => registry.toLowerCase() == 'htp';
+
   @override
   String toString() => name;
 }
@@ -80,13 +83,17 @@ List<GgmlDeviceEntry> selectModelDevices({
   } else if (splitMode == _splitTensor) {
     devices = [
       for (final device in registered)
-        if (device.type != _typeCpu && device.type != _typeAccel) device,
+        if (!device.isHexagon &&
+            device.type != _typeCpu &&
+            device.type != _typeAccel)
+          device,
     ];
   } else {
     final rpcServers = <GgmlDeviceEntry>[];
     final gpus = <GgmlDeviceEntry>[];
     final igpus = <GgmlDeviceEntry>[];
     for (final device in registered) {
+      if (device.isHexagon) continue;
       if (device.type == _typeGpu) {
         if (device.registry == 'RPC') {
           rpcServers.add(device);

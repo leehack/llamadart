@@ -90,6 +90,7 @@ void main() {
     expect(params.kvUnified, isNull);
     expect(params.ropeFrequencyBase, isNull);
     expect(params.ropeFrequencyScale, isNull);
+    expect(params.hexagonAssetsDir, isNull);
     expect(ModelParams.maxGpuLayers, 999);
   });
 
@@ -701,25 +702,87 @@ void main() {
       );
     });
 
-    test('gpu and npu reject a CPU preferredBackend or 0 GPU layers', () {
-      for (final device in [ComputeDevice.gpu, ComputeDevice.npu]) {
-        for (final backend in [GpuBackend.cpu, GpuBackend.blas]) {
-          expect(
-            ModelParams(device: device, preferredBackend: backend).validate,
-            rejects('preferredBackend', backend.name, 'runs on the CPU'),
-          );
-        }
-        expect(
-          ModelParams(device: device, gpuLayers: 0).validate,
-          rejects('gpuLayers', 0, 'gpuLayers 0'),
-        );
+    test('gpu rejects a CPU preferredBackend or 0 GPU layers', () {
+      for (final backend in [GpuBackend.cpu, GpuBackend.blas]) {
         expect(
           ModelParams(
-            device: device,
-            preferredBackend: GpuBackend.metal,
-            gpuLayers: 20,
+            device: ComputeDevice.gpu,
+            preferredBackend: backend,
           ).validate,
-          returnsNormally,
+          rejects('preferredBackend', backend.name, 'runs on the CPU'),
+        );
+      }
+      expect(
+        const ModelParams(device: ComputeDevice.gpu, gpuLayers: 0).validate,
+        rejects('gpuLayers', 0, 'gpuLayers 0'),
+      );
+      expect(
+        const ModelParams(
+          device: ComputeDevice.gpu,
+          preferredBackend: GpuBackend.metal,
+          gpuLayers: 20,
+        ).validate,
+        returnsNormally,
+      );
+    });
+
+    test('npu rejects any explicit preferredBackend, 0 GPU layers, and invalid '
+        'hexagonAssetsDir combinations', () {
+      for (final backend in GpuBackend.values.where(
+        (b) => b != GpuBackend.auto,
+      )) {
+        expect(
+          ModelParams(
+            device: ComputeDevice.npu,
+            preferredBackend: backend,
+          ).validate,
+          rejects('preferredBackend', backend.name, 'GpuBackend.auto'),
+          reason: backend.name,
+        );
+      }
+      expect(
+        const ModelParams(device: ComputeDevice.npu, gpuLayers: 0).validate,
+        rejects('gpuLayers', 0, 'gpuLayers 0'),
+      );
+      expect(
+        const ModelParams(
+          device: ComputeDevice.npu,
+          hexagonAssetsDir: '/data/local/hexagon',
+        ).validate,
+        returnsNormally,
+      );
+      expect(
+        const LlamaCppModelParams(
+          device: ComputeDevice.npu,
+          hexagonAssetsDir: '/data/local/hexagon',
+        ).validate,
+        returnsNormally,
+      );
+      for (final blank in ['', '   ']) {
+        expect(
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: blank,
+          ).validate,
+          rejects('hexagonAssetsDir', blank, 'non-empty'),
+        );
+      }
+      for (final otherDevice in [
+        ComputeDevice.auto,
+        ComputeDevice.cpu,
+        ComputeDevice.gpu,
+      ]) {
+        expect(
+          ModelParams(
+            device: otherDevice,
+            hexagonAssetsDir: '/data/local/hexagon',
+          ).validate,
+          rejects(
+            'hexagonAssetsDir',
+            '/data/local/hexagon',
+            'ComputeDevice.npu',
+          ),
+          reason: otherDevice.name,
         );
       }
     });
@@ -1255,6 +1318,7 @@ void main() {
       'cpuMoeLayers': p.cpuMoeLayers,
       'moeCacheBytes': p.moeCacheBytes,
       'gpuMemoryFit': p.gpuMemoryFit,
+      'hexagonAssetsDir': p.hexagonAssetsDir,
       'preferMemory64': p.preferMemory64,
       'modelBytesHint': p.modelBytesHint,
     };
@@ -1288,6 +1352,7 @@ void main() {
       cpuMoeLayers: -1,
       moeCacheBytes: 1 << 30,
       gpuMemoryFit: GpuMemoryFit(marginBytes: 1 << 29, minContextSize: 2048),
+      hexagonAssetsDir: '/data/hexagon',
       preferMemory64: true,
       modelBytesHint: 123,
     );
@@ -1356,6 +1421,7 @@ void main() {
         cpuMoeLayers: 4,
         moeCacheBytes: 1 << 20,
         gpuMemoryFit: const GpuMemoryFit(),
+        clearHexagonAssetsDir: true,
         preferMemory64: false,
         modelBytesHint: 456,
       );
@@ -1382,9 +1448,14 @@ void main() {
         'cpuMoeLayers': 4,
         'moeCacheBytes': 1 << 20,
         'gpuMemoryFit': const GpuMemoryFit(),
+        'hexagonAssetsDir': null,
         'preferMemory64': false,
         'modelBytesHint': 456,
       });
+      expect(
+        llamaCpp.copyWith(hexagonAssetsDir: '/data/hexagon2').hexagonAssetsDir,
+        '/data/hexagon2',
+      );
     });
 
     test('LiteRtLmModelParams.copyWith replaces each field it takes', () {
@@ -1450,6 +1521,8 @@ void main() {
         #moeCacheBytes: 1,
         #gpuMemoryFit: GpuMemoryFit(),
         #clearGpuMemoryFit: true,
+        #hexagonAssetsDir: '/hexagon',
+        #clearHexagonAssetsDir: true,
         #preferMemory64: true,
         #clearPreferMemory64: true,
         #modelBytesHint: 1,

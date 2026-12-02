@@ -20,6 +20,7 @@ import 'package:path/path.dart' as path;
 import 'package:yaml/yaml.dart';
 
 import 'package:llamadart/src/hook/apple_companion_constraint.dart';
+import 'package:llamadart/src/hook/hexagon_asset_manifest.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
 import 'package:llamadart/src/hook/native_bundle_config.dart';
 import 'package:llamadart/src/hook/native_extraction_marker.dart';
@@ -452,6 +453,19 @@ void main(List<String> args) async {
     final emittedLibraries = <NativeLibraryDescriptor>[];
 
     if (includeLlamaCpp) {
+      if (spec.bundle != 'android-arm64' &&
+          isBackendNamedForExactBundle(
+            bundle: spec.bundle,
+            rawUserConfig: input.userDefines[nativeBackendUserDefineKey],
+            backend: 'hexagon',
+          )) {
+        throw NativeHookContractException(
+          'hooks.user_defines.$_packageName.$nativeBackendUserDefineKey '
+          'selects hexagon for ${spec.bundle}, but Qualcomm Hexagon NPU is '
+          'supported only for android-arm64. Remove hexagon from '
+          '${spec.bundle}.',
+        );
+      }
       final bundleDir = await _acquireBundleDirectory(
         packageRoot: pkgRoot,
         nativeConfig: nativeConfig,
@@ -480,6 +494,21 @@ void main(List<String> args) async {
           'No primary libllamadart library found in ${bundleDir.path}.',
         );
       }
+      if (nativeConfig.localPath != null && spec.bundle == 'android-arm64') {
+        final requested = parseRequestedBackends(
+          bundle: spec.bundle,
+          rawUserConfig: input.userDefines[nativeBackendUserDefineKey],
+        );
+        if ((requested?.contains('hexagon') ?? false) &&
+            !libraries.any((library) => library.backend == 'hexagon')) {
+          throw NativeHookContractException(
+            'hooks.user_defines.$_packageName.$nativeBackendUserDefineKey '
+            'selects hexagon for ${spec.bundle}, but '
+            '${nativeConfig.sourceLabel} holds no libggml-hexagon.so backend '
+            'module.',
+          );
+        }
+      }
 
       final selectedLibraries = selectLibrariesForBundling(
         spec: spec,
@@ -487,6 +516,28 @@ void main(List<String> args) async {
         rawUserConfig: input.userDefines[nativeBackendUserDefineKey],
         warn: log.warning,
       );
+      final selectedHexagon = selectedLibraries
+          .where((library) => library.backend == 'hexagon')
+          .toList(growable: false);
+      if (selectedHexagon.isNotEmpty) {
+        final primaryLibrary = selectedLibraries.firstWhere(
+          (library) => library.isPrimary,
+        );
+        try {
+          final verified = verifyHexagonBundleDirectorySync(
+            bundleDir: path.dirname(selectedHexagon.first.filePath),
+            primaryLibraryPath: primaryLibrary.filePath,
+          );
+          log.info(
+            'Verified Hexagon DSP assets at ${verified.dspAssetDirectory} '
+            '(${verified.verifiedSkeletons.join(', ')}). Package '
+            'assets/hexagon/, $hexagonAssetManifestFileName, and '
+            '$hexagonNoticesFileName as Android app assets.',
+          );
+        } on HexagonAssetManifestException catch (error) {
+          throw NativeHookContractException(error.message);
+        }
+      }
 
       for (final library in selectedLibraries) {
         final emittedFileNames = _emittedFileNamesForLibrary(
@@ -2641,12 +2692,17 @@ Future<List<String>> _acquireBackendSidecarLibraryPaths({
     if (sidecar == null) {
       if (manifest != null &&
           manifest.publishesOnlyAsSidecar(bundle: bundle, backend: backend)) {
+        final overrideAdvice = backend == 'hexagon'
+            ? ' Wait for a Hexagon-publishing release, or supply an '
+                  'owner-built bundle via llamadart_native_path.'
+            : '';
         throw NativeHookContractException(
           'hooks.user_defines.$_packageName.$nativeBackendUserDefineKey '
           'selects $backend for $bundle, but ${nativeConfig.sourceLabel} '
           '(hook contract ${manifest.hookContractVersion}) publishes $backend '
           'for $bundle only as a sidecar archive and lists none. Remove '
-          '$backend for $bundle, or use a release that publishes its sidecar.',
+          '$backend for $bundle, or use a release that publishes its sidecar.'
+          '$overrideAdvice',
         );
       }
       continue;
@@ -3349,6 +3405,9 @@ List<String> _collectDynamicLibraryPaths(
   final paths = <String>[];
   for (final entity in directory.listSync(recursive: true)) {
     if (entity is! File) {
+      continue;
+    }
+    if (isHexagonDspAssetPath(directory.path, entity.path)) {
       continue;
     }
     final baseName = path.basename(entity.path);

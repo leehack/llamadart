@@ -202,14 +202,19 @@ limits native Qwen3.5 on Android Vulkan to ordinary text on some GPUs; the
 bundled runtime does not. See [Android Vulkan](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).
 
 LiteRT-LM can also use GPU. On Android arm64, `ComputeDevice.npu` discovers
-the vendor dispatcher in the app's extracted native library directory. Call
+the LiteRT-LM vendor dispatcher in the app's extracted native library directory. Call
 `probeLiteRtLmNpuDispatch()` to check the dispatcher and NPU placement ABI 1
 before downloading a compatible compiled bundle. The pinned litert-lm-native
 runtime provides this ABI. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
 turn's observed participation. An explicit NPU turn releases output after
-participation is confirmed. See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
-for Tensor G6 packaging and verification.
+participation is confirmed. For GGUF on Android arm64, opt-in Qualcomm Hexagon
+HTP (`hexagon` backend module in `llamadart_native_backends`) also uses
+`ComputeDevice.npu` with extracted DSP skeletons and `hexagon-assets.json` passed
+via `ModelParams.hexagonAssetsDir`, and `probeLlamaCppHexagon()` verifies host
+prerequisites (release-gated sidecar; SM8650/SM8750 hardware qualification
+pending `#2553`). See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
+for Tensor G6 and Qualcomm packaging and verification.
 On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
 retry under automatic device selection.
 Android 12+ apps targeting API 31+ must request the optional vendor OpenCL

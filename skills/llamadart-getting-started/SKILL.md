@@ -184,12 +184,13 @@ interface does not establish backend/model support; read `await engine.capabilit
   on an iOS simulator, whose GPU cannot run llama.cpp's Metal kernels, and an
   explicit `GpuBackend.metal` there loads on the CPU with a warning); native LiteRT-LM
   reports initialization failures from the first generation or `tokenize`.
-  On Android arm64, check the extracted vendor dispatcher and placement ABI 1
-  with `probeLiteRtLmNpuDispatch()` before downloading a compatible bundle.
-  Set `LiteRtLmModelParams(device: ComputeDevice.npu)` to discover the
-  extracted directory on first use. A custom runtime needs litert-lm-native
-  `v0.20.0-1` or newer with placement ABI 1. Inspect
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. Under `auto` LiteRT-LM
+  On Android arm64, LiteRT-LM uses `probeLiteRtLmNpuDispatch()` and
+  `LiteRtLmModelParams(device: ComputeDevice.npu)`, while opt-in llama.cpp
+  Qualcomm Hexagon HTP (`hexagon` backend, release-gated) uses
+  `probeLlamaCppHexagon(hexagonAssetsDir: ...)` and
+  `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`.
+  Inspect `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for LiteRT-LM,
+  or `backendName` (`Hexagon (HTP0)`) for llama.cpp. Under `auto` LiteRT-LM
   retries a GPU engine that fails to start on the CPU with a warning
   (`getBackendName()` then reports `LiteRT-LM cpu`) and throws the GPU error if
   the CPU fails too. If `auto` already selects CPU, an engine-create failure

@@ -240,25 +240,28 @@ void main() {
         }
       });
 
-      test('ComputeDevice.npu for a GGUF model', () async {
-        for (final source in [
-          remoteModel,
-          ModelSource.parse(
-            'https://example.com/download?id=7',
-            format: ModelFormat.gguf,
-          ),
-        ]) {
-          await expectRejected(
-            () => engine.setModel(
-              LlamaModel(source),
-              params: const ModelParams(device: ComputeDevice.npu),
-            ),
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              contains('ComputeDevice.npu is not available for llama.cpp'),
-            ),
+      test('ComputeDevice.npu for a GGUF model defers platform support to the '
+          'backend', () async {
+        final extSource = ModelSource.parse(
+          'https://example.com/download?id=7',
+          format: ModelFormat.gguf,
+        );
+        final checking = _RoutingParamsCheckBackend();
+        final checkingEngine = LlamaEngine(
+          checking,
+          modelResolver: resolver,
+          modelDownloadManager: _Manager({
+            ...cacheFiles(),
+            extSource: '/cache/download.gguf',
+          }),
+        );
+        addTearDown(checkingEngine.dispose);
+        for (final source in [remoteModel, extSource]) {
+          await checkingEngine.setModel(
+            LlamaModel(source),
+            params: const ModelParams(device: ComputeDevice.npu),
           );
+          expect(checking.checkedFormats.last, ModelFormat.gguf);
         }
       });
 
@@ -1191,7 +1194,7 @@ void main() {
         await expectLater(
           LlamaEngine.load(
             LlamaModel(remoteModel),
-            params: const ModelParams(device: ComputeDevice.npu),
+            params: const ModelParams(liteRtLmEmbeddingEngine: true),
             store: ModelFileStore(downloadManager: manager),
             backend: backend,
           ),
@@ -2004,6 +2007,17 @@ class _ParamsCheckBackend extends _Backend implements BackendLoadCheck {
     if (params.liteRtLmCacheDir != null) {
       throw LlamaUnsupportedException('liteRtLmCacheDir');
     }
+    return null;
+  }
+}
+
+class _RoutingParamsCheckBackend extends _RoutingBackend
+    implements BackendLoadCheck {
+  final List<ModelFormat?> checkedFormats = <ModelFormat?>[];
+
+  @override
+  String? checkLoad(ModelParams params, ModelFormat? format) {
+    checkedFormats.add(format);
     return null;
   }
 }

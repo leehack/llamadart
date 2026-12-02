@@ -538,6 +538,31 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   `dart test -p vm --run-skipped -t local-only <file>`;
   `FORCED_EXIT_MODEL` replaces the cached stories15M.
 
+- `test/unit/backends/llama_cpp/llama_cpp_hexagon_resolver_test.dart`:
+  verifies the Android arm64 gate, runtime admission/barrier/teardown requirement,
+  `hexagon-assets.json` digest and `owner_build_identity` checks, `setenv`
+  ordering strictly before `ggml_backend_load`, single-process skeleton
+  directory lock, `libcdsprpc.so` close in `finally`, and `HTP0` session
+  tracking and immediate release through `ExitTeardownApi` (`ShutdownStage.backend`).
+- `test/unit/backends/llama_cpp/llama_cpp_service_exit_teardown_test.dart` also
+  verifies end-to-end `Hexagon` `HTP0` session probe and `ComputeDevice.npu`
+  load routing through `NativeBarrierApi` and `ExitTeardownApi`.
+
+## Hexagon HTP0 probe and teardown
+
+On Android arm64, `LlamaCppHexagonResolver` opens a short-lived `HTP0` backend
+session (`llama_dart_ggml_backend_dev_init`) only after verifying host
+`libggml-hexagon.so`, `libcdsprpc.so`, and extracted DSP skeletons, setting
+`ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR`, and calling
+`ggml_backend_load`. When non-null, the returned `ggml_backend_t` is registered
+with `llama_dart_exit_track(..., exitStageValue(ShutdownStage.backend))` and
+released in `finally` via `llama_dart_exit_free`, while `libcdsprpc.so` is
+closed in `finally` before returning. On `llamadart-native` `#265` (`0010`), a
+failed `HTP0` session init returns `nullptr` with a caught C++ error read from
+`llama_dart_last_error()` (path-sanitized) rather than aborting. Direct
+on-device SM8650/SM8750 exit-teardown qualification remains deferred until a
+Hexagon bundle is published (#2553).
+
 ## Image models
 
 `libstable-diffusion` (`stable-diffusion-native` `v0.2.0-1` and later) keeps a

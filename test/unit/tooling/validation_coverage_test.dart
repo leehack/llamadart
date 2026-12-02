@@ -191,6 +191,22 @@ void main() {
     },
   );
 
+  test('tracks Hexagon Android arm64 NPU opt-in exemption against #2553', () {
+    final data = registry();
+    final mappings = (data['mappings'] as List).cast<Map>();
+    final hexagon = mappings.firstWhere(
+      (entry) => (entry['exemption'] as Map?)?['id'] == 'llama-cpp-hexagon-npu',
+    );
+    expect(
+      hexagon['surfaces'],
+      contains('matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)'),
+    );
+    expect(
+      (hexagon['exemption'] as Map)['issue'],
+      'https://github.com/leehack/llamadart/issues/2553',
+    );
+  });
+
   test('new APIs, capability flags and runtime rows fail without mappings', () {
     final inventory = validationSurfaces(root);
     for (final key in [

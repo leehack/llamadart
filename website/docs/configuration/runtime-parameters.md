@@ -58,8 +58,8 @@ Important fields:
 - `splitMode`: model tensor distribution mode passed through to llama.cpp
   `split_mode`. Defaults to upstream `layer` behavior.
   `ModelSplitMode.row` needs llama.cpp split buffer types on every model
-  device, which llama.cpp `v0.7.0` provides only on backends llamadart does
-  not bundle (SYCL, Hexagon). On native llama.cpp a row split load whose
+  device, which bundled GPU backends omit (and `ComputeDevice.npu` rejects
+  because Qualcomm Hexagon HTP targets single-device `HTP0`). On native llama.cpp a row split load whose
   devices lack them, as on every bundled GPU backend whose module loads, with `GpuBackend.blas`
   or `GpuBackend.cpu`, with `auto` on Android, the iOS simulator and macOS
   x86_64 or an explicit GPU backend on the iOS simulator (which run on the CPU), and when the load falls back to the CPU because the requested
@@ -199,6 +199,12 @@ const params = LlamaCppModelParams(
 // After loading: engine.getGpuMemoryFitReport()
 ```
 
+- `hexagonAssetsDir`: extracted app-private directory containing Qualcomm
+  Hexagon HTP DSP skeletons (`libggml-htp-v*.so`) and `hexagon-assets.json` for
+  `LlamaCppModelParams(device: ComputeDevice.npu)` on Android arm64. Rejects
+  blank strings, non-`ComputeDevice.npu` loads, LiteRT-LM, Web, and APK-backed
+  `!/` or symlink paths. Call `probeLlamaCppHexagon()` before loading; see
+  [Qualcomm Hexagon HTP](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64).
 - `batchSize`: context logical batch size (`n_batch`). On native,
   decoder/generative models use the llama.cpp-aligned `min(n_ctx, 2048)`
   default when this is `0`. Native encoder-only models retain a full-context
@@ -353,7 +359,7 @@ or KV-cache types: the load
 throws `LlamaUnsupportedException` naming each rejected field, so a GGUF
 tuning profile never appears to apply silently. That includes `loadMtp`,
 `speculativeRollbackTokenMax`, `cpuMoeLayers`, `moeCacheBytes`,
-`gpuMemoryFit`, `preferMemory64`, `modelBytesHint` and `jsBackedModelStaging`.
+`cpuMoeLayers`, `moeCacheBytes`, `gpuMemoryFit`, `hexagonAssetsDir`, `preferMemory64`, `modelBytesHint` and `jsBackedModelStaging`.
 LiteRT-LM Web accepts `device` or `liteRtLmBackend` for CPU or GPU selection
 and `loadMtp` on a compatible WebGPU bundle. The native-only settings in
 the table are rejected.

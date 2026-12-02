@@ -3,9 +3,11 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:code_assets/code_assets.dart';
+import 'package:crypto/crypto.dart';
 import 'package:hooks/hooks.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as path;
@@ -947,6 +949,273 @@ void main() {
     );
     expect(await build(_coreLibraries), isNot(contains('ggml-cuda.dll')));
   });
+
+  group('android-arm64 hexagon backend sidecar and contract gate', () {
+    const androidCoreArchive = 'llamadart-native-android-arm64-$_tag.tar.gz';
+    const androidX64Archive = 'llamadart-native-android-x64-$_tag.tar.gz';
+    const hexagonSidecarArchive =
+        'llamadart-native-android-arm64-hexagon-$_tag.tar.gz';
+    const androidCoreLibs = [
+      'libllamadart.so',
+      'libllama.so',
+      'libllama-common.so',
+      'libmtmd.so',
+      'libggml.so',
+      'libggml-base.so',
+      'libggml-cpu-android_armv8.0_1.so',
+      'libggml-vulkan.so',
+    ];
+
+    test('fails closed with NativeHookContractException when release lists no '
+        'android-arm64 hexagon sidecar', () async {
+      final androidCore = _archive('android-core', androidCoreLibs);
+      final fixture = RuntimeBundleHttpFixture({
+        _sumsUrl: sha256SumsFor({androidCoreArchive: androidCore}).codeUnits,
+        _manifestUrl: utf8.encode(
+          jsonEncode({
+            'tag': _tag,
+            'native_release_tag': _tag,
+            'hook_contract_version': 2,
+            'artifacts': [
+              {
+                'module': 'core',
+                'platform': 'android',
+                'arch': 'arm64',
+                'backend': 'core',
+                'file': androidCoreArchive,
+              },
+            ],
+          }),
+        ),
+        _url(androidCoreArchive): androidCore,
+      });
+
+      await expectLater(
+        _runHookInRoot(
+          packageRoot,
+          fixture,
+          targetOS: OS.android,
+          targetArchitecture: Architecture.arm64,
+          rawBackendConfig: const {
+            'platforms': {
+              'android-arm64': ['cpu', 'hexagon'],
+            },
+          },
+        ),
+        throwsA(
+          isA<NativeHookContractException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('selects hexagon for android-arm64'),
+              contains('hook contract 2'),
+              contains('only as a sidecar archive'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('fails closed when pinned release without hexagon sidecar is cached '
+        'and android-arm64 requests hexagon', () async {
+      final pinnedCoreArchive =
+          'llamadart-native-android-arm64-$llamaCppTag.tar.gz';
+      final pinnedCore = _archive('pinned-android-core', androidCoreLibs);
+      final pinnedCache = Directory(_bundlesDir(packageRoot, llamaCppTag));
+      await _seedExtracted(
+        Directory(path.join(pinnedCache.path, 'android-arm64')),
+        'pinned-android-core',
+        androidCoreLibs,
+      );
+      File(
+        path.join(pinnedCache.path, 'SHA256SUMS'),
+      ).writeAsStringSync(sha256SumsFor({pinnedCoreArchive: pinnedCore}));
+      File(path.join(pinnedCache.path, 'assets.json')).writeAsStringSync(
+        jsonEncode({
+          'tag': llamaCppTag,
+          'native_release_tag': llamaCppTag,
+          'hook_contract_version': llamaCppHookContractVersion,
+          'artifacts': [
+            {
+              'module': 'core',
+              'platform': 'android',
+              'arch': 'arm64',
+              'backend': 'core',
+              'file': pinnedCoreArchive,
+            },
+          ],
+        }),
+      );
+      final fixture = RuntimeBundleHttpFixture.offline();
+
+      await expectLater(
+        _runHookInRoot(
+          packageRoot,
+          fixture,
+          tag: null,
+          targetOS: OS.android,
+          targetArchitecture: Architecture.arm64,
+          rawBackendConfig: const {
+            'platforms': {
+              'android-arm64': ['cpu', 'hexagon'],
+            },
+          },
+        ),
+        throwsA(
+          isA<NativeHookContractException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('selects hexagon for android-arm64'),
+              contains('only as a sidecar archive'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'rejects hexagon on non-android-arm64 exact bundle keys, while '
+      'OS-scoped android drops hexagon with a warning on android-x64',
+      () async {
+        final x64Core = _archive('x64-core', [
+          'libllamadart.so',
+          'libllama.so',
+          'libllama-common.so',
+          'libmtmd.so',
+          'libggml.so',
+          'libggml-base.so',
+          'libggml-cpu.so',
+          'libggml-vulkan.so',
+        ]);
+        final fixture = RuntimeBundleHttpFixture({
+          _sumsUrl: sha256SumsFor({androidX64Archive: x64Core}).codeUnits,
+          _manifestUrl: utf8.encode(
+            jsonEncode({
+              'tag': _tag,
+              'native_release_tag': _tag,
+              'hook_contract_version': 2,
+              'artifacts': const [],
+            }),
+          ),
+          _url(androidX64Archive): x64Core,
+        });
+
+        await expectLater(
+          _runHookInRoot(
+            packageRoot,
+            fixture,
+            targetOS: OS.android,
+            targetArchitecture: Architecture.x64,
+            rawBackendConfig: const {
+              'platforms': {
+                'android-x64': ['cpu', 'hexagon'],
+              },
+            },
+          ),
+          throwsA(isA<NativeHookContractException>()),
+        );
+
+        final warnings = _captureWarnings();
+        final x64Libs = await _runHookInRoot(
+          packageRoot,
+          fixture,
+          targetOS: OS.android,
+          targetArchitecture: Architecture.x64,
+          rawBackendConfig: const {
+            'platforms': {
+              'android': ['cpu', 'hexagon'],
+            },
+          },
+        );
+        expect(x64Libs.keys, contains('libggml-cpu.so'));
+        expect(warnings.join('\n'), contains('hexagon'));
+      },
+    );
+
+    test('consumes a contract-2 backend-hexagon sidecar without emitting DSP '
+        'skeletons as CodeAssets', () async {
+      final llamadartBytes = utf8.encode('android-core-libllamadart.so');
+      final hexagonBytes = utf8.encode('sidecar-libggml-hexagon');
+      final noticesBytes = utf8.encode('Qualcomm Hexagon Notices');
+      final skeletonBytes = Uint8List.fromList([0x7f, 0x45, 0x4c, 0x46, 79]);
+      final coreFiles = <String, List<int>>{
+        for (final lib in androidCoreLibs)
+          lib: utf8.encode('android-core-$lib'),
+      };
+      final coreArchiveBytes = _archiveFromMap(coreFiles);
+      final manifestJson = utf8.encode(
+        jsonEncode({
+          'owner_build_identity': ['llamadart-native-build/1;llama.cpp=abc'],
+          'toolchain_image': 'ghcr.io/snapdragon-toolchain/arm64-android',
+          'android_ndk': '28.2.13676358',
+          'hexagon_sdk': '6.7.0.0',
+          'files': {
+            'HEXAGON-NOTICES.txt': sha256.convert(noticesBytes).toString(),
+            'assets/hexagon/libggml-htp-v79.so': sha256
+                .convert(skeletonBytes)
+                .toString(),
+            'libggml-hexagon.so': sha256.convert(hexagonBytes).toString(),
+            'libllamadart.so': sha256.convert(llamadartBytes).toString(),
+          },
+        }),
+      );
+      final sidecarArchiveBytes = _archiveFromMap({
+        'libggml-hexagon.so': hexagonBytes,
+        'assets/hexagon/libggml-htp-v79.so': skeletonBytes,
+        'HEXAGON-NOTICES.txt': noticesBytes,
+        'hexagon-assets.json': manifestJson,
+      });
+
+      final fixture = RuntimeBundleHttpFixture({
+        _sumsUrl: sha256SumsFor({
+          androidCoreArchive: coreArchiveBytes,
+          hexagonSidecarArchive: sidecarArchiveBytes,
+        }).codeUnits,
+        _manifestUrl: utf8.encode(
+          jsonEncode({
+            'tag': _tag,
+            'native_release_tag': _tag,
+            'hook_contract_version': 2,
+            'artifacts': [
+              {
+                'module': 'core',
+                'platform': 'android',
+                'arch': 'arm64',
+                'backend': 'core',
+                'file': androidCoreArchive,
+              },
+              {
+                'module': 'backend-hexagon',
+                'platform': 'android',
+                'arch': 'arm64',
+                'backend': 'hexagon',
+                'file': hexagonSidecarArchive,
+              },
+            ],
+          }),
+        ),
+        _url(androidCoreArchive): coreArchiveBytes,
+        _url(hexagonSidecarArchive): sidecarArchiveBytes,
+      });
+
+      final emitted = await _runHookInRoot(
+        packageRoot,
+        fixture,
+        targetOS: OS.android,
+        targetArchitecture: Architecture.arm64,
+        rawBackendConfig: const {
+          'platforms': {
+            'android-arm64': ['cpu', 'hexagon'],
+          },
+        },
+      );
+
+      expect(emitted.keys, contains('libggml-hexagon.so'));
+      expect(emitted.keys, isNot(contains('libggml-htp-v79.so')));
+      expect(emitted.keys, isNot(contains('libggml-vulkan.so')));
+    });
+  });
 }
 
 /// Messages the hook logs at warning level from now until the test ends.
@@ -1052,12 +1321,56 @@ Future<void> _seedExtracted(
   await markExtractedBundle(extracted);
 }
 
+Future<Map<String, String>> _runHookInRoot(
+  Directory packageRoot,
+  RuntimeBundleHttpFixture fixture, {
+  required OS targetOS,
+  required Architecture targetArchitecture,
+  String? tag = _tag,
+  Object? rawBackendConfig,
+  String? nativePath,
+}) => IOOverrides.runZoned(() async {
+  final libraries = <String, String>{};
+  await build_hook.withRuntimeBundleHttpClientForTesting(
+    fixture.createClient,
+    () => testCodeBuildHook(
+      mainMethod: build_hook.main,
+      targetOS: targetOS,
+      targetArchitecture: targetArchitecture,
+      userDefines: PackageUserDefines(
+        workspacePubspec: PackageUserDefinesSource(
+          defines: {
+            'llamadart_native_runtimes': ['llama_cpp'],
+            'llamadart_native_tag': ?tag,
+            'llamadart_native_backends': ?rawBackendConfig,
+            'llamadart_native_path': ?nativePath,
+          },
+          basePath: Directory.current.uri,
+        ),
+      ),
+      check: (_, output) {
+        for (final asset
+            in output.assets.encodedAssets
+                .where((asset) => asset.isCodeAsset)
+                .map((asset) => asset.asCodeAsset)) {
+          final file = File.fromUri(asset.file!);
+          libraries[path.basename(file.path)] = file.readAsStringSync();
+        }
+      },
+    ),
+  );
+  return libraries;
+}, getCurrentDirectory: () => packageRoot);
+
 /// A `.tar.gz` bundle whose libraries hold `<label>-<library>`.
-List<int> _archive(String label, List<String> libraries) {
+List<int> _archive(String label, List<String> libraries) => _archiveFromMap({
+  for (final library in libraries) library: '$label-$library'.codeUnits,
+});
+
+List<int> _archiveFromMap(Map<String, List<int>> files) {
   final archive = Archive();
-  for (final library in libraries) {
-    final content = '$label-$library'.codeUnits;
-    archive.addFile(ArchiveFile(library, content.length, content));
+  for (final MapEntry(:key, :value) in files.entries) {
+    archive.addFile(ArchiveFile(key, value.length, value));
   }
   return GZipEncoder().encode(TarEncoder().encode(archive));
 }

@@ -1,18 +1,24 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/isolate_shutdown_releases.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/config/compute_device.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
@@ -567,6 +573,172 @@ void main() {
       ]);
     });
   }
+
+  test('Hexagon session probe and ComputeDevice.npu load route through '
+      'ExitTeardownApi and NativeBarrierApi', () {
+    resetLlamaCppHexagonRegistrationLatchForTesting();
+    addTearDown(resetLlamaCppHexagonRegistrationLatchForTesting);
+
+    final hexDir = Directory.systemTemp.createTempSync('hexagon-teardown-')
+      ..deleteSync(recursive: true)
+      ..createSync(recursive: true);
+    addTearDown(() => hexDir.deleteSync(recursive: true));
+
+    final hostBytes = utf8.encode('fake-hexagon-host');
+    final primaryBytes = utf8.encode('fake-llamadart');
+    final noticesBytes = utf8.encode('Notices');
+    final v79Bytes = Uint8List.fromList([0x7f, 0x45, 0x4c, 0x46, 79]);
+    final hostFile = File('${hexDir.path}/libggml-hexagon.so')
+      ..writeAsBytesSync(hostBytes);
+    final primaryFile = File('${hexDir.path}/libllamadart.so')
+      ..writeAsBytesSync(primaryBytes);
+    File('${hexDir.path}/HEXAGON-NOTICES.txt').writeAsBytesSync(noticesBytes);
+    File('${hexDir.path}/libggml-htp-v79.so').writeAsBytesSync(v79Bytes);
+    File('${hexDir.path}/hexagon-assets.json').writeAsStringSync(
+      jsonEncode({
+        'owner_build_identity': ['llamadart-native-build/1;llama.cpp=abc'],
+        'toolchain_image': 'ghcr.io/snapdragon-toolchain/arm64-android',
+        'android_ndk': '28.2.13676358',
+        'hexagon_sdk': '6.7.0.0',
+        'files': {
+          'HEXAGON-NOTICES.txt': sha256.convert(noticesBytes).toString(),
+          'assets/hexagon/libggml-htp-v79.so': sha256
+              .convert(v79Bytes)
+              .toString(),
+          'libggml-hexagon.so': sha256.convert(hostBytes).toString(),
+          'libllamadart.so': sha256.convert(primaryBytes).toString(),
+        },
+      }),
+    );
+
+    final probeEvents = <String>[];
+    final fakeHtp0 = Pointer<ggml_backend_device>.fromAddress(0xF00D);
+    final fakeSession = Pointer<ggml_backend>.fromAddress(0xF010);
+    final fakeFree =
+        Pointer<NativeFunction<Void Function(Pointer<Void>)>>.fromAddress(
+          0xF020,
+        );
+    final barrier = NativeBarrierApi(
+      lastError: () => nullptr,
+      clearLastError: () => probeEvents.add('clearLastError'),
+      samplerAccept: (_, _) => false,
+      samplerInitGrammarLazyPatterns: (_, _, _, _, _, _, _) => nullptr,
+      tokenize: (_, _, _, _, _, _, _) => 0,
+      tokenToPiece: (_, _, _, _, _, _) => 0,
+      memoryClear: (_, _) => false,
+      mtmdBitmapInitFromAudio: (_, _) => nullptr,
+      mtmdBitmapInitFromBuf: (_, _, _) => nullptr,
+      mtmdBitmapInitFromFile: (_, _) => nullptr,
+      ggmlBackendDevInit: (_, _) {
+        probeEvents.add('llama_dart_ggml_backend_dev_init');
+        return fakeSession;
+      },
+      ggmlBackendDevMemory: (_, _, _) => false,
+      ggmlBackendDevGetProps: (_, _) => false,
+      ggmlBackendAllocCtxTensors: (_, _) => nullptr,
+      ggmlBackendTensorSet: (_, _, _, _) => false,
+      ggmlBackendTensorGet: (_, _, _, _) => false,
+      ggmlBackendSchedAllocGraph: (_, _) => false,
+      ggmlBackendSchedSynchronize: (_) => false,
+    );
+    final teardownSpy = ExitTeardownApi(
+      track: (obj, _, stage) {
+        probeEvents.add('llama_dart_exit_track:$stage:${obj.address}');
+        return true;
+      },
+      untrack: (_) => true,
+      free: (obj) => probeEvents.add('llama_dart_exit_free:${obj.address}'),
+      freeAddress: fakeFree,
+      modelLoadFromFile: (_, _) => nullptr,
+      initFromModel: (_, _) => nullptr,
+      mtmdInitFromFile: (_, _, _) => nullptr,
+      decode: (_, _) => 0,
+      encode: (_, _) => 0,
+      synchronize: (_) {},
+      samplerSample: (_, _, _) => 0,
+      stateSaveFile: (_, _, _, _) => false,
+      stateLoadFile: (_, _, _, _, _) => false,
+      stateSeqGetSizeExt: (_, _, _) => 0,
+      stateSeqGetDataExt: (_, _, _, _, _) => 0,
+      stateSeqSetDataExt: (_, _, _, _, _) => 0,
+      adapterLoraInit: (_, _) => nullptr,
+      mtmdTokenize: (_, _, _, _, _) => 0,
+      mtmdEncodeChunk: (_, _) => 0,
+      mtmdHelperEvalChunks: (_, _, _, _, _, _, _, _) => 0,
+      mtmdHelperEvalChunkSingle: (_, _, _, _, _, _, _, _) => 0,
+      mtmdHelperDecodeImageChunk: (_, _, _, _, _, _, _, _, _, _) => 0,
+      schedGraphCompute: (_, _) => 0,
+    );
+
+    final resolver = LlamaCppHexagonResolver(
+      isAndroid: () => true,
+      currentAbi: () => Abi.androidArm64,
+      inspectRuntime: () => (
+        libraryLoaded: true,
+        admitted: true,
+        buildIdentity: 'llamadart-native-build/1;llama.cpp=abc',
+        primaryLibraryPath: primaryFile.path,
+        barrier: barrier,
+        exitTeardown: teardownSpy,
+        ggmlBackendFreeAddress: fakeFree,
+        close: () {},
+      ),
+      locateHostModule: () =>
+          (present: true, filePath: hostFile.path, loadTarget: hostFile.path),
+      openFastRpc: () => (opened: true, close: () {}),
+      setEnv: (_, _, _) => 0,
+      loadBackendModule: (_) => true,
+      findHtp0Device: () => fakeHtp0,
+    );
+
+    final androidRecorder = RecordingExitTeardown(
+      ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+    );
+    androidRecorder.modelLoad = (modelPath, params) {
+      params.devices = nullptr;
+      params.n_gpu_layers = 0;
+      return androidRecorder.real.modelLoadFromFile(modelPath, params);
+    };
+    final npuService = LlamaCppService(
+      isAndroid: true,
+      abi: Abi.androidArm64,
+      isMacosX64: false,
+      linuxVulkanProbe: () => null,
+      hexagonResolver: resolver,
+      objectCalls: LlamaCppObjectCalls.tracked(androidRecorder.api),
+    )..initializeBackend();
+    addTearDown(npuService.dispose);
+
+    final npuModel = npuService.loadModel(
+      '${dir.path}/model.gguf',
+      ModelParams(
+        device: ComputeDevice.npu,
+        hexagonAssetsDir: hexDir.path,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
+      ),
+    );
+    final npuCtx = npuService.createContext(
+      npuModel,
+      const ModelParams(
+        contextSize: 64,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
+      ),
+    );
+    npuService.freeContext(npuCtx);
+    npuService.freeModel(npuModel);
+
+    expect(probeEvents, [
+      'clearLastError',
+      'llama_dart_ggml_backend_dev_init',
+      'llama_dart_exit_track:${exitStageValue(ShutdownStage.backend)}:${fakeSession.address}',
+      'llama_dart_exit_free:${fakeSession.address}',
+    ]);
+    expect(androidRecorder.calls, [_load, _create, _free, _free]);
+    expect(androidRecorder.freed, androidRecorder.owned.reversed);
+    expect(androidRecorder.loadDevices.single, [fakeHtp0.address]);
+  });
 }
 
 /// Generates to the end and returns the limit that ended it, if one did.

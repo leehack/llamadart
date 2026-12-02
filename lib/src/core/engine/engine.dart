@@ -19,7 +19,6 @@ import 'load_check_report.dart';
 import 'token_logprobs.dart';
 import '../template/response_format.dart';
 import '../exceptions.dart';
-import '../models/config/compute_device.dart';
 import '../models/config/gpu_backend.dart';
 import '../models/config/lora_config.dart';
 import '../models/config/gpu_device_info.dart';
@@ -517,8 +516,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// Before any download or file access, the call throws for what it can
   /// already tell: an invalid [params] ([ModelParams.validate]), a
   /// [LlamaModel.projector] for LiteRT-LM when [ModelSource.format], the file
-  /// name or a fixed backend identity names it, [ComputeDevice.npu] with a
-  /// GGUF format, [ModelLoadOptions.sha256] for a model with a projector,
+  /// name or a fixed backend identity names it, [ModelLoadOptions.sha256] for
+  /// a model with a projector,
   /// and on a URL-loading backend a [download] option only the package
   /// download manager provides.
   ///
@@ -900,13 +899,6 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   }
 
   void _rejectGgufLoadParams(ModelParams params) {
-    if (params.device == ComputeDevice.npu) {
-      throw LlamaUnsupportedException(
-        'ComputeDevice.npu is not available for llama.cpp, which runs GGUF '
-        'models: only LiteRT-LM on Android has an NPU backend. Use '
-        'ComputeDevice.auto, cpu or gpu.',
-      );
-    }
     checkModelParamsTypeFor(params, LlamaRuntime.llamaCpp);
     if (params.liteRtLmEmbeddingEngine) {
       throw LlamaUnsupportedException(

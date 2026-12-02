@@ -911,6 +911,16 @@
         "issue": "https://github.com/leehack/llamadart/issues/243",
         "reason": "VM tests load a generated GGUF through real POSIX descriptors in the llama.cpp service and worker backend (mapped and read-into-memory loads, closed, directory, pipe, write-only, size-mismatch and non-GGUF refusals, descriptor and offset kept) and cover the Windows, version-skew and missing-export paths with typed LlamaUnsupportedException. Validation-pack profiles do not encode caller-owned descriptors, and no Android Storage Access Framework provider or iOS security scope has run the loader; that device evidence stays open on the issue."
       }
+    },
+    {
+      "surfaces": [
+        "matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)"
+      ],
+      "exemption": {
+        "id": "llama-cpp-hexagon-npu",
+        "issue": "https://github.com/leehack/llamadart/issues/2553",
+        "reason": "Host unit tests cover the build hook fail-closed unpublished Hexagon sidecar gate, DSP skeleton CodeAsset exclusion, hexagon-assets.json manifest/digest/build-identity verification, process-wide registration ordering, barrier/teardown HTP0 session probing, ModelParams validation, GPU exclusion, and ComputeDevice.npu routing. The Hexagon native bundle remains release-gated and unpublished, and SM8650/SM8750 real-device inference and exit-teardown qualification are pending on the issue."
+      }
     }
   ]
 }

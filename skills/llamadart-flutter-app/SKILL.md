@@ -253,11 +253,12 @@ or shipping runtimes the app does not use.
   and #1677 / litert-lm-native#51. On Android arm64, use the vendor runtime
   delivery in the
   [Android NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu).
-  Set `packaging.jniLibs.useLegacyPackaging = true` and call
-  `probeLiteRtLmNpuDispatch()` before downloading the SoC-compiled bundle.
-  Load it with `LiteRtLmModelParams(device: ComputeDevice.npu)` to discover
-  the extracted dispatcher automatically. Check
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation.
+  For LiteRT-LM bundles, set `LiteRtLmModelParams(device: ComputeDevice.npu)`
+  and inspect `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. For
+  opt-in GGUF Qualcomm Hexagon HTP (`hexagon` backend on `android-arm64`),
+  declare `libcdsprpc.so`, extract `assets/hexagon/` + `hexagon-assets.json`,
+  and pass `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`
+  after `probeLlamaCppHexagon()`.
 - Budget memory for phones: 1B-3B parameter models, a `contextSize` no larger
   than the app needs, and one loaded model at a time.
 

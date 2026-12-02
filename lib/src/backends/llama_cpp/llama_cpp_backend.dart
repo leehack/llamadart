@@ -25,6 +25,8 @@ import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/state_identity.dart';
+import '../../core/models/model_format.dart';
+import 'llama_cpp_hexagon_resolver.dart';
 import 'worker.dart';
 import 'llama_cpp_service.dart';
 
@@ -35,6 +37,7 @@ typedef LlamaWorkerEntrypoint = void Function(SendPort initialSendPort);
 class NativeLlamaBackend
     implements
         BackendRuntimeIdentity,
+        BackendLoadCheck,
         LlamaBackend,
         BackendAvailability,
         BackendLoraSupport,
@@ -555,6 +558,23 @@ class NativeLlamaBackend
   }
 
   @override
+  String? checkLoad(ModelParams params, ModelFormat? format) {
+    if (format == null) return null;
+    checkModelParamsTypeFor(params, LlamaRuntime.llamaCpp);
+    if (params.liteRtLmEmbeddingEngine) {
+      throw LlamaUnsupportedException(
+        'ModelParams.liteRtLmEmbeddingEngine is LiteRT-LM-only; '
+        'llama.cpp GGUF embeddings use the existing per-call mode.',
+      );
+    }
+    checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
+    if (format.runtime == LlamaRuntime.llamaCpp) {
+      llamaCppEnsureHexagonLoadParamsSupported(params);
+    }
+    return null;
+  }
+
+  @override
   Future<int> modelLoad(String path, ModelParams params) async {
     checkModelParamsTypeFor(params, LlamaRuntime.llamaCpp);
     if (params.liteRtLmEmbeddingEngine) {
@@ -564,6 +584,7 @@ class NativeLlamaBackend
       );
     }
     checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
+    llamaCppEnsureHexagonLoadParamsSupported(params);
     await _ensureIsolate();
     final rp = _openResponsePort();
     _dispatchRequest(rp, ModelLoadRequest(path, params, rp.sendPort));
@@ -599,6 +620,7 @@ class NativeLlamaBackend
       );
     }
     checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
+    llamaCppEnsureHexagonLoadParamsSupported(params);
     await _ensureIsolate();
     final rp = _openResponsePort();
     _dispatchRequest(

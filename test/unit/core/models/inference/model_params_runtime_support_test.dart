@@ -43,6 +43,7 @@ void main() {
     cpuMoeLayers: -1,
     moeCacheBytes: 1 << 30,
     gpuMemoryFit: GpuMemoryFit(),
+    hexagonAssetsDir: '/data/hexagon',
     splitMode: ModelSplitMode.none,
     mainGpu: 1,
     gpuDevices: [0, 1],
@@ -138,12 +139,21 @@ void main() {
       expect(unsupported(llamaCppFields, LlamaRuntime.llamaCpp, web: true), [
         'gpuDevices',
         'tensorSplit',
+        'hexagonAssetsDir',
         'useMmap=false',
         'useMlock',
         'cpuMoeLayers',
         'moeCacheBytes',
         'gpuMemoryFit',
       ]);
+      expect(
+        unsupported(
+          const ModelParams(hexagonAssetsDir: '/data/hexagon'),
+          LlamaRuntime.liteRtLm,
+          web: true,
+        ),
+        ['hexagonAssetsDir'],
+      );
       expect(
         unsupported(
           const ModelParams(tensorSplit: [1]),
@@ -199,7 +209,16 @@ void main() {
         'cpuMoeLayers',
         'moeCacheBytes',
         'gpuMemoryFit',
+        'hexagonAssetsDir',
       ]);
+      expect(
+        unsupported(
+          const ModelParams(hexagonAssetsDir: '/data/hexagon'),
+          LlamaRuntime.liteRtLm,
+          web: false,
+        ),
+        ['hexagonAssetsDir'],
+      );
       expect(unsupported(webGpuHints, LlamaRuntime.liteRtLm, web: false), [
         'preferMemory64',
         'modelBytesHint',

@@ -4813,14 +4813,29 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             **fields,
         }
 
+    @staticmethod
+    def hexagon_sidecar(tag: str, **fields: str) -> dict:
+        return {
+            "module": "backend-hexagon",
+            "platform": "android",
+            "arch": "arm64",
+            "backend": "hexagon",
+            "file": f"llamadart-native-android-arm64-hexagon-{tag}.tar.gz",
+            **fields,
+        }
+
     def test_a_contract_2_release_pins_its_backend_sidecars(self) -> None:
         target = self.next_wrapper_tag()
         sidecar_file = f"llamadart-native-windows-x64-cuda12-{target}.tar.gz"
+        hexagon_file = f"llamadart-native-android-arm64-hexagon-{target}.tar.gz"
 
         result = self.run_sync(
             target,
             contract=2,
-            sidecar_artifacts=(self.cuda_sidecar(target),),
+            sidecar_artifacts=(
+                self.hexagon_sidecar(target),
+                self.cuda_sidecar(target),
+            ),
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -4828,6 +4843,12 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         self.assertIn("const llamaCppHookContractVersion = 2;", text)
         self.assertIn(
             "const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[\n"
+            "  LlamaCppBackendSidecarSpec(\n"
+            "    bundle: 'android-arm64',\n"
+            "    backend: 'hexagon',\n"
+            "    archive: 'android-arm64-hexagon',\n"
+            f"    sha256: '{hashlib.sha256(hexagon_file.encode()).hexdigest()}',\n"
+            "  ),\n"
             "  LlamaCppBackendSidecarSpec(\n"
             "    bundle: 'windows-x64',\n"
             "    backend: 'cuda',\n"

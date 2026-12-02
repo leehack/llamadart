@@ -24,7 +24,7 @@ Terms such as runtime and backend module are defined in the
 
 | Choose this | Best fit | Tradeoffs |
 | --- | --- | --- |
-| `llama.cpp` / GGUF | Broad model catalog, many quantizations, embeddings, LoRA, state persistence, grammar constraints, multimodal, and low-level runtime tuning. | Mobile GPU performance depends heavily on the device, driver, model size, and GPU backend module. It does not use LiteRT-LM NPU delegates. |
+| `llama.cpp` / GGUF | Broad model catalog, many quantizations, embeddings, LoRA, state persistence, grammar constraints, multimodal, opt-in Android arm64 Hexagon HTP (`npu`), and low-level runtime tuning. | Mobile GPU/NPU performance and compatibility depend heavily on the device, driver, model size, and opt-in native module (`hexagon` is release-gated and pending device qualification). |
 | LiteRT-LM / `.litertlm` | LiteRT-LM bundles, Gemma 4 LiteRT-LM variants, Android GPU/NPU delegate experiments, and app flows that only need text generation/chat. | Smaller model catalog and fewer exposed runtime features today. Unsupported llama.cpp-only options are rejected. |
 
 - Start with GGUF / llama.cpp if you need the broadest model support or
@@ -38,7 +38,7 @@ Terms such as runtime and backend module are defined in the
   model and device support them. See
   [Pixel Tensor LiteRT-LM measurements](./performance-tuning#litert-lm-on-pixel-tensor-devices)
   for the latency and throughput trade-off when choosing `ComputeDevice.cpu`
-  or `auto`. NPU applies to LiteRT-LM bundles.
+  or `auto`. See [Android NPU setup](./android-npu) for LiteRT-LM NPU bundles and opt-in llama.cpp Hexagon HTP.
 - If both formats exist for your model, [measure](#measure-before-choosing)
   before choosing.
 - Log `engine.getBackendName()` so support reports name the actual runtime.
@@ -171,7 +171,10 @@ never falls back to another device:
   the Web it needs a WebGPU adapter and a bridge that loads GPU layers. On
   LiteRT-LM it needs the GPU backend: Linux arm64 has none, and macOS x64 has
   no LiteRT-LM runtime.
-- `npu` is LiteRT-LM on Android only.
+- `npu` targets NPU execution on Android arm64: LiteRT-LM vendor NPU dispatch
+  (`.litertlm` bundles) or opt-in llama.cpp Qualcomm Hexagon HTP (`HTP0`, GGUF
+  with `hexagon` bundled and extracted `ModelParams.hexagonAssetsDir`);
+  other platforms and unbundled configurations throw `LlamaUnsupportedException`.
 
 Android llama.cpp refuses GPU loads when a Qualcomm or Imagination (PowerVR)
 proprietary Vulkan device is registered, including loads that prefer another GPU backend.
@@ -230,8 +233,10 @@ applies each option only on the corresponding backend.
 `ModelParams.validate()`, which every `LlamaEngine` load calls before any
 download, throws `LlamaArgumentException` when `device` contradicts another
 field: `cpu` with a GPU `preferredBackend`, `gpu` or `npu` with a CPU or BLAS
-`preferredBackend` or `gpuLayers: 0`, or any explicit device with the deprecated
-`liteRtLmBackend`. Native platforms also reject `gpu` or `npu` with
+`preferredBackend` or `gpuLayers: 0` (`npu` also rejects any non-`auto`
+`preferredBackend` on `LlamaCppModelParams` / `ModelParams`), or any explicit
+device with the deprecated `liteRtLmBackend`. Native platforms also reject
+`gpu` or `npu` with
 `splitMode: ModelSplitMode.none` and a negative `mainGpu`, which native
 llama.cpp runs on the CPU. The WebGPU bridge ignores negative `mainGpu`
 values; explicit `gpu` still requires an adapter and active GPU layers after

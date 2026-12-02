@@ -1026,4 +1026,55 @@ void main() {
     addTearDown(() => service.freeDecisionHead(head.handle));
     expect(head.deviceName, first.name);
   });
+
+  group('Hexagon HTP0 isolation from GPU selection and listing', () {
+    final htp0 = _fake('HTP0', 'HTP', 0x4000);
+    final vulkan0 = _fake('Vulkan0', 'Vulkan', 0x5000);
+
+    test('listGpuDevices, _hasGpuDevice and offloadDevicesOf exclude HTP0', () {
+      start(registeredDevices: () => [htp0]);
+      expect(service.listGpuDevices(), isEmpty);
+      expect(
+        _invokePrivate<bool>(service, '_hasGpuDevice', [GpuBackend.auto]),
+        isFalse,
+      );
+      expect(
+        offloadDevicesOf(
+          [htp0, vulkan0],
+          GpuBackend.vulkan,
+          LlamaCppService.gpuBackendFromRegName,
+        ),
+        [vulkan0],
+      );
+      expect(
+        () => resolveGpuDevicePlacement(
+          const ModelParams(gpuDevices: [0]),
+          backend: GpuBackend.auto,
+          registered: [htp0],
+          backendOf: LlamaCppService.gpuBackendFromRegName,
+          maxDevices: 8,
+          platform: 'android',
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('no GPU device'),
+          ),
+        ),
+      );
+    });
+
+    test('ComputeDevice.gpu refuses rather than picking HTP0', () {
+      start(registeredDevices: () => [htp0]);
+      expect(
+        () => service.loadModel(
+          model,
+          const ModelParams(device: ComputeDevice.gpu),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(recorder.calls, isNot(contains(_load)));
+    });
+  });
 }
