@@ -324,7 +324,11 @@ CPU-compatible bundle as a fallback. [Tensor crash investigation][tensor-crash].
 
 ## Qualcomm Hexagon HTP for GGUF (Android arm64)
 
-`llama.cpp` supports opt-in Qualcomm Hexagon HTP (`HTP0`) offload on Android arm64 (`android-arm64`) as a release-gated sidecar. No public Hexagon sidecar is published in the pinned `llamadart-native` release yet; requesting `hexagon` against any Contract-2 release without a published Hexagon sidecar fails the build hook with `NativeHookContractException`.
+The pinned `llamadart-native v1.1.0-6` release publishes an experimental
+Qualcomm Hexagon HTP (`HTP0`) sidecar for Android arm64. Both build-time
+`hexagon` and runtime `ComputeDevice.npu` are explicit opt-ins.
+`ComputeDevice.auto` excludes HTP. A contract 2 runtime override that lists no
+Hexagon sidecar throws `NativeHookContractException` when `hexagon` is selected.
 
 ### Requirements and packaging
 
@@ -346,14 +350,28 @@ hooks:
 <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 ```
 
-3. Extract the bundled `assets/hexagon/` directory (`hexagon-assets.json`, `HEXAGON-NOTICES.txt`, and `libggml-htp-v*.so` DSP skeletons) into a regular, app-private directory (never APK-backed `!/` paths or symlinks). The Dart build hook excludes DSP ELF32 skeletons from `CodeAsset` emission and verifies `hexagon-assets.json` (`owner_build_identity` and SHA-256 digests).
+3. The hook caches the verified sidecar under
+   `.dart_tool/llamadart/native_bundles_v2/v1.1.0-6/android-arm64-hexagon/extracted/`
+   in the llamadart package directory. It emits `libggml-hexagon.so` as a native
+   code asset. Stage `hexagon-assets.json`, `HEXAGON-NOTICES.txt` and the
+   `assets/hexagon/libggml-htp-v*.so` skeletons as app assets. Preserve the
+   manifest, notice and skeleton bytes. The hook verifies those files and
+   checks that the manifest binds the sidecar to the core `libllamadart.so`.
+4. At runtime, extract the skeletons, manifest and notice into a regular,
+   app-private directory. Place the skeletons directly in that directory
+   beside the manifest and notice, then pass it as `hexagonAssetsDir`.
+   Paths inside an APK (`!/`) and symlinks are rejected.
 
 ### Probe and load
 
 ```dart
 import 'package:llamadart/llamadart.dart';
 
-Future<void> loadHexagonGguf(String modelPath, String hexagonAssetsDir) async {
+Future<String> runHexagonGguf(
+  String modelPath,
+  String hexagonAssetsDir,
+  String prompt,
+) async {
   final probe = await probeLlamaCppHexagon(
     hexagonAssetsDir: hexagonAssetsDir,
   );
@@ -370,14 +388,19 @@ Future<void> loadHexagonGguf(String modelPath, String hexagonAssetsDir) async {
         hexagonAssetsDir: hexagonAssetsDir,
       ),
     );
-  } catch (_) {
+    return await engine.generate(prompt).join();
+  } finally {
     await engine.dispose();
-    rethrow;
   }
 }
 ```
 
-`LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)` verifies `libllamadart.so` admission/barriers, `libggml-hexagon.so`, `libcdsprpc.so`, skeleton digests, and `owner_build_identity`, configures `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR` once per process before loading `libggml-hexagon.so`, and routes single-device inference exclusively to `HTP0` (`LlamaLoadReport.device == ComputeDevice.npu`, `backendName == 'Hexagon (HTP0)'`). Once a process initializes Hexagon for a directory, switching to another directory returns `LlamaCppHexagonStatus.reinitializationRequired`. SM8650 and SM8750 hardware inference and exit-teardown qualification remain pending until a Hexagon bundle is published ([#2553](https://github.com/leehack/llamadart/issues/2553)).
+`LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)` verifies `libllamadart.so` admission/barriers, `libggml-hexagon.so`, `libcdsprpc.so`, skeleton digests, and `owner_build_identity`, configures `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR` once per process before loading `libggml-hexagon.so`, and routes single-device inference exclusively to `HTP0` (`LlamaLoadReport.device == ComputeDevice.npu`, `backendName == 'Hexagon (HTP0)'`). Once a process initializes Hexagon for a directory, switching to another directory returns `LlamaCppHexagonStatus.reinitializationRequired`.
+
+Await `engine.dispose()` before shutting down. Once an HTP session has been
+constructed, DSP stop or queue-close errors can still abort the process via
+`GGML_ABORT`. Public Dart APK inference on SM8650 and SM8750, Android
+Gradle Plugin strip behavior and exit teardown remain pending qualification in [#2553](https://github.com/leehack/llamadart/issues/2553).
 
 ### Studio internals
 
