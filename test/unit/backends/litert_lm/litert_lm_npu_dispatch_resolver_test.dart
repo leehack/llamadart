@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 const extracted = '/secret/app/lib/arm64';
 const apk = '/data/app/random/split_config.arm64_v8a.apk';
 const tensor = 'libLiteRtDispatch_GoogleTensor.so';
+const mediaTek = 'libLiteRtDispatch_MediaTek.so';
 const qualcomm = 'libLiteRtDispatch_Qualcomm.so';
 
 void main() {
@@ -99,6 +100,8 @@ void main() {
       loaded: false,
     ).resolve(dispatchLibDir: '$apk!/lib/arm64-v8a');
     expect(report.status, LiteRtLmNpuDispatchStatus.extractionDisabled);
+    expect(report.hasPlacementAbi, isNull);
+    expect(report.dispatchLibDir, isNull);
     expect(report.unsupportedReason, contains('useLegacyPackaging = true'));
     expect(report.unsupportedReason, isNot(contains(apk)));
   });
@@ -111,9 +114,48 @@ void main() {
     expect(report.dispatchLibDir, '/explicit');
   });
 
+  for (final (basename, vendor) in [
+    (mediaTek, LiteRtLmNpuVendor.mediaTek),
+    (tensor, LiteRtLmNpuVendor.googleTensor),
+  ]) {
+    test('uses a separate SplitCompat directory for $vendor', () {
+      const featureDir =
+          '/data/user/0/app/files/splitcompat/1/native-libraries/npu';
+      final dispatch = resolver(
+        listDirectoryFileNames: (directory) => switch (directory) {
+          extracted => ['libLiteRtLm.so'],
+          featureDir => [basename],
+          _ => fail('Unexpected directory: $directory'),
+        },
+        canReadFile: (path) => path == '$featureDir/$basename',
+      );
+
+      expect(
+        dispatch.resolve().status,
+        LiteRtLmNpuDispatchStatus.missingDispatcher,
+      );
+
+      final report = dispatch.resolve(dispatchLibDir: featureDir);
+      expect(report.status, LiteRtLmNpuDispatchStatus.available);
+      expect(report.dispatchLibDir, featureDir);
+      expect(report.vendor, vendor);
+      expect(report.discoveredLibraries, [basename]);
+      expect(report.hasPlacementAbi, isTrue);
+    });
+  }
+
+  test('reports an absent vendor split in the extracted base directory', () {
+    final report = resolver(entries: ['libLiteRtLm.so']).resolve();
+    expect(report.status, LiteRtLmNpuDispatchStatus.missingDispatcher);
+    expect(report.hasPlacementAbi, isTrue);
+    expect(report.dispatchLibDir, isNull);
+    expect(report.vendor, isNull);
+    expect(report.discoveredLibraries, isEmpty);
+    expect(report.unsupportedReason, contains('Play Feature Delivery'));
+  });
+
   test('reports missing dispatch if there are no matching libraries', () {
     for (final report in [
-      resolver(entries: []).resolve(),
       resolver(exists: false).resolve(dispatchLibDir: extracted),
       resolver(
         entries: [
@@ -194,6 +236,7 @@ void main() {
       final report = resolver(entries: [basename]).resolve();
       expect(report.vendor, vendor);
       expect(report.status, LiteRtLmNpuDispatchStatus.available);
+      expect(report.dispatchLibDir, extracted);
       expect(report.discoveredLibraries, [basename]);
     });
   }
@@ -236,7 +279,7 @@ void main() {
     String? unexpectedPropertyRead(String name) => fail('Unexpected: $name');
     for (final library in [
       qualcomm,
-      'libLiteRtDispatch_MediaTek.so',
+      mediaTek,
       'libLiteRtDispatch_GoogleTest.so',
     ]) {
       expect(
@@ -259,12 +302,12 @@ void main() {
   test('refuses multiple vendor dispatch libraries in either directory', () {
     for (final directory in [null, extracted]) {
       final report = resolver(
-        entries: [qualcomm, tensor],
+        entries: [mediaTek, tensor],
       ).resolve(dispatchLibDir: directory);
       expect(report.status, LiteRtLmNpuDispatchStatus.multipleDispatchers);
-      expect(report.discoveredLibraries, [tensor, qualcomm]);
+      expect(report.discoveredLibraries, [tensor, mediaTek]);
       expect(report.unsupportedReason, contains('LiteRT#11250'));
-      expect(report.unsupportedReason, contains('$tensor, $qualcomm'));
+      expect(report.unsupportedReason, contains('$tensor, $mediaTek'));
       expect(report.unsupportedReason, isNot(contains(extracted)));
     }
   });

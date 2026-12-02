@@ -253,10 +253,14 @@ or shipping runtimes the app does not use.
   and #1677 / litert-lm-native#51. On Android arm64, use the vendor runtime
   delivery in the
   [Android NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu).
-  Set `packaging.jniLibs.useLegacyPackaging = true` and call
+  Set `packaging.jniLibs.useLegacyPackaging = true` in the base app. Android
+  uses the base APK's extraction setting for the whole package. Call
   `probeLiteRtLmNpuDispatch()` before downloading the SoC-compiled bundle.
-  Load it with `LiteRtLmModelParams(device: ComputeDevice.npu)` to discover
-  the extracted dispatcher automatically. Check
+  With `LiteRtLmModelParams(device: ComputeDevice.npu)`, auto-discovery requires
+  the extracted dispatcher beside `libLiteRtLm.so`, including after a restart
+  following an on-demand install. If SplitCompat supplies an app-private
+  directory of extracted libraries for one vendor, pass it as `dispatchLibDir`
+  to both the probe and the model params. Check
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation.
   For opt-in GGUF Qualcomm Hexagon HTP (`hexagon` backend on `android-arm64`),
   declare `libcdsprpc.so`, extract `assets/hexagon/` + `hexagon-assets.json`,

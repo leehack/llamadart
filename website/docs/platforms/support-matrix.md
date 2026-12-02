@@ -205,6 +205,10 @@ firmware or model updates.
 
 A CPU-compatible Gemma 3 1B bundle also answered a simple arithmetic prompt incorrectly, so wrong replies from these small bundles are not evidence of an NPU defect; reply quality was not qualified in these runs.
 
+Install-time Android NPU split delivery was tested with local `bundletool`.
+Google Play delivery, Play device-group assignment and on-demand installs
+remain unverified. See the [Android NPU guide](../guides/android-npu#deliver-the-vendor-runtime).
+
 Tensor G3 and G4 are outside [Google's documented Tensor SDK support](https://developers.google.com/edge/litert/next/tensor-sdk#supported_socs).
 The same community bundles were refused on Pixel 9 Pro (`BP1A.250505.005`)
 and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
