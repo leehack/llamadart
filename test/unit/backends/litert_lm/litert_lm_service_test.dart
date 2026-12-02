@@ -3683,19 +3683,64 @@ void main() {
           const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
         ),
         throwsA(
-          isA<ArgumentError>().having(
-            (error) => error.message.toString(),
-            'message',
-            Platform.isAndroid
-                ? allOf(contains('cannot change'), contains('cpu to npu'))
-                : contains('not available'),
-          ),
+          liteRtLmGateAbi() == Abi.androidArm64
+              ? isA<ArgumentError>().having(
+                  (error) => error.message.toString(),
+                  'message',
+                  allOf(contains('cannot change'), contains('cpu to npu')),
+                )
+              : isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'message',
+                  allOf(
+                    contains(Platform.operatingSystem),
+                    contains('android_arm64'),
+                  ),
+                ),
         ),
       );
     } finally {
       service.dispose();
     }
   });
+
+  test(
+    'createContext rejects NPU selectors with LlamaUnsupportedException outside android_arm64',
+    () async {
+      for (final abi in {Abi.current(), Abi.androidX64}) {
+        if (abi == Abi.androidArm64) continue;
+        debugLiteRtLmAbiOverride = abi;
+        final service = LiteRtLmService();
+        try {
+          final modelHandle = await service.loadModel(
+            modelFile.path,
+            const ModelParams(device: ComputeDevice.cpu),
+          );
+          for (final params in const [
+            ModelParams(device: ComputeDevice.npu),
+            ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
+          ]) {
+            expect(
+              () => service.createContext(modelHandle, params),
+              throwsA(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'message',
+                  allOf(
+                    contains(Platform.operatingSystem),
+                    contains('android_arm64'),
+                  ),
+                ),
+              ),
+            );
+          }
+        } finally {
+          service.dispose();
+          debugLiteRtLmAbiOverride = null;
+        }
+      }
+    },
+  );
 
   test('rejects unsupported LiteRT-LM load-time model params', () async {
     final service = LiteRtLmService();
@@ -8110,6 +8155,55 @@ void main() {
         );
       },
     );
+
+    for (final (label, loadParams, backendOverride, expectedSelector) in [
+      (
+        'LiteRtLmBackendPreference.npu',
+        const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
+        null,
+        'LiteRtLmBackendPreference.npu',
+      ),
+      (
+        'backendOverride npu',
+        const ModelParams(),
+        'npu',
+        'preferredBackend: npu',
+      ),
+    ]) {
+      test(
+        'deprecated $label engine creation failure throws LlamaUnsupportedException and clears the marker',
+        () async {
+          final runtime = service(
+            error: LiteRtLmEngineCreateError('delegate init failed.'),
+          );
+          final model = await runtime.loadModel(
+            modelFile.path,
+            loadParams,
+            backendOverride: backendOverride,
+          );
+          runtime.createContext(model, loadParams);
+          final refusal = expectLater(
+            runtime.tokenize(model, 'hello', true),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains(expectedSelector),
+                  contains('npu engine'),
+                  contains('ComputeDevice.cpu'),
+                ),
+              ),
+            ),
+          );
+          await client.initializeStarted.future;
+          expect(markers(), hasLength(1));
+          client.completeInitialize();
+          await refusal;
+          expect(markers(), isEmpty);
+        },
+      );
+    }
 
     for (final (sdk, buildId, reason) in [
       ('35', 'BP1A.250505.005', 'API 35'),

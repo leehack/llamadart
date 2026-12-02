@@ -3388,10 +3388,14 @@ void main() {
           const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
         ),
         throwsA(
-          isA<UnsupportedError>().having(
+          isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
-            contains('NPU backend'),
+            allOf(
+              contains('LiteRtLmBackendPreference.npu'),
+              contains('Web'),
+              contains('Android'),
+            ),
           ),
         ),
       );
@@ -4745,6 +4749,64 @@ void main() {
       );
       expect(createdBackends, isEmpty);
     });
+
+    test(
+      'contextCreate rejects NPU selectors with LlamaUnsupportedException',
+      () async {
+        final defaultBackend = LiteRtLmBackend();
+        addTearDown(defaultBackend.dispose);
+        final model = await defaultBackend.modelLoadFromUrl(
+          url,
+          const ModelParams(device: ComputeDevice.cpu),
+        );
+        for (final (params, expectedSelector) in const [
+          (ModelParams(device: ComputeDevice.npu), 'ComputeDevice.npu'),
+          (
+            ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
+            'LiteRtLmBackendPreference.npu',
+          ),
+        ]) {
+          await expectLater(
+            () => defaultBackend.contextCreate(model, params),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains(expectedSelector),
+                  contains('Web'),
+                  contains('Android'),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final deprecatedBackend = LiteRtLmBackend(preferredBackend: 'cpu');
+        addTearDown(deprecatedBackend.dispose);
+        final deprecatedModel = await deprecatedBackend.modelLoadFromUrl(
+          url,
+          const ModelParams(),
+        );
+        await expectLater(
+          () => deprecatedBackend.contextCreate(
+            deprecatedModel,
+            const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.npu),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('LiteRtLmBackendPreference.npu'),
+                contains('Web'),
+                contains('Android'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
 
     test(
       'an explicit device rejects the deprecated preferredBackend',

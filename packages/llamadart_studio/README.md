@@ -126,18 +126,21 @@ for the service timeout and recovery behavior.
 ### Google Tensor G6 preview
 
 On an Android arm64 Tensor G6 device running API 37 or newer, Model Hub
-offers **Gemma 4 E2B for Tensor G6** when Studio can verify its installed
-Google Tensor dispatch and load the system Edge TPU libraries. Select
-**Download & Load** to get the separate 3.45 GB, SHA-256-pinned model from
-LiteRT Community under Apache-2.0. This bundle requests NPU for text chat
-with its compiled sampler. Use the generic Gemma 4 E2B bundle for the CPU,
-GPU, and Auto choices.
+offers **Gemma 4 E2B for Tensor G6** when Studio verifies its installed
+Google Tensor dispatch, loads the system Edge TPU libraries, and confirms
+placement ABI 1 and firmware eligibility via `probeLiteRtLmNpuDispatch()`.
+Select **Download & Load** to get the separate 3.45 GB, SHA-256-pinned
+model from LiteRT Community under Apache-2.0. This bundle requests NPU for
+text chat with its compiled sampler. Use the generic Gemma 4 E2B bundle
+for the CPU, GPU, and Auto choices.
 
 The Inspector shows **NPU requested** alongside the runtime's placement
 report. **TPU participated** confirms that the latest turn ran some work on
 the TPU. CPU partition coverage remains unknown. Replies appear after the
-turn completes and the runtime confirms participation. Signed Studio
-execution and negative controls are tracked in
+turn completes and the runtime confirms participation. DDP qualification
+results are recorded in the
+[support matrix](../../website/docs/platforms/support-matrix.md#android-npu-tested-devices),
+and broader hardware follow-ups remain under
 [#2451](https://github.com/leehack/llamadart/issues/2451).
 Open **Google Tensor notices** in the Android sidebar to read the license
 and third-party notices from the packaged AAR. See the
