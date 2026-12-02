@@ -402,7 +402,17 @@ void runLlamaWorkerForTesting(
 
                 final chatMediaMarker = message.chatMediaMarker;
                 final tokenIds = message.tokenIds;
-                final stream = tokenIds != null
+                final infill = message.infill;
+                final stream = infill != null
+                    ? service.generateInfill(
+                        message.contextHandle,
+                        infill,
+                        message.params,
+                        message.cancelTokenAddress,
+                        onLimit: (reached) => limit = reached,
+                        onTokenLogprobs: recordLogprobs,
+                      )
+                    : tokenIds != null
                     ? service.generateFromTokens(
                         message.contextHandle,
                         tokenIds,

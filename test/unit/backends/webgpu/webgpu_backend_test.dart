@@ -9836,6 +9836,18 @@ void main() {
         expect(fake().completionCalls, 0);
       });
 
+      test('rejects infill completion on WebGPU before completion', () async {
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.gguf');
+        expect((await engine.capabilities).supportsInfill, isFalse);
+        await expectLater(
+          engine.generateInfill(prefix: 'int a = ', suffix: ';'),
+          emitsError(isA<LlamaUnsupportedException>()),
+        );
+        expect(fake().completionCalls, 0);
+      });
+
       test('rejects token log-probabilities on WebGPU', () async {
         await loadModel();
         expect(

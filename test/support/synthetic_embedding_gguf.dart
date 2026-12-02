@@ -71,7 +71,8 @@ File writeSyntheticModernBertGguf(
 /// [eosTokenId] overrides the tokenizer default for special-token compatibility
 /// tests. [architecture] also accepts `llada`, whose tensors share this layout and
 /// whose runtime forces non-causal attention even with a true metadata value.
-/// [uint32Metadata] adds keys the architecture loader ignores. [bosText]
+/// [uint32Metadata] adds keys the architecture loader ignores. [boolMetadata]
+/// adds boolean keys such as `tokenizer.ggml.add_bos_token`. [bosText]
 /// replaces the text of the `<s>` token. [tokenizerModel] replaces the
 /// default `llama` vocabulary type. [int32ArrayMetadata] adds int32 array
 /// keys such as `tokenizer.ggml.suppress_tokens`. [byteFallback] false drops
@@ -80,6 +81,7 @@ File writeSyntheticLlamaGguf(
   String path, {
   String architecture = 'llama',
   Map<String, int> uint32Metadata = const {},
+  Map<String, bool> boolMetadata = const {},
   Map<String, String> stringMetadata = const {},
   Map<String, List<int>> int32ArrayMetadata = const {},
   int? eosTokenId,
@@ -117,6 +119,8 @@ File writeSyntheticLlamaGguf(
         '$arch.pooling_type': _GgufValue.uint32(poolingType),
       for (final MapEntry(:key, :value) in uint32Metadata.entries)
         key: _GgufValue.uint32(value),
+      for (final MapEntry(:key, :value) in boolMetadata.entries)
+        key: _GgufValue.boolean(value),
       for (final MapEntry(:key, :value) in stringMetadata.entries)
         key: _GgufValue.string(value),
       for (final MapEntry(:key, :value) in int32ArrayMetadata.entries)

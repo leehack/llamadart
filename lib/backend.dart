@@ -87,6 +87,7 @@ export 'src/backends/backend.dart'
         BackendTextToSpeechResult,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
+        BackendInfillGeneration,
         BackendToolResultMedia,
         StateLoadResult;
 export 'src/core/engine/engine.dart' show LlamaEngineBackendHooks;

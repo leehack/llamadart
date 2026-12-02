@@ -45,6 +45,12 @@ when the prompt must contain exactly the supplied token IDs. For prefill timing,
 set `maxTokens: 0` and `reusePromptPrefix: false` to evaluate every ID without
 sampling. See the [exact-token guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#exact-token-prompts).
 
+Use `engine.generateInfill(prefix: ..., suffix: ...)` with a native llama.cpp
+decoder-only FIM GGUF after checking `(await engine.capabilities).supportsInfill`
+for fill-in-the-middle code completion with literal tokenization, optional
+`extraContext` chunks, and `LlamaInfillPattern` ordering. See the
+[infill guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#fill-in-the-middle-infill).
+
 Choose [direct llamadart, Genkit, or Flutter Edge AI](https://llamadart.leehack.com/docs/integrations/choosing-an-api)
 for your application. Genkit is a
 [separate package](https://github.com/leehack/llamadart/tree/main/packages/genkit_llamadart);

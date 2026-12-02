@@ -10,6 +10,7 @@ import '../core/models/inference/reranking.dart';
 import '../core/models/inference/model_params.dart';
 import '../core/models/inference/generation_params.dart';
 import '../core/models/inference/generation_usage.dart';
+import '../core/models/inference/infill_request.dart';
 import '../core/models/inference/next_token_scores.dart';
 import '../core/models/inference/state_identity.dart';
 import '../core/models/inference/tool_choice.dart';
@@ -740,13 +741,38 @@ abstract interface class BackendTokenPromptGeneration {
   );
 }
 
+/// Optional support for native fill-in-the-middle (infill) completion.
+abstract interface class BackendInfillGeneration {
+  /// Streams UTF-8 infill output between [prefix] and [suffix] in
+  /// [contextHandle].
+  ///
+  /// Tokenizes [prefix], [suffix], [repositoryName], [filename], and
+  /// [extraContext] literally without parsing special-token text, frames the
+  /// prompt according to [pattern], and applies the infill sampler. Validate
+  /// model support, sampling options, and context capacity before mutating KV
+  /// state. Speculative decoding and Mirostat are unsupported. Report
+  /// availability as [BackendGenerationCapabilities.infill].
+  Stream<List<int>> generateInfill(
+    int contextHandle, {
+    required String prefix,
+    required String suffix,
+    List<LlamaInfillContextChunk> extraContext =
+        const <LlamaInfillContextChunk>[],
+    String? repositoryName,
+    String? filename,
+    LlamaInfillPattern pattern = LlamaInfillPattern.prefixSuffixMiddle,
+    required GenerationParams params,
+  });
+}
+
 /// Backend probe for the token log-probabilities of a generation stream.
 ///
 /// A backend that implements it reports `tokenLogprobs` in its
 /// [BackendGenerationCapabilities]. The engine reads entries only for
-/// [LlamaBackend.generate] and [BackendTokenPromptGeneration.generateFromTokens]
-/// streams; a request with `topLogprobs` on a backend
-/// that generates chat natively throws `LlamaUnsupportedException`.
+/// [LlamaBackend.generate], [BackendTokenPromptGeneration.generateFromTokens],
+/// and [BackendInfillGeneration.generateInfill] streams; a request with
+/// `topLogprobs` on a backend that generates chat natively throws
+/// `LlamaUnsupportedException`.
 abstract class BackendTokenLogprobsReporting {
   /// Returns the entries of [generation], a stream this backend returned
   /// from a generation call that set [GenerationParams.topLogprobs], that
@@ -1149,6 +1175,9 @@ class BackendGenerationCapabilities {
   /// Whether the loaded model accepts [BackendTokenPromptGeneration] requests.
   final bool tokenPromptGeneration;
 
+  /// Whether the loaded model accepts [BackendInfillGeneration] requests.
+  final bool infill;
+
   /// Creates a capability snapshot.
   const BackendGenerationCapabilities({
     required this.presencePenalty,
@@ -1161,6 +1190,7 @@ class BackendGenerationCapabilities {
     this.samplerControls = const {},
     this.tokenLogprobs = false,
     this.tokenPromptGeneration = false,
+    this.infill = false,
   });
 }
 

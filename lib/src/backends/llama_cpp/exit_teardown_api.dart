@@ -668,6 +668,63 @@ final class LlamaCppObjectCalls {
     }
   }
 
+  /// Reads FIM control token IDs and BOS/EOS/EOT settings for [model], or
+  /// `null` when the model is not decoder-only or the runtime lacks the FIM
+  /// vocabulary queries.
+  LlamaCppFimTokens? fimTokens(Pointer<llama_model> model) {
+    failures.ensureUsable(model, 'This model');
+    final override = _fimTokens;
+    if (override != null) return override(model);
+    if (!supportsTokenPromptGeneration(model)) return null;
+    try {
+      final vocab = llama_model_get_vocab(model);
+      if (vocab == nullptr) return null;
+      return LlamaCppFimTokens(
+        pre: llama_vocab_fim_pre(vocab),
+        suf: llama_vocab_fim_suf(vocab),
+        mid: llama_vocab_fim_mid(vocab),
+        pad: llama_vocab_fim_pad(vocab),
+        rep: llama_vocab_fim_rep(vocab),
+        sep: llama_vocab_fim_sep(vocab),
+        eot: llama_vocab_eot(vocab),
+        eos: llama_vocab_eos(vocab),
+        bos: llama_vocab_bos(vocab),
+        addBos: llama_vocab_get_add_bos(vocab),
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  /// Whether `llama_sampler_init_infill` is available in this runtime.
+  bool supportsInfillSampler(Pointer<llama_model> model) {
+    failures.ensureUsable(model, 'This model');
+    final available = _infillSamplerAvailable;
+    if (available != null) return available;
+    if (identical(samplerInitInfill, llama_sampler_init_infill)) {
+      try {
+        Native.addressOf<
+          NativeFunction<Pointer<llama_sampler> Function(Pointer<llama_vocab>)>
+        >(llama_sampler_init_infill);
+        return true;
+      } on ArgumentError {
+        return false;
+      }
+    }
+    if (!supportsTokenPromptGeneration(model)) return false;
+    try {
+      final vocab = llama_model_get_vocab(model);
+      if (vocab == nullptr) return false;
+      final probe = samplerInitInfill(vocab);
+      if (probe != nullptr) {
+        llama_sampler_free(probe);
+      }
+      return true;
+    } on ArgumentError {
+      return false;
+    }
+  }
+
   /// Reads the vocabulary size and the model's suppress tokens, which
   /// generation samplers need.
   ({int vocabSize, List<int> suppressedTokens}) samplingModelInfo(
@@ -1076,6 +1133,7 @@ final class LlamaCppObjectCalls {
     required this.samplerInitGrammarLazyPatterns,
     this.samplerInitGrammarTopK,
     required this.samplerInitDry,
+    required this.samplerInitInfill,
     required this.tokenize,
     required this.tokenToPiece,
     required this.memoryClear,
@@ -1090,13 +1148,19 @@ final class LlamaCppObjectCalls {
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
+    bool? infillSamplerAvailable,
+    LlamaCppFimTokens? Function(Pointer<llama_model>)? fimTokens,
   }) : _mixedBatchResolver = mixedBatchResolver,
        _modelFdResolver = modelFdResolver,
        _contextThreadpoolResolver = contextThreadpoolResolver,
        _modelInputWidth = modelInputWidth ?? llama_model_n_embd_inp,
-       _contextSequenceCapacity = contextSequenceCapacity ?? llama_n_ctx_seq;
+       _contextSequenceCapacity = contextSequenceCapacity ?? llama_n_ctx_seq,
+       _infillSamplerAvailable = infillSamplerAvailable,
+       _fimTokens = fimTokens;
 
   final int Function(Pointer<llama_context>) _contextSequenceCapacity;
+  final bool? _infillSamplerAvailable;
+  final LlamaCppFimTokens? Function(Pointer<llama_model>)? _fimTokens;
 
   /// The tracked and guarded functions of [exit].
   ///
@@ -1283,6 +1347,7 @@ final class LlamaCppObjectCalls {
               }
               return sampler;
             },
+      samplerInitInfill: llama_sampler_init_infill,
       tokenize: barrier == null
           ? llama_tokenize
           : (
@@ -1437,6 +1502,11 @@ final class LlamaCppObjectCalls {
     int Function(Pointer<llama_sampler>, Pointer<llama_context>, int)
         samplerSample =
         llama_sampler_sample,
+    Pointer<llama_sampler> Function(Pointer<llama_vocab> vocab)
+        samplerInitInfill =
+        llama_sampler_init_infill,
+    bool? infillSamplerAvailable,
+    LlamaCppFimTokens? Function(Pointer<llama_model>)? fimTokens,
   }) => LlamaCppObjectCalls._(
     exit: null,
     failures: NativeCallFailures(null, isWindows: false),
@@ -1467,6 +1537,9 @@ final class LlamaCppObjectCalls {
     samplerAccept: llama_sampler_accept,
     samplerInitGrammarLazyPatterns: llama_sampler_init_grammar_lazy_patterns,
     samplerInitDry: llama_sampler_init_dry,
+    samplerInitInfill: samplerInitInfill,
+    infillSamplerAvailable: infillSamplerAvailable,
+    fimTokens: fimTokens,
     tokenize: llama_tokenize,
     tokenToPiece: llama_token_to_piece,
     memoryClear: (ctx, memory, data) => llama_memory_clear(memory, data),
@@ -1616,6 +1689,10 @@ final class LlamaCppObjectCalls {
     int sequenceBreakerCount,
   )
   samplerInitDry;
+
+  /// `llama_sampler_init_infill`; `nullptr` when it fails.
+  final Pointer<llama_sampler> Function(Pointer<llama_vocab> vocab)
+  samplerInitInfill;
 
   /// `llama_tokenize`.
   final int Function(
@@ -2560,4 +2637,66 @@ T requireRerankingSymbols<T>(T Function() read) {
       'Native reranking requires classifier metadata and named-template symbols from the pinned llama.cpp runtime ($llamaCppTag).',
     );
   }
+}
+
+/// Fill-in-the-middle vocabulary token IDs and BOS/EOS/EOT flags read from a
+/// loaded `llama_model`.
+final class LlamaCppFimTokens {
+  /// Creates a FIM token metadata snapshot.
+  const LlamaCppFimTokens({
+    required this.pre,
+    required this.suf,
+    required this.mid,
+    required this.pad,
+    required this.rep,
+    required this.sep,
+    required this.eot,
+    required this.eos,
+    required this.bos,
+    required this.addBos,
+  });
+
+  /// Prefix token ID (`fim_pre`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int pre;
+
+  /// Suffix token ID (`fim_suf`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int suf;
+
+  /// Middle token ID (`fim_mid`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int mid;
+
+  /// Padding token ID (`fim_pad`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int pad;
+
+  /// Repository header token ID (`fim_rep`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int rep;
+
+  /// File separator token ID (`fim_sep`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int sep;
+
+  /// End-of-turn token ID (`eot`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int eot;
+
+  /// End-of-sequence token ID (`eos`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int eos;
+
+  /// Beginning-of-sequence token ID (`bos`), or `LLAMA_TOKEN_NULL` (`-1`).
+  final int bos;
+
+  /// Whether the vocabulary requests prepending BOS automatically.
+  final bool addBos;
+
+  /// Whether `fim_pre`, `fim_suf`, and `fim_mid` are all defined.
+  bool get hasRequiredFimTokens =>
+      pre != LLAMA_TOKEN_NULL &&
+      suf != LLAMA_TOKEN_NULL &&
+      mid != LLAMA_TOKEN_NULL;
+
+  /// Whether at least one fallback EOG token (`eot` or `eos`) exists for
+  /// `llama_sampler_infill_apply`.
+  bool get hasEndOfGenerationToken =>
+      eot != LLAMA_TOKEN_NULL || eos != LLAMA_TOKEN_NULL;
+
+  /// Whether the vocabulary meets every native FIM requirement.
+  bool get isInfillSupported => hasRequiredFimTokens && hasEndOfGenerationToken;
 }
