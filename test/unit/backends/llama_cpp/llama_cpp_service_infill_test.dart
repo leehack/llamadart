@@ -15,10 +15,10 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
-import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker.dart';
 import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:llamadart/src/core/engine/engine.dart' show rawGenerationLimit;
+import 'package:llamadart/src/core/template/resolved_thinking_budget.dart';
 import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -51,13 +51,6 @@ const _fullFimMetadata = <String, int>{
   'tokenizer.ggml.fim_rep_token_id': _fimRep,
   'tokenizer.ggml.fim_sep_token_id': _fimSep,
 };
-
-const _grammarTopKSymbol = 'llama_dart_sampler_init_grammar_top_k';
-const _grammarWrapperName = 'llamadart-grammar-top-k';
-const _grammarTopKMinVocab = 128 * 1024;
-
-typedef _WrapGrammarTopKNative =
-    Pointer<llama_sampler> Function(Pointer<llama_sampler>, Int32);
 
 void main() {
   late Directory directory;
@@ -552,85 +545,190 @@ void main() {
   );
 
   test(
-    'disables samplerInitGrammarTopK when infill is active with grammar and temp <= 0',
+    'refuses strict, lazy, and thinking-budget-wrapped grammar without mutating KV prefix',
     () async {
-      final isWindows = Platform.isWindows;
-      final exit = ExitTeardownApi.tryResolve(isWindows: isWindows)!;
-      final nativeWrap =
-          NativeBarrierApi.symbolAddress(
-                _grammarTopKSymbol,
-                isWindows: isWindows,
-              )
-              .cast<NativeFunction<_WrapGrammarTopKNative>>()
-              .asFunction<
-                Pointer<llama_sampler> Function(Pointer<llama_sampler>, int)
-              >();
-      var wrapCalls = 0;
-      final wrap = NativeCallable<_WrapGrammarTopKNative>.isolateLocal((
-        Pointer<llama_sampler> grammar,
-        int topK,
-      ) {
-        wrapCalls++;
-        return nativeWrap(grammar, topK);
-      });
-      addTearDown(wrap.close);
+      final service = createService();
+      final path = writeFimModel('fim_grammar_guards.gguf');
+      final model = service.loadModel(path, _modelParams);
+      final context = service.createContext(model, _modelParams);
+      final vocab = vocabOf(service, model);
 
-      final barrier = NativeBarrierApi.tryResolve(
-        isWindows: isWindows,
-        symbol: (name) => name == _grammarTopKSymbol
-            ? wrap.nativeFunction
-            : NativeBarrierApi.symbolAddress(name, isWindows: isWindows),
-      )!;
-      final service = LlamaCppService(
-        objectCalls: LlamaCppObjectCalls.tracked(
-          exit,
-          barrier: barrier,
-          isWindows: isWindows,
+      // Seed KV cache with an initial prefill.
+      await generateInfill(
+        service,
+        context,
+        prefix: 'abc',
+        suffix: 'd',
+        params: _reuse,
+      ).drain<void>();
+      batches.clear();
+      infillSamplerCalls = 0;
+      samples = 0;
+
+      final grammarCases = <(String, GenerationParams)>[
+        (
+          'strict grammar temp 0.8',
+          const GenerationParams(
+            grammar: 'root ::= [0-9a-f] [0-9a-f]',
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
         ),
-      )..initializeBackend();
-      addTearDown(service.dispose);
+        (
+          'strict grammar temp 0',
+          const GenerationParams(
+            grammar: 'root ::= "a"',
+            maxTokens: 4,
+            temp: 0,
+          ),
+        ),
+        (
+          'strict grammar maxTokens 0',
+          const GenerationParams(grammar: 'root ::= "a"', maxTokens: 0),
+        ),
+        (
+          'lazy grammar',
+          const GenerationParams(
+            grammar: 'root ::= [0-9a-f] [0-9a-f]',
+            grammarLazy: true,
+            grammarTriggers: [
+              GenerationGrammarTrigger.typed(
+                type: GrammarTriggerType.word,
+                value: 'a',
+              ),
+            ],
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+        (
+          'thinkingBudget with grammar',
+          const GenerationParams(
+            grammar: 'root ::= "a"',
+            thinkingBudget: ThinkingBudget(
+              maxTokens: 8,
+              startTag: '<think>',
+              endTag: '</think>',
+            ),
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+        (
+          'ResolvedThinkingBudget with grammar',
+          GenerationParams(
+            grammar: 'root ::= "a"',
+            thinkingBudget: ResolvedThinkingBudget(
+              maxTokens: 8,
+              startTag: '<think>',
+              endTag: '</think>',
+              forcedMessage: '',
+              originalForcedMessage: null,
+              naturalEndTags: const ['</think>'],
+              grammarBinding: (
+                grammar: 'root ::= "a"',
+                root: 'root',
+                lazy: false,
+                replay: false,
+              ),
+            ),
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+      ];
 
-      final path = writeFimModel('fim_grammar_topk.gguf');
+      for (final (label, params) in grammarCases) {
+        await expectLater(
+          generateInfill(
+            service,
+            context,
+            prefix: 'abc',
+            suffix: 'd',
+            params: params,
+          ),
+          emitsError(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('infill'), contains('grammar'), contains('EOT')),
+            ),
+          ),
+          reason: label,
+        );
+        expect(batches, isEmpty, reason: label);
+        expect(infillSamplerCalls, 0, reason: label);
+        expect(samples, 0, reason: label);
+      }
+
+      // Existing KV prefix remains intact: appending to prefix reuses leading tokens.
+      await generateInfill(
+        service,
+        context,
+        prefix: 'abce',
+        suffix: 'd',
+        params: _reuse,
+      ).drain<void>();
+      final expectedPrefixLen =
+          1 + 1 + tokenizeLiteral(vocab, 'abc').length; // BOS + pre + 'abc'
+      final fullIds = [
+        1,
+        _fimPre,
+        ...tokenizeLiteral(vocab, 'abce'),
+        _fimSuf,
+        ...tokenizeLiteral(vocab, 'd'),
+        _fimMid,
+      ];
+      expectExactPositions(
+        fullIds.sublist(expectedPrefixLen),
+        offset: expectedPrefixLen,
+      );
+
+      // Empty grammar string counts as none.
+      await generateInfill(
+        service,
+        context,
+        prefix: 'abc',
+        suffix: 'd',
+        params: const GenerationParams(
+          maxTokens: 2,
+          temp: 0.8,
+          seed: 1,
+          grammar: '',
+        ),
+      ).drain<void>();
+    },
+  );
+
+  test(
+    'refuses grammarPtr in _initializeSampler when useInfillSampler is true without leaking sampler chain',
+    () {
+      final service = createService();
+      final path = writeFimModel('fim_sampler_grammar_guard.gguf');
       final model = service.loadModel(path, _modelParams);
       final vocab = vocabOf(service, model);
-      final params = const GenerationParams(
-        grammar: 'root ::= "a"',
-        topK: 1,
-        temp: 0,
-      );
+      final heldBefore = IsolateShutdownReleases.current.debugHeldForTesting;
 
-      // Control without infill uses the grammar top-k wrapper at 128k vocab.
-      final nonInfill = _buildSampler(
-        service,
-        vocab,
-        params,
-        vocabSize: _grammarTopKMinVocab,
-        useInfillSampler: false,
+      expect(
+        () => _buildSampler(
+          service,
+          vocab,
+          const GenerationParams(grammar: 'root ::= "a"', temp: 0.8),
+          useInfillSampler: true,
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('infill'), contains('grammar'), contains('EOT')),
+          ),
+        ),
       );
-      try {
-        expect(wrapCalls, 1);
-        expect(_samplerNames(nonInfill), contains(_grammarWrapperName));
-      } finally {
-        _invoke<void>(service, '_freeSamplerChain', [nonInfill]);
-      }
-
-      // Active infill skips the wrapper and adds infill before greedy.
-      wrapCalls = 0;
-      final infill = _buildSampler(
-        service,
-        vocab,
-        params,
-        vocabSize: _grammarTopKMinVocab,
-        useInfillSampler: true,
-      );
-      try {
-        expect(wrapCalls, 0);
-        final names = _samplerNames(infill);
-        expect(names, isNot(contains(_grammarWrapperName)));
-        expect(names, containsAllInOrder(['grammar', 'infill', 'greedy']));
-      } finally {
-        _invoke<void>(service, '_freeSamplerChain', [infill]);
-      }
+      expect(IsolateShutdownReleases.current.debugHeldForTesting, heldBefore);
     },
   );
 
@@ -1024,6 +1122,118 @@ void main() {
       await stream.drain<void>();
       expect(rawGenerationLimit(stream), BackendGenerationLimit.maxTokens);
       expect(rawTokenLogprobs(stream), hasLength(2));
+    },
+  );
+
+  test(
+    'refuses grammar through direct NativeLlamaBackend.generateInfill worker SPI',
+    () async {
+      final path = writeFimModel('fim_direct_spi_grammar.gguf');
+      final backend = NativeLlamaBackend(workerEntrypoint: _infillWorkerEntry);
+      addTearDown(backend.dispose);
+      final modelHandle = await backend.modelLoad(path, _modelParams);
+      final contextHandle = await backend.contextCreate(
+        modelHandle,
+        _modelParams,
+      );
+
+      final grammarCases = <(String, GenerationParams)>[
+        (
+          'strict grammar',
+          const GenerationParams(
+            grammar: 'root ::= [0-9a-f] [0-9a-f]',
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+        (
+          'lazy grammar',
+          const GenerationParams(
+            grammar: 'root ::= [0-9a-f] [0-9a-f]',
+            grammarLazy: true,
+            grammarTriggers: [
+              GenerationGrammarTrigger.typed(
+                type: GrammarTriggerType.word,
+                value: 'a',
+              ),
+            ],
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+        (
+          'thinkingBudget with grammar',
+          const GenerationParams(
+            grammar: 'root ::= "a"',
+            thinkingBudget: ThinkingBudget(
+              maxTokens: 8,
+              startTag: '<think>',
+              endTag: '</think>',
+            ),
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+        (
+          'ResolvedThinkingBudget with grammar',
+          GenerationParams(
+            grammar: 'root ::= "a"',
+            thinkingBudget: ResolvedThinkingBudget(
+              maxTokens: 8,
+              startTag: '<think>',
+              endTag: '</think>',
+              forcedMessage: '',
+              originalForcedMessage: null,
+              naturalEndTags: const ['</think>'],
+              grammarBinding: (
+                grammar: 'root ::= "a"',
+                root: 'root',
+                lazy: false,
+                replay: false,
+              ),
+            ),
+            maxTokens: 4,
+            temp: 0.8,
+            seed: 1,
+          ),
+        ),
+      ];
+
+      for (final (label, params) in grammarCases) {
+        await expectLater(
+          backend.generateInfill(
+            contextHandle,
+            prefix: 'ab',
+            suffix: 'cd',
+            params: params,
+          ),
+          emitsError(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('infill'), contains('grammar'), contains('EOT')),
+            ),
+          ),
+          reason: label,
+        );
+      }
+
+      // Worker and context remain usable for non-grammar infill afterwards.
+      await backend
+          .generateInfill(
+            contextHandle,
+            prefix: 'ab',
+            suffix: 'cd',
+            params: const GenerationParams(
+              maxTokens: 2,
+              temp: 0,
+              ignoreEos: true,
+            ),
+          )
+          .drain<void>();
     },
   );
 }

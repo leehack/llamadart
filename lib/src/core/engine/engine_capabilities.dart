@@ -180,7 +180,9 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// Built-in support requires a native llama.cpp decoder-only GGUF whose
   /// vocabulary defines `fim_pre`, `fim_suf`, and `fim_mid` tokens as well as
   /// at least one end-of-generation (`eot` or `eos`) token. Requests that enable
-  /// speculative decoding or Mirostat still throw `LlamaUnsupportedException`.
+  /// speculative decoding, Mirostat, or a non-empty `GenerationParams.grammar`
+  /// (including lazy and `thinkingBudget`-wrapped grammars) still throw
+  /// `LlamaUnsupportedException`.
   final bool supportsInfill;
 
   /// The strategies that [GenerationParams.speculativeDecodingConfig] can use.

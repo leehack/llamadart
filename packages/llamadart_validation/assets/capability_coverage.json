@@ -921,7 +921,7 @@
       "exemption": {
         "id": "native-fim-infill",
         "issue": "https://github.com/leehack/llamadart/issues/2294",
-        "reason": "Native llama.cpp FIM / infill completion has VM unit tests covering PSM/SPM/extraContext framing, literal tokenization, infill sampler placement, grammar-top-k suppression, missing FIM/EOG/encoder/version-skew/speculative/Mirostat/overflow refusals, prefill/KV reuse, worker isolate round-trip, and Chrome/LiteRT-LM refusal tests, plus a local-only real FIM and non-FIM GGUF E2E test. No validation-pack profile covers FIM code models yet; cross-device GPU qualification remains open on the issue."
+        "reason": "Native llama.cpp FIM / infill completion has VM unit tests covering PSM/SPM/extraContext framing, literal tokenization, infill sampler placement, missing FIM/EOG/encoder/version-skew/speculative/Mirostat/grammar (strict, lazy, and thinking-budget-wrapped)/overflow refusals, prefill/KV reuse, worker isolate round-trip, and Chrome/LiteRT-LM refusal tests, plus local-only real FIM, grammar-refusal, and non-FIM GGUF E2E tests. No validation-pack profile covers FIM code models yet; cross-device GPU qualification remains open on the issue."
       }
     }
   ]

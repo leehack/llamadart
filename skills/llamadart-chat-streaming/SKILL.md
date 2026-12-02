@@ -59,7 +59,8 @@ modalities and speculative strategies before offering them.
     Speculation, Web and LiteRT-LM throw `LlamaUnsupportedException`.
   - `engine.generateInfill(prefix:, suffix:)` for FIM completion on native
     llama.cpp decoder-only FIM GGUFs (`supportsInfill`). Speculation, Mirostat,
-    Web and LiteRT-LM throw `LlamaUnsupportedException`.
+    `GenerationParams.grammar`, Web and LiteRT-LM throw
+    `LlamaUnsupportedException`.
 - Opt in with the portable `LlamaBackend.withTextHistory()` factory, or the
   direct Web `LiteRtLmBackend.withTextHistory()` factory, for ordered
   system/user/assistant text through

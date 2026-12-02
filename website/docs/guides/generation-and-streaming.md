@@ -136,11 +136,18 @@ tokens, and snapshots `extraContext` at call time.
   (`greedy`/`dist`). Keeping candidate filtering enabled (such as the default
   `topK: 40`) is recommended on large vocabularies because disabling all
   candidate filters (`topK: 0`, `topP: 1.0`, `minP: 0.0`) can make infill
-  prefix-merging slow. When active with an eligible grammar, the large-vocab
-  grammar-top-k shortlist is disabled.
+  prefix-merging slow. At `temp <= 0`, `llama_sampler_init_temp(0)` leaves a
+  single finite candidate so infill prefix-merging has no effect; when
+  `temp > 0`, the sampler's forced-EOT fallback can emit `eot`/`eos` even when
+  `logitBias` or `ignoreEos` suppresses end-of-generation tokens.
 - **Refusals & limits:** WebGPU, LiteRT-LM, non-FIM or encoder-only models,
   models without `eot`/`eos`, older runtimes without infill symbols, speculative
-  decoding, and Mirostat throw `LlamaUnsupportedException` on the stream.
+  decoding, Mirostat, and grammar-constrained decoding
+  (`GenerationParams.grammar` — strict, lazy, or combined with
+  `thinkingBudget`, because `llama_sampler_init_infill` can force EOT/EOS that
+  a grammar rejects; use `engine.generate` with explicit FIM tokens if
+  grammar-constrained FIM is needed without the infill sampler) throw
+  `LlamaUnsupportedException` on the stream before mutating KV state.
   Invalid parameters (such as `maxTokens < 0`) throw `LlamaArgumentException`,
   prompt overflow throws `LlamaContextException` before resetting KV state, and
   `maxTokens: 0` runs prefill without sampling.

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/core/engine/engine.dart' show rawGenerationLimit;
+import 'package:llamadart/src/core/template/resolved_thinking_budget.dart';
 import 'package:test/test.dart';
 
 import 'engine_test.dart' show MockLlamaBackend;
@@ -154,6 +155,108 @@ void main() {
       expect(backend.receivedPrefix, isNull);
     });
   }
+
+  for (final (label, params) in <(String, GenerationParams)>[
+    (
+      'strict grammar (temp 0.8)',
+      const GenerationParams(grammar: 'root ::= "a"', temp: 0.8),
+    ),
+    (
+      'strict grammar (temp 0)',
+      const GenerationParams(grammar: 'root ::= "a"', temp: 0),
+    ),
+    (
+      'strict grammar (maxTokens 0)',
+      const GenerationParams(grammar: 'root ::= "a"', maxTokens: 0),
+    ),
+    (
+      'lazy grammar',
+      const GenerationParams(
+        grammar: 'root ::= "a"',
+        grammarLazy: true,
+        grammarTriggers: [
+          GenerationGrammarTrigger.typed(
+            type: GrammarTriggerType.word,
+            value: 'a',
+          ),
+        ],
+        temp: 0.8,
+      ),
+    ),
+    (
+      'thinkingBudget with grammar',
+      const GenerationParams(
+        grammar: 'root ::= "a"',
+        thinkingBudget: ThinkingBudget(
+          maxTokens: 16,
+          startTag: '<think>',
+          endTag: '</think>',
+        ),
+        temp: 0.8,
+      ),
+    ),
+    (
+      'ResolvedThinkingBudget with grammar',
+      GenerationParams(
+        grammar: 'root ::= "a"',
+        thinkingBudget: ResolvedThinkingBudget(
+          maxTokens: 16,
+          startTag: '<think>',
+          endTag: '</think>',
+          forcedMessage: '',
+          originalForcedMessage: null,
+          naturalEndTags: const ['</think>'],
+          grammarBinding: (
+            grammar: 'root ::= "a"',
+            root: 'root',
+            lazy: false,
+            replay: false,
+          ),
+        ),
+        temp: 0.8,
+      ),
+    ),
+  ]) {
+    test('rejects $label before backend dispatch', () async {
+      final backend = _InfillBackend();
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('fim.gguf');
+
+      await expectLater(
+        engine.generateInfill(prefix: 'a', suffix: 'b', params: params),
+        emitsError(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('infill'), contains('grammar'), contains('EOT')),
+          ),
+        ),
+      );
+      expect(backend.receivedPrefix, isNull);
+      expect(backend.lastGenerationPrompt, isNull);
+      expect(backend.tokenizeCalls, 0);
+    });
+  }
+
+  test('treats empty grammar as none and dispatches normally', () async {
+    final backend = _InfillBackend();
+    final engine = LlamaEngine(backend);
+    addTearDown(engine.dispose);
+    await engine.loadModel('fim.gguf');
+
+    expect(
+      await engine
+          .generateInfill(
+            prefix: 'a',
+            suffix: 'b',
+            params: const GenerationParams(grammar: ''),
+          )
+          .join(),
+      'helper()',
+    );
+    expect(backend.receivedPrefix, 'a');
+  });
 }
 
 class _InfillBackend extends MockLlamaBackend
@@ -207,7 +310,7 @@ class _InfillBackend extends MockLlamaBackend
     receivedPattern = pattern;
 
     late final Stream<List<int>> stream;
-    stream = () async* {
+    Stream<List<int>> emit() async* {
       final bytes = utf8.encode('helper()');
       _logprobs[stream] = [
         LlamaGeneratedTokenLogprobs(
@@ -221,7 +324,9 @@ class _InfillBackend extends MockLlamaBackend
         promptTokens: 5,
         completionTokens: 1,
       );
-    }();
+    }
+
+    stream = emit();
     return stream;
   }
 

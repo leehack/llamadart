@@ -2683,12 +2683,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// Keeping candidate filtering enabled (such as the default `topK: 40`) is
   /// recommended on large vocabularies: disabling all candidate filters
   /// (`topK: 0`, `topP: 1.0`, `minP: 0.0`) can make infill prefix-merging very
-  /// slow.
+  /// slow. At `temp <= 0`, `llama_sampler_init_temp(0)` leaves a single finite
+  /// candidate so infill prefix-merging has no effect; when `temp > 0`, the
+  /// sampler's forced-EOT fallback can still emit EOT/EOS even when `logitBias`
+  /// or `ignoreEos` suppresses end-of-generation tokens.
   ///
   /// Throws [LlamaUnsupportedException] on the stream when the backend,
-  /// runtime, model, or [params] (speculative decoding or Mirostat) does not
-  /// support infill. Throws [LlamaContextException] when the framed prompt
-  /// exceeds context size.
+  /// runtime, model, or [params] (speculative decoding, Mirostat, or a
+  /// non-empty `GenerationParams.grammar`, including lazy grammars and grammars
+  /// combined with `thinkingBudget`, because `llama_sampler_init_infill` can
+  /// force an EOT/EOS token that a grammar rejects) does not support infill.
+  /// Throws [LlamaContextException] when the framed prompt exceeds context
+  /// size.
   Stream<String> generateInfill({
     required String prefix,
     required String suffix,
@@ -2857,6 +2863,16 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           throw LlamaUnsupportedException(
             'Fill-in-the-middle (infill) completion does not support '
             'Mirostat sampling. Set GenerationParams.mirostat to 0.',
+          );
+        }
+        if (params.grammar?.isNotEmpty ?? false) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion does not support '
+            'grammar-constrained decoding (GenerationParams.grammar, including '
+            'lazy grammars and grammars wrapped by thinkingBudget): '
+            'llama_sampler_init_infill can force an EOT/EOS token that a '
+            'grammar rejects. Remove GenerationParams.grammar or use '
+            'LlamaEngine.generate without the infill sampler.',
           );
         }
       } else if (tokenIds != null) {

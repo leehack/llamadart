@@ -750,8 +750,11 @@ abstract interface class BackendInfillGeneration {
   /// [extraContext] literally without parsing special-token text, frames the
   /// prompt according to [pattern], and applies the infill sampler. Validate
   /// model support, sampling options, and context capacity before mutating KV
-  /// state. Speculative decoding and Mirostat are unsupported. Report
-  /// availability as [BackendGenerationCapabilities.infill].
+  /// state. Speculative decoding, Mirostat, and grammar-constrained decoding
+  /// ([GenerationParams.grammar], including lazy and `thinkingBudget`-wrapped
+  /// grammars) are unsupported and must throw [LlamaUnsupportedException]
+  /// before mutating KV state. Report availability as
+  /// [BackendGenerationCapabilities.infill].
   Stream<List<int>> generateInfill(
     int contextHandle, {
     required String prefix,

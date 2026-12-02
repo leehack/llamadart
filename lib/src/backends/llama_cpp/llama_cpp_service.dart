@@ -135,6 +135,14 @@ const String _dryWithMasking =
     'penalty can leave no valid candidate. Remove them or set dryMultiplier '
     'to 0.';
 
+const String _infillWithGrammar =
+    'Fill-in-the-middle (infill) completion does not support '
+    'grammar-constrained decoding (GenerationParams.grammar, including '
+    'lazy grammars and grammars wrapped by thinkingBudget): '
+    'llama_sampler_init_infill can force an EOT/EOS token that a '
+    'grammar rejects. Remove GenerationParams.grammar or use '
+    'LlamaEngine.generate without the infill sampler.';
+
 // llama.cpp's own limits for DRY sequence breakers: it truncates a longer
 // one, which can cut a multi-byte character, and ignores any beyond the cap.
 const int _maxDryBreakers = 64;
@@ -6296,6 +6304,9 @@ class LlamaCppService {
             'with Mirostat. Set GenerationParams.mirostat to 0.',
           );
         }
+        if (params.grammar?.isNotEmpty ?? false) {
+          throw LlamaUnsupportedException(_infillWithGrammar);
+        }
         if (model.vocabSize <= 0 ||
             !_calls.supportsTokenPromptGeneration(model.pointer)) {
           throw LlamaUnsupportedException(
@@ -6573,7 +6584,7 @@ class LlamaCppService {
         llama_perf_context_reset(ctx.pointer);
       }
 
-      if (!prefillOnly && params.grammar != null) {
+      if (!prefillOnly && infill == null && params.grammar != null) {
         grammarPtr = params.grammar!.toNativeUtf8();
         rootPtr = params.grammarRoot.toNativeUtf8();
         if (params.grammarLazy && params.grammarTriggers.isNotEmpty) {
@@ -8263,6 +8274,10 @@ class LlamaCppService {
       llama_sampler_chain_default_params(),
     );
     _holdSamplerChain(sampler);
+    if (useInfillSampler && grammarPtr != nullptr) {
+      _freeSamplerChain(sampler);
+      throw LlamaUnsupportedException(_infillWithGrammar);
+    }
 
     if (params.logitBias.isNotEmpty) {
       final biasSampler = createLogitBiasSampler(vocabSize, params.logitBias);
@@ -8394,7 +8409,6 @@ class LlamaCppService {
           params.dynatempRange <= 0;
       // The wrapper certifies candidates only for the immediate next top-k.
       if (wrapGrammar != null &&
-          !useInfillSampler &&
           !params.grammarLazy &&
           vocabSize >= 128 * 1024 &&
           (selectsBestCandidate || (params.topK >= 1 && params.topK <= 64)) &&
