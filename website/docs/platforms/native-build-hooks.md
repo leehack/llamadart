@@ -239,7 +239,7 @@ Modules in the pinned bundles:
 
 | Bundle | Modules |
 | --- | --- |
-| `android-arm64` | `cpu`, `vulkan`, `opencl`, `hexagon` (opt-in, release-gated) |
+| `android-arm64` | `cpu`, `vulkan`, `opencl`, `hexagon` (experimental opt-in) |
 | `android-x64` | `cpu`, `vulkan`, `opencl` |
 | `linux-arm64` | `cpu`, `vulkan`, `blas` |
 | `linux-x64` | `cpu`, `vulkan`, `blas`, `cuda`, `hip`, `openvino` ([experimental packaging opt-in](#package-the-openvino-sidecar-on-linux-x64)) |
@@ -253,12 +253,16 @@ in the app manifest ([setup](../getting-started/installation#android-litert-lm-s
 Without it the module cannot load: `ComputeDevice.auto` runs on the CPU or
 another GPU backend, and `ComputeDevice.gpu` with `GpuBackend.opencl` throws.
 ggml-opencl admits only Adreno (and Intel) GPUs; Mali is dropped at
-registration. On `android-arm64`, `hexagon` (alias `htp`) is release-gated and
-unpublished in the pinned release: selecting it against any contract 2 release
-without a published `backend-hexagon` sidecar fails closed with
-`NativeHookContractException`. When present in an override or local bundle, DSP
-ELF32 skeletons under `assets/hexagon/` are excluded from `CodeAsset` emission
-and verified against `hexagon-assets.json`; declare `<uses-native-library android:name="libcdsprpc.so" android:required="false"/>` and extract `assets/hexagon/` at runtime ([Android NPU setup](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64)).
+registration. On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
+the experimental `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
+sidecar from the pinned `v1.1.0-6` release. The hook checks the pinned archive
+SHA-256 and verifies `hexagon-assets.json` against the DSP assets, the backend,
+and the core `libllamadart.so`. It emits `libggml-hexagon.so` as a native code
+asset and leaves the DSP skeletons for app-asset staging. Default builds skip
+the sidecar. Selecting `hexagon` with a contract 2 override that lists no
+`backend-hexagon` sidecar throws `NativeHookContractException`. See the
+[Android NPU setup](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64)
+for app packaging and FastRPC setup.
 
 Aliases: `vk` for `vulkan`; `ocl` and `open-cl` for `opencl`; `htp` for `hexagon`.
 `GpuBackend.metal` still selects Metal at runtime on Apple targets.
@@ -471,7 +475,7 @@ hooks:
   release ships CUDA only when the `windows-x64-cuda12` archive is extracted
   into the same directory.
 
-The pinned `v1.1.0-5` runtime matches this core's FFI bindings. For a custom
+The pinned `v1.1.0-6` runtime matches this core's FFI bindings. For a custom
 bundle, use the required llama.cpp commit above and preserve the pinned
 runtime's struct layouts and symbols. The hook logs a warning when an
 override is active.

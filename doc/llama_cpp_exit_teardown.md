@@ -561,11 +561,14 @@ session (`llama_dart_ggml_backend_dev_init`) only after verifying host
 `ggml_backend_load`. When non-null, the returned `ggml_backend_t` is registered
 with `llama_dart_exit_track(..., exitStageValue(ShutdownStage.backend))` and
 released in `finally` via `llama_dart_exit_free`, while `libcdsprpc.so` is
-closed in `finally` before returning. On `llamadart-native` `#265` (`0010`), a
-failed `HTP0` session init returns `nullptr` with a caught C++ error read from
-`llama_dart_last_error()` (path-sanitized) rather than aborting. Direct
-on-device SM8650/SM8750 exit-teardown qualification remains deferred until a
-Hexagon bundle is published (#2553).
+closed in `finally` before returning. The startup rollback patch included in
+`llamadart-native v1.1.0-6` lets the initialization error reach
+`llama_dart_last_error()` when cleanup of a partially started session fails.
+Once a session is constructed, failed DSP stop or queue close in its destructor
+still calls `GGML_ABORT`, which bypasses the C++ exception barrier. Await
+`engine.dispose()` for cooperative shutdown. SM8650/SM8750 process exit,
+forced worker kill and next-launch recovery still need device qualification
+([#2553](https://github.com/leehack/llamadart/issues/2553)).
 
 ## Image models
 

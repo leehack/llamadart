@@ -205,6 +205,15 @@ void main() {
       (hexagon['exemption'] as Map)['issue'],
       'https://github.com/leehack/llamadart/issues/2553',
     );
+    expect(
+      (hexagon['exemption'] as Map)['reason'],
+      allOf(
+        contains('published v1.1.0-6 Hexagon sidecar'),
+        contains(
+          'real-device inference and exit-teardown qualification are pending',
+        ),
+      ),
+    );
   });
 
   test('new APIs, capability flags and runtime rows fail without mappings', () {

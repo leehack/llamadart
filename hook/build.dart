@@ -2887,17 +2887,17 @@ _acquireBackendSidecarLibraryPaths({
     if (sidecar == null) {
       if (manifest != null &&
           manifest.publishesOnlyAsSidecar(bundle: bundle, backend: backend)) {
-        final overrideAdvice = backend == 'hexagon'
-            ? ' Wait for a Hexagon-publishing release, or supply an '
-                  'owner-built bundle via llamadart_native_path.'
-            : '';
+        final remedy = backend == 'hexagon'
+            ? 'use llamadart-native v1.1.0-6 or later with a Hexagon '
+                  'sidecar, or supply an owner-built bundle via '
+                  'llamadart_native_path'
+            : 'use a release that publishes its sidecar';
         throw NativeHookContractException(
           'hooks.user_defines.$_packageName.$nativeBackendUserDefineKey '
           'selects $backend for $bundle, but ${nativeConfig.sourceLabel} '
           '(hook contract ${manifest.hookContractVersion}) publishes $backend '
           'for $bundle only as a sidecar archive and lists none. Remove '
-          '$backend for $bundle, or use a release that publishes its sidecar.'
-          '$overrideAdvice',
+          '$backend for $bundle, or $remedy.',
         );
       }
       if (backend == 'openvino') {
