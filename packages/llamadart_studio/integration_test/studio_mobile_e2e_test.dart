@@ -233,7 +233,7 @@ void main() {
 
       await navigateTo(StudioWorkspace.models);
       await tester.pumpAndSettle();
-      expect(find.text('Model Hub & Cache Manager'), findsOneWidget);
+      expect(find.byType(ModelHubWorkspaceView), findsOneWidget);
       // Add Folder is desktop-only and must stay hidden on mobile.
       expect(find.text('Add Folder'), findsNothing);
 
