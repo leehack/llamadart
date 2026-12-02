@@ -205,6 +205,15 @@ void main() {
       (hexagon['exemption'] as Map)['issue'],
       'https://github.com/leehack/llamadart/issues/2553',
     );
+    expect(
+      (hexagon['exemption'] as Map)['reason'],
+      allOf(
+        contains('published v1.1.0-6 Hexagon sidecar'),
+        contains(
+          'real-device inference and exit-teardown qualification are pending',
+        ),
+      ),
+    );
   });
 
   test('tracks the experimental OpenVINO NPU row against #2554', () {

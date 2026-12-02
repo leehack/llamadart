@@ -214,12 +214,13 @@ before downloading a compatible compiled bundle. The pinned litert-lm-native
 runtime provides this ABI. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
 turn's observed participation. An explicit NPU turn releases output after
-participation is confirmed. For GGUF on Android arm64, opt-in Qualcomm Hexagon
-HTP (`hexagon` backend module in `llamadart_native_backends`) also uses
+participation is confirmed. For GGUF on Android arm64, experimental Qualcomm
+Hexagon HTP ships as an opt-in sidecar in `llamadart-native v1.1.0-6`. Select
+`hexagon` in `llamadart_native_backends`, then use
 `ComputeDevice.npu` with extracted DSP skeletons and `hexagon-assets.json` passed
 via `ModelParams.hexagonAssetsDir`, and `probeLlamaCppHexagon()` verifies host
-prerequisites (release-gated sidecar; SM8650/SM8750 hardware qualification
-pending `#2553`). See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
+prerequisites. `ComputeDevice.auto` excludes HTP. SM8650/SM8750 hardware
+qualification is tracked in [#2553](https://github.com/leehack/llamadart/issues/2553). See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
 for Tensor G6 and Qualcomm packaging and verification.
 On Linux x64, opt into the experimental Intel OpenVINO NPU sidecar in the
 [build hook](https://llamadart.leehack.com/docs/next/platforms/native-build-hooks#package-the-openvino-sidecar-on-linux-x64).
@@ -264,7 +265,7 @@ Current default runtime pins:
 
 | Runtime | Pin |
 | --- | --- |
-| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.0-5` |
+| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.0-6` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0-1` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.96` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
@@ -305,7 +306,7 @@ overrides select backend modules; use `llamadart_native_path` to replace the
 complete runtime. The full override rules are in [Native runtime configuration](https://llamadart.leehack.com/docs/platforms/native-build-hooks#override-the-llamacpp-release).
 
 Await engine disposal before host shutdown. Forced worker cleanup during
-native creation uses owner API v1 in the pinned `v1.1.0-5` runtime. Raw
+native creation uses owner API v1 in the pinned `v1.1.0-6` runtime. Raw
 allocation-to-registration gaps remain; see the
 [shutdown contract](https://github.com/leehack/llamadart/blob/main/doc/llama_cpp_exit_teardown.md#creation-time-owner-preparation).
 

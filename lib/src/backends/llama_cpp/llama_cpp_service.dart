@@ -5056,6 +5056,13 @@ class LlamaCppService {
     if (model == null) {
       throw Exception("Invalid model handle");
     }
+    if (params.device == ComputeDevice.npu &&
+        _modelLoadParams[modelHandle]?.device != ComputeDevice.npu) {
+      throw LlamaUnsupportedException(
+        'A llama.cpp NPU context requires a model loaded with '
+        'ComputeDevice.npu. Reload the model with that device first.',
+      );
+    }
     if (_modelUsesOpenVinoNpu(modelHandle)) {
       if (reranking) {
         throw LlamaUnsupportedException(_openVinoRerankingUnsupported);

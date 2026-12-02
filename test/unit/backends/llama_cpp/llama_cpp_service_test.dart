@@ -5229,7 +5229,13 @@ void main() {
             handle,
             const ModelParams(contextSize: 512, device: ComputeDevice.npu),
           ),
-          throwsA(isA<LlamaUnsupportedException>()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('requires a model loaded with ComputeDevice.npu'),
+            ),
+          ),
         );
       });
     });
