@@ -687,8 +687,10 @@ void main() {
           (present: true, filePath: hostFile.path, loadTarget: hostFile.path),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (_, _, _) => 0,
+      getEnv: (_) => null,
       loadBackendModule: (_) => true,
       findHtp0Device: () => fakeHtp0,
+      isHtp0Registered: () => false,
     );
 
     final androidRecorder = RecordingExitTeardown(

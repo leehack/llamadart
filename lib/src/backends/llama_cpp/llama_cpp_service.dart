@@ -2747,18 +2747,13 @@ class LlamaCppService {
         ),
       ];
     } else {
-      final props = calloc<ggml_backend_dev_props>();
-      try {
-        devices = [
-          for (var i = 0; listed[i] != nullptr; i++)
-            registered.firstWhere(
-              (entry) => entry.device == listed[i],
-              orElse: () => _describeDevice(listed[i], props),
-            ),
-        ];
-      } finally {
-        calloc.free(props);
-      }
+      devices = [
+        for (var i = 0; listed[i] != nullptr; i++)
+          registered.firstWhere(
+            (entry) => entry.device == listed[i],
+            orElse: () => _describeDevice(listed[i]),
+          ),
+      ];
     }
     final unsupported = rowSplitUnsupportedReason(
       splitMode: params.splitMode.llamaCppValue,
@@ -2862,36 +2857,85 @@ class LlamaCppService {
   }
 
   /// The registered ggml devices, in registry order.
-  List<GgmlDeviceEntry> _registeredDevices() {
+  List<GgmlDeviceEntry> _registeredDevices({bool queryMemoryFallback = false}) {
     final override = _registeredDevicesOverride;
     if (override != null) return override();
+    return [
+      for (var i = 0; i < _ggmlBackendDevCount(); i++)
+        if (_ggmlBackendDevGet(i) case final device when device != nullptr)
+          _describeDevice(device, queryMemoryFallback: queryMemoryFallback),
+    ];
+  }
+
+  /// Registered ggml devices excluding Hexagon HTP (NPU), which must never
+  /// enter GPU enumeration, VRAM queries, or GPU selection.
+  List<GgmlDeviceEntry> _registeredNonHexagonDevices({
+    bool queryMemoryFallback = false,
+  }) => [
+    for (final entry in _registeredDevices(
+      queryMemoryFallback: queryMemoryFallback,
+    ))
+      if (!entry.isHexagon) entry,
+  ];
+
+  GgmlDeviceEntry _describeDevice(
+    ggml_backend_dev_t device, {
+    bool queryMemoryFallback = false,
+  }) {
     final props = calloc<ggml_backend_dev_props>();
     try {
-      return [
-        for (var i = 0; i < _ggmlBackendDevCount(); i++)
-          if (_ggmlBackendDevGet(i) case final device when device != nullptr)
-            _describeDevice(device, props),
-      ];
+      final hasProps = _ggmlBackendDevGetProps(device, props);
+      final rawProps = hasProps ? props.ref : null;
+      // Prefer the standalone type probe; when its symbol is unavailable
+      // (returns -1 -> unknown) fall back to the type carried in props, so a
+      // device still enumerates on runtimes missing the standalone symbol.
+      // Raw-int compares keep a future llama.cpp enum variant from crashing
+      // the high-level binding's fromValue.
+      var type = _ggmlBackendDevType(device);
+      if (_mapGpuDeviceType(type) == GpuDeviceType.unknown &&
+          rawProps != null) {
+        type = rawProps.typeAsInt;
+      }
+      var name = rawProps != null ? _utf8OrEmpty(rawProps.name) : '';
+      if (name.isEmpty) name = _utf8OrEmpty(_ggmlBackendDevName(device));
+      final registry = _registryNameOf(device);
+      var free = rawProps?.memory_free ?? 0;
+      var total = rawProps?.memory_total ?? 0;
+      final isGpuOrAccel =
+          type == ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value ||
+          type == ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value ||
+          type == ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value;
+      if (queryMemoryFallback &&
+          total <= 0 &&
+          registry.toLowerCase() != 'htp' &&
+          isGpuOrAccel) {
+        final freePtr = calloc<Size>();
+        final totalPtr = calloc<Size>();
+        try {
+          if (_ggmlBackendDevMemory(device, freePtr, totalPtr)) {
+            free = freePtr.value;
+            total = totalPtr.value;
+          }
+        } finally {
+          calloc.free(freePtr);
+          calloc.free(totalPtr);
+        }
+      }
+      return GgmlDeviceEntry(
+        name: name,
+        type: type,
+        registry: registry,
+        description: rawProps != null ? _utf8OrEmpty(rawProps.description) : '',
+        deviceId: rawProps != null && rawProps.device_id != nullptr
+            ? _utf8OrEmpty(rawProps.device_id)
+            : null,
+        memoryFreeBytes: free,
+        memoryTotalBytes: total,
+        device: device,
+      );
     } finally {
       calloc.free(props);
     }
-  }
-
-  GgmlDeviceEntry _describeDevice(
-    ggml_backend_dev_t device,
-    Pointer<ggml_backend_dev_props> props,
-  ) {
-    final hasProps = _ggmlBackendDevGetProps(device, props);
-    return GgmlDeviceEntry(
-      name: _utf8OrEmpty(_ggmlBackendDevName(device)),
-      type: _ggmlBackendDevType(device),
-      registry: _registryNameOf(device),
-      description: hasProps ? _utf8OrEmpty(props.ref.description) : '',
-      deviceId: hasProps && props.ref.device_id != nullptr
-          ? _utf8OrEmpty(props.ref.device_id)
-          : null,
-      device: device,
-    );
   }
 
   String _registryNameOf(ggml_backend_dev_t device) {
@@ -3003,22 +3047,14 @@ class LlamaCppService {
       );
 
   List<int> _registeredDeviceTypes(GpuBackend backend) {
-    if (backend == GpuBackend.auto && _registeredDevicesOverride != null) {
-      return [
-        for (final entry in _registeredDevicesOverride())
-          if (!entry.isHexagon) entry.type,
-      ];
+    if (backend == GpuBackend.auto) {
+      return [for (final entry in _registeredNonHexagonDevices()) entry.type];
     }
-    final devices = backend == GpuBackend.auto
-        ? [
-            for (var i = 0; i < _ggmlBackendDevCount(); i++)
-              _ggmlBackendDevGet(i),
-          ]
-        : _resolvePreferredDevices(backend) ?? const <ggml_backend_dev_t>[];
+    final devices =
+        _resolvePreferredDevices(backend) ?? const <ggml_backend_dev_t>[];
     return [
       for (final device in devices)
-        if (device != nullptr && _registryNameOf(device).toLowerCase() != 'htp')
-          _ggmlBackendDevType(device),
+        if (device != nullptr) _ggmlBackendDevType(device),
     ];
   }
 
@@ -3052,8 +3088,7 @@ class LlamaCppService {
   }
 
   GpuBackend? _registeredGpuBackendOtherThan(GpuBackend backend) {
-    for (final device in _registeredDevices()) {
-      if (device.isHexagon) continue;
+    for (final device in _registeredNonHexagonDevices()) {
       if (device.type !=
               ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value &&
           device.type !=
@@ -10764,44 +10799,21 @@ class LlamaCppService {
   /// device is reachable through either symbol path AND every
   /// reachable GPU device declines to report memory.
   ({int total, int free}) getVramInfo() {
-    final count = _ggmlBackendDevCount();
-    for (var i = 0; i < count; i++) {
-      final dev = _ggmlBackendDevGet(i);
-      if (dev == nullptr) continue;
-      if (_registryNameOf(dev).toLowerCase() == 'htp') continue;
+    for (final entry in _registeredNonHexagonDevices(
+      queryMemoryFallback: true,
+    )) {
       // Compare via raw int so a future llama.cpp adding a new
       // `ggml_backend_dev_type` variant doesn't crash here via the
       // high-level binding's `fromValue` ArgumentError — unknown
       // values just don't match any GPU-class check and we move on.
-      final type = _ggmlBackendDevType(dev);
+      final type = entry.type;
       if (type != ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value &&
           type != ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value &&
           type != ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value) {
         continue;
       }
-      final propsPtr = calloc<ggml_backend_dev_props>();
-      try {
-        if (_ggmlBackendDevGetProps(dev, propsPtr)) {
-          final props = propsPtr.ref;
-          if (props.memory_total > 0) {
-            return (total: props.memory_total, free: props.memory_free);
-          }
-        }
-        // get_props unavailable or reported zero on this device —
-        // fall back to the older dev_memory entry point.
-        final freePtr = calloc<Size>();
-        final totalPtr = calloc<Size>();
-        try {
-          if (_ggmlBackendDevMemory(dev, freePtr, totalPtr) &&
-              totalPtr.value > 0) {
-            return (total: totalPtr.value, free: freePtr.value);
-          }
-        } finally {
-          calloc.free(freePtr);
-          calloc.free(totalPtr);
-        }
-      } finally {
-        calloc.free(propsPtr);
+      if (entry.memoryTotalBytes > 0) {
+        return (total: entry.memoryTotalBytes, free: entry.memoryFreeBytes);
       }
     }
     return (total: 0, free: 0);
@@ -10829,105 +10841,30 @@ class LlamaCppService {
 
     final result = <GpuDeviceInfo>[];
     final perBackendOrdinal = <GpuBackend, int>{};
-    final override = _registeredDevicesOverride;
-    if (override != null) {
-      for (final entry in override()) {
-        if (entry.isHexagon) continue;
-        final type = _mapGpuDeviceType(entry.type);
-        if (type == GpuDeviceType.cpu || type == GpuDeviceType.unknown) {
-          continue;
-        }
-        final backend = gpuBackendFromRegName(entry.registry);
-        final mainGpu = perBackendOrdinal[backend] ?? 0;
-        perBackendOrdinal[backend] = mainGpu + 1;
-        result.add(
-          GpuDeviceInfo(
-            backend: backend,
-            mainGpu: mainGpu,
-            name: entry.name,
-            description: entry.description.isEmpty
-                ? entry.name
-                : entry.description,
-            deviceId: entry.deviceId ?? '',
-            type: type,
-            memoryFreeBytes: 0,
-            memoryTotalBytes: 0,
-          ),
-        );
+    for (final entry in _registeredNonHexagonDevices(
+      queryMemoryFallback: true,
+    )) {
+      final type = _mapGpuDeviceType(entry.type);
+      if (type == GpuDeviceType.cpu || type == GpuDeviceType.unknown) {
+        continue;
       }
-      return result;
-    }
-
-    final count = _ggmlBackendDevCount();
-    for (var i = 0; i < count; i++) {
-      final dev = _ggmlBackendDevGet(i);
-      if (dev == nullptr) continue;
-      if (_registryNameOf(dev).toLowerCase() == 'htp') continue;
-
-      final propsPtr = calloc<ggml_backend_dev_props>();
-      try {
-        final hasProps = _ggmlBackendDevGetProps(dev, propsPtr);
-        final props = hasProps ? propsPtr.ref : null;
-
-        // Prefer the standalone type probe; when its symbol is unavailable
-        // (returns -1 -> unknown) fall back to the type carried in props, so a
-        // device still enumerates on runtimes missing the standalone symbol.
-        // Raw-int compares keep a future llama.cpp enum variant from crashing
-        // the high-level binding's fromValue.
-        var type = _mapGpuDeviceType(_ggmlBackendDevType(dev));
-        if (type == GpuDeviceType.unknown && props != null) {
-          type = _mapGpuDeviceType(props.typeAsInt);
-        }
-        if (type == GpuDeviceType.cpu || type == GpuDeviceType.unknown) {
-          continue;
-        }
-
-        final backend = _gpuBackendForDevice(dev);
-        final mainGpu = perBackendOrdinal[backend] ?? 0;
-        perBackendOrdinal[backend] = mainGpu + 1;
-
-        var name = '';
-        var description = '';
-        var deviceId = '';
-        var free = 0;
-        var total = 0;
-        if (props != null) {
-          name = _utf8OrEmpty(props.name);
-          description = _utf8OrEmpty(props.description);
-          deviceId = _utf8OrEmpty(props.device_id);
-          free = props.memory_free;
-          total = props.memory_total;
-        }
-        if (name.isEmpty) name = _utf8OrEmpty(_ggmlBackendDevName(dev));
-        if (total <= 0) {
-          final freePtr = calloc<Size>();
-          final totalPtr = calloc<Size>();
-          try {
-            if (_ggmlBackendDevMemory(dev, freePtr, totalPtr)) {
-              free = freePtr.value;
-              total = totalPtr.value;
-            }
-          } finally {
-            calloc.free(freePtr);
-            calloc.free(totalPtr);
-          }
-        }
-
-        result.add(
-          GpuDeviceInfo(
-            backend: backend,
-            mainGpu: mainGpu,
-            name: name,
-            description: description.isEmpty ? name : description,
-            deviceId: deviceId,
-            type: type,
-            memoryFreeBytes: free,
-            memoryTotalBytes: total,
-          ),
-        );
-      } finally {
-        calloc.free(propsPtr);
-      }
+      final backend = gpuBackendFromRegName(entry.registry);
+      final mainGpu = perBackendOrdinal[backend] ?? 0;
+      perBackendOrdinal[backend] = mainGpu + 1;
+      result.add(
+        GpuDeviceInfo(
+          backend: backend,
+          mainGpu: mainGpu,
+          name: entry.name,
+          description: entry.description.isEmpty
+              ? entry.name
+              : entry.description,
+          deviceId: entry.deviceId ?? '',
+          type: type,
+          memoryFreeBytes: entry.memoryFreeBytes,
+          memoryTotalBytes: entry.memoryTotalBytes,
+        ),
+      );
     }
     return result;
   }
@@ -10949,16 +10886,6 @@ class LlamaCppService {
       return GpuDeviceType.cpu;
     }
     return GpuDeviceType.unknown;
-  }
-
-  /// Maps a device's owning backend registry name to a [GpuBackend]. Returns
-  /// [GpuBackend.auto] when the backend can't be resolved.
-  GpuBackend _gpuBackendForDevice(ggml_backend_dev_t dev) {
-    final reg = _ggmlBackendDevBackendReg(dev);
-    if (reg == nullptr) return GpuBackend.auto;
-    final namePtr = _ggmlBackendRegName(reg);
-    if (namePtr == nullptr) return GpuBackend.auto;
-    return gpuBackendFromRegName(namePtr.cast<Utf8>().toDartString());
   }
 
   /// Maps a ggml backend registry name, or a backend display name such as
@@ -11798,9 +11725,8 @@ class LlamaCppService {
       return _placedAuxiliaryDevice(modelHandle);
     }
     final devices = [
-      for (final entry in _registeredDevices())
-        if (!entry.isHexagon &&
-            entry.device != null &&
+      for (final entry in _registeredNonHexagonDevices())
+        if (entry.device != null &&
             entry.device != nullptr &&
             (entry.type ==
                     ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value ||

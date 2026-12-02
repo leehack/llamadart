@@ -195,6 +195,7 @@ final class LlamaCppHexagonResolver {
     String? Function(String name)? getEnv,
     bool Function(String loadTarget)? loadBackendModule,
     ggml_backend_dev_t? Function()? findHtp0Device,
+    bool Function()? isHtp0Registered,
     String Function(String dir)? canonicalizeDir,
   }) : _isAndroid = isAndroid,
        _currentAbi = currentAbi,
@@ -205,6 +206,7 @@ final class LlamaCppHexagonResolver {
        _getEnv = getEnv,
        _loadBackendModule = loadBackendModule,
        _findHtp0Device = findHtp0Device,
+       _isHtp0Registered = isHtp0Registered,
        _canonicalizeDir = canonicalizeDir;
 
   final bool Function()? _isAndroid;
@@ -216,6 +218,7 @@ final class LlamaCppHexagonResolver {
   final String? Function(String name)? _getEnv;
   final bool Function(String loadTarget)? _loadBackendModule;
   final ggml_backend_dev_t? Function()? _findHtp0Device;
+  final bool Function()? _isHtp0Registered;
   final String Function(String dir)? _canonicalizeDir;
 
   /// Runs prerequisite verification and opens a short-lived `HTP0` session.
@@ -408,15 +411,16 @@ final class LlamaCppHexagonResolver {
     }
 
     var registeredDir = _registeredHexagonSkeletonDir;
-    if (registeredDir == null &&
-        _setEnv == null &&
-        _loadBackendModule == null) {
+    if (registeredDir == null) {
       // Another isolate (e.g., probe vs worker) may have loaded libggml-hexagon
       // earlier in this OS process; read process env if HTP is already registered.
-      if ((_findHtp0Device ?? _defaultFindHtp0Device)() != null) {
+      final alreadyRegistered =
+          (_isHtp0Registered ??
+          () => (_findHtp0Device ?? _defaultFindHtp0Device)() != null)();
+      if (alreadyRegistered) {
+        final getEnv = _getEnv ?? _defaultGetEnv;
         final existingEnv =
-            (_getEnv ?? _defaultGetEnv)('GGML_HEXAGON_LIBHTP_DIR') ??
-            (_getEnv ?? _defaultGetEnv)('ADSP_LIBRARY_PATH');
+            getEnv('GGML_HEXAGON_LIBHTP_DIR') ?? getEnv('ADSP_LIBRARY_PATH');
         if (existingEnv != null && existingEnv.isNotEmpty) {
           try {
             registeredDir =

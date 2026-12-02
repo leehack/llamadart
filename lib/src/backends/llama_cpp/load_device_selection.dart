@@ -11,6 +11,8 @@ final class GgmlDeviceEntry {
     required this.registry,
     this.description = '',
     this.deviceId,
+    this.memoryFreeBytes = 0,
+    this.memoryTotalBytes = 0,
     this.device,
   });
 
@@ -30,6 +32,12 @@ final class GgmlDeviceEntry {
   /// `ggml_backend_dev_props.device_id`, which names one physical GPU across
   /// backends, or `null` when the backend reports none.
   final String? deviceId;
+
+  /// Free device memory in bytes reported by ggml, or `0` when unknown.
+  final int memoryFreeBytes;
+
+  /// Total device memory in bytes reported by ggml, or `0` when unknown.
+  final int memoryTotalBytes;
 
   /// The device itself; `null` for a description that stands in for one.
   final ggml_backend_dev_t? device;

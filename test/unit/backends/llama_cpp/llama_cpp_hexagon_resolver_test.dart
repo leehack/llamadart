@@ -492,6 +492,8 @@ void main() {
     final bundleA = writeFixtureBundle('bundleA');
     final bundleB = writeFixtureBundle('bundleB');
     final events = <String>[];
+    final processEnv = <String, String>{};
+    var htpLoaded = false;
 
     final resolver = LlamaCppHexagonResolver(
       isAndroid: () => true,
@@ -515,15 +517,18 @@ void main() {
           (opened: true, close: () => events.add('closeFastRpc')),
       setEnv: (name, value, overwrite) {
         events.add('setenv:$name=$overwrite');
+        processEnv[name] = value;
         return 0;
       },
+      getEnv: (name) => processEnv[name],
       loadBackendModule: (target) {
         events.add('load:${path.basename(target)}');
+        htpLoaded = true;
         return true;
       },
       findHtp0Device: () {
         events.add('findHtp0');
-        return fakeHtp0;
+        return htpLoaded ? fakeHtp0 : null;
       },
     );
 
@@ -592,6 +597,7 @@ void main() {
         events.add('setenv');
         return 0;
       },
+      getEnv: (name) => processEnv[name],
       loadBackendModule: (_) {
         events.add('load');
         return true;
@@ -599,6 +605,151 @@ void main() {
     ).resolve(hexagonAssetsDir: bundleB.assetsDir);
     expect(
       differentDir.report.status,
+      LlamaCppHexagonStatus.reinitializationRequired,
+    );
+    expect(events, isEmpty);
+  });
+
+  test('cross-isolate readback allows same dir and rejects different dir '
+      'when in-isolate latch is empty', () {
+    final bundleA = writeFixtureBundle('crossA');
+    final bundleB = writeFixtureBundle('crossB');
+    final events = <String>[];
+    final processEnv = <String, String>{};
+    var htpLoaded = false;
+
+    LlamaCppHexagonResolver buildForBundle(
+      ({String assetsDir, String hostLibPath, String primaryLibPath}) bundle,
+    ) => LlamaCppHexagonResolver(
+      isAndroid: () => true,
+      currentAbi: () => Abi.androidArm64,
+      inspectRuntime: () => (
+        libraryLoaded: true,
+        admitted: true,
+        buildIdentity: validIdentity,
+        primaryLibraryPath: bundle.primaryLibPath,
+        barrier: makeBarrier(events: events),
+        exitTeardown: makeTeardown(events),
+        ggmlBackendFreeAddress: fakeFreePtr,
+        close: () {},
+      ),
+      locateHostModule: () => (
+        present: true,
+        filePath: bundle.hostLibPath,
+        loadTarget: bundle.hostLibPath,
+      ),
+      openFastRpc: () => (opened: true, close: () {}),
+      setEnv: (name, value, overwrite) {
+        events.add('setenv:$name=$value');
+        processEnv[name] = value;
+        return 0;
+      },
+      getEnv: (name) => processEnv[name],
+      loadBackendModule: (target) {
+        events.add('load:${path.basename(target)}');
+        htpLoaded = true;
+        return true;
+      },
+      findHtp0Device: () => htpLoaded ? fakeHtp0 : null,
+    );
+
+    // Isolate 1 (probe): registers dir A in shared OS process state.
+    final probeResult = buildForBundle(
+      bundleA,
+    ).resolve(hexagonAssetsDir: bundleA.assetsDir);
+    expect(probeResult.report.status, LlamaCppHexagonStatus.available);
+
+    // Isolate 2 (worker): fresh in-isolate latch, same directory -> succeeds
+    // without calling setenv or ggml_backend_load again.
+    resetLlamaCppHexagonRegistrationLatchForTesting();
+    events.clear();
+    final sameDirLoad = buildForBundle(
+      bundleA,
+    ).resolve(hexagonAssetsDir: bundleA.assetsDir);
+    expect(sameDirLoad.report.status, LlamaCppHexagonStatus.available);
+    expect(
+      events.where((e) => e.startsWith('setenv:') || e.startsWith('load:')),
+      isEmpty,
+    );
+    expect(events, contains('devInit:cafe00'));
+
+    // Isolate 3 (another worker): fresh in-isolate latch, different directory ->
+    // reinitializationRequired without touching setenv, load, or devInit.
+    resetLlamaCppHexagonRegistrationLatchForTesting();
+    events.clear();
+    final diffDirLoad = buildForBundle(
+      bundleB,
+    ).resolve(hexagonAssetsDir: bundleB.assetsDir);
+    expect(
+      diffDirLoad.report.status,
+      LlamaCppHexagonStatus.reinitializationRequired,
+    );
+    expect(events, isEmpty);
+  });
+
+  test('cross-isolate readback uses isHtp0Registered seam and '
+      'ADSP_LIBRARY_PATH fallback', () {
+    final bundleA = writeFixtureBundle('seamA');
+    final bundleB = writeFixtureBundle('seamB');
+    final events = <String>[];
+    final processEnv = <String, String>{'ADSP_LIBRARY_PATH': bundleA.assetsDir};
+    var registered = false;
+
+    LlamaCppHexagonResolver buildWithSeam(
+      ({String assetsDir, String hostLibPath, String primaryLibPath}) bundle,
+    ) => LlamaCppHexagonResolver(
+      isAndroid: () => true,
+      currentAbi: () => Abi.androidArm64,
+      inspectRuntime: () => (
+        libraryLoaded: true,
+        admitted: true,
+        buildIdentity: validIdentity,
+        primaryLibraryPath: bundle.primaryLibPath,
+        barrier: makeBarrier(events: events),
+        exitTeardown: makeTeardown(events),
+        ggmlBackendFreeAddress: fakeFreePtr,
+        close: () {},
+      ),
+      locateHostModule: () => (
+        present: true,
+        filePath: bundle.hostLibPath,
+        loadTarget: bundle.hostLibPath,
+      ),
+      openFastRpc: () => (opened: true, close: () {}),
+      setEnv: (name, value, _) {
+        events.add('setenv:$name');
+        processEnv[name] = value;
+        return 0;
+      },
+      getEnv: (name) => processEnv[name],
+      loadBackendModule: (_) {
+        events.add('load');
+        registered = true;
+        return true;
+      },
+      findHtp0Device: () => fakeHtp0,
+      isHtp0Registered: () => registered,
+    );
+
+    // When HTP0 is not yet registered, stale ADSP_LIBRARY_PATH is ignored.
+    final first = buildWithSeam(
+      bundleB,
+    ).resolve(hexagonAssetsDir: bundleB.assetsDir);
+    expect(first.report.status, LlamaCppHexagonStatus.available);
+    expect(events, contains('setenv:ADSP_LIBRARY_PATH'));
+    expect(events, contains('load'));
+
+    // With fresh in-isolate latch and only ADSP_LIBRARY_PATH set while
+    // registered == true, switching back to bundleA refuses cleanly.
+    resetLlamaCppHexagonRegistrationLatchForTesting();
+    events.clear();
+    processEnv.remove('GGML_HEXAGON_LIBHTP_DIR');
+    processEnv['ADSP_LIBRARY_PATH'] = bundleB.assetsDir;
+    final conflict = buildWithSeam(
+      bundleA,
+    ).resolve(hexagonAssetsDir: bundleA.assetsDir);
+    expect(
+      conflict.report.status,
       LlamaCppHexagonStatus.reinitializationRequired,
     );
     expect(events, isEmpty);
@@ -633,8 +784,10 @@ void main() {
       ),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (_, _, _) => 0,
+      getEnv: (_) => null,
       loadBackendModule: (_) => true,
       findHtp0Device: () => fakeHtp0,
+      isHtp0Registered: () => false,
     );
 
     final failed = resolver.resolve(hexagonAssetsDir: bundle.assetsDir);

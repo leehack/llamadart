@@ -688,6 +688,7 @@ bool isBackendNamedForExactBundle({
   return false;
 }
 
+/// The stable-diffusion-native release bundle for the llama.cpp [spec], or
 /// `null` when none is published (`android-x64`, `windows-arm64`).
 ///
 /// Linux and Windows publish a CPU and a `-vulkan` archive; only one is

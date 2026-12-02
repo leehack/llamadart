@@ -85,6 +85,44 @@ void main() {
     );
   });
 
+  test('a Hexagon HTP device is excluded from offloadDevicesOf and '
+      'resolveGpuDevicePlacement', () {
+    final htp0 = _device('HTP0', 'HTP');
+    expect(
+      offloadDevicesOf(
+        [htp0],
+        GpuBackend.auto,
+        LlamaCppService.gpuBackendFromRegName,
+      ),
+      isEmpty,
+    );
+    expect(
+      offloadDevicesOf(
+        [htp0, _vulkan0],
+        GpuBackend.vulkan,
+        (_) => GpuBackend.vulkan,
+      ),
+      [_vulkan0],
+    );
+    expect(
+      () => resolveGpuDevicePlacement(
+        const ModelParams(gpuDevices: [0]),
+        backend: GpuBackend.auto,
+        registered: [htp0],
+        backendOf: (_) => GpuBackend.vulkan,
+        maxDevices: 8,
+        platform: 'android',
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          contains('no GPU device'),
+        ),
+      ),
+    );
+  });
+
   test('neither field leaves the placement to llama.cpp', () {
     expect(resolve(const ModelParams()), isNull);
   });
