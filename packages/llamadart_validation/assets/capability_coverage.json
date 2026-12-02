@@ -931,7 +931,7 @@
       "exemption": {
         "id": "llama-cpp-hexagon-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2553",
-        "reason": "Host unit tests cover the build hook fail-closed unpublished Hexagon sidecar gate, DSP skeleton CodeAsset exclusion, hexagon-assets.json manifest/digest/build-identity verification, process-wide registration ordering, barrier/teardown HTP0 session probing, ModelParams validation, GPU exclusion, and ComputeDevice.npu routing. The Hexagon native bundle remains release-gated and unpublished, and SM8650/SM8750 real-device inference and exit-teardown qualification are pending on the issue."
+        "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, opt-in hook selection, digest and core binding checks, DSP skeleton CodeAsset exclusion, manifest/build-identity verification, process-wide registration ordering, barrier/teardown HTP0 session probing, ModelParams validation, GPU exclusion, and ComputeDevice.npu routing. SM8650/SM8750 real-device inference and exit-teardown qualification are pending on the issue."
       }
     }
   ]

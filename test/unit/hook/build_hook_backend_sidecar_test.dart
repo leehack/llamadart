@@ -1427,69 +1427,162 @@ void main() {
               contains('selects hexagon for android-arm64'),
               contains('hook contract 2'),
               contains('only as a sidecar archive'),
+              contains('v1.1.0-6 or later'),
             ),
           ),
         ),
       );
     });
 
-    test('fails closed when pinned release without hexagon sidecar is cached '
-        'and android-arm64 requests hexagon', () async {
-      final pinnedCoreArchive =
-          'llamadart-native-android-arm64-$llamaCppTag.tar.gz';
-      final pinnedCore = _archive('pinned-android-core', androidCoreLibs);
-      final pinnedCache = Directory(_bundlesDir(packageRoot, llamaCppTag));
-      await _seedExtracted(
-        Directory(path.join(pinnedCache.path, 'android-arm64')),
-        'pinned-android-core',
-        androidCoreLibs,
-      );
-      File(
-        path.join(pinnedCache.path, 'SHA256SUMS'),
-      ).writeAsStringSync(sha256SumsFor({pinnedCoreArchive: pinnedCore}));
-      File(path.join(pinnedCache.path, 'assets.json')).writeAsStringSync(
-        jsonEncode({
-          'tag': llamaCppTag,
-          'native_release_tag': llamaCppTag,
-          'hook_contract_version': llamaCppHookContractVersion,
-          'artifacts': [
-            {
-              'module': 'core',
-              'platform': 'android',
-              'arch': 'arm64',
-              'backend': 'core',
-              'file': pinnedCoreArchive,
-            },
-          ],
-        }),
-      );
-      final fixture = RuntimeBundleHttpFixture.offline();
+    const pinnedCoreArchive =
+        'llamadart-native-android-arm64-$llamaCppTag.tar.gz';
+    const pinnedSidecarArchive =
+        'llamadart-native-android-arm64-hexagon-$llamaCppTag.tar.gz';
+    const pinnedReleaseUrl =
+        'https://github.com/leehack/llamadart-native/releases/download/$llamaCppTag';
+    const pinnedSidecarUrl = '$pinnedReleaseUrl/$pinnedSidecarArchive';
+    const hexagonBackends = {
+      'platforms': {
+        'android-arm64': ['cpu', 'vulkan', 'hexagon'],
+      },
+    };
 
-      await expectLater(
-        _runHookInRoot(
+    Future<void> seedPinnedAndroidCore() => _seedExtracted(
+      Directory(
+        path.join(_bundlesDir(packageRoot, llamaCppTag), 'android-arm64'),
+      ),
+      'pinned-android-core',
+      androidCoreLibs,
+    );
+
+    test(
+      'default android-arm64 never requests the pinned Hexagon sidecar',
+      () async {
+        await seedPinnedAndroidCore();
+        final fixture = RuntimeBundleHttpFixture.offline();
+        final libraries = await _runHookInRoot(
           packageRoot,
           fixture,
           tag: null,
           targetOS: OS.android,
           targetArchitecture: Architecture.arm64,
-          rawBackendConfig: const {
-            'platforms': {
-              'android-arm64': ['cpu', 'hexagon'],
-            },
-          },
-        ),
-        throwsA(
-          isA<NativeHookContractException>().having(
-            (error) => error.message,
-            'message',
-            allOf(
-              contains('selects hexagon for android-arm64'),
-              contains('only as a sidecar archive'),
+        );
+
+        expect(fixture.requests, isEmpty);
+        expect(libraries, contains('libggml-vulkan.so'));
+        expect(libraries, isNot(contains('libggml-hexagon.so')));
+      },
+    );
+
+    test(
+      'explicit android-arm64 Hexagon rejects an archive with a wrong pinned digest',
+      () async {
+        await seedPinnedAndroidCore();
+        final fixture = RuntimeBundleHttpFixture({
+          pinnedSidecarUrl: _archive('wrong-digest', ['libggml-hexagon.so']),
+        });
+
+        await expectLater(
+          _runHookInRoot(
+            packageRoot,
+            fixture,
+            tag: null,
+            targetOS: OS.android,
+            targetArchitecture: Architecture.arm64,
+            rawBackendConfig: hexagonBackends,
+          ),
+          throwsA(
+            isA<NativeArchiveDigestException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains(pinnedSidecarArchive),
+                contains(
+                  'the pinned leehack/llamadart-native@$llamaCppTag digest',
+                ),
+              ),
             ),
           ),
-        ),
-      );
-    });
+        );
+        expect(fixture.requests, [pinnedSidecarUrl]);
+      },
+    );
+
+    final releaseFixturePath =
+        Platform.environment['LLAMADART_HEXAGON_RELEASE_FIXTURE'];
+    test(
+      'bundles the published Hexagon sidecar, binds its core and reuses it offline',
+      () async {
+        final fixture = RuntimeBundleHttpFixture({
+          for (final archive in [pinnedCoreArchive, pinnedSidecarArchive])
+            '$pinnedReleaseUrl/$archive': File(
+              path.join(releaseFixturePath!, archive),
+            ).readAsBytesSync(),
+        });
+
+        Future<Map<String, String>> build(
+          RuntimeBundleHttpFixture source, {
+          Object? backends,
+        }) => _runHookInRoot(
+          packageRoot,
+          source,
+          tag: null,
+          targetOS: OS.android,
+          targetArchitecture: Architecture.arm64,
+          rawBackendConfig: backends,
+          readLibrary: (file) =>
+              sha256.convert(file.readAsBytesSync()).toString(),
+        );
+
+        final defaults = await build(fixture);
+        expect(fixture.requests, ['$pinnedReleaseUrl/$pinnedCoreArchive']);
+        expect(defaults, contains('libggml-vulkan.so'));
+        expect(defaults, isNot(contains('libggml-hexagon.so')));
+
+        final withHexagon = await build(fixture, backends: hexagonBackends);
+        expect(fixture.requests, [
+          '$pinnedReleaseUrl/$pinnedCoreArchive',
+          pinnedSidecarUrl,
+        ]);
+        expect(
+          withHexagon.keys,
+          unorderedEquals([...defaults.keys, 'libggml-hexagon.so']),
+        );
+        expect(withHexagon['libllamadart.so'], defaults['libllamadart.so']);
+
+        final offline = RuntimeBundleHttpFixture.offline();
+        expect(await build(offline, backends: hexagonBackends), withHexagon);
+        expect(offline.requests, isEmpty);
+
+        final primary = File(
+          path.join(
+            _bundlesDir(packageRoot, llamaCppTag),
+            'android-arm64',
+            'extracted',
+            'libllamadart.so',
+          ),
+        );
+        // Keep the cache layout and file size valid so the manifest detects the mismatch.
+        final mismatchedCore = primary.readAsBytesSync();
+        mismatchedCore[0] ^= 0xff;
+        primary.writeAsBytesSync(mismatchedCore);
+        await expectLater(
+          build(offline, backends: hexagonBackends),
+          throwsA(
+            isA<NativeHookContractException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('libllamadart.so'), contains('SHA-256')),
+            ),
+          ),
+        );
+        expect(offline.requests, isEmpty);
+      },
+      tags: ['local-only'],
+      skip: releaseFixturePath == null
+          ? 'Set LLAMADART_HEXAGON_RELEASE_FIXTURE to a directory containing the two published Android arm64 archives.'
+          : false,
+    );
 
     test(
       'rejects hexagon on non-android-arm64 exact bundle keys, while '
@@ -1546,6 +1639,11 @@ void main() {
           },
         );
         expect(x64Libs.keys, contains('libggml-cpu.so'));
+        expect(fixture.requests, [
+          _sumsUrl,
+          _manifestUrl,
+          _url(androidX64Archive),
+        ]);
         expect(warnings.join('\n'), contains('hexagon'));
       },
     );
@@ -1746,6 +1844,7 @@ Future<Map<String, String>> _runHookInRoot(
   String? tag = _tag,
   Object? rawBackendConfig,
   String? nativePath,
+  String Function(File)? readLibrary,
 }) => IOOverrides.runZoned(() async {
   final libraries = <String, String>{};
   await build_hook.withRuntimeBundleHttpClientForTesting(
@@ -1774,7 +1873,7 @@ Future<Map<String, String>> _runHookInRoot(
           final file = File.fromUri(asset.file!);
           final name = path.basename(file.path);
           expect(libraries, isNot(contains(name)));
-          libraries[name] = file.readAsStringSync();
+          libraries[name] = readLibrary?.call(file) ?? file.readAsStringSync();
           if (name == 'plugins.xml') openVinoReportDir = file.parent;
         }
         if (openVinoReportDir != null) {

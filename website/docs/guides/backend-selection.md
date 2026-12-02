@@ -24,7 +24,7 @@ Terms such as runtime and backend module are defined in the
 
 | Choose this | Best fit | Tradeoffs |
 | --- | --- | --- |
-| `llama.cpp` / GGUF | Broad model catalog, many quantizations, embeddings, LoRA, state persistence, grammar constraints, multimodal, opt-in Android arm64 Hexagon HTP (`npu`), and low-level runtime tuning. | Mobile GPU/NPU performance and compatibility depend heavily on the device, driver, model size, and opt-in native module (`hexagon` is release-gated and pending device qualification). |
+| `llama.cpp` / GGUF | Broad model catalog, many quantizations, embeddings, LoRA, state persistence, grammar constraints, multimodal, experimental opt-in Android arm64 Hexagon HTP (`npu`), and low-level runtime tuning. | Mobile GPU/NPU performance and compatibility depend heavily on the device, driver, model size, and opt-in native module (`hexagon` device qualification is pending). |
 | LiteRT-LM / `.litertlm` | LiteRT-LM bundles, Gemma 4 LiteRT-LM variants, Android GPU/NPU delegate experiments, and app flows that only need text generation/chat. | Smaller model catalog and fewer exposed runtime features today. Unsupported llama.cpp-only options are rejected. |
 
 - Start with GGUF / llama.cpp if you need the broadest model support or

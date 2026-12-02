@@ -917,10 +917,15 @@ The `v1.1.0-5` rebuild retains the same upstream commit and adds
 `llama_dart_sampler_init_grammar_top_k_p`, the OpenVINO owner API exports
 (`llama_dart_openvino_api_version`, `llama_dart_openvino_probe`,
 `llama_dart_openvino_open`) with the `linux-x64-openvino` backend sidecar, and
-patch `0010-hexagon-startup-rollback.patch`. Android `backend-hexagon` remains
-unpublished and fails closed, and Dart sampler/OpenVINO routing changes stay in
-separate follow-up work. Admission and the Apple compatibility exception are
-unchanged from `v1.1.0-4`.
+patch `0010-hexagon-startup-rollback.patch`. Admission and the Apple
+compatibility exception are unchanged from `v1.1.0-4`.
+
+The `v1.1.0-6` rebuild publishes the experimental Android arm64
+`backend-hexagon` sidecar and retains the upstream commit and binding headers.
+The hook checks the pinned sidecar archive and the sidecar manifest's
+`libllamadart.so` SHA-256 before emitting `libggml-hexagon.so`. The matching
+Apple SwiftPM manifest pins the new XCFramework checksum. Companion version
+and dependency-floor changes are deferred to core release preparation.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
