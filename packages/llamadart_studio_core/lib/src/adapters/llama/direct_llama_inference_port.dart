@@ -6,11 +6,11 @@ import 'package:llamadart/llamadart.dart';
 import 'package:meta/meta.dart';
 import 'package:synchronized/synchronized.dart';
 
+import '../../domain/studio_android_npu.dart';
 import '../../domain/studio_message.dart';
 import '../../domain/studio_model_descriptor.dart';
 import '../../domain/studio_runtime_snapshot.dart';
 import '../../domain/studio_settings.dart';
-import '../../domain/studio_tensor_npu.dart';
 import '../../domain/studio_tool_execution_exception.dart';
 import '../../ports/engine_lease_port.dart';
 import '../../ports/inference_port.dart';
@@ -32,8 +32,8 @@ class DirectLlamaInferencePort
     ModelDownloadManager? downloadManager,
     StudioToolCatalog? toolCatalog,
     SystemMemoryReader systemMemoryReader = readSystemMemory,
-    StudioTensorNpu tensorNpu = const StudioTensorNpu.unavailable(),
-  }) : _tensorNpu = tensorNpu,
+    StudioAndroidNpu androidNpu = const StudioAndroidNpu.unavailable(),
+  }) : _androidNpu = androidNpu,
        _systemMemoryReader = systemMemoryReader,
        _engine = LlamaEngine(
          backend ?? LlamaBackend.withTextHistory(),
@@ -42,7 +42,7 @@ class DirectLlamaInferencePort
        _toolCatalog = toolCatalog ?? StudioToolRegistry();
 
   final SystemMemoryReader _systemMemoryReader;
-  final StudioTensorNpu _tensorNpu;
+  final StudioAndroidNpu _androidNpu;
   final LlamaEngine _engine;
   final StudioToolCatalog _toolCatalog;
   final StateStore<StudioRuntimeSnapshot> _runtimeStore =
@@ -329,14 +329,20 @@ class DirectLlamaInferencePort
               ? effectiveBytes
               : settings.modelBytesHint,
         );
-        final tensorParams = _tensorNpu.modelParams(
+        if (StudioAndroidNpu.isMediaTekModel(descriptor) &&
+            !model.source.isLocal) {
+          throw LlamaUnsupportedException(
+            'Import the MediaTek MT6989 model from a verified local file.',
+          );
+        }
+        final npuParams = _androidNpu.modelParams(
           descriptor: descriptor,
           settings: tunedSettings,
           isWeb: isWeb,
           verifiedPrimarySha256: verifiedPrimarySha256,
         );
         final params =
-            tensorParams ??
+            npuParams ??
             tunedSettings.toModelParams(
               format: descriptor.format,
               isWeb: isWeb,
@@ -370,9 +376,9 @@ class DirectLlamaInferencePort
         );
 
         final runtimeCapabilities = await _engine.capabilities;
-        final capabilities = tensorParams == null
+        final capabilities = npuParams == null
             ? runtimeCapabilities
-            : StudioTensorNpu.textChatCapabilities(runtimeCapabilities);
+            : StudioAndroidNpu.textChatCapabilities(runtimeCapabilities);
         final backendName = await _safeString(_engine.getBackendName, 'Auto');
         final availableBackends = await _safeString(
           _engine.getAvailableBackends,

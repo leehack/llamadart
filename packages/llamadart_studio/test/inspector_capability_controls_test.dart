@@ -81,7 +81,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final descriptor = CuratedModelCatalog.tensorG6Gemma;
     final deps = await buildTestDeps(
-      tensorNpu: const StudioTensorNpu.available('/app/lib/arm64'),
+      androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
       inferencePort: FakeInferencePort(
         snapshot: StudioRuntimeSnapshot(
           phase: StudioEnginePhase.ready,
@@ -108,25 +108,25 @@ void main() {
   for (final (label, host, g6, reason) in [
     (
       'wrong SoC',
-      const StudioTensorNpu.unavailable('Requires Tensor G6'),
+      const StudioAndroidNpu.unavailable('Requires Tensor G6'),
       true,
       'Requires Tensor G6',
     ),
     (
       'missing dispatch',
-      const StudioTensorNpu.unavailable('Missing dispatch library'),
+      const StudioAndroidNpu.unavailable('Missing dispatch library'),
       true,
       'Missing dispatch library',
     ),
     (
       'generic LiteRT',
-      const StudioTensorNpu.available('/app/lib/arm64'),
+      const StudioAndroidNpu.available('/app/lib/arm64'),
       false,
       'verified Tensor G6 Gemma',
     ),
     (
       'verified G6',
-      const StudioTensorNpu.available('/app/lib/arm64'),
+      const StudioAndroidNpu.available('/app/lib/arm64'),
       true,
       null,
     ),
@@ -138,7 +138,7 @@ void main() {
           ? CuratedModelCatalog.tensorG6Gemma
           : CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
       final deps = await buildTestDeps(
-        tensorNpu: host,
+        androidNpu: host,
         inferencePort: FakeInferencePort(
           snapshot: StudioRuntimeSnapshot(
             phase: StudioEnginePhase.ready,

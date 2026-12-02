@@ -255,7 +255,9 @@ or shipping runtimes the app does not use.
   [Android NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu).
   Set `packaging.jniLibs.useLegacyPackaging = true` in the base app. Android
   uses the base APK's extraction setting for the whole package. Call
-  `probeLiteRtLmNpuDispatch()` before downloading the SoC-compiled bundle.
+  `probeLiteRtLmNpuDispatch()` before acquiring the SoC-compiled bundle, and
+  check that the reported vendor matches the intended kit. Studio uses a
+  verified local import for MediaTek MT6989.
   With `LiteRtLmModelParams(device: ComputeDevice.npu)`, auto-discovery requires
   the extracted dispatcher beside `libLiteRtLm.so`, including after a restart
   following an on-demand install. If SplitCompat supplies an app-private

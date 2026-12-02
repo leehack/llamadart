@@ -1,19 +1,28 @@
 // Keep Material types compatible with flutter_markdown (see README).
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:llamadart/llamadart.dart';
 
-import '../app/studio_tensor_npu_host.dart';
+import '../app/studio_android_npu_host.dart';
+
+/// Display name of the installed dispatch kit.
+String androidNpuVendorLabel(LiteRtLmNpuVendor vendor) =>
+    vendor == LiteRtLmNpuVendor.mediaTek ? 'MediaTek' : 'Google Tensor';
 
 /// Opens the license and attribution included with the installed dispatch.
-Future<void> showStudioTensorNpuNotices(BuildContext context) {
-  final notices = readTensorNpuNotices();
+Future<void> showStudioAndroidNpuNotices(
+  BuildContext context,
+  LiteRtLmNpuVendor vendor,
+) {
+  final label = androidNpuVendorLabel(vendor);
+  final notices = readAndroidNpuNotices(vendor);
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       builder: (context) => DefaultTabController(
         length: 2,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('Google Tensor dispatch 2.4.1'),
+            title: Text('$label dispatch 2.4.1'),
             bottom: const TabBar(
               tabs: [
                 Tab(text: 'License'),
@@ -29,10 +38,8 @@ Future<void> showStudioTensorNpuNotices(BuildContext context) {
               }
               final documents = snapshot.data;
               if (documents == null || documents.length != 2) {
-                return const Center(
-                  child: Text(
-                    'Google Tensor dispatch notices are unavailable.',
-                  ),
+                return Center(
+                  child: Text('$label dispatch notices are unavailable.'),
                 );
               }
               return TabBarView(

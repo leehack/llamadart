@@ -19,13 +19,13 @@ class MainActivity : FlutterActivity() {
     private var downloadsChannel: MethodChannel? = null
     private var visible = false
     private var validationNpuHost: ValidationNpuHost? = null
-    private var tensorNpuHost: TensorNpuHost? = null
+    private var androidNpuHost: AndroidNpuHost? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         StudioAcceptanceRegistration.registerWith(flutterEngine)
         validationNpuHost = ValidationNpuHost(this, flutterEngine)
-        tensorNpuHost = TensorNpuHost(this, flutterEngine.dartExecutor.binaryMessenger)
+        androidNpuHost = AndroidNpuHost(this, flutterEngine.dartExecutor.binaryMessenger)
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CLIPBOARD_CHANNEL,
@@ -120,8 +120,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         validationNpuHost?.close()
         validationNpuHost = null
-        tensorNpuHost?.close()
-        tensorNpuHost = null
+        androidNpuHost?.close()
+        androidNpuHost = null
         clipboardChannel?.setMethodCallHandler(null)
         clipboardChannel = null
         downloadsChannel?.setMethodCallHandler(null)

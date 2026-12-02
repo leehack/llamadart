@@ -123,28 +123,29 @@ progress and cancel from the notification shade. Swiping Studio out of Recents
 ends the transfer. See the [Android download checks](../../website/docs/maintainers/feature-validation.md#studio-android-model-downloads)
 for the service timeout and recovery behavior.
 
-### Google Tensor G6 preview
+### Android NPU preview
 
-On an Android arm64 Tensor G6 device running API 37 or newer, Model Hub
-offers **Gemma 4 E2B for Tensor G6** when Studio verifies its installed
-Google Tensor dispatch, loads the system Edge TPU libraries, and confirms
-placement ABI 1 and firmware eligibility via `probeLiteRtLmNpuDispatch()`.
-Select **Download & Load** to get the separate 3.45 GB, SHA-256-pinned
-model from LiteRT Community under Apache-2.0. This bundle requests NPU for
-text chat with its compiled sampler. Use the generic Gemma 4 E2B bundle
-for the CPU, GPU, and Auto choices.
+Studio verifies the installed dispatcher, system firmware libraries, and
+LiteRT-LM placement ABI before offering a compiled model for NPU text chat.
 
-The Inspector shows **NPU requested** alongside the runtime's placement
-report. **TPU participated** confirms that the latest turn ran some work on
-the TPU. CPU partition coverage remains unknown. Replies appear after the
-turn completes and the runtime confirms participation. DDP qualification
-results are recorded in the
-[support matrix](../../website/docs/platforms/support-matrix.md#android-npu-tested-devices),
-and broader hardware follow-ups remain under
-[#2451](https://github.com/leehack/llamadart/issues/2451).
-Open **Google Tensor notices** in the Android sidebar to read the license
-and third-party notices from the packaged AAR. See the
-[release APK checks](doc/android-tensor-g6.md) for artifact verification.
+- **Google Tensor G6, API 37+**. In Model Hub, select **Gemma 4 E2B for Tensor
+  G6** and choose **Download & Load** to fetch the pinned 3.45 GB model.
+- **MediaTek MT6989, API 31+**. Use a Studio build with the MediaTek runtime
+  feature installed. Obtain `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` from the
+  publisher after accepting its access terms. In Model Hub, choose **Load
+  Custom Model Path or URL** and browse to the local file. Studio verifies
+  the file against the pinned size and SHA-256 in private app storage. The
+  model is available only through local import.
+
+The Inspector shows **TPU participated** for Tensor or **NPU participated**
+for MediaTek after the runtime confirms work on that turn. CPU partition
+coverage remains unknown. For CPU, GPU, or Auto, load a compatible generic
+model. The sidebar shows the installed kit's license and attribution.
+
+The [Android build and verification procedure](doc/android-tensor-g6.md)
+covers the standalone Tensor APK and the opt-in arm64 app bundle with
+device-targeted features. The [support matrix](../../website/docs/platforms/support-matrix.md#android-npu-tested-devices)
+tracks the tested models and firmware.
 
 ## Qualification scope
 

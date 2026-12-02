@@ -5,13 +5,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio/llamadart_studio.dart';
-import 'package:llamadart_studio/src/app/studio_tensor_npu_host.dart';
+import 'package:llamadart_studio/src/app/studio_android_npu_host.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
 import 'studio_widget_test_helpers.dart';
 
 void main() {
   const channel = MethodChannel('llamadart_studio/tensor_npu');
+  const tensorHost = {
+    'dispatchDirectory': '/app/lib/arm64',
+    'vendor': 'googleTensor',
+    'soc': 'Tensor G6',
+  };
 
   void mockProbeChannel(Future<Object?> Function(MethodCall call) handler) {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,16 +27,46 @@ void main() {
   }
 
   test(
+    'MediaTek host requires matching dispatcher from auto-discovery',
+    () async {
+      mockProbeChannel(
+        (_) async => const {
+          'vendor': 'mediaTek',
+          'soc': 'MT6989',
+          'dispatchDirectory': '/app/lib/arm64',
+          'noticeDirectory': 'llamadart_notices/mediatek',
+        },
+      );
+
+      final result = await probeStudioAndroidNpu(
+        isAndroidHost: true,
+        probeDispatch: ({String? dispatchLibDir}) async {
+          expect(dispatchLibDir, isNull);
+          return LiteRtLmNpuDispatchReport(
+            status: LiteRtLmNpuDispatchStatus.available,
+            vendor: LiteRtLmNpuVendor.mediaTek,
+            dispatchLibDir: '/app/lib/arm64',
+            hasPlacementAbi: true,
+          );
+        },
+      );
+      expect(result.dispatchDirectory, '/app/lib/arm64');
+      expect(result.unavailableReason, isNull);
+      expect(result.vendor, LiteRtLmNpuVendor.mediaTek);
+    },
+  );
+
+  test(
     'non-Android host returns unavailable without invoking channel or probe',
     () async {
       var channelCalled = false;
       var probeCalled = false;
       mockProbeChannel((call) async {
         channelCalled = true;
-        return const {'dispatchDirectory': '/app/lib/arm64'};
+        return tensorHost;
       });
 
-      final result = await probeStudioTensorNpu(
+      final result = await probeStudioAndroidNpu(
         isAndroidHost: false,
         probeDispatch: ({String? dispatchLibDir}) async {
           probeCalled = true;
@@ -57,10 +92,10 @@ void main() {
       String? probedDir;
       mockProbeChannel((call) async {
         expect(call.method, 'probe');
-        return const {'dispatchDirectory': '/app/lib/arm64'};
+        return tensorHost;
       });
 
-      final result = await probeStudioTensorNpu(
+      final result = await probeStudioAndroidNpu(
         isAndroidHost: true,
         probeDispatch: ({String? dispatchLibDir}) async {
           probedDir = dispatchLibDir;
@@ -74,7 +109,7 @@ void main() {
         },
       );
 
-      expect(probedDir, '/app/lib/arm64');
+      expect(probedDir, isNull);
       expect(result.dispatchDirectory, '/app/lib/arm64');
       expect(result.unavailableReason, isNull);
     },
@@ -139,7 +174,7 @@ void main() {
         discoveredLibraries: const ['libLiteRtDispatch_Qualcomm.so'],
         hasPlacementAbi: true,
       ),
-      'Google Tensor dispatch library',
+      'different NPU dispatch libraries',
     ),
     (
       'unavailable without reason',
@@ -147,16 +182,16 @@ void main() {
         status: LiteRtLmNpuDispatchStatus.missingDispatcher,
         hasPlacementAbi: true,
       ),
-      'Studio could not verify the installed Google Tensor dispatch library.',
+      'Studio could not verify the installed NPU dispatch library.',
     ),
   ]) {
     test('returns unavailable when dispatch probe reports $label', () async {
       mockProbeChannel((call) async {
         expect(call.method, 'probe');
-        return const {'dispatchDirectory': '/app/lib/arm64'};
+        return tensorHost;
       });
 
-      final result = await probeStudioTensorNpu(
+      final result = await probeStudioAndroidNpu(
         isAndroidHost: true,
         probeDispatch: ({String? dispatchLibDir}) async => report,
       );
@@ -189,7 +224,7 @@ void main() {
         var probeCalled = false;
         mockProbeChannel(handler);
 
-        final result = await probeStudioTensorNpu(
+        final result = await probeStudioAndroidNpu(
           isAndroidHost: true,
           probeDispatch: ({String? dispatchLibDir}) async {
             probeCalled = true;
@@ -214,11 +249,9 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1360, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      mockProbeChannel(
-        (call) async => const {'dispatchDirectory': '/app/lib/arm64'},
-      );
+      mockProbeChannel((call) async => tensorHost);
 
-      final probed = await probeStudioTensorNpu(
+      final probed = await probeStudioAndroidNpu(
         isAndroidHost: true,
         probeDispatch: ({String? dispatchLibDir}) async =>
             LiteRtLmNpuDispatchReport(
@@ -232,7 +265,7 @@ void main() {
 
       final descriptor = CuratedModelCatalog.tensorG6Gemma;
       final deps = await buildTestDeps(
-        tensorNpu: probed,
+        androidNpu: probed,
         inferencePort: FakeInferencePort(
           snapshot: StudioRuntimeSnapshot(
             phase: StudioEnginePhase.ready,

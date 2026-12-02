@@ -381,16 +381,20 @@ Future<void> loadHexagonGguf(String modelPath, String hexagonAssetsDir) async {
 
 ### Studio internals
 
-The [standalone Studio APK][studio] bundles and verifies the Tensor Maven
-artifact and notices through a Studio Gradle task. Studio gates its Tensor
-model on the device SoC through `TensorNpuHost.kt`. The Studio Play build
-evaluation is tracked in [issue #2549][qualification].
+The [standalone Studio APK][studio] bundles the verified Tensor Maven
+dispatcher and notices. Studio's opt-in arm64 app bundle puts the Tensor G6
+and MediaTek MT6989 kits in separate conditional install-time features.
+Studio matches the device SoC and verified dispatcher to the vendor and
+directory returned by `probeLiteRtLmNpuDispatch()` before enabling NPU.
+Tensor G6 uses the pinned Model Hub bundle. For MT6989, import the pinned
+Gemma 3 1B file locally so Studio can verify its SHA-256. The Studio Play
+internal-track check remains open in [issue #2549][qualification].
 
 [model]: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/2e12bfd869b2962984f97a1f2a26807316d534cc/README.md
 [play-delivery]: https://developers.google.com/edge/litert/next/npu#deploy-npu-libraries
 [on-demand]: https://developer.android.com/guide/playcore/feature-delivery/on-demand
-[aosp-package]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/content/pm/parsing/PackageLite.java#L138-L158
-[aosp-extraction]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/com/android/internal/content/NativeLibraryHelper.java#L195-L204
+[aosp-package]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/content/pm/parsing/PackageLite.java#L165
+[aosp-extraction]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/com/android/internal/content/NativeLibraryHelper.java#L104-L127
 [apk-size]: https://github.com/leehack/llamadart/issues/2549#issuecomment-7320680101
 [collision]: https://github.com/google-ai-edge/LiteRT/issues/11250
 [qualification]: https://github.com/leehack/llamadart/issues/2549

@@ -39,11 +39,11 @@ unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
 | Windows (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA opt-in | x64: CPU, explicit GPU (Qwen3-0.6B and Gemma 4 E2B run on an NVIDIA L4 over Direct3D 12, GRID 596.86, runtime `v0.19.1-5`; [details](./known-platform-issues#linux-and-windows)); arm64: none | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR on x64 | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | x64 CPU or Vulkan, needs AVX2; validated on Windows Server 2022 (CPU, NVIDIA L4) | Supported |
 | Web | WebGPU, WebAssembly CPU | CPU, GPU through `@litert-lm/core` | Chrome 128, Firefox 129, Safari 17.4 (llama.cpp measured on Safari 27, Firefox 160 and Linux NVIDIA Chrome 157: [known issues](./known-platform-issues#vulkan-and-the-web); threaded GGUF uses `require-corp` isolation; LiteRT-LM GPU text, history and chat app checked in Safari 27 on Apple silicon with `@litert-lm/core@0.19.0`; CPU [differs](./known-platform-issues#vulkan-and-the-web), [#1802](https://github.com/leehack/llamadart/issues/1802)) | Qwen3-ASR, WAV, MP3 or FLAC bytes | Qwen3-TTS, memory64 | Checked in headless Chromium on macOS | Not yet ([#969](https://github.com/leehack/llamadart/issues/969)) | Experimental |
 
-Studio's Android Tensor G6 preview verifies both the arm64 Google dispatch kit
-and `probeLiteRtLmNpuDispatch()` (placement ABI 1) before offering the verified
-Gemma 4 E2B G6 bundle. The Inspector shows the runtime's latest-turn TPU
-placement evidence; DDP qualification results are recorded in
-[Android NPU: tested devices](#android-npu-tested-devices).
+Studio verifies the installed vendor kit and LiteRT-LM placement ABI 1 before
+enabling a compiled Android NPU model. Tensor G6 uses the pinned Model Hub
+bundle. MT6989 uses a checksum-verified local import and the appropriate
+runtime feature. See [Android NPU: tested devices](#android-npu-tested-devices)
+for device and firmware results.
 
 On Windows, the llama.cpp, LiteRT-LM and opt-in `stable_diffusion` bundles
 include the Visual C++ runtime DLLs they need. The build hook packages one
@@ -204,6 +204,8 @@ firmware or model updates.
 | Galaxy Tab S10+ / MT6989 (Android 16; `BP2A.250605.031.A3/X820XXS7CZB5`) | MediaTek | Google Maven MediaTek 2.4.1 + firmware adapters | `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` | Participated | Observed |
 
 A CPU-compatible Gemma 3 1B bundle also answered a simple arithmetic prompt incorrectly, so wrong replies from these small bundles are not evidence of an NPU defect; reply quality was not qualified in these runs.
+
+MT6991 is unqualified. The MediaTek Studio path targets MT6989.
 
 Install-time Android NPU split delivery was tested with local `bundletool`.
 Google Play delivery, Play device-group assignment and on-demand installs

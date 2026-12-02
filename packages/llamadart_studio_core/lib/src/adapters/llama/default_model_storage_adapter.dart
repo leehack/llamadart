@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:llamadart/llamadart.dart';
 
 import '../../domain/curated_model_catalog.dart';
+import '../../domain/studio_android_npu.dart';
 import '../../domain/studio_model_descriptor.dart';
-import '../../domain/studio_tensor_npu.dart';
 import '../../ports/model_storage_port.dart';
 import '../../services/discovery/local_model_scanner.dart';
+import 'local_npu_model_stub.dart'
+    if (dart.library.io) 'local_npu_model_io.dart';
 import 'model_partial_bytes_stub.dart'
     if (dart.library.io) 'model_partial_bytes_io.dart';
 
@@ -14,19 +16,27 @@ import 'model_partial_bytes_stub.dart'
 /// [DefaultModelDownloadManager], [LocalModelScanner], and cooperative
 /// [ModelDownloadCancelToken]s.
 class DefaultStudioModelStorageAdapter
-    implements StudioResumableModelStoragePort {
+    implements StudioResumableModelStoragePort, StudioMediaTekModelStoragePort {
   /// Creates a [DefaultStudioModelStorageAdapter].
   DefaultStudioModelStorageAdapter({
     ModelDownloadManager? downloadManager,
     LocalModelScanner? localScanner,
     DateTime Function()? now,
+    String? mediaTekModelDirectory,
   }) : _manager = downloadManager ?? DefaultModelDownloadManager.auto(),
        _scanner = localScanner ?? LocalModelScanner(),
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _mediaTekModel = mediaTekModelDirectory == null
+           ? null
+           : StudioAndroidNpu.mediaTekModel(
+               '$mediaTekModelDirectory/${StudioAndroidNpu.mediaTekFilename}',
+             );
 
   final ModelDownloadManager _manager;
   final LocalModelScanner _scanner;
   final DateTime Function() _now;
+  final StudioModelDescriptor? _mediaTekModel;
+  StudioModelDescriptor? _importedMediaTek;
   final Map<String, DateTime> _lastDownloadEvent = <String, DateTime>{};
   final Map<String, Future<ResolvedModelAssets> Function()> _interrupted =
       <String, Future<ResolvedModelAssets> Function()>{};
@@ -65,7 +75,12 @@ class DefaultStudioModelStorageAdapter
 
   @override
   List<StudioModelDescriptor> get discoveredLocalModels =>
-      _latestScan.standaloneModels;
+      <StudioModelDescriptor>[
+        ..._latestScan.standaloneModels.where(
+          (model) => !StudioAndroidNpu.isMediaTekFilename(model.filename),
+        ),
+        ?_importedMediaTek,
+      ];
 
   @override
   int get discoveredLocalBytes => _latestScan.totalUniqueBytes;
@@ -75,7 +90,48 @@ class DefaultStudioModelStorageAdapter
     List<String> extraDirectories = const <String>[],
   }) async {
     _latestScan = await _scanner.scan(extraDirectories: extraDirectories);
-    return _latestScan.standaloneModels;
+    final mediaTek = _mediaTekModel;
+    _importedMediaTek =
+        mediaTek != null && await localNpuModelExists(mediaTek.sourceUri)
+        ? mediaTek
+        : null;
+    return discoveredLocalModels;
+  }
+
+  @override
+  Future<StudioModelDescriptor> importMediaTekModel(String localPath) async {
+    final mediaTek = _mediaTekModel;
+    final source = ModelSource.parse(localPath).path;
+    if (mediaTek == null || source == null) {
+      throw LlamaUnsupportedException(
+        'Import the MediaTek MT6989 model from a local Android file.',
+      );
+    }
+    await stageLocalNpuModel(source, mediaTek.sourceUri, mediaTek.sizeBytes, (
+      path,
+    ) async {
+      await _verifyMediaTekModel(path);
+    });
+    _importedMediaTek = mediaTek;
+    return mediaTek;
+  }
+
+  Future<ModelCacheEntry> _verifyMediaTekModel(String path) async {
+    try {
+      final verified = await _manager.ensureModel(
+        ModelSource.path(path, format: ModelFormat.liteRtLm),
+        options: ModelLoadOptions(sha256: StudioAndroidNpu.mediaTekModelSha256),
+      );
+      if (verified.bytes == StudioAndroidNpu.mediaTekModelBytes &&
+          verified.sha256 == StudioAndroidNpu.mediaTekModelSha256) {
+        return verified;
+      }
+    } on LlamaException {
+      // The public error does not expose the selected local path.
+    }
+    throw LlamaUnsupportedException(
+      'The local MediaTek MT6989 model must match the publisher size and SHA-256.',
+    );
   }
 
   @override
@@ -94,6 +150,12 @@ class DefaultStudioModelStorageAdapter
   }) async {
     if (isWeb) {
       return false;
+    }
+    if (StudioAndroidNpu.isMediaTekModel(descriptor)) {
+      final mediaTek = _mediaTekModel;
+      return mediaTek != null &&
+          descriptor.sourceUri == mediaTek.sourceUri &&
+          await localNpuModelExists(mediaTek.sourceUri);
     }
     final primary = descriptor.primarySource(isWeb: false);
     if (_latestScan.curatedAssetsById.containsKey(descriptor.id)) {
@@ -129,8 +191,27 @@ class DefaultStudioModelStorageAdapter
     bool userInitiated = false,
   }) async {
     _interrupted.remove(descriptor.id);
+    if (StudioAndroidNpu.isMediaTekModel(descriptor)) {
+      final mediaTek = _mediaTekModel;
+      if (isWeb ||
+          mediaTek == null ||
+          descriptor.sourceUri != mediaTek.sourceUri) {
+        throw LlamaUnsupportedException(
+          'Import the MediaTek MT6989 model into Studio from a local file.',
+        );
+      }
+      final verified = await _verifyMediaTekModel(mediaTek.sourceUri);
+      return ResolvedModelAssets(
+        descriptor: mediaTek,
+        primarySource: ModelSource.path(
+          mediaTek.sourceUri,
+          format: ModelFormat.liteRtLm,
+        ),
+        verifiedPrimarySha256: verified.sha256,
+      );
+    }
     final primary = descriptor.primarySource(isWeb: isWeb);
-    final tensorModel = StudioTensorNpu.isTensorModel(descriptor);
+    final tensorModel = StudioAndroidNpu.isTensorModel(descriptor);
     if (isWeb) {
       // On WebGPU, engines stream remote URLs directly via browser Fetch/Cache.
       final webCompanions = <String, ModelSource>{
@@ -394,6 +475,14 @@ class DefaultStudioModelStorageAdapter
   }) async {
     _interrupted.remove(descriptor.id);
     if (isWeb) {
+      return;
+    }
+    if (StudioAndroidNpu.isMediaTekModel(descriptor)) {
+      final mediaTek = _mediaTekModel;
+      if (mediaTek != null && descriptor.sourceUri == mediaTek.sourceUri) {
+        await removeLocalNpuModel(mediaTek.sourceUri);
+        _importedMediaTek = null;
+      }
       return;
     }
     final primary = descriptor.primarySource(isWeb: false);

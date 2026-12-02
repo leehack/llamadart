@@ -6,10 +6,10 @@ import 'package:meta/meta.dart';
 
 import '../adapters/curated_studio_model_catalog.dart';
 import '../domain/curated_model_catalog.dart';
+import '../domain/studio_android_npu.dart';
 import '../domain/studio_model_descriptor.dart';
 import '../domain/studio_runtime_snapshot.dart';
 import '../domain/studio_settings.dart';
-import '../domain/studio_tensor_npu.dart';
 import '../ports/inference_port.dart';
 import '../ports/model_storage_port.dart';
 import '../ports/studio_context_ports.dart';
@@ -158,7 +158,7 @@ class ModelHubController {
     required this.isWeb,
     required this.isMobile,
     this.autoLoadStarterOnFirstLaunch = false,
-    this.tensorNpu = const StudioTensorNpu.unavailable(),
+    this.androidNpu = const StudioAndroidNpu.unavailable(),
     HuggingFaceDiscoveryService? hfService,
     StudioModelCatalog modelCatalog = const CuratedStudioModelCatalog(),
     Timer Function(Duration, void Function())? scheduleRetry,
@@ -194,19 +194,23 @@ class ModelHubController {
   /// Whether running on iOS or Android.
   final bool isMobile;
 
-  /// Eligibility of the host's installed Tensor G6 dispatch kit.
-  final StudioTensorNpu tensorNpu;
+  /// Eligibility of the host's installed Android dispatch kit.
+  final StudioAndroidNpu androidNpu;
 
   /// Explains why a model card cannot be activated on this host.
   String? modelUnavailableReason(StudioModelDescriptor descriptor) {
-    if (StudioTensorNpu.isUnpinnedTensorModel(descriptor)) {
+    if (StudioAndroidNpu.isUnpinnedTensorModel(descriptor)) {
       return 'Use the pinned Tensor G6 bundle in the curated catalog.';
     }
-    if (isWeb && StudioTensorNpu.isTensorModel(descriptor)) {
-      return 'NPU requires an Android arm64 Tensor G6 device.';
+    if (!StudioAndroidNpu.isMediaTekModel(descriptor) &&
+        StudioAndroidNpu.isMediaTekFilename(descriptor.filename)) {
+      return 'Import the MediaTek MT6989 model from a verified local file.';
     }
-    return StudioTensorNpu.isTensorModel(descriptor)
-        ? tensorNpu.reasonForModel(descriptor)
+    if (isWeb && StudioAndroidNpu.isNpuModel(descriptor)) {
+      return 'NPU requires an Android arm64 device.';
+    }
+    return StudioAndroidNpu.isNpuModel(descriptor)
+        ? androidNpu.reasonForModel(descriptor)
         : null;
   }
 
@@ -246,11 +250,13 @@ class ModelHubController {
           _findLocalById(settings.activeModelId!);
       if (descriptor != null &&
           descriptor.category == StudioModelCategory.chat) {
-        if (StudioTensorNpu.isTensorModel(descriptor)) {
+        if (StudioAndroidNpu.isNpuModel(descriptor)) {
           final reason =
               modelUnavailableReason(descriptor) ??
               (await _storage.isCached(descriptor, isWeb: isWeb)
                   ? null
+                  : StudioAndroidNpu.isMediaTekModel(descriptor)
+                  ? 'The MediaTek MT6989 model is missing. Import the local file again.'
                   : 'The Tensor G6 model is missing. Open Model Hub to download it.');
           if (reason != null) {
             _store.update((s) => s.copyWith(activationErrorMessage: reason));
@@ -309,7 +315,8 @@ class ModelHubController {
       if (local.category != StudioModelCategory.chat) {
         continue;
       }
-      if (!local.isSupportedOn(isWeb: isWeb, isMobile: isMobile)) {
+      if (!local.isSupportedOn(isWeb: isWeb, isMobile: isMobile) ||
+          modelUnavailableReason(local) != null) {
         continue;
       }
       if (seenFilenames.contains(local.filename.toLowerCase())) {
@@ -325,11 +332,12 @@ class ModelHubController {
   StudioModelDescriptor? bestAutoLoadChatModel() {
     final activeId = _shell.currentSettings.activeModelId;
     final installed = installedChatModels();
-    if (activeId == CuratedModelCatalog.tensorG6Gemma.id) {
-      return installed.where(StudioTensorNpu.isTensorModel).firstOrNull;
+    if (activeId == CuratedModelCatalog.tensorG6Gemma.id ||
+        activeId == StudioAndroidNpu.mediaTekModelId) {
+      return installed.where((model) => model.id == activeId).firstOrNull;
     }
     final candidates = installed
-        .where((model) => !StudioTensorNpu.isTensorModel(model))
+        .where((model) => !StudioAndroidNpu.isNpuModel(model))
         .toList();
     if (candidates.isEmpty) {
       return null;
@@ -398,6 +406,7 @@ class ModelHubController {
   List<StudioModelDescriptor> filteredLocalModels() {
     final s = _store.state;
     final base = s.localModels
+        .where((model) => !StudioAndroidNpu.isMediaTekModel(model))
         .where(
           (StudioModelDescriptor m) =>
               s.selectedCategory == null || m.category == s.selectedCategory,
@@ -823,7 +832,7 @@ class ModelHubController {
       userInitiated: userInitiated,
     );
     if (_disposed) return;
-    final tensorModel = StudioTensorNpu.isTensorModel(descriptor);
+    final npuModel = StudioAndroidNpu.isNpuModel(descriptor);
     final current = _shell.currentSettings;
     var nextSettings = current.copyWith(
       activeModelId: descriptor.id,
@@ -831,13 +840,13 @@ class ModelHubController {
       mmprojPath: assets.companionSources['projector']?.path,
       clearMmprojPath: assets.companionSources['projector'] == null,
       modelBytesHint: descriptor.effectiveSizeBytes(isWeb: isWeb),
-      computeDevice: tensorModel
+      computeDevice: npuModel
           ? ComputeDevice.npu
-          : _computeDeviceOutsideTensorBundle(current),
+          : _computeDeviceOutsideNpuBundle(current),
     );
 
     final fitContextSize = _fitContextSize(descriptor, nextSettings);
-    final fit = nextSettings.autoTuneHardware && !tensorModel
+    final fit = nextSettings.autoTuneHardware && !npuModel
         ? _evaluateFit(descriptor, nextSettings, fitContextSize)
         : null;
     if (applyModelPreset) {
@@ -861,7 +870,7 @@ class ModelHubController {
         gpuLayers: fit.recommendedGpuLayers,
       );
     }
-    if (tensorModel) {
+    if (npuModel) {
       nextSettings = nextSettings.copyWith(
         speculativeMode: StudioSpeculativeMode.off,
         thinkingEnabled: false,
@@ -893,8 +902,9 @@ class ModelHubController {
     }
   }
 
-  ComputeDevice _computeDeviceOutsideTensorBundle(StudioSettings settings) =>
-      settings.activeModelId == CuratedModelCatalog.tensorG6Gemma.id &&
+  ComputeDevice _computeDeviceOutsideNpuBundle(StudioSettings settings) =>
+      (settings.activeModelId == CuratedModelCatalog.tensorG6Gemma.id ||
+              settings.activeModelId == StudioAndroidNpu.mediaTekModelId) &&
           settings.computeDevice == ComputeDevice.npu
       ? ComputeDevice.auto
       : settings.computeDevice;
@@ -921,6 +931,13 @@ class ModelHubController {
     final filename =
         Uri.tryParse(trimmed)?.pathSegments.lastOrNull ??
         trimmed.split('/').last;
+    if (StudioAndroidNpu.isMediaTekFilename(filename)) {
+      await _importAndLoadMediaTek(
+        trimmed,
+        hasProjector: mmprojPathOrUrl?.trim().isNotEmpty == true,
+      );
+      return;
+    }
     final descriptor = StudioModelDescriptor(
       id: 'custom:$trimmed',
       name: filename.isEmpty ? 'Custom Model' : filename,
@@ -956,7 +973,7 @@ class ModelHubController {
       );
       if (_disposed) return;
       final current = _shell.currentSettings;
-      final computeDevice = _computeDeviceOutsideTensorBundle(current);
+      final computeDevice = _computeDeviceOutsideNpuBundle(current);
       if (computeDevice != current.computeDevice) {
         await _shell.updateSettings(
           (settings) => settings.copyWith(computeDevice: computeDevice),
@@ -985,6 +1002,47 @@ class ModelHubController {
       await _shell.bootGuard.completeModelLoad();
     }
     if (!_disposed) _onExplicitChatModelLoaded?.call();
+  }
+
+  Future<void> _importAndLoadMediaTek(
+    String source, {
+    required bool hasProjector,
+  }) async {
+    final storage = _storage;
+    final descriptor = StudioAndroidNpu.mediaTekModel('');
+    _retryLastLoad = null;
+    _store.update(
+      (s) => s.copyWith(
+        activatingDescriptor: descriptor,
+        clearActivationErrorMessage: true,
+      ),
+    );
+    try {
+      if (isWeb || hasProjector || storage is! StudioMediaTekModelStoragePort) {
+        throw LlamaUnsupportedException(
+          'Use a local MediaTek MT6989 model file for Android text chat.',
+        );
+      }
+      final reason = androidNpu.reasonForModel(descriptor);
+      if (reason != null) throw LlamaUnsupportedException(reason);
+      _retryLastLoad = () => loadCustomModel(pathOrUrl: source);
+      final imported = await storage.importMediaTekModel(source);
+      if (_disposed) return;
+      _retryLastLoad = () => activateChatModel(imported, userInitiated: true);
+      await _performActivateChatModel(
+        imported,
+        applyModelPreset: true,
+        userInitiated: true,
+      );
+      if (!_disposed) _onExplicitChatModelLoaded?.call();
+    } catch (error) {
+      _store.update(
+        (s) => s.copyWith(activationErrorMessage: humanizeStudioError(error)),
+      );
+      rethrow;
+    } finally {
+      _store.update((s) => s.copyWith(clearActivatingDescriptor: true));
+    }
   }
 
   /// Reloads the currently active chat model after hardware/context changes.

@@ -151,3 +151,10 @@ abstract interface class StudioResumableModelStoragePort
   /// Retries the interrupted request, or returns null if it was superseded.
   Future<ResolvedModelAssets?> resumeInterruptedDownload(String modelId);
 }
+
+/// Imports a local model into the Android app's private storage.
+abstract interface class StudioMediaTekModelStoragePort
+    implements StudioModelStoragePort {
+  /// Copies and verifies the pinned MediaTek model before making it available.
+  Future<StudioModelDescriptor> importMediaTekModel(String localPath);
+}

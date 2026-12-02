@@ -1,4 +1,4 @@
-# Verify the Studio Tensor G6 release APK
+# Verify Studio Android NPU delivery
 
 Studio builds the arm64 dispatch from Google's Maven AAR
 `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1`.
@@ -11,9 +11,8 @@ binary redistribution notice. Android provides `libedgetpu_litert.so` and
 Studio enables Android extraction so the runtime can scan
 `ApplicationInfo.nativeLibraryDir`. The release APK compresses native entries,
 and Android extracts them on installation. Verify both archive size and
-installed disk use when comparing builds. This procedure covers an ordinary
-arm64 APK. Qualify any future split app-bundle distribution on its installed
-splits.
+installed disk use when comparing builds. The default arm64 APK bundles the Tensor kit. Use the
+[app bundle procedure](#device-targeted-app-bundle) for install-time splits.
 
 From `packages/llamadart_studio`, use the Flutter SDK in `.flutter-version`,
 JDK 17 or later and the normal Studio release signing configuration described
@@ -67,4 +66,57 @@ after reload and cancellation. Run missing-dispatch and mismatched-device contro
 separately approved candidates and devices. Verify that the generic bundle
 still offers CPU and GPU and that NPU is disabled for it.
 
+## Device-targeted app bundle
+
+From the Studio package, use its pinned Flutter SDK and the documented release
+signing configuration. Build the app bundle with device targeting enabled.
+
+```sh
+ORG_GRADLE_PROJECT_studioPlayFeatureDelivery=true \
+  flutter build appbundle --release --target-platform android-arm64
+```
+
+The base APK enables native extraction and declares the optional firmware
+libraries. The Tensor feature is conditional on `Google_Tensor_G6` and API
+37+. The MediaTek feature is conditional on `Mediatek_MT6989` and API 31+.
+Each feature packages only its pinned Google Maven 2.4.1 arm64 dispatcher
+and its unmodified notices. The `other` group receives the base. The actual
+Studio build still requires a supported SoC, app-visible firmware libraries,
+and a matching dispatcher discovered beside the LiteRT-LM runtime.
+
+Verify a locally generated APK set with bundletool 1.18.3 and Android
+build-tools 36.1.0. Provide an arm64 device-spec JSON and repeat for
+`Google_Tensor_G6` at API 37, `Mediatek_MT6989` at API 36, and `other` at
+the negative-control API.
+
+```sh
+aab=build/app/outputs/bundle/release/app-release.aab
+java -jar "$BUNDLETOOL" validate --bundle="$aab"
+java -jar "$BUNDLETOOL" build-apks --bundle="$aab" --output=studio.apks \
+  --device-spec="$DEVICE_SPEC" --local-testing --overwrite
+python3 tool/verify_android_npu_bundle.py --bundle="$aab" --bundletool="$BUNDLETOOL" \
+  --apks=studio.apks --aapt2="$AAPT2" --device-spec="$DEVICE_SPEC" --device-group="$GROUP"
+```
+
+The verifier checks the base extraction flag, separate vendor payloads,
+AArch64 16 KiB load-segment alignment, exact dispatch and notice digests,
+exclusion of compiler plugins and bundled firmware, and group-specific
+APK selection. Use the debug signing override from the release acceptance
+guide only for local qualification. Play Console internal-track
+qualification still requires the release signing setup, a Play-served
+install with automatic group assignment, and an upgrade from the
+standalone APK.
+
+## MediaTek model import
+
+Obtain the [pinned publisher file][mediatek-model] under its access terms
+and choose it using Studio's custom model file picker. Studio copies the
+1,032,830,976-byte file to private storage and verifies SHA-256
+`10b10bb55851448c54840d3730650f6242245828a904d0baa2255ec5c0e8ff89`
+before admitting it for MT6989 text chat at up to 1,280 tokens of context.
+Studio uses the device's public Neuron libraries. The MT6991 path is
+unqualified. See the [device evidence matrix][tested-devices].
+
 [model]: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/2e12bfd869b2962984f97a1f2a26807316d534cc/README.md
+[mediatek-model]: https://huggingface.co/litert-community/Gemma3-1B-IT/blob/a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm
+[tested-devices]: ../../../website/docs/platforms/support-matrix.md#android-npu-tested-devices
