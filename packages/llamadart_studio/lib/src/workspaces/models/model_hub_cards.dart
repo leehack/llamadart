@@ -167,17 +167,18 @@ class _ModelDescriptorCard extends StatelessWidget {
               const LinearProgressIndicator(),
             ],
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: <Widget>[
-                Expanded(
-                  child: Text(
-                    descriptor.publisher,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: palette.textMuted),
-                  ),
+                Text(
+                  descriptor.publisher,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: palette.textMuted),
                 ),
-                const SizedBox(width: 8),
                 if (canDeleteManagedCache)
                   IconButton(
                     tooltip: 'Manage model storage',

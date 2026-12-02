@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_studio/llamadart_studio.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 
@@ -30,6 +31,132 @@ class _SameFilenameStorage extends FakeStoragePort {
 }
 
 void main() {
+  testWidgets('360×800 filters remain usable at 1.8× text scale', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    final deps = await buildTestDeps(
+      isMobile: true,
+      storagePort: EmptyCacheStoragePort(),
+    );
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(
+      StudioScope(
+        deps: deps,
+        child: MaterialApp(
+          theme: StudioTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: child!,
+          ),
+          home: const Scaffold(body: ModelHubWorkspaceView()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = find
+        .descendant(
+          of: find.byType(ModelHubWorkspaceView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final runtime = find.byKey(const Key('model_hub_runtime_liteRtLm'));
+    final installed = find.byKey(const Key('model_hub_installed_only'));
+    expect(runtime.hitTestable(), findsOneWidget);
+    expect(installed.hitTestable(), findsOneWidget);
+    final count = find.byKey(const Key('model_hub_result_count'));
+    final initialCount = tester.widget<Text>(count).data;
+    await tester.tap(runtime);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      installed.hitTestable(),
+      80,
+      scrollable: scrollable,
+    );
+    await tester.tap(installed);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      count.hitTestable(),
+      -80,
+      scrollable: scrollable,
+    );
+    expect(tester.widget<Text>(count).data, '0 models available');
+    expect(find.text('2 active'), findsOneWidget);
+
+    final toggle = find.byKey(const Key('model_hub_filter_toggle'));
+    await tester.scrollUntilVisible(
+      toggle.hitTestable(),
+      -80,
+      scrollable: scrollable,
+    );
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final capability = find.byKey(const Key('model_hub_capability_vision'));
+    await tester.scrollUntilVisible(
+      capability.hitTestable(),
+      80,
+      scrollable: scrollable,
+    );
+    await tester.tap(capability);
+    await tester.pumpAndSettle();
+    final gpu = find.byKey(const Key('model_hub_compute_gpu'));
+    await tester.scrollUntilVisible(
+      gpu.hitTestable(),
+      -80,
+      scrollable: scrollable,
+    );
+    await tester.tap(gpu);
+    await tester.pumpAndSettle();
+    expect(
+      deps.modelHubController.state.browseFilters.computeDevice,
+      ComputeDevice.gpu,
+    );
+    final sort = find.byKey(const Key('model_hub_sort'));
+    await tester.scrollUntilVisible(
+      sort.hitTestable(),
+      80,
+      scrollable: scrollable,
+    );
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name A–Z').hitTestable());
+    await tester.pumpAndSettle();
+    expect(deps.modelHubController.state.browseFilters.sort, ModelHubSort.name);
+    await tester.scrollUntilVisible(
+      toggle.hitTestable(),
+      -80,
+      scrollable: scrollable,
+    );
+    expect(find.text('4 active'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final reset = find.byKey(const Key('model_hub_reset'));
+    await tester.scrollUntilVisible(
+      reset.hitTestable(),
+      60,
+      scrollable: scrollable,
+    );
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(runtime).selected, isFalse);
+    expect(tester.widget<FilterChip>(installed).selected, isFalse);
+    expect(
+      deps.modelHubController.state.browseFilters.computeDevice,
+      ComputeDevice.auto,
+    );
+    expect(
+      deps.modelHubController.state.browseFilters.sort,
+      ModelHubSort.recommended,
+    );
+    expect(tester.widget<Text>(count).data, initialCount);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'On device retains local file with unavailable curated filename',
     (tester) async {
@@ -50,6 +177,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('My local model'), findsOneWidget);
       expect(find.text('Local file'), findsOneWidget);
+      expect(find.text('Installed'), findsOneWidget);
       expect(find.byTooltip('Delete cached weights'), findsNothing);
     },
   );

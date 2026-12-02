@@ -385,7 +385,7 @@ void main() {
       // Web Model Hub adapts storage cards for browser cache without local folder scanner.
       await tester.tap(find.byKey(const Key('nav_workspace_models')));
       await tester.pumpAndSettle();
-      expect(find.text('Model Hub & Cache Manager'), findsOneWidget);
+      expect(find.byType(ModelHubWorkspaceView), findsOneWidget);
       expect(find.text('Add Folder'), findsNothing);
 
       // Web Coding hides manual filesystem path input while keeping active tools & skills UI.
@@ -449,7 +449,7 @@ void main() {
       expect(find.text('SESSIONS'), findsOneWidget);
       await tester.tap(find.byKey(const Key('nav_workspace_models')));
       await tester.pumpAndSettle();
-      expect(find.text('Model Hub & Cache Manager'), findsOneWidget);
+      expect(find.byType(ModelHubWorkspaceView), findsOneWidget);
       expect(find.text('Add Folder'), findsNothing);
 
       // Navigate via bottom NavigationBar at narrow 320px width cleanly.

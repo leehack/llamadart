@@ -354,7 +354,7 @@ void main() {
       // Navigate to Model Hub.
       await tester.tap(find.byKey(const Key('nav_workspace_models')));
       await tester.pumpAndSettle();
-      expect(find.text('Model Hub & Cache Manager'), findsOneWidget);
+      expect(find.byType(ModelHubWorkspaceView), findsOneWidget);
       expect(find.text('Qwen3.5 0.8B Instruct'), findsOneWidget);
 
       // Navigate to Speech Studio.

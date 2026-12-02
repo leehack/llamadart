@@ -103,6 +103,9 @@ void main() {
       find.textContaining(StudioAndroidNpu.mediaTekFilename),
       findsOneWidget,
     );
+    expect(find.textContaining('experimental preview'), findsOneWidget);
+    expect(find.textContaining('#2455'), findsOneWidget);
+    expect(find.textContaining('publisher’s terms'), findsOneWidget);
     await tester.tap(find.byKey(importButton));
     await tester.pumpAndSettle();
     expect(find.text('Load Custom Model Path or URL'), findsOneWidget);
