@@ -99,6 +99,18 @@ void main() {
     expect(engine.isReady, isTrue);
   });
 
+  test('forwards ComputeDevice.npu to a descriptor backend that accepts '
+      'Hexagon', () async {
+    const npuParams = LlamaCppModelParams(
+      device: ComputeDevice.npu,
+      hexagonAssetsDir: '/data/local/hexagon',
+    );
+    await engine.setModelFromFileDescriptor(5, params: npuParams);
+
+    expect(backend.loads.single.fd, 5);
+    expect(backend.loads.single.params, npuParams);
+  });
+
   group('arguments are checked before the loaded model is touched', () {
     setUp(() async {
       await engine.setModel(pathModel);
@@ -140,10 +152,6 @@ void main() {
     }
 
     for (final (name, params) in <(String, ModelParams)>[
-      (
-        'ComputeDevice.npu, which llama.cpp does not have',
-        const ModelParams(device: ComputeDevice.npu),
-      ),
       ('LiteRT-LM model params', const LiteRtLmModelParams()),
       (
         'the LiteRT-LM embedding engine',

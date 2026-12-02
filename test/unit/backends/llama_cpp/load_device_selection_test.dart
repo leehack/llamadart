@@ -745,4 +745,58 @@ void main() {
       }
     });
   });
+
+  group('Hexagon HTP exclusion', () {
+    final htp0 = _device('HTP0', type: _gpuType, registry: 'HTP');
+    final vulkan0 = _device('Vulkan0', type: _gpuType, registry: 'Vulkan');
+
+    test(
+      'GgmlDeviceEntry.isHexagon identifies HTP registry case-insensitively',
+      () {
+        expect(htp0.isHexagon, isTrue);
+        expect(
+          _device('HTP0', type: _gpuType, registry: 'htp').isHexagon,
+          isTrue,
+        );
+        expect(vulkan0.isHexagon, isFalse);
+        expect(_cpu.isHexagon, isFalse);
+      },
+    );
+
+    test('selectModelDevices skips HTP0 when listed == null and preserves it '
+        'when explicitly listed', () {
+      for (final mode in [_none, _layer, _row, _tensor]) {
+        expect(
+          selectModelDevices(
+            registered: [_cpu, htp0],
+            listed: null,
+            splitMode: mode,
+            mainGpu: 0,
+          ),
+          isEmpty,
+          reason: 'mode=$mode without GPU must exclude HTP0',
+        );
+        expect(
+          selectModelDevices(
+            registered: [_cpu, htp0, vulkan0],
+            listed: null,
+            splitMode: mode,
+            mainGpu: 0,
+          ),
+          [vulkan0],
+          reason: 'mode=$mode must pick Vulkan0 and skip HTP0',
+        );
+      }
+
+      expect(
+        selectModelDevices(
+          registered: [_cpu, htp0, vulkan0],
+          listed: [htp0],
+          splitMode: _none,
+          mainGpu: 0,
+        ),
+        [htp0],
+      );
+    });
+  });
 }

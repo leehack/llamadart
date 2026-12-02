@@ -69,6 +69,23 @@ void main() {
       expect(descriptor.backend, 'opencl');
     });
 
+    test('classifies libggml-hexagon.so under hexagon backend', () {
+      final spec = resolveNativeBundleSpec(
+        os: OS.android,
+        arch: Architecture.arm64,
+        isIosSimulator: false,
+      )!;
+      final descriptor = describeNativeLibrary('/tmp/libggml-hexagon.so');
+
+      expect(descriptor.canonicalName, 'ggml-hexagon');
+      expect(descriptor.isCore, isFalse);
+      expect(descriptor.backend, 'hexagon');
+      expect(
+        codeAssetNameForLibrary(spec: spec, library: descriptor),
+        'ggml-hexagon',
+      );
+    });
+
     test('does not classify cuda runtimes as backend modules', () {
       final descriptors = [
         describeNativeLibrary('/tmp/cudart64_12.dll'),
@@ -162,6 +179,104 @@ void main() {
       );
 
       expect(requested, ['cuda']);
+    });
+
+    test('normalizes hexagon and htp aliases without adding defaults', () {
+      expect(
+        parseRequestedBackends(
+          bundle: 'android-arm64',
+          rawUserConfig: {
+            'platforms': {
+              'android-arm64': ['cpu', 'htp'],
+            },
+          },
+        ),
+        ['cpu', 'hexagon'],
+      );
+      expect(
+        parseRequestedBackends(
+          bundle: 'android-arm64',
+          rawUserConfig: {
+            'platforms': {
+              'android-arm64': ['hexagon'],
+            },
+          },
+        ),
+        ['hexagon'],
+      );
+      expect(
+        resolveNativeBundleSpec(
+          os: OS.android,
+          arch: Architecture.arm64,
+          isIosSimulator: false,
+        )!.defaultBackends,
+        ['cpu', 'vulkan'],
+      );
+    });
+  });
+
+  group('isBackendNamedForExactBundle', () {
+    test('detects hexagon only when named on the exact bundle key', () {
+      expect(
+        isBackendNamedForExactBundle(
+          bundle: 'android-arm64',
+          rawUserConfig: {
+            'platforms': {
+              'android-arm64': ['cpu', 'hexagon'],
+            },
+          },
+          backend: 'hexagon',
+        ),
+        isTrue,
+      );
+      expect(
+        isBackendNamedForExactBundle(
+          bundle: 'android-arm64',
+          rawUserConfig: {
+            'platforms': {
+              'android-arm64-v8a': {'backends': 'cpu, htp'},
+            },
+          },
+          backend: 'hexagon',
+        ),
+        isTrue,
+      );
+      expect(
+        isBackendNamedForExactBundle(
+          bundle: 'android-x64',
+          rawUserConfig: {
+            'platforms': {
+              'android_x86_64': ['cpu', 'hexagon'],
+            },
+          },
+          backend: 'hexagon',
+        ),
+        isTrue,
+      );
+      for (final raw in <Object?>[
+        ['cpu', 'hexagon'],
+        {'backends': 'cpu, hexagon'},
+        {
+          'platforms': {
+            'android': ['cpu', 'hexagon'],
+          },
+        },
+        {
+          'platforms': {
+            'android-arm64': ['cpu', 'vulkan'],
+          },
+        },
+      ]) {
+        expect(
+          isBackendNamedForExactBundle(
+            bundle: 'android-x64',
+            rawUserConfig: raw,
+            backend: 'hexagon',
+          ),
+          isFalse,
+          reason: '$raw',
+        );
+      }
     });
   });
 
@@ -776,6 +891,63 @@ void main() {
       );
 
       expect(selected.length, libraries.length);
+    });
+
+    test('excludes libggml-hexagon.so unless hexagon or htp is requested', () {
+      final androidArm64 = resolveNativeBundleSpec(
+        os: OS.android,
+        arch: Architecture.arm64,
+        isIosSimulator: false,
+      )!;
+      final androidX64 = resolveNativeBundleSpec(
+        os: OS.android,
+        arch: Architecture.x64,
+        isIosSimulator: false,
+      )!;
+      final arm64Libs = [
+        describeNativeLibrary('/tmp/libllamadart.so'),
+        describeNativeLibrary('/tmp/libggml.so'),
+        describeNativeLibrary('/tmp/libggml-base.so'),
+        describeNativeLibrary('/tmp/libggml-cpu.so'),
+        describeNativeLibrary('/tmp/libggml-vulkan.so'),
+        describeNativeLibrary('/tmp/libggml-hexagon.so'),
+      ];
+
+      final defaults = selectLibrariesForBundling(
+        spec: androidArm64,
+        libraries: arm64Libs,
+        rawUserConfig: null,
+        warn: (_) {},
+      ).map((item) => item.canonicalName).toSet();
+      expect(defaults, isNot(contains('ggml-hexagon')));
+      expect(defaults, containsAll(['ggml-cpu', 'ggml-vulkan']));
+
+      final optedIn = selectLibrariesForBundling(
+        spec: androidArm64,
+        libraries: arm64Libs,
+        rawUserConfig: {
+          'platforms': {
+            'android-arm64': ['cpu', 'htp'],
+          },
+        },
+        warn: (_) {},
+      ).map((item) => item.canonicalName).toSet();
+      expect(optedIn, containsAll(['ggml-cpu', 'ggml-hexagon']));
+      expect(optedIn, isNot(contains('ggml-vulkan')));
+
+      final x64Warnings = <String>[];
+      final x64Selected = selectLibrariesForBundling(
+        spec: androidX64,
+        libraries: arm64Libs.take(5).toList(growable: false),
+        rawUserConfig: {
+          'platforms': {
+            'android': ['cpu', 'hexagon'],
+          },
+        },
+        warn: x64Warnings.add,
+      ).map((item) => item.canonicalName).toSet();
+      expect(x64Selected, contains('ggml-cpu'));
+      expect(x64Warnings.single, contains('hexagon'));
     });
   });
 

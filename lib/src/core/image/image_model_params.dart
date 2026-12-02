@@ -16,7 +16,8 @@ class ImageModelParams {
   final int threads;
 
   /// Whether `ImageGenerationEngine.load` refuses a model that its memory
-  /// estimate says cannot fit the device. See `ImageGenerationEngine.load`.
+  /// estimate says cannot fit the device, throwing
+  /// `LlamaImageMemoryException`.
   final bool checkMemory;
 
   /// Whether the diffusion model uses flash attention, which needs less

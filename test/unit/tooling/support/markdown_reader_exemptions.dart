@@ -64,7 +64,7 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | git checkout | git diff | website/ @f604ca72',
   'test/ci/test_genkit_package_score.py':
       'git checkout | git clone | git show @e5a4e799',
-  'test/ci/test_genkit_release.py': '.md | CHANGELOG | README | doc/ @cb67e38f',
+  'test/ci/test_genkit_release.py': '.md | CHANGELOG | README | doc/ @c114ec50',
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
@@ -93,6 +93,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/native/test_sync_stable_diffusion_bindings.py':
       'glob | listdir @91842abd',
   'tool/prepare_workspace.dart': 'listSync @df152aa5',
+  'tool/release/check_genkit_prep.dart': '.md | CHANGELOG @5d649a9e',
   'tool/release/collect_pr_changelog.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | ls-files | website/ @0443a45d',
   'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
@@ -169,6 +170,16 @@ const Map<String, Exemption> helperExemptions = {
         'library files; it reads no Markdown.',
     evidence: {
       'lib/src/backends/llama_cpp/library_loading.dart': 'listSync @8aebe344',
+    },
+    gate: null,
+  ),
+  'lib/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart': (
+    reason:
+        'Hexagon asset directory lookup lists extracted runtime module and DSP '
+        'skeleton directories; it reads no Markdown.',
+    evidence: {
+      'lib/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart':
+          'listSync @0a448d2d',
     },
     gate: null,
   ),
@@ -338,7 +349,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: _pinTables,
     evidence: {
       ..._pinTableFiles,
-      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find @4681128b',
+      'test/unit/hook/build_hook_backend_sidecar_test.dart': 'find @1d8d6477',
     },
     gate: null,
   ),

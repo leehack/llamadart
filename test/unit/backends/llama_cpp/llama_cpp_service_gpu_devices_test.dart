@@ -42,12 +42,13 @@ Object? _private(LlamaCppService service, String field) {
 T _invokePrivate<T>(
   LlamaCppService service,
   String method,
-  List<Object?> args,
-) {
+  List<Object?> args, [
+  Map<Symbol, Object?> named = const {},
+]) {
   final owner = reflectClass(LlamaCppService).owner as LibraryMirror;
   return reflect(
         service,
-      ).invoke(MirrorSystem.getSymbol(method, owner), args).reflectee
+      ).invoke(MirrorSystem.getSymbol(method, owner), args, named).reflectee
       as T;
 }
 
@@ -1025,5 +1026,213 @@ void main() {
     final head = service.loadDecisionHead(handle, headPath, configPath);
     addTearDown(() => service.freeDecisionHead(head.handle));
     expect(head.deviceName, first.name);
+  });
+
+  group('Hexagon HTP0 isolation from GPU selection and listing', () {
+    final htp0 = _fake('HTP0', 'HTP', 0x4000);
+    final vulkan0 = _fake('Vulkan0', 'Vulkan', 0x5000);
+    final htp0WithVram = GgmlDeviceEntry(
+      name: 'HTP0',
+      registry: 'HTP',
+      description: 'HTP0',
+      type: _gpu,
+      memoryFreeBytes: 4096,
+      memoryTotalBytes: 8192,
+      device: Pointer.fromAddress(0x4000),
+    );
+    final vulkan0WithVram = GgmlDeviceEntry(
+      name: 'Vulkan0',
+      registry: 'Vulkan',
+      description: 'Vulkan0',
+      type: _gpu,
+      memoryFreeBytes: 1024,
+      memoryTotalBytes: 2048,
+      device: Pointer.fromAddress(0x5000),
+    );
+
+    test('getVramInfo excludes HTP0 alone and before GPU devices', () {
+      start(registeredDevices: () => [htp0WithVram]);
+      expect(service.getVramInfo(), (total: 0, free: 0));
+
+      start(registeredDevices: () => [htp0WithVram, vulkan0WithVram]);
+      expect(service.getVramInfo(), (total: 2048, free: 1024));
+    });
+
+    test(
+      'listGpuDevices excludes HTP0 while keeping GPU ordinals and VRAM',
+      () {
+        start(registeredDevices: () => [htp0WithVram]);
+        expect(service.listGpuDevices(), isEmpty);
+
+        start(registeredDevices: () => [htp0WithVram, vulkan0WithVram]);
+        final gpus = service.listGpuDevices();
+        expect(gpus, hasLength(1));
+        expect(gpus.single.name, 'Vulkan0');
+        expect(gpus.single.backend, GpuBackend.vulkan);
+        expect(gpus.single.mainGpu, 0);
+        expect(gpus.single.memoryFreeBytes, 1024);
+        expect(gpus.single.memoryTotalBytes, 2048);
+      },
+    );
+
+    test('_registeredDeviceTypes, _hasGpuDevice and _registryShowsNoGpuDevice '
+        'exclude HTP0', () {
+      start(registeredDevices: () => [htp0WithVram]);
+      expect(
+        _invokePrivate<List<int>>(service, '_registeredDeviceTypes', [
+          GpuBackend.auto,
+        ]),
+        isEmpty,
+      );
+      expect(
+        _invokePrivate<bool>(service, '_hasGpuDevice', [GpuBackend.auto]),
+        isFalse,
+      );
+      expect(
+        _invokePrivate<bool>(service, '_registryShowsNoGpuDevice', const []),
+        isTrue,
+      );
+
+      start(registeredDevices: () => [htp0WithVram, vulkan0WithVram]);
+      expect(
+        _invokePrivate<List<int>>(service, '_registeredDeviceTypes', [
+          GpuBackend.auto,
+        ]),
+        [_gpu],
+      );
+    });
+
+    test('_registeredGpuBackendOtherThan and _noGpuMessage ignore HTP0', () {
+      start(registeredDevices: () => [htp0WithVram]);
+      expect(
+        _invokePrivate<GpuBackend?>(service, '_registeredGpuBackendOtherThan', [
+          GpuBackend.vulkan,
+        ]),
+        isNull,
+      );
+      final msg = _invokePrivate<String>(
+        service,
+        '_noGpuMessage',
+        [GpuBackend.vulkan],
+        {#forcedCpuFallback: false},
+      );
+      expect(msg, contains('no GPU device is available'));
+      expect(msg, isNot(contains('Use GpuBackend.')));
+
+      start(registeredDevices: () => [htp0WithVram, vulkan0WithVram]);
+      expect(
+        _invokePrivate<GpuBackend?>(service, '_registeredGpuBackendOtherThan', [
+          GpuBackend.cuda,
+        ]),
+        GpuBackend.vulkan,
+      );
+      expect(
+        _invokePrivate<GpuBackend?>(service, '_registeredGpuBackendOtherThan', [
+          GpuBackend.vulkan,
+        ]),
+        isNull,
+      );
+    });
+
+    test('_decisionHeadDevice excludes HTP0', () {
+      start(registeredDevices: () => [htp0WithVram, vulkan0WithVram]);
+      (_private(service, '_modelBackendNames') as Map<int, String>)[1] =
+          'Hexagon (HTP0)';
+      (_private(service, '_modelLoadParams') as Map<int, ModelParams>)[1] =
+          const ModelParams(device: ComputeDevice.npu);
+      expect(
+        _invokePrivate<ggml_backend_dev_t?>(service, '_decisionHeadDevice', [
+          1,
+        ]),
+        isNull,
+      );
+
+      (_private(service, '_modelBackendNames') as Map<int, String>)[2] =
+          'Vulkan';
+      (_private(service, '_modelLoadParams') as Map<int, ModelParams>)[2] =
+          const ModelParams(preferredBackend: GpuBackend.vulkan, mainGpu: 0);
+      expect(
+        _invokePrivate<ggml_backend_dev_t?>(service, '_decisionHeadDevice', [
+          2,
+        ]),
+        vulkan0WithVram.device,
+      );
+
+      start(registeredDevices: () => [htp0WithVram]);
+      (_private(service, '_modelBackendNames') as Map<int, String>)[1] =
+          'Vulkan';
+      (_private(service, '_modelLoadParams') as Map<int, ModelParams>)[1] =
+          const ModelParams(preferredBackend: GpuBackend.vulkan, mainGpu: 0);
+      expect(
+        _invokePrivate<ggml_backend_dev_t?>(service, '_decisionHeadDevice', [
+          1,
+        ]),
+        isNull,
+      );
+    });
+
+    test('offloadDevicesOf and resolveGpuDevicePlacement exclude HTP0', () {
+      expect(
+        offloadDevicesOf(
+          [htp0],
+          GpuBackend.auto,
+          LlamaCppService.gpuBackendFromRegName,
+        ),
+        isEmpty,
+      );
+      expect(
+        offloadDevicesOf(
+          [htp0, vulkan0],
+          GpuBackend.vulkan,
+          LlamaCppService.gpuBackendFromRegName,
+        ),
+        [vulkan0],
+      );
+      expect(
+        () => resolveGpuDevicePlacement(
+          const ModelParams(gpuDevices: [0]),
+          backend: GpuBackend.auto,
+          registered: [htp0],
+          backendOf: LlamaCppService.gpuBackendFromRegName,
+          maxDevices: 8,
+          platform: 'android',
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('no GPU device'),
+          ),
+        ),
+      );
+    });
+
+    test('ComputeDevice.gpu refuses rather than picking HTP0', () {
+      start(registeredDevices: () => [htp0]);
+      expect(
+        () => service.loadModel(
+          model,
+          const ModelParams(device: ComputeDevice.gpu),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        () => service.loadModel(
+          model,
+          const ModelParams(
+            device: ComputeDevice.gpu,
+            preferredBackend: GpuBackend.vulkan,
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('Use GpuBackend.')),
+          ),
+        ),
+      );
+      expect(recorder.calls, isNot(contains(_load)));
+    });
   });
 }

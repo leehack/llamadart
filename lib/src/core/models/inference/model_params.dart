@@ -153,7 +153,9 @@ class ModelParams {
   ///   and on the Web an active WebGPU runtime. It always throws on an iOS
   ///   simulator. LiteRT-LM needs its GPU backend on this platform, and on
   ///   the Web a WebGPU adapter.
-  /// - [ComputeDevice.npu] is LiteRT-LM on Android only.
+  /// - [ComputeDevice.npu] selects Android arm64 NPU execution: LiteRT-LM on
+  ///   Android arm64, or opt-in experimental llama.cpp Qualcomm Hexagon HTP on
+  ///   Android arm64 with [hexagonAssetsDir].
   ///
   /// Native LiteRT-LM starts its runtime on the first call that needs it, so
   /// a GPU or NPU that fails to start throws `LlamaUnsupportedException`
@@ -583,6 +585,15 @@ class ModelParams {
   /// throws `LlamaGpuMemoryFitException` otherwise.
   final GpuMemoryFit? gpuMemoryFit;
 
+  /// Android llama.cpp Hexagon NPU only: app-private directory containing the
+  /// verified Hexagon DSP skeleton assets (`libggml-htp-v*.so`) and
+  /// `hexagon-assets.json`.
+  ///
+  /// Applies only when [device] is [ComputeDevice.npu] on native llama.cpp;
+  /// LiteRT-LM and Web loads reject a non-null value. Leave `null` for other
+  /// devices or when [ComputeDevice.npu] selects LiteRT-LM.
+  final String? hexagonAssetsDir;
+
   /// Web/WebGPU only: prefer the 64-bit (wasm64/mem64) bridge core.
   ///
   /// The default 32-bit core has a 4 GiB linear-memory limit, but large models
@@ -716,6 +727,7 @@ class ModelParams {
     this.cpuMoeLayers = 0,
     this.moeCacheBytes = 0,
     this.gpuMemoryFit,
+    this.hexagonAssetsDir,
     this.preferMemory64,
     this.modelBytesHint,
     this.jsBackedModelStaging,
@@ -759,6 +771,7 @@ class ModelParams {
       cpuMoeLayers = other.cpuMoeLayers,
       moeCacheBytes = other.moeCacheBytes,
       gpuMemoryFit = other.gpuMemoryFit,
+      hexagonAssetsDir = other.hexagonAssetsDir,
       preferMemory64 = other.preferMemory64,
       modelBytesHint = other.modelBytesHint,
       jsBackedModelStaging = other.jsBackedModelStaging;
@@ -771,9 +784,14 @@ class ModelParams {
   /// - an explicit [device] with a [liteRtLmBackend] other than auto;
   /// - [ComputeDevice.cpu] with a GPU [preferredBackend] (Vulkan, Metal,
   ///   CUDA, OpenCL or HIP);
-  /// - [ComputeDevice.gpu] or [ComputeDevice.npu] with a CPU or BLAS
-  ///   [preferredBackend], with [gpuLayers] set to 0, or, on native platforms,
-  ///   with [splitMode] [ModelSplitMode.none] and a negative [mainGpu].
+  /// - [ComputeDevice.gpu] with a CPU or BLAS [preferredBackend];
+  /// - [ComputeDevice.npu] with any [preferredBackend] other than
+  ///   [GpuBackend.auto];
+  /// - [ComputeDevice.gpu] or [ComputeDevice.npu] with [gpuLayers] set to 0, or,
+  ///   on native platforms, with [splitMode] [ModelSplitMode.none] and a
+  ///   negative [mainGpu];
+  /// - a blank [hexagonAssetsDir] or a non-null [hexagonAssetsDir] when
+  ///   [device] is not [ComputeDevice.npu].
   ///
   /// It also checks [gpuDevices] and [tensorSplit] as their documentation
   /// describes.
@@ -784,6 +802,22 @@ class ModelParams {
   void validate() {
     _validateDevice();
     _validateGpuDevices();
+    if (hexagonAssetsDir != null) {
+      if (hexagonAssetsDir!.trim().isEmpty) {
+        throw _invalid(
+          'hexagonAssetsDir',
+          hexagonAssetsDir,
+          'must be non-empty when provided',
+        );
+      }
+      if (device != ComputeDevice.npu) {
+        throw _invalid(
+          'hexagonAssetsDir',
+          hexagonAssetsDir,
+          'applies only when device is ComputeDevice.npu',
+        );
+      }
+    }
     if (liteRtLmPrefillChunkSize != null && liteRtLmPrefillChunkSize! <= 0) {
       throw _invalid(
         'liteRtLmPrefillChunkSize',
@@ -871,6 +905,15 @@ class ModelParams {
         );
       }
       return;
+    }
+    if (device == ComputeDevice.npu && preferredBackend != GpuBackend.auto) {
+      throw LlamaArgumentException(
+        'ModelParams.device npu cannot be combined with explicit '
+        'preferredBackend ${preferredBackend.name}. Leave preferredBackend at '
+        'GpuBackend.auto.',
+        name: 'preferredBackend',
+        invalidValue: preferredBackend.name,
+      );
     }
     if (cpuBackend) {
       throw LlamaArgumentException(
@@ -1181,6 +1224,8 @@ class ModelParams {
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
     bool clearGpuMemoryFit = false,
+    String? hexagonAssetsDir,
+    bool clearHexagonAssetsDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1249,6 +1294,9 @@ class ModelParams {
       gpuMemoryFit: clearGpuMemoryFit
           ? null
           : (gpuMemoryFit ?? this.gpuMemoryFit),
+      hexagonAssetsDir: clearHexagonAssetsDir
+          ? null
+          : (hexagonAssetsDir ?? this.hexagonAssetsDir),
       preferMemory64: clearPreferMemory64
           ? null
           : (preferMemory64 ?? this.preferMemory64),
@@ -1343,6 +1391,7 @@ class LlamaCppModelParams extends ModelParams {
     super.cpuMoeLayers,
     super.moeCacheBytes,
     super.gpuMemoryFit,
+    super.hexagonAssetsDir,
     super.preferMemory64,
     super.modelBytesHint,
     super.jsBackedModelStaging,
@@ -1463,6 +1512,8 @@ class LlamaCppModelParams extends ModelParams {
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
     bool clearGpuMemoryFit = false,
+    String? hexagonAssetsDir,
+    bool clearHexagonAssetsDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1526,6 +1577,8 @@ class LlamaCppModelParams extends ModelParams {
         moeCacheBytes: moeCacheBytes,
         gpuMemoryFit: gpuMemoryFit,
         clearGpuMemoryFit: clearGpuMemoryFit,
+        hexagonAssetsDir: hexagonAssetsDir,
+        clearHexagonAssetsDir: clearHexagonAssetsDir,
         preferMemory64: preferMemory64,
         clearPreferMemory64: clearPreferMemory64,
         modelBytesHint: modelBytesHint,
@@ -1758,6 +1811,8 @@ class LiteRtLmModelParams extends ModelParams {
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
     bool clearGpuMemoryFit = false,
+    String? hexagonAssetsDir,
+    bool clearHexagonAssetsDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1786,12 +1841,14 @@ class LiteRtLmModelParams extends ModelParams {
       'cpuMoeLayers': cpuMoeLayers,
       'moeCacheBytes': moeCacheBytes,
       'gpuMemoryFit': gpuMemoryFit,
+      'hexagonAssetsDir': hexagonAssetsDir,
       'preferMemory64': preferMemory64,
       'modelBytesHint': modelBytesHint,
       'jsBackedModelStaging': jsBackedModelStaging,
       if (clearGpuDevices) 'clearGpuDevices': true,
       if (clearTensorSplit) 'clearTensorSplit': true,
       if (clearGpuMemoryFit) 'clearGpuMemoryFit': true,
+      if (clearHexagonAssetsDir) 'clearHexagonAssetsDir': true,
       if (clearKvUnified) 'clearKvUnified': true,
       if (clearRopeFrequencyBase) 'clearRopeFrequencyBase': true,
       if (clearRopeFrequencyScale) 'clearRopeFrequencyScale': true,

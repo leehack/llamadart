@@ -7622,8 +7622,8 @@ void main() {
     late List<bool> inspections;
     late List<String> scannedDirectories;
 
-    setUp(() {
-      client = _FakeLiteRtLmRuntimeClient()
+    _FakeLiteRtLmRuntimeClient createClient() {
+      final client = _FakeLiteRtLmRuntimeClient()
         ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
           compatibility: api.LiteRtLmNpuCompatibility.compatible,
           engine: api.LiteRtLmNpuEnginePlacement.admitted,
@@ -7635,6 +7635,11 @@ void main() {
           await drained;
         }
       });
+      return client;
+    }
+
+    setUp(() {
+      client = createClient();
       inspections = [];
       scannedDirectories = [];
     });
@@ -7643,13 +7648,14 @@ void main() {
       List<String> entries = const [tensor],
       String libraryPath = '$resolvedDir/libLiteRtLm.so',
       bool forceAndroidAbi = true,
+      _FakeLiteRtLmRuntimeClient Function()? clientFactory,
     }) {
       if (forceAndroidAbi) {
         debugLiteRtLmAbiOverride = Abi.androidArm64;
         addTearDown(() => debugLiteRtLmAbiOverride = null);
       }
       final service = LiteRtLmService(
-        clientFactory: () => client,
+        clientFactory: clientFactory ?? () => client,
         npuDispatchResolver: LiteRtLmNpuDispatchResolver(
           isAndroid: () => true,
           currentAbi: () => Abi.androidArm64,
@@ -7692,6 +7698,146 @@ void main() {
         },
       );
     }
+
+    test('resolves dispatch once for each context and model load', () async {
+      final forwarded = <String?>[];
+      final runtime = service(
+        clientFactory: () {
+          final next = createClient();
+          next.onInitialize = () => forwarded.add(next.lastDispatchLibDir);
+          return next;
+        },
+      );
+      const automatic = LiteRtLmModelParams(device: ComputeDevice.npu);
+      const explicit = LiteRtLmModelParams(
+        device: ComputeDevice.npu,
+        dispatchLibDir: explicitDir,
+      );
+
+      Future<void> initializeContext(
+        int model,
+        LiteRtLmModelParams params,
+      ) async {
+        runtime.createContext(model, params);
+        await runtime.tokenize(model, 'hi', true);
+      }
+
+      final model = await runtime.loadModel(modelFile.path, automatic);
+      await initializeContext(model, automatic);
+      await initializeContext(model, automatic);
+      await initializeContext(model, explicit);
+      await initializeContext(model, explicit);
+      final reloaded = await runtime.loadModel(modelFile.path, explicit);
+      await initializeContext(reloaded, explicit);
+
+      expect(inspections, [true, true, false, false, false]);
+      expect(scannedDirectories, [
+        resolvedDir,
+        resolvedDir,
+        explicitDir,
+        explicitDir,
+        explicitDir,
+      ]);
+      expect(forwarded, [
+        resolvedDir,
+        resolvedDir,
+        explicitDir,
+        explicitDir,
+        explicitDir,
+      ]);
+    });
+
+    const explicitNpu = LiteRtLmModelParams(
+      device: ComputeDevice.npu,
+      dispatchLibDir: explicitDir,
+    );
+
+    for (final (description, updatedEntries, diagnostic, compatibility) in [
+      (
+        'a second dispatcher is added',
+        [tensor, qualcomm],
+        'found multiple vendor dispatch libraries',
+        api.LiteRtLmNpuCompatibility.incompatible,
+      ),
+      (
+        'the dispatcher is removed',
+        <String>[],
+        'found no vendor dispatch library',
+        api.LiteRtLmNpuCompatibility.unavailable,
+      ),
+    ]) {
+      test('recreation refuses when $description', () async {
+        final entries = [tensor];
+        final clients = <_FakeLiteRtLmRuntimeClient>[];
+        final runtime = service(
+          entries: entries,
+          clientFactory: () {
+            final next = createClient();
+            clients.add(next);
+            return next;
+          },
+        );
+        final model = await runtime.loadModel(modelFile.path, explicitNpu);
+        runtime.createContext(model, explicitNpu);
+        await runtime.tokenize(model, 'hi', true);
+
+        entries
+          ..clear()
+          ..addAll(updatedEntries);
+        final context = runtime.createContext(model, explicitNpu);
+        await expectLater(
+          runtime.tokenize(model, 'hi', true),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(diagnostic),
+            ),
+          ),
+        );
+        expect(scannedDirectories, [explicitDir, explicitDir]);
+        expect(clients, hasLength(1));
+        final placement = runtime.getLoadReport(context)!.liteRtLmNpuPlacement!;
+        expect(placement.compatibility, compatibility);
+        expect(placement.engine, api.LiteRtLmNpuEnginePlacement.unknown);
+      });
+    }
+
+    test('rechecks dispatch on retry after failed recreation', () async {
+      final entries = [tensor];
+      var attempts = 0;
+      final runtime = service(
+        entries: entries,
+        clientFactory: () {
+          final next = createClient();
+          if (++attempts == 2) {
+            next.onInitialize = () => throw StateError('failed recreation');
+          }
+          return next;
+        },
+      );
+      final model = await runtime.loadModel(modelFile.path, explicitNpu);
+      runtime.createContext(model, explicitNpu);
+      await runtime.tokenize(model, 'hi', true);
+
+      runtime.createContext(model, explicitNpu);
+      await expectLater(runtime.tokenize(model, 'hi', true), throwsStateError);
+      expect(scannedDirectories, [explicitDir, explicitDir]);
+
+      entries.clear();
+      await expectLater(
+        runtime.tokenize(model, 'hi', true),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('found no vendor dispatch library'),
+          ),
+        ),
+      );
+      expect(scannedDirectories, [explicitDir, explicitDir, explicitDir]);
+      expect(attempts, 2);
+    });
 
     for (final (
           description,

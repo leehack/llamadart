@@ -6,7 +6,6 @@ import 'package:test/test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
-import 'package:llamadart/src/core/image/image_generation_engine.dart';
 
 import '../../../support/legacy_image_model_params.dart';
 import '../../../support/legacy_image_generation_request.dart';
@@ -62,6 +61,17 @@ ImageGenerationModel _fluxModel([List<int> order = const [0, 1, 2]]) {
     ],
   );
 }
+
+Matcher _plainModelException([Object? message]) => allOf(
+  isNot(isA<LlamaImageMemoryException>()),
+  message == null
+      ? isA<LlamaModelException>()
+      : isA<LlamaModelException>().having(
+          (error) => error.message,
+          'message',
+          message,
+        ),
+);
 
 void main() {
   late _FakeDriver driver;
@@ -2061,9 +2071,7 @@ void main() {
       await expectLater(
         load(_sdxs(_local(_model), _local(ckpt))),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
+          _plainModelException(
             allOf(
               contains('component 1'),
               contains('ImageModelComponent(source, role: ...)'),
@@ -2577,16 +2585,14 @@ void main() {
       await expectLater(
         load(_sdxs(_local(_model), _local(_taesd))),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
+          _plainModelException(
             allOf(contains('component 1'), isNot(contains(_taesd))),
           ),
         ),
       );
       await expectLater(
         load(_sdxs(_local('  '))),
-        throwsA(isA<LlamaModelException>()),
+        throwsA(_plainModelException()),
       );
       expect(driver.started, isEmpty);
     });
@@ -2600,9 +2606,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
+          _plainModelException(
             contains('None of the image model files holds diffusion weights'),
           ),
         ),
@@ -2738,7 +2742,7 @@ void main() {
       () async {
         driver.startError = LlamaModelException('not an image model');
 
-        await expectLater(load(_sdxs()), throwsA(isA<LlamaModelException>()));
+        await expectLater(load(_sdxs()), throwsA(_plainModelException()));
 
         driver.startError = null;
         await load(_sdxs());
@@ -2797,10 +2801,7 @@ void main() {
         'from scratch', () async {
       driver.startError = LlamaModelException('not an image model');
 
-      await expectLater(
-        load(_fluxModel()),
-        throwsA(isA<LlamaModelException>()),
-      );
+      await expectLater(load(_fluxModel()), throwsA(_plainModelException()));
       expect(driver.started, isEmpty);
 
       driver.startError = null;
@@ -2974,9 +2975,7 @@ void main() {
       await expectLater(
         load(_sdxs(_local(_model), lora)),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
+          _plainModelException(
             allOf(
               startsWith('Component 1 is a LoRA adapter'),
               isNot(contains('lora.safetensors')),
@@ -3005,9 +3004,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
+          _plainModelException(
             contains('Cannot create the model cache directory'),
           ),
         ),
@@ -3179,9 +3176,7 @@ void main() {
           ),
         ),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
+          _plainModelException(
             allOf(contains('component 2'), isNot(contains('missing.gguf'))),
           ),
         ),
@@ -3233,9 +3228,7 @@ void main() {
         await expectLater(
           load(_sdxs(source), download: ModelLoadOptions(sha256: 'a' * 64)),
           throwsA(
-            isA<LlamaModelException>().having(
-              (error) => error.message,
-              'message',
+            _plainModelException(
               allOf(
                 equals(
                   'Checksum mismatch for the main file: its SHA-256 does not '
@@ -3333,11 +3326,20 @@ void main() {
       await expectLater(
         load(_sdxs(_remote)),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
-            contains('2.00 GiB of weights'),
-          ),
+          isA<LlamaImageMemoryException>()
+              .having(
+                (error) => error.requiredBytes,
+                'requiredBytes',
+                estimateImageGenerationMemoryBytes(2 * _gib),
+              )
+              .having((error) => error.availableBytes, 'availableBytes', _gib)
+              .having((error) => error.weightBytes, 'weightBytes', 2 * _gib)
+              .having((error) => error.source, 'source', 'test budget')
+              .having(
+                (error) => error.message,
+                'message',
+                contains('2.00 GiB of weights'),
+              ),
         ),
       );
       expect(downloads.downloaded, ['sdxs.gguf']);
@@ -3347,26 +3349,32 @@ void main() {
 
   group('memory preflight', () {
     test('refuses a model whose estimate exceeds the budget', () async {
+      const source = 'MemAvailable in /proc/meminfo';
       driver.sizes[_model] = 2 * _gib;
-      driver.budget = (
-        bytes: 2 * _gib,
-        source: 'MemAvailable in /proc/meminfo',
-      );
+      driver.budget = (bytes: 2 * _gib, source: source);
 
       await expectLater(
         load(_sdxs()),
         throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
-            allOf(
-              contains('about 3.00 GiB'),
-              contains('2.00 GiB of weights'),
-              contains('only 2.00 GiB is available'),
-              contains('MemAvailable in /proc/meminfo'),
-              contains('checkMemory'),
-            ),
-          ),
+          isA<LlamaImageMemoryException>()
+              .having((error) => error, 'base type', isA<LlamaModelException>())
+              .having((error) => error.requiredBytes, 'requiredBytes', 3 * _gib)
+              .having(
+                (error) => error.availableBytes,
+                'availableBytes',
+                2 * _gib,
+              )
+              .having((error) => error.weightBytes, 'weightBytes', 2 * _gib)
+              .having((error) => error.source, 'source', source)
+              .having(
+                (error) => error.message,
+                'message',
+                'The image model needs about 3.00 GiB '
+                    '(2.00 GiB of weights plus working memory), but only 2.00 '
+                    'GiB is available ($source). Use a smaller or more '
+                    'quantized model, free memory, or set '
+                    'ImageModelParams.checkMemory to false to try anyway.',
+              ),
         ),
       );
       expect(driver.started, isEmpty);
@@ -3411,18 +3419,31 @@ void main() {
         await expectLater(
           load(_sdxs()),
           throwsA(
-            isA<LlamaModelException>().having(
-              (error) => error.message,
-              'message',
-              allOf(
-                contains('about 10.5 GiB'),
-                contains('only 10.0 GiB is available'),
-                contains('6.00 GiB of GPU memory'),
-                contains('4.00 GiB of system memory'),
-                contains('Vulkan0 (NVIDIA L4)'),
-                contains('MemAvailable in /proc/meminfo'),
-              ),
-            ),
+            isA<LlamaImageMemoryException>()
+                .having(
+                  (error) => error.requiredBytes,
+                  'requiredBytes',
+                  estimateImageGenerationMemoryBytes(8 * _gib),
+                )
+                .having(
+                  (error) => error.availableBytes,
+                  'availableBytes',
+                  gpuAndHost.bytes,
+                )
+                .having((error) => error.weightBytes, 'weightBytes', 8 * _gib)
+                .having((error) => error.source, 'source', gpuAndHost.source)
+                .having(
+                  (error) => error.message,
+                  'message',
+                  allOf(
+                    contains('about 10.5 GiB'),
+                    contains('only 10.0 GiB is available'),
+                    contains('6.00 GiB of GPU memory'),
+                    contains('4.00 GiB of system memory'),
+                    contains('Vulkan0 (NVIDIA L4)'),
+                    contains('MemAvailable in /proc/meminfo'),
+                  ),
+                ),
           ),
         );
         expect(driver.budgetDevices, [ImageGenerationComputeDevice.otherGpu]);
@@ -3468,7 +3489,32 @@ void main() {
         expect(driver.started, hasLength(2));
 
         driver.sizes[_model] = 8 * _gib + 4;
-        await expectLater(load(_sdxs()), throwsA(isA<LlamaModelException>()));
+        await expectLater(
+          load(_sdxs()),
+          throwsA(
+            isA<LlamaImageMemoryException>()
+                .having(
+                  (error) => error.requiredBytes,
+                  'requiredBytes',
+                  estimateImageGenerationMemoryBytes(8 * _gib + 4),
+                )
+                .having(
+                  (error) => error.availableBytes,
+                  'availableBytes',
+                  21 * _gib ~/ 2,
+                )
+                .having(
+                  (error) => error.weightBytes,
+                  'weightBytes',
+                  8 * _gib + 4,
+                )
+                .having(
+                  (error) => error.source,
+                  'source',
+                  'the GPU and the host',
+                ),
+          ),
+        );
         driver.sizes[_model] = 4 * _gib + 4;
         await load(_sdxs());
         expect(records, hasLength(2));
@@ -3558,7 +3604,17 @@ void main() {
 
       await expectLater(
         load(_sdxs(_local(_model), _local(_taesd))),
-        throwsA(isA<LlamaModelException>()),
+        throwsA(
+          isA<LlamaImageMemoryException>()
+              .having((error) => error.requiredBytes, 'requiredBytes', required)
+              .having(
+                (error) => error.availableBytes,
+                'availableBytes',
+                required - 1,
+              )
+              .having((error) => error.weightBytes, 'weightBytes', 2 * _gib)
+              .having((error) => error.source, 'source', 'physical memory'),
+        ),
       );
 
       driver.budget = (bytes: required, source: 'physical memory');
@@ -3586,7 +3642,28 @@ void main() {
         driver.budget = (bytes: budget, source: 'physical memory');
         final loading = load(_sdxs(), params: ImageModelParams(device: device));
         if (refused) {
-          await expectLater(loading, throwsA(isA<LlamaModelException>()));
+          await expectLater(
+            loading,
+            throwsA(
+              isA<LlamaImageMemoryException>()
+                  .having(
+                    (error) => error.requiredBytes,
+                    'requiredBytes',
+                    required,
+                  )
+                  .having(
+                    (error) => error.availableBytes,
+                    'availableBytes',
+                    budget,
+                  )
+                  .having(
+                    (error) => error.weightBytes,
+                    'weightBytes',
+                    _gib + elements,
+                  )
+                  .having((error) => error.source, 'source', 'physical memory'),
+            ),
+          );
         } else {
           await loading;
         }
@@ -3608,6 +3685,10 @@ void main() {
       expect(
         estimateImageGenerationMemoryBytes(4 * _gib),
         5 * _gib + (512 << 20),
+      );
+      expect(
+        () => estimateImageGenerationMemoryBytes(-1),
+        throwsA(isA<RangeError>()),
       );
     });
 

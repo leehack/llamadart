@@ -174,6 +174,7 @@ const Map<String, String> _backendAliases = {
   'vk': 'vulkan',
   'ocl': 'opencl',
   'open-cl': 'opencl',
+  'htp': 'hexagon',
 };
 
 const Map<String, String> _runtimeAliases = {
@@ -651,6 +652,38 @@ bool nativeRuntimeNamedForExactBundle({
           : value,
     );
     return parsed.explicit.contains(normalizedRuntime);
+  }
+  return false;
+}
+
+/// Whether [backend] is named in the `platforms` entry whose normalized bundle
+/// key is exactly [bundle] (after [canonicalizeBundleKey]); OS keys such as
+/// `android` and top-level lists/defaults do not count.
+bool isBackendNamedForExactBundle({
+  required String bundle,
+  required Object? rawUserConfig,
+  required String backend,
+}) {
+  final normalizedTarget = _normalizeBackend(backend);
+  final root = _toStringMap(rawUserConfig);
+  if (normalizedTarget == null || root == null) {
+    return false;
+  }
+  final platformsMap = _extractPlatformsMap(root);
+  if (platformsMap == null) {
+    return false;
+  }
+  final canonicalBundle = canonicalizeBundleKey(bundle);
+  for (final entry in platformsMap.entries) {
+    if (canonicalizeBundleKey(entry.key) != canonicalBundle) {
+      continue;
+    }
+    final platformMap = _toStringMap(entry.value);
+    final rawBackends =
+        platformMap != null && platformMap.containsKey('backends')
+        ? platformMap['backends']
+        : entry.value;
+    return _parseBackendList(rawBackends).contains(normalizedTarget);
   }
   return false;
 }

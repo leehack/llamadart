@@ -39,6 +39,7 @@
 library;
 
 export 'src/core/diagnostics/litert_lm_npu_probe.dart';
+export 'src/core/diagnostics/llama_cpp_hexagon_probe.dart';
 export 'src/core/diagnostics/runtime_setup_report.dart'
     show
         LlamaRuntimeSetupReport,
@@ -57,6 +58,8 @@ export 'src/core/engine/litert_lm_npu_dispatch_report.dart'
         LiteRtLmNpuDispatchStatus,
         LiteRtLmNpuVendor;
 export 'src/core/engine/litert_lm_npu_placement_report.dart';
+export 'src/core/engine/llama_cpp_hexagon_report.dart'
+    show LlamaCppHexagonReport, LlamaCppHexagonStatus;
 export 'src/core/engine/load_report.dart';
 export 'src/core/engine/load_check_report.dart'
     show LlamaLoadCheckReport, LlamaLoadCheckStatus;
@@ -76,7 +79,8 @@ export 'src/core/image/image_generation_engine.dart'
     show
         ImageGenerationCapabilities,
         ImageGenerationEngine,
-        ImageGenerationTask;
+        ImageGenerationTask,
+        estimateImageGenerationMemoryBytes;
 export 'src/core/image/image_generation_events.dart';
 export 'src/core/image/image_generation_model.dart';
 export 'src/core/image/image_model_params.dart';
@@ -139,6 +143,7 @@ export 'src/core/models/inference/next_token_scores.dart';
 export 'src/core/models/inference/state_identity.dart';
 export 'src/core/models/inference/generation_params.dart';
 export 'src/core/models/inference/generation_usage.dart';
+export 'src/core/models/inference/infill_request.dart';
 export 'src/core/models/inference/structured_output.dart';
 export 'src/core/models/inference/tool_choice.dart';
 

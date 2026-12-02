@@ -18,6 +18,7 @@ const Set<int> supportedNativeHookContractVersions = {1, 2};
 /// they extend. Selecting one where its sidecar is missing fails the build
 /// instead of falling back to the default backends.
 const Map<String, Set<String>> backendsOnlyInSidecarsFromContract2 = {
+  'android-arm64': {'hexagon'},
   'windows-x64': {'cuda'},
 };
 

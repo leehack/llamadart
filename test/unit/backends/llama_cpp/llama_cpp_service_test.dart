@@ -9,6 +9,7 @@ import 'dart:math';
 import 'dart:mirrors';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
@@ -16,7 +17,9 @@ import 'package:llamadart/src/backends/llama_cpp/decision_head.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/ggml_graph_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
 import 'package:llamadart/src/backends/llama_cpp/safetensors.dart';
@@ -25,6 +28,7 @@ import 'package:llamadart/src/backends/llama_cpp/worker.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
+import 'package:llamadart/src/core/engine/llama_cpp_hexagon_report.dart';
 import 'package:llamadart/src/core/engine/load_report.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
@@ -986,6 +990,14 @@ void main() {
       ]);
     });
 
+    test('Android AUTO preparation loads CPU and Vulkan without loadAll or '
+        'hexagon', () {
+      expect(prepare(GpuBackend.auto, os: 'android', reason: null), [
+        'cpu',
+        'vulkan',
+      ]);
+    });
+
     test('other explicit backends never probe or initialize Vulkan', () {
       for (final backend in [
         GpuBackend.cpu,
@@ -1008,10 +1020,7 @@ void main() {
         'blas',
         'cuda',
       ]);
-      expect(prepare(GpuBackend.auto, os: 'android'), [
-        'load-all:null',
-        'vulkan',
-      ]);
+      expect(prepare(GpuBackend.auto, os: 'android'), ['cpu', 'vulkan']);
       expect(prepare(GpuBackend.auto, os: 'macos'), isEmpty);
       expect(prepare(GpuBackend.vulkan, os: 'windows'), ['cpu', 'vulkan']);
     });
@@ -4123,24 +4132,536 @@ void main() {
       );
     });
 
-    test('npu throws LlamaUnsupportedException naming the platform', () {
-      expect(
-        () => LlamaCppService.resolveComputeDeviceParams(
-          const ModelParams(device: ComputeDevice.npu),
-          platform: 'linux',
-        ),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('ComputeDevice.npu'),
-              contains('llama.cpp'),
-              contains('linux'),
+    test('npu throws LlamaUnsupportedException off Android arm64 and passes on '
+        'Android arm64', () {
+      for (final (isAndroid, abi, platform) in [
+        (false, Abi.linuxX64, 'linux'),
+        (false, Abi.macosArm64, 'macos'),
+        (true, Abi.androidX64, 'android'),
+      ]) {
+        expect(
+          () => LlamaCppService.resolveComputeDeviceParams(
+            const ModelParams(device: ComputeDevice.npu),
+            isAndroid: isAndroid,
+            abi: abi,
+            platform: platform,
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ComputeDevice.npu'),
+                contains('llama.cpp'),
+                contains(platform),
+              ),
             ),
           ),
-        ),
+          reason: '$platform/$abi',
+        );
+      }
+
+      const npuParams = ModelParams(
+        device: ComputeDevice.npu,
+        gpuLayers: 32,
+        hexagonAssetsDir: '/data/local/hexagon',
       );
+      expect(
+        LlamaCppService.resolveComputeDeviceParams(
+          npuParams,
+          isAndroid: true,
+          abi: Abi.androidArm64,
+          platform: 'android',
+        ),
+        same(npuParams),
+      );
+      expect(
+        LlamaCppService.resolveGpuLayersForLoad(npuParams, isAndroid: true),
+        32,
+      );
+      expect(
+        LlamaCppService.resolveMtmdUseGpuForLoad(
+          npuParams,
+          32,
+          isAndroid: true,
+        ),
+        isFalse,
+      );
+    });
+
+    group('Hexagon NPU routing on Android arm64', () {
+      late Directory hexTempDir;
+      late Directory hexAssetsDir;
+      late File hostLibFile;
+      late File primaryLibFile;
+      late String modelPath;
+
+      const identity =
+          'llamadart-native-build/1;owner=test;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;';
+      final fakeHtp0 = Pointer<ggml_backend_device>.fromAddress(0xABC000);
+      final fakeSession = Pointer<ggml_backend>.fromAddress(0xABC100);
+      final fakeFree =
+          Pointer<NativeFunction<Void Function(Pointer<Void>)>>.fromAddress(
+            0xABC200,
+          );
+
+      setUp(() {
+        resetLlamaCppHexagonRegistrationLatchForTesting();
+        hexTempDir = Directory.systemTemp.createTempSync('svc-hexagon-');
+        hexAssetsDir = Directory(path.join(hexTempDir.path, 'assets'))
+          ..createSync(recursive: true);
+        modelPath = writeSyntheticLlamaGguf(
+          path.join(hexTempDir.path, 'llama.gguf'),
+        ).path;
+        final hostBytes = utf8.encode('fake-hexagon');
+        final primaryBytes = utf8.encode('fake-llamadart');
+        final noticesBytes = utf8.encode('Notices');
+        final v79Bytes = Uint8List.fromList([0x7f, 0x45, 0x4c, 0x46, 79]);
+        hostLibFile = File(path.join(hexTempDir.path, 'libggml-hexagon.so'))
+          ..writeAsBytesSync(hostBytes);
+        primaryLibFile = File(path.join(hexTempDir.path, 'libllamadart.so'))
+          ..writeAsBytesSync(primaryBytes);
+        File(
+          path.join(hexAssetsDir.path, 'HEXAGON-NOTICES.txt'),
+        ).writeAsBytesSync(noticesBytes);
+        File(
+          path.join(hexAssetsDir.path, 'libggml-htp-v79.so'),
+        ).writeAsBytesSync(v79Bytes);
+        File(
+          path.join(hexAssetsDir.path, 'hexagon-assets.json'),
+        ).writeAsStringSync(
+          jsonEncode({
+            'owner_build_identity': [identity],
+            'toolchain_image': 'ghcr.io/snapdragon-toolchain/arm64-android',
+            'android_ndk': '28.2.13676358',
+            'hexagon_sdk': '6.7.0.0',
+            'files': {
+              'HEXAGON-NOTICES.txt': sha256.convert(noticesBytes).toString(),
+              'assets/hexagon/libggml-htp-v79.so': sha256
+                  .convert(v79Bytes)
+                  .toString(),
+              'libggml-hexagon.so': sha256.convert(hostBytes).toString(),
+              'libllamadart.so': sha256.convert(primaryBytes).toString(),
+            },
+          }),
+        );
+      });
+
+      tearDown(() {
+        resetLlamaCppHexagonRegistrationLatchForTesting();
+        if (hexTempDir.existsSync()) {
+          hexTempDir.deleteSync(recursive: true);
+        }
+      });
+
+      LlamaCppHexagonResolver buildResolver({
+        bool failSession = false,
+        Map<String, String>? processEnv,
+        List<String>? events,
+        bool Function()? isHtp0Registered,
+        void Function()? onLoadModule,
+      }) {
+        var htpLoaded = false;
+        return LlamaCppHexagonResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          inspectRuntime: () => (
+            libraryLoaded: true,
+            admitted: true,
+            buildIdentity: identity,
+            primaryLibraryPath: primaryLibFile.path,
+            barrier: NativeBarrierApi(
+              lastError: () => nullptr,
+              clearLastError: () {},
+              samplerAccept: (_, _) => false,
+              samplerInitGrammarLazyPatterns: (_, _, _, _, _, _, _) => nullptr,
+              tokenize: (_, _, _, _, _, _, _) => 0,
+              tokenToPiece: (_, _, _, _, _, _) => 0,
+              memoryClear: (_, _) => false,
+              mtmdBitmapInitFromAudio: (_, _) => nullptr,
+              mtmdBitmapInitFromBuf: (_, _, _) => nullptr,
+              mtmdBitmapInitFromFile: (_, _) => nullptr,
+              ggmlBackendDevInit: (_, _) => failSession ? nullptr : fakeSession,
+              ggmlBackendDevMemory: (_, _, _) => false,
+              ggmlBackendDevGetProps: (_, _) => false,
+              ggmlBackendAllocCtxTensors: (_, _) => nullptr,
+              ggmlBackendTensorSet: (_, _, _, _) => false,
+              ggmlBackendTensorGet: (_, _, _, _) => false,
+              ggmlBackendSchedAllocGraph: (_, _) => false,
+              ggmlBackendSchedSynchronize: (_) => false,
+            ),
+            exitTeardown: ExitTeardownApi(
+              track: (_, _, _) => true,
+              untrack: (_) => true,
+              free: (_) {},
+              freeAddress: fakeFree,
+              modelLoadFromFile: (_, _) => nullptr,
+              initFromModel: (_, _) => nullptr,
+              mtmdInitFromFile: (_, _, _) => nullptr,
+              decode: (_, _) => 0,
+              encode: (_, _) => 0,
+              synchronize: (_) {},
+              samplerSample: (_, _, _) => 0,
+              stateSaveFile: (_, _, _, _) => false,
+              stateLoadFile: (_, _, _, _, _) => false,
+              stateSeqGetSizeExt: (_, _, _) => 0,
+              stateSeqGetDataExt: (_, _, _, _, _) => 0,
+              stateSeqSetDataExt: (_, _, _, _, _) => 0,
+              adapterLoraInit: (_, _) => nullptr,
+              mtmdTokenize: (_, _, _, _, _) => 0,
+              mtmdEncodeChunk: (_, _) => 0,
+              mtmdHelperEvalChunks: (_, _, _, _, _, _, _, _) => 0,
+              mtmdHelperEvalChunkSingle: (_, _, _, _, _, _, _, _) => 0,
+              mtmdHelperDecodeImageChunk: (_, _, _, _, _, _, _, _, _, _) => 0,
+              schedGraphCompute: (_, _) => 0,
+            ),
+            ggmlBackendFreeAddress: fakeFree,
+            close: () {},
+          ),
+          locateHostModule: () => (
+            present: true,
+            filePath: hostLibFile.path,
+            loadTarget: hostLibFile.path,
+          ),
+          openFastRpc: () => (opened: true, close: () {}),
+          setEnv: (name, value, _) {
+            events?.add('setenv:$name');
+            if (processEnv != null) processEnv[name] = value;
+            return 0;
+          },
+          getEnv: (name) => processEnv?[name],
+          loadBackendModule: (_) {
+            events?.add('load');
+            htpLoaded = true;
+            onLoadModule?.call();
+            return true;
+          },
+          findHtp0Device: () =>
+              (isHtp0Registered?.call() ?? htpLoaded) ? fakeHtp0 : null,
+          isHtp0Registered: isHtp0Registered ?? () => htpLoaded,
+        );
+      }
+
+      test('routes explicit ComputeDevice.npu to HTP0, keeps mtmdUseGpu false '
+          'and reports ComputeDevice.npu without Vulkan prompt caps', () {
+        final recorder = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        recorder.modelLoad = (loadPath, mparams) {
+          mparams.devices = nullptr;
+          mparams.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(loadPath, mparams);
+        };
+        final service = LlamaCppService(
+          isAndroid: true,
+          abi: Abi.androidArm64,
+          isMacosX64: false,
+          linuxVulkanProbe: () => null,
+          vulkanDeviceProbe: () => const VulkanDeviceProbe.unavailable('test'),
+          hexagonResolver: buildResolver(),
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            isWindows: Platform.isWindows,
+          ),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+
+        final handle = service.loadModel(
+          modelPath,
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+            splitMode: ModelSplitMode.layer,
+            mainGpu: 3,
+          ),
+        );
+
+        expect(recorder.loadDevices.single, [fakeHtp0.address]);
+        expect(
+          recorder.loadSplitModes.single,
+          llama_split_mode.LLAMA_SPLIT_MODE_NONE.value,
+        );
+        expect(recorder.loadGpuLayers.single, ModelParams.maxGpuLayers);
+        expect(
+          _readPrivateForTesting<Map<int, bool>>(
+            service,
+            '_modelToMtmdUseGpu',
+          )[handle],
+          isFalse,
+        );
+
+        final context = service.createContext(
+          handle,
+          const ModelParams(
+            contextSize: 64,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+          ),
+        );
+        final report = service.getLoadReport(context)!;
+        expect(report.device, ComputeDevice.npu);
+        expect(report.requestedDevice, ComputeDevice.npu);
+        expect(report.backendName, 'Hexagon (HTP0)');
+        expect(report.gpuLayers, ModelParams.maxGpuLayers);
+        expect(
+          report.adjustments.where(
+            (a) => a.kind == LlamaLoadAdjustmentKind.platformDefaultCpu,
+          ),
+          isEmpty,
+        );
+        final wrapper = _readPrivateForTesting<Map<int, Object?>>(
+          service,
+          '_contexts',
+        )[context]!;
+        expect(
+          reflect(wrapper)
+              .getField(
+                MirrorSystem.getSymbol(
+                  'promptMicroBatchLimit',
+                  reflectClass(LlamaCppService).owner as LibraryMirror,
+                ),
+              )
+              .reflectee,
+          isNull,
+        );
+      });
+
+      test('refuses negative probe results and unsupported placement combos '
+          'before loading', () {
+        final service = LlamaCppService(
+          isAndroid: true,
+          abi: Abi.androidArm64,
+          isMacosX64: false,
+          linuxVulkanProbe: () => null,
+          hexagonResolver: buildResolver(failSession: true),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+
+        expect(
+          () => service.loadModel(
+            modelPath,
+            ModelParams(
+              device: ComputeDevice.npu,
+              hexagonAssetsDir: hexAssetsDir.path,
+            ),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              isNot(contains(hexTempDir.path)),
+            ),
+          ),
+        );
+
+        for (final badParams in [
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            gpuDevices: const [0],
+          ),
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            tensorSplit: const [1.0],
+          ),
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            gpuMemoryFit: const GpuMemoryFit(),
+          ),
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            splitMode: ModelSplitMode.row,
+          ),
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            cpuMoeLayers: 1,
+            moeCacheBytes: 1024,
+          ),
+          const ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: '/secret/app.apk!/assets/hexagon',
+          ),
+        ]) {
+          expect(
+            () => service.loadModel(modelPath, badParams),
+            throwsA(isA<LlamaUnsupportedException>()),
+            reason: '$badParams',
+          );
+        }
+      });
+
+      test('ComputeDevice.auto, cpu, and getAvailableBackendInfo never touch '
+          'hexagon', () {
+        var resolvedHexagon = false;
+        final recorder = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        final service = LlamaCppService(
+          isAndroid: true,
+          abi: Abi.androidArm64,
+          isMacosX64: false,
+          linuxVulkanProbe: () => null,
+          hexagonResolver: LlamaCppHexagonResolver(
+            isAndroid: () {
+              resolvedHexagon = true;
+              return true;
+            },
+          ),
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            isWindows: Platform.isWindows,
+          ),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+
+        final modDir = Directory(path.join(hexTempDir.path, 'mods'))
+          ..createSync();
+        File(path.join(modDir.path, 'libggml-cpu.so')).writeAsStringSync('x');
+        File(
+          path.join(modDir.path, 'libggml-hexagon.so'),
+        ).writeAsStringSync('x');
+        _writePrivateForTesting(
+          service,
+          '_backendModuleDirectory',
+          modDir.path,
+        );
+        final backendInfo = service.getAvailableBackendInfo();
+        expect(backendInfo, contains('CPU'));
+        expect(
+          backendInfo.where((b) => b.contains('HTP') || b.contains('Hexagon')),
+          isEmpty,
+        );
+
+        service.loadModel(
+          modelPath,
+          const ModelParams(
+            device: ComputeDevice.auto,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+          ),
+        );
+        service.loadModel(
+          modelPath,
+          const ModelParams(
+            device: ComputeDevice.cpu,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+          ),
+        );
+        expect(resolvedHexagon, isFalse);
+      });
+
+      test('cross-isolate probe then load allows same directory and refuses '
+          'different directory', () {
+        final processEnv = <String, String>{};
+        final events = <String>[];
+        var htpLoaded = false;
+
+        final probeResolver = buildResolver(
+          processEnv: processEnv,
+          events: events,
+          isHtp0Registered: () => htpLoaded,
+          onLoadModule: () => htpLoaded = true,
+        );
+        // Probe in Isolate 1.
+        final probed = probeResolver.resolve(
+          hexagonAssetsDir: hexAssetsDir.path,
+        );
+        expect(probed.report.status, LlamaCppHexagonStatus.available);
+        events.clear();
+
+        // Worker isolate starts with a fresh in-isolate latch.
+        resetLlamaCppHexagonRegistrationLatchForTesting();
+
+        final recorder = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        recorder.modelLoad = (loadPath, mparams) {
+          mparams.devices = nullptr;
+          mparams.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(loadPath, mparams);
+        };
+        final service = LlamaCppService(
+          isAndroid: true,
+          abi: Abi.androidArm64,
+          isMacosX64: false,
+          linuxVulkanProbe: () => null,
+          vulkanDeviceProbe: () => const VulkanDeviceProbe.unavailable('test'),
+          hexagonResolver: buildResolver(
+            processEnv: processEnv,
+            events: events,
+            isHtp0Registered: () => htpLoaded,
+          ),
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            isWindows: Platform.isWindows,
+          ),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+
+        final handle = service.loadModel(
+          modelPath,
+          ModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: hexAssetsDir.path,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+          ),
+        );
+        final ctx = service.createContext(
+          handle,
+          const ModelParams(
+            contextSize: 64,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
+          ),
+        );
+        expect(service.getLoadReport(ctx)!.backendName, 'Hexagon (HTP0)');
+        expect(events, isEmpty);
+
+        // Another worker isolate with fresh latch and a different directory.
+        final otherAssetsDir = Directory(path.join(hexTempDir.path, 'other'))
+          ..createSync();
+        for (final fileName in const [
+          'HEXAGON-NOTICES.txt',
+          'libggml-htp-v79.so',
+          'hexagon-assets.json',
+        ]) {
+          File(
+            path.join(hexAssetsDir.path, fileName),
+          ).copySync(path.join(otherAssetsDir.path, fileName));
+        }
+        resetLlamaCppHexagonRegistrationLatchForTesting();
+        recorder.calls.clear();
+        expect(
+          () => service.loadModel(
+            modelPath,
+            ModelParams(
+              device: ComputeDevice.npu,
+              hexagonAssetsDir: otherAssetsDir.path,
+              numberOfThreads: 2,
+              numberOfThreadsBatch: 2,
+            ),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              contains('different skeleton directory'),
+            ),
+          ),
+        );
+        expect(
+          recorder.calls,
+          isNot(contains('llama_dart_model_load_from_file')),
+        );
+      });
     });
 
     group('loads', () {

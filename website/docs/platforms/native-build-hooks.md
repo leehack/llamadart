@@ -239,7 +239,8 @@ Modules in the pinned bundles:
 
 | Bundle | Modules |
 | --- | --- |
-| `android-arm64`, `android-x64` | `cpu`, `vulkan`, `opencl` |
+| `android-arm64` | `cpu`, `vulkan`, `opencl`, `hexagon` (opt-in, release-gated) |
+| `android-x64` | `cpu`, `vulkan`, `opencl` |
 | `linux-arm64` | `cpu`, `vulkan`, `blas` |
 | `linux-x64` | `cpu`, `vulkan`, `blas`, `cuda`, `hip` |
 | `windows-arm64` | `cpu`, `vulkan`, `blas` |
@@ -252,9 +253,14 @@ in the app manifest ([setup](../getting-started/installation#android-litert-lm-s
 Without it the module cannot load: `ComputeDevice.auto` runs on the CPU or
 another GPU backend, and `ComputeDevice.gpu` with `GpuBackend.opencl` throws.
 ggml-opencl admits only Adreno (and Intel) GPUs; Mali is dropped at
-registration.
+registration. On `android-arm64`, `hexagon` (alias `htp`) is release-gated and
+unpublished in the pinned release: selecting it against any contract 2 release
+without a published `backend-hexagon` sidecar fails closed with
+`NativeHookContractException`. When present in an override or local bundle, DSP
+ELF32 skeletons under `assets/hexagon/` are excluded from `CodeAsset` emission
+and verified against `hexagon-assets.json`; declare `<uses-native-library android:name="libcdsprpc.so" android:required="false"/>` and extract `assets/hexagon/` at runtime ([Android NPU setup](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64)).
 
-Aliases: `vk` for `vulkan`; `ocl` and `open-cl` for `opencl`.
+Aliases: `vk` for `vulkan`; `ocl` and `open-cl` for `opencl`; `htp` for `hexagon`.
 `GpuBackend.metal` still selects Metal at runtime on Apple targets.
 
 Selection rules:

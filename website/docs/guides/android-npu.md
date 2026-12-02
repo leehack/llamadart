@@ -285,6 +285,63 @@ CPU-compatible bundle as a fallback. [Tensor crash investigation][tensor-crash].
 
 [Intel OpenVINO on Windows][openvino] is tracked separately.
 
+## Qualcomm Hexagon HTP for GGUF (Android arm64)
+
+`llama.cpp` supports opt-in Qualcomm Hexagon HTP (`HTP0`) offload on Android arm64 (`android-arm64`) as a release-gated sidecar. No public Hexagon sidecar is published in the pinned `llamadart-native` release yet; requesting `hexagon` against any Contract-2 release without a published Hexagon sidecar fails the build hook with `NativeHookContractException`.
+
+### Requirements and packaging
+
+1. Opt into `hexagon` (alias `htp`) in `hooks.user_defines.llamadart.llamadart_native_backends.platforms.android-arm64`:
+
+```yaml
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_backends:
+        platforms:
+          android-arm64:
+            backends: [vulkan, hexagon]
+```
+
+2. Declare Android's FastRPC library in `android/app/src/main/AndroidManifest.xml`:
+
+```xml
+<uses-native-library android:name="libcdsprpc.so" android:required="false" />
+```
+
+3. Extract the bundled `assets/hexagon/` directory (`hexagon-assets.json`, `HEXAGON-NOTICES.txt`, and `libggml-htp-v*.so` DSP skeletons) into a regular, app-private directory (never APK-backed `!/` paths or symlinks). The Dart build hook excludes DSP ELF32 skeletons from `CodeAsset` emission and verifies `hexagon-assets.json` (`owner_build_identity` and SHA-256 digests).
+
+### Probe and load
+
+```dart
+import 'package:llamadart/llamadart.dart';
+
+Future<void> loadHexagonGguf(String modelPath, String hexagonAssetsDir) async {
+  final probe = await probeLlamaCppHexagon(
+    hexagonAssetsDir: hexagonAssetsDir,
+  );
+  if (!probe.isAvailable) {
+    throw LlamaUnsupportedException(probe.unsupportedReason ?? 'Unavailable');
+  }
+
+  final engine = LlamaEngine(LlamaBackend());
+  try {
+    await engine.setModel(
+      LlamaModel(ModelSource.path(modelPath)),
+      params: LlamaCppModelParams(
+        device: ComputeDevice.npu,
+        hexagonAssetsDir: hexagonAssetsDir,
+      ),
+    );
+  } catch (_) {
+    await engine.dispose();
+    rethrow;
+  }
+}
+```
+
+`LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)` verifies `libllamadart.so` admission/barriers, `libggml-hexagon.so`, `libcdsprpc.so`, skeleton digests, and `owner_build_identity`, configures `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR` once per process before loading `libggml-hexagon.so`, and routes single-device inference exclusively to `HTP0` (`LlamaLoadReport.device == ComputeDevice.npu`, `backendName == 'Hexagon (HTP0)'`). Once a process initializes Hexagon for a directory, switching to another directory returns `LlamaCppHexagonStatus.reinitializationRequired`. SM8650 and SM8750 hardware inference and exit-teardown qualification remain pending until a Hexagon bundle is published ([#2553](https://github.com/leehack/llamadart/issues/2553)).
+
 ### Studio internals
 
 The [standalone Studio APK][studio] bundles and verifies the Tensor Maven

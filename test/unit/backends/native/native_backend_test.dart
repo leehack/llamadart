@@ -12,6 +12,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/worker.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
@@ -365,7 +366,11 @@ void main() {
   group('checkLoad before any download', () {
     void onAbi(Abi abi) {
       debugLiteRtLmAbiOverride = abi;
-      addTearDown(() => debugLiteRtLmAbiOverride = null);
+      debugLlamaCppAbiOverride = abi;
+      addTearDown(() {
+        debugLiteRtLmAbiOverride = null;
+        debugLlamaCppAbiOverride = null;
+      });
     }
 
     Matcher unsupported(String message) => throwsA(
@@ -487,6 +492,42 @@ void main() {
       NativeAutoBackend().checkLoad(
         const LiteRtLmModelParams(device: ComputeDevice.cpu),
         ModelFormat.liteRtLm,
+      );
+      expect(
+        () => NativeAutoBackend().checkLoad(
+          const LlamaCppModelParams(device: ComputeDevice.npu),
+          ModelFormat.gguf,
+        ),
+        unsupported('requires Android arm64 (android_arm64)'),
+      );
+
+      onAbi(Abi.androidArm64);
+      expect(
+        NativeAutoBackend().checkLoad(
+          const LlamaCppModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: '/data/local/hexagon',
+          ),
+          ModelFormat.gguf,
+        ),
+        isNull,
+      );
+      expect(
+        () => NativeAutoBackend().checkLoad(
+          const LlamaCppModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: '/secret/app.apk!/assets/hexagon',
+          ),
+          ModelFormat.gguf,
+        ),
+        unsupported('extract'),
+      );
+      expect(
+        () => NativeAutoBackend().checkLoad(
+          const ModelParams(device: ComputeDevice.npu, gpuDevices: [0]),
+          ModelFormat.gguf,
+        ),
+        unsupported('gpuDevices'),
       );
     });
 
@@ -1199,6 +1240,72 @@ void main() {
       await expectLater(
         engine.generateFromTokens([1, 2]),
         emitsError(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        requests.where(
+          (r) =>
+              r is LiteRtLmGenerateRequest ||
+              r is LiteRtLmGenerateChatRequest ||
+              r is LiteRtLmTokenizeRequest,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'rejects infill completion on a loaded native LiteRT-LM delegate',
+    () async {
+      final requests = <LiteRtLmWorkerRequest>[];
+      final port = ReceivePort();
+      addTearDown(port.close);
+      port.listen((Object? message) {
+        if (message is! LiteRtLmWorkerRequest) return;
+        requests.add(message);
+        if (message is LiteRtLmModelLoadRequest ||
+            message is LiteRtLmContextCreateRequest) {
+          message.sendPort.send(LiteRtLmHandleResponse(1));
+        } else if (message is LiteRtLmJsonSchemaPrepareRequest) {
+          message.sendPort.send(
+            LiteRtLmJsonSchemaAdmissionResponse(thinking: false),
+          );
+        } else if (message is LiteRtLmBundleCapabilitiesRequest) {
+          message.sendPort.send(LiteRtLmBundleCapabilitiesResponse(null));
+        } else if (message is LiteRtLmGenerationControlsRequest) {
+          message.sendPort.send(
+            LiteRtLmGenerationControlsResponse(
+              penalties: false,
+              thinkingBudget: false,
+            ),
+          );
+        } else if (message is LiteRtLmBackendInfoRequest) {
+          message.sendPort.send(LiteRtLmBackendInfoResponse('LiteRT-LM CPU'));
+        } else if (message is LiteRtLmMetadataRequest) {
+          message.sendPort.send(LiteRtLmMetadataResponse({}));
+        } else {
+          message.sendPort.send(LiteRtLmDoneResponse());
+        }
+      });
+      final backend = NativeAutoBackend(
+        liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: port.sendPort),
+      );
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('model.litertlm');
+      expect((await engine.capabilities).runtime, LlamaRuntime.liteRtLm);
+      expect((await engine.capabilities).supportsInfill, isFalse);
+      await expectLater(
+        engine.generateInfill(prefix: 'int a = ', suffix: ';'),
+        emitsError(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        () => backend.generateInfill(
+          1,
+          prefix: 'int a = ',
+          suffix: ';',
+          params: const GenerationParams(),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
       );
       expect(
         requests.where(

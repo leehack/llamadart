@@ -16,6 +16,7 @@ import 'package:llamadart/llamadart.dart'
         LlamaSpeculativeDecodingUnsupportedException;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
@@ -32,6 +33,7 @@ import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/generation_usage.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:llamadart/src/core/models/inference/next_token_scores.dart';
+import 'package:llamadart/src/core/models/model_format.dart';
 import 'package:llamadart/src/core/models/model_load_options.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/config/lora_config.dart';
@@ -123,6 +125,67 @@ void main() {
           ),
         ),
       );
+      expect(harness.received, isEmpty);
+    });
+
+    test('implements BackendLoadCheck for GGUF Hexagon platform and parameter '
+        'gates without starting a worker', () async {
+      addTearDown(() => debugLlamaCppAbiOverride = null);
+      final checks = backend as BackendLoadCheck;
+
+      for (final abi in [Abi.macosArm64, Abi.linuxX64, Abi.androidX64]) {
+        debugLlamaCppAbiOverride = abi;
+        expect(
+          () => checks.checkLoad(
+            const ModelParams(device: ComputeDevice.npu),
+            ModelFormat.gguf,
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+          reason: '$abi',
+        );
+        await expectLater(
+          backend.modelLoad(
+            'ok.gguf',
+            const ModelParams(device: ComputeDevice.npu),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+          reason: 'modelLoad on $abi',
+        );
+      }
+
+      debugLlamaCppAbiOverride = Abi.androidArm64;
+      expect(
+        checks.checkLoad(
+          const LlamaCppModelParams(
+            device: ComputeDevice.npu,
+            hexagonAssetsDir: '/data/local/hexagon',
+          ),
+          ModelFormat.gguf,
+        ),
+        isNull,
+      );
+      for (final bad in [
+        const ModelParams(
+          device: ComputeDevice.npu,
+          hexagonAssetsDir: '/secret/app.apk!/assets/hexagon',
+        ),
+        const ModelParams(device: ComputeDevice.npu, gpuDevices: [0]),
+        const ModelParams(
+          device: ComputeDevice.npu,
+          splitMode: ModelSplitMode.row,
+        ),
+        const ModelParams(
+          device: ComputeDevice.npu,
+          cpuMoeLayers: 1,
+          moeCacheBytes: 1024,
+        ),
+      ]) {
+        expect(
+          () => checks.checkLoad(bad, ModelFormat.gguf),
+          throwsA(isA<LlamaUnsupportedException>()),
+          reason: '$bad',
+        );
+      }
       expect(harness.received, isEmpty);
     });
 

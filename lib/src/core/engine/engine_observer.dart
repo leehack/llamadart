@@ -4,6 +4,7 @@ import '../models/chat/content_part.dart';
 import '../models/inference/embedding.dart';
 import '../models/inference/generation_params.dart';
 import '../models/inference/generation_usage.dart';
+import '../models/inference/infill_request.dart';
 import '../models/inference/model_params.dart';
 import '../models/inference/tool_choice.dart';
 import '../models/tools/tool_definition.dart';
@@ -44,8 +45,9 @@ abstract base class LlamaOperationObserver {
   /// receives it.
   void onChunk(LlamaCompletionChunk chunk) {}
 
-  /// Called with each text piece of a [LlamaTextCompletionOperation] or
-  /// [LlamaTokenCompletionOperation], as the caller receives it.
+  /// Called with each text piece of a [LlamaTextCompletionOperation],
+  /// [LlamaTokenCompletionOperation], or [LlamaInfillOperation], as the caller
+  /// receives it.
   void onText(String text) {}
 
   /// Called once when the operation ends: completed, failed or cancelled.
@@ -162,6 +164,27 @@ final class LlamaTokenCompletionOperation extends LlamaOperation {
     required super.model,
     required super.runtime,
     required this.promptTokenCount,
+    required this.params,
+  }) : super._();
+}
+
+/// A fill-in-the-middle completion: `LlamaEngine.generateInfill`.
+final class LlamaInfillOperation extends LlamaOperation {
+  /// The number of extra context chunks supplied by the caller.
+  final int extraContextCount;
+
+  /// The fill-in-the-middle framing pattern.
+  final LlamaInfillPattern pattern;
+
+  /// The generation parameters.
+  final GenerationParams params;
+
+  /// Creates a [LlamaInfillOperation].
+  const LlamaInfillOperation({
+    required super.model,
+    required super.runtime,
+    required this.extraContextCount,
+    required this.pattern,
     required this.params,
   }) : super._();
 }

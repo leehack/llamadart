@@ -141,12 +141,18 @@ runtime's own reason, such as `LiteRT-LM reported NOT_FOUND (5): ...`. The
 deprecated `liteRtLmBackend` still throws `LlamaModelException` for an unavailable
 GPU backend; catch `LlamaException` to handle both.
 
-For Android NPU, call
+For LiteRT-LM on Android NPU, call
 `probeLiteRtLmNpuDispatch()` to check that the placement ABI and a single
 extracted vendor dispatcher are available. An APK-backed path requires
 `packaging.jniLibs.useLegacyPackaging = true`. An explicit NPU turn also
 requires a compatible model and confirmed participation. See
 [Android NPU diagnostics](../guides/android-npu#diagnose-a-refusal).
+For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, call
+`probeLlamaCppHexagon(hexagonAssetsDir: ...)` to check `libggml-hexagon.so`,
+FastRPC (`libcdsprpc.so`), extracted DSP skeletons + `hexagon-assets.json`,
+and `HTP0` session initialization (and restart the app process before switching
+skeleton directories if it reports `reinitializationRequired`). See
+[Qualcomm Hexagon HTP](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64).
 
 ### `ComputeDevice.gpu is not available ...: llama.cpp's Vulkan backend needs Vulkan 1.2`
 

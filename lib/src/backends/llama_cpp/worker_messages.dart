@@ -10,6 +10,7 @@ import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
+import '../../core/models/inference/infill_request.dart';
 import '../../core/models/inference/next_token_scores.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/chat/content_part.dart';
@@ -110,6 +111,38 @@ class ContextFreeRequest extends WorkerRequest {
   ContextFreeRequest(this.contextHandle, super.sendPort);
 }
 
+/// Fill-in-the-middle input payload sent across the llama.cpp worker isolate.
+final class LlamaCppInfillInput {
+  /// Code preceding the completion span.
+  final String prefix;
+
+  /// Code following the completion span.
+  final String suffix;
+
+  /// Extra file/snippet context prepended before the main FIM prompt.
+  final List<LlamaInfillContextChunk> extraContext;
+
+  /// Optional repository header name emitted with `fim_rep` when present.
+  final String? repositoryName;
+
+  /// Optional current filename header emitted with `fim_sep` when present.
+  final String? filename;
+
+  /// Framing token order.
+  final LlamaInfillPattern pattern;
+
+  /// Creates an immutable infill input payload.
+  LlamaCppInfillInput({
+    required this.prefix,
+    required this.suffix,
+    List<LlamaInfillContextChunk> extraContext =
+        const <LlamaInfillContextChunk>[],
+    this.repositoryName,
+    this.filename,
+    this.pattern = LlamaInfillPattern.prefixSuffixMiddle,
+  }) : extraContext = List<LlamaInfillContextChunk>.unmodifiable(extraContext);
+}
+
 /// Request to generate text.
 class GenerateRequest extends WorkerRequest {
   /// The handle of the context.
@@ -120,6 +153,9 @@ class GenerateRequest extends WorkerRequest {
 
   /// The exact IDs for token prompt requests.
   final List<int>? tokenIds;
+
+  /// The infill input payload for FIM requests.
+  final LlamaCppInfillInput? infill;
 
   /// Generation parameters.
   final GenerationParams params;
@@ -147,7 +183,8 @@ class GenerateRequest extends WorkerRequest {
     this.parts,
     this.chatMediaMarker,
     this.countPromptTokensInPenalties = false,
-  }) : tokenIds = null;
+  }) : tokenIds = null,
+       infill = null;
 
   /// Creates a request with exact token IDs and no media parts.
   GenerateRequest.fromTokens(
@@ -157,6 +194,20 @@ class GenerateRequest extends WorkerRequest {
     this.cancelTokenAddress,
     super.sendPort,
   ) : prompt = null,
+      infill = null,
+      parts = null,
+      chatMediaMarker = null,
+      countPromptTokensInPenalties = false;
+
+  /// Creates a fill-in-the-middle infill completion request.
+  GenerateRequest.infill(
+    this.contextHandle,
+    LlamaCppInfillInput this.infill,
+    this.params,
+    this.cancelTokenAddress,
+    super.sendPort,
+  ) : prompt = null,
+      tokenIds = null,
       parts = null,
       chatMediaMarker = null,
       countPromptTokensInPenalties = false;
