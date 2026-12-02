@@ -39,7 +39,13 @@ const _symbols = [
 
 const _drySymbol = 'llama_dart_sampler_init_dry';
 const _grammarTopKSymbol = 'llama_dart_sampler_init_grammar_top_k';
-const _allSymbols = [..._symbols, _drySymbol, _grammarTopKSymbol];
+const _grammarTopKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+const _allSymbols = [
+  ..._symbols,
+  _drySymbol,
+  _grammarTopKSymbol,
+  _grammarTopKPSymbol,
+];
 
 final _statusException = llama_dart_status.LLAMA_DART_STATUS_EXCEPTION.value;
 
@@ -87,6 +93,7 @@ void main() {
       expect(api, isNotNull);
       expect(api!.samplerInitDry, isNull);
       expect(api.samplerInitGrammarTopK, isNotNull);
+      expect(api.samplerInitGrammarTopKP, isNotNull);
       expect(
         NativeBarrierApi.tryResolve(
           isWindows: false,
@@ -106,6 +113,21 @@ void main() {
 
       expect(api, isNotNull);
       expect(api!.samplerInitGrammarTopK, isNull);
+      expect(api.samplerInitGrammarTopKP, isNotNull);
+      expect(api.samplerInitDry, isNotNull);
+    });
+
+    test('a runtime without grammar top-k-p keeps the rest of the barrier', () {
+      final api = NativeBarrierApi.tryResolve(
+        isWindows: false,
+        symbol: (name) => name == _grammarTopKPSymbol
+            ? throw ArgumentError("Couldn't resolve native function '$name'")
+            : Pointer.fromAddress(0x1000),
+      );
+
+      expect(api, isNotNull);
+      expect(api!.samplerInitGrammarTopKP, isNull);
+      expect(api.samplerInitGrammarTopK, isNotNull);
       expect(api.samplerInitDry, isNotNull);
     });
 
@@ -146,6 +168,8 @@ void main() {
               0,
             ),
         _grammarTopKSymbol: () => api.samplerInitGrammarTopK!(nullptr, 1),
+        _grammarTopKPSymbol: () =>
+            api.samplerInitGrammarTopKP!(nullptr, 1, 1.0, 0.0, 1),
         _drySymbol: () => api.samplerInitDry!(nullptr, 0, 0, 0, 0, nullptr, 0),
         'llama_dart_tokenize': () =>
             api.tokenize(nullptr, nullptr, 0, nullptr, 0, false, false),
@@ -392,6 +416,25 @@ void main() {
         ),
       );
     });
+
+    test('grammar top-k-p wrapper is resolved and turns invalid arguments '
+        'into a typed error', () {
+      expect(barrier.samplerInitGrammarTopKP, isNotNull);
+      expect(calls.samplerInitGrammarTopKP, isNotNull);
+      expect(
+        () => calls.samplerInitGrammarTopKP!(nullptr, 1, 1.0, 0.0, 1),
+        throwsA(
+          isA<LlamaInferenceException>()
+              .having(
+                (e) => e.message,
+                'message',
+                'llama.cpp raised an exception in '
+                    'llama_dart_sampler_init_grammar_top_k_p.',
+              )
+              .having((e) => e.details, 'details', isNotEmpty),
+        ),
+      );
+    });
   });
 
   group('NativeCallFailures', () {
@@ -573,6 +616,19 @@ final class _RecordingExports {
         >.isolateLocal(
           (Pointer<llama_sampler> _, int _) =>
               _record(_grammarTopKSymbol, nullptr.cast<llama_sampler>()),
+        ),
+    _grammarTopKPSymbol:
+        NativeCallable<
+          Pointer<llama_sampler> Function(
+            Pointer<llama_sampler>,
+            Int32,
+            Float,
+            Float,
+            Size,
+          )
+        >.isolateLocal(
+          (Pointer<llama_sampler> _, int _, double _, double _, int _) =>
+              _record(_grammarTopKPSymbol, nullptr.cast<llama_sampler>()),
         ),
     'llama_dart_sampler_init_dry':
         NativeCallable<

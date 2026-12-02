@@ -245,15 +245,14 @@ modalities and speculative strategies before offering them.
   DRY window and temperature. If those bounds cannot guarantee a finite
   candidate, generation throws `LlamaArgumentException` before decoding.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
-- Native llama.cpp checks a shortlist for eligible strict grammars with at
-  least 131,072 vocabulary tokens when the runtime exports the wrapper from
-  v1.1.0-3. With `temp <= 0` and typical sampling, XTC and dynamic temperature
-  disabled, it checks only the highest-logit candidate at any `topK`. Other
-  eligible requests use the ordinary shortlist for `topK` 1–64. Grammar falls
-  back to the full vocabulary when certification fails. For structured output
-  on large vocabularies, prefer `temp: 0` when deterministic generation is
-  acceptable. Structural JSON positions often admit too few candidates to
-  certify a stochastic `topK > 1` shortlist.
+- Native llama.cpp checks candidates progressively for eligible strict grammars
+  with >= 131,072 vocab tokens (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw
+  grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
+  it checks the highest-logit candidate at any `topK` before progressive
+  fallback. Stochastic requests with `topK` `1..128` and/or `topP` in `(0, 1)`
+  (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
+  progressively on `v1.1.0-5` (`topK` `1..64` on `v1.1.0-3`), keeping bit-exact
+  seeded parity and falling back to full scan for `topK > 128` or un-truncated.
 - Check `(await engine.capabilities).supportsTokenLogprobs` before setting
   `GenerationParams(topLogprobs: n)` (0 to 20) on native llama.cpp. They are
   raw-distribution values, before logit bias, penalties, grammar and

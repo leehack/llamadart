@@ -8528,35 +8528,12 @@ class LlamaCppService {
       grammarSampler = nullptr;
       llama_sampler_chain_add(sampler, budgetSampler);
     } else if (grammarSampler != nullptr) {
-      final wrapGrammar = _calls.samplerInitGrammarTopK;
-      // A greedy tail that cannot reorder or drop the best candidate selects
-      // it whatever top-k keeps, so certifying that one candidate is enough.
-      final selectsBestCandidate =
-          params.temp <= 0 &&
-          params.typicalP >= 1 &&
-          params.xtcProbability <= 0 &&
-          params.dynatempRange <= 0;
-      // The wrapper certifies candidates only for the immediate next top-k.
-      if (wrapGrammar != null &&
-          !params.grammarLazy &&
-          vocabSize >= 128 * 1024 &&
-          (selectsBestCandidate || (params.topK >= 1 && params.topK <= 64)) &&
-          params.dryMultiplier == 0 &&
-          params.topNSigma <= 0 &&
-          params.mirostat == 0 &&
-          params.topLogprobs == null &&
-          !params.isSpeculativeDecodingEnabled) {
-        try {
-          grammarSampler = wrapGrammar(
-            grammarSampler,
-            selectsBestCandidate ? 1 : params.topK,
-          );
-        } on LlamaException {
-          llama_sampler_free(grammarSampler);
-          _freeSamplerChain(sampler);
-          rethrow;
-        }
-      }
+      grammarSampler = _wrapStrictGrammarSampler(
+        grammarSampler,
+        sampler,
+        params,
+        vocabSize,
+      );
       llama_sampler_chain_add(sampler, grammarSampler);
     }
 
@@ -8709,6 +8686,92 @@ class LlamaCppService {
     }
 
     return sampler;
+  }
+
+  Pointer<llama_sampler> _wrapStrictGrammarSampler(
+    Pointer<llama_sampler> grammarSampler,
+    Pointer<llama_sampler> chain,
+    GenerationParams params,
+    int vocabSize,
+  ) {
+    if (params.grammarLazy ||
+        vocabSize < 128 * 1024 ||
+        params.dryMultiplier != 0 ||
+        params.topNSigma > 0 ||
+        params.mirostat != 0 ||
+        params.topLogprobs != null ||
+        params.isSpeculativeDecodingEnabled) {
+      return grammarSampler;
+    }
+    // A greedy tail that cannot reorder or drop the best candidate selects
+    // it whatever top-k keeps, so certifying that one candidate is enough.
+    final selectsBestCandidate =
+        params.temp <= 0 &&
+        params.typicalP >= 1 &&
+        params.xtcProbability <= 0 &&
+        params.dynatempRange <= 0;
+
+    final wrapTopKP = _calls.samplerInitGrammarTopKP;
+    if (wrapTopKP != null) {
+      final spec = _resolveTopKPSpec(
+        params,
+        selectsBestCandidate: selectsBestCandidate,
+      );
+      if (spec == null) {
+        return grammarSampler;
+      }
+      try {
+        return wrapTopKP(grammarSampler, spec.topK, spec.topP, spec.minP, 1);
+      } on LlamaException {
+        llama_sampler_free(grammarSampler);
+        _freeSamplerChain(chain);
+        rethrow;
+      }
+    }
+
+    final wrapTopK = _calls.samplerInitGrammarTopK;
+    // The legacy wrapper certifies candidates only for the immediate next top-k.
+    if (wrapTopK != null &&
+        (selectsBestCandidate || (params.topK >= 1 && params.topK <= 64))) {
+      try {
+        return wrapTopK(grammarSampler, selectsBestCandidate ? 1 : params.topK);
+      } on LlamaException {
+        llama_sampler_free(grammarSampler);
+        _freeSamplerChain(chain);
+        rethrow;
+      }
+    }
+    return grammarSampler;
+  }
+
+  ({int topK, double topP, double minP})? _resolveTopKPSpec(
+    GenerationParams params, {
+    required bool selectsBestCandidate,
+  }) {
+    if (selectsBestCandidate) {
+      return (topK: 1, topP: 1.0, minP: 0.0);
+    }
+    final topK = params.topK > 0 ? params.topK : 0;
+    // Upstream top-k uses bucket sort above 128, so the wrapper falls back.
+    if (topK > 128) {
+      return null;
+    }
+    // Disallow tail certification when typical runs between top-k and top-p.
+    if (params.typicalP < 1) {
+      return topK >= 1 ? (topK: topK, topP: 1.0, minP: 0.0) : null;
+    }
+    final topP32 = _float32(params.topP);
+    final minP32 = _float32(params.minP);
+    final validMinP = minP32 > 0 && minP32 <= 1 ? minP32 : 0.0;
+    if (topP32 > 0 && topP32 < 1) {
+      return (topK: topK, topP: topP32, minP: validMinP);
+    }
+    if (topP32 >= 1) {
+      return topK >= 1 ? (topK: topK, topP: 1.0, minP: validMinP) : null;
+    }
+    // Non-positive or non-finite topP truncates upstream to min_keep before
+    // min-p runs; keep only Cert 1A (top-k) rather than certifying min-p.
+    return topK >= 1 ? (topK: topK, topP: 1.0, minP: 0.0) : null;
   }
 
   /// Helper: Runs the main inference loop and yields tokens.

@@ -4,6 +4,7 @@ library;
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:mirrors';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
@@ -16,8 +17,10 @@ import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
 
-const _symbol = 'llama_dart_sampler_init_grammar_top_k';
-const _wrapperName = 'llamadart-grammar-top-k';
+const _topKSymbol = 'llama_dart_sampler_init_grammar_top_k';
+const _topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+const _topKWrapperName = 'llamadart-grammar-top-k';
+const _topKPWrapperName = 'llamadart-grammar-top-k-p';
 const _minVocab = 128 * 1024;
 const _params = GenerationParams(grammar: 'root ::= "a"', topK: 1, temp: 0);
 const _modelParams = ModelParams(
@@ -25,23 +28,58 @@ const _modelParams = ModelParams(
   preferredBackend: GpuBackend.cpu,
 );
 
-typedef _WrapNative =
+typedef _WrapTopKNative =
     Pointer<llama_sampler> Function(Pointer<llama_sampler>, Int32);
+typedef _WrapTopKPNative =
+    Pointer<llama_sampler> Function(
+      Pointer<llama_sampler>,
+      Int32,
+      Float,
+      Float,
+      Size,
+    );
 typedef _FreeNative = Void Function(Pointer<llama_sampler>);
+typedef _TopKPCall = ({int topK, double topP, double minP, int minKeep});
 
 void main() {
   late Directory directory;
   late String path;
   late final Pointer<llama_sampler> Function(Pointer<llama_sampler>, int)
-  nativeWrap;
+  nativeWrapTopK;
+  late final Pointer<llama_sampler> Function(
+    Pointer<llama_sampler>,
+    int,
+    double,
+    double,
+    int,
+  )
+  nativeWrapTopKP;
 
   setUpAll(() {
     LlamaCppService().initializeBackend();
-    nativeWrap =
-        NativeBarrierApi.symbolAddress(_symbol, isWindows: Platform.isWindows)
-            .cast<NativeFunction<_WrapNative>>()
+    nativeWrapTopK =
+        NativeBarrierApi.symbolAddress(
+              _topKSymbol,
+              isWindows: Platform.isWindows,
+            )
+            .cast<NativeFunction<_WrapTopKNative>>()
             .asFunction<
               Pointer<llama_sampler> Function(Pointer<llama_sampler>, int)
+            >();
+    nativeWrapTopKP =
+        NativeBarrierApi.symbolAddress(
+              _topKPSymbol,
+              isWindows: Platform.isWindows,
+            )
+            .cast<NativeFunction<_WrapTopKPNative>>()
+            .asFunction<
+              Pointer<llama_sampler> Function(
+                Pointer<llama_sampler>,
+                int,
+                double,
+                double,
+                int,
+              )
             >();
     directory = Directory.systemTemp.createTempSync('llamadart_grammar_top_k_');
     path = writeSyntheticLlamaGguf('${directory.path}/model.gguf').path;
@@ -49,17 +87,23 @@ void main() {
   tearDownAll(() => directory.deleteSync(recursive: true));
 
   LlamaCppService serviceWith({
-    Pointer<NativeType>? wrap,
-    bool missing = false,
+    Pointer<NativeType>? wrapTopKP,
+    Pointer<NativeType>? wrapTopK,
+    bool missingTopKP = false,
+    bool missingTopK = false,
   }) {
     final isWindows = Platform.isWindows;
     final exit = ExitTeardownApi.tryResolve(isWindows: isWindows)!;
     final barrier = NativeBarrierApi.tryResolve(
       isWindows: isWindows,
       symbol: (name) {
-        if (name == _symbol) {
-          if (missing) throw ArgumentError.value(name, 'name', 'missing');
-          if (wrap != null) return wrap;
+        if (name == _topKPSymbol) {
+          if (missingTopKP) throw ArgumentError.value(name, 'name', 'missing');
+          if (wrapTopKP != null) return wrapTopKP;
+        }
+        if (name == _topKSymbol) {
+          if (missingTopK) throw ArgumentError.value(name, 'name', 'missing');
+          if (wrapTopK != null) return wrapTopK;
         }
         return NativeBarrierApi.symbolAddress(name, isWindows: isWindows);
       },
@@ -135,14 +179,60 @@ void main() {
   for (final (label, params, vocabSize, usesWrapper) in [
     ('greedy K=1', _params, _minVocab, true),
     (
+      'Studio Gemma 4 stochastic K=64 P=0.95',
+      _params.copyWith(
+        topK: 64,
+        topP: 0.95,
+        minP: 0.0,
+        temp: 1.0,
+        penalty: 1.0,
+      ),
+      _minVocab,
+      true,
+    ),
+    (
       'seeded K=64 with bias and penalties',
       _params.copyWith(topK: 64, temp: 0.8, seed: 7, logitBias: {22: 1}),
       _minVocab,
       true,
     ),
+    (
+      'disabled top-k with topP < 1',
+      _params.copyWith(topK: 0, topP: 0.95, minP: 0.0, temp: 0.8),
+      _minVocab,
+      true,
+    ),
+    (
+      'K=65 with topP < 1',
+      _params.copyWith(topK: 65, topP: 0.95, minP: 0.0, temp: 0.8),
+      _minVocab,
+      true,
+    ),
+    (
+      'K=128 with topP < 1',
+      _params.copyWith(topK: 128, topP: 0.95, minP: 0.0, temp: 0.8),
+      _minVocab,
+      true,
+    ),
+    (
+      'K=129 stochastic',
+      _params.copyWith(topK: 129, topP: 0.95, minP: 0.0, temp: 0.8),
+      _minVocab,
+      false,
+    ),
+    (
+      'pure un-truncated stochastic',
+      _params.copyWith(topK: 0, topP: 1.0, minP: 0.0, temp: 0.8),
+      _minVocab,
+      false,
+    ),
+    (
+      'topK=0 minP-only stochastic',
+      _params.copyWith(topK: 0, topP: 1.0, minP: 0.05, temp: 0.8),
+      _minVocab,
+      false,
+    ),
     ('vocabulary below the floor', _params, _minVocab - 1, false),
-    ('disabled top-k', _params.copyWith(topK: 0, temp: 0.8), _minVocab, false),
-    ('K=65', _params.copyWith(topK: 65, temp: 0.8), _minVocab, false),
     ('plain text', const GenerationParams(topK: 1, temp: 0), _minVocab, false),
     (
       'lazy flag without triggers',
@@ -199,11 +289,12 @@ void main() {
       );
       try {
         final names = _names(sampler);
-        expect(names.contains(_wrapperName), usesWrapper);
+        expect(names.contains(_topKPWrapperName), usesWrapper);
+        expect(names, isNot(contains(_topKWrapperName)));
         if (usesWrapper) {
-          final grammar = names.indexOf(_wrapperName);
+          final grammar = names.indexOf(_topKPWrapperName);
           expect(names[grammar - 1], 'logit-bias');
-          expect(names[grammar + 1], 'top-k');
+          expect(names[grammar + 1], params.topK <= 0 ? '?top-k' : 'top-k');
         } else if (params.grammar != null && params.thinkingBudget == null) {
           expect(names, contains('grammar'));
         }
@@ -213,48 +304,217 @@ void main() {
     });
   }
 
-  for (final (label, params, expectedTopK) in [
-    ('topK: 40', _params.copyWith(topK: 40), [1]),
-    ('topK: 0', _params.copyWith(topK: 0), [1]),
-    ('topK: 65', _params.copyWith(topK: 65), [1]),
-    ('topK: 1', _params, [1]),
-    ('temp: 0.01', _params.copyWith(topK: 40, temp: 0.01), [40]),
-    ('temp: 0.1', _params.copyWith(topK: 40, temp: 0.1), [40]),
-    ('temp: 0.8', _params.copyWith(topK: 40, temp: 0.8), [40]),
-    ('typicalP: 0.9', _params.copyWith(topK: 40, typicalP: 0.9), [40]),
-    (
-      'xtcProbability: 0.5',
-      _params.copyWith(topK: 40, xtcProbability: 0.5),
-      [40],
-    ),
-    (
-      'dynatempRange: 0.5',
-      _params.copyWith(topK: 40, dynatempRange: 0.5),
-      [40],
-    ),
-    (
-      'topK: 0, typicalP: 0.9',
-      _params.copyWith(topK: 0, typicalP: 0.9),
-      <int>[],
-    ),
-  ]) {
-    test('grammar wrapper shortlist for $label', () {
+  for (final (label, params, expectedCalls)
+      in <(String, GenerationParams, List<_TopKPCall>)>[
+        (
+          'greedy topK: 40',
+          _params.copyWith(topK: 40),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy topK: 0',
+          _params.copyWith(topK: 0),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy topK: 65',
+          _params.copyWith(topK: 65),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy topK: 200 with topP/minP',
+          _params.copyWith(topK: 200, topP: 0.95, minP: 0.05),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy topK: 40 with out-of-range topP/minP',
+          _params.copyWith(topK: 40, topP: 0.0, minP: 1.5),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy topK: 1',
+          _params,
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'Studio Gemma 4 stochastic preset',
+          _params.copyWith(
+            topK: 64,
+            topP: 0.95,
+            minP: 0.0,
+            temp: 1.0,
+            penalty: 1.0,
+          ),
+          [(topK: 64, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'temp: 0.01',
+          _params.copyWith(topK: 40, topP: 0.95, minP: 0.05, temp: 0.01),
+          [(topK: 40, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'temp: 0.1',
+          _params.copyWith(topK: 40, topP: 0.95, minP: 0.05, temp: 0.1),
+          [(topK: 40, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'temp: 0.8',
+          _params.copyWith(topK: 40, topP: 0.95, minP: 0.05, temp: 0.8),
+          [(topK: 40, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 0 with topP < 1',
+          _params.copyWith(topK: 0, topP: 0.95, minP: 0.05, temp: 0.8),
+          [(topK: 0, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 65 with topP < 1',
+          _params.copyWith(topK: 65, topP: 0.95, minP: 0.0, temp: 0.8),
+          [(topK: 65, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 128 with topP < 1',
+          _params.copyWith(topK: 128, topP: 0.95, minP: 0.0, temp: 0.8),
+          [(topK: 128, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 129 exceeds native cap',
+          _params.copyWith(topK: 129, topP: 0.95, minP: 0.0, temp: 0.8),
+          [],
+        ),
+        (
+          'stochastic topK: 40 with topP: 1.0 and minP: 0.05',
+          _params.copyWith(topK: 40, topP: 1.0, minP: 0.05, temp: 0.8),
+          [(topK: 40, topP: 1.0, minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 40 with topP: 1.0 and minP: 0.0',
+          _params.copyWith(topK: 40, topP: 1.0, minP: 0.0, temp: 0.8),
+          [(topK: 40, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 0 with topP: 1.0 and minP: 0.05',
+          _params.copyWith(topK: 0, topP: 1.0, minP: 0.05, temp: 0.8),
+          [],
+        ),
+        (
+          'stochastic topK: 0 with topP: 1.0 and minP: 0.0',
+          _params.copyWith(topK: 0, topP: 1.0, minP: 0.0, temp: 0.8),
+          [],
+        ),
+        (
+          'stochastic topK: 40 with topP: 0.0 and minP: 0.05',
+          _params.copyWith(topK: 40, topP: 0.0, minP: 0.05, temp: 0.8),
+          [(topK: 40, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 0 with topP: 0.0 and minP: 0.05',
+          _params.copyWith(topK: 0, topP: 0.0, minP: 0.05, temp: 0.8),
+          [],
+        ),
+        (
+          'stochastic topK: 40 with out-of-range topP > 1 and minP > 1',
+          _params.copyWith(topK: 40, topP: 1.5, minP: 1.5, temp: 0.8),
+          [(topK: 40, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 40 with subnormal topP rounding to 0 in float32',
+          _params.copyWith(topK: 40, topP: 1e-46, minP: 0.0, temp: 0.8),
+          [(topK: 40, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy with typicalP: 0.9',
+          _params.copyWith(topK: 40, topP: 0.95, minP: 0.05, typicalP: 0.9),
+          [(topK: 40, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic with typicalP: 0.9',
+          _params.copyWith(
+            topK: 64,
+            topP: 0.95,
+            minP: 0.05,
+            temp: 0.8,
+            typicalP: 0.9,
+          ),
+          [(topK: 64, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'topK: 0, typicalP: 0.9, temp: 0',
+          _params.copyWith(topK: 0, topP: 0.95, typicalP: 0.9),
+          [],
+        ),
+        (
+          'topK: 0, typicalP: 0.9, temp: 0.8',
+          _params.copyWith(topK: 0, topP: 0.95, temp: 0.8, typicalP: 0.9),
+          [],
+        ),
+        (
+          'topK: 129, typicalP: 0.9',
+          _params.copyWith(topK: 129, topP: 0.95, temp: 0.8, typicalP: 0.9),
+          [],
+        ),
+        (
+          'xtcProbability: 0.5',
+          _params.copyWith(
+            topK: 40,
+            topP: 0.95,
+            minP: 0.05,
+            xtcProbability: 0.5,
+          ),
+          [(topK: 40, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'dynatempRange: 0.5',
+          _params.copyWith(
+            topK: 40,
+            topP: 0.95,
+            minP: 0.05,
+            dynatempRange: 0.5,
+          ),
+          [(topK: 40, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
+        ),
+      ]) {
+    test('top-k-p grammar wrapper arguments for $label', () {
+      final receivedTopKP = <_TopKPCall>[];
       final receivedTopK = <int>[];
-      final wrap = NativeCallable<_WrapNative>.isolateLocal((
+      final wrapTopKP = NativeCallable<_WrapTopKPNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+        int topK,
+        double topP,
+        double minP,
+        int minKeep,
+      ) {
+        receivedTopKP.add((
+          topK: topK,
+          topP: topP,
+          minP: minP,
+          minKeep: minKeep,
+        ));
+        return nativeWrapTopKP(grammar, topK, topP, minP, minKeep);
+      });
+      final wrapTopK = NativeCallable<_WrapTopKNative>.isolateLocal((
         Pointer<llama_sampler> grammar,
         int topK,
       ) {
         receivedTopK.add(topK);
-        return nativeWrap(grammar, topK);
+        return nativeWrapTopK(grammar, topK);
       });
-      addTearDown(wrap.close);
-      final service = serviceWith(wrap: wrap.nativeFunction);
+      addTearDown(() {
+        wrapTopKP.close();
+        wrapTopK.close();
+      });
+      final service = serviceWith(
+        wrapTopKP: wrapTopKP.nativeFunction,
+        wrapTopK: wrapTopK.nativeFunction,
+      );
       final sampler = chain(service, loadVocab(service), params);
       try {
-        expect(receivedTopK, expectedTopK);
+        expect(receivedTopK, isEmpty);
+        expect(receivedTopKP, expectedCalls);
         final names = _names(sampler);
-        final grammar = expectedTopK.isEmpty ? 'grammar' : _wrapperName;
+        final grammar = expectedCalls.isEmpty ? 'grammar' : _topKPWrapperName;
         expect(names, contains(grammar));
+        expect(names, isNot(contains(_topKWrapperName)));
         // llama.cpp installs a named no-op sampler when top-k is disabled.
         expect(
           names[names.indexOf(grammar) + 1],
@@ -266,77 +526,190 @@ void main() {
     });
   }
 
-  test('a missing export keeps grammar immediately before top-k', () {
-    final service = serviceWith(missing: true);
-    final sampler = chain(service, loadVocab(service), _params);
-    try {
-      final names = _names(sampler);
-      expect(names, containsAllInOrder(['grammar', 'top-k']));
-      expect(names, isNot(contains(_wrapperName)));
-    } finally {
-      _invoke<void>(service, '_freeSamplerChain', [sampler]);
-    }
-  });
+  for (final (label, params, expectedTopK) in [
+    ('greedy topK: 40', _params.copyWith(topK: 40, topP: 0.95), [1]),
+    ('greedy topK: 0', _params.copyWith(topK: 0, topP: 0.95), [1]),
+    ('greedy topK: 65', _params.copyWith(topK: 65, topP: 0.95), [1]),
+    (
+      'stochastic topK: 64',
+      _params.copyWith(topK: 64, topP: 0.95, temp: 0.8),
+      [64],
+    ),
+    (
+      'stochastic typicalP: 0.9 topK: 40',
+      _params.copyWith(topK: 40, topP: 0.95, temp: 0.8, typicalP: 0.9),
+      [40],
+    ),
+    (
+      'stochastic topK: 0',
+      _params.copyWith(topK: 0, topP: 0.95, temp: 0.8),
+      <int>[],
+    ),
+    (
+      'stochastic topK: 65',
+      _params.copyWith(topK: 65, topP: 0.95, temp: 0.8),
+      <int>[],
+    ),
+  ]) {
+    test('falls back to legacy top-k when top-k-p is missing for $label', () {
+      final receivedTopK = <int>[];
+      final wrapTopK = NativeCallable<_WrapTopKNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+        int topK,
+      ) {
+        receivedTopK.add(topK);
+        return nativeWrapTopK(grammar, topK);
+      });
+      addTearDown(wrapTopK.close);
+      final service = serviceWith(
+        wrapTopK: wrapTopK.nativeFunction,
+        missingTopKP: true,
+      );
+      final sampler = chain(service, loadVocab(service), params);
+      try {
+        expect(receivedTopK, expectedTopK);
+        final names = _names(sampler);
+        final grammar = expectedTopK.isEmpty ? 'grammar' : _topKWrapperName;
+        expect(names, contains(grammar));
+        expect(names, isNot(contains(_topKPWrapperName)));
+        expect(
+          names[names.indexOf(grammar) + 1],
+          params.topK <= 0 ? '?top-k' : 'top-k',
+        );
+      } finally {
+        _invoke<void>(service, '_freeSamplerChain', [sampler]);
+      }
+    });
+  }
 
-  for (final rejected in [false, true]) {
-    test(
-      'grammar is freed exactly once when the wrapper is ${rejected ? 'rejected' : 'owned by the chain'}',
-      () {
-        final iface = calloc<llama_sampler_i>();
-        var frees = 0;
-        late Pointer<llama_sampler_i> original;
-        final free = NativeCallable<_FreeNative>.isolateLocal((
-          Pointer<llama_sampler> grammar,
-        ) {
-          frees++;
-          final originalFree = original.ref.free
-              .asFunction<void Function(Pointer<llama_sampler>)>();
-          grammar.ref.iface = original;
-          originalFree(grammar);
-        });
-        final receivedTopK = <int>[];
-        final wrap = NativeCallable<_WrapNative>.isolateLocal((
-          Pointer<llama_sampler> grammar,
-          int topK,
-        ) {
-          receivedTopK.add(topK);
-          original = grammar.ref.iface;
-          iface.ref = original.ref;
-          iface.ref.free = free.nativeFunction;
-          grammar.ref.iface = iface;
-          return nativeWrap(grammar, rejected ? 0 : topK);
-        });
-        addTearDown(() {
-          wrap.close();
-          free.close();
-          calloc.free(iface);
-        });
-        final service = serviceWith(wrap: wrap.nativeFunction);
-        final vocab = loadVocab(service);
-        final before = IsolateShutdownReleases.current.debugHeldForTesting;
-        final params = _params.copyWith(topK: 64, temp: 0.8);
-        if (rejected) {
-          expect(
-            () => chain(service, vocab, params),
-            throwsA(
-              isA<LlamaInferenceException>().having(
-                (e) => e.details,
-                'native error',
-                contains('Strict grammar and top-k in [1, 64] required'),
-              ),
-            ),
+  for (final (label, params) in [
+    ('greedy', _params),
+    ('stochastic K=64', _params.copyWith(topK: 64, topP: 0.95, temp: 0.8)),
+  ]) {
+    test('missing both grammar wrappers keeps grammar immediately before top-k '
+        '($label)', () {
+      final service = serviceWith(missingTopKP: true, missingTopK: true);
+      final sampler = chain(service, loadVocab(service), params);
+      try {
+        final names = _names(sampler);
+        expect(names, containsAllInOrder(['grammar', 'top-k']));
+        expect(names, isNot(contains(_topKWrapperName)));
+        expect(names, isNot(contains(_topKPWrapperName)));
+      } finally {
+        _invoke<void>(service, '_freeSamplerChain', [sampler]);
+      }
+    });
+  }
+
+  for (final useTopKP in [true, false]) {
+    for (final rejected in [false, true]) {
+      final wrapperLabel = useTopKP ? 'top-k-p' : 'legacy top-k';
+      final outcomeLabel = rejected ? 'rejected' : 'owned by the chain';
+      test(
+        'grammar is freed exactly once when $wrapperLabel is $outcomeLabel',
+        () {
+          final iface = calloc<llama_sampler_i>();
+          var frees = 0;
+          late Pointer<llama_sampler_i> original;
+          final free = NativeCallable<_FreeNative>.isolateLocal((
+            Pointer<llama_sampler> grammar,
+          ) {
+            frees++;
+            final originalFree = original.ref.free
+                .asFunction<void Function(Pointer<llama_sampler>)>();
+            grammar.ref.iface = original;
+            originalFree(grammar);
+          });
+          final receivedTopK = <int>[];
+          final receivedTopKP = <_TopKPCall>[];
+          final wrapTopKP = NativeCallable<_WrapTopKPNative>.isolateLocal((
+            Pointer<llama_sampler> grammar,
+            int topK,
+            double topP,
+            double minP,
+            int minKeep,
+          ) {
+            receivedTopKP.add((
+              topK: topK,
+              topP: topP,
+              minP: minP,
+              minKeep: minKeep,
+            ));
+            original = grammar.ref.iface;
+            iface.ref = original.ref;
+            iface.ref.free = free.nativeFunction;
+            grammar.ref.iface = iface;
+            return nativeWrapTopKP(
+              grammar,
+              topK,
+              rejected ? 0.0 : topP,
+              minP,
+              minKeep,
+            );
+          });
+          final wrapTopK = NativeCallable<_WrapTopKNative>.isolateLocal((
+            Pointer<llama_sampler> grammar,
+            int topK,
+          ) {
+            receivedTopK.add(topK);
+            original = grammar.ref.iface;
+            iface.ref = original.ref;
+            iface.ref.free = free.nativeFunction;
+            grammar.ref.iface = iface;
+            return nativeWrapTopK(grammar, rejected ? 0 : topK);
+          });
+          addTearDown(() {
+            wrapTopKP.close();
+            wrapTopK.close();
+            free.close();
+            calloc.free(iface);
+          });
+          final service = serviceWith(
+            wrapTopKP: wrapTopKP.nativeFunction,
+            wrapTopK: wrapTopK.nativeFunction,
+            missingTopKP: !useTopKP,
           );
-        } else {
-          final sampler = chain(service, vocab, params);
-          _invoke<void>(service, '_freeSamplerChain', [sampler]);
-        }
-        expect(receivedTopK, [64]);
-        expect(frees, 1);
-        expect(IsolateShutdownReleases.current.debugHeldForTesting, before);
-      },
-    );
+          final vocab = loadVocab(service);
+          final before = IsolateShutdownReleases.current.debugHeldForTesting;
+          final params = _params.copyWith(topK: 64, topP: 0.95, temp: 0.8);
+          if (rejected) {
+            expect(
+              () => chain(service, vocab, params),
+              throwsA(
+                isA<LlamaInferenceException>().having(
+                  (e) => e.details,
+                  'native error',
+                  contains(
+                    useTopKP
+                        ? 'Strict grammar and valid top-k, top-p, min-p and '
+                              'min-keep required'
+                        : 'Strict grammar and top-k in [1, 64] required',
+                  ),
+                ),
+              ),
+            );
+          } else {
+            final sampler = chain(service, vocab, params);
+            _invoke<void>(service, '_freeSamplerChain', [sampler]);
+          }
+          if (useTopKP) {
+            expect(receivedTopKP, [
+              (topK: 64, topP: _f32(0.95), minP: 0.0, minKeep: 1),
+            ]);
+            expect(receivedTopK, isEmpty);
+          } else {
+            expect(receivedTopK, [64]);
+            expect(receivedTopKP, isEmpty);
+          }
+          expect(frees, 1);
+          expect(IsolateShutdownReleases.current.debugHeldForTesting, before);
+        },
+      );
+    }
   }
 }
+
+double _f32(double value) => (Float32List(1)..[0] = value)[0];
 
 List<String> _names(Pointer<llama_sampler> sampler) => [
   for (var i = 0; i < llama_sampler_chain_n(sampler); i++)

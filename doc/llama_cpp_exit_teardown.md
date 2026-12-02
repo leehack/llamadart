@@ -101,13 +101,15 @@ barrier then stays and only that call falls back to upstream
 `llama_sampler_init_dry`, with the behavior it had before: an exception ends
 the process and teardown does not wait for it. See "C++ exceptions".
 
-`llama_dart_sampler_init_grammar_top_k` (`v1.1.0-3`) wraps the existing strict
-grammar through `LlamaCppObjectCalls` immediately before ordinary top-k.
-A runtime without the export keeps the original grammar sampler and the rest
-of the barrier. The wrapper takes ownership on success. On failure Dart reads
-the native error synchronously, then frees the untransferred grammar and the
-sampler chain. The chain owns the wrapper after insertion and frees it on
-normal completion or cancellation.
+`llama_dart_sampler_init_grammar_top_k_p` (`v1.1.0-5`) and legacy
+`llama_dart_sampler_init_grammar_top_k` (`v1.1.0-3`) wrap the existing strict
+grammar through `LlamaCppObjectCalls` immediately before ordinary top-k, with
+the fallback chain `top_k_p` -> `top_k` -> raw grammar. Both take ownership of
+the strict grammar on success. On failure Dart reads the native error
+synchronously, then frees the untransferred grammar and the sampler chain. The
+chain owns the wrapper after insertion and frees it on normal completion or
+cancellation. A runtime without `top_k_p` keeps the barrier and falls back to
+`top_k` (or the raw grammar when both exports are absent).
 
 `llama_dart_build_identity` (`v0.7.0-3`) is called directly, outside both:
 it returns a constant of the library and touches no llama.cpp object, so
@@ -478,13 +480,15 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   replaces the three evaluating calls and keeps the accessors, which are all
   the check of a media chunk against the micro-batch calls.
 - `test/unit/backends/llama_cpp/native_barrier_api_test.dart`: the lookup
-  requests all 18 names and the optional DRY one, resolves nothing when any
-  of the 18 is missing or from a library that has none, and keeps the barrier
-  without the DRY export; each member calls the function exported under its
-  own name; on the real runtime, DRY setup through the wrapper, a token
-  outside the vocabulary, a trigger pattern that is not a regular expression
-  and a grammar that rejects an accepted token are typed errors; `NativeCallFailures` marks and forgets
-  free-only objects.
+  requests all 18 names plus the optional DRY, `llama_dart_sampler_init_grammar_top_k`,
+  and `llama_dart_sampler_init_grammar_top_k_p` exports, resolves nothing when
+  any of the 18 is missing or from a library that has none, and keeps the
+  barrier when optional sampler exports are absent; each member calls the
+  function exported under its own name; on the real runtime, DRY setup through
+  the wrapper, invalid grammar top-k-p arguments, a token outside the
+  vocabulary, a trigger pattern that is not a regular expression and a grammar
+  that rejects an accepted token are typed errors; `NativeCallFailures` marks
+  and forgets free-only objects.
 - `test/unit/backends/llama_cpp/exit_teardown_api_test.dart` also pins, for
   each tracked call, the error a caught exception throws and the objects it
   leaves free-only on every platform and under the Windows rule.
