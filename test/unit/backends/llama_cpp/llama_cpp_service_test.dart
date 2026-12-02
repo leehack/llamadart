@@ -1110,6 +1110,90 @@ void main() {
   });
 
   group('listGpuDevices', () {
+    LlamaCppService fakeGpuRegistry({
+      bool missingMemory = false,
+      bool missingType = false,
+      bool missingName = false,
+    }) {
+      final arena = Arena();
+      addTearDown(arena.releaseAll);
+      final propsName = 'GPU from properties'.toNativeUtf8(allocator: arena);
+      final standaloneName = 'GPU from name probe'.toNativeUtf8(
+        allocator: arena,
+      );
+      final registryName = 'CUDA'.toNativeUtf8(allocator: arena);
+      final device = ggml_backend_dev_t.fromAddress(0x1000);
+      final registry = ggml_backend_reg_t.fromAddress(0x2000);
+      // Windows uses the bound registry calls first, so the same fake devices
+      // can exercise enumeration on every host.
+      final service = LlamaCppService(
+        isWindows: true,
+        objectCalls: LlamaCppObjectCalls.upstream,
+      );
+      addTearDown(service.dispose);
+      final calls = <String, Object>{
+        '_ggmlFallbackLookupSearchKey': 'windows-code-assets',
+        '_ggmlBackendRegCountFallback': () => 1,
+        '_ggmlBackendDevCountFallback': () => 1,
+        '_ggmlBackendDevGetFallback': (int index) => device,
+        '_ggmlBackendDevBackendRegFallback': (ggml_backend_dev_t _) => registry,
+        '_ggmlBackendRegNameFallback': (ggml_backend_reg_t _) =>
+            registryName.cast<Char>(),
+        '_ggmlBackendDevGetPropsFallback':
+            (ggml_backend_dev_t _, Pointer<ggml_backend_dev_props> props) {
+              props.ref
+                ..type = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU
+                ..name = missingName ? nullptr : propsName.cast<Char>()
+                ..memory_free = missingMemory ? 0 : 3072
+                ..memory_total = missingMemory ? 0 : 8192;
+            },
+        '_ggmlBackendDevTypeFallback': (ggml_backend_dev_t _) => missingType
+            ? -1
+            : ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value,
+        '_ggmlBackendDevNameFallback': (ggml_backend_dev_t _) =>
+            standaloneName.cast<Char>(),
+        '_ggmlBackendDevMemoryFallback':
+            (ggml_backend_dev_t _, Pointer<Size> free, Pointer<Size> total) {
+              free.value = 2048;
+              total.value = 4096;
+            },
+      };
+      for (final MapEntry(:key, :value) in calls.entries) {
+        _writePrivateForTesting(service, key, value);
+      }
+      return service;
+    }
+
+    test('uses the standalone memory probe when properties report zero', () {
+      final device = fakeGpuRegistry(
+        missingMemory: true,
+      ).listGpuDevices().single;
+      expect(device.memoryTotalBytes, 4096);
+      expect(device.memoryFreeBytes, 2048);
+    });
+
+    test('uses the property type when the standalone type is unavailable', () {
+      final devices = fakeGpuRegistry(missingType: true).listGpuDevices();
+      expect(devices, hasLength(1));
+      expect(devices.single.type, GpuDeviceType.discreteGpu);
+    });
+
+    test('uses the standalone name when properties have no name', () {
+      final device = fakeGpuRegistry(missingName: true).listGpuDevices().single;
+      expect(device.name, 'GPU from name probe');
+    });
+
+    test(
+      'prefers reported property memory and name and the standalone type',
+      () {
+        final device = fakeGpuRegistry().listGpuDevices().single;
+        expect(device.memoryTotalBytes, 8192);
+        expect(device.memoryFreeBytes, 3072);
+        expect(device.name, 'GPU from properties');
+        expect(device.type, GpuDeviceType.integratedGpu);
+      },
+    );
+
     test('returns a List<GpuDeviceInfo> without throwing', () {
       // Hosts with a GPU runtime return real devices; CI hosts without one
       // return an empty list. Either way the call must not throw and every
