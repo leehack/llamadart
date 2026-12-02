@@ -45,6 +45,12 @@ when the prompt must contain exactly the supplied token IDs. For prefill timing,
 set `maxTokens: 0` and `reusePromptPrefix: false` to evaluate every ID without
 sampling. See the [exact-token guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#exact-token-prompts).
 
+Use `engine.generateInfill(prefix: ..., suffix: ...)` with a native llama.cpp
+decoder-only FIM GGUF after checking `(await engine.capabilities).supportsInfill`
+for fill-in-the-middle code completion with literal tokenization, optional
+`extraContext` chunks, and `LlamaInfillPattern` ordering. See the
+[infill guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#fill-in-the-middle-infill).
+
 Choose [direct llamadart, Genkit, or Flutter Edge AI](https://llamadart.leehack.com/docs/integrations/choosing-an-api)
 for your application. Genkit is a
 [separate package](https://github.com/leehack/llamadart/tree/main/packages/genkit_llamadart);
@@ -233,6 +239,11 @@ runtime bundles its Visual C++ runtime DLLs. On iOS, use
 diffusion, or choose CPU generation. The pinned `v0.4.0` runtime splits Metal graphs, so a full VAE
 is admitted on iOS Metal. Device qualification for v0.4.0 is pending.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
+
+Use `estimateImageGenerationMemoryBytes` to plan an image model download.
+If the load-time memory check refuses the model, catch
+`LlamaImageMemoryException` to read the estimate and the available budget.
+See [Image generation memory and limits](https://llamadart.leehack.com/docs/next/guides/image-generation-memory-and-limits#memory-check).
 
 Per-target support, device limitations and runtime options:
 

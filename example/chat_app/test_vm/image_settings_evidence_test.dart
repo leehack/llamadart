@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/image/png_encoder.dart';
 import 'package:path/path.dart' as p;
 
@@ -30,6 +31,7 @@ Map<String, dynamic> _load(
   int peak = 1000,
   String status = 'ok',
   String backend = 'CPU',
+  String errorType = 'LlamaImageMemoryException',
 }) => {
   'type': 'load',
   'variant': variant,
@@ -51,7 +53,7 @@ Map<String, dynamic> _load(
     ],
     'memory': {'peak_bytes': peak},
   } else ...{
-    'error_type': 'LlamaModelException',
+    'error_type': errorType,
     'error_message':
         'The image model needs about 2.6 GiB, but only 2.4 GiB is available. '
         'Set $imageSettingsMemoryRefusalMarker to false to try anyway.',
@@ -199,6 +201,85 @@ void main() {
         containsAll(['ok', 'refused']),
       );
     });
+
+    test(
+      'verify a refused load serialized from LlamaImageMemoryException',
+      () async {
+        final error = LlamaImageMemoryException(
+          'The image model needs about 2.86 GiB '
+          '(1.89 GiB of weights plus working memory), but only 2.50 GiB is '
+          'available (test budget). Use a smaller or more quantized model, '
+          'free memory, or set $imageSettingsMemoryRefusalMarker to false to '
+          'try anyway.',
+          requiredBytes: 3070901944,
+          availableBytes: 2684354560,
+          weightBytes: 2029372047,
+          source: 'test budget',
+        );
+        final memoryRefusal = error.message.contains(
+          imageSettingsMemoryRefusalMarker,
+        );
+        expect(memoryRefusal, isTrue);
+
+        await write(
+          variants: ['sdxs', 'sd_turbo_vae'],
+          expectedRefusals: ['sd_turbo_vae'],
+          loads: [
+            ...sdxsLoads(),
+            {
+              'type': 'load',
+              'variant': 'sd_turbo_vae',
+              'arm': 'auto',
+              'round': 0,
+              'status': 'refused',
+              'error_type': '${error.runtimeType}',
+              'error_message': error.message,
+            },
+          ],
+        );
+
+        final verified = verifyImageSettingsEvidence(
+          directory,
+          expectedRefusals: ['sd_turbo_vae'],
+        );
+        expect(
+          (verified['summary'] as List)
+              .where((row) => (row as Map)['variant'] == 'sd_turbo_vae')
+              .map((row) => (row as Map)['status']),
+          everyElement('refused'),
+        );
+      },
+    );
+
+    test(
+      'accept legacy schema v1 LlamaModelException memory refusal receipts',
+      () async {
+        await write(
+          variants: ['sdxs', 'sd_turbo_vae'],
+          expectedRefusals: ['sd_turbo_vae'],
+          loads: [
+            ...sdxsLoads(),
+            _load(
+              'sd_turbo_vae',
+              'auto',
+              status: 'refused',
+              errorType: 'LlamaModelException',
+            ),
+          ],
+        );
+
+        final verified = verifyImageSettingsEvidence(
+          directory,
+          expectedRefusals: ['sd_turbo_vae'],
+        );
+        expect(
+          (verified['summary'] as List)
+              .where((row) => (row as Map)['variant'] == 'sd_turbo_vae')
+              .map((row) => (row as Map)['status']),
+          everyElement('refused'),
+        );
+      },
+    );
 
     test('reject a run whose every variant was refused', () async {
       await expectLater(

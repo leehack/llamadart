@@ -20,6 +20,7 @@ A simple console application showing:
 - Model loading
 - Context creation
 - Tokenization
+- Fill-in-the-middle infill completion (`bin/llamadart_infill_example.dart`)
 - Native LiteRT-LM JSON Schema with Qwen3 or Gemma 4 (`bin/llamadart_litert_json_example.dart`)
 - Text generation
 - Embedding generation
@@ -37,6 +38,9 @@ dart run
 
 # Prefill exactly 256 IDs on a native CPU GGUF
 dart run bin/llamadart_token_prefill_example.dart /path/to/model.gguf 256
+
+# Fill-in-the-middle infill demo on a native CPU FIM GGUF
+dart run bin/llamadart_infill_example.dart /path/to/fim-model.gguf
 
 # Embedding demo
 dart run bin/llamadart_embedding_example.dart -i "hello world"

@@ -1253,6 +1253,72 @@ void main() {
     },
   );
 
+  test(
+    'rejects infill completion on a loaded native LiteRT-LM delegate',
+    () async {
+      final requests = <LiteRtLmWorkerRequest>[];
+      final port = ReceivePort();
+      addTearDown(port.close);
+      port.listen((Object? message) {
+        if (message is! LiteRtLmWorkerRequest) return;
+        requests.add(message);
+        if (message is LiteRtLmModelLoadRequest ||
+            message is LiteRtLmContextCreateRequest) {
+          message.sendPort.send(LiteRtLmHandleResponse(1));
+        } else if (message is LiteRtLmJsonSchemaPrepareRequest) {
+          message.sendPort.send(
+            LiteRtLmJsonSchemaAdmissionResponse(thinking: false),
+          );
+        } else if (message is LiteRtLmBundleCapabilitiesRequest) {
+          message.sendPort.send(LiteRtLmBundleCapabilitiesResponse(null));
+        } else if (message is LiteRtLmGenerationControlsRequest) {
+          message.sendPort.send(
+            LiteRtLmGenerationControlsResponse(
+              penalties: false,
+              thinkingBudget: false,
+            ),
+          );
+        } else if (message is LiteRtLmBackendInfoRequest) {
+          message.sendPort.send(LiteRtLmBackendInfoResponse('LiteRT-LM CPU'));
+        } else if (message is LiteRtLmMetadataRequest) {
+          message.sendPort.send(LiteRtLmMetadataResponse({}));
+        } else {
+          message.sendPort.send(LiteRtLmDoneResponse());
+        }
+      });
+      final backend = NativeAutoBackend(
+        liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: port.sendPort),
+      );
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('model.litertlm');
+      expect((await engine.capabilities).runtime, LlamaRuntime.liteRtLm);
+      expect((await engine.capabilities).supportsInfill, isFalse);
+      await expectLater(
+        engine.generateInfill(prefix: 'int a = ', suffix: ';'),
+        emitsError(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        () => backend.generateInfill(
+          1,
+          prefix: 'int a = ',
+          suffix: ';',
+          params: const GenerationParams(),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        requests.where(
+          (r) =>
+              r is LiteRtLmGenerateRequest ||
+              r is LiteRtLmGenerateChatRequest ||
+              r is LiteRtLmTokenizeRequest,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   test('merges deprecated language codes for a LiteRT-LM delegate', () async {
     final requests = <LiteRtLmGenerateChatRequest>[];
     final port = ReceivePort();

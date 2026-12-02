@@ -28,6 +28,7 @@ import '../../core/models/config/log_level.dart';
 import '../../core/models/diagnostics/model_file_type.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/gpu_layer_count.dart';
+import '../../core/models/inference/infill_request.dart';
 import '../../core/template/media_placeholders.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/embedding.dart';
@@ -65,6 +66,7 @@ import 'native_barrier_api.dart';
 import 'native_library_candidates.dart';
 import 'native_owner_api.dart';
 import 'vulkan_device_probe.dart';
+import 'worker_messages.dart';
 
 part 'asr_stream_service.dart';
 part 'library_loading.dart';
@@ -133,6 +135,14 @@ const String _dryWithMasking =
     '(including one from tools or responseFormat) or a thinking budget: the '
     'penalty can leave no valid candidate. Remove them or set dryMultiplier '
     'to 0.';
+
+const String _infillWithGrammar =
+    'Fill-in-the-middle (infill) completion does not support '
+    'grammar-constrained decoding (GenerationParams.grammar, including '
+    'lazy grammars and grammars wrapped by thinkingBudget): '
+    'llama_sampler_init_infill can force an EOT/EOS token that a '
+    'grammar rejects. Remove GenerationParams.grammar or use '
+    'LlamaEngine.generate without the infill sampler.';
 
 // llama.cpp's own limits for DRY sequence breakers: it truncates a longer
 // one, which can cut a multi-byte character, and ignores any beyond the cap.
@@ -4255,6 +4265,7 @@ class LlamaCppService {
       tokenPromptGeneration:
           model.vocabSize > 0 &&
           _calls.supportsTokenPromptGeneration(model.pointer),
+      infill: _supportsInfill(model),
       speculativeDecodingStrategies:
           _requiresQwen35VulkanRestriction(modelHandle)
           ? const <SpeculativeDecodingStrategy>{}
@@ -6317,6 +6328,24 @@ class LlamaCppService {
     onTokenLogprobs: onTokenLogprobs,
   );
 
+  /// Generates a fill-in-the-middle completion from [input].
+  Stream<List<int>> generateInfill(
+    int contextHandle,
+    LlamaCppInfillInput input,
+    GenerationParams params,
+    int cancelTokenAddress, {
+    void Function(BackendGenerationLimit limit)? onLimit,
+    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
+  }) => _generate(
+    contextHandle,
+    null,
+    params,
+    cancelTokenAddress,
+    infill: input,
+    onLimit: onLimit,
+    onTokenLogprobs: onTokenLogprobs,
+  );
+
   /// Generates like [generate] from a [prompt] that a chat template rendered
   /// with [mediaMarker] where each part was. A placeholder string elsewhere
   /// in it is message text.
@@ -6348,6 +6377,7 @@ class LlamaCppService {
     GenerationParams params,
     int cancelTokenAddress, {
     List<int>? tokenIds,
+    LlamaCppInfillInput? infill,
     List<LlamaContentPart>? parts,
     bool countPromptTokensInPenalties = false,
     String? chatMediaMarker,
@@ -6380,7 +6410,85 @@ class LlamaCppService {
       final model = _models[modelHandle]!;
       final modelParams = _contextParams[contextHandle]!;
       final nCtx = llama_n_ctx(ctx.pointer);
-      final prefillOnly = tokenIds != null && params.maxTokens == 0;
+      final vocab = llama_model_get_vocab(model.pointer);
+      final List<int>? framedTokens;
+      if (infill != null) {
+        if (params.maxTokens < 0) {
+          throw LlamaArgumentException(
+            'GenerationParams.maxTokens must be 0 or greater.',
+            name: 'maxTokens',
+            invalidValue: params.maxTokens,
+          );
+        }
+        if (params.isSpeculativeDecodingEnabled) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion does not support '
+            'speculative decoding. Disable it in GenerationParams.',
+          );
+        }
+        if (params.mirostat != 0) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion does not support '
+            'Mirostat sampling because llama_sampler_init_infill cannot run '
+            'with Mirostat. Set GenerationParams.mirostat to 0.',
+          );
+        }
+        if (params.grammar?.isNotEmpty ?? false) {
+          throw LlamaUnsupportedException(_infillWithGrammar);
+        }
+        if (model.vocabSize <= 0 ||
+            !_calls.supportsTokenPromptGeneration(model.pointer)) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion requires a llama.cpp '
+            'decoder-only GGUF model with a token vocabulary.',
+          );
+        }
+        final fim = _calls.fimTokens(model.pointer);
+        if (fim == null) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion requires '
+            'llama_vocab_fim_* queries from the pinned llama.cpp runtime '
+            '($llamaCppTag).',
+          );
+        }
+        if (!fim.hasRequiredFimTokens) {
+          final missing = <String>[
+            if (fim.pre == LLAMA_TOKEN_NULL) 'fim_pre',
+            if (fim.suf == LLAMA_TOKEN_NULL) 'fim_suf',
+            if (fim.mid == LLAMA_TOKEN_NULL) 'fim_mid',
+          ];
+          throw LlamaUnsupportedException(
+            'The loaded model does not define required FIM vocabulary '
+            'token(s): ${missing.join(', ')}.',
+          );
+        }
+        if (!fim.hasEndOfGenerationToken) {
+          throw LlamaUnsupportedException(
+            'The loaded model defines neither eot nor eos vocabulary tokens, '
+            'which llama_sampler_init_infill requires.',
+          );
+        }
+        if (!_calls.supportsInfillSampler(model.pointer)) {
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion requires '
+            'llama_sampler_init_infill from the pinned llama.cpp runtime '
+            '($llamaCppTag).',
+          );
+        }
+        final framed = _frameInfillPrompt(vocab, fim, infill);
+        if (framed.length > nCtx) {
+          throw LlamaContextException(
+            'The infill prompt has ${framed.length} tokens, which exceeds '
+            'the context capacity of $nCtx tokens. Shorten prefix, suffix, '
+            'or extraContext, or increase ModelParams.contextSize.',
+          );
+        }
+        framedTokens = framed;
+      } else {
+        framedTokens = null;
+      }
+      final effectiveTokenIds = tokenIds ?? framedTokens;
+      final prefillOnly = effectiveTokenIds != null && params.maxTokens == 0;
       if (tokenIds != null) {
         if (model.vocabSize <= 0 ||
             !_calls.supportsTokenPromptGeneration(model.pointer)) {
@@ -6419,7 +6527,6 @@ class LlamaCppService {
           }
         }
       }
-      final vocab = llama_model_get_vocab(model.pointer);
       final hasMediaParts =
           parts?.any((p) => p is LlamaImageContent || p is LlamaAudioContent) ??
           false;
@@ -6540,9 +6647,11 @@ class LlamaCppService {
           invalidValue: params.dryAllowedLength,
         );
       }
-      tokensPtr = malloc<Int32>(tokenIds?.length ?? nCtx);
-      if (tokenIds != null) {
-        tokensPtr.asTypedList(tokenIds.length).setAll(0, tokenIds);
+      tokensPtr = malloc<Int32>(effectiveTokenIds?.length ?? nCtx);
+      if (effectiveTokenIds != null) {
+        tokensPtr
+            .asTypedList(effectiveTokenIds.length)
+            .setAll(0, effectiveTokenIds);
       }
       if (!prefillOnly) pieceBuf = malloc<Uint8>(256);
       if (!prefillOnly && topLogprobs != null && onTokenLogprobs != null) {
@@ -6604,7 +6713,7 @@ class LlamaCppService {
         llama_perf_context_reset(ctx.pointer);
       }
 
-      if (!prefillOnly && params.grammar != null) {
+      if (!prefillOnly && infill == null && params.grammar != null) {
         grammarPtr = params.grammar!.toNativeUtf8();
         rootPtr = params.grammarRoot.toNativeUtf8();
         if (params.grammarLazy && params.grammarTriggers.isNotEmpty) {
@@ -6629,7 +6738,7 @@ class LlamaCppService {
         tokensPtr,
         nCtx,
         modelParams,
-        exactTokenCount: tokenIds?.length,
+        exactTokenCount: effectiveTokenIds?.length,
         chatMediaMarker: chatMediaMarker,
         allowTextPromptReuse:
             speculativeConfig == null &&
@@ -6644,7 +6753,7 @@ class LlamaCppService {
       ctx.lastPerfPromptEvalMs =
           promptEvalStopwatch.elapsedMicroseconds / 1000.0;
       ctx.lastPerfPromptEvalTokens = evaluatedPromptTokens;
-      if (tokenIds != null) {
+      if (effectiveTokenIds != null) {
         ctx.lastPerfExactPromptEvalTokens =
             evaluatedPromptTokens - ctx.lastPerfCachedPromptTokens;
         if (prefillOnly ||
@@ -6682,6 +6791,7 @@ class LlamaCppService {
         promptTokenCount,
         tokensPtr,
         countPromptTokensInPenalties,
+        useInfillSampler: infill != null,
       );
 
       final preservedTokenIds = _resolvePreservedTokenIds(
@@ -8286,12 +8396,17 @@ class LlamaCppService {
     _ReasoningBudgetApi? reasoningBudgetApi,
     int promptTokenCount,
     Pointer<Int32> tokensPtr,
-    bool countPromptTokensInPenalties,
-  ) {
+    bool countPromptTokensInPenalties, {
+    bool useInfillSampler = false,
+  }) {
     final sampler = llama_sampler_chain_init(
       llama_sampler_chain_default_params(),
     );
     _holdSamplerChain(sampler);
+    if (useInfillSampler && grammarPtr != nullptr) {
+      _freeSamplerChain(sampler);
+      throw LlamaUnsupportedException(_infillWithGrammar);
+    }
 
     if (params.logitBias.isNotEmpty) {
       final biasSampler = createLogitBiasSampler(vocabSize, params.logitBias);
@@ -8526,6 +8641,29 @@ class LlamaCppService {
               )
             : llama_sampler_init_temp(params.temp),
       );
+      if (useInfillSampler) {
+        final Pointer<llama_sampler> infillSampler;
+        try {
+          infillSampler = _calls.samplerInitInfill(vocab);
+        } on ArgumentError {
+          _freeSamplerChain(sampler);
+          throw LlamaUnsupportedException(
+            'Fill-in-the-middle (infill) completion requires '
+            'llama_sampler_init_infill from the pinned llama.cpp runtime '
+            '($llamaCppTag).',
+          );
+        } on LlamaException {
+          _freeSamplerChain(sampler);
+          rethrow;
+        }
+        if (infillSampler == nullptr) {
+          _freeSamplerChain(sampler);
+          throw LlamaInferenceException(
+            'llama.cpp failed to initialize the infill sampler.',
+          );
+        }
+        llama_sampler_chain_add(sampler, infillSampler);
+      }
 
       if (params.temp <= 0) {
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
@@ -9278,6 +9416,107 @@ class LlamaCppService {
     return stopSequences
         .where((sequence) => !preservedSet.contains(sequence))
         .toList(growable: false);
+  }
+
+  bool _supportsInfill(_LlamaModelWrapper model) {
+    if (model.vocabSize <= 0) return false;
+    final fim = _calls.fimTokens(model.pointer);
+    return fim != null &&
+        fim.isInfillSupported &&
+        _calls.supportsInfillSampler(model.pointer);
+  }
+
+  List<int> _tokenizeLiteral(Pointer<llama_vocab> vocab, String text) {
+    if (text.isEmpty) return const <int>[];
+    final (textPtr, textLength) = _toNativeUtf8WithLength(text);
+    Pointer<Int32> tokensPtr = nullptr;
+    try {
+      final probe = _calls.tokenize(
+        vocab,
+        textPtr.cast(),
+        textLength,
+        nullptr,
+        0,
+        false,
+        false,
+      );
+      if (probe == 0) return const <int>[];
+      if (probe == -0x80000000 || probe > 0) {
+        throw LlamaInferenceException(
+          'Failed to tokenize literal infill text.',
+        );
+      }
+      final required = -probe;
+      tokensPtr = malloc<Int32>(required);
+      final actual = _calls.tokenize(
+        vocab,
+        textPtr.cast(),
+        textLength,
+        tokensPtr,
+        required,
+        false,
+        false,
+      );
+      if (actual < 0) {
+        throw LlamaInferenceException(
+          'Failed to tokenize literal infill text.',
+        );
+      }
+      return List<int>.generate(actual, (i) => tokensPtr[i]);
+    } finally {
+      malloc.free(textPtr);
+      if (tokensPtr != nullptr) malloc.free(tokensPtr);
+    }
+  }
+
+  List<int> _frameInfillPrompt(
+    Pointer<llama_vocab> vocab,
+    LlamaCppFimTokens fim,
+    LlamaCppInfillInput input,
+  ) {
+    final tokens = <int>[];
+    if (fim.addBos && fim.bos != LLAMA_TOKEN_NULL) {
+      tokens.add(fim.bos);
+    }
+    if (input.repositoryName != null && fim.rep != LLAMA_TOKEN_NULL) {
+      tokens
+        ..add(fim.rep)
+        ..addAll(_tokenizeLiteral(vocab, '${input.repositoryName}\n'));
+    }
+    for (final chunk in input.extraContext) {
+      if (fim.sep != LLAMA_TOKEN_NULL) {
+        tokens
+          ..add(fim.sep)
+          ..addAll(_tokenizeLiteral(vocab, '${chunk.filename ?? 'tmp'}\n'));
+      } else {
+        tokens.addAll(_tokenizeLiteral(vocab, '\n\n--- snippet ---\n\n'));
+      }
+      tokens.addAll(_tokenizeLiteral(vocab, chunk.text));
+    }
+    if (input.filename != null && fim.sep != LLAMA_TOKEN_NULL) {
+      tokens
+        ..add(fim.sep)
+        ..addAll(_tokenizeLiteral(vocab, '${input.filename}\n'));
+    }
+    final prefixTokens = _tokenizeLiteral(vocab, input.prefix);
+    final suffixTokens = _tokenizeLiteral(vocab, input.suffix);
+    switch (input.pattern) {
+      case LlamaInfillPattern.prefixSuffixMiddle:
+        tokens
+          ..add(fim.pre)
+          ..addAll(prefixTokens)
+          ..add(fim.suf)
+          ..addAll(suffixTokens)
+          ..add(fim.mid);
+      case LlamaInfillPattern.suffixPrefixMiddle:
+        tokens
+          ..add(fim.suf)
+          ..addAll(suffixTokens)
+          ..add(fim.pre)
+          ..addAll(prefixTokens)
+          ..add(fim.mid);
+    }
+    return tokens;
   }
 
   /// Tokenizes the given [text].

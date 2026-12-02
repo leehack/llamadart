@@ -74,7 +74,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test CI selection
-        run: python3 -m unittest discover -s test/ci -p 'test_*.py'
+        run: |
+          python3 -B - <<'PY'
+          import pathlib, sys, unittest
+
+          suite = unittest.TestSuite()
+          # test_genkit_release.py replays release_genkit_on_prep_merge.yml with
+          # Dart and runs via test/unit/tooling/genkit_release_routing_test.dart
+          # in the Dart-equipped VM and Markdown lanes.
+          for path in sorted(pathlib.Path('test/ci').glob('test_*.py')):
+              if path.name == 'test_genkit_release.py':
+                  continue
+              suite.addTests(
+                  unittest.TestLoader().discover('test/ci', pattern=path.name)
+              )
+          if suite.countTestCases() == 0:
+              sys.exit('No test/ci suites discovered')
+          result = unittest.TextTestRunner().run(suite)
+          sys.exit(0 if result.wasSuccessful() else 1)
+          PY
       - name: Check whether PR test-suite probe needs Dart
         id: preflight
         run: python3 tool/ci/select_jobs.py preflight
@@ -280,12 +298,36 @@ jobs:
         with:
           path: packages/genkit_llamadart/.dart_tool/llamadart_test_models
           key: ${{ runner.os }}-genkit-models-${{ hashFiles('packages/genkit_llamadart/test/integration/genkit/test_support/real_model_test_support.dart') }}
+      - name: Cache pinned Qwen3 tool fixture
+        if: ${{ !cancelled() && matrix.part == 'local core' }}
+        uses: actions/cache@v6
+        with:
+          path: packages/genkit_llamadart/.dart_tool/llamadart_tool_model
+          key: ${{ runner.os }}-genkit-tool-model-v1-${{ hashFiles('packages/genkit_llamadart/test/integration/genkit/test_support/real_model_test_support.dart') }}
+      - name: Provision and verify pinned Qwen3 tool fixture
+        id: provision-qwen3-tool-model
+        if: ${{ !cancelled() && matrix.part == 'local core' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: >-
+          dart tool/ci/genkit_real_model_ci.dart provision-tool-model
+          --spec-file packages/genkit_llamadart/test/integration/genkit/test_support/real_model_test_support.dart
+          --cache-dir packages/genkit_llamadart/.dart_tool/llamadart_tool_model
+          --github-output "$GITHUB_OUTPUT"
       - name: Run existing native real-model contracts
         if: ${{ !cancelled() && matrix.part == 'local core' }}
         working-directory: packages/genkit_llamadart
         env:
           LLAMADART_AUTO_DOWNLOAD_TEST_MODELS: '1'
-        run: TMPDIR="$(mktemp -d)" dart test -t real-model -j 1
+          LLAMADART_INTEGRATION_TOOL_MODEL_PATH: ${{ steps.provision-qwen3-tool-model.outputs.model-path }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/genkit-real-model"
+          rm -f "$RUNNER_TEMP/genkit-real-model/reporter.jsonl"
+          TMPDIR="$(mktemp -d)" dart test -t real-model -j 1 \
+            --file-reporter "json:$RUNNER_TEMP/genkit-real-model/reporter.jsonl"
+          dart ../../tool/ci/genkit_real_model_ci.dart verify-contracts \
+            --reporter-file "$RUNNER_TEMP/genkit-real-model/reporter.jsonl" \
+            --package-root .
       - name: Verify browser contracts against checkout core
         if: ${{ !cancelled() && matrix.part == 'local core' }}
         working-directory: packages/genkit_llamadart

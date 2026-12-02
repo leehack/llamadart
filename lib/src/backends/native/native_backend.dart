@@ -11,6 +11,7 @@ import '../../core/models/config/log_level.dart';
 import '../../core/models/diagnostics/model_file_type.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
+import '../../core/models/inference/infill_request.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/embedding.dart';
@@ -89,6 +90,7 @@ class NativeAutoBackend
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
+        BackendInfillGeneration,
         BackendRuntimePromptTokenization,
         BackendDartLogLevel {
   final LlamaBackend Function() _llamaCppFactory;
@@ -378,6 +380,37 @@ class NativeAutoBackend
       contextHandle,
       tokenIds,
       params,
+    );
+  }
+
+  @override
+  Stream<List<int>> generateInfill(
+    int contextHandle, {
+    required String prefix,
+    required String suffix,
+    List<LlamaInfillContextChunk> extraContext =
+        const <LlamaInfillContextChunk>[],
+    String? repositoryName,
+    String? filename,
+    LlamaInfillPattern pattern = LlamaInfillPattern.prefixSuffixMiddle,
+    required GenerationParams params,
+  }) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendInfillGeneration) {
+      throw LlamaUnsupportedException(
+        'The selected native runtime does not support fill-in-the-middle '
+        '(infill) completion. Load a native llama.cpp decoder-only FIM model.',
+      );
+    }
+    return (delegate as BackendInfillGeneration).generateInfill(
+      contextHandle,
+      prefix: prefix,
+      suffix: suffix,
+      extraContext: extraContext,
+      repositoryName: repositoryName,
+      filename: filename,
+      pattern: pattern,
+      params: params,
     );
   }
 

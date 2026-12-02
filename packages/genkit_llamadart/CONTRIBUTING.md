@@ -66,10 +66,13 @@ examples from README, guides, example READMEs and skills in one analyzer run.
 Work from `packages/genkit_llamadart` in the llamadart repository. The adapter
 resolves dependencies independently: root preparation and analysis exclude it.
 CI runs its published-dependency, checkout-core, browser and Dart 3.12 lower-bound
-lanes when the adapter, core or shared tooling changes. Ordinary native CI uses
-only the pinned tiny SmolLM2 chat and Jina embedding fixtures. Additional model
-families, media, LoRA and owner proofs remain opt-in and can use existing local
-fixtures.
+lanes when the adapter, core or shared tooling changes. Ordinary local runs and
+the standalone publisher check auto-download only the pinned tiny SmolLM2 chat
+and Jina embedding fixtures; the `Genkit (local core)` CI lane additionally
+caches, provisions, and verifies the pinned Qwen3-1.7B tool fixture and fails
+if the required Qwen3 tool or constrained-grammar contracts skip. Additional
+model families, media, LoRA and owner proofs remain opt-in and can use existing
+local fixtures.
 
 Release prep changes only this package's `pubspec.yaml` and `CHANGELOG.md`, on
 `release/genkit_llamadart-vX.Y.Z` or with `release-prep:genkit_llamadart`.
@@ -215,8 +218,8 @@ LLAMADART_AUTO_DOWNLOAD_TOOL_MODEL=1 \
 dart test test/integration/genkit/plugin/real_model_tool_calling_test.dart -j 1
 ```
 
-This separate opt-in downloads Qwen3-1.7B-Q4_K_M (~1.1 GB), not the default tiny
-CI fixtures. Revision `d7f544eead698dbd1f15126ef60b45a1e1933222` and SHA-256
+This separate opt-in downloads Qwen3-1.7B-Q4_K_M (~1.1 GB), outside the
+default tiny-model opt-in (`LLAMADART_AUTO_DOWNLOAD_TEST_MODELS=1`). Revision `d7f544eead698dbd1f15126ef60b45a1e1933222` and SHA-256
 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`
 are verified before loading, including local paths supplied through
 `LLAMADART_INTEGRATION_TOOL_MODEL_PATH`. The test uses native llama.cpp CPU,
@@ -241,8 +244,10 @@ Streamed deltas may be incomplete, but final calls must have valid object
 arguments and must not be token-limited. With `toolChoice.none`, inline
 tool-looking text stays inert. This native run does not qualify Web/mobile.
 
-The default real-model suite skips this fixture unless its own opt-in/path is
-supplied. Fixture resolution returns no path when disabled; every caller must
+Default local real-model runs skip this fixture unless its own opt-in or
+`LLAMADART_INTEGRATION_TOOL_MODEL_PATH` is supplied; hosted `Genkit (local core)`
+CI provisions `LLAMADART_INTEGRATION_TOOL_MODEL_PATH` and fails if the required
+Qwen3 tool, constrained-grammar, or thinking-budget contracts skip. Fixture resolution returns no path when disabled; every caller must
 return before creating a runtime. `markTestSkipped` alone only annotates the
 result and does not stop a test. Fast regression checks verify that disabled
 fixtures perform no HTTP requests or cache writes, even when tiny-model downloads
@@ -469,5 +474,6 @@ Real Genkit handlers must run and supply the final answer in auto/required
 loops. The same test executes the rich-schema CLI example. Fast tests cover
 interrupt/resume, final validation/stream suppression and unsupported runtime
 capabilities. See [the schema matrix](doc/tool-input-schemas.md) for unqualified
-families and backend restrictions. Default CI skips this 1.1 GB fixture unless
-explicitly enabled; a skip is not model qualification.
+families and backend restrictions. Local default runs skip this 1.1 GB fixture unless explicitly enabled, whereas
+hosted `Genkit (local core)` CI provisions and verifies it and enforces
+execution; a skip is not model qualification.

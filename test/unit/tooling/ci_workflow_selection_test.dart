@@ -1767,6 +1767,118 @@ for event,flag,native,cancel,good,main in itertools.product(('push','pull_reques
   });
 
   test(
+    'Genkit local-core leg caches, provisions, and enforces Qwen3 tool contracts',
+    () {
+      final workflow = readWorkflow('ci');
+      final genkitJob = (workflow['jobs'] as Map)['genkit'] as Map;
+      expect(genkitJob['env']?['HF_TOKEN'], isNull);
+      final steps = (genkitJob['steps'] as List).cast<Map>();
+
+      final tinyCacheIdx = steps.indexWhere(
+        (step) => step['name'] == 'Cache existing real-model fixtures',
+      );
+      final qwenCacheIdx = steps.indexWhere(
+        (step) => step['name'] == 'Cache pinned Qwen3 tool fixture',
+      );
+      final provisionIdx = steps.indexWhere(
+        (step) =>
+            step['name'] == 'Provision and verify pinned Qwen3 tool fixture',
+      );
+      final runContractsIdx = steps.indexWhere(
+        (step) => step['name'] == 'Run existing native real-model contracts',
+      );
+      final browserContractsIdx = steps.indexWhere(
+        (step) =>
+            step['name'] == 'Verify browser contracts against checkout core',
+      );
+      final cleanupIdx = steps.indexWhere(
+        (step) => step['name'] == 'Remove local overrides',
+      );
+
+      expect(tinyCacheIdx, greaterThanOrEqualTo(0));
+      expect(qwenCacheIdx, greaterThan(tinyCacheIdx));
+      expect(provisionIdx, greaterThan(qwenCacheIdx));
+      expect(runContractsIdx, greaterThan(provisionIdx));
+      expect(browserContractsIdx, greaterThan(runContractsIdx));
+      expect(cleanupIdx, greaterThan(browserContractsIdx));
+
+      final tinyCache = steps[tinyCacheIdx];
+      final qwenCache = steps[qwenCacheIdx];
+      expect(qwenCache['uses'], startsWith('actions/cache@'));
+      expect(
+        qwenCache['with']['path'],
+        'packages/genkit_llamadart/.dart_tool/llamadart_tool_model',
+      );
+      expect(
+        qwenCache['with']['key'],
+        contains(
+          "hashFiles('packages/genkit_llamadart/test/integration/genkit/test_support/real_model_test_support.dart')",
+        ),
+      );
+      expect(qwenCache['with']['key'], isNot(tinyCache['with']['key']));
+
+      final provision = steps[provisionIdx];
+      expect(provision['id'], 'provision-qwen3-tool-model');
+      expect(provision['env']['HF_TOKEN'], r'${{ secrets.HF_TOKEN }}');
+      expect(
+        '${provision['run']}',
+        allOf(
+          contains(
+            'dart tool/ci/genkit_real_model_ci.dart provision-tool-model',
+          ),
+          contains(
+            '--spec-file packages/genkit_llamadart/test/integration/genkit/test_support/real_model_test_support.dart',
+          ),
+          contains(
+            '--cache-dir packages/genkit_llamadart/.dart_tool/llamadart_tool_model',
+          ),
+          contains(r'--github-output "$GITHUB_OUTPUT"'),
+        ),
+      );
+      expect(provision.containsKey('continue-on-error'), isFalse);
+
+      final runContracts = steps[runContractsIdx];
+      expect(runContracts['working-directory'], 'packages/genkit_llamadart');
+      expect(runContracts['env'], <String, Object?>{
+        'LLAMADART_AUTO_DOWNLOAD_TEST_MODELS': '1',
+        'LLAMADART_INTEGRATION_TOOL_MODEL_PATH':
+            r'${{ steps.provision-qwen3-tool-model.outputs.model-path }}',
+      });
+      expect(
+        '${runContracts['run']}',
+        allOf(
+          contains('dart test -t real-model -j 1'),
+          contains(
+            r'--file-reporter "json:$RUNNER_TEMP/genkit-real-model/reporter.jsonl"',
+          ),
+          contains(
+            'dart ../../tool/ci/genkit_real_model_ci.dart verify-contracts',
+          ),
+          contains(
+            r'--reporter-file "$RUNNER_TEMP/genkit-real-model/reporter.jsonl"',
+          ),
+          contains('--package-root .'),
+        ),
+      );
+      expect(runContracts.containsKey('continue-on-error'), isFalse);
+
+      for (final step in steps) {
+        if (identical(step, provision)) continue;
+        expect(
+          step['env']?['HF_TOKEN'],
+          isNull,
+          reason: step['name'] as String?,
+        );
+        expect(
+          jsonEncode(step),
+          isNot(contains('secrets.')),
+          reason: step['name'] as String?,
+        );
+      }
+    },
+  );
+
+  test(
     'bundles cover runtime inputs with target-aware matrices and final result',
     () async {
       final workflow = readWorkflow('validation_bundles');

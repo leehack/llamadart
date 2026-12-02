@@ -24,6 +24,7 @@ import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
+import '../../core/models/inference/infill_request.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import 'llama_cpp_hexagon_resolver.dart';
@@ -66,6 +67,7 @@ class NativeLlamaBackend
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
+        BackendInfillGeneration,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
         BackendToolResultMedia,
@@ -720,6 +722,31 @@ class NativeLlamaBackend
   ) => _generate(contextHandle, null, params, tokenIds: tokenIds);
 
   @override
+  Stream<List<int>> generateInfill(
+    int contextHandle, {
+    required String prefix,
+    required String suffix,
+    List<LlamaInfillContextChunk> extraContext =
+        const <LlamaInfillContextChunk>[],
+    String? repositoryName,
+    String? filename,
+    LlamaInfillPattern pattern = LlamaInfillPattern.prefixSuffixMiddle,
+    required GenerationParams params,
+  }) => _generate(
+    contextHandle,
+    null,
+    params,
+    infill: LlamaCppInfillInput(
+      prefix: prefix,
+      suffix: suffix,
+      extraContext: extraContext,
+      repositoryName: repositoryName,
+      filename: filename,
+      pattern: pattern,
+    ),
+  );
+
+  @override
   bool get supportsPromptPenaltiesWithGrammar => true;
 
   @override
@@ -758,6 +785,7 @@ class NativeLlamaBackend
     String? prompt,
     GenerationParams params, {
     List<int>? tokenIds,
+    LlamaCppInfillInput? infill,
     List<LlamaContentPart>? parts,
     String? chatMediaMarker,
     bool countPromptTokensInPenalties = false,
@@ -798,6 +826,7 @@ class NativeLlamaBackend
         chatMediaMarker,
         countPromptTokensInPenalties,
         tokenIds,
+        infill,
       );
     }
 
@@ -854,6 +883,7 @@ class NativeLlamaBackend
     String? chatMediaMarker,
     bool countPromptTokensInPenalties,
     List<int>? tokenIds,
+    LlamaCppInfillInput? infill,
   ) {
     final rp = _openResponsePort();
 
@@ -916,7 +946,15 @@ class NativeLlamaBackend
     try {
       _dispatchRequest(
         rp,
-        tokenIds == null
+        infill != null
+            ? GenerateRequest.infill(
+                contextHandle,
+                infill,
+                params,
+                cancelToken.address,
+                rp.sendPort,
+              )
+            : tokenIds == null
             ? GenerateRequest(
                 contextHandle,
                 prompt!,
