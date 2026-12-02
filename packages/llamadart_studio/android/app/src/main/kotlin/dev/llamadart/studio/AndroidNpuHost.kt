@@ -8,18 +8,44 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.UncheckedIOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.stream.Collectors
 
 internal class AndroidNpuHost(private val context: Context, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "llamadart_studio/tensor_npu")
+    private val hexagonExecutor = Executors.newSingleThreadExecutor()
 
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "probe" -> result.success(probe())
+                "prepareHexagonAssets" -> hexagonExecutor.execute {
+                    try {
+                        result.success(prepareHexagonAssets(
+                            context.noBackupFilesDir,
+                            context.assets.list("hexagon").orEmpty().toList(),
+                            context.assets::open,
+                        ))
+                    } catch (_: IOException) {
+                        result.error("hexagon_assets_unavailable", "Studio could not extract Hexagon DSP assets.", null)
+                    } catch (_: UncheckedIOException) {
+                        result.error("hexagon_assets_unavailable", "Studio could not extract Hexagon DSP assets.", null)
+                    }
+                }
                 "readNotices" -> {
-                    val kit = Kit.entries.singleOrNull { it.vendor == call.arguments }
-                    val notices = kit?.let(::readNotices)
+                    val notices = if (call.arguments == "hexagon") {
+                        readHexagonNotices(context.assets::open)
+                    } else {
+                        Kit.entries.singleOrNull { it.vendor == call.arguments }?.let(::readNotices)
+                    }
                     if (notices == null) {
                         result.error("npu_notices_unavailable", "NPU dispatch notices are unavailable.", null)
                     } else {
@@ -31,7 +57,10 @@ internal class AndroidNpuHost(private val context: Context, messenger: BinaryMes
         }
     }
 
-    fun close() = channel.setMethodCallHandler(null)
+    fun close() {
+        channel.setMethodCallHandler(null)
+        hexagonExecutor.shutdown()
+    }
 
     private fun readNotices(kit: Kit): List<String>? {
         val split = try {
@@ -94,6 +123,54 @@ internal class AndroidNpuHost(private val context: Context, messenger: BinaryMes
     }
 
     companion object {
+        private const val hexagonManifest = "hexagon-assets.json"
+        private const val hexagonNotices = "HEXAGON-NOTICES.txt"
+        private val hexagonSkeleton = Regex("""libggml-htp-v\d+\.so""")
+
+        internal fun readHexagonNotices(openAsset: (String) -> InputStream): List<String>? = try {
+            listOf(openAsset("hexagon/$hexagonNotices").bufferedReader().use { it.readText() })
+        } catch (_: IOException) {
+            null
+        }
+
+        @Synchronized
+        internal fun prepareHexagonAssets(
+            noBackupFilesDir: File,
+            names: List<String>,
+            openAsset: (String) -> InputStream,
+        ): Map<String, String> {
+            val skeletons = names.filter(hexagonSkeleton::matches)
+            if (hexagonManifest !in names || skeletons.isEmpty()) {
+                return mapOf("reason" to "Hexagon DSP assets are not packaged in this build.")
+            }
+            val hasNotices = hexagonNotices in names
+            val assetNames = skeletons + listOfNotNull(hexagonNotices.takeIf { hasNotices }) + hexagonManifest
+            val assets = assetNames.associateWith { name ->
+                openAsset("hexagon/$name").use { it.readBytes() }
+            }
+            val directory = noBackupFilesDir.canonicalFile.toPath().resolve("llamadart_hexagon")
+            val reusable = Files.isDirectory(directory, NOFOLLOW_LINKS) &&
+                Files.list(directory).use { entries ->
+                    entries.map { it.fileName.toString() }.collect(Collectors.toSet()) == assets.keys
+                } && assets.all { (name, bytes) ->
+                    val file = directory.resolve(name)
+                    Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) == bytes.size.toLong() &&
+                        (name != hexagonManifest || Files.readAllBytes(file).contentEquals(bytes))
+                }
+            if (!reusable) {
+                if (Files.exists(directory, NOFOLLOW_LINKS)) {
+                    Files.walk(directory).use { entries ->
+                        entries.sorted(Comparator.reverseOrder()).forEach(Files::delete)
+                    }
+                }
+                Files.createDirectories(directory)
+                for ((name, bytes) in assets) {
+                    Files.write(directory.resolve(name), bytes, CREATE, TRUNCATE_EXISTING, WRITE, NOFOLLOW_LINKS)
+                }
+            }
+            return mapOf("assetsDir" to directory.toFile().canonicalPath, "hasNotices" to hasNotices.toString())
+        }
+
         internal fun probe(
             sdkInt: Int,
             socModel: () -> String,

@@ -17,6 +17,8 @@ void main() {
     'vendor': 'googleTensor',
     'soc': 'Tensor G6',
   };
+  const hexagonDirectory = '/app/no_backup/llamadart_hexagon';
+  const hexagonAssets = {'assetsDir': hexagonDirectory, 'hasNotices': 'true'};
 
   void mockProbeChannel(Future<Object?> Function(MethodCall call) handler) {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -77,6 +79,9 @@ void main() {
             hasPlacementAbi: true,
           );
         },
+        probeHexagon: ({String? hexagonAssetsDir, String? manifestPath}) async {
+          fail('A non-Android host must not probe Hexagon');
+        },
       );
 
       expect(result.dispatchDirectory, isNull);
@@ -90,10 +95,13 @@ void main() {
     'returns available when channel and Google Tensor dispatch probe succeed',
     () async {
       String? probedDir;
-      mockProbeChannel((call) async {
-        expect(call.method, 'probe');
-        return tensorHost;
-      });
+      mockProbeChannel(
+        (call) async => switch (call.method) {
+          'probe' => tensorHost,
+          'prepareHexagonAssets' => null,
+          _ => throw MissingPluginException(),
+        },
+      );
 
       final result = await probeStudioAndroidNpu(
         isAndroidHost: true,
@@ -186,10 +194,13 @@ void main() {
     ),
   ]) {
     test('returns unavailable when dispatch probe reports $label', () async {
-      mockProbeChannel((call) async {
-        expect(call.method, 'probe');
-        return tensorHost;
-      });
+      mockProbeChannel(
+        (call) async => switch (call.method) {
+          'probe' => tensorHost,
+          'prepareHexagonAssets' => null,
+          _ => throw MissingPluginException(),
+        },
+      );
 
       final result = await probeStudioAndroidNpu(
         isAndroidHost: true,
@@ -199,6 +210,115 @@ void main() {
       expect(result.dispatchDirectory, isNull);
       expect(result.unavailableReason, contains(expectedSubstring));
     });
+  }
+
+  for (final dispatchHost in [
+    const {'reason': 'Unsupported SoC'},
+    tensorHost,
+  ]) {
+    test(
+      'probes Hexagon even when LiteRT-LM fails for $dispatchHost',
+      () async {
+        mockProbeChannel(
+          (call) async => switch (call.method) {
+            'probe' => dispatchHost,
+            'prepareHexagonAssets' => hexagonAssets,
+            _ => throw MissingPluginException(),
+          },
+        );
+        final result = await probeStudioAndroidNpu(
+          isAndroidHost: true,
+          probeDispatch: ({String? dispatchLibDir}) async =>
+              LiteRtLmNpuDispatchReport(
+                status: LiteRtLmNpuDispatchStatus.missingDispatcher,
+                unsupportedReason: 'No LiteRT-LM dispatcher',
+              ),
+          probeHexagon:
+              ({String? hexagonAssetsDir, String? manifestPath}) async {
+                expect(hexagonAssetsDir, hexagonDirectory);
+                return LlamaCppHexagonReport(
+                  status: LlamaCppHexagonStatus.available,
+                  deviceName: 'HTP0',
+                );
+              },
+        );
+        expect(result.hexagon.isAvailable, isTrue);
+        expect(result.hexagon.assetsDir, hexagonDirectory);
+        expect(result.hexagon.deviceName, 'HTP0');
+        expect(result.hexagon.hasNotices, isTrue);
+        expect(
+          result.unavailableReason,
+          dispatchHost['reason'] ?? 'No LiteRT-LM dispatcher',
+        );
+      },
+    );
+  }
+
+  for (final status in LlamaCppHexagonStatus.values) {
+    if (status == LlamaCppHexagonStatus.available) continue;
+    test('preserves Hexagon $status reason and notices', () async {
+      mockProbeChannel(
+        (call) async => switch (call.method) {
+          'probe' => throw MissingPluginException(),
+          'prepareHexagonAssets' => hexagonAssets,
+          _ => throw MissingPluginException(),
+        },
+      );
+      final reason = 'Hexagon probe reported ${status.name}.';
+      final result = await probeStudioAndroidNpu(
+        isAndroidHost: true,
+        probeHexagon:
+            ({String? hexagonAssetsDir, String? manifestPath}) async =>
+                LlamaCppHexagonReport(
+                  status: status,
+                  unsupportedReason: reason,
+                ),
+      );
+      expect(result.hexagon.isAvailable, isFalse);
+      expect(result.hexagon.unavailableReason, reason);
+      expect(result.hexagon.hasNotices, isTrue);
+    });
+  }
+
+  for (final prepare in <Object? Function()>[
+    () => const {
+      'reason': 'Hexagon DSP assets are not packaged in this build.',
+    },
+    () => throw PlatformException(code: 'hexagon_prepare_failed'),
+    () => throw MissingPluginException(),
+  ]) {
+    test(
+      'keeps LiteRT-LM available when Hexagon assets cannot be prepared',
+      () async {
+        mockProbeChannel(
+          (call) async => switch (call.method) {
+            'probe' => tensorHost,
+            'prepareHexagonAssets' => prepare(),
+            _ => throw MissingPluginException(),
+          },
+        );
+        final result = await probeStudioAndroidNpu(
+          isAndroidHost: true,
+          probeDispatch: ({String? dispatchLibDir}) async =>
+              LiteRtLmNpuDispatchReport(
+                status: LiteRtLmNpuDispatchStatus.available,
+                vendor: LiteRtLmNpuVendor.googleTensor,
+                dispatchLibDir: '/app/lib/arm64',
+                hasPlacementAbi: true,
+              ),
+          probeHexagon:
+              ({String? hexagonAssetsDir, String? manifestPath}) async {
+                fail('Hexagon requires packaged DSP assets');
+              },
+        );
+        expect(result.dispatchDirectory, '/app/lib/arm64');
+        expect(result.hexagon.isAvailable, isFalse);
+        expect(
+          result.hexagon.unavailableReason,
+          contains('Hexagon DSP assets'),
+        );
+      },
+    );
   }
 
   for (final (label, handler, expectedSubstring) in [

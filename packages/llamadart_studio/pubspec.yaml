@@ -53,3 +53,7 @@ hooks:
   user_defines:
     llamadart:
       llamadart_native_runtimes: all
+      llamadart_native_backends:
+        platforms:
+          android-arm64:
+            backends: [cpu, vulkan, hexagon]

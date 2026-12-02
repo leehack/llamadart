@@ -6,6 +6,8 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 const _channel = MethodChannel('llamadart_studio/tensor_npu');
 const _unverified =
     'Studio could not verify the installed NPU dispatch library.';
+const _hexagonAssetsUnverified = 'Studio could not prepare Hexagon DSP assets.';
+const _hexagonUnverified = 'Studio could not verify the Hexagon NPU runtime.';
 
 /// Whether the app host provides the Android dispatch channel.
 bool get hasAndroidNpuHost =>
@@ -17,20 +19,26 @@ LiteRtLmNpuVendor? _vendor(String? name) => switch (name) {
   _ => null,
 };
 
-/// Reads eligibility for the process-installed Android dispatch kit.
+/// Reads eligibility for the installed LiteRT-LM and Hexagon NPU runtimes.
 Future<StudioAndroidNpu> probeStudioAndroidNpu({
   Future<LiteRtLmNpuDispatchReport> Function({String? dispatchLibDir})?
   probeDispatch,
+  Future<LlamaCppHexagonReport> Function({
+    String? hexagonAssetsDir,
+    String? manifestPath,
+  })?
+  probeHexagon,
   bool? isAndroidHost,
 }) async {
   if (!(isAndroidHost ?? hasAndroidNpuHost)) {
     return const StudioAndroidNpu.unavailable();
   }
+  final hexagon = await _probeHexagon(probeHexagon ?? probeLlamaCppHexagon);
   try {
     final response = await _channel.invokeMapMethod<String, String>('probe');
     final noticeVendor = _vendor(response?['noticeVendor']);
     StudioAndroidNpu unavailable(String reason) =>
-        StudioAndroidNpu.unavailable(reason, noticeVendor);
+        StudioAndroidNpu.unavailable(reason, noticeVendor, hexagon);
 
     final directory = response?['dispatchDirectory'];
     if (directory == null || directory.isEmpty) {
@@ -56,12 +64,48 @@ Future<StudioAndroidNpu> probeStudioAndroidNpu({
       directory,
       vendor: vendor!,
       noticeVendor: noticeVendor,
+      hexagon: hexagon,
     );
   } on PlatformException {
-    return const StudioAndroidNpu.unavailable(_unverified);
+    return StudioAndroidNpu.unavailable(_unverified, null, hexagon);
   } on MissingPluginException {
-    return const StudioAndroidNpu.unavailable(_unverified);
+    return StudioAndroidNpu.unavailable(_unverified, null, hexagon);
   }
+}
+
+Future<StudioHexagonNpu> _probeHexagon(
+  Future<LlamaCppHexagonReport> Function({String? hexagonAssetsDir}) probe,
+) async {
+  final Map<String, String>? response;
+  try {
+    response = await _channel.invokeMapMethod<String, String>(
+      'prepareHexagonAssets',
+    );
+  } on PlatformException {
+    return const StudioHexagonNpu.unavailable(_hexagonAssetsUnverified);
+  } on MissingPluginException {
+    return const StudioHexagonNpu.unavailable(_hexagonAssetsUnverified);
+  }
+  final directory = response?['assetsDir'];
+  final hasNotices = response?['hasNotices'] == 'true';
+  if (directory == null || directory.trim().isEmpty) {
+    return StudioHexagonNpu.unavailable(
+      response?['reason'] ?? _hexagonAssetsUnverified,
+      hasNotices,
+    );
+  }
+  final report = await probe(hexagonAssetsDir: directory);
+  if (!report.isAvailable) {
+    return StudioHexagonNpu.unavailable(
+      report.unsupportedReason ?? _hexagonUnverified,
+      hasNotices,
+    );
+  }
+  return StudioHexagonNpu.available(
+    directory,
+    deviceName: report.deviceName,
+    hasNotices: hasNotices,
+  );
 }
 
 /// Reads the original attribution documents from the vendor's installed kit.

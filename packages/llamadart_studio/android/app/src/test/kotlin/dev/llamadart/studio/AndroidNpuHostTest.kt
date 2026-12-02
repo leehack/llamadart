@@ -1,6 +1,7 @@
 package dev.llamadart.studio
 
 import java.io.File
+import java.io.FileNotFoundException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -12,6 +13,75 @@ class AndroidNpuHostTest {
     val temp = TemporaryFolder()
 
     private val loadedLibraries = mutableListOf<String>()
+
+    private val hexagonAssets = mutableMapOf(
+        "hexagon-assets.json" to """{"revision":1}""",
+        "libggml-htp-v75.so" to "DSP skeleton",
+        "HEXAGON-NOTICES.txt" to "Hexagon notices",
+    )
+
+    @Test
+    fun extractsHexagonAssetsToStablePrivateDirectory() {
+        val report = prepareHexagon()
+        val directory = File(temp.root, "llamadart_hexagon")
+        assertEquals(directory.canonicalPath, report["assetsDir"])
+        assertEquals("true", report["hasNotices"])
+        assertEquals(hexagonAssets.keys, directory.list()!!.toSet())
+        for ((name, body) in hexagonAssets) {
+            assertEquals(body, File(directory, name).readText())
+        }
+    }
+
+    @Test
+    fun manifestChangeRemovesStaleSkeletons() {
+        val directory = File(checkNotNull(prepareHexagon()["assetsDir"]))
+        hexagonAssets["hexagon-assets.json"] = """{"revision":2}"""
+        hexagonAssets.remove("libggml-htp-v75.so")
+        hexagonAssets["libggml-htp-v79.so"] = "New skeleton"
+
+        assertEquals(directory.canonicalPath, prepareHexagon()["assetsDir"])
+        assertEquals(hexagonAssets.keys, directory.list()!!.toSet())
+    }
+
+    @Test
+    fun matchingManifestAndSizesReuseExistingFiles() {
+        val directory = File(checkNotNull(prepareHexagon()["assetsDir"]))
+        val skeleton = File(directory, "libggml-htp-v75.so")
+        assertTrue(skeleton.setLastModified(1_700_000_000_000L))
+        val originalTime = skeleton.lastModified()
+
+        assertEquals(directory.canonicalPath, prepareHexagon()["assetsDir"])
+        assertEquals(originalTime, skeleton.lastModified())
+
+        skeleton.writeText("truncated")
+        assertEquals(directory.canonicalPath, prepareHexagon()["assetsDir"])
+        assertEquals(hexagonAssets[skeleton.name], skeleton.readText())
+    }
+
+    @Test
+    fun missingHexagonAssetsAreUnavailable() {
+        hexagonAssets.clear()
+        assertEquals(
+            mapOf("reason" to "Hexagon DSP assets are not packaged in this build."),
+            prepareHexagon(),
+        )
+        assertTrue(temp.root.list()!!.isEmpty())
+    }
+
+    @Test
+    fun readsPackagedHexagonNotices() {
+        assertEquals(listOf("Hexagon notices"), AndroidNpuHost.readHexagonNotices(::openHexagonAsset))
+        hexagonAssets.remove("HEXAGON-NOTICES.txt")
+        assertEquals(null, AndroidNpuHost.readHexagonNotices(::openHexagonAsset))
+    }
+
+    private fun prepareHexagon() = AndroidNpuHost.prepareHexagonAssets(
+        temp.root, hexagonAssets.keys.toList(), ::openHexagonAsset,
+    )
+
+    private fun openHexagonAsset(path: String) =
+        hexagonAssets[path.removePrefix("hexagon/")]?.byteInputStream()
+            ?: throw FileNotFoundException(path)
 
     @Test
     fun supportedHostReturnsVerifiedDirectory() {

@@ -9,7 +9,9 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_android_npu_bundle as verifier
+from test_android_hexagon_assets import OPTIONAL_FASTRPC, hexagon_payloads
 
 
 def arm64_elf(alignment=16384):
@@ -43,12 +45,21 @@ class AndroidNpuBundleTest(unittest.TestCase):
         self.enterContext(patch.object(verifier, 'EXPECTED', {self.module: pins}))
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.manifest = self.enterContext(patch.object(verifier.subprocess, 'check_output'))
-        self.manifest.return_value = '  A: android:extractNativeLibs(0x010104ea)=true\n'
+        self.manifest.return_value = (
+            '  A: android:extractNativeLibs(0x010104ea)=true\n' + OPTIONAL_FASTRPC
+        )
 
     def verify_set(self, *, base=(), split=None):
         output = self.directory / 'test.apks'
         with ZipFile(output, 'w') as archive:
-            archive.writestr('splits/base-master.apk', apk(base))
+            if base is None:
+                hexagon = {}
+            else:
+                hexagon = hexagon_payloads()
+            assets = [(name, data) for name, data in hexagon.items() if name.startswith('assets/')]
+            libraries = [(name, data) for name, data in hexagon.items() if name.startswith('lib/')]
+            archive.writestr('splits/base-master.apk', apk([*assets, *(base or ())]))
+            archive.writestr('splits/base-arm64_v8a.apk', apk(libraries))
             if split is not None:
                 archive.writestr(f'splits/{self.module}-master.apk', apk(split))
         verifier.verify_apks(output, Path('aapt2'), {self.module})
@@ -62,6 +73,14 @@ class AndroidNpuBundleTest(unittest.TestCase):
     def test_rejects_dispatcher_in_base(self):
         with self.assertRaisesRegex(ValueError, 'Unexpected payload in base'):
             self.verify_set(base=self.contents[:1], split=self.contents)
+
+    def test_rejects_missing_hexagon_base_payload(self):
+        with self.assertRaisesRegex(ValueError, 'Missing.*hexagon-assets.json'):
+            self.verify_set(base=None, split=self.contents)
+
+    def test_rejects_hexagon_in_vendor_split(self):
+        with self.assertRaisesRegex(ValueError, 'Unexpected Hexagon payload'):
+            self.verify_set(split=[*self.contents, ('assets/hexagon/HEXAGON-NOTICES.txt', b'extra')])
 
     def test_rejects_second_vendor_and_compiler_plugin(self):
         for name, diagnostic in (

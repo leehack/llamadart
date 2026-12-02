@@ -12,6 +12,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
+from verify_android_hexagon_assets import (
+    FASTRPC, is_hexagon_payload, verify_apk_fastrpc, verify_hexagon_payloads,
+)
 from verify_android_tensor_dispatch import EXPECTED as TENSOR_EXPECTED
 
 
@@ -68,6 +71,8 @@ def verify_payloads(contents: dict, expected_modules: set) -> None:
             filename = name.rsplit('/', 1)[-1]
             if filename.startswith(EXCLUDED_NATIVE):
                 raise ValueError(f'Excluded native library in {module}: {name}')
+            if module != 'base' and is_hexagon_payload(name):
+                raise ValueError(f'Unexpected Hexagon payload in {module}: {name}')
             if 'libLiteRtDispatch_' not in filename and not name.startswith('assets/llamadart_notices/'):
                 continue
             if name in observed or name not in expected:
@@ -83,6 +88,7 @@ def verify_payloads(contents: dict, expected_modules: set) -> None:
                 verify_elf(blob)
     if 'base' not in contents or not expected_modules <= contents.keys():
         raise ValueError('Bundle is missing a required module')
+    verify_hexagon_payloads(contents['base'])
 
 
 def verify_aab(bundle: Path, bundletool: list[str]) -> None:
@@ -104,6 +110,12 @@ def verify_aab(bundle: Path, bundletool: list[str]) -> None:
         if module == 'base':
             if application is None or application.get(ANDROID + 'extractNativeLibs') != 'true':
                 raise ValueError('AAB base manifest must enable extractNativeLibs')
+            fastrpc = [
+                node for node in application.findall('uses-native-library')
+                if node.get(ANDROID + 'name') == FASTRPC
+            ]
+            if len(fastrpc) != 1 or fastrpc[0].get(ANDROID + 'required') != 'false':
+                raise ValueError('AAB base manifest must declare optional libcdsprpc.so')
             continue
         config = manifest.find(f'{DIST}module')
         install = config.find(f'{DIST}delivery/{DIST}install-time') if config is not None else None
@@ -149,6 +161,7 @@ def verify_apks(apks: Path, aapt2: Path, expected_modules: set) -> None:
                     )
                     if not re.search(r'extractNativeLibs(?:\(0x[0-9a-f]+\))?\s*=\s*(?:\(type 0x12\))?(?:0xffffffff|true)\s*$', manifest, re.M):
                         raise ValueError('APK base manifest must enable extractNativeLibs')
+                    verify_apk_fastrpc(manifest)
                 apk = ZipFile(io.BytesIO(apk_bytes))
                 archives.append(apk)
                 entries = contents.setdefault(module, [])
