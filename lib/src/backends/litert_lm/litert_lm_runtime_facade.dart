@@ -37,11 +37,15 @@ LiteRtLmRuntimeClient createLiteRtLmSelectedRuntimeClient({
   bool allowV1 = _liteRtLmV1ProductionSelection,
   String? macOsVersion,
   bool eager = false,
+  LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+  LiteRtLmNpuDispatchResolver? npuDispatchResolver,
 }) {
   final client = LiteRtLmRuntimeClient._selected(
     libraryPath,
     allowV1,
     macOsVersion,
+    resolvedNpuDispatch: resolvedNpuDispatch,
+    npuDispatchResolver: npuDispatchResolver,
   );
   if (eager) client._runtime;
   return client;
@@ -53,12 +57,16 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
   bool allowV1 = _liteRtLmV1ProductionSelection,
   String? macOsVersion,
   bool eager = false,
+  LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+  LiteRtLmNpuDispatchResolver? npuDispatchResolver,
 }) {
   final client = createLiteRtLmSelectedRuntimeClient(
     libraryPath: libraryPath,
     allowV1: allowV1,
     macOsVersion: macOsVersion,
     eager: eager,
+    resolvedNpuDispatch: resolvedNpuDispatch,
+    npuDispatchResolver: npuDispatchResolver,
   );
   return LiteRtLmLegacyServiceClient(
     client,
@@ -72,20 +80,20 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
 class LiteRtLmRuntimeClient {
   /// Creates a client; [libraryPath] overrides packaged runtime discovery.
   LiteRtLmRuntimeClient({String? libraryPath})
-    : _facadeLibraryPath = libraryPath,
-      _allowV1 = _liteRtLmV1ProductionSelection,
-      _macOsVersion = null;
+    : this._selected(libraryPath, _liteRtLmV1ProductionSelection, null);
   LiteRtLmRuntimeClient._selected(
     this._facadeLibraryPath,
     this._allowV1,
-    this._macOsVersion,
-  );
-  LiteRtLmRuntimeClient._legacy()
-    : _facadeLibraryPath = null,
-      _allowV1 = false,
-      _macOsVersion = null;
+    this._macOsVersion, {
+    LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+    LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+  }) : _resolvedNpuDispatch = resolvedNpuDispatch,
+       _npuDispatchResolver = npuDispatchResolver;
+  LiteRtLmRuntimeClient._legacy() : this._selected(null, false, null);
   final String? _macOsVersion;
   final bool _allowV1;
+  final LiteRtLmNpuDispatchReport? _resolvedNpuDispatch;
+  final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
 
   final String? _facadeLibraryPath;
   LiteRtLmRuntimeClientContract? _selected;
@@ -114,6 +122,8 @@ class LiteRtLmRuntimeClient {
       if (unsupported != null) throw unsupported;
       client = LiteRtLmV1RuntimeClient(
         selected.library,
+        resolvedNpuDispatch: _resolvedNpuDispatch,
+        npuDispatchResolver: _npuDispatchResolver,
         inProcessLiteRtAbiVersion: readLiteRtLmInProcessLiteRtAbiVersion(
           selected.library,
         ),

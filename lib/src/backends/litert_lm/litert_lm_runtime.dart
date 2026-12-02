@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as path;
 
+import '../../core/engine/litert_lm_npu_dispatch_report.dart';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/embedding.dart';
@@ -19,6 +20,7 @@ import 'litert_lm_embedding.dart';
 import 'litert_lm_embedding_bindings.dart' as emb;
 import 'litert_lm_finish_reason.dart';
 import 'litert_lm_native_settlement.dart';
+import 'litert_lm_npu_dispatch_resolver.dart';
 import 'litert_lm_npu_placement.dart';
 import 'litert_lm_last_error.dart';
 import 'litert_lm_json_schema_bindings.dart';
