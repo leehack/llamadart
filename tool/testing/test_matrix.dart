@@ -484,6 +484,20 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Native multimodal embedding or mixed-batch changes; set local model/reference paths per doc/multimodal_embeddings_native.md. No downloads.',
   ),
   TestMatrixRow(
+    id: 'openvino-npu-smoke',
+    tier: 'platform',
+    mode: 'local-only; Linux x64 Intel NPU',
+    covers:
+        'Explicit NPU admission and refusal, greedy token parity and '
+        'cold and warm OpenVINO cache passes in fresh processes',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'openvino-npu-smoke --model-path <local.gguf>',
+    useWhen:
+        'Qualifying the Intel NPU sidecar on Lunar Lake or Panther Lake. '
+        'Requires the opt-in bundle, Intel drivers and pinned upstream tokens.',
+  ),
+  TestMatrixRow(
     id: 'native-reranking',
     tier: 'targeted',
     mode: 'local-only',

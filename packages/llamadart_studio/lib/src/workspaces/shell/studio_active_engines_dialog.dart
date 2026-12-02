@@ -23,7 +23,7 @@ class _ActiveEnginesDialog extends StatelessWidget {
                   builder: (BuildContext context, LabModelState lab) {
                     final chatModelLabel = runtime.activeModelLabel ?? 'Loaded';
                     final chatBackend =
-                        StudioTensorNpu.isTensorModel(runtime.activeDescriptor)
+                        StudioAndroidNpu.isNpuModel(runtime.activeDescriptor)
                         ? 'LiteRT-LM'
                         : runtime.backendName;
                     final hasSpeech =

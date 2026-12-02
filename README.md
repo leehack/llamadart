@@ -224,9 +224,12 @@ Qwen3-0.6B Q4_0 on Galaxy S24 (SM8650/v75) and S25 Ultra (SM8750/v79).
 Await cooperative disposal before shutdown. Forced native process exit
 can still produce fatal signals. See [Enable the Android NPU in your app](https://llamadart.leehack.com/docs/next/guides/android-npu)
 for Tensor G6 and Qualcomm packaging and verification.
-On Linux x64, the build hook can [bundle the experimental OpenVINO sidecar](https://llamadart.leehack.com/docs/next/platforms/native-build-hooks#package-the-openvino-sidecar-on-linux-x64).
-Dart NPU selection and Intel hardware qualification are tracked in
-[#2554](https://github.com/leehack/llamadart/issues/2554).
+On Linux x64, opt into the experimental Intel OpenVINO NPU sidecar in the
+[build hook](https://llamadart.leehack.com/docs/next/platforms/native-build-hooks#package-the-openvino-sidecar-on-linux-x64).
+Call `probeLlamaCppOpenVino()`, then use `ComputeDevice.npu` with optional
+`ModelParams.openVinoCacheDir`. Redistribute the Intel OpenVINO license and
+oneTBB notices with the sidecar. Intel hardware qualification and Windows
+publication remain open in [#2554](https://github.com/leehack/llamadart/issues/2554).
 
 On native LiteRT-LM, `numberOfThreads` applies only to CPU, including a CPU
 retry under automatic device selection.

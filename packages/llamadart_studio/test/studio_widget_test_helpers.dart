@@ -555,7 +555,7 @@ class FakePlaygroundPort implements StudioPlaygroundPort {
 Future<StudioDependencies> buildTestDeps({
   bool isMobile = false,
   bool isWeb = false,
-  StudioTensorNpu tensorNpu = const StudioTensorNpu.unavailable(),
+  StudioAndroidNpu androidNpu = const StudioAndroidNpu.unavailable(),
   String? appDataDirectory,
   KeyValueStore? keyValueStore,
   Map<String, Object>? kvSeed,
@@ -568,7 +568,7 @@ Future<StudioDependencies> buildTestDeps({
   return StudioDependencies.fromPorts(
     isMobile: isMobile,
     isWeb: isWeb,
-    tensorNpu: tensorNpu,
+    androidNpu: androidNpu,
     appDataDirectory: appDataDirectory,
     keyValueStore: kv,
     conversationStore: KeyValueConversationStore(kv),

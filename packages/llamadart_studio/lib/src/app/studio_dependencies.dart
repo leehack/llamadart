@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_coding_workspace.dart';
 import 'shared_prefs_store.dart';
-import 'studio_tensor_npu_host.dart';
+import 'studio_android_npu_host.dart';
 
 /// Assembles all pure-Dart Studio controllers, ports, and native shutdown
 /// coordination for a running `llamadart Studio` instance.
@@ -160,11 +160,14 @@ class StudioDependencies {
     final storagePort = DefaultStudioModelStorageAdapter(
       downloadManager: downloadManager,
       localScanner: localScanner,
+      mediaTekModelDirectory: appDataPath != null && hasAndroidNpuHost
+          ? '$appDataPath/imported_npu_models'
+          : null,
     );
-    final tensorNpu = await probeStudioTensorNpu();
+    final androidNpu = await probeStudioAndroidNpu();
     final inferencePort = DirectLlamaInferencePort(
       downloadManager: downloadManager,
-      tensorNpu: tensorNpu,
+      androidNpu: androidNpu,
     );
     final speechPort = DirectLlamaSpeechPort();
     final imagePort = DirectLlamaImagePort(
@@ -194,7 +197,7 @@ class StudioDependencies {
       playgroundPort: playgroundPort,
       isWeb: isWebHost,
       isMobile: isMobileHost,
-      tensorNpu: tensorNpu,
+      androidNpu: androidNpu,
       appDataDirectory: appDataPath,
       autoLoadStarterOnFirstLaunch: keyValueStoreOverride == null,
       autoDetectCodingWorkspace: !isWebHost && !isMobileHost,
@@ -216,7 +219,7 @@ class StudioDependencies {
     required StudioPlaygroundPort playgroundPort,
     bool isWeb = false,
     bool isMobile = false,
-    StudioTensorNpu tensorNpu = const StudioTensorNpu.unavailable(),
+    StudioAndroidNpu androidNpu = const StudioAndroidNpu.unavailable(),
     String? appDataDirectory,
     bool autoLoadStarterOnFirstLaunch = false,
     bool autoDetectCodingWorkspace = false,
@@ -239,7 +242,7 @@ class StudioDependencies {
       ),
       isWeb: isWeb,
       isMobile: isMobile,
-      tensorNpu: tensorNpu,
+      androidNpu: androidNpu,
       autoLoadStarterOnFirstLaunch: autoLoadStarterOnFirstLaunch,
       onExplicitChatModelLoaded: () => chat.prepareChatPrefixAfterLoad(),
     );

@@ -38,7 +38,7 @@ void main() {
   });
 
   test(
-    'verified Tensor G6 load forwards NPU device and installed directory',
+    'verified Tensor G6 load forwards NPU device with dispatch auto-discovery',
     () async {
       const model = CuratedModelCatalog.tensorG6Gemma;
       final directory = await Directory.systemTemp.createTemp(
@@ -51,7 +51,7 @@ void main() {
       final backend = _RecordingBackend();
       final port = DirectLlamaInferencePort(
         backend: backend,
-        tensorNpu: const StudioTensorNpu.available('/app/lib/arm64'),
+        androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
       );
       addTearDown(port.dispose);
       final source = ModelSource.path(file.path);
@@ -75,7 +75,7 @@ void main() {
       );
       final params = backend.modelParams! as LiteRtLmModelParams;
       expect(params.device, ComputeDevice.npu);
-      expect(params.dispatchLibDir, '/app/lib/arm64');
+      expect(params.dispatchLibDir, isNull);
       expect(params.contextSize, 4096);
     },
   );
@@ -88,7 +88,7 @@ void main() {
     final backend = _RecordingBackend();
     final port = DirectLlamaInferencePort(
       backend: backend,
-      tensorNpu: const StudioTensorNpu.available('/app/lib/arm64'),
+      androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
     );
     addTearDown(port.dispose);
     const filename = 'gemma-4-E2B-it_Google_Tensor_G6.litertlm';
@@ -123,18 +123,18 @@ void main() {
     'wrong SoC, missing dispatch, generic model and Web refuse explicit NPU',
     () {
       const model = CuratedModelCatalog.tensorG6Gemma;
-      const npu = StudioTensorNpu.available('/app/lib/arm64');
+      const npu = StudioAndroidNpu.available('/app/lib/arm64');
       final generic = CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
       const settings = StudioSettings(computeDevice: ComputeDevice.npu);
       for (final (host, model, isWeb, reason) in [
         (
-          const StudioTensorNpu.unavailable('Wrong SoC'),
+          const StudioAndroidNpu.unavailable('Wrong SoC'),
           model,
           false,
           'Wrong SoC',
         ),
         (
-          const StudioTensorNpu.unavailable('Missing dispatch'),
+          const StudioAndroidNpu.unavailable('Missing dispatch'),
           model,
           false,
           'Missing dispatch',
@@ -185,7 +185,7 @@ void main() {
         ),
         isWeb: false,
         isMobile: true,
-        tensorNpu: const StudioTensorNpu.unavailable(
+        androidNpu: const StudioAndroidNpu.unavailable(
           'Missing dispatch library',
         ),
       );

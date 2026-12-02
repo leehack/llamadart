@@ -28,8 +28,8 @@ modalities and speculative strategies before offering them.
   The Tensor path records an app-private marker before native creation; an unfinished attempt refuses subsequent loads for that
   model and firmware. Use a persistent app-private `cacheDir` if supplied, and set `retryUnfinishedNpuAttempt: true` on
   `LiteRtLmModelParams` only for a deliberate retry that can fault again. For opt-in Android arm64 GGUF Hexagon HTP (`hexagon` sidecar),
-  call `probeLlamaCppHexagon()` and pass `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`. Follow the
-  [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu) for dispatch packaging and device requirements.
+  follow the [Android NPU setup guide](https://llamadart.leehack.com/docs/next/guides/android-npu), call `probeLlamaCppHexagon()` and pass `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`.
+- For experimental Linux x64 GGUF OpenVINO NPU, bundle `openvino`, call `probeLlamaCppOpenVino(cacheDir: ...)` and use `LlamaCppModelParams(device: ComputeDevice.npu, openVinoCacheDir: ...)`. Intel hardware qualification is pending.
 - With Gemma 4 tools enabled, ordinary prose before a loose JSON call can
   stream immediately. A potential JSON tool suffix is held while it is ambiguous.
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected

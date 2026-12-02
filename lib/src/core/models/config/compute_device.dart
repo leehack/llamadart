@@ -44,7 +44,8 @@ enum ComputeDevice {
 
   /// A neural processing unit: LiteRT-LM on Android arm64, or opt-in
   /// experimental llama.cpp Qualcomm Hexagon HTP on Android arm64 with
-  /// `probeLlamaCppHexagon()` and `ModelParams.hexagonAssetsDir`. Decision
+  /// `probeLlamaCppHexagon()` and `ModelParams.hexagonAssetsDir`, or experimental
+  /// llama.cpp OpenVINO on Linux x64 with `probeLlamaCppOpenVino()`. Decision
   /// models, image generation, Web runtimes, and other platforms throw
   /// `LlamaUnsupportedException`.
   npu,

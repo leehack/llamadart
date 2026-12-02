@@ -25,9 +25,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1360, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final deps = await buildTestDeps(
-      tensorNpu: tensorG6
-          ? const StudioTensorNpu.available('/app/lib/arm64')
-          : const StudioTensorNpu.unavailable(),
+      androidNpu: tensorG6
+          ? const StudioAndroidNpu.available('/app/lib/arm64')
+          : const StudioAndroidNpu.unavailable(),
       inferencePort: FakeInferencePort(snapshot: snapshot),
     );
     addTearDown(deps.dispose);

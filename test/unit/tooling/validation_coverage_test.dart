@@ -216,6 +216,21 @@ void main() {
     );
   });
 
+  test('tracks the experimental OpenVINO NPU row against #2554', () {
+    final mappings = (registry()['mappings'] as List).cast<Map>();
+    final entry = mappings.singleWhere(
+      (entry) => (entry['surfaces'] as List).contains(
+        'matrix:llama.cpp OpenVINO NPU (Linux x64, opt-in)',
+      ),
+    );
+    final exemption = entry['exemption'] as Map;
+    expect(exemption['id'], 'llama-cpp-openvino-npu');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/2554',
+    );
+  });
+
   test('new APIs, capability flags and runtime rows fail without mappings', () {
     final inventory = validationSurfaces(root);
     for (final key in [

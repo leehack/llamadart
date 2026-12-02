@@ -8,9 +8,9 @@ import 'package:test/test.dart';
 import 'studio_test_fakes.dart';
 
 const _model = CuratedModelCatalog.tensorG6Gemma;
-const _availableHost = StudioTensorNpu.available('/app/lib/arm64');
+const _availableHost = StudioAndroidNpu.available('/app/lib/arm64');
 const _unavailableReason = 'Missing dispatch library';
-const _unavailableHost = StudioTensorNpu.unavailable(_unavailableReason);
+const _unavailableHost = StudioAndroidNpu.unavailable(_unavailableReason);
 
 void main() {
   late Directory root;
@@ -36,7 +36,7 @@ void main() {
     await shell.initialize();
   });
 
-  ModelHubController hubFor(StudioTensorNpu host) {
+  ModelHubController hubFor(StudioAndroidNpu host) {
     final hub = ModelHubController(
       deps: StudioStorageAndInferenceDeps(
         storagePort: storage,
@@ -45,7 +45,7 @@ void main() {
       ),
       isWeb: false,
       isMobile: true,
-      tensorNpu: host,
+      androidNpu: host,
     );
     addTearDown(hub.dispose);
     return hub;

@@ -334,8 +334,10 @@ eight files and their notices. The sidecar requires glibc 2.38 or newer.
 
 The hook rejects requests on other exact bundle keys before downloading.
 An OS-scoped `linux` entry ignores `openvino` with a warning on arm64. Windows
-publication, Dart NPU selection and Intel NPU hardware qualification are tracked
-in [#2554](https://github.com/leehack/llamadart/issues/2554).
+publication and Intel NPU hardware qualification are tracked in
+[#2554](https://github.com/leehack/llamadart/issues/2554). See
+[OpenVINO NPU on Linux x64](../guides/backend-selection#openvino-npu-on-linux-x64)
+for runtime selection and diagnostics.
 
 ### When a requested backend is not bundled
 

@@ -40,7 +40,7 @@ List<GgmlDeviceEntry> offloadDevicesOf(
   GpuBackend Function(String registry) backendOf,
 ) => [
   for (final device in registered)
-    if (!device.isHexagon &&
+    if (!device.isNpuBackend &&
         (device.type == _typeGpu ||
             device.type == _typeIgpu ||
             device.type == _typeAccel) &&
@@ -77,7 +77,7 @@ GpuDevicePlacement? resolveGpuDevicePlacement(
   if (placed == GpuBackend.auto) {
     final backends = {
       for (final device in registered)
-        if (!device.isHexagon &&
+        if (!device.isNpuBackend &&
             (device.type == _typeGpu || device.type == _typeIgpu))
           backendOf(device.registry),
     }..remove(GpuBackend.auto);

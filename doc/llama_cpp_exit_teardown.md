@@ -123,6 +123,23 @@ freed. `llama_dart_exit_call_begin`, `llama_dart_exit_call_end` and
 `llama_dart_exit_teardown` are excluded from the bindings (`ffigen.yaml`):
 they are not safe from an isolate that can be killed.
 
+### OpenVINO NPU probe, open, and Linux exit
+
+The OpenVINO ABI version check, probe and open
+(`llama_dart_openvino_api_version`, `llama_dart_openvino_probe` and
+`llama_dart_openvino_open`) require an admitted core with exit teardown and
+native exception barriers. Open returns a borrowed process-lifetime
+`ggml_backend_dev_t` for the model's explicit device list. Device open does
+not add it to the global backend registry.
+
+After admission, OpenVINO uses the same guarded model, context, decode,
+synchronize, tokenization and free operations through `LlamaCppObjectCalls`.
+Creation-time ownership uses `NativeOwnerApi` when provided by the core and
+`IsolateShutdownReleases` tracks objects in the worker. The Intel OpenVINO
+runtime and oneTBB can run their own static destructors. Dispose inference
+objects and stop and join all Dart and native inference workers before
+direct C `exit()` on Linux.
+
 ## What teardown waits for
 
 Teardown waits up to two seconds for guarded calls in flight, then for a

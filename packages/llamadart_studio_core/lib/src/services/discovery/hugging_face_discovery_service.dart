@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
+import '../../domain/studio_android_npu.dart';
 import '../../domain/studio_model_descriptor.dart';
 
 /// Summary of a Hugging Face repository discovered via search.
@@ -162,6 +163,7 @@ class HuggingFaceDiscoveryService {
     final descriptors = <StudioModelDescriptor>[];
     for (final entry in modelEntries) {
       final filename = entry.path.split('/').last;
+      if (StudioAndroidNpu.isMediaTekFilename(filename)) continue;
       final quant = _extractQuantizationLabel(filename);
       final companions = <StudioModelCompanionAsset>[
         if (detectedMmprojPath != null &&

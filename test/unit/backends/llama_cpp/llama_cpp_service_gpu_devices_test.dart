@@ -1028,6 +1028,27 @@ void main() {
     expect(head.deviceName, first.name);
   });
 
+  test(
+    'OpenVINO is excluded from GPU listing, memory and available backends',
+    () {
+      final openVino = GgmlDeviceEntry(
+        name: 'OPENVINO0',
+        registry: 'OpenVINO',
+        type: _gpu,
+        memoryTotalBytes: 4096,
+        memoryFreeBytes: 2048,
+        device: Pointer.fromAddress(0x4000),
+      );
+      start(registeredDevices: () => [openVino]);
+      expect(service.listGpuDevices(probeBackends: const []), isEmpty);
+      expect(service.getVramInfo(), (total: 0, free: 0));
+      expect(
+        service.getAvailableBackendInfo(),
+        isNot(contains('OpenVINO (OPENVINO0)')),
+      );
+    },
+  );
+
   group('Hexagon HTP0 isolation from GPU selection and listing', () {
     final htp0 = _fake('HTP0', 'HTP', 0x4000);
     final vulkan0 = _fake('Vulkan0', 'Vulkan', 0x5000);

@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:dist="http://schemas.android.com/apk/distribution">
+    <application android:hasCode="false" />
+    <dist:module dist:title="@string/title_google_tensor_runtime">
+        <dist:delivery>
+            <dist:install-time>
+                <dist:removable dist:value="true" />
+                <dist:conditions>
+                    <dist:min-sdk dist:value="37" />
+                    <dist:device-groups>
+                        <dist:device-group dist:name="Google_Tensor_G6" />
+                    </dist:device-groups>
+                </dist:conditions>
+            </dist:install-time>
+        </dist:delivery>
+        <dist:fusing dist:include="false" />
+    </dist:module>
+</manifest>

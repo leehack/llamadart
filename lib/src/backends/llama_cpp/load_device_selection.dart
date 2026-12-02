@@ -48,6 +48,12 @@ final class GgmlDeviceEntry {
   /// Whether the device belongs to ggml-hexagon (HTP).
   bool get isHexagon => registry.toLowerCase() == 'htp';
 
+  /// Whether this registry entry belongs to the isolated OpenVINO backend.
+  bool get isOpenVino => registry.toLowerCase() == 'openvino';
+
+  /// Whether this entry must be excluded from ordinary GPU selection.
+  bool get isNpuBackend => isHexagon || isOpenVino;
+
   @override
   String toString() => name;
 }
@@ -91,7 +97,7 @@ List<GgmlDeviceEntry> selectModelDevices({
   } else if (splitMode == _splitTensor) {
     devices = [
       for (final device in registered)
-        if (!device.isHexagon &&
+        if (!device.isNpuBackend &&
             device.type != _typeCpu &&
             device.type != _typeAccel)
           device,
@@ -101,7 +107,7 @@ List<GgmlDeviceEntry> selectModelDevices({
     final gpus = <GgmlDeviceEntry>[];
     final igpus = <GgmlDeviceEntry>[];
     for (final device in registered) {
-      if (device.isHexagon) continue;
+      if (device.isNpuBackend) continue;
       if (device.type == _typeGpu) {
         if (device.registry == 'RPC') {
           rpcServers.add(device);

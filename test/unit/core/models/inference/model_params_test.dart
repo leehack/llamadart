@@ -10,6 +10,32 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('OpenVINO cache is NPU-only, exclusive and retained across copies', () {
+    const npu = LlamaCppModelParams(
+      device: ComputeDevice.npu,
+      openVinoCacheDir: '/cache',
+    );
+    expect(npu.validate, returnsNormally);
+    expect(npu.copyWith(contextSize: 64).openVinoCacheDir, '/cache');
+    expect(npu.copyWith(clearOpenVinoCacheDir: true).openVinoCacheDir, isNull);
+    expect(
+      const ModelParams(openVinoCacheDir: '/cache').validate,
+      throwsA(isA<LlamaArgumentException>()),
+    );
+    expect(
+      npu.copyWith(openVinoCacheDir: ' ').validate,
+      throwsA(isA<LlamaArgumentException>()),
+    );
+    expect(
+      npu.copyWith(hexagonAssetsDir: '/hexagon').validate,
+      throwsA(isA<LlamaArgumentException>()),
+    );
+    expect(
+      () => const LiteRtLmModelParams().copyWith(openVinoCacheDir: '/cache'),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+  });
+
   test('LiteRtLmModelParams requires an explicit Tensor NPU retry opt-in', () {
     const defaultParams = LiteRtLmModelParams(device: ComputeDevice.npu);
     expect(defaultParams.retryUnfinishedNpuAttempt, isFalse);

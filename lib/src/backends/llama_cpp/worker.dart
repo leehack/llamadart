@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../core/engine/llama_cpp_openvino_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/inference/generation_usage.dart';
@@ -53,6 +54,19 @@ ErrorResponse _toErrorResponse(Object error) {
       error.message,
       kind: WorkerErrorKind.speculativeDecodingUnsupported,
       speculativeDecodingStrategies: error.strategies,
+    );
+  }
+  if (error is LlamaOpenVinoUnsupportedException) {
+    return ErrorResponse(
+      error.message,
+      kind: WorkerErrorKind.openVinoUnsupported,
+      openVinoReport: LlamaCppOpenVinoReport(
+        status: error.status,
+        detail: error.detail,
+        openvinoVersion: error.openvinoVersion,
+        npuDriverVersion: error.npuDriverVersion,
+        unsupportedReason: error.message,
+      ),
     );
   }
   if (error is LlamaUnsupportedException) {

@@ -40,6 +40,7 @@ library;
 
 export 'src/core/diagnostics/litert_lm_npu_probe.dart';
 export 'src/core/diagnostics/llama_cpp_hexagon_probe.dart';
+export 'src/core/diagnostics/llama_cpp_openvino_probe.dart';
 export 'src/core/diagnostics/runtime_setup_report.dart'
     show
         LlamaRuntimeSetupReport,
@@ -60,6 +61,8 @@ export 'src/core/engine/litert_lm_npu_dispatch_report.dart'
 export 'src/core/engine/litert_lm_npu_placement_report.dart';
 export 'src/core/engine/llama_cpp_hexagon_report.dart'
     show LlamaCppHexagonReport, LlamaCppHexagonStatus;
+export 'src/core/engine/llama_cpp_openvino_report.dart'
+    show LlamaCppOpenVinoReport, LlamaCppOpenVinoStatus;
 export 'src/core/engine/load_report.dart';
 export 'src/core/engine/load_check_report.dart'
     show LlamaLoadCheckReport, LlamaLoadCheckStatus;

@@ -14,6 +14,12 @@ extension NativeContentEmbeddings on LlamaCppService {
     if (context == null || model == null || modelHandle == null) {
       return const LlamaEmbeddingCapabilities();
     }
+    if (_modelUsesOpenVinoNpu(modelHandle)) {
+      return const LlamaEmbeddingCapabilities(
+        text: false,
+        mediaUnsupportedReason: LlamaCppService._openVinoEmbeddingsUnsupported,
+      );
+    }
     _ensureContextUsable(contextHandle, context);
     if (context.qwen35VulkanRestricted) {
       return const LlamaEmbeddingCapabilities(
@@ -62,6 +68,7 @@ extension NativeContentEmbeddings on LlamaCppService {
     bool normalize = true,
     Pointer<Int8>? cancelToken,
   }) {
+    _ensureOpenVinoEmbeddingsSupported(contextHandle);
     if (inputs.isEmpty) return const [];
     _ensureNoActiveTts(contextHandle, 'embed content');
     _contexts[contextHandle]?.performanceAvailable = false;

@@ -20,6 +20,7 @@ List<String> modelParamsUnsupportedBy(
     if (web) ...[
       ..._gpuDeviceFields(params),
       if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
+      if (params.openVinoCacheDir != null) 'openVinoCacheDir',
       if (!params.useMmap) 'useMmap=false',
       if (params.useMlock) 'useMlock',
       ..._moeExpertFields(params),
@@ -59,6 +60,7 @@ List<String> modelParamsUnsupportedBy(
     ..._moeExpertFields(params),
     if (params.gpuMemoryFit != null) 'gpuMemoryFit',
     if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
+    if (params.openVinoCacheDir != null) 'openVinoCacheDir',
     if (params.preferMemory64 != null) 'preferMemory64',
     if (params.modelBytesHint != null) 'modelBytesHint',
     if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',

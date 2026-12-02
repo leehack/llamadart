@@ -115,7 +115,7 @@ class _StudioTopBar extends StatelessWidget {
                                         ),
                                         if (showBackendBadge &&
                                             runtime.isReady &&
-                                            !StudioTensorNpu.isTensorModel(
+                                            !StudioAndroidNpu.isNpuModel(
                                               runtime.activeDescriptor,
                                             )) ...<Widget>[
                                           const SizedBox(width: 8),

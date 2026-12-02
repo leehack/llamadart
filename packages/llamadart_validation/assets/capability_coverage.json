@@ -263,7 +263,7 @@
       "exemption": {
         "id": "litert-lm-npu-placement",
         "issue": "https://github.com/leehack/llamadart/issues/2549",
-        "reason": "Host C fixtures and service/web tests cover dispatch discovery, extraction, collisions, ABI skew, admission, CPU fallback, turn participation, native/web context refusal parity, and Studio host probe gating (#2398). The public probe also checks Google's Tensor firmware floor, and host tests exercise attempt-marker ownership, typed refusals, native creation settlement, and explicit retries (#2555). A DDP crash-and-relaunch sequence needs a separate Android app and SoC-compiled model, and no validation pack currently combines Play Feature Delivery deployment with Android NPU qualification or process-crash recovery."
+        "reason": "Host C fixtures and service/web tests cover dispatch discovery, extraction, collisions, ABI skew, admission, CPU fallback, turn participation, native/web context refusal parity, and Studio host probe gating (#2398). The public probe also checks Google's Tensor firmware floor, and host tests exercise attempt-marker ownership, typed refusals, native creation settlement, and explicit retries (#2555). Studio has a device-targeted app bundle and local bundletool verification for Tensor G6, MediaTek MT6989 and a base-only negative control. MT6989 participated on DDP and failed the semantic checks for the tested responses (#2455). Google Play internal-track delivery and a validation pack for Android NPU placement and process-crash recovery remain pending."
       }
     },
     {
@@ -932,6 +932,16 @@
         "id": "llama-cpp-hexagon-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2553",
         "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. Release Flutter device runs observed CPU and HTP0 generation with Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75 and Galaxy S25 Ultra SM8750/v79, and typed refusal on Tensor G4. Forced C process exit can produce fatal signals. Broader model coverage, a versioned validation pack, and crash-free teardown remain open."
+      }
+    },
+    {
+      "surfaces": [
+        "matrix:llama.cpp OpenVINO NPU (Linux x64, opt-in)"
+      ],
+      "exemption": {
+        "id": "llama-cpp-openvino-npu",
+        "issue": "https://github.com/leehack/llamadart/issues/2554",
+        "reason": "Host contracts cover opt-in packaging, exact files and manifest verification, native status and version-skew refusals, GPU exclusion, NPU routing and operation limits. A local Linux x64 CPU-plugin overlay exercises owner FFI open, decode, default-device isolation and cleanup. Intel Lunar Lake and Panther Lake NPU execution and Windows sidecar qualification remain pending on this issue."
       }
     }
   ]
