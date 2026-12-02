@@ -200,12 +200,13 @@ firmware or model updates.
 | Pixel 9 and Pixel 9 Pro Fold (Android 16; `CP1A.260505.005` and `CP1A.260305.018`, respectively) | Google Tensor G4 (SouthBound 0.14.0) | Google Maven Tensor 2.4.1 | `Gemma3-1B-IT_int4hadamard_aot_ekv4096_G4.litertlm` | Participated with the community build | Observed |
 | Pixel 8 (Android 16; `BP4A.260205.001`) | Google Tensor G3 (SouthBound 0.11.0) | Google Maven Tensor 2.4.1 | `Gemma3-1B-IT_int4hadamard_aot_ekv4096_G3.litertlm` | Participated with the community build | Observed |
 | Galaxy S24 / SM8650 (Android 14; `UP1A.231005.007/S921USQS3AXFC`) | Qualcomm Hexagon v75 | Google Maven Qualcomm 2.4.1 + QAIRT 2.52.0.261104 | `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm` | Participated | Observed |
-| Galaxy Tab S9 / SM8550 (Android 14; `UP1A.231005.007/X710XXU5BYA1`) | Qualcomm Hexagon v73 | Google Maven Qualcomm 2.4.1 + QAIRT 2.52.0.261104 | `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm` | Refused the v75 model | Observed |
+| Galaxy Tab S9 / SM8550 (Android 14; `UP1A.231005.007/X710XXU5BYA1`) | Qualcomm Hexagon v73 | Google Maven Qualcomm 2.4.1 + QAIRT 2.52.0.261104 | `Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm` | Refused the v75 model. Studio’s base-only APK set also refused explicit NPU and reported a missing dispatcher. | Observed |
 | Galaxy Tab S10+ / MT6989 (Android 16; `BP2A.250605.031.A3/X820XXS7CZB5`) | MediaTek | Google Maven MediaTek 2.4.1 + firmware adapters | `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm` | Participated | Observed |
 
 A CPU-compatible Gemma 3 1B bundle also answered a simple arithmetic prompt incorrectly, so wrong replies from these small bundles are not evidence of an NPU defect; reply quality was not qualified in these runs.
 
-MT6991 is unqualified. The MediaTek Studio path targets MT6989.
+[MT6991 hardware qualification](https://github.com/leehack/llamadart/issues/2589)
+remains open. The MediaTek Studio path targets MT6989.
 
 Install-time Android NPU split delivery was tested with local `bundletool`.
 Google Play delivery, Play device-group assignment and on-demand installs
