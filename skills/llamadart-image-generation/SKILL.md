@@ -254,20 +254,14 @@ description: >-
   SD-Turbo is measured, other accepted SD 2.x artifacts and phones are unmeasured.
   Unknown proof, other families/backends, external full VAE/component overrides
   and tiling combined with either circular axis throw `LlamaUnsupportedException`.
-- `load` checks every file exists and, unless
-  `ImageModelParams(checkMemory: false)`, refuses a model whose estimate (file
-  sizes plus a quarter plus 512 MiB, for the model's native size) exceeds the
-  device figure with `LlamaModelException`: on Android the larger of
-  `MemAvailable` and half of `MemTotal` less the app's own memory,
-  `MemAvailable` on Linux CPU, the app's limit on iOS, physical memory on
-  macOS, capped on Metal by the GPU's recommended working set. On a Vulkan GPU
-  a model larger than the memory of the GPU that computes (with several
-  discrete GPUs, the one with the most free memory for `ComputeDevice.auto`)
-  still loads, slower, with one `LlamaLogger` warning (the runtime keeps the
-  rest in system memory); on Linux it is refused only above the memory of every
-  discrete GPU plus `MemAvailable`, and on Windows never. An integrated GPU on
-  Linux gets `MemAvailable`. The Windows CPU is not checked, and the warning,
-  refusal and two-GPU paths are unchecked on physical Vulkan hardware (#1024).
+- `load` checks all files exist. Unless `ImageModelParams(checkMemory: false)`,
+  it throws `LlamaImageMemoryException` (a `LlamaModelException`) when the
+  estimate exceeds the refusal budget. Read `requiredBytes`, `availableBytes`
+  and `weightBytes` for the figures and `source` for display.
+  Before downloading, use `estimateImageGenerationMemoryBytes` with the
+  combined file sizes. Actual memory use varies by model, backend and settings.
+  See [Memory check](https://llamadart.leehack.com/docs/next/guides/image-generation-memory-and-limits#memory-check)
+  for platform budgets and Vulkan warning and refusal rules.
   SD-Turbo usually loads on 8 GB Android phones when no chat model is loaded,
   and is usually refused on 6 GB ones; offer SDXS there.
 - `ImageModelParams(device: ComputeDevice.auto | cpu | gpu, threads: 0)`.

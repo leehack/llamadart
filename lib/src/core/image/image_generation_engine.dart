@@ -374,8 +374,8 @@ class ImageGenerationEngine
   /// memory less what the app already holds, `MemAvailable` on Linux, the
   /// app's remaining memory limit on iOS, and physical memory on macOS,
   /// capped on Metal by the GPU's recommended working set. A model that
-  /// does not fit throws [LlamaModelException] naming both figures, instead
-  /// of letting the system kill the app.
+  /// refused by this check throws [LlamaImageMemoryException] with the
+  /// estimate and budget.
   ///
   /// A Vulkan GPU does not bound a model by itself: the runtime keeps the
   /// weights that do not fit it in host memory, or on another GPU. A GPU's
@@ -434,12 +434,13 @@ class ImageGenerationEngine
   ///   and for [ImageModelPlacement.maxGpuMemoryGiB] outside 1 through
   ///   [ImageModelPlacement.largestGpuMemoryGiB], before resolving model
   ///   files.
+  /// - [LlamaImageMemoryException] when the estimate exceeds the memory
+  ///   budget used by [ImageModelParams.checkMemory].
   /// - [LlamaModelException] when a file is missing, is not an image-model
   ///   component (such as a LoRA), shares a role with another file, or does
   ///   not match the diffusion model; when no file holds diffusion weights
-  ///   (including a ControlNet loaded without a checkpoint); when the model
-  ///   does not fit; when the runtime
-  ///   cannot load it, with the reason the runtime logged when it logged
+  ///   (including a ControlNet loaded without a checkpoint); when the runtime
+  ///   cannot load the model, with the reason the runtime logged when it logged
   ///   one; and what the download manager throws for a failed download.
   /// - [LlamaStateException] when [download]'s cancel token cancels the
   ///   load, and while another generation or load is running.
@@ -1333,10 +1334,14 @@ class ImageGenerationEngine
         '(${_gib(weightBytes)} GiB of weights plus working memory)';
     final refuse = limits.refuse;
     if (refuse != null && required > refuse.bytes) {
-      throw LlamaModelException(
+      throw LlamaImageMemoryException(
         '$needs, but only ${_gib(refuse.bytes)} GiB is available '
         '(${refuse.source}). Use a smaller or more quantized model, free '
         'memory, or set ImageModelParams.checkMemory to false to try anyway.',
+        requiredBytes: required,
+        availableBytes: refuse.bytes,
+        weightBytes: weightBytes,
+        source: refuse.source,
       );
     }
     final slower = limits.slower;
@@ -1490,12 +1495,17 @@ class ImageGenerationEngine
   ];
 }
 
-/// Estimated peak memory, in bytes, of an image model whose files total
-/// [weightBytes]: the weights plus a quarter for compute buffers, plus
-/// 512 MiB for the VAE decode and the runtime.
+/// Estimates peak memory in bytes from [weightBytes], the total bytes of the
+/// model weights. It adds a quarter for compute buffers and 512 MiB for the
+/// VAE decode and runtime. For disk-based planning, sum the model and
+/// component file sizes. The load check can count more for weights expanded
+/// at runtime, such as FP8 weights expanded to F16 on Metal.
 ///
-/// Measured process peaks at each model's native size, with the automatic
-/// attention and VAE settings, stay under it: SDXS Q8 (0.64 GiB of weights)
+/// This heuristic is calibrated against the following measurements. Actual
+/// memory use varies by model, backend and generation settings.
+///
+/// At each model's native size with automatic attention and VAE settings,
+/// SDXS Q8 (0.64 GiB of weights)
 /// used 1.30 GiB on Metal and SD-Turbo Q8 (1.88 GiB) 2.66 GiB on the CPU,
 /// both on an M4 Max; 1024x1024 SDXL, SD 3.5 Large Turbo, FLUX and Z-Image
 /// on Metal stayed 0.5 to 1.6 GiB under it, while SD 3.5 Medium with its
@@ -1509,5 +1519,9 @@ class ImageGenerationEngine
 /// buffers, so the estimate does not model the Metal working set: SD-Turbo at
 /// 512x512 allocates a 1664 MB VAE compute buffer that the footprint does not
 /// show.
-int estimateImageGenerationMemoryBytes(int weightBytes) =>
-    weightBytes + weightBytes ~/ 4 + (512 << 20);
+///
+/// Throws [RangeError] if [weightBytes] is negative.
+int estimateImageGenerationMemoryBytes(int weightBytes) {
+  RangeError.checkNotNegative(weightBytes, 'weightBytes');
+  return weightBytes + weightBytes ~/ 4 + (512 << 20);
+}

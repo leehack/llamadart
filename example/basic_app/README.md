@@ -361,6 +361,11 @@ local file: for SDXS the 683 MB checkpoint from
 which later runs reuse. The engine assigns each file its role from its
 header; the preset sets the request's size, steps and guidance.
 
+In an app, use `estimateImageGenerationMemoryBytes` with the preset's total
+file size before downloading. Catch `LlamaImageMemoryException` around
+`ImageGenerationEngine.load` to offer a smaller preset and show
+`requiredBytes` and `availableBytes`.
+
 ```bash
 dart run bin/llamadart_image_example.dart \
   -p "a red fox in autumn leaves" --seed 42 -o fox.png

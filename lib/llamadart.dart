@@ -76,7 +76,8 @@ export 'src/core/image/image_generation_engine.dart'
     show
         ImageGenerationCapabilities,
         ImageGenerationEngine,
-        ImageGenerationTask;
+        ImageGenerationTask,
+        estimateImageGenerationMemoryBytes;
 export 'src/core/image/image_generation_events.dart';
 export 'src/core/image/image_generation_model.dart';
 export 'src/core/image/image_model_params.dart';

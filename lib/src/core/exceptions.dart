@@ -24,6 +24,30 @@ class LlamaModelException extends LlamaException {
   LlamaModelException(super.message, [super.details]);
 }
 
+/// An image model load refused because its memory estimate exceeds the budget.
+class LlamaImageMemoryException extends LlamaModelException {
+  /// Estimated bytes needed for the weights and working memory.
+  final int requiredBytes;
+
+  /// Memory budget in bytes used for the refusal.
+  final int availableBytes;
+
+  /// Weight bytes counted by the memory check.
+  final int weightBytes;
+
+  /// Human-readable label for the budget source. Its wording may change.
+  final String source;
+
+  /// Creates a new [LlamaImageMemoryException].
+  LlamaImageMemoryException(
+    super.message, {
+    required this.requiredBytes,
+    required this.availableBytes,
+    required this.weightBytes,
+    required this.source,
+  });
+}
+
 /// Exception thrown before a model loads when `ModelParams.gpuMemoryFit` finds
 /// no layer that fits free GPU memory under `ComputeDevice.gpu`, or the fit
 /// itself fails.

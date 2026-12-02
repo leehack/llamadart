@@ -169,6 +169,7 @@ const _appNames = <String>{
   'LlamaGenerationUsage',
   'LlamaImageContent',
   'LlamaImageGenerationException',
+  'LlamaImageMemoryException',
   'LlamaInferenceException',
   'LlamaEmbeddingInputTooLongException',
   'LlamaLoadAdjustment',
@@ -316,6 +317,7 @@ const _appNames = <String>{
   'TranscriptSegment',
   'TranscriptWord',
   'hasPersistentCacheSensitiveUrlParts',
+  'estimateImageGenerationMemoryBytes',
   'resolveModelContextBatchSizes',
 };
 
