@@ -2,6 +2,34 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.24.x` -> `0.25.0`: Apple companions and explicit NPU requests
+
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.25.0` companions require `llamadart: '>=0.25.0 <0.26.0'`. The
+  `0.24.x` companions require core below `0.25.0`. The new llama.cpp
+  and LiteRT-LM companions pin `llamadart-native` `v1.1.0-6` and
+  `litert-lm-native` `v0.20.0-2`.
+- `ModelParams.validate()` throws `LlamaArgumentException` when
+  `ComputeDevice.npu` is paired with a non-auto `preferredBackend`,
+  including for LiteRT-LM. Leave `preferredBackend` at its auto default
+  when selecting an NPU (#2575).
+- Explicit Android LiteRT-LM NPU replies stream once the runtime reports
+  primary-model NPU participation through the progress ABI. Runtimes
+  without compatible progress exports still buffer replies until the
+  turn completes. Terminal placement verification still applies. Text
+  already emitted can be followed by a terminal placement error (#2612).
+- LiteRT-LM's Google Tensor NPU path requires Android API 36 or later and
+  refuses `BP2A` builds. An unfinished native engine creation blocks the
+  same SoC, firmware, model and dispatcher across app restarts. Use
+  `LiteRtLmModelParams(retryUnfinishedNpuAttempt: true)` to retry
+  explicitly (#2568).
+- Catch `LlamaUnsupportedException` for unavailable explicit LiteRT-LM
+  NPU requests in native and Web context creation and for failures using
+  the deprecated explicit-NPU engine selectors. Settled typed refusals
+  clear the Google Tensor attempt marker (#2579).
+- llama.cpp NPU support for Qualcomm Hexagon HTP on Android arm64 and
+  OpenVINO on Linux x64 is experimental and opt-in (#2575, #2587).
+
 ## `0.23.x` -> `0.24.0`: Apple companions and llamadart-native v1.1.0-4
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
