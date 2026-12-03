@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
@@ -321,9 +322,11 @@ void main() {
       'settings status failure $stage frees owned temporaries and preserves old engine and error',
       () {
         final runtime = LiteRtLmV1Runtime(library);
+        addTearDown(runtime.dispose);
         runtime.load('/model', cacheDir: '/cache');
         final creates = calls(1);
         fail(stage);
+        final settingsFailure = isA<LiteRtLmEngineSettingsException>();
         expect(
           () => runtime.loadConfigured(
             '/secret/models/m.litertlm',
@@ -336,13 +339,16 @@ void main() {
                 : fullCpu,
           ),
           throwsA(
-            isA<LlamaModelException>().having(
-              (error) => error.message,
-              'original redacted native error',
-              allOf(
-                contains('stage$stage'),
-                isNot(contains('cleanup overwrote')),
-                isNot(contains('/secret')),
+            allOf(
+              stage == 3 ? isNot(settingsFailure) : settingsFailure,
+              isA<LlamaModelException>().having(
+                (error) => error.message,
+                'original redacted native error',
+                allOf(
+                  contains('stage$stage'),
+                  isNot(contains('cleanup overwrote')),
+                  isNot(contains('/secret')),
+                ),
               ),
             ),
           ),
@@ -353,7 +359,6 @@ void main() {
         expect(runtime.generateText('recovered'), 'recovered');
         runtime.loadConfigured('/model', const LiteRtLmV1EngineSettings());
         expect(live(), 1);
-        runtime.dispose();
       },
     );
   }
