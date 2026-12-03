@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:llamadart/llamadart.dart';
 import 'package:meta/meta.dart';
 
+import '../../domain/curated_model_catalog.dart';
+import '../../domain/studio_android_npu.dart';
 import '../../domain/studio_conversation.dart';
 import '../../domain/studio_message.dart';
 import '../../domain/studio_preset.dart';
@@ -297,13 +299,23 @@ class ChatWorkspaceController {
         ),
       );
     }
-    await _shell.updateSettings(
-      (s) => s.copyWith(
+    await _shell.updateSettings((s) {
+      final runtime = _inference.runtimeStore.state;
+      final tensorNpu = StudioAndroidNpu.isTensorModel(
+        runtime.activeDescriptor ?? CuratedModelCatalog.byId(s.activeModelId),
+      );
+      final requiresOptIn = tensorNpu && preset.isBuiltIn;
+      return s.copyWith(
         temperature: preset.temperature,
-        thinkingEnabled: preset.thinkingEnabled,
+        thinkingEnabled:
+            preset.thinkingEnabled &&
+            (!requiresOptIn || (s.thinkingEnabled && s.tensorNpuThinkingOptIn)),
+        tensorNpuThinkingOptIn: tensorNpu && !preset.isBuiltIn
+            ? preset.thinkingEnabled
+            : null,
         toolsEnabled: preset.toolsEnabled,
-      ),
-    );
+      );
+    });
   }
 
   /// Updates the active conversation's custom system prompt or JSON Schema.
