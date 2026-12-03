@@ -68,7 +68,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @c78daace',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @ead2c0c8',
   'test/ci/test_stage_genkit_package.py':
       '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
