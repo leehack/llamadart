@@ -16,15 +16,22 @@ exposes **no way to read it back**, and a bundle that embeds none gets one the
 runtime builds. So the backend has to supply
 `tokenizer.chat_template` itself for metadata, template inspection, Dart-side
 parsing, web generation, and fallback prompt rendering. The native backend
-matches the bundle filename first. Without a filename match, it recognizes
+matches the bundle filename first and discards a Gemma 4 match if metadata
+declares a different named family. A Qwen 3 declaration then uses Qwen 3
+parsing and reasoning markers. Other conflicting declarations fall back to
+plain content without Gemma 4 reasoning markers. Gemma 4 and generic
+declarations, as well as missing, unreadable, or unknown model types, retain
+the filename match.
+Without a usable filename match, the native backend recognizes
 Qwen 3 from its model-type declaration or the complete canonical Qwen 3
 template in `jinja_prompt_template` (field 7) or `ModelParams.chatTemplate`.
 It recognizes Gemma 4 from `LlmMetadata.llm_model_type.gemma4` (field 8
 inside the model type in field 6). Arbitrary ChatML and thinking markers
-are insufficient to identify a family. Unreadable or unrecognized metadata retains
-the existing fallback; `ModelParams.chatTemplate` takes precedence over the
-bundle template. Web uses a single-turn passthrough by default; it cannot
-install a conversation template. Runtime content-shape adapters preserve the same rendered prompt for equivalent text inputs.
+are insufficient to identify a family. `ModelParams.chatTemplate` takes
+precedence over the bundle template. Web uses filename-based family detection
+and a single-turn passthrough by default. It cannot install a conversation
+template. Runtime content-shape adapters preserve the same rendered prompt for
+equivalent text inputs.
 
 Native LiteRT-LM text chat does not always render the full prompt in Dart. When
 `LlamaEngine.create(...)` can represent a request as structured text-only
@@ -68,7 +75,7 @@ the bundle template, content-shape probe and adapter; their overrides continue
 to affect Dart-side metadata and parsing only.
 It receives `enable_thinking` from the request and the same part arrays.
 The supplied template must implement the thinking switch itself; llamadart
-does not rewrite it. Existing filename matches, including Qwen 3.5, and
+does not rewrite it. Qwen 3.5 filename matches and
 image/audio conversations keep their existing native routing. A
 template that reads `message.content` as a string no longer works there: with
 Qwen3 0.6B on `v0.18.0`, string concatenation (`'...' + message['content']`)
