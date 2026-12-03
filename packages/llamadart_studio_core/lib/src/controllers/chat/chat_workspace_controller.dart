@@ -301,9 +301,11 @@ class ChatWorkspaceController {
     }
     await _shell.updateSettings((s) {
       final runtime = _inference.runtimeStore.state;
-      final tensorNpu = StudioAndroidNpu.isTensorModel(
-        runtime.activeDescriptor ?? CuratedModelCatalog.byId(s.activeModelId),
-      );
+      final tensorNpu =
+          StudioAndroidNpu.isTensorModel(runtime.activeDescriptor) ||
+          StudioAndroidNpu.isTensorModel(
+            CuratedModelCatalog.byId(s.activeModelId),
+          );
       final requiresOptIn = tensorNpu && preset.isBuiltIn;
       return s.copyWith(
         temperature: preset.temperature,
