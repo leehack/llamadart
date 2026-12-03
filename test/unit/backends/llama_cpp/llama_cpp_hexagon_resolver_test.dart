@@ -264,8 +264,10 @@ void main() {
     expect(events, isEmpty);
   });
 
-  test('missing host module returns missingHostModule without calling FastRPC '
-      'or setenv', () {
+  test('default locator reports missingHostModule for an extracted primary '
+      'library without a sidecar', () {
+    final bundle = writeFixtureBundle('missing-host');
+    File(bundle.hostLibPath).deleteSync();
     var fastRpcOpened = false;
     final resolver = LlamaCppHexagonResolver(
       isAndroid: () => true,
@@ -274,22 +276,27 @@ void main() {
         libraryLoaded: true,
         admitted: true,
         buildIdentity: validIdentity,
-        primaryLibraryPath: null,
+        primaryLibraryPath: bundle.primaryLibPath,
         barrier: makeBarrier(events: []),
         exitTeardown: makeTeardown([]),
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () => (present: false, filePath: null),
       openFastRpc: () {
         fastRpcOpened = true;
         return (opened: false, close: () {});
       },
     );
 
-    final result = resolver.resolve(hexagonAssetsDir: '/data/hexagon');
+    final result = resolver.resolve(hexagonAssetsDir: bundle.assetsDir);
     expect(result.report.status, LlamaCppHexagonStatus.missingHostModule);
     expect(result.report.hasHostModule, isFalse);
+    expect(result.report.hasFastRpc, isNull);
+    expect(
+      result.report.unsupportedReason,
+      contains('llamadart_native_backends'),
+    );
+    expect(result.report.unsupportedReason, isNot(contains(tempDir.path)));
     expect(fastRpcOpened, isFalse);
   });
 
@@ -438,13 +445,14 @@ void main() {
   });
 
   test(
-    'default locator refuses an unresolved extracted host before loading',
+    'default locator refuses unverifiable host paths before loading the sidecar',
     () {
       final bundle = writeFixtureBundle('unresolved-default-host');
       File(bundle.hostLibPath).deleteSync();
-
+      Directory(bundle.hostLibPath).createSync();
       for (final primaryPath in [
         bundle.primaryLibPath,
+        path.join(tempDir.path, 'missing', 'libllamadart.so'),
         '/private/app/base.apk!/lib/arm64-v8a/libllamadart.so',
         'libllamadart.so',
         null,
@@ -481,6 +489,51 @@ void main() {
         expect(result.report.hasFastRpc, isNull);
         expect(events, ['closeRuntime']);
       }
+    },
+  );
+
+  test(
+    'default locator rejects a symlinked sidecar with the expected digest',
+    () {
+      final bundle = writeFixtureBundle('linked-host');
+      final target = File(
+        bundle.hostLibPath,
+      ).renameSync(path.join(tempDir.path, 'sidecar-target.so'));
+      Link(bundle.hostLibPath).createSync(target.path);
+      final events = <String>[];
+
+      final result = LlamaCppHexagonResolver(
+        isAndroid: () => true,
+        currentAbi: () => Abi.androidArm64,
+        inspectRuntime: () => (
+          libraryLoaded: true,
+          admitted: true,
+          buildIdentity: validIdentity,
+          primaryLibraryPath: bundle.primaryLibPath,
+          barrier: makeBarrier(events: events),
+          exitTeardown: makeTeardown(events),
+          ggmlBackendFreeAddress: fakeFreePtr,
+          close: () => events.add('closeRuntime'),
+        ),
+        openFastRpc: () =>
+            (opened: true, close: () => events.add('closeFastRpc')),
+        getEnv: (_) => null,
+        setEnv: (_, _, _) {
+          events.add('setenv');
+          return 0;
+        },
+        isHtp0Registered: () => false,
+        loadBackendModule: (_) {
+          events.add('loadBackendModule');
+          return true;
+        },
+        findHtp0Device: () => fakeHtp0,
+      ).resolve(hexagonAssetsDir: bundle.assetsDir);
+
+      expect(result.report.status, LlamaCppHexagonStatus.manifestMismatch);
+      expect(result.report.unsupportedReason, contains('symbolic link'));
+      expect(result.report.unsupportedReason, isNot(contains(tempDir.path)));
+      expect(events, ['closeFastRpc', 'closeRuntime']);
     },
   );
 
