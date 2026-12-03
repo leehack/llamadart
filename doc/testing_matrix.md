@@ -154,6 +154,7 @@ Pick targeted rows based on the touched surface:
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
+| Strict grammar routing, grammar interactions with thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
 | Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
@@ -682,6 +683,10 @@ dart run tool/testing/run_local_e2e.dart \
   --ngram-cache-build-static-path /tmp/llamadart-ngram-cache.bin
 
 dart run tool/testing/run_local_e2e.dart \
+  --scenario gemma4-grammar-sampling \
+  --model-path models/gemma-4-E2B-it-Q4_K_S.gguf
+
+dart run tool/testing/run_local_e2e.dart \
   --scenario gemma4-mtp-smoke \
   --model-path models/gemma-4-E2B-it-Q4_K_S.gguf \
   --draft-model-path models/mtp-gemma-4-E2B-it.gguf \
@@ -777,6 +782,14 @@ Run `gguf-chat-features-smoke` separately for chat, tool-call, thinking, and
 optional image checks. Both GGUF and LiteRT-LM audio results report the encoded
 byte length and a stable SHA-256 fixture ID, but not the fixture path or raw
 audio bytes.
+
+`gemma4-grammar-sampling` runs the local-only CPU benchmark with an existing
+Gemma 4 GGUF. It compares sampled tokens, including EOG, against raw grammar,
+validates JSON, and requires faster median sampling after warmup and
+alternating full-first and fast-first pairs. Set
+`LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
+pair and token counts, medians, speedup, parity and the model basename.
+The logprob parity field is null for cases without logprob comparison.
 
 `gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
 `--draft-model-path`. Inspect the JSON for plain output and either MTP output

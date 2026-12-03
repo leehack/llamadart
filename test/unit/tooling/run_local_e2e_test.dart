@@ -76,6 +76,72 @@ void main() {
     );
   });
 
+  group('Gemma 4 grammar sampling scenario', () {
+    const args = ['--scenario', 'gemma4-grammar-sampling'];
+
+    test('shows the benchmark and optional JSONL path in dry-run', () async {
+      final result = await runLocalE2e(
+        [...args, '--model-path', 'fixtures/gemma 4.gguf', '--dry-run'],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+        environment: {'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl'},
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        contains("LLAMADART_GEMMA4_GRAMMAR_MODEL='fixtures/gemma 4.gguf'"),
+      );
+      expect(
+        result.stdout,
+        contains('LLAMADART_GRAMMAR_BENCH_JSON=reports/grammar.jsonl'),
+      );
+      expect(
+        result.stdout,
+        contains(
+          'dart test -p vm --run-skipped '
+          'test/e2e/backends/llama_cpp_grammar_top_k_e2e_test.dart '
+          '--reporter expanded',
+        ),
+      );
+      expect(result.stdout, contains('fresh temp directory'));
+    });
+
+    test('requires an existing model before starting a real run', () async {
+      final missingPath = await runLocalE2e([...args, '--dry-run']);
+      expect(missingPath.exitCode, 64);
+      expect(missingPath.stderr, contains('--model-path is required'));
+
+      final root = Directory.systemTemp.createTempSync('grammar_runner_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      Future<ProcessResult> run(LocalE2eCommandStep step) async {
+        expect(step.isolateSystemTemp, isTrue);
+        expect(step.environment, {
+          'LLAMADART_GEMMA4_GRAMMAR_MODEL': 'model.gguf',
+        });
+        return ProcessResult(0, 0, '', '');
+      }
+
+      final modelArgs = [...args, '--model-path', 'model.gguf'];
+      final missingFile = await runLocalE2e(
+        modelArgs,
+        projectRoot: root.path,
+        foregroundStepRun: (_) async =>
+            fail('Started without an existing model'),
+      );
+      expect(missingFile.exitCode, 64);
+      expect(missingFile.stderr, contains('existing Gemma 4 GGUF'));
+
+      File.fromUri(root.uri.resolve('model.gguf')).createSync();
+      final present = await runLocalE2e(
+        modelArgs,
+        projectRoot: root.path,
+        environment: {},
+        foregroundStepRun: run,
+      );
+      expect(present.exitCode, 0, reason: present.stderr);
+    });
+  });
+
   group('default native consumer AOT scenario', () {
     const identity = {
       'LLAMADART_DEFAULT_AOT_EXPECTED_SHA':

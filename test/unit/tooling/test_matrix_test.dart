@@ -25,6 +25,18 @@ void main() {
     }
   });
 
+  test('documents the Gemma 4 CPU strict grammar benchmark', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'gemma4-grammar-sampling',
+    );
+    expect(row.mode, 'local-only; native CPU');
+    expect(row.command, contains('--scenario ${row.id} --model-path'));
+    expect(row.covers, contains('EOG parity against raw strict grammar'));
+    final doc = File('doc/testing_matrix.md').readAsStringSync();
+    expect(doc, contains('--scenario ${row.id}'));
+    expect(doc, contains('LLAMADART_GRAMMAR_BENCH_JSON'));
+  });
+
   test('documents Gemma 4 MTP smoke with bundled and external drafters', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-mtp-smoke',
