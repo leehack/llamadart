@@ -450,8 +450,11 @@ void main() {
       final bundle = writeFixtureBundle('unresolved-default-host');
       File(bundle.hostLibPath).deleteSync();
       Directory(bundle.hostLibPath).createSync();
+      final symlinkedPrimary = Link(path.join(tempDir.path, 'libllamadart.so'))
+        ..createSync(bundle.primaryLibPath);
       for (final primaryPath in [
         bundle.primaryLibPath,
+        symlinkedPrimary.path,
         path.join(tempDir.path, 'missing', 'libllamadart.so'),
         '/private/app/base.apk!/lib/arm64-v8a/libllamadart.so',
         'libllamadart.so',
