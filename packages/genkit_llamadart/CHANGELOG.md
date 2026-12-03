@@ -1,3 +1,8 @@
+## 3.15.0 - 2026-12-03
+
+- Support llamadart 0.24.x and 0.25.x alongside 0.21.x through 0.23.x.
+- Update the README's Flutter companion installation commands to llamadart 0.25.x.
+
 ## 3.14.0 - 2026-11-28
 
 - Support llamadart 0.23.x alongside 0.21.x and 0.22.x.
