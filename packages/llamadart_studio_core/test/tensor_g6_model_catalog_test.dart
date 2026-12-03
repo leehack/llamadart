@@ -219,6 +219,40 @@ void main() {
     });
   }
 
+  test(
+    'Tensor publisher reply recovers reasoning after a normal stop',
+    () async {
+      final fixture = await _NpuTurnFixture.load();
+      const reasoning = 'I can multiply 28 by 17.';
+      const answer = '28 x 17 = 476';
+      final backend = fixture.backend
+        ..replies = ['<|channel>thought\n$reasoning<channel|>']
+        ..recoveryReply = answer;
+      final events = await fixture.port
+          .streamTurn(fixture.requestWith(maxTokens: 128, toolsEnabled: false))
+          .toList();
+
+      expect(
+        backend.chatRequests.map(
+          (turn) => (turn.enableThinking, turn.maxTokens),
+        ),
+        [(true, 128), (false, 512)],
+      );
+      expect(
+        events.whereType<StudioThinkingDeltaEvent>().map((e) => e.delta).join(),
+        reasoning,
+      );
+      expect(
+        events.whereType<StudioTextDeltaEvent>().map((e) => e.delta).join(),
+        answer,
+      );
+      final result = events.whereType<StudioTurnCompletedEvent>().single.result;
+      expect(result.thinkingText, reasoning);
+      expect(result.text, answer);
+      expect(result.metrics.reachedTokenLimit, isFalse);
+    },
+  );
+
   test('LiteRT-LM CPU turns keep the explicit thinking budget', () async {
     final fixture = await _NpuTurnFixture.load();
     final port = fixture.port;
