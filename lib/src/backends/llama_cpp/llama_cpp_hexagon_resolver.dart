@@ -886,6 +886,11 @@ LlamaCppHexagonHostModuleProbe _defaultLocateHostModule(
   if (type == FileSystemEntityType.file || type == FileSystemEntityType.link) {
     return (present: true, filePath: candidate);
   }
+  if (type == FileSystemEntityType.notFound &&
+      FileSystemEntity.typeSync(primaryLibraryPath, followLinks: false) ==
+          FileSystemEntityType.file) {
+    return (present: false, filePath: null);
+  }
   return (present: null, filePath: null);
 }
 
