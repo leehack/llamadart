@@ -13,6 +13,8 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
+  const textOnlyReason =
+      'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.';
   for (final (model, toolsAvailable, reason) in [
     (
       CuratedModelCatalog.tensorG6Gemma,
@@ -22,7 +24,7 @@ void main() {
     (
       StudioAndroidNpu.mediaTekModel('/models/mediatek.litertlm'),
       false,
-      'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.',
+      textOnlyReason,
     ),
   ]) {
     testWidgets('LiteRT-LM NPU controls for ${model.id} on a phone', (
@@ -73,7 +75,7 @@ void main() {
       await tester.tap(find.widgetWithText(Tab, 'Tools'));
       await tester.pumpAndSettle();
       expect(
-        find.text(reason).hitTestable(),
+        find.text(textOnlyReason).hitTestable(),
         toolsAvailable ? findsNothing : findsOneWidget,
       );
       expect(tester.takeException(), isNull);
