@@ -91,6 +91,15 @@ void main() {
       if (modelPath == null || !File(modelPath).existsSync()) {
         fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to a Gemma 4 GGUF.');
       }
+      final receiptPath = Platform.environment['LLAMADART_GRAMMAR_BENCH_JSON'];
+      final receiptFile = receiptPath == null || receiptPath.isEmpty
+          ? null
+          : File(receiptPath);
+      if (receiptFile != null &&
+          FileSystemEntity.typeSync(receiptFile.path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        fail('Set LLAMADART_GRAMMAR_BENCH_JSON to a new file path.');
+      }
       LlamaCppService().initializeBackend();
       final cancel = calloc<Int8>();
       addTearDown(() => calloc.free(cancel));
@@ -100,7 +109,6 @@ void main() {
       final fast = _GenerationProbe(modelPath, fast: true);
       addTearDown(fast.dispose);
       final grammar = JsonSchemaConverter.convert(_schema);
-      final receiptPath = Platform.environment['LLAMADART_GRAMMAR_BENCH_JSON'];
       final modelBasename = File(modelPath).uri.pathSegments.last;
       final receipt = StringBuffer();
 
@@ -113,7 +121,7 @@ void main() {
         final fullMedian = _median(fullSamples);
         final fastMedian = _median(fastSamples);
         expect(fastMedian, lessThan(fullMedian), reason: label);
-        if (receiptPath == null || receiptPath.isEmpty) return;
+        if (receiptFile == null) return;
         receipt.writeln(
           jsonEncode({
             'label': label,
@@ -295,10 +303,9 @@ void main() {
       expect(IsolateShutdownReleases.current.debugHeldForTesting, held);
       fast.reload(modelPath);
       expect((await fast.run(escapedParams, cancel)).ids, fullEscaped.ids);
-      if (receiptPath != null && receiptPath.isNotEmpty) {
-        final file = File(receiptPath);
-        await file.create(exclusive: true);
-        await file.writeAsString(receipt.toString());
+      if (receiptFile != null) {
+        await receiptFile.create(exclusive: true);
+        await receiptFile.writeAsString(receipt.toString());
       }
     },
     timeout: const Timeout(Duration(minutes: 15)),

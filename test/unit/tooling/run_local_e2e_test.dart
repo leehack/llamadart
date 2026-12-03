@@ -271,6 +271,45 @@ void main() {
       });
     }
   });
+  test(
+    'foreground steps can isolate the child system temp directory',
+    () async {
+      final fixture = Directory.systemTemp.createTempSync('local-e2e-fixture-');
+      addTearDown(() => fixture.deleteSync(recursive: true));
+      final child = File('${fixture.path}/temp.dart')
+        ..writeAsStringSync('''
+import 'dart:io';
+
+void main() {
+  final path = Platform.environment[Platform.isWindows ? 'TEMP' : 'TMPDIR'];
+  if (path == null || !Directory(path).existsSync()) exit(1);
+  if (Platform.isWindows && Platform.environment['TMP'] != path) exit(2);
+  stdout.writeln(path);
+}
+''');
+      final result = await runLocalE2eForegroundStep(
+        LocalE2eCommandStep(
+          executable: Platform.resolvedExecutable,
+          arguments: [child.path],
+          workingDirectory: fixture.path,
+          description: 'Inspect child system temp',
+          environment: {
+            if (Platform.isWindows) ...{
+              'TEMP': fixture.path,
+              'TMP': fixture.path,
+            } else
+              'TMPDIR': fixture.path,
+          },
+          isolateSystemTemp: true,
+        ),
+      );
+      expect(result.exitCode, 0, reason: result.stderr.toString());
+      final childTemp = (result.stdout as String).trim();
+      expect(childTemp, contains('llamadart_local_e2e_'));
+      expect(Directory(childTemp).existsSync(), isFalse);
+    },
+  );
+
   group('foreground output decoding', () {
     late Directory directory;
     late File child;
