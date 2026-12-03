@@ -311,7 +311,8 @@ With the same dispatcher on Tensor G5 (Android 16):
 For the Google Tensor dispatcher, llamadart writes a marker before native
 engine creation, including creation triggered by tokenization. It removes
 the marker after native creation settles with confirmed placement or a
-typed refusal, or when Dart rejects engine settings before native creation.
+typed refusal, or when Dart or native settings preparation rejects the
+settings before engine creation.
 When a generation request is cancelled during engine creation, the marker
 stays until native creation settles. If the process
 terminates during creation, the next attempt with the same model,

@@ -341,7 +341,14 @@ final class LiteRtLmV1RuntimeClient
     );
     options._validate(modelPath);
     _closeConversation();
-    setMinLogLevel(minLogLevel);
+    try {
+      setMinLogLevel(minLogLevel);
+    } on LlamaModelException catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        LiteRtLmEngineSettingsException(error.message, error.details),
+        stackTrace,
+      );
+    }
     _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
     await _runtime.loadConfiguredAsync(modelPath, options);
     _backend = options.backend;

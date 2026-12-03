@@ -53,6 +53,12 @@ extension _V1EngineCreation on LiteRtLmV1Runtime {
       }
       _applyEngineSettings(resources.settings, options, resources.owned);
       return resources;
+    } on LlamaModelException catch (error, stackTrace) {
+      resources.release(this);
+      Error.throwWithStackTrace(
+        LiteRtLmEngineSettingsException(error.message, error.details),
+        stackTrace,
+      );
     } on Object {
       resources.release(this);
       rethrow;
