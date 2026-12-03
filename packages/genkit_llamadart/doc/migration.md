@@ -1,5 +1,12 @@
 # Migration guide
 
+## Using llamadart 0.24 or 0.25
+
+Upgrade any installed Apple runtime companions to the same minor version as
+llamadart. If you request an NPU explicitly, review the request validation,
+placement and streaming changes in
+[llamadart's migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md).
+
 ## Upgrading to llamadart 0.21
 
 The adapter requires llamadart 0.21.0 or newer within its declared dependency
