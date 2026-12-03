@@ -263,7 +263,7 @@ or shipping runtimes the app does not use.
   to both the probe and the model params. Check
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation.
   For experimental GGUF Hexagon HTP on Android arm64, opt into the `hexagon` sidecar from `llamadart-native v1.1.0-6` or later and declare `libcdsprpc.so`.
-  Enable JNI extraction with `packaging.jniLibs.useLegacyPackaging = true`. The probe verifies both extracted host libraries before loading the sidecar from beside `libllamadart.so`.
+  Enable JNI extraction with `packaging.jniLibs.useLegacyPackaging = true`. The probe verifies both extracted host libraries before loading the sidecar from beside `libllamadart.so` and reports `missingHostModule` if that sidecar is absent.
   Add `**/libllamadart.so` and `**/libggml-hexagon.so` to `keepDebugSymbols` to preserve their digests.
   Extract the DSP skeletons, `hexagon-assets.json` and `HEXAGON-NOTICES.txt` to
   app-private files. Pass the directory to `probeLlamaCppHexagon()` and

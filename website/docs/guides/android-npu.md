@@ -362,9 +362,10 @@ hooks:
 3. Configure the app's `android/app/build.gradle.kts` to extract both JNI
    libraries into the same directory and preserve their bytes. The probe
    verifies both SHA-256 digests before loading `libggml-hexagon.so` from
-   beside `libllamadart.so`. If either extracted library cannot be located,
-   the probe reports `LlamaCppHexagonStatus.runtimeUnsupported`. Android Gradle
-   Plugin 9.1.0 changed both library SHA-256 digests with default stripping.
+   beside `libllamadart.so`. An absent sidecar beside the extracted primary
+   library reports `LlamaCppHexagonStatus.missingHostModule`. APK-backed or
+   unresolved library paths report `LlamaCppHexagonStatus.runtimeUnsupported`.
+   Android Gradle Plugin 9.1.0 changed both digests with default stripping.
    The following settings preserved both digests in the arm64 release APK:
 
 ```kotlin
