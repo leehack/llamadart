@@ -1,0 +1,30 @@
+name: Prepare llama.cpp chat templates
+description: Cache the pinned llama.cpp templates and require them in subsequent tests.
+runs:
+  using: composite
+  steps:
+    - name: Cache llama.cpp chat templates
+      id: llama-cpp-templates-cache
+      uses: actions/cache@v6
+      with:
+        path: .dart_tool/llama_cpp_templates
+        key: llama-cpp-templates-${{ hashFiles('tool/testing/llama_cpp_templates.ref') }}
+
+    - name: Download llama.cpp chat templates
+      if: steps.llama-cpp-templates-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        ref="$(tr -d '[:space:]' < tool/testing/llama_cpp_templates.ref)"
+        mkdir -p .dart_tool/llama_cpp_templates
+        curl --fail --location --retry 8 --retry-all-errors --retry-delay 10 \
+          "https://github.com/ggml-org/llama.cpp/archive/refs/tags/$ref.tar.gz" \
+          | tar -xz -C .dart_tool/llama_cpp_templates --strip-components=3 \
+            "llama.cpp-$ref/models/templates"
+
+    - name: Require llama.cpp chat templates in tests
+      shell: bash
+      run: |
+        {
+          echo "LLAMA_CPP_TEMPLATES_DIR=$GITHUB_WORKSPACE/.dart_tool/llama_cpp_templates"
+          echo 'REQUIRE_LLAMA_CPP_TEMPLATES=1'
+        } >> "$GITHUB_ENV"

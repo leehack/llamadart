@@ -12,6 +12,9 @@ import 'support/markdown_readers.dart';
 
 const String _inventoryPath = 'tool/ci/markdown_test_suites.txt';
 const String _freeSuitesPath = 'tool/ci/markdown_free_suites.txt';
+const _templateSetupAction = './.github/actions/prepare-llama-cpp-templates';
+const _templateCachePath = '.dart_tool/llama_cpp_templates';
+const _templateRefPath = 'tool/testing/llama_cpp_templates.ref';
 
 void expectMarkdownJob(Map job) {
   expect(job['runs-on'], 'ubuntu-latest');
@@ -67,6 +70,68 @@ void expectMarkdownFreeJob(Map job) {
       expect(step['shell'], 'bash', reason: '$name');
     }
   }
+}
+
+void expectTemplateSetupBefore(Map job, String beforeStep) {
+  final steps = (job['steps'] as List).cast<Map>();
+  final setup = steps.where((step) => step['uses'] == _templateSetupAction);
+  expect(setup, hasLength(1), reason: 'Prepare the same pinned templates');
+  expect(setup.single.containsKey('if'), isFalse);
+  expect(setup.single['continue-on-error'], anyOf(isNull, isFalse));
+  final setupIndex = steps.indexOf(setup.single);
+  final checkoutIndex = steps.indexWhere(
+    (step) => '${step['uses']}'.startsWith('actions/checkout@'),
+  );
+  expect(checkoutIndex, isNonNegative);
+  expect(setupIndex, greaterThan(checkoutIndex));
+  expect(
+    setupIndex,
+    lessThan(steps.indexWhere((step) => step['name'] == beforeStep)),
+  );
+}
+
+void expectTemplateSetupAction(Map action) {
+  final runs = action['runs'] as Map;
+  expect(runs['using'], 'composite');
+  final steps = (runs['steps'] as List).cast<Map>().toList();
+  expect(steps.map((step) => step['name']), [
+    'Cache llama.cpp chat templates',
+    'Download llama.cpp chat templates',
+    'Require llama.cpp chat templates in tests',
+  ]);
+  final [cache, download, require] = steps;
+  expect(cache['uses'], 'actions/cache@v6');
+  expect(cache['id'], 'llama-cpp-templates-cache');
+  expect(cache['if'], isNull);
+  expect(cache['with'], {
+    'path': _templateCachePath,
+    'key': 'llama-cpp-templates-\${{ hashFiles(\'$_templateRefPath\') }}',
+  });
+  expect(
+    download['if'],
+    "steps.llama-cpp-templates-cache.outputs.cache-hit != 'true'",
+  );
+  expect(download['shell'], 'bash');
+  expect(
+    download['run'],
+    allOf([
+      contains('< $_templateRefPath'),
+      contains(
+        r'https://github.com/ggml-org/llama.cpp/archive/refs/tags/$ref.tar.gz',
+      ),
+      contains('tar -xz -C $_templateCachePath --strip-components=3'),
+      contains(r'"llama.cpp-$ref/models/templates"'),
+    ]),
+  );
+  expect(require['if'], isNull);
+  expect(require['shell'], 'bash');
+  expect(
+    require['run'],
+    '{\n'
+    '  echo "LLAMA_CPP_TEMPLATES_DIR=\$GITHUB_WORKSPACE/$_templateCachePath"\n'
+    "  echo 'REQUIRE_LLAMA_CPP_TEMPLATES=1'\n"
+    '} >> "\$GITHUB_ENV"\n',
+  );
 }
 
 /// A scratch checkout: the files written to it are the discoverable universe.
@@ -228,6 +293,114 @@ void main() {
         loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
     expectMarkdownFreeJob(workflow['jobs']['markdown-free-tests'] as Map);
   });
+
+  const templateConsumers = {
+    'markdown-free-tests': 'Overwrite tracked Markdown outside test',
+    'test-linux-vm': 'Run VM tests',
+  };
+
+  test('both Linux VM lanes require the same pinned llama.cpp templates', () {
+    final workflow =
+        loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+    for (final MapEntry(key: job, value: beforeStep)
+        in templateConsumers.entries) {
+      expectTemplateSetupBefore(workflow['jobs'][job] as Map, beforeStep);
+    }
+    final action =
+        loadYaml(File('$_templateSetupAction/action.yml').readAsStringSync())
+            as Map;
+    expectTemplateSetupAction(action);
+  });
+
+  test('the Linux VM job contracts reject unavailable template setup', () {
+    final workflow =
+        loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+    for (final MapEntry(key: name, value: beforeStep)
+        in templateConsumers.entries) {
+      final job = workflow['jobs'][name] as Map;
+      final steps = (job['steps'] as List).cast<Map>();
+      final index = steps.indexWhere(
+        (step) => step['uses'] == _templateSetupAction,
+      );
+      final setup = steps[index];
+      final withoutSetup = [...steps]..removeAt(index);
+      for (final MapEntry(key: mutation, value: mutated) in {
+        'missing': withoutSetup,
+        'conditional': [...steps]..[index] = {...setup, 'if': false},
+        'failure masked': [...steps]
+          ..[index] = {...setup, 'continue-on-error': true},
+        'too late': [...withoutSetup, setup],
+      }.entries) {
+        expect(
+          () =>
+              expectTemplateSetupBefore({...job, 'steps': mutated}, beforeStep),
+          throwsA(isA<TestFailure>()),
+          reason: '$name: $mutation',
+        );
+      }
+    }
+  });
+
+  test(
+    'the shared template contract rejects missing download or environment',
+    () {
+      final action =
+          loadYaml(File('$_templateSetupAction/action.yml').readAsStringSync())
+              as Map;
+      final runs = action['runs'] as Map;
+      final steps = (runs['steps'] as List).cast<Map>();
+      final [cache, download, require] = steps;
+      final export = require['run'] as String;
+      for (final MapEntry(key: mutation, value: mutated) in {
+        'download missing': [cache, require],
+        'download disabled': [
+          cache,
+          {...download, 'if': false},
+          require,
+        ],
+        'download ref unpinned': [
+          cache,
+          {
+            ...download,
+            'run': (download['run'] as String).replaceFirst(
+              _templateRefPath,
+              'wrong.ref',
+            ),
+          },
+          require,
+        ],
+        'cache key unpinned': [
+          {
+            ...cache,
+            'with': {...cache['with'] as Map, 'key': 'unpinned'},
+          },
+          download,
+          require,
+        ],
+        for (final variable in [
+          'LLAMA_CPP_TEMPLATES_DIR',
+          'REQUIRE_LLAMA_CPP_TEMPLATES',
+        ])
+          '$variable missing': [
+            cache,
+            download,
+            {
+              ...require,
+              'run': export.replaceFirst(RegExp('.*$variable.*\\n'), ''),
+            },
+          ],
+      }.entries) {
+        expect(
+          () => expectTemplateSetupAction({
+            ...action,
+            'runs': {...runs, 'steps': mutated},
+          }),
+          throwsA(isA<TestFailure>()),
+          reason: mutation,
+        );
+      }
+    },
+  );
 
   test('the Markdown-free job contract rejects omitted or masked steps', () {
     final workflow =
