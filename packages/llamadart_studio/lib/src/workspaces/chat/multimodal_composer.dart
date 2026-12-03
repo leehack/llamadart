@@ -193,6 +193,9 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                             .isNotEmpty;
                     final loadedModel = runtime.activeDescriptor;
                     final npuModel = StudioAndroidNpu.isNpuModel(loadedModel);
+                    final npuToolsUnavailable =
+                        npuModel &&
+                        !StudioAndroidNpu.supportsTools(loadedModel);
                     final hasImageAttachment = chatState.pendingAttachments.any(
                       (StudioAttachment a) =>
                           a.kind == StudioAttachmentKind.image,
@@ -442,12 +445,14 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                       !npuModel &&
                                       shellState.settings.thinkingEnabled;
                                   final toolsOn =
-                                      !npuModel &&
+                                      !npuToolsUnavailable &&
                                       shellState.settings.toolsEnabled;
                                   final statusPills = <Widget>[
                                     Tooltip(
                                       message: npuModel
-                                          ? StudioAndroidNpu.textChatOnlyReason
+                                          ? StudioAndroidNpu.chatLimitationsReason(
+                                              loadedModel,
+                                            )
                                           : thinkingOn
                                           ? 'Reasoning active — tap to disable'
                                           : 'Reasoning off — tap to enable',
@@ -481,7 +486,7 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                       ),
                                     ),
                                     Tooltip(
-                                      message: npuModel
+                                      message: npuToolsUnavailable
                                           ? StudioAndroidNpu.textChatOnlyReason
                                           : toolsOn
                                           ? 'Local tool calling active — tap to disable'
@@ -491,7 +496,7 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                           'composer_toggle_tools_chip',
                                         ),
                                         borderRadius: BorderRadius.circular(7),
-                                        onTap: npuModel
+                                        onTap: npuToolsUnavailable
                                             ? null
                                             : () => deps.shellController
                                                   .updateSettings(

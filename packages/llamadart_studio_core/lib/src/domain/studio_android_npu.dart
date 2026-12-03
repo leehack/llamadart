@@ -10,10 +10,15 @@ class StudioAndroidNpu {
       'NPU requires an Android arm64 Tensor G6 or MediaTek MT6989 device '
       'and its verified LiteRT-LM bundle.';
 
-  /// Why Studio hides tools and reasoning for verified LiteRT-LM NPU models.
+  /// Why Studio hides tools and reasoning for the MediaTek NPU model.
   static const String textChatOnlyReason =
       'This NPU model runs text chat only. '
       'Choose a compatible CPU or GPU model to use tools and reasoning.';
+
+  /// Explains which chat features are available on the Tensor G6 NPU model.
+  static const String tensorChatLimitationsReason =
+      'This NPU model supports tool calling. '
+      'Choose a compatible CPU or GPU model to use reasoning or JSON Schema.';
 
   /// The Android app and LiteRT-LM verified the same installed dispatch kit.
   const StudioAndroidNpu.available(
@@ -105,6 +110,16 @@ class StudioAndroidNpu {
   static bool isNpuModel(StudioModelDescriptor? descriptor) =>
       isTensorModel(descriptor) || isMediaTekModel(descriptor);
 
+  /// Whether Studio supports automatic tool calls for this LiteRT-LM NPU model.
+  static bool supportsTools(StudioModelDescriptor? descriptor) =>
+      isTensorModel(descriptor);
+
+  /// Explains the chat limitations of the selected LiteRT-LM NPU model.
+  static String chatLimitationsReason(StudioModelDescriptor? descriptor) =>
+      supportsTools(descriptor)
+      ? tensorChatLimitationsReason
+      : textChatOnlyReason;
+
   /// Whether a non-catalog descriptor uses the Tensor bundle's filename.
   static bool isUnpinnedTensorModel(StudioModelDescriptor descriptor) =>
       !isTensorModel(descriptor) &&
@@ -134,8 +149,9 @@ class StudioAndroidNpu {
     };
   }
 
-  /// Restricts Studio to the text-chat controls for the NPU plan.
-  static LlamaEngineCapabilities textChatCapabilities(
+  /// Restricts runtime chat capabilities to those Studio enables for the bundle.
+  static LlamaEngineCapabilities chatCapabilities(
+    StudioModelDescriptor descriptor,
     LlamaEngineCapabilities runtime,
   ) => LlamaEngineCapabilities(
     isSupported: runtime.isSupported,
@@ -143,6 +159,8 @@ class StudioAndroidNpu {
     backendName: runtime.backendName,
     runtime: runtime.runtime,
     supportsMultiTurnChat: runtime.supportsMultiTurnChat,
+    supportsToolCalling:
+        supportsTools(descriptor) && runtime.supportsToolCalling,
     supportsStreamBatching: runtime.supportsStreamBatching,
   );
 

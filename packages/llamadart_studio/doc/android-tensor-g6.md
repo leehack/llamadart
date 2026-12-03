@@ -62,9 +62,13 @@ completed calls or unknown placement fails qualification. Read the latest-turn
 placement in the Inspector's Hardware tab. **TPU participated** confirms some
 completed TPU work and leaves CPU partition coverage unknown. Studio streams
 text after the runtime observes participation with turn-progress ABI 1.
-Otherwise the reply appears after terminal verification. The
-composer and Inspector explain that tools and reasoning need a compatible CPU
-or GPU model. Repeat after reload and cancellation. Run missing-dispatch and
+Otherwise the reply appears after terminal verification. The Tensor model
+supports automatic tool calling. With **Tools** on, ask “What time is it?”
+and verify that the tool card completes, the answer uses the result, and
+Inspector → Hardware reports **TPU participated** after the final round.
+Repeat the tool turn after reload and test that a new turn works after stopping
+a tool round. Reasoning, JSON Schema and required tool choice need a compatible
+CPU or GPU model. Run missing-dispatch and
 mismatched-device controls on separately approved candidates and devices.
 Verify that the generic bundle still offers CPU and GPU and that NPU is
 disabled for it.

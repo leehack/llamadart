@@ -54,7 +54,7 @@ class DirectLlamaInferencePort
   String? _activeOperationLabel;
   Completer<void>? _activeOperationDone;
   bool _canPrepareChatPrefix = false;
-  bool _liteRtNpuTextChatOnly = false;
+  bool _liteRtNpuLoaded = false;
   List<SpeculativeDecodingStrategy>? _unsupportedSpeculativeStrategies;
   int _prefixEpoch = 0;
   TextGenerationTask? _prefixTask;
@@ -384,10 +384,10 @@ class DirectLlamaInferencePort
           },
         );
 
-        _liteRtNpuTextChatOnly = liteRtNpuParams != null;
+        _liteRtNpuLoaded = liteRtNpuParams != null;
         final runtimeCapabilities = await _engine.capabilities;
-        final capabilities = _liteRtNpuTextChatOnly
-            ? StudioAndroidNpu.textChatCapabilities(runtimeCapabilities)
+        final capabilities = _liteRtNpuLoaded
+            ? StudioAndroidNpu.chatCapabilities(descriptor, runtimeCapabilities)
             : runtimeCapabilities;
         final backendName = await _safeString(_engine.getBackendName, 'Auto');
         final availableBackends = await _safeString(
@@ -518,8 +518,19 @@ class DirectLlamaInferencePort
 
   Stream<StudioTurnEvent> _streamTurnBody(StudioTurnRequest request) async* {
     final snapshot = _runtimeStore.state;
+    final requiredToolName = request.requiredToolName;
+    final toolChoice = requiredToolName == null
+        ? request.toolChoice
+        : ToolChoice.required;
+    // Required tool choice routes LiteRT-LM through rendered-prompt generation.
+    if (_liteRtNpuLoaded && toolChoice == ToolChoice.required) {
+      throw LlamaUnsupportedException(
+        'ToolChoice.required is unavailable on Android LiteRT-LM NPU. '
+        'Use automatic tool calling on a supported model or choose a compatible CPU or GPU model.',
+      );
+    }
     final capabilities = snapshot.capabilities ?? await _engine.capabilities;
-    final settings = _liteRtNpuTextChatOnly
+    final settings = _liteRtNpuLoaded
         ? request.settings.copyWith(
             thinkingEnabled: false,
             thinkingBudgetTokens: 0,
@@ -626,10 +637,6 @@ class DirectLlamaInferencePort
       }
     }
 
-    final requiredToolName = request.requiredToolName;
-    final toolChoice = requiredToolName == null
-        ? request.toolChoice
-        : ToolChoice.required;
     if (!capabilities.supportsToolCalling &&
         toolChoice != ToolChoice.none &&
         requestedTools.isNotEmpty) {
@@ -643,7 +650,9 @@ class DirectLlamaInferencePort
         for (final tool in requestedTools)
           StudioToolAvailabilityNotice(
             toolName: tool.name,
-            reason: _liteRtNpuTextChatOnly
+            reason:
+                _liteRtNpuLoaded &&
+                    StudioAndroidNpu.isMediaTekModel(snapshot.activeDescriptor)
                 ? StudioAndroidNpu.textChatOnlyReason
                 : 'The loaded runtime does not support tool calling. Choose a compatible model/runtime or disable this tool.',
           ),

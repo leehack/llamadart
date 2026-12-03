@@ -136,8 +136,9 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
     BuildContext context,
     StudioDependencies deps,
     StudioSettings settings, {
-    required bool npuModel,
+    required StudioModelDescriptor? model,
   }) {
+    final npuModel = StudioAndroidNpu.isNpuModel(model);
     final palette = StudioPalette.of(context);
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -145,7 +146,7 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
         if (npuModel) ...[
           const Text('The NPU bundle uses its compiled sampler.'),
           const SizedBox(height: 8),
-          const Text(StudioAndroidNpu.textChatOnlyReason),
+          Text(StudioAndroidNpu.chatLimitationsReason(model)),
         ] else ...[
           Row(
             children: <Widget>[
@@ -291,7 +292,7 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
     BuildContext context,
     StudioDependencies deps,
     StudioSettings settings, {
-    required bool npuModel,
+    required StudioModelDescriptor? model,
   }) {
     final palette = StudioPalette.of(context);
     bool customValid = true;
@@ -304,7 +305,8 @@ extension _InspectorSecondaryTabs on _SessionInspectorPanelState {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: <Widget>[
-        if (npuModel) ...[
+        if (StudioAndroidNpu.isNpuModel(model) &&
+            !StudioAndroidNpu.supportsTools(model)) ...[
           const Text(StudioAndroidNpu.textChatOnlyReason),
           const SizedBox(height: 8),
         ],
