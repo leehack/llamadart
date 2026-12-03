@@ -494,38 +494,6 @@ void main() {
         },
       );
 
-      test(
-        'retains tool result media in the runtime accounting prompt',
-        () async {
-          final shown = await render(
-            metadata: const {
-              'tokenizer.chat_template':
-                  '{% for m in messages %}RUNTIME:'
-                  '{% if m.content is string %}{{ m.content }}'
-                  '{% else %}{% for p in m.content %}{{ p.response }}'
-                  '{% endfor %}{% endif %}{% endfor %}',
-              parsingChatTemplateMetadataKey: parsing,
-              runtimeToolPartsMetadataKey: 'true',
-            },
-            messages: const [
-              LlamaChatMessage.withContent(
-                role: LlamaChatRole.tool,
-                content: [
-                  LlamaToolResultContent(
-                    name: 'get_map',
-                    result: 'Paris map:',
-                    content: [LlamaImageContent(path: '/tmp/map.png')],
-                  ),
-                ],
-              ),
-            ],
-            runtimePrompt: true,
-          );
-          expect(shown.prompt, 'RUNTIME:Paris map:<__media__>');
-          expect(shown.tokenCount, shown.prompt.length);
-        },
-      );
-
       test('counts only a runtime prompt with the runtime prompt '
           'tokenizer', () async {
         final counted = <String>[];

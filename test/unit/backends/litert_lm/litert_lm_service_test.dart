@@ -2034,6 +2034,33 @@ void main() {
       return client.lastPromptTemplate;
     }
 
+    for (final fromOverride in [false, true]) {
+      final source = fromOverride ? 'ModelParams.chatTemplate' : 'bundle';
+      test(
+        'canonical Qwen3 template from $source precedes Gemma 4 metadata',
+        () async {
+          final canonical = api.liteRtLmQwen3ChatTemplate;
+          await modelFile.writeAsBytes(
+            _thinkingBundle(
+              modelType: 8,
+              template: fromOverride ? '{{ messages }}' : canonical,
+            ),
+          );
+          final client = _FakeLiteRtLmRuntimeClient();
+          final service = LiteRtLmService(clientFactory: () => client);
+          addTearDown(service.dispose);
+          final params = ModelParams(
+            device: ComputeDevice.cpu,
+            chatTemplate: fromOverride ? canonical : null,
+          );
+          final model = await service.loadModel(modelFile.path, params);
+          final context = service.createContext(model, params);
+
+          expect(await generate(service, client, context), canonical);
+        },
+      );
+    }
+
     for (final name in ['download', 'qwen.litertlm', 'Qwen3-0.6B.litertlm']) {
       for (final setter in [false, true]) {
         test('public Qwen3 override $name setter=$setter', () async {
