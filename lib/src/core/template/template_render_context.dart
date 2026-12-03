@@ -124,10 +124,19 @@ class TemplateRenderContext {
     bool stringContentOnly = false,
     bool toolResultsAsUser = false,
     bool toolCallsAsContent = false,
+    bool liteRtLmToolParts = false,
   }) {
     var renderedMessages = <Map<String, dynamic>>[];
     var hasToolCalls = false;
-    for (var message in splitToolResults(messages)) {
+    for (var message
+        in liteRtLmToolParts ? messages : splitToolResults(messages)) {
+      if (liteRtLmToolParts) {
+        final native = liteRtLmToolMessage(message);
+        if (native != null) {
+          renderedMessages.add(native);
+          continue;
+        }
+      }
       message = multimodal
           ? _withMediaMarkers(message, mediaMarker)
           : withToolResultMediaMarkers(message, mediaMarker);
@@ -179,7 +188,8 @@ class TemplateRenderContext {
     if (typedContentOnly) {
       for (final message in renderedMessages) {
         final content = message['content'];
-        if (content is String) {
+        if (content is String &&
+            !(liteRtLmToolParts && message.containsKey('tool_calls'))) {
           message['content'] = [
             {'type': 'text', 'text': content},
           ];
@@ -188,6 +198,44 @@ class TemplateRenderContext {
     }
 
     return renderedMessages;
+  }
+
+  /// The LiteRT-LM conversation payload for a tool call or result message.
+  static Map<String, dynamic>? liteRtLmToolMessage(LlamaChatMessage message) {
+    final toolResults = message.parts.whereType<LlamaToolResultContent>();
+    if (toolResults.isNotEmpty) {
+      return {
+        'role': LlamaChatRole.tool.name,
+        'content': [
+          for (final result in toolResults)
+            {
+              'type': 'tool_response',
+              'name': result.name,
+              'response': result.result,
+            },
+        ],
+      };
+    }
+    final toolCalls = message.parts.whereType<LlamaToolCallContent>();
+    if (toolCalls.isEmpty) return null;
+    final thinking = message.parts.whereType<LlamaThinkingContent>();
+    return {
+      'role': LlamaChatRole.assistant.name,
+      // LiteRT-LM drops tool_calls when it rewrites a one-part text list.
+      'content': message.parts
+          .whereType<LlamaTextContent>()
+          .map((p) => p.text)
+          .join(),
+      if (thinking.isNotEmpty)
+        'reasoning_content': thinking.map((p) => p.thinking).join('\n'),
+      'tool_calls': [
+        for (final call in toolCalls)
+          {
+            'type': 'function',
+            'function': {'name': call.name, 'arguments': call.arguments},
+          },
+      ],
+    };
   }
 
   /// Replaces each run of consecutive `tool` messages in [messages] with one

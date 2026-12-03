@@ -9,6 +9,7 @@ import '../../models/tools/tool_definition.dart';
 import '../chat_format.dart';
 import '../chat_parse_result.dart';
 import '../chat_template_handler.dart';
+import '../template_internal_metadata.dart';
 import '../thinking_utils.dart';
 import '../tool_call_parsing_utils.dart';
 
@@ -75,7 +76,12 @@ class GenericHandler extends ChatTemplateHandler {
       template,
       metadata: metadata,
       context: {
-        'messages': templateMessages(messages, templateSource: templateSource),
+        'messages': templateMessages(
+          messages,
+          templateSource: templateSource,
+          liteRtLmToolParts:
+              metadata[internalLiteRtLmToolPartsMetadataKey] == 'true',
+        ),
         'add_generation_prompt': addAssistant,
         'tools': tools?.map((t) => t.toJson()).toList(),
         'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<s>',
