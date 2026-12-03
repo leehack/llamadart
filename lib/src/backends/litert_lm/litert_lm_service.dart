@@ -49,6 +49,21 @@ import 'litert_lm_speculative_options.dart';
 import 'litert_lm_tensor_npu_guard.dart';
 
 const int _gemma4DefaultVisualTokenBudget = 280;
+const int _qwen3ModelType = 5;
+
+// LlmModelType oneof fields for other named families. Some Gemma 4
+// conversions declare generic_model (1).
+const _gemma4FilenameConflictingFamilies = <int>{
+  2,
+  3,
+  4,
+  _qwen3ModelType,
+  7,
+  9,
+  11,
+  12,
+  13,
+};
 
 // Probed once per isolate, on the first GPU load: each probe creates a Vulkan
 // instance, and the installed drivers do not change while the process runs.
@@ -1356,19 +1371,36 @@ class LiteRtLmService {
   /// enable_thinking, so text-only chats render the template the Dart parser
   /// uses, which closes the reasoning prefix when thinking is off. Media and
   /// every other family keep the native model-specific processor.
-  ({LiteRtLmChatTemplate? family, bool rendersFamilyText}) _templateRouting() {
+  ({
+    LiteRtLmChatTemplate? family,
+    bool rendersFamilyText,
+    bool vetoedGemma4Filename,
+  })
+  _templateRouting() {
+    final modelPath = _modelPath!;
     final modelName = File(
-      _modelPath!,
+      modelPath,
     ).uri.pathSegments.last.toLowerCase().replaceAll('_', '-');
     final filenameTemplate = _resolveBuiltinTemplate(modelName);
-    final unnamedTemplate = filenameTemplate == null
-        ? _resolveUnnamedTemplate()
+    final candidateModelType = filenameTemplate?.id == 'gemma4'
+        ? readLiteRtLmBundleMediaProcessor(modelPath)?.family
+        : null;
+    final conflictingFamily =
+        _gemma4FilenameConflictingFamilies.contains(candidateModelType)
+        ? candidateModelType
+        : null;
+    final vetoedGemma4Filename = conflictingFamily != null;
+    final namedTemplate = vetoedGemma4Filename ? null : filenameTemplate;
+    final unnamedTemplate = namedTemplate == null
+        ? _resolveUnnamedTemplate(conflictingFamily: conflictingFamily)
         : null;
     return (
-      family: filenameTemplate ?? unnamedTemplate,
+      family: namedTemplate ?? unnamedTemplate,
       rendersFamilyText:
-          RegExp(r'qwen-?3(?:[^.\d]|$)').hasMatch(modelName) ||
+          (!vetoedGemma4Filename &&
+              RegExp(r'qwen-?3(?:[^.\d]|$)').hasMatch(modelName)) ||
           unnamedTemplate?.id == 'qwen3',
+      vetoedGemma4Filename: vetoedGemma4Filename,
     );
   }
 
@@ -1386,11 +1418,15 @@ class LiteRtLmService {
 
   // Generic ChatML and thinking markers are shared by several Qwen families.
   // Only a family declaration or the complete canonical template opts in.
-  LiteRtLmChatTemplate? _resolveUnnamedTemplate() {
-    final metadata = readLiteRtLmBundleMetadata(_modelPath!);
+  LiteRtLmChatTemplate? _resolveUnnamedTemplate({int? conflictingFamily}) {
+    if (conflictingFamily != null && conflictingFamily != _qwen3ModelType) {
+      return null;
+    }
     final qwen3 = kLiteRtLmChatTemplates.singleWhere(
       (item) => item.id == 'qwen3',
     );
+    if (conflictingFamily == _qwen3ModelType) return qwen3;
+    final metadata = readLiteRtLmBundleMetadata(_modelPath!);
     final template = _modelParams?.chatTemplate ?? metadata?.chatTemplate;
     if (metadata?.isQwen3 == true ||
         (template != null &&
@@ -1624,7 +1660,7 @@ class LiteRtLmService {
     }
 
     final resolvedNpuDispatch = resolveNpuDispatch(backend);
-    final responseThinkingTags = _responseThinkingTagsForModel(modelPath);
+    final responseThinkingTags = _responseThinkingTagsForModel();
     final cacheDir = _effectiveCacheDir(modelParams);
     final runtimeModelPath = _modelLink?.path ?? modelPath;
     final cacheLease = _leaseCacheDirectory(cacheDir, runtimeModelPath);
@@ -1943,11 +1979,13 @@ class LiteRtLmService {
     await attempt?.finish(clear: clear);
   }
 
-  ({String startTag, String endTag}) _responseThinkingTagsForModel(
-    String modelPath,
-  ) {
-    final modelName = File(modelPath).uri.pathSegments.last;
-    final template = _resolveBuiltinTemplate(modelName);
+  ({String startTag, String endTag}) _responseThinkingTagsForModel() {
+    final routing = _templateRouting();
+    final template = routing.family;
+    if (routing.vetoedGemma4Filename && template == null) {
+      // A plain-content parser has no thought markers to strip.
+      return (startTag: '', endTag: '');
+    }
     return (
       startTag:
           template?.thinkingStartTag ??

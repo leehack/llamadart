@@ -185,17 +185,17 @@ modalities and speculative strategies before offering them.
   MoE) or `thinking_mode` (MiniMax M3), wins
   over the value derived from `enableThinking`, but with `enableThinking:
   false` llamadart still closes a thought that setting opens. Native LiteRT-LM
-  uses model-type metadata for renamed Gemma 4 or Qwen 3 bundles when no
-  filename matches. Gemma 4 keeps its native template and streams reasoning
-  in `chunk.thinking`. For Qwen 3, the complete canonical template in the
-  bundle or `ModelParams.chatTemplate` also identifies the family. Legacy
-  litert-community Qwen3-0.6B bundles lack both fields, so keep `Qwen3` in
-  the filename or set `ModelParams(chatTemplate: liteRtLmQwen3ChatTemplate)`.
-  Get the template from this accessor in `package:llamadart/llamadart.dart`
-  so it tracks the installed version. Web `@litert-lm/core@0.20.0` rejects
-  this canonical override at load with `LlamaUnsupportedException` because
-  it lacks a template setter. A renamed legacy bundle with thinking disabled
-  can return empty content. Generic thinking markers cannot identify a family.
+  identifies Gemma 4 and Qwen 3 from metadata without a usable filename match.
+  A Gemma 4 filename yields to another declared family. A conflicting Qwen 3
+  bundle uses Qwen 3 reasoning markers. Other conflicts yield plain content.
+  Gemma 4 streams reasoning in `chunk.thinking` with its native template.
+  The canonical bundle template or override also identifies Qwen 3. For
+  legacy bundles, keep `Qwen3` in the filename or set
+  `ModelParams(chatTemplate: liteRtLmQwen3ChatTemplate)`. The accessor in
+  `package:llamadart/llamadart.dart` tracks the installed version. Renaming
+  can yield empty content with thinking disabled. Generic thinking markers
+  cannot identify a family. Web `@litert-lm/core@0.20.0` rejects the
+  override at load with `LlamaUnsupportedException`.
   Other families keep native templates and adapters, including for media.
   Their overrides drive Dart-side metadata and parsing.
 - Gate `penalty`, `presencePenalty` and `thinkingBudget` on
