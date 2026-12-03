@@ -1755,8 +1755,10 @@ class LiteRtLmService {
           _cacheLease = null;
         }
         if (_tensorNpuAttempt != null) {
+          // Engine argument validation runs before the native create call.
           await _finishTensorNpuAttempt(
             clear:
+                error is LlamaArgumentException ||
                 error is LlamaUnsupportedException ||
                 (error is LiteRtLmEngineCreateError &&
                     engineBackend == liteRtLmNpuBackend),

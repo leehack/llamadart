@@ -311,8 +311,9 @@ With the same dispatcher on Tensor G5 (Android 16):
 For the Google Tensor dispatcher, llamadart writes a marker before native
 engine creation, including creation triggered by tokenization. It removes
 the marker after native creation settles with confirmed placement or a
-typed refusal. When a generation request is cancelled during engine
-creation, the marker stays until native creation settles. If the process
+typed refusal, or when Dart rejects engine settings before native creation.
+When a generation request is cancelled during engine creation, the marker
+stays until native creation settles. If the process
 terminates during creation, the next attempt with the same model,
 dispatcher, SoC and firmware throws `LlamaUnsupportedException` and names
 the marker file.
