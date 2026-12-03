@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/engine/chat_template_renderer.dart';
 import 'package:test/test.dart';
 
 import '../../../support/chat_session_application_extension.dart';
@@ -160,6 +161,44 @@ class _NoGrammarBackend extends MockLlamaBackend
     implements BackendGrammarConstraintsSupport {
   @override
   bool get supportsGrammarConstraints => false;
+}
+
+class _NativeToolHistoryBackend extends MockLlamaBackend
+    implements BackendNativeChatGeneration {
+  List<LlamaChatMessage>? receivedMessages;
+
+  @override
+  bool get supportsNativeChatGeneration => true;
+
+  @override
+  Future<Map<String, String>> modelMetadata(int modelHandle) async => const {
+    'tokenizer.chat_template':
+        '{% for m in messages %}{% if m.role == "tool" %}'
+        '{% for p in m.content %}<|tool_response>{{ p.response }}'
+        '<tool_response|>{% endfor %}{% else %}{{ m.content }}{% endif %}'
+        '{% endfor %}',
+    parsingChatTemplateMetadataKey:
+        '{# <tool_call> #}{% for m in messages %}{{ m.content }}{% endfor %}',
+    runtimeToolPartsMetadataKey: 'true',
+  };
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    String? sourceLangCode,
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) async* {
+    receivedMessages = List.of(messages);
+    yield utf8.encode('Done.');
+  }
 }
 
 class _RenderRecordingEngine extends LlamaEngine {
@@ -802,6 +841,57 @@ void main() {
           ),
           isTrue,
         );
+      },
+    );
+
+    test(
+      'keeps four completed native tool exchanges in the context budget',
+      () async {
+        final backend = _NativeToolHistoryBackend()..contextSize = 4096;
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('gemma-4-E2B-it.litertlm');
+        final session = ChatSession(engine, maxContextTokens: 4096);
+        const user = LlamaChatMessage.fromText(
+          role: LlamaChatRole.user,
+          text: 'Check the weather in four cities.',
+        );
+        final seeded = [user];
+        for (var round = 0; round < 4; round++) {
+          final id = 'call_$round';
+          seeded.addAll([
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                LlamaToolCallContent(
+                  id: id,
+                  name: 'lookup',
+                  arguments: {'round': round},
+                  rawJson: '{"round":$round}',
+                ),
+              ],
+            ),
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  id: id,
+                  name: 'lookup',
+                  result: 'City $round: ${'clear sky ' * 9}',
+                ),
+              ],
+            ),
+          ]);
+        }
+        seeded.forEach(session.addMessage);
+
+        await session
+            .create(const [], params: const GenerationParams(maxTokens: 2048))
+            .drain<void>();
+
+        expect(backend.receivedMessages, seeded);
+        expect(session.history.take(seeded.length), seeded);
+        expect(session.lastRequestFitContext, isTrue);
       },
     );
 

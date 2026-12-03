@@ -2188,6 +2188,10 @@ void main() {
                 metadata[parsingChatTemplateMetadataKey],
                 runtime == parsing ? isNull : parsing,
               );
+              expect(
+                metadata[runtimeToolPartsMetadataKey],
+                family != null && runtime != parsing ? 'true' : isNull,
+              );
               expect(metadata['tokenizer.ggml.eos_token'], family?.eosToken);
             } finally {
               service.dispose();
@@ -8860,12 +8864,12 @@ void main() {
 
   test('native chat keeps every tool result and assistant text, thinking '
       'and calls', () async {
-    final (history, active) = await nativeChatPayload([
-      const LlamaChatMessage.fromText(
+    const messages = [
+      LlamaChatMessage.fromText(
         role: LlamaChatRole.user,
         text: 'Weather in Montréal and Paris?',
       ),
-      const LlamaChatMessage.withContent(
+      LlamaChatMessage.withContent(
         role: LlamaChatRole.assistant,
         content: [
           LlamaThinkingContent('Two cities.'),
@@ -8879,7 +8883,7 @@ void main() {
           ),
         ],
       ),
-      const LlamaChatMessage.withContent(
+      LlamaChatMessage.withContent(
         role: LlamaChatRole.tool,
         content: [
           LlamaToolResultContent(
@@ -8890,7 +8894,8 @@ void main() {
           LlamaToolResultContent(name: 'get_weather', result: 'Paris: 21'),
         ],
       ),
-    ]);
+    ];
+    final (history, active) = await nativeChatPayload(messages);
     expect(history?.last, {
       'role': 'assistant',
       'content': 'Checking both.',
@@ -8923,6 +8928,18 @@ void main() {
         },
       ],
     });
+
+    final shown = await ChatTemplateRenderer.render(
+      loadMetadata: () async => const {
+        'tokenizer.chat_template': '{{ messages[1:] | tojson }}',
+        parsingChatTemplateMetadataKey: '{{ messages[0].content }}',
+        runtimeToolPartsMetadataKey: 'true',
+      },
+      tokenize: (_, {bool addSpecial = true}) async => const [],
+      messages: messages,
+      renderRuntimePrompt: true,
+    );
+    expect(jsonDecode(shown.prompt), [history?.last, active]);
   });
 
   test(

@@ -427,6 +427,73 @@ void main() {
         },
       );
 
+      test(
+        'renders native tool parts only for runtime prompt accounting',
+        () async {
+          const runtime =
+              '{% for m in messages %}{% if m.role == "assistant" %}'
+              '{{ m.content }}:{{ m.tool_calls[0].function.arguments.city }};'
+              '{% elif m.role == "tool" %}tool:'
+              '{% for p in m.content %}<|tool_response>{{ p.name }}='
+              '{{ p.response.temperature_celsius }}<tool_response|>{% endfor %}'
+              '{% endif %}{% endfor %}';
+          const messages = [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                LlamaTextContent('Checking'),
+                LlamaToolCallContent(
+                  name: 'lookup',
+                  arguments: {'city': 'Montréal'},
+                  rawJson: '{"city":"Montréal"}',
+                ),
+              ],
+            ),
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  name: 'lookup',
+                  result: {'temperature_celsius': 17},
+                ),
+              ],
+            ),
+          ];
+          const metadata = {
+            'tokenizer.chat_template': runtime,
+            parsingChatTemplateMetadataKey: parsing,
+          };
+          final legacy = await render(
+            metadata: metadata,
+            messages: messages,
+            runtimePrompt: true,
+          );
+          expect(
+            '<|tool_response>'.allMatches(legacy.prompt),
+            hasLength('{"temperature_celsius":17}'.length),
+          );
+
+          const nativeMetadata = {
+            ...metadata,
+            runtimeToolPartsMetadataKey: 'true',
+          };
+          final shown = await render(
+            metadata: nativeMetadata,
+            messages: messages,
+            runtimePrompt: true,
+          );
+          expect(
+            shown.prompt,
+            'Checking:Montréal;tool:<|tool_response>lookup=17<tool_response|>',
+          );
+          expect(shown.tokenCount, shown.prompt.length);
+          expect(
+            (await render(metadata: nativeMetadata, messages: messages)).prompt,
+            (await render(metadata: metadata, messages: messages)).prompt,
+          );
+        },
+      );
+
       test('counts only a runtime prompt with the runtime prompt '
           'tokenizer', () async {
         final counted = <String>[];

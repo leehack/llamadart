@@ -32,6 +32,13 @@ messages, tools, and per-call extra context. The registry still provides the
 format handler used to parse streamed assistant output and to render prompts for
 unsupported or non-native paths.
 
+When a recognized native bundle renders a different template from the one
+llamadart parses with, prompt token accounting uses the native tool message
+shapes. Assistant text stays alongside tool calls with object arguments, and
+one tool message holds all its response parts with their original values.
+This lets `ChatSession` budget completed Gemma 4 tool exchanges without
+counting a response block for each character of a result.
+
 For Qwen 3 text-only native conversations, llamadart supplies the same canonical
 Jinja template to the native conversation. Older Qwen 3 bundles otherwise render
 generic ChatML that ignores `enable_thinking`, so a disabled-thinking request can

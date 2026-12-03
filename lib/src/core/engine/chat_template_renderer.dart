@@ -14,6 +14,10 @@ import '../template/thinking_utils.dart';
 /// renders another one, which `tokenizer.chat_template` then holds.
 const String parsingChatTemplateMetadataKey = 'llamadart.chat_template.parsing';
 
+/// Opts an embedded LiteRT-LM template into native tool message shapes.
+const String runtimeToolPartsMetadataKey =
+    'llamadart.chat_template.runtime_tool_parts';
+
 /// Loads model metadata for chat-template rendering.
 typedef ChatTemplateMetadataLoader = Future<Map<String, String>> Function();
 
@@ -238,6 +242,9 @@ class ChatTemplateRenderer {
         chatTemplateKwargs: chatTemplateKwargs,
         now: templateNow,
         mediaMarker: mediaMarker,
+        liteRtLmToolParts:
+            metadata[runtimeToolPartsMetadataKey] == 'true' &&
+            toolResultMediaIn(messages).isEmpty,
       );
     } on Object catch (error) {
       LlamaLogger.instance.warning(

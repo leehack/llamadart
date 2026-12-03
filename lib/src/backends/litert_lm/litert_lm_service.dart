@@ -27,6 +27,7 @@ import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/model_format.dart';
 import '../../core/template/chat_template_engine.dart';
+import '../../core/template/template_render_context.dart';
 import '../../hook/native_release_pins.dart';
 import '../backend.dart';
 import '../native/model_format_probe.dart';
@@ -1339,6 +1340,9 @@ class LiteRtLmService {
     metadata['tokenizer.chat_template'] = runtimeTemplate;
     if (runtimeTemplate != parsingTemplate) {
       metadata[parsingChatTemplateMetadataKey] = parsingTemplate;
+      if (routing.family != null) {
+        metadata[runtimeToolPartsMetadataKey] = 'true';
+      }
     }
     return metadata;
   }
@@ -2717,44 +2721,9 @@ class LiteRtLmService {
 
   Map<String, dynamic> _chatMessageToNativeJson(LlamaChatMessage message) {
     if (!_hasMediaParts(message.parts)) {
-      final toolResults = message.parts.whereType<LlamaToolResultContent>();
-      if (toolResults.isNotEmpty) {
-        return {
-          'role': LlamaChatRole.tool.name,
-          'content': [
-            for (final result in toolResults)
-              {
-                'type': 'tool_response',
-                'name': result.name,
-                'response': result.result,
-              },
-          ],
-        };
-      }
-      final toolCalls = message.parts.whereType<LlamaToolCallContent>();
-      if (toolCalls.isNotEmpty) {
-        final thinking = message.parts.whereType<LlamaThinkingContent>();
-        return {
-          'role': LlamaChatRole.assistant.name,
-          // Always a string: LiteRT-LM's generic data processor reads
-          // `content` without a presence check, and drops `tool_calls` when
-          // it rewrites a one-part text list.
-          'content': message.parts
-              .whereType<LlamaTextContent>()
-              .map((part) => part.text)
-              .join(),
-          if (thinking.isNotEmpty)
-            'reasoning_content': thinking
-                .map((part) => part.thinking)
-                .join('\n'),
-          'tool_calls': [
-            for (final call in toolCalls)
-              {
-                'type': 'function',
-                'function': {'name': call.name, 'arguments': call.arguments},
-              },
-          ],
-        };
+      if (TemplateRenderContext.liteRtLmToolMessage(message)
+          case final toolMessage?) {
+        return toolMessage;
       }
       final json = Map<String, dynamic>.from(message.toJsonMultimodal());
       json['content'] ??= '';
