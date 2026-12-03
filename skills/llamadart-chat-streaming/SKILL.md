@@ -185,19 +185,19 @@ modalities and speculative strategies before offering them.
   MoE) or `thinking_mode` (MiniMax M3), wins
   over the value derived from `enableThinking`, but with `enableThinking:
   false` llamadart still closes a thought that setting opens. Native LiteRT-LM
-  recognizes renamed Qwen 3 bundles only from a Qwen 3 model-type declaration
-  (field 6), or the complete canonical Qwen 3 template in field 7 or
-  `ModelParams.chatTemplate`. Legacy litert-community Qwen3-0.6B bundles have
-  neither metadata field: keep `Qwen3` in the filename or use the
-  `ModelParams(chatTemplate: liteRtLmQwen3ChatTemplate)` override. Import it
-  from `package:llamadart/llamadart.dart`; get the string from this accessor
-  when constructing parameters, rather than copying or persisting Jinja across
-  upgrades. Web `@litert-lm/core@0.20.0` has no template setter and rejects
-  this canonical override with `LlamaUnsupportedException` at load; use native
-  LiteRT-LM for this contract. Otherwise disabled thinking
-  can still return empty content after renaming. Generic thinking markers are
-  insufficient. Other families keep native bundle templates and adapters;
-  overrides still drive Dart-side metadata and parsing. Media routing is unchanged.
+  uses model-type metadata for renamed Gemma 4 or Qwen 3 bundles when no
+  filename matches. Gemma 4 keeps its native template and streams reasoning
+  in `chunk.thinking`. For Qwen 3, the complete canonical template in the
+  bundle or `ModelParams.chatTemplate` also identifies the family. Legacy
+  litert-community Qwen3-0.6B bundles lack both fields, so keep `Qwen3` in
+  the filename or set `ModelParams(chatTemplate: liteRtLmQwen3ChatTemplate)`.
+  Get the template from this accessor in `package:llamadart/llamadart.dart`
+  so it tracks the installed version. Web `@litert-lm/core@0.20.0` rejects
+  this canonical override at load with `LlamaUnsupportedException` because
+  it lacks a template setter. A renamed legacy bundle with thinking disabled
+  can return empty content. Generic thinking markers cannot identify a family.
+  Other families keep native templates and adapters, including for media.
+  Their overrides drive Dart-side metadata and parsing.
 - Gate `penalty`, `presencePenalty` and `thinkingBudget` on
   `await engine.capabilities` (`supportsPenalty`, `supportsPresencePenalty`,
   `supportsThinkingBudget`); an unsupported value throws

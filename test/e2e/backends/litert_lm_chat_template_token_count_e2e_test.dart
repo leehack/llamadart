@@ -6,6 +6,7 @@ library;
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart';
 import 'package:test/test.dart';
 
 import '../../support/suite_system_temp.dart';
@@ -118,9 +119,10 @@ void main() {
     skip: skip != false
         ? skip
         : RegExp(
-            r'gemma[-_]?4',
-            caseSensitive: false,
-          ).hasMatch(modelPath!.split(Platform.pathSeparator).last)
+                r'gemma[-_]?4',
+                caseSensitive: false,
+              ).hasMatch(modelPath!.split(Platform.pathSeparator).last) ||
+              readLiteRtLmBundleMetadata(modelPath)?.isGemma4 == true
         ? false
         : 'The tool-response case requires a Gemma 4 bundle.',
   );

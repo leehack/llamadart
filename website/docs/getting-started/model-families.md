@@ -17,8 +17,10 @@ model's chat template rather than a hardcoded model list.
   priority order. It does not look at the model name or architecture.
 - **`.litertlm`:** `llamadart` picks a template from the file name (`gemma-4`,
   `gemma-3n`, `gemma-3`/`gemma-2`, `qwen3` or `qwen2.5`) for format detection
-  and output parsing. Set `ModelParams.chatTemplate` to override it. On
-  native LiteRT-LM, `getMetadata()` reports the template the runtime renders
+  and output parsing. Native LiteRT-LM can also identify renamed Gemma 4 and
+  Qwen 3 bundles from a model-type declaration when the filename matches no
+  family. Set `ModelParams.chatTemplate` to override parsing. On native
+  LiteRT-LM, `getMetadata()` reports the template the runtime renders
   as `tokenizer.chat_template`, and the parsing template, when it differs, as
   `llamadart.chat_template.parsing`. A bundle with no matching family and no
   override reports no template.
@@ -31,7 +33,7 @@ To inspect what a loaded model will receive and which format was detected, call
 [Chat templates and output parsing](../guides/chat-template-and-parsing) and
 [Checking the loaded runtime](../guides/backend-selection#checking-the-loaded-runtime).
 For native `.litertlm`, the prompt comes from the template the runtime renders
-for text-only requests: the file-name template for Qwen3 bundles, and the
+for text-only requests: the registry template or override for Qwen 3, and the
 bundle's embedded template for the others, such as Qwen3.5 and Gemma. Dart
 renders it, so it shows what that template produces, not the runtime's exact
 bytes; requests with media always use the embedded template. The other result
