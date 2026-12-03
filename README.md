@@ -52,10 +52,10 @@ for fill-in-the-middle code completion with literal tokenization, optional
 [infill guide](https://llamadart.leehack.com/docs/guides/generation-and-streaming#fill-in-the-middle-infill).
 
 Choose [direct llamadart, Genkit, or Flutter Edge AI](https://llamadart.leehack.com/docs/integrations/choosing-an-api)
-for your application. Genkit is a
-[separate package](https://github.com/leehack/llamadart/tree/main/packages/genkit_llamadart);
-the Flutter Edge AI connector is owned upstream and pins its own llamadart
-version.
+for your application. The separate
+[genkit_llamadart 3.15.0](https://pub.dev/packages/genkit_llamadart/versions/3.15.0)
+package supports llamadart 0.25.0. The Flutter Edge AI connector is owned
+upstream and pins its own llamadart version.
 
 All five engine types implement `LlamadartEngine<C extends EngineCapabilities>`
 for shared capability inspection and disposal. Keep loading and requests on the
