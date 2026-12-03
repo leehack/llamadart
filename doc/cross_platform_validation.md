@@ -1785,6 +1785,23 @@ Both provider journal aliases contained final completion and matched SHA-256
 The decoder verified 259 embedded captures and replayed the 15 sidecars
 omitted by the provider export.
 
+The published LiteRT-LM `v0.20.0-2` Android arm64 rebuild from owner
+`c30a2423` passed the fixed graph on Galaxy S24 SC-51E, API 36.
+[Test Lab matrix `9092458827520723184`](https://console.firebase.google.com/project/llamadart-cuda-qa-20260916/testlab/histories/bh.192ffd589740b368/matrices/9092458827520723184)
+(`matrix-3ry1svkd8vg8g`, run `pr2612-litert020-2-s24-20261203`) used consumer
+`2ecbb44d` and archive SHA-256
+`65ce08ee4054d3ed2f59a5c7d446d44bc15aff815d3ee5da6846fec57e4df58e`.
+All 20 cases passed, six engine lifetimes closed, and the 12 corrected
+replies matched the `v0.19.1-7` baseline byte for byte. Provider logcat
+corroborated full OpenCL delegation for native GPU and both corrected auto
+lifetimes (1306/1306 decode and 1358/1358 prefill). Legacy auto fell back to
+CPU and reproduced the four expected semantic failures.
+
+Both provider journal aliases contained final completion and matched SHA-256
+`2620142dae76a9e9e46ce4f6fa71f81b549a3e9424afa09ac8f962d8ae7d0e16`.
+The decoder verified 259 embedded captures and replayed the 15 sidecars
+omitted by the provider export.
+
 ## Qwen3 LiteRT-LM Unicode (#554)
 
 The native `chat-litert-cpu-unicode` and `chat-litert-gpu-unicode` profiles add

@@ -246,10 +246,11 @@ library digests. Its
 identifies the admitted device run.
 
 The [`v0.20.0-2` rebuild](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0-2)
-retains the three-library layout and changes `libLiteRtLm.so` again. Its
-prospective binding checks the exact published owner commit, manifest, Android
-arm64 archive and library digests. The changed core library requires its own
-S24 CPU and OpenCL run record.
+retains the three-library layout and changes `libLiteRtLm.so` again. Its binding
+checks the exact published owner commit, manifest, Android arm64 archive and
+library digests. Its
+[S24 record](../../../../doc/cross_platform_validation.md#galaxy-s24-litert-lm-cpu-and-opencl-requalification)
+identifies the admitted CPU and OpenCL run.
 
 Use the decoded `assets/profiles/chat-litert-cpu.json` as `profiles.cpu` and
 `assets/fixtures/s24/chat-litert-gpu-legacy.json` as `profiles.gpu` in
