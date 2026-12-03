@@ -17,6 +17,13 @@ import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
 
+const _budgetSymbol = 'llama_dart_sampler_init_reasoning_budget';
+const _budgetName = 'llamadart-reasoning-budget';
+const _thinkingBudget = ThinkingBudget(
+  maxTokens: 1,
+  startTag: 'a',
+  endTag: 'b',
+);
 const _topKSymbol = 'llama_dart_sampler_init_grammar_top_k';
 const _topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
 const _topKWrapperName = 'llamadart-grammar-top-k';
@@ -37,6 +44,18 @@ typedef _WrapTopKPNative =
       Float,
       Float,
       Size,
+    );
+typedef _InitBudgetNative =
+    Pointer<llama_sampler> Function(
+      Pointer<llama_vocab>,
+      Pointer<Char>,
+      Pointer<Char>,
+      Pointer<Char>,
+      Int32,
+      Bool,
+      Pointer<llama_sampler>,
+      Pointer<Int32>,
+      Int32,
     );
 typedef _FreeNative = Void Function(Pointer<llama_sampler>);
 typedef _TopKPCall = ({int topK, double topP, double minP, int minKeep});
@@ -136,6 +155,7 @@ void main() {
     Pointer<llama_vocab> vocab,
     GenerationParams params, {
     int vocabSize = _minVocab,
+    Pointer<NativeType> Function(String)? budgetSymbol,
   }) {
     final grammar = params.grammar?.toNativeUtf8() ?? nullptr;
     final root = params.grammarRoot.toNativeUtf8();
@@ -149,6 +169,7 @@ void main() {
         ? null
         : _invoke<Object>(service, '_resolveReasoningBudgetApi', [], {
             #requireMultiEnd: false,
+            #assetSymbol: ?budgetSymbol,
           });
     final lazy = params.grammarTriggers.isEmpty
         ? null
@@ -257,23 +278,17 @@ void main() {
     ('DRY', _params.copyWith(dryMultiplier: 0.8), _minVocab, false),
     ('top-n-sigma', _params.copyWith(topNSigma: 1), _minVocab, false),
     ('Mirostat', _params.copyWith(temp: 0.8, mirostat: 2), _minVocab, false),
-    ('requested logprobs', _params.copyWith(topLogprobs: 0), _minVocab, false),
+    ('requested logprobs', _params.copyWith(topLogprobs: 0), _minVocab, true),
+    (
+      'requested top 5 logprobs with K=64 P=0.95',
+      _params.copyWith(topLogprobs: 5, topK: 64, topP: 0.95, temp: 0.8),
+      _minVocab,
+      true,
+    ),
     (
       'speculation',
       _params.copyWith(
         speculativeDecodingConfig: const SpeculativeDecodingConfig.ngramMod(),
-      ),
-      _minVocab,
-      false,
-    ),
-    (
-      'thinking budget',
-      _params.copyWith(
-        thinkingBudget: const ThinkingBudget(
-          maxTokens: 1,
-          startTag: 'a',
-          endTag: 'b',
-        ),
       ),
       _minVocab,
       false,
@@ -306,6 +321,35 @@ void main() {
 
   for (final (label, params, expectedCalls)
       in <(String, GenerationParams, List<_TopKPCall>)>[
+        (
+          'greedy thinking budget',
+          _params.copyWith(thinkingBudget: _thinkingBudget),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic thinking budget',
+          _params.copyWith(
+            thinkingBudget: _thinkingBudget,
+            topK: 64,
+            topP: 0.95,
+            temp: 0.8,
+          ),
+          [(topK: 64, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'thinking budget with lazy grammar',
+          _params.copyWith(
+            thinkingBudget: _thinkingBudget,
+            grammarLazy: true,
+            grammarTriggers: const [
+              GenerationGrammarTrigger.typed(
+                type: GrammarTriggerType.word,
+                value: 'a',
+              ),
+            ],
+          ),
+          [],
+        ),
         (
           'greedy topK: 40',
           _params.copyWith(topK: 40),
@@ -512,7 +556,14 @@ void main() {
         expect(receivedTopK, isEmpty);
         expect(receivedTopKP, expectedCalls);
         final names = _names(sampler);
-        final grammar = expectedCalls.isEmpty ? 'grammar' : _topKPWrapperName;
+        final String grammar;
+        if (params.thinkingBudget != null) {
+          grammar = _budgetName;
+          expect(names, isNot(contains('grammar')));
+          expect(names, isNot(contains(_topKPWrapperName)));
+        } else {
+          grammar = expectedCalls.isEmpty ? 'grammar' : _topKPWrapperName;
+        }
         expect(names, contains(grammar));
         expect(names, isNot(contains(_topKWrapperName)));
         // llama.cpp installs a named no-op sampler when top-k is disabled.
@@ -527,6 +578,26 @@ void main() {
   }
 
   for (final (label, params, expectedTopK) in [
+    (
+      'greedy thinking budget',
+      _params.copyWith(thinkingBudget: _thinkingBudget),
+      [1],
+    ),
+    (
+      'stochastic thinking budget',
+      _params.copyWith(
+        thinkingBudget: _thinkingBudget,
+        topK: 64,
+        topP: 0.95,
+        temp: 0.8,
+      ),
+      [64],
+    ),
+    (
+      'stochastic top logprobs',
+      _params.copyWith(topLogprobs: 5, topK: 64, topP: 0.95, temp: 0.8),
+      [64],
+    ),
     ('greedy topK: 40', _params.copyWith(topK: 40, topP: 0.95), [1]),
     ('greedy topK: 0', _params.copyWith(topK: 0, topP: 0.95), [1]),
     ('greedy topK: 65', _params.copyWith(topK: 65, topP: 0.95), [1]),
@@ -569,7 +640,14 @@ void main() {
       try {
         expect(receivedTopK, expectedTopK);
         final names = _names(sampler);
-        final grammar = expectedTopK.isEmpty ? 'grammar' : _topKWrapperName;
+        final String grammar;
+        if (params.thinkingBudget != null) {
+          grammar = _budgetName;
+          expect(names, isNot(contains('grammar')));
+          expect(names, isNot(contains(_topKWrapperName)));
+        } else {
+          grammar = expectedTopK.isEmpty ? 'grammar' : _topKWrapperName;
+        }
         expect(names, contains(grammar));
         expect(names, isNot(contains(_topKPWrapperName)));
         expect(
@@ -584,6 +662,7 @@ void main() {
 
   for (final (label, params) in [
     ('greedy', _params),
+    ('requested logprobs', _params.copyWith(topLogprobs: 5)),
     ('stochastic K=64', _params.copyWith(topK: 64, topP: 0.95, temp: 0.8)),
   ]) {
     test('missing both grammar wrappers keeps grammar immediately before top-k '
@@ -598,6 +677,91 @@ void main() {
       } finally {
         _invoke<void>(service, '_freeSamplerChain', [sampler]);
       }
+    });
+  }
+
+  for (final rejectWrapper in [false, true]) {
+    final constructor = rejectWrapper ? 'grammar wrapper' : 'reasoning budget';
+    test('frees grammar once when the $constructor rejects composition', () {
+      final iface = calloc<llama_sampler_i>();
+      var grammarFrees = 0;
+      var budgetCalls = 0;
+      late Pointer<llama_sampler_i> original;
+      final free = NativeCallable<_FreeNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+      ) {
+        grammarFrees++;
+        grammar.ref.iface = original;
+        original.ref.free.asFunction<void Function(Pointer<llama_sampler>)>()(
+          grammar,
+        );
+      });
+      final wrap = NativeCallable<_WrapTopKPNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+        int topK,
+        double topP,
+        double minP,
+        int minKeep,
+      ) {
+        original = grammar.ref.iface;
+        iface.ref = original.ref;
+        iface.ref.free = free.nativeFunction;
+        grammar.ref.iface = iface;
+        return nativeWrapTopKP(
+          grammar,
+          topK,
+          rejectWrapper ? 0.0 : topP,
+          minP,
+          minKeep,
+        );
+      });
+      String? receivedGrammar;
+      final rejectBudget = NativeCallable<_InitBudgetNative>.isolateLocal((
+        Pointer<llama_vocab> vocab,
+        Pointer<Char> start,
+        Pointer<Char> end,
+        Pointer<Char> forcedMessage,
+        int maxTokens,
+        bool pauseGrammar,
+        Pointer<llama_sampler> grammar,
+        Pointer<Int32> promptTokens,
+        int promptCount,
+      ) {
+        budgetCalls++;
+        receivedGrammar = llama_sampler_name(
+          grammar,
+        ).cast<Utf8>().toDartString();
+        return nullptr;
+      });
+      addTearDown(() {
+        rejectBudget.close();
+        wrap.close();
+        free.close();
+        calloc.free(iface);
+      });
+
+      final service = serviceWith(wrapTopKP: wrap.nativeFunction);
+      final vocab = loadVocab(service);
+      final holds = IsolateShutdownReleases.current.debugHeldForTesting;
+      expect(
+        () => chain(
+          service,
+          vocab,
+          _params.copyWith(thinkingBudget: _thinkingBudget),
+          budgetSymbol: (name) => name == _budgetSymbol
+              ? rejectBudget.nativeFunction
+              : throw ArgumentError.value(name, 'name', 'missing'),
+        ),
+        throwsA(
+          rejectWrapper
+              ? isA<LlamaInferenceException>()
+              : isA<LlamaUnsupportedException>(),
+        ),
+      );
+      expect(budgetCalls, rejectWrapper ? 0 : 1);
+      expect(receivedGrammar, rejectWrapper ? isNull : _topKPWrapperName);
+      expect(grammarFrees, 1);
+      expect(IsolateShutdownReleases.current.debugHeldForTesting, holds);
     });
   }
 
