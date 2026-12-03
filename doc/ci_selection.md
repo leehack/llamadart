@@ -234,6 +234,7 @@ Stale weights only unbalance shards; they cannot drop or repeat a file. A shard
 count is the length of its matrix, which `ci_workflow_selection_test.dart`
 checks against the selector call. VM shards keep `-j 1 --exclude-tags
 local-only` and their own LiteRT-LM temp canary.
+Each Linux VM shard has a 45-minute timeout with coverage and 30 minutes otherwise.
 Coverage is collected after merge only: it doubles the Linux VM time. The
 selector's `coverage` output is false for pull requests and true for pushes
 to `main` and manual runs. Then each Linux shard runs with `--coverage` and
