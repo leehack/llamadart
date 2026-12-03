@@ -2515,8 +2515,7 @@ class LiteRtLmService {
   /// running, or ran on a runtime without [reportsFinishReasons].
   BackendGenerationLimit? get lastGenerationLimit => _lastGenerationLimit;
 
-  // Cancellation, including a Dart stop sequence, which cancels the native
-  // turn, wins over a limit the runtime reported at the same time.
+  // Cancellation wins over a limit the runtime reported at the same time.
   BackendGenerationLimit? _generationLimitOf(
     LiteRtLmRuntimeClientContract client,
   ) {

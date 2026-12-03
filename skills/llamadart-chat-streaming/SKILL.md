@@ -18,7 +18,7 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
-- Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`); older runtimes hold until completion.
+- Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
   Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.
   Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission and final placement. On Tensor G6, call `probeLiteRtLmNpuDispatch()`
