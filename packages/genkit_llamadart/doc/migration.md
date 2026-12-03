@@ -2,6 +2,7 @@
 
 ## Using llamadart 0.24 or 0.25
 
+Use genkit_llamadart 3.15.0 when moving to llamadart 0.24 or 0.25.
 Upgrade any installed Apple runtime companions to the same minor version as
 llamadart. If you request an NPU explicitly, review the request validation,
 placement and streaming changes in
