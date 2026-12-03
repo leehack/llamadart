@@ -1299,7 +1299,12 @@ class AggregateTest(unittest.TestCase):
 
     def test_markdown_free_job_follows_linux_vm_selection(self):
         job = 'markdown-free-tests'
-        for paths, selected in ((['lib/llamadart.dart'], True), (['README.md'], False)):
+        for paths, selected in (
+            (['lib/llamadart.dart'], True),
+            (['.github/actions/prepare-llama-cpp-templates/action.yml'], True),
+            (['tool/testing/llama_cpp_templates.ref'], True),
+            (['README.md'], False),
+        ):
             with self.subTest(paths=paths):
                 plan = ci.select(paths, pull_request=True)
                 self.assertIs(ci.expected_jobs(plan)[job], selected)

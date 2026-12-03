@@ -161,7 +161,9 @@ read hidden on other lines can escape the static check.
 `Markdown-Free Tests` runs the non-gated exempt suites on Linux with tracked
 Markdown outside `test/` overwritten, then deleted. Overwriting checks whether
 the suites depend on the content, and deletion checks whether they depend on
-the files being present. It runs whenever Linux VM tests are selected, and the
+the files being present. Both passes require the same pinned llama.cpp chat
+templates as the Linux VM shards so the detection and tool-loop suites run.
+The job runs whenever Linux VM tests are selected, and the
 Linux and Web aggregate requires it to pass. This checks exercised Linux paths
 in those suites. The remaining suites, gated and other-host paths, and reads
 from Git objects such as `git show HEAD:README.md` are outside that proof
