@@ -18,6 +18,10 @@ const String internalParallelToolCallsMetadataKey =
 const String internalPreserveToolResultTurnsMetadataKey =
     'llamadart.internal.preserve_tool_result_turns';
 
+/// Requests LiteRT-LM tool message shapes in a plain runtime template render.
+const String internalLiteRtLmToolPartsMetadataKey =
+    'llamadart.internal.litert_lm_tool_parts';
+
 /// Internal metadata key carrying serialized chat_template_kwargs context.
 ///
 /// Value is serialized as a JSON object string.

@@ -2539,6 +2539,14 @@ runs:
     expect(steps[optOut]['continue-on-error'], isNull);
   });
 
+  test('Linux VM shards allow 45 minutes for coverage and 30 otherwise', () {
+    final job = readWorkflow('ci')['jobs']['test-linux-vm'] as Map;
+    expect(
+      job['timeout-minutes'],
+      r"${{ needs.changes.outputs.coverage == 'true' && 45 || 30 }}",
+    );
+  });
+
   test(
     'runtime lanes retain full OS tests, model smoke, and coverage threshold',
     () {

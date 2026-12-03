@@ -248,6 +248,9 @@ class ChatTemplateEngine {
     }
 
     final handler = handlerFor(effectiveFormat);
+    final liteRtLmToolParts =
+        plainTemplate &&
+        metadata[internalLiteRtLmToolPartsMetadataKey] == 'true';
 
     // 3. Prepare template capabilities and render context matching llama.cpp
     final caps = TemplateCaps.detect(effectiveTemplate ?? '');
@@ -276,7 +279,7 @@ class ChatTemplateEngine {
     );
     // A tool result's content becomes text in the result, with the marker at
     // each media part, as llama.cpp's server renders an array tool message.
-    var effectiveMessages = hasToolResultContent
+    var effectiveMessages = hasToolResultContent && !liteRtLmToolParts
         ? [
             for (final message in messages)
               TemplateRenderContext.withToolResultMediaMarkers(
@@ -314,6 +317,7 @@ class ChatTemplateEngine {
     }
 
     final retryWithToolResultsAsUser =
+        !liteRtLmToolParts &&
         !caps.supportsToolResponses &&
         effectiveMessages.any(
           (message) =>
@@ -1380,10 +1384,15 @@ String renderPlainChatTemplatePrompt({
   Map<String, dynamic>? chatTemplateKwargs,
   DateTime? now,
   String mediaMarker = mtmdMediaMarker,
+  bool liteRtLmToolParts = false,
 }) => ChatTemplateEngine._render(
   templateSource: templateSource,
   messages: messages,
-  metadata: {...metadata, internalTemplateSourceNameMetadataKey: templateName},
+  metadata: {
+    ...metadata,
+    internalTemplateSourceNameMetadataKey: templateName,
+    if (liteRtLmToolParts) internalLiteRtLmToolPartsMetadataKey: 'true',
+  },
   addAssistant: addAssistant,
   tools: tools,
   toolChoice: toolChoice,
