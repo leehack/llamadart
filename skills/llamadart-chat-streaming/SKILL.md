@@ -254,6 +254,7 @@ modalities and speculative strategies before offering them.
   (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
   progressively on `v1.1.0-5` (`topK` `1..64` on `v1.1.0-3`), keeping bit-exact
   seeded parity, including eligible requests with thinking budgets or `topLogprobs`.
+  Stochastic requests with `topK > 128` or no truncation fall back to the full scan.
 - Check `(await engine.capabilities).supportsTokenLogprobs` before setting
   `GenerationParams(topLogprobs: n)` (0 to 20) on native llama.cpp. They are
   raw-distribution values, before logit bias, penalties, grammar and
