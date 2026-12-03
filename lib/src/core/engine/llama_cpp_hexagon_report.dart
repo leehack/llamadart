@@ -62,7 +62,7 @@ final class LlamaCppHexagonReport {
   /// Whether `libcdsprpc.so` opened cleanly, or `null` if not reached.
   final bool? hasFastRpc;
 
-  /// Whether `libggml-hexagon.so` was locatable, or `null` if not reached.
+  /// Whether `libggml-hexagon.so` was found, or `null` if its presence is unknown.
   final bool? hasHostModule;
 
   /// Path-free actionable reason when unavailable, or `null` when available.

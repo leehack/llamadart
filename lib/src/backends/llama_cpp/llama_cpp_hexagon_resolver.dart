@@ -16,7 +16,6 @@ import 'bindings.dart';
 import 'build_identity.dart';
 import 'exit_teardown_api.dart';
 import 'native_barrier_api.dart';
-import 'native_library_candidates.dart';
 import 'runtime_admission.dart';
 
 /// ABI override used by host unit tests for llama.cpp NPU load gates.
@@ -183,12 +182,8 @@ typedef LlamaCppHexagonRuntimeProbe = ({
   void Function()? close,
 });
 
-/// Result of locating `libggml-hexagon.so` in bundled assets or directories.
-typedef LlamaCppHexagonHostModuleProbe = ({
-  bool present,
-  String? filePath,
-  String? loadTarget,
-});
+/// Extracted path and known presence of `libggml-hexagon.so`.
+typedef LlamaCppHexagonHostModuleProbe = ({bool? present, String? filePath});
 
 /// Result of opening and verifying `libcdsprpc.so` via `dlopen`.
 typedef LlamaCppHexagonFastRpcProbe = ({bool opened, void Function()? close});
@@ -301,7 +296,10 @@ final class LlamaCppHexagonResolver {
       final hostModule =
           (_locateHostModule ??
           () => _defaultLocateHostModule(runtime.primaryLibraryPath))();
-      if (!hostModule.present) {
+      if (hostModule.present == null) {
+        return _unverifiableHostLibraryReport(hexagonHostLibraryFileName);
+      }
+      if (hostModule.present == false) {
         return LlamaCppHexagonResolution(
           report: LlamaCppHexagonReport(
             status: LlamaCppHexagonStatus.missingHostModule,
@@ -328,7 +326,7 @@ final class LlamaCppHexagonResolver {
 
         return _verifyAndProbeSession(
           runtime: runtime,
-          hostModule: hostModule,
+          hostModulePath: hostModule.filePath,
           hexagonAssetsDir: hexagonAssetsDir,
           manifestPath: manifestPath,
         );
@@ -342,7 +340,7 @@ final class LlamaCppHexagonResolver {
 
   LlamaCppHexagonResolution _verifyAndProbeSession({
     required LlamaCppHexagonRuntimeProbe runtime,
-    required LlamaCppHexagonHostModuleProbe hostModule,
+    required String? hostModulePath,
     required String? hexagonAssetsDir,
     required String? manifestPath,
   }) {
@@ -415,7 +413,7 @@ final class LlamaCppHexagonResolver {
     }
 
     final hostFailure = _verifyHostLibrary(
-      filePath: hostModule.filePath,
+      filePath: hostModulePath,
       expectedDigest: manifest.files[hexagonHostLibraryFileName]!,
       label: hexagonHostLibraryFileName,
     );
@@ -499,9 +497,8 @@ final class LlamaCppHexagonResolver {
         );
       }
 
-      final loadTarget = hostModule.loadTarget ?? hexagonHostLibraryFileName;
       final loaded = (_loadBackendModule ?? _defaultLoadBackendModule)(
-        loadTarget,
+        hostModulePath!,
       );
       if (!loaded) {
         return _sessionFailedReport(
@@ -567,7 +564,10 @@ final class LlamaCppHexagonResolver {
     required String expectedDigest,
     required String label,
   }) {
-    final file = filePath == null || filePath.contains('!/')
+    final file =
+        filePath == null ||
+            !path.isAbsolute(filePath) ||
+            filePath.contains('!/')
         ? null
         : File(filePath);
     final entityType = file == null
@@ -579,16 +579,10 @@ final class LlamaCppHexagonResolver {
       );
     }
     if (file == null || entityType != FileSystemEntityType.file) {
-      return LlamaCppHexagonResolution(
-        report: LlamaCppHexagonReport(
-          status: LlamaCppHexagonStatus.runtimeUnsupported,
-          hasHostModule: true,
-          hasFastRpc: true,
-          unsupportedReason:
-              'Could not verify $label SHA-256 from an extracted library. '
-              'Enable JNI library extraction with '
-              'packaging.jniLibs.useLegacyPackaging = true and rebuild the app.',
-        ),
+      return _unverifiableHostLibraryReport(
+        label,
+        hasHostModule: true,
+        hasFastRpc: true,
       );
     }
     try {
@@ -604,6 +598,29 @@ final class LlamaCppHexagonResolver {
       );
     }
     return null;
+  }
+
+  LlamaCppHexagonResolution _unverifiableHostLibraryReport(
+    String label, {
+    bool? hasHostModule,
+    bool? hasFastRpc,
+  }) {
+    final sidecarGuidance = label == hexagonHostLibraryFileName
+        ? ' Bundle the Hexagon sidecar via llamadart_native_backends '
+              'next to libllamadart.so.'
+        : '';
+    return LlamaCppHexagonResolution(
+      report: LlamaCppHexagonReport(
+        status: LlamaCppHexagonStatus.runtimeUnsupported,
+        hasHostModule: hasHostModule,
+        hasFastRpc: hasFastRpc,
+        unsupportedReason:
+            'Could not verify $label SHA-256 from an extracted library. '
+            'Enable JNI library extraction with '
+            'packaging.jniLibs.useLegacyPackaging = true and rebuild the app.'
+            '$sidecarGuidance',
+      ),
+    );
   }
 
   ({LlamaCppHexagonResolution? error, List<String>? verifiedSkeletons})
@@ -819,23 +836,6 @@ String? _defaultGetEnv(String name) {
   }
 }
 
-List<String> _listDirectoryFileNames(String directoryPath) => [
-  for (final entity in Directory(directoryPath).listSync())
-    if (entity is File) path.basename(entity.path),
-];
-
-bool _regularFileExists(String filePath) => File(filePath).existsSync();
-
-LlamaCppLibraryCandidates _defaultLibraryCandidates({
-  String? moduleDirectory,
-}) => LlamaCppLibraryCandidates(
-  os: Platform.operatingSystem,
-  abi: Abi.current(),
-  moduleDirectory: moduleDirectory,
-  listFiles: _listDirectoryFileNames,
-  fileExists: _regularFileExists,
-);
-
 LlamaCppHexagonRuntimeProbe _defaultInspectRuntime() {
   final identity = readNativeBuildIdentity(isWindows: false);
   final admitted = admitsRuntimeBuildIdentity(identity);
@@ -871,53 +871,22 @@ LlamaCppHexagonRuntimeProbe _defaultInspectRuntime() {
 LlamaCppHexagonHostModuleProbe _defaultLocateHostModule(
   String? primaryLibraryPath,
 ) {
-  final primaryDir =
-      primaryLibraryPath != null && !primaryLibraryPath.contains('!/')
-      ? path.dirname(primaryLibraryPath)
-      : null;
-  final candidates = _defaultLibraryCandidates(moduleDirectory: primaryDir);
-
-  for (final fileName in candidates.backend('hexagon')) {
-    if (primaryDir != null) {
-      final candidate = path.join(primaryDir, fileName);
-      if (FileSystemEntity.typeSync(candidate, followLinks: false) ==
-          FileSystemEntityType.file) {
-        return (present: true, filePath: candidate, loadTarget: candidate);
-      }
-    }
+  if (primaryLibraryPath == null ||
+      !path.isAbsolute(primaryLibraryPath) ||
+      primaryLibraryPath.contains('!/')) {
+    return (present: null, filePath: null);
   }
 
-  for (final assetUri in candidates.backendAssetUris('hexagon')) {
-    try {
-      final lib = DynamicLibrary.open(assetUri);
-      final assetPath = lib.providesSymbol('ggml_backend_init')
-          ? dladdrNativeSymbolPath(lib.lookup<Void>('ggml_backend_init'))
-          : null;
-      lib.close();
-      return (
-        present: true,
-        filePath: assetPath,
-        loadTarget: assetPath ?? assetUri,
-      );
-    } on ArgumentError {
-      continue;
-    }
+  // Asset and soname lookup through dlopen can run initializers before hashing.
+  final candidate = path.join(
+    path.dirname(primaryLibraryPath),
+    hexagonHostLibraryFileName,
+  );
+  final type = FileSystemEntity.typeSync(candidate, followLinks: false);
+  if (type == FileSystemEntityType.file || type == FileSystemEntityType.link) {
+    return (present: true, filePath: candidate);
   }
-
-  for (final fileName in candidates.backend('hexagon')) {
-    try {
-      final lib = DynamicLibrary.open(fileName);
-      final soPath = lib.providesSymbol('ggml_backend_init')
-          ? dladdrNativeSymbolPath(lib.lookup<Void>('ggml_backend_init'))
-          : null;
-      lib.close();
-      return (present: true, filePath: soPath, loadTarget: soPath ?? fileName);
-    } on ArgumentError {
-      continue;
-    }
-  }
-
-  return (present: false, filePath: null, loadTarget: null);
+  return (present: null, filePath: null);
 }
 
 LlamaCppHexagonFastRpcProbe _defaultOpenFastRpc() {
