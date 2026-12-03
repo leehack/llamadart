@@ -3,39 +3,45 @@ import 'dart:io';
 
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/backend.dart'
+    show BackendGenerationLimit, BackendGenerationLimitReporting;
+import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'package:test/test.dart';
 
 import 'studio_test_fakes.dart';
 
 void main() {
-  test('G6 Gemma advertises tools on the pinned publisher artifact', () {
-    final model = CuratedModelCatalog.byId('gemma-4-e2b-litertlm-tensor-g6');
-    expect(model, isNotNull);
-    expect(model!.filename, 'gemma-4-E2B-it_Google_Tensor_G6.litertlm');
-    expect(
-      model.sourceUri,
-      contains('/2e12bfd869b2962984f97a1f2a26807316d534cc/'),
-    );
-    expect(model.sizeBytes, 3453960202);
-    expect(
-      model.sha256,
-      'd6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58',
-    );
-    expect(model.publisher, contains('LiteRT Community'));
-    expect(model.publisher, contains('Apache-2.0'));
-    expect(
-      model.supportsVision || model.supportsAudio || model.supportsThinking,
-      isFalse,
-    );
-    expect(model.supportsToolCalling, isTrue);
-    expect(model.isRecommended, isFalse);
-    expect(model.preset.contextSize, 4096);
-    expect(
-      CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!.sizeBytes,
-      2588147712,
-    );
-  });
+  test(
+    'G6 Gemma advertises tools and opt-in thinking on the pinned artifact',
+    () {
+      final model = CuratedModelCatalog.byId('gemma-4-e2b-litertlm-tensor-g6');
+      expect(model, isNotNull);
+      expect(model!.filename, 'gemma-4-E2B-it_Google_Tensor_G6.litertlm');
+      expect(
+        model.sourceUri,
+        contains('/2e12bfd869b2962984f97a1f2a26807316d534cc/'),
+      );
+      expect(model.sizeBytes, 3453960202);
+      expect(
+        model.sha256,
+        'd6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58',
+      );
+      expect(model.publisher, contains('LiteRT Community'));
+      expect(model.publisher, contains('Apache-2.0'));
+      expect(model.supportsVision || model.supportsAudio, isFalse);
+      expect(model.supportsThinking, isTrue);
+      expect(model.supportsToolCalling, isTrue);
+      expect(model.isRecommended, isFalse);
+      expect(model.preset.contextSize, 4096);
+      expect(model.preset.thinkingEnabled, isFalse);
+      expect(model.preset.thinkingBudgetTokens, 0);
+      expect(
+        CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!.sizeBytes,
+        2588147712,
+      );
+    },
+  );
 
   test(
     'verified Tensor G6 load forwards NPU device with dispatch auto-discovery',
@@ -119,24 +125,104 @@ void main() {
     expect(backend.modelParams, isNull);
   });
 
-  test('LiteRT-LM NPU turns suppress saved thinking settings', () async {
+  for (final (mediaTek, requested, enabled) in [
+    (false, true, true),
+    (false, false, false),
+    (true, true, false),
+  ]) {
+    test(
+      'NPU thinking follows model and opt-in ($mediaTek, $requested)',
+      () async {
+        final fixture = await _NpuTurnFixture.load(mediaTek: mediaTek);
+        await fixture.port
+            .streamTurn(fixture.requestWith(thinkingEnabled: requested))
+            .drain<void>();
+        final turn = fixture.backend.chatRequests.single;
+        expect(turn.enableThinking, enabled);
+        expect(turn.chatTemplateKwargs?['enable_thinking'], enabled);
+        expect(
+          turn.chatTemplateKwargs!.keys,
+          isNot(contains('thinking_budget')),
+        );
+        expect(
+          turn.chatTemplateKwargs!.keys,
+          isNot(contains('reasoning_budget')),
+        );
+        expect(
+          turn.chatTemplateKwargs!.keys,
+          isNot(contains('max_thinking_tokens')),
+        );
+        expect(turn.thinkingBudget, isNull);
+      },
+    );
+  }
+
+  for (final (name, answer) in [
+    ('separates reasoning from the answer', '28 x 17 = 476'),
+    ('completes with only reasoning at the token limit', ''),
+  ]) {
+    test('Tensor publisher reply $name', () async {
+      final fixture = await _NpuTurnFixture.load();
+      const reasoning = r'''Thinking Process:
+
+1.  **Goal:** Calculate $28 \times 17$.
+2.  **Method 1: Standard Multiplication (Distributive Property)**
+    *   Break down 28: $28 = 20 + 8$ (or $28 = 30 - 2$)
+    *   $28 \times 17 = 28 \times (10 + 7)$
+    *   $28 \times 10 = 280$
+    *   $28 \times 7$:
+        *   $20 \times 7 = 140$
+        *   $8 \times 7 = 56$
+        *   $140 + 56 = 196$
+    *   Combine: $280 + 19''';
+      fixture.backend.replies = [
+        '<|chan',
+        'nel>thought\n',
+        reasoning,
+        if (answer.isNotEmpty) ...['<chan', 'nel|>$answer'],
+      ];
+      fixture.backend.firstReplyLimit = answer.isEmpty
+          ? BackendGenerationLimit.maxTokens
+          : null;
+      final maxTokens = answer.isEmpty ? 128 : 2048;
+      final events = <StudioTurnEvent>[];
+      LlamaInferenceException? failure;
+      try {
+        await fixture.port
+            .streamTurn(
+              fixture.requestWith(maxTokens: maxTokens, toolsEnabled: false),
+            )
+            .forEach(events.add);
+      } on LlamaInferenceException catch (error) {
+        failure = error;
+      }
+
+      expect(
+        events.whereType<StudioThinkingDeltaEvent>().map((e) => e.delta).join(),
+        reasoning,
+      );
+      expect(
+        events.whereType<StudioTextDeltaEvent>().map((e) => e.delta).join(),
+        answer,
+      );
+      expect(
+        fixture.backend.chatRequests.map(
+          (request) => (request.enableThinking, request.maxTokens),
+        ),
+        [(true, maxTokens)],
+      );
+      expect(failure, isNull);
+      final result = events.whereType<StudioTurnCompletedEvent>().single.result;
+      expect(result.thinkingText, reasoning);
+      expect(result.text, answer);
+      expect(result.metrics.reachedTokenLimit, answer.isEmpty);
+    });
+  }
+
+  test('LiteRT-LM CPU turns keep the explicit thinking budget', () async {
     final fixture = await _NpuTurnFixture.load();
     final port = fixture.port;
     final backend = fixture.backend;
-    final events = await port.streamTurn(fixture.request).toList();
-
-    final npuTurn = backend.chatRequests.single;
-    expect(npuTurn.enableThinking, isFalse);
-    expect(npuTurn.chatTemplateKwargs, {
-      'enable_thinking': false,
-      'thinking': false,
-      'reasoning': false,
-    });
-    expect(npuTurn.thinkingBudget, isNull);
-    expect(
-      events.whereType<StudioTurnCompletedEvent>().single.result.text,
-      'hello',
-    );
 
     final generic = CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
     await port.loadModel(
@@ -155,9 +241,38 @@ void main() {
     expect(cpuTurn.thinkingBudget?.maxTokens, 64);
   });
 
-  test('Tensor auto tools run once and send the result back to chat', () async {
+  test('LiteRT-LM CPU still recovers reasoning-only replies', () async {
+    final fixture = await _NpuTurnFixture.load();
+    final generic = CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
+    await fixture.port.loadModel(
+      assets: ResolvedModelAssets(
+        descriptor: generic,
+        primarySource: ModelSource.path(fixture.path),
+      ),
+      settings: const StudioSettings(computeDevice: ComputeDevice.cpu),
+      isWeb: false,
+    );
+    final backend = fixture.backend
+      ..replies = ['<|channel>thought\nPartial reasoning']
+      ..firstReplyLimit = BackendGenerationLimit.maxTokens
+      ..recoveryReply = 'Recovered answer';
+    final events = await fixture.port
+        .streamTurn(fixture.requestWith(maxTokens: 128))
+        .toList();
+
+    expect(
+      backend.chatRequests.map((turn) => (turn.enableThinking, turn.maxTokens)),
+      [(true, 128), (false, 512)],
+    );
+    final result = events.whereType<StudioTurnCompletedEvent>().single.result;
+    expect(result.thinkingText, 'Partial reasoning');
+    expect(result.text, 'Recovered answer');
+  });
+
+  test('Tensor thinking and auto tools share the tool result round', () async {
     final fixture = await _NpuTurnFixture.load();
     fixture.backend.toolCall =
+        '<|channel>thought\nI need the weather in Paris<channel|>'
         '<|tool_call>call:getWeather{"city":"Paris"}<tool_call|>';
     final events = await fixture.port.streamTurn(fixture.request).toList();
 
@@ -165,6 +280,10 @@ void main() {
     final first = fixture.backend.chatRequests.first;
     expect(first.tools!.single.name, 'getWeather');
     expect(first.toolChoice, ToolChoice.auto);
+    expect(
+      fixture.backend.chatRequests.every((turn) => turn.enableThinking),
+      isTrue,
+    );
     expect(events.whereType<StudioToolAvailabilityEvent>(), isEmpty);
 
     final result = events.whereType<StudioTurnCompletedEvent>().single.result;
@@ -173,6 +292,7 @@ void main() {
     expect(invocation.isError, isFalse);
     expect(invocation.isRunning, isFalse);
     expect(result.text, 'hello');
+    expect(result.thinkingText, 'I need the weather in Paris');
 
     final toolMessage = fixture.backend.chatRequests.last.messages.last;
     expect(toolMessage.role, LlamaChatRole.tool);
@@ -283,6 +403,39 @@ void main() {
     },
   );
 
+  test('Tensor model opts in to thinking and preserves it on reload', () async {
+    final storage = FakeStudioStoragePort();
+    final inference = UnloadedThenReadyInferencePort();
+    final shell = StudioShellController(keyValueStore: InMemoryKeyValueStore());
+    final hub = ModelHubController(
+      deps: StudioStorageAndInferenceDeps(
+        storagePort: storage,
+        inferencePort: inference,
+        shellController: shell,
+      ),
+      isWeb: false,
+      isMobile: true,
+      androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
+    );
+    addTearDown(() async {
+      await hub.dispose();
+      await storage.dispose();
+      await inference.dispose();
+      await shell.dispose();
+    });
+    await shell.initialize();
+    await hub.initialize();
+    await hub.activateChatModel(CuratedModelCatalog.tensorG6Gemma);
+    expect(
+      inference.runtimeStore.state.activeDescriptor,
+      CuratedModelCatalog.tensorG6Gemma,
+    );
+    expect(shell.currentSettings.thinkingEnabled, isFalse);
+    await shell.updateSettings((s) => s.copyWith(thinkingEnabled: true));
+    await hub.reloadActiveModel();
+    expect(shell.currentSettings.thinkingEnabled, isTrue);
+  });
+
   test(
     'restoring G6 on an incompatible host reports the reason safely',
     () async {
@@ -384,6 +537,9 @@ class _NpuTurnFixture {
   StudioTurnRequest requestWith({
     ToolChoice toolChoice = ToolChoice.auto,
     String? requiredToolName,
+    bool thinkingEnabled = true,
+    bool toolsEnabled = true,
+    int maxTokens = 2048,
   }) => StudioTurnRequest(
     toolChoice: toolChoice,
     requiredToolName: requiredToolName,
@@ -395,10 +551,11 @@ class _NpuTurnFixture {
         createdAt: DateTime.utc(2026),
       ),
     ],
-    settings: const StudioSettings(
-      thinkingEnabled: true,
+    settings: StudioSettings(
+      thinkingEnabled: thinkingEnabled,
       thinkingBudgetTokens: 64,
-      toolsEnabled: true,
+      maxTokens: maxTokens,
+      toolsEnabled: toolsEnabled,
       enabledBuiltInTools: ['getWeather'],
     ),
   );
@@ -407,9 +564,15 @@ class _NpuTurnFixture {
 class _RecordingChatBackend extends _RecordingBackend
     implements
         BackendNativeChatGeneration,
+        BackendGenerationLimitReporting,
         BackendRuntimeIdentity,
         BackendGenerationCapabilitiesSupport {
   String? toolCall;
+  List<String> replies = ['hello'];
+  String? recoveryReply;
+  BackendGenerationLimit? firstReplyLimit;
+  final _limits = Expando<BackendGenerationLimit>();
+  Map<String, String> _metadata = {};
 
   final chatRequests =
       <
@@ -417,6 +580,7 @@ class _RecordingChatBackend extends _RecordingBackend
           List<LlamaChatMessage> messages,
           ToolChoice toolChoice,
           bool enableThinking,
+          int maxTokens,
           Map<String, dynamic>? chatTemplateKwargs,
           ThinkingBudget? thinkingBudget,
           List<ToolDefinition>? tools,
@@ -430,11 +594,22 @@ class _RecordingChatBackend extends _RecordingBackend
   bool get supportsNativeChatGeneration => true;
 
   @override
-  Future<Map<String, String>> modelMetadata(int modelHandle) async => {
-    ...await super.modelMetadata(modelHandle),
-    'tokenizer.chat_template':
-        '{#- OpenAI Chat Completions: <|turn> <turn|> #}{{ messages | tojson }}',
-  };
+  Future<int> modelLoad(String path, ModelParams params) async {
+    final service = LiteRtLmService();
+    try {
+      final handle = await service.loadModel(
+        path,
+        const ModelParams(device: ComputeDevice.cpu),
+      );
+      _metadata = service.getMetadata(handle);
+    } finally {
+      service.dispose();
+    }
+    return super.modelLoad(path, params);
+  }
+
+  @override
+  Future<Map<String, String>> modelMetadata(int modelHandle) async => _metadata;
 
   @override
   Future<BackendGenerationCapabilities> generationCapabilities() async =>
@@ -443,6 +618,10 @@ class _RecordingChatBackend extends _RecordingBackend
         minP: false,
         thinkingBudget: true,
       );
+
+  @override
+  BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation) =>
+      _limits[generation];
 
   @override
   Stream<List<int>> generateChat(
@@ -457,17 +636,29 @@ class _RecordingChatBackend extends _RecordingBackend
     String? sourceLangCode,
     String? targetLangCode,
     DateTime? templateNow,
-  }) async* {
+  }) {
     chatRequests.add((
       messages: List.of(messages),
       toolChoice: toolChoice,
       enableThinking: enableThinking,
+      maxTokens: params.maxTokens,
       chatTemplateKwargs: chatTemplateKwargs,
       thinkingBudget: params.thinkingBudget,
       tools: tools,
     ));
-    yield utf8.encode(
-      tools != null && chatRequests.length == 1 ? toolCall ?? 'hello' : 'hello',
-    );
+    final first = chatRequests.length == 1;
+    final singleReply = first
+        ? (tools == null ? null : toolCall)
+        : recoveryReply;
+    late final Stream<List<int>> generation;
+    Stream<List<int>> generateOutput() async* {
+      for (final reply in singleReply == null ? replies : [singleReply]) {
+        yield utf8.encode(reply);
+      }
+      if (first) _limits[generation] = firstReplyLimit;
+    }
+
+    generation = generateOutput();
+    return generation;
   }
 }

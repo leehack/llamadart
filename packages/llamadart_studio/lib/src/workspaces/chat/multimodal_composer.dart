@@ -193,6 +193,9 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                             .isNotEmpty;
                     final loadedModel = runtime.activeDescriptor;
                     final npuModel = StudioAndroidNpu.isNpuModel(loadedModel);
+                    final npuThinkingUnavailable =
+                        npuModel &&
+                        !StudioAndroidNpu.isTensorModel(loadedModel);
                     final npuToolsUnavailable =
                         npuModel &&
                         !StudioAndroidNpu.supportsTools(loadedModel);
@@ -442,17 +445,15 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                   ];
 
                                   final thinkingOn =
-                                      !npuModel &&
+                                      !npuThinkingUnavailable &&
                                       shellState.settings.thinkingEnabled;
                                   final toolsOn =
                                       !npuToolsUnavailable &&
                                       shellState.settings.toolsEnabled;
                                   final statusPills = <Widget>[
                                     Tooltip(
-                                      message: npuModel
-                                          ? StudioAndroidNpu.chatLimitationsReason(
-                                              loadedModel,
-                                            )
+                                      message: npuThinkingUnavailable
+                                          ? StudioAndroidNpu.textChatOnlyReason
                                           : thinkingOn
                                           ? 'Reasoning active — tap to disable'
                                           : 'Reasoning off — tap to enable',
@@ -461,7 +462,7 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                           'composer_toggle_think_chip',
                                         ),
                                         borderRadius: BorderRadius.circular(7),
-                                        onTap: npuModel
+                                        onTap: npuThinkingUnavailable
                                             ? null
                                             : () => deps.shellController
                                                   .updateSettings(

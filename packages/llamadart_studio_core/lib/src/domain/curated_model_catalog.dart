@@ -10,7 +10,8 @@ abstract final class CuratedModelCatalog {
   static const StudioModelDescriptor tensorG6Gemma = StudioModelDescriptor(
     id: 'gemma-4-e2b-litertlm-tensor-g6',
     name: 'Gemma 4 E2B for Tensor G6',
-    description: 'Chat with automatic tool calling on Google Tensor G6.',
+    description:
+        'Chat with automatic tool calling and opt-in reasoning on Google Tensor G6.',
     category: StudioModelCategory.chat,
     filename: 'gemma-4-E2B-it_Google_Tensor_G6.litertlm',
     sourceUri:
@@ -22,6 +23,7 @@ abstract final class CuratedModelCatalog {
     minRamGb: 8,
     availability: StudioModelAvailability.nativeOnly,
     supportsToolCalling: true,
+    supportsThinking: true,
     preset: StudioModelTuningPreset(contextSize: 4096),
   );
 

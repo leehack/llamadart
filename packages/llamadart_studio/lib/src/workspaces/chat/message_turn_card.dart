@@ -368,7 +368,7 @@ class _MessageTurnCardState extends State<MessageTurnCard> {
                     Expanded(
                       child: Text(
                         msg.metrics?.reachedTokenLimit == true
-                            ? 'Generation reached a limit before the final response. Check Max Tokens and context size, then regenerate.'
+                            ? 'The reply reached a generation limit while still reasoning. Raise Max Completion Tokens, free context space, or turn Think off before regenerating.'
                             : 'This turn ended before a final response. Select Regenerate to try again.',
                         style: TextStyle(
                           fontSize: 12,
