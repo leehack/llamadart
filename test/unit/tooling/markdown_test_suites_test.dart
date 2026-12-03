@@ -11,6 +11,7 @@ import 'support/markdown_reader_exemptions.dart';
 import 'support/markdown_readers.dart';
 
 const String _inventoryPath = 'tool/ci/markdown_test_suites.txt';
+const String _freeSuitesPath = 'tool/ci/markdown_free_suites.txt';
 
 void expectMarkdownJob(Map job) {
   expect(job['runs-on'], 'ubuntu-latest');
@@ -25,6 +26,47 @@ void expectMarkdownJob(Map job) {
     'xargs dart test -p vm -j 1 --exclude-tags local-only '
     '< $_inventoryPath',
   );
+}
+
+const _freeSuitesCommand =
+    'xargs dart test -p vm -j 1 --exclude-tags local-only < $_freeSuitesPath';
+const _trackedMarkdown = "git ls-files -z -- '*.md' ':(exclude)test/**'";
+const _freeSuiteSteps = <String, String>{
+  'Overwrite tracked Markdown outside test':
+      '$_trackedMarkdown | while IFS= read -r -d \'\' path; do\n'
+      r'  if [[ -L "$path" ]]; then rm -- "$path"; fi'
+      '\n'
+      r"  printf '%s\n' 'Markdown content unavailable in this job.' > "
+      r'"$path"'
+      '\ndone\n',
+  'Run exempt suites with overwritten Markdown': _freeSuitesCommand,
+  'Delete tracked Markdown outside test':
+      '$_trackedMarkdown | xargs -0 -r rm --',
+  'Run exempt suites with deleted Markdown': _freeSuitesCommand,
+};
+
+void expectMarkdownFreeJob(Map job) {
+  expect(job['needs'], 'changes');
+  expect(job['if'], "needs.changes.outputs.test-linux-coverage == 'true'");
+  expect(job['runs-on'], 'ubuntu-latest');
+  expect(job['continue-on-error'], anyOf(isNull, isFalse));
+  final steps = (job['steps'] as List)
+      .cast<Map>()
+      .where((step) => _freeSuiteSteps.containsKey(step['name']))
+      .toList();
+  expect(
+    steps.map((step) => step['name']),
+    orderedEquals(_freeSuiteSteps.keys),
+  );
+  for (final step in steps) {
+    final name = step['name'];
+    expect(step.containsKey('if'), isFalse, reason: '$name');
+    expect(step['continue-on-error'], anyOf(isNull, isFalse), reason: '$name');
+    expect(step['run'], _freeSuiteSteps[name], reason: '$name');
+    if (_freeSuiteSteps[name]!.startsWith(_trackedMarkdown)) {
+      expect(step['shell'], 'bash', reason: '$name');
+    }
+  }
 }
 
 /// A scratch checkout: the files written to it are the discoverable universe.
@@ -119,6 +161,16 @@ void main() {
     );
   });
 
+  test('the Markdown-free inventory matches the non-gated exemptions', () {
+    final expected =
+        suiteExemptions.entries
+            .where((entry) => entry.value.gate == null)
+            .map((entry) => entry.key)
+            .toList()
+          ..sort();
+    expect(File(_freeSuitesPath).readAsLinesSync(), expected);
+  });
+
   test('the workflow row attributes both desktop SDK inputs', () {
     final row = File('doc/ci_selection.md').readAsLinesSync().singleWhere(
       (line) => line.startsWith('| Workflow/selector or unclassified paths |'),
@@ -171,10 +223,46 @@ void main() {
     }
   });
 
+  test('the Markdown-Free Tests job runs both exemption controls', () {
+    final workflow =
+        loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+    expectMarkdownFreeJob(workflow['jobs']['markdown-free-tests'] as Map);
+  });
+
+  test('the Markdown-free job contract rejects omitted or masked steps', () {
+    final workflow =
+        loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+    final job = workflow['jobs']['markdown-free-tests'] as Map;
+    final steps = (job['steps'] as List).cast<Map>().toList();
+    for (final (index, step) in steps.indexed) {
+      if (!_freeSuiteSteps.containsKey(step['name'])) continue;
+      final name = step['name'];
+      for (final mutation in <Map<String, Object?>?>[
+        null,
+        {'continue-on-error': true},
+        {'if': false},
+        {'run': "${(step['run'] as String).trimRight()} || true"},
+      ]) {
+        final mutated = [...steps];
+        if (mutation == null) {
+          mutated.removeAt(index);
+        } else {
+          mutated[index] = {...step, ...mutation};
+        }
+        expect(
+          () => expectMarkdownFreeJob({...job, 'steps': mutated}),
+          throwsA(isA<TestFailure>()),
+          reason: '$name: $mutation',
+        );
+      }
+    }
+  });
+
   test('the reader inventory, engine and exemptions have CODEOWNERS', () {
     expect(
       File('.github/CODEOWNERS').readAsLinesSync(),
       containsAll([
+        '/tool/ci/markdown_free_suites.txt @leehack',
         '/test/unit/tooling/markdown_test_suites_test.dart @leehack',
         '/test/unit/tooling/support/markdown_readers.dart @leehack',
         '/test/unit/tooling/support/markdown_reader_exemptions.dart @leehack',
@@ -305,6 +393,10 @@ void main() {
     }, '.md | README');
     expectFinds('a walk rooted at the working directory', {
       'test/a_test.dart': 'void main() { Directory.current.listSync(); }',
+    }, 'listSync');
+    expectFinds('a walk rooted at the working directory URI', {
+      'test/a_test.dart':
+          'void main() { Directory.fromUri(Uri.base).listSync(); }',
     }, 'listSync');
     expectFinds('a walk in a helper beside a repository root', {
       'test/a_test.dart': "import 'walk.dart';\nvoid main() {}",

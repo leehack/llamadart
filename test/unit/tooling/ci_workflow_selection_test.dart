@@ -905,7 +905,7 @@ for event,mode,oldflag,owner,attempt,cancel,good,main in itertools.product(('pus
           'result': switch (id) {
             'changes' || 'linux-package-checks' || 'studio-macos' => 'success',
             'validation-harness' => 'skipped',
-            'test-linux-vm' => 'success',
+            'test-linux-vm' || 'markdown-free-tests' => 'success',
             _ => selectedJobs[id] == true ? 'success' : 'skipped',
           },
         },
@@ -919,6 +919,14 @@ for event,mode,oldflag,owner,attempt,cancel,good,main in itertools.product(('pus
 
     final allPassed = await verify();
     expect(allPassed.exitCode, 0, reason: '${allPassed.stderr}');
+    needs['markdown-free-tests']!['result'] = 'failure';
+    final markdownFailed = await verify();
+    expect(markdownFailed.exitCode, 1);
+    expect(
+      markdownFailed.stderr,
+      contains('markdown-free-tests: selected=True, result=failure'),
+    );
+    needs['markdown-free-tests']!['result'] = 'success';
     for (final id in outcomes.keys.toList()) {
       for (final bad in [null, 'skipped', 'cancelled', 'failure']) {
         if (bad == null) {
@@ -1002,6 +1010,7 @@ for event,mode,oldflag,owner,attempt,cancel,good,main in itertools.product(('pus
       expect(jobs.keys.toSet(), {
         ...jobIds,
         ...shards.keys,
+        'markdown-free-tests',
         'studio-macos',
         'changes',
         'test-linux-web',
@@ -1017,6 +1026,7 @@ for event,mode,oldflag,owner,attempt,cancel,good,main in itertools.product(('pus
       expect((aggregate['needs'] as List).toSet(), {
         ...jobIds,
         ...shards.keys,
+        'markdown-free-tests',
         'studio-macos',
         'changes',
       });
@@ -2844,7 +2854,12 @@ runs:
   test('VM test lanes run against a temp directory guarded by a LiteRT-LM '
       'cache canary', () {
     final jobs = readWorkflow('ci')['jobs'];
-    for (final job in ['test-linux-vm', 'test-other-os', 'markdown-tests']) {
+    for (final job in [
+      'test-linux-vm',
+      'test-other-os',
+      'markdown-tests',
+      'markdown-free-tests',
+    ]) {
       final steps = jobs[job]['steps'] as List;
       int index(String run) => steps.indexWhere((s) => s['run'] == run);
       final seed = index('bash tool/ci/litert_lm_temp_canary.sh seed');

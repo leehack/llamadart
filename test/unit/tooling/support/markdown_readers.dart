@@ -83,7 +83,7 @@ final RegExp _mentionsGit = RegExp(r'\bgit\b');
 /// relative literal, each of which lies inside the checkout in a root test.
 /// Walks of a temp directory do not match.
 final RegExp _repositoryRoot = RegExp(
-  r'''Directory\.current|Directory\(\s*['"](?![/$])'''
+  r'''Directory\.current|Uri\.base\b|Directory\(\s*['"](?![/$])'''
   r'''|Directory\(\s*p(?:ath)?\.join\(\s*['"](?![/$])|\bp(?:ath)?\.current\b'''
   r'''|Platform\.script|os\.getcwd|Path\.cwd\(|__file__|Path\(\s*['"]\.'''
   r'''|\$\(pwd\)|\$PWD|--show-toplevel|BASH_SOURCE|dirname\s+"?\$0'''

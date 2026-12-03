@@ -30,6 +30,7 @@ CORE_JOBS = (
 # selected: the Linux VM test shards. The planned test-linux-coverage job only
 # merges their coverage, which runs after merge (push and manual runs).
 SHARD_JOBS = {'test-linux-vm': 'test-linux-coverage'}
+MARKDOWN_FREE_JOB = 'markdown-free-tests'
 LINUX_PACKAGE_STEPS = {
     'model-store': ('model-store-vm', 'model-store-chrome', 'model-store-diagnostics',
                     'model-store-clean-tree', 'model-store-publish'),
@@ -518,6 +519,7 @@ def expected_jobs(plan, bundle=False, main_macos=False):
         **{job: selected for job, selected in plan['jobs'].items()
            if job not in LINUX_PACKAGE_STEPS},
         **{job: plan['jobs'][fed] for job, fed in SHARD_JOBS.items()},
+        MARKDOWN_FREE_JOB: plan['jobs']['test-linux-coverage'],
         'test-linux-coverage': plan['jobs']['test-linux-coverage'] and plan['coverage'],
         'companion-packages': companion_job_selected(plan),
         'studio-macos': plan['studio-macos'],

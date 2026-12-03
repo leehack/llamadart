@@ -1297,6 +1297,23 @@ class AggregateTest(unittest.TestCase):
             del needs['test-linux-vm']
             self.assertTrue(ci.aggregate(plan, needs), paths)
 
+    def test_markdown_free_job_follows_linux_vm_selection(self):
+        job = 'markdown-free-tests'
+        for paths, selected in ((['lib/llamadart.dart'], True), (['README.md'], False)):
+            with self.subTest(paths=paths):
+                plan = ci.select(paths, pull_request=True)
+                self.assertIs(ci.expected_jobs(plan)[job], selected)
+                self.assertFalse(ci.expected_jobs(plan)['test-linux-coverage'])
+                needs = successful_needs(plan)
+                self.assertEqual(ci.aggregate(plan, needs), [])
+                wrong = 'skipped' if selected else 'success'
+                needs[job]['result'] = wrong
+                self.assertEqual(ci.aggregate(plan, needs),
+                                 [f'{job}: selected={selected}, result={wrong}'])
+                del needs[job]
+                self.assertIn('aggregate dependency inventory differs from plan',
+                              ci.aggregate(plan, needs))
+
     def test_companion_job_runs_for_every_check_it_hosts(self):
         # Each path selects one of the checks without the others being implied.
         cases = (
