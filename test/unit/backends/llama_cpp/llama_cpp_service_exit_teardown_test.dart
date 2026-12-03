@@ -683,8 +683,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFree,
         close: () {},
       ),
-      locateHostModule: () =>
-          (present: true, filePath: hostFile.path, loadTarget: hostFile.path),
+      locateHostModule: () => (present: true, filePath: hostFile.path),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (_, _, _) => 0,
       getEnv: (_) => null,

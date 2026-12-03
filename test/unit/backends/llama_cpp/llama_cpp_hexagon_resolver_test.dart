@@ -36,8 +36,7 @@ void main() {
     final resolution = LlamaCppHexagonResolver(
       isAndroid: () => true,
       currentAbi: () => Abi.androidArm64,
-      locateHostModule: () =>
-          (present: false, loadTarget: null, filePath: null),
+      locateHostModule: () => (present: false, filePath: null),
     ).resolve();
 
     expect(
@@ -281,8 +280,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () =>
-          (present: false, filePath: null, loadTarget: null),
+      locateHostModule: () => (present: false, filePath: null),
       openFastRpc: () {
         fastRpcOpened = true;
         return (opened: false, close: () {});
@@ -311,8 +309,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () =>
-          (present: true, filePath: null, loadTarget: 'libggml-hexagon.so'),
+      locateHostModule: () => (present: true, filePath: null),
       openFastRpc: () => (opened: false, close: () {}),
       setEnv: (_, _, _) {
         envSet = true;
@@ -350,11 +347,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () => (
-        present: true,
-        filePath: bundle.hostLibPath,
-        loadTarget: bundle.hostLibPath,
-      ),
+      locateHostModule: () => (present: true, filePath: bundle.hostLibPath),
       openFastRpc: () => (opened: true, close: () => fastRpcClosed = true),
       setEnv: (name, value, overwrite) {
         events.add('setenv:$name');
@@ -391,6 +384,7 @@ void main() {
       'SHA-256 mismatch before setenv', () {
     final bundle = writeFixtureBundle('mismatch');
     var envCalled = false;
+    var loadCalled = false;
 
     LlamaCppHexagonResolver buildResolver(String identity) =>
         LlamaCppHexagonResolver(
@@ -406,15 +400,15 @@ void main() {
             ggmlBackendFreeAddress: fakeFreePtr,
             close: () {},
           ),
-          locateHostModule: () => (
-            present: true,
-            filePath: bundle.hostLibPath,
-            loadTarget: bundle.hostLibPath,
-          ),
           openFastRpc: () => (opened: true, close: () {}),
           setEnv: (_, _, _) {
             envCalled = true;
             return 0;
+          },
+          isHtp0Registered: () => false,
+          loadBackendModule: (_) {
+            loadCalled = true;
+            return false;
           },
         );
 
@@ -423,6 +417,7 @@ void main() {
     ).resolve(hexagonAssetsDir: bundle.assetsDir);
     expect(idMismatch.report.status, LlamaCppHexagonStatus.manifestMismatch);
     expect(envCalled, isFalse);
+    expect(loadCalled, isFalse);
 
     for (final libraryPath in [bundle.hostLibPath, bundle.primaryLibPath]) {
       final library = File(libraryPath);
@@ -437,9 +432,57 @@ void main() {
         contains(path.basename(libraryPath)),
       );
       expect(envCalled, isFalse);
+      expect(loadCalled, isFalse);
       library.writeAsBytesSync(original);
     }
   });
+
+  test(
+    'default locator refuses an unresolved extracted host before loading',
+    () {
+      final bundle = writeFixtureBundle('unresolved-default-host');
+      File(bundle.hostLibPath).deleteSync();
+
+      for (final primaryPath in [
+        bundle.primaryLibPath,
+        '/private/app/base.apk!/lib/arm64-v8a/libllamadart.so',
+        'libllamadart.so',
+        null,
+      ]) {
+        final events = <String>[];
+        final result = LlamaCppHexagonResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          inspectRuntime: () => (
+            libraryLoaded: true,
+            admitted: true,
+            buildIdentity: validIdentity,
+            primaryLibraryPath: primaryPath,
+            barrier: makeBarrier(events: events),
+            exitTeardown: makeTeardown(events),
+            ggmlBackendFreeAddress: fakeFreePtr,
+            close: () => events.add('closeRuntime'),
+          ),
+          openFastRpc: () {
+            events.add('openFastRpc');
+            return (opened: true, close: null);
+          },
+          loadBackendModule: (_) {
+            events.add('loadBackendModule');
+            return true;
+          },
+        ).resolve(hexagonAssetsDir: bundle.assetsDir);
+
+        expect(result.report.status, LlamaCppHexagonStatus.runtimeUnsupported);
+        expect(result.report.unsupportedReason, contains('useLegacyPackaging'));
+        expect(result.report.unsupportedReason, contains('libggml-hexagon.so'));
+        expect(result.report.unsupportedReason, isNot(contains('/private/')));
+        expect(result.report.hasHostModule, isNull);
+        expect(result.report.hasFastRpc, isNull);
+        expect(events, ['closeRuntime']);
+      }
+    },
+  );
 
   for (final libraryName in ['libggml-hexagon.so', 'libllamadart.so']) {
     final isPrimary = libraryName == 'libllamadart.so';
@@ -469,11 +512,7 @@ void main() {
             ggmlBackendFreeAddress: fakeFreePtr,
             close: () => events.add('closeRuntime'),
           ),
-          locateHostModule: () => (
-            present: true,
-            filePath: hostPath,
-            loadTarget: hostPath ?? 'libggml-hexagon.so',
-          ),
+          locateHostModule: () => (present: true, filePath: hostPath),
           openFastRpc: () =>
               (opened: true, close: () => events.add('closeFastRpc')),
           isHtp0Registered: () => false,
@@ -530,8 +569,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () =>
-          (present: true, filePath: hostLibPath, loadTarget: hostLibPath),
+      locateHostModule: () => (present: true, filePath: hostLibPath),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (_, _, _) {
         envCalled = true;
@@ -603,11 +641,6 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () => events.add('closeRuntime'),
       ),
-      locateHostModule: () => (
-        present: true,
-        filePath: bundleA.hostLibPath,
-        loadTarget: bundleA.hostLibPath,
-      ),
       openFastRpc: () =>
           (opened: true, close: () => events.add('closeFastRpc')),
       setEnv: (name, value, overwrite) {
@@ -617,6 +650,7 @@ void main() {
       },
       getEnv: (name) => processEnv[name],
       loadBackendModule: (target) {
+        expect(target, bundleA.hostLibPath);
         events.add('load:${path.basename(target)}');
         htpLoaded = true;
         return true;
@@ -682,11 +716,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () => (
-        present: true,
-        filePath: bundleB.hostLibPath,
-        loadTarget: bundleB.hostLibPath,
-      ),
+      locateHostModule: () => (present: true, filePath: bundleB.hostLibPath),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (_, _, _) {
         events.add('setenv');
@@ -728,11 +758,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () => (
-        present: true,
-        filePath: bundle.hostLibPath,
-        loadTarget: bundle.hostLibPath,
-      ),
+      locateHostModule: () => (present: true, filePath: bundle.hostLibPath),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (name, value, overwrite) {
         events.add('setenv:$name=$value');
@@ -805,11 +831,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () => (
-        present: true,
-        filePath: bundle.hostLibPath,
-        loadTarget: bundle.hostLibPath,
-      ),
+      locateHostModule: () => (present: true, filePath: bundle.hostLibPath),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (name, value, _) {
         events.add('setenv:$name');
@@ -872,11 +894,7 @@ void main() {
         ggmlBackendFreeAddress: fakeFreePtr,
         close: () {},
       ),
-      locateHostModule: () => (
-        present: true,
-        filePath: bundle.hostLibPath,
-        loadTarget: bundle.hostLibPath,
-      ),
+      locateHostModule: () => (present: true, filePath: bundle.hostLibPath),
       openFastRpc: () => (opened: true, close: () {}),
       setEnv: (_, _, _) => 0,
       getEnv: (_) => null,
