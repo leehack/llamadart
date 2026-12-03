@@ -730,7 +730,7 @@ jobs:
     if: needs.changes.outputs.test-linux-coverage == 'true'
     name: Test Linux VM (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ needs.changes.outputs.coverage == 'true' && 45 || 30 }}
     strategy:
       fail-fast: false
       # tool/ci/test_shards.dart puts every root test file in exactly one shard,
