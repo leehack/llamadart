@@ -75,4 +75,53 @@ void main() {
       }, skip: skip);
     }
   }
+
+  test(
+    'counts a Gemma 4 tool response once in the prefill prompt',
+    () async {
+      const messages = [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Weather?'),
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.assistant,
+          content: [
+            LlamaToolCallContent(
+              name: 'get_weather',
+              arguments: {'city': 'Montréal'},
+              rawJson: '{"city":"Montréal"}',
+            ),
+          ],
+        ),
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.tool,
+          content: [
+            LlamaToolResultContent(
+              name: 'get_weather',
+              result: {'temperature_celsius': 17},
+            ),
+          ],
+        ),
+      ];
+      final shown = await engine.chatTemplate(messages, enableThinking: false);
+      expect('<|tool_response>'.allMatches(shown.prompt), hasLength(1));
+      await engine
+          .create(
+            messages,
+            enableThinking: false,
+            params: const GenerationParams(maxTokens: 1, temp: 0, seed: 1),
+          )
+          .drain<void>();
+      final prefilled =
+          (await engine.getPerformanceContext())?.promptEvalTokens;
+      expect(prefilled, isNotNull);
+      expect(shown.tokenCount, prefilled, reason: shown.prompt);
+    },
+    skip: skip != false
+        ? skip
+        : RegExp(
+            r'gemma[-_]?4',
+            caseSensitive: false,
+          ).hasMatch(modelPath!.split(Platform.pathSeparator).last)
+        ? false
+        : 'The tool-response case requires a Gemma 4 bundle.',
+  );
 }
