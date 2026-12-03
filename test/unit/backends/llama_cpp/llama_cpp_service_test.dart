@@ -4647,11 +4647,7 @@ void main() {
             ggmlBackendFreeAddress: fakeFree,
             close: () {},
           ),
-          locateHostModule: () => (
-            present: true,
-            filePath: hostLibFile.path,
-            loadTarget: hostLibFile.path,
-          ),
+          locateHostModule: () => (present: true, filePath: hostLibFile.path),
           openFastRpc: () => (opened: true, close: () {}),
           setEnv: (name, value, _) {
             events?.add('setenv:$name');
