@@ -725,6 +725,55 @@ jobs:
         shell: bash
         run: bash tool/ci/litert_lm_temp_canary.sh check
 
+  markdown-free-tests:
+    needs: changes
+    if: needs.changes.outputs.test-linux-coverage == 'true'
+    name: Markdown-Free Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.1
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Isolate system temp with a LiteRT-LM cache canary
+        id: litert_canary_seed
+        shell: bash
+        run: bash tool/ci/litert_lm_temp_canary.sh seed
+
+      - name: Overwrite tracked Markdown outside test
+        shell: bash
+        run: |
+          git ls-files -z -- '*.md' ':(exclude)test/**' | while IFS= read -r -d '' path; do
+            if [[ -L "$path" ]]; then rm -- "$path"; fi
+            printf '%s\n' 'Markdown content unavailable in this job.' > "$path"
+          done
+
+      - name: Run exempt suites with overwritten Markdown
+        run: xargs dart test -p vm -j 1 --exclude-tags local-only < tool/ci/markdown_free_suites.txt
+
+      - name: Delete tracked Markdown outside test
+        shell: bash
+        run: git ls-files -z -- '*.md' ':(exclude)test/**' | xargs -0 -r rm --
+
+      - name: Run exempt suites with deleted Markdown
+        run: xargs dart test -p vm -j 1 --exclude-tags local-only < tool/ci/markdown_free_suites.txt
+
+      - name: Check the LiteRT-LM cache canary
+        if: ${{ !cancelled() && steps.litert_canary_seed.outcome == 'success' }}
+        shell: bash
+        run: bash tool/ci/litert_lm_temp_canary.sh check
+
   test-linux-vm:
     needs: changes
     if: needs.changes.outputs.test-linux-coverage == 'true'
@@ -1303,6 +1352,7 @@ jobs:
       - studio
       - studio-macos
       - markdown-tests
+      - markdown-free-tests
     steps:
       - uses: actions/checkout@v7
         with:

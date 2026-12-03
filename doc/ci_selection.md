@@ -11,6 +11,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 |---|---|---|
 | Documentation (including `MIGRATION.md`), website, docs tooling | Docs build/tool tests plus version and bridge-pin checks | None |
 | Any path | Adds `Markdown Tests`, unless the Linux VM tests are selected | None |
+| Any path that selects Linux VM tests | Also runs `Markdown-Free Tests` against the non-gated reader exemptions | None |
 | Published skills, Dartdoc options, `docker/`, Dependabot configuration | Root static checks and Markdown Tests | None |
 | PR description template | Markdown Tests (template and release-note contracts) | None |
 | Root `.dockerignore` | Markdown Tests | None |
@@ -151,18 +152,20 @@ file that mentions `git`. A walk of a temp directory is not evidence.
 **Limits.** Discovery reads source text. It cannot see a path assembled at
 runtime, a script chosen by an environment variable or a lookup table, a temp
 tree repointed at the checkout without a token, or a callee dispatched by name
-across a process boundary. Three shapes found by audit also pass: a walk root
-handed to a helper in another file, since the root and the walk token must share
-a file; `Directory.fromUri(Uri.base)`, since `Uri.base` is not a root token; and
-a script directory held in a variable rather than a literal. These, and any
-path or script built at runtime, need explicit classification: list the suite
-or exempt it after reading the code. A new read that reuses a recorded token is
-caught only through the line digest below; a read split across lines or hidden
-in a line without any token is not. Discovery over-approximates reach, so every
-exemption holds the evidence found today, not proof of absence. The runtime
-check behind it is a run with every tracked Markdown file outside `test/`
-removed; that run and any runtime tracing of exempt suites stay a manual audit
-step ([#1670](https://github.com/leehack/llamadart/issues/1670)).
+across a process boundary. The walk and its root token still need to share a
+file, and discovery can miss script directories held in variables. Classify
+these shapes explicitly by listing the suite or reviewing the code and recording
+an exemption. The line digest catches changes on token-bearing lines, so a
+read hidden on other lines can escape the static check.
+
+`Markdown-Free Tests` runs the non-gated exempt suites on Linux with tracked
+Markdown outside `test/` overwritten, then deleted. Overwriting checks whether
+the suites depend on the content, and deletion checks whether they depend on
+the files being present. It runs whenever Linux VM tests are selected, and the
+Linux and Web aggregate requires it to pass. This checks exercised Linux paths
+in those suites. The remaining suites, gated and other-host paths, and reads
+from Git objects such as `git show HEAD:README.md` are outside that proof
+([#1670](https://github.com/leehack/llamadart/issues/1670)).
 
 **Exemption contract.** Each entry is `({reason, evidence, gate})`.
 
@@ -178,6 +181,8 @@ step ([#1670](https://github.com/leehack/llamadart/issues/1670)).
   suite cannot be both exempt and listed.
 - `gate: 'local-only'` additionally requires the suite to declare that
   `@Tags`, because the job excludes the tag; otherwise it is `null`.
+- `tool/ci/markdown_free_suites.txt` must list exactly the suites with a null
+  gate, in sorted order.
 - A helper exemption (`helperExemptions`) removes one non-suite file's tokens
   from every suite's evidence, so claim only what holds for every caller. The
   file must exist, be reached by some suite, and still carry exactly the
@@ -189,16 +194,20 @@ step ([#1670](https://github.com/leehack/llamadart/issues/1670)).
   is listed, so the text changes only with the fixture, which selects the
   host tests (`macos_litert_lm_prepare_app_script_test.dart`).
 
-The three files have explicit CODEOWNERS assignments, but requiring owner
-approval still depends on repository protection settings.
+The inventories, discovery engine, exemption evidence and contract test have
+explicit CODEOWNERS assignments. Owner approval depends on repository rules.
 
-**Branch protection, as of 2026-11-18.** `main` has no branch protection rule.
-Its only ruleset, "Copilot review for default branch" (active), blocks deletion
-and non-fast-forward pushes and requests Copilot review; it has no
-`pull_request` rule and no required status checks. So neither a required review
-by a code owner nor a required CI check, `Markdown Tests` included, gates a
-merge. Enabling them is an owner action on repository settings and is not part
-of this change.
+**Branch protection as of 2026-12-03.** The active "Copilot review for default
+branch" ruleset (16193138) on `main` blocks deletion and non-fast-forward pushes
+and requests Copilot review. The branch has no required checks or code-owner
+approval rule. The active "Patch release branches" ruleset (28124005) requires
+`Test Linux & Web (with Coverage)`, `PR changelog` and `Backport` on
+`release/*.x`. Code-owner approval is optional on those branches.
+For `main`, the repository owner can require `Test Linux & Web (with Coverage)`
+and `PR changelog` in repository settings after the bounded macOS rerun workflow
+lands. The aggregate covers both Markdown jobs according to selection.
+Requiring code-owner approval is a separate owner setting and needs a bypass
+if the sole owner is also to merge their own PRs.
 
 Root tests run as file shards: Linux VM (3), Chrome (3), macOS `Test Native`
 (2) and Windows `Test Native` (1 `windows-tooling`, 1 `windows-runtime`).
