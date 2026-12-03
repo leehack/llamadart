@@ -115,20 +115,39 @@ void main() {
     return file.path;
   }
 
-  group('Qwen3 bundle metadata', () {
-    // LlmMetadata.llm_model_type is field 6; its Qwen3 oneof is field 5.
+  group('chat template and model type bundle metadata', () {
+    // LlmMetadata.llm_model_type (6) wraps the Qwen3 (5) and Gemma 4 (8) oneof.
     // https://github.com/google-ai-edge/LiteRT-LM/blob/v0.18.0/runtime/proto/llm_model_type.proto
-    for (final (name, modelType, expected) in <(String, List<int>?, bool)>[
-      ('absent', null, false),
-      ('empty', [], false),
-      ('Qwen3', [0x2a, 0], true),
-      ('generic', [0x0a, 0], false),
-      ('Qwen2.5', [0x3a, 0], false),
-      ('future family', [0x72, 0], false),
-      ('Qwen3 replaced by generic', [0x2a, 0, 0x0a, 0], false),
-      ('generic replaced by Qwen3', [0x0a, 0, 0x2a, 0], true),
-      ('nested Qwen3 field in generic config', [0x0a, 2, 0x2a, 0], false),
-    ]) {
+    for (final (name, modelType, qwen3, gemma4)
+        in <(String, List<int>?, bool, bool)>[
+          ('absent', null, false, false),
+          ('empty', [], false, false),
+          ('Qwen3', [0x2a, 0], true, false),
+          ('Gemma 4', [0x42, 0], false, true),
+          ('generic', [0x0a, 0], false, false),
+          ('Gemma 3n', [0x12, 0], false, false),
+          ('FunctionGemma', [0x1a, 0], false, false),
+          ('Gemma 3', [0x22, 0], false, false),
+          ('Qwen2.5', [0x3a, 0], false, false),
+          ('oneof field 9', [0x4a, 0], false, false),
+          ('future family', [0x72, 0], false, false),
+          ('Qwen3 replaced by generic', [0x2a, 0, 0x0a, 0], false, false),
+          ('generic replaced by Qwen3', [0x0a, 0, 0x2a, 0], true, false),
+          ('Gemma 4 replaced by Qwen3', [0x42, 0, 0x2a, 0], true, false),
+          ('Qwen3 replaced by Gemma 4', [0x2a, 0, 0x42, 0], false, true),
+          (
+            'nested Gemma 4 field in generic config',
+            [0x0a, 2, 0x42, 0],
+            false,
+            false,
+          ),
+          (
+            'nested Qwen3 field in generic config',
+            [0x0a, 2, 0x2a, 0],
+            false,
+            false,
+          ),
+        ]) {
       test(name, () {
         const template = '{{ messages }}';
         final metadata = Uint8List.fromList([
@@ -138,7 +157,8 @@ void main() {
         final path = write(_bundle([(type: _llmMetadata, data: metadata)]));
         expect(readLiteRtLmBundleMetadata(path), (
           chatTemplate: template,
-          isQwen3: expected,
+          isQwen3: qwen3,
+          isGemma4: gemma4,
         ));
         expect(readLiteRtLmBundleChatTemplate(path), template);
       });
@@ -146,6 +166,8 @@ void main() {
 
     for (final badType in [
       [0x2a, 0x7f],
+      [0x42, 0x7f],
+      [0x42, 0, 0x80],
       [0x80],
       [0x2f],
     ]) {
@@ -163,14 +185,18 @@ void main() {
           ]),
         );
         expect(readLiteRtLmBundleChatTemplate(path), template);
-        expect(readLiteRtLmBundleMetadata(path)?.isQwen3, isNot(true));
+        expect(readLiteRtLmBundleMetadata(path), (
+          chatTemplate: template,
+          isQwen3: false,
+          isGemma4: false,
+        ));
       });
     }
 
     test('malformed model type is not classified', () {
       final path = write(
         _bundle([
-          (type: _llmMetadata, data: _protoField(6, [0x2a, 0x7f])),
+          (type: _llmMetadata, data: _protoField(6, [0x42, 0x7f])),
         ]),
       );
       expect(readLiteRtLmBundleMetadata(path), isNull);
