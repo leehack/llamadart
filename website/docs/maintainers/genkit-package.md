@@ -171,8 +171,10 @@ environments, credentials and repository protections remain owner-controlled.
    environment protections to the Genkit prefix. Do not weaken any core protection.
    Automated publishing configuration follows
    [Dart's official procedure](https://dart.dev/tools/pub/automated-publishing).
-4. With separate release approval, prepare a new adapter version only. Keep
-   the canonical repository URL above and date the matching changelog entry.
+4. Land any llamadart dependency-range change in an ordinary PR before the
+   two-file release prep. With separate release approval, prepare a new adapter
+   version only. Keep the canonical repository URL above and date the matching
+   changelog entry.
    Review its two-file prep PR, then use **Squash and merge** to authorize
    package-specific automation. Keep the `(#N)` subject suffix for core
    release note collection. Never reuse a published version or manually
