@@ -18,10 +18,10 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
-- For explicit Android LiteRT-LM NPU, output is buffered until the completed turn confirms NPU participation; cancelled NPU turns
-  release no output and failed admission or missing participation raises `LlamaUnsupportedException`. Read
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` (`admitted` is partition compilation; `participated` records an NPU invocation
-  in a successful turn and leaves CPU partition coverage unknown). For the qualified Tensor G6 path, call `probeLiteRtLmNpuDispatch()`
+- Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
+  Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
+  A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.
+  Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission and final placement. On Tensor G6, call `probeLiteRtLmNpuDispatch()`
   to check placement ABI and dispatch delivery before download; with Google's Tensor dispatcher, the probe also rejects Android API
   levels below 36 and `BP2A` builds. Load the compiled Gemma 4 E2B bundle with `LiteRtLmModelParams(device: ComputeDevice.npu)`.
   For a dispatcher in a separate readable SplitCompat directory, set the same `dispatchLibDir` on the probe and model params.

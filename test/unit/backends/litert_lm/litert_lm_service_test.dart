@@ -8410,6 +8410,63 @@ void main() {
     );
   }
 
+  for (final chat in [false, true]) {
+    test(
+      'NPU service flushes its own hold after progress (chat: $chat)',
+      () async {
+        var participating = false;
+        final client = _FakeLiteRtLmRuntimeClient()
+          ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
+            compatibility: api.LiteRtLmNpuCompatibility.compatible,
+            engine: api.LiteRtLmNpuEnginePlacement.admitted,
+            turn: api.LiteRtLmNpuTurnPlacement.pending,
+          )
+          ..wrapGeneratedStream = (stream) =>
+              LiteRtLmNpuTurnProgressStream(stream, () => participating);
+        final service = _NpuLoadReportService(() => client);
+        addTearDown(service.dispose);
+        const params = ModelParams(
+          liteRtLmBackend: LiteRtLmBackendPreference.npu,
+        );
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        final stream = chat
+            ? service.generateChat(context, const [
+                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+              ], const GenerationParams())
+            : service.generate(context, 'hi', const GenerationParams());
+        final chunks = <String>[];
+        final done = expectLater(
+          stream.forEach((bytes) => chunks.add(utf8.decode(bytes))),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await client.generateStarted.future;
+        try {
+          client.generated.add('held');
+          await Future<void>.delayed(Duration.zero);
+          client.generated.add('also held');
+          await Future<void>.delayed(Duration.zero);
+          expect(chunks, isEmpty);
+          participating = true;
+          client.generated.add('released');
+          await Future<void>.delayed(Duration.zero);
+          expect(chunks, ['held', 'also held', 'released']);
+          client.generated.add('live');
+          await Future<void>.delayed(Duration.zero);
+          expect(chunks, ['held', 'also held', 'released', 'live']);
+        } finally {
+          client.npuPlacement = const api.LiteRtLmNpuPlacementReport(
+            compatibility: api.LiteRtLmNpuCompatibility.compatible,
+            engine: api.LiteRtLmNpuEnginePlacement.admitted,
+            turn: api.LiteRtLmNpuTurnPlacement.cpuFallback,
+          );
+          await client.generated.close();
+          await done;
+        }
+      },
+    );
+  }
+
   test('passes LiteRT-LM runtime tuning options to the client', () async {
     final fakeClient = _FakeLiteRtLmRuntimeClient();
     final service = LiteRtLmService(clientFactory: () => fakeClient);
@@ -10286,6 +10343,7 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   final Completer<void> initializeStarted = Completer<void>();
   final Completer<void> generateStarted = Completer<void>();
   StreamController<String> generated = StreamController<String>();
+  Stream<String> Function(Stream<String>)? wrapGeneratedStream;
   final Completer<void>? _initializeBlocker;
   final Object? initializeError;
   String? lastModelPath;
@@ -10521,7 +10579,7 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     if (!generateStarted.isCompleted) {
       generateStarted.complete();
     }
-    return generated.stream;
+    return wrapGeneratedStream?.call(generated.stream) ?? generated.stream;
   }
 
   @override
@@ -10550,7 +10608,7 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     if (!generateStarted.isCompleted) {
       generateStarted.complete();
     }
-    return generated.stream;
+    return wrapGeneratedStream?.call(generated.stream) ?? generated.stream;
   }
 
   @override

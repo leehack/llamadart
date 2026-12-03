@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -41,6 +42,22 @@ void main() {
         'fixture_npu_turn_result',
       )(value);
 
+  void participating(int value) =>
+      native.lookupFunction<Void Function(Int32), void Function(int)>(
+        'fixture_npu_participating',
+      )(value);
+
+  Future<void> waitForFixture(bool Function() ready) async {
+    final clock = Stopwatch()..start();
+    while (!ready()) {
+      if (clock.elapsed > const Duration(seconds: 5)) {
+        fail('the native stream did not reach the expected fixture state');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await Future<void>.delayed(Duration.zero);
+  }
+
   void emit({String? text, bool done = false, int reason = 1}) {
     final pointer = text?.toNativeUtf8(allocator: calloc) ?? nullptr;
     try {
@@ -52,6 +69,15 @@ void main() {
       if (pointer != nullptr) calloc.free(pointer);
     }
   }
+
+  void emitText(String text) => emit(
+    text: jsonEncode({
+      'role': 'assistant',
+      'content': [
+        {'type': 'text', 'text': text},
+      ],
+    }),
+  );
 
   backend.LiteRtLmRuntimeClient open(String fixture) {
     final path = libraries[fixture]!;
@@ -75,13 +101,25 @@ void main() {
   setUpAll(() async {
     final directory = await Directory.systemTemp.createTemp('litert_npu_');
     addTearDown(() => directory.delete(recursive: true));
-    for (final (name, source, define) in [
-      ('v1', 'npu_placement', null),
-      ('skew', 'npu_placement', 'NPU_ABI=2'),
-      ('partial', 'npu_placement', 'OMIT_NPU_READ'),
-      ('missing', 'client', null),
-      ('no_dispatch_setter', 'npu_placement', 'OMIT_DISPATCH_SETTER'),
-      ('unversioned', 'npu_placement', 'OMIT_API_VERSION'),
+    for (final (name, source, defines) in [
+      ('v1', 'npu_placement', <String>[]),
+      ('skew', 'npu_placement', ['NPU_ABI=2']),
+      ('partial', 'npu_placement', ['OMIT_NPU_READ']),
+      ('missing', 'client', <String>[]),
+      ('no_dispatch_setter', 'npu_placement', ['OMIT_DISPATCH_SETTER']),
+      ('unversioned', 'npu_placement', ['OMIT_API_VERSION']),
+      ('progress', 'npu_placement', ['NPU_PROGRESS_ABI=1']),
+      ('progress_skew', 'npu_placement', ['NPU_PROGRESS_ABI=2']),
+      (
+        'progress_no_version',
+        'npu_placement',
+        ['NPU_PROGRESS_ABI=1', 'OMIT_NPU_PROGRESS_VERSION'],
+      ),
+      (
+        'progress_no_read',
+        'npu_placement',
+        ['NPU_PROGRESS_ABI=1', 'OMIT_NPU_PARTICIPATING'],
+      ),
     ]) {
       final path =
           '${directory.path}/$name.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -89,7 +127,7 @@ void main() {
         '-shared',
         '-fPIC',
         '-pthread',
-        if (define != null) '-D$define',
+        for (final define in defines) '-D$define',
         'test/fixtures/litert_lm/c_api_v1_$source.c',
         '-o',
         path,
@@ -97,6 +135,155 @@ void main() {
       expect(result.exitCode, 0, reason: '${result.stderr}');
       libraries[name] = path;
     }
+  });
+
+  for (final (fixture, observed, streams) in [
+    ('progress', 1, true),
+    ('progress', 0, false),
+    ('progress', 2, false),
+    ('v1', 1, false),
+    ('progress_skew', 1, false),
+    ('progress_no_version', 1, false),
+    ('progress_no_read', 1, false),
+  ]) {
+    test('NPU progress $fixture wire $observed', () async {
+      client = open(fixture);
+      preflight(1, 1);
+      await initialize();
+      client.createConversation();
+      turnResult(1);
+      final readsBefore = count('npu_progress_reads');
+      final terminalBefore = count('npu_terminal_reads');
+      final chunks = <String>[];
+      final done = client.generate('hi').forEach(chunks.add);
+      try {
+        emitText('first');
+        await waitForFixture(() => count('copies') == 0);
+        expect(chunks, isEmpty);
+        emitText('second');
+        await waitForFixture(() => count('copies') == 0);
+        expect(chunks, isEmpty);
+        participating(observed);
+        emitText('third');
+        await waitForFixture(() => count('copies') == 0);
+        expect(chunks, streams ? ['first', 'second', 'third'] : isEmpty);
+        expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.pending);
+        expect(count('npu_terminal_reads'), terminalBefore);
+        emitText('fourth');
+        await waitForFixture(() => count('copies') == 0);
+        expect(
+          chunks,
+          streams ? ['first', 'second', 'third', 'fourth'] : isEmpty,
+        );
+        expect(
+          count('npu_progress_reads') - readsBefore,
+          fixture == 'progress' ? (streams ? 3 : 4) : 0,
+        );
+      } finally {
+        emit(done: true);
+        await done.timeout(const Duration(seconds: 5));
+      }
+      expect(chunks, ['first', 'second', 'third', 'fourth']);
+      expect(count('npu_terminal_reads'), terminalBefore + 1);
+      expect(count('npu_live_turns'), 0);
+    });
+  }
+
+  for (final participated in [false, true]) {
+    for (final end in ['cancel', 'error', if (participated) 'fallback']) {
+      test('NPU progress $end after observed=$participated', () async {
+        client = open('progress');
+        preflight(1, 1);
+        await initialize();
+        client.createConversation();
+        turnResult(end == 'fallback' ? 2 : 4);
+        final chunks = <String>[];
+        final done = expectLater(
+          client.generate('hi').forEach(chunks.add),
+          switch (end) {
+            'cancel' => completes,
+            'error' => throwsA(isA<LlamaModelException>()),
+            _ => throwsA(isA<LlamaUnsupportedException>()),
+          },
+        );
+        try {
+          participating(participated ? 1 : 0);
+          emitText('partial');
+          await waitForFixture(() => count('copies') == 0);
+          expect(chunks, participated ? ['partial'] : isEmpty);
+        } finally {
+          switch (end) {
+            case 'cancel':
+              client.cancel();
+              final reads = count('npu_progress_reads');
+              participating(1);
+              emitText('after cancellation');
+              await waitForFixture(() => count('copies') == 0);
+              expect(count('npu_progress_reads'), reads);
+              emit(done: true, reason: 4);
+            case 'error':
+              native.lookupFunction<Void Function(), void Function()>(
+                'fixture_npu_stream_error',
+              )();
+            default:
+              emit(done: true);
+          }
+          await done.timeout(const Duration(seconds: 5));
+        }
+        expect(chunks, participated ? ['partial'] : isEmpty);
+        expect(count('npu_live_turns'), 0);
+      });
+    }
+  }
+
+  test(
+    'NPU progress does not release data from a failing final callback',
+    () async {
+      client = open('progress');
+      preflight(1, 1);
+      await initialize();
+      client.createConversation();
+      turnResult(2);
+      final reads = count('npu_progress_reads');
+      final chunks = <String>[];
+      final done = expectLater(
+        client.generate('hi').forEach(chunks.add),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      participating(1);
+      emit(text: answer, done: true);
+      await done.timeout(const Duration(seconds: 5));
+      expect(chunks, isEmpty);
+      expect(count('npu_progress_reads'), reads);
+      expect(count('npu_live_turns'), 0);
+    },
+  );
+
+  test('NPU progress cancellation drops queued live output', () async {
+    client = open('progress');
+    preflight(1, 1);
+    await initialize();
+    client.createConversation();
+    turnResult(4);
+    final chunks = <String>[];
+    final subscription = client.generate('hi').listen(chunks.add);
+    final done = subscription.asFuture<void>();
+    try {
+      participating(1);
+      emitText('first');
+      await waitForFixture(() => count('copies') == 0);
+      expect(chunks, ['first']);
+      subscription.pause();
+      emitText('queued');
+      await waitForFixture(() => count('copies') == 0);
+    } finally {
+      client.cancel();
+      emit(done: true, reason: 4);
+      subscription.resume();
+      await done.timeout(const Duration(seconds: 5));
+    }
+    expect(chunks, ['first']);
+    expect(count('npu_live_turns'), 0);
   });
 
   test('missing, incomplete and skewed ABI keep placement unknown', () async {
@@ -247,8 +434,11 @@ void main() {
     },
   );
 
-  test('the service hands each fresh dispatch report to selected v1', () async {
-    final path = libraries['v1']!;
+  (LiteRtLmService, File, LiteRtLmModelParams) openService(
+    String fixture, {
+    List<String>? scans,
+  }) {
+    final path = libraries[fixture]!;
     native = DynamicLibrary.open(path);
     addTearDown(native.close);
     debugLiteRtLmAbiOverride = Abi.androidArm64;
@@ -264,7 +454,6 @@ void main() {
       '${directory.path}/libLiteRtDispatch_GoogleTensor.so',
     ).writeAsStringSync('fixture');
 
-    final scans = <String>[];
     final service = LiteRtLmService(
       runtimeLibraryPath: path,
       npuDispatchResolver: LiteRtLmNpuDispatchResolver(
@@ -277,7 +466,7 @@ void main() {
           procMaps: null,
         ),
         listDirectoryFileNames: (path) {
-          scans.add(path);
+          scans?.add(path);
           return Directory(path)
               .listSync()
               .whereType<File>()
@@ -291,26 +480,91 @@ void main() {
       expect(count('live'), 0);
     });
     preflight(1, 1);
+    return (
+      service,
+      modelFile,
+      LiteRtLmModelParams(
+        device: ComputeDevice.npu,
+        dispatchLibDir: directory.path,
+        cacheDir: liteRtLmNoCacheDirectory,
+      ),
+    );
+  }
+
+  test('the service hands each fresh dispatch report to selected v1', () async {
+    final scans = <String>[];
+    final (service, modelFile, params) = openService('v1', scans: scans);
     final before = count('npu_preflights');
     final nativeSetting = native
         .lookupFunction<
           Pointer<Utf8> Function(Int),
           Pointer<Utf8> Function(int)
         >('fixture_text');
-    final params = LiteRtLmModelParams(
-      device: ComputeDevice.npu,
-      dispatchLibDir: directory.path,
-      cacheDir: liteRtLmNoCacheDirectory,
-    );
     final model = await service.loadModel(modelFile.path, params);
     for (var creation = 1; creation <= 2; creation++) {
       service.createContext(model, params);
       expect(await service.tokenize(model, 'hi', true), [2, 104, 105]);
-      expect(scans, List.filled(creation, directory.path));
+      expect(scans, List.filled(creation, params.dispatchLibDir));
       expect(count('npu_preflights'), before + creation);
-      expect(nativeSetting(5).toDartString(), directory.path);
+      expect(nativeSetting(5).toDartString(), params.dispatchLibDir);
     }
   });
+
+  for (final chat in [false, true]) {
+    for (final end in ['success', 'fallback', 'cancel', 'full hold']) {
+      test('NPU streaming stop via ${chat ? 'chat' : 'raw'} ($end)', () async {
+        final early = end != 'full hold';
+        final (service, modelFile, params) = openService(
+          early ? 'progress' : 'v1',
+        );
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        const generation = GenerationParams(stopSequences: ['STOP']);
+        final stream = chat
+            ? service.generateChat(context, const [
+                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+              ], generation)
+            : service.generate(context, 'hi', generation);
+        final chunks = <String>[];
+        final done = expectLater(
+          stream.forEach((bytes) => chunks.add(utf8.decode(bytes))),
+          end == 'fallback'
+              ? throwsA(isA<LlamaUnsupportedException>())
+              : completes,
+        );
+        await waitForFixture(() => count('client_active') == 1);
+        final cancels = count('cancels');
+        final terminalReads = count('npu_terminal_reads');
+        turnResult(switch (end) {
+          'success' || 'full hold' => 1,
+          'fallback' => 2,
+          _ => 4,
+        });
+        try {
+          participating(1);
+          emitText('answer ST');
+          await waitForFixture(() => count('copies') == 0);
+          emitText('OP hidden');
+          await waitForFixture(() => count('copies') == 0);
+          expect(chunks.join(), early ? 'answer ' : isEmpty);
+          expect(count('cancels'), cancels);
+          expect(count('npu_terminal_reads'), terminalReads);
+          if (end == 'cancel') service.cancelGeneration();
+          emitText('remaining decode');
+          await waitForFixture(() => count('copies') == 0);
+          expect(chunks.join(), early ? 'answer ' : isEmpty);
+          expect(count('cancels'), cancels + (end == 'cancel' ? 1 : 0));
+        } finally {
+          emit(done: true, reason: end == 'cancel' ? 4 : 2);
+          await done.timeout(const Duration(seconds: 5));
+        }
+        expect(chunks.join(), 'answer ');
+        expect(service.lastGenerationLimit, isNull);
+        expect(count('npu_terminal_reads'), terminalReads + 1);
+        expect(count('npu_live_turns'), 0);
+      });
+    }
+  }
 
   test(
     'the direct v1 client guards overrides before native preflight',

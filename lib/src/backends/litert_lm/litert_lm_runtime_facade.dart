@@ -403,8 +403,7 @@ class LiteRtLmRuntimeClient {
   /// Streams generated text from the active conversation.
   ///
   /// [repetitionPenalty] and [presencePenalty] apply as in
-  /// [generateMessageJson]. Explicit NPU generation releases output when
-  /// the completed turn establishes participation.
+  /// [generateMessageJson], including explicit NPU participation checks.
   Stream<String> generate(
     String prompt, {
     int? maxOutputTokens,
@@ -431,9 +430,10 @@ class LiteRtLmRuntimeClient {
 
   /// Streams generated text by sending a native LiteRT-LM message JSON object.
   ///
-  /// Explicit NPU output is available after terminal participation is
-  /// confirmed. A completed turn without evidence throws
-  /// [LlamaUnsupportedException].
+  /// Explicit NPU output streams after observed participation with turn-progress
+  /// ABI 1. Older runtimes hold output until completion. A completed turn
+  /// without terminal evidence throws [LlamaUnsupportedException], including
+  /// after early output. Cancellation or failure preserves text already emitted.
   ///
   /// [visualTokenBudget] configures the native image-token budget for
   /// multimodal messages.

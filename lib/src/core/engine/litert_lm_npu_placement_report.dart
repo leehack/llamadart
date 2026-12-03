@@ -54,8 +54,10 @@ enum LiteRtLmNpuTurnPlacement {
 /// Admission describes compilation. Participation describes some NPU execution
 /// in the latest send and makes no guarantee about the placement of other
 /// operations, other turns, or vision and audio encoders. Explicit NPU turns
-/// withhold output until participation is confirmed. Cancelled turns release
-/// no output.
+/// withhold output until participation is observed. Turn-progress ABI 1 can
+/// release text while [turn] is still pending. Completed turns still require
+/// terminal placement verification. Cancellation or failure preserves text
+/// already delivered.
 final class LiteRtLmNpuPlacementReport {
   /// Creates a snapshot with unknown placement unless evidence is supplied.
   const LiteRtLmNpuPlacementReport({

@@ -223,13 +223,21 @@ Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after each turn.
 
 | Observation | Meaning |
 | --- | --- |
-| Unverified | The load can be provisional until deferred initialization. A turn of `none` or `pending` has no positive execution evidence. |
+| Unverified | The load can be provisional until deferred initialization. A turn of `none` or `pending` has no final placement confirmation. |
 | `compatible` and `admitted` | The runtime found a compatible setup and compiled at least one NPU partition for the primary text model. |
 | `participated` | The runtime observed an NPU invocation in a successful primary-model send. CPU partition coverage and vision or audio encoder placement remain unknown. |
 
-Explicit NPU buffers output until a completed turn confirms participation.
-Cancelled turns release no output. Select `ComputeDevice.cpu` or
-`ComputeDevice.gpu` and omit `dispatchLibDir` to retry on another device.
+With turn-progress ABI 1 (bundled since `v0.20.0-2`), an explicit NPU turn
+streams once the runtime observes NPU participation. A runtime without that ABI
+holds output until completed-turn verification. Placement ABI 1 still verifies
+the final result. If the turn is cancelled or fails after streaming starts,
+text already delivered remains visible and unverified buffered text is discarded.
+
+A Dart `stopSequences` match truncates visible output. Once NPU streaming has
+started, native generation continues to EOS or a generation limit so final
+placement can be verified. A terminal placement failure still raises
+`LlamaUnsupportedException`. To retry on another device, select
+`ComputeDevice.cpu` or `ComputeDevice.gpu` and omit `dispatchLibDir`.
 
 ## Diagnose a refusal
 
@@ -244,7 +252,7 @@ this can happen on first use after `setModel` returns.
 | `unresolvableDirectory` | The runtime could not identify or inspect an extracted directory. Check extraction, or pass a known readable single-vendor directory. |
 | `runtimeUnsupported` | Install the pinned runtime or a custom runtime with C API 1 and NPU placement ABI 1. |
 | Incompatible model or environment | Native preflight can report `unsupportedProtocol` or `incompatible`. Check the dispatch interface, driver, SoC and compiled bundle. |
-| Completed turn without participation | The error names the observed turn state, such as `cpuFallback` or `none`. Output stays buffered and is discarded. |
+| Completed turn without participation | The error names the observed turn state, such as `cpuFallback` or `none`. Held output is discarded. Any text already streamed had positive progress evidence. |
 
 ## Device evidence
 

@@ -204,9 +204,8 @@ void main() {
     }
   });
   test('the pinned rebuild binds the exact published S24 artifact', () {
-    const tag = 'v0.20.0-1';
-    final candidate = binding(tag);
-    expect(liteRtLmReleaseTag, tag);
+    expect(liteRtLmReleaseTag, 'v0.20.0-2');
+    final candidate = binding(liteRtLmReleaseTag);
     expect(
       candidate['runtime_archive_sha256'],
       liteRtLmBundleSpecs
@@ -214,27 +213,39 @@ void main() {
           .sha256,
     );
     requireS24LiteRtBinding(candidate);
-    final previous = binding('v0.20.0');
-    for (final key in [
-      'owner_commit',
-      'runtime_manifest_sha256',
-      'runtime_archive_sha256',
-    ]) {
-      final changed = {...candidate, key: previous[key]};
-      expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
-    }
-    const core = 'libLiteRtLm.so';
-    final wrongCore = binding(tag);
-    for (final key in ['libraries', 'owner_libraries', 'archive_libraries']) {
-      wrongCore[key][core] = previous[key][core];
-    }
-    expect(() => requireS24LiteRtBinding(wrongCore), throwsFormatException);
-    for (final name in ['libLiteRt.so', 'libLiteRtOpenClAccelerator.so']) {
-      final wrongLayout = binding(tag);
-      wrongLayout['libraries'][name] = wrongLayout['libraries'][core];
-      expect(() => requireS24LiteRtBinding(wrongLayout), throwsFormatException);
-    }
   });
+  for (final (tag, previousTag) in const [
+    ('v0.20.0-1', 'v0.20.0'),
+    ('v0.20.0-2', 'v0.20.0-1'),
+  ]) {
+    test('$tag rejects its predecessor and split runtime libraries', () {
+      final candidate = binding(tag);
+      final previous = binding(previousTag);
+      requireS24LiteRtBinding(candidate);
+      for (final key in [
+        'owner_commit',
+        'runtime_manifest_sha256',
+        'runtime_archive_sha256',
+      ]) {
+        final changed = {...candidate, key: previous[key]};
+        expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
+      }
+      const core = 'libLiteRtLm.so';
+      final wrongCore = binding(tag);
+      for (final key in ['libraries', 'owner_libraries', 'archive_libraries']) {
+        wrongCore[key][core] = previous[key][core];
+      }
+      expect(() => requireS24LiteRtBinding(wrongCore), throwsFormatException);
+      for (final name in ['libLiteRt.so', 'libLiteRtOpenClAccelerator.so']) {
+        final wrongLayout = binding(tag);
+        wrongLayout['libraries'][name] = wrongLayout['libraries'][core];
+        expect(
+          () => requireS24LiteRtBinding(wrongLayout),
+          throwsFormatException,
+        );
+      }
+    });
+  }
   test('binding rejects v0.19.1-6 payload metadata relabeled as v0.19.1-7', () {
     const previous = 'v0.19.1-6';
     const current = 'v0.19.1-7';

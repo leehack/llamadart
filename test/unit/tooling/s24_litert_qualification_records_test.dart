@@ -90,6 +90,13 @@ void main() {
       path: validationNotes,
       heading: requalificationSection,
     ),
+    (
+      tags: ['v0.20.0-2'],
+      matrix: '9092458827520723184',
+      run: 'pr2612-litert020-2-s24-20261203',
+      path: validationNotes,
+      heading: requalificationSection,
+    ),
   ];
 
   test('each admitted S24 runtime maps to exactly one recorded run', () {

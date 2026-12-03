@@ -119,10 +119,10 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
 ];
 
 /// `leehack/litert-lm-native` release tag downloaded for the LiteRT-LM runtime.
-const liteRtLmReleaseTag = 'v0.20.0-1';
+const liteRtLmReleaseTag = 'v0.20.0-2';
 
 /// LiteRT-LM cache directory version derived from [liteRtLmReleaseTag].
-const liteRtLmVersion = '0.20.0-1';
+const liteRtLmVersion = '0.20.0-2';
 
 /// A published LiteRT-LM runtime archive and the libraries it must contain.
 class LiteRtLmBundleSpec {
@@ -147,7 +147,7 @@ class LiteRtLmBundleSpec {
 const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   LiteRtLmBundleSpec(
     'android-arm64',
-    sha256: 'ad2422846d3673a3c61fa8a5bd5093be0c38c8853ded2e1bf8fcdd23bb9552a2',
+    sha256: '65ce08ee4054d3ed2f59a5c7d446d44bc15aff815d3ee5da6846fec57e4df58e',
     requiredLibraries: {
       'libGemmaModelConstraintProvider.so',
       'libLiteRtLm.so',
@@ -156,7 +156,7 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   ),
   LiteRtLmBundleSpec(
     'android-x64',
-    sha256: '815c0d5a2be17b5ebe1d761909ae8c47aaf5487d0d22f1e1ca01804a31ea176b',
+    sha256: '6300296476d3bba89ab29b6b81b0da29f6687d4694c54f3fb26eb410fb9889ba',
     requiredLibraries: {
       'libGemmaModelConstraintProvider.so',
       'libLiteRtLm.so',
@@ -165,17 +165,17 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   ),
   LiteRtLmBundleSpec(
     'ios-arm64',
-    sha256: 'b6d2b44cde8a3e4daac6c0c2f45a4f45987de8884b3f7da68b633ba9a892516f',
+    sha256: '10530c0cad0db87e06db6f3a42c41681f527bdbbe7584b2507b22b96ff388a6b',
     requiredLibraries: {'CLiteRTLM', 'LiteRtLm'},
   ),
   LiteRtLmBundleSpec(
     'ios-arm64-sim',
-    sha256: 'c72a127e476da2a277c80d96b93dcd55d554c29fc9d36eeadf0030c0a4b1fcc5',
+    sha256: 'aed9222527804d51ed50d9a8735b9b91af84e69934bfc306cc47242583de5da7',
     requiredLibraries: {'CLiteRTLM', 'LiteRtLm'},
   ),
   LiteRtLmBundleSpec(
     'macos-arm64',
-    sha256: '47757a994a8b5feea343d260241fd6d42f02c86dfb508b5c593934e1070da028',
+    sha256: '9bd17a6e58a4a79c28ea06d7b9413a276c3a87c9d98ecad1b9796e0e40f04ac0',
     requiredLibraries: {
       'libCLiteRTLM_mac.dylib',
       'libGemmaModelConstraintProvider.dylib',
@@ -185,7 +185,7 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   ),
   LiteRtLmBundleSpec(
     'linux-arm64',
-    sha256: '34e3e12847fe4d7bdb79f5a355691a56c46682f45af757c1dce2a8bbaaffd728',
+    sha256: '0c33f72e784f396d76635633056b93687d60fdfdd3f420fb7ff7ccb9c2cda366',
     requiredLibraries: {
       'libGemmaModelConstraintProvider.so',
       'libLiteRtLm.so',
@@ -194,7 +194,7 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   ),
   LiteRtLmBundleSpec(
     'linux-x64',
-    sha256: 'bffcc217cfd39b7f0ba4be7b356f138fc1e9a2e277044aff2b66d0564cfa5663',
+    sha256: '47baeb3ca6435321ed19818d4c3ddcd60833ef23dabb17b256e9f90f4a933f2c',
     requiredLibraries: {
       'libGemmaModelConstraintProvider.so',
       'libLiteRtLm.so',
@@ -203,7 +203,7 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   ),
   LiteRtLmBundleSpec(
     'windows-x64',
-    sha256: 'a322540fbdbcbb129c7e305b24ec24c22cffdbeb2eddc08c9860f0aaa2631859',
+    sha256: 'eabd3efc11c38e1eb94af832a61b305dd0948f0d722c600207d69779075bcca0',
     requiredLibraries: {
       'LiteRtLm.dll',
       'dxcompiler.dll',

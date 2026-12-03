@@ -488,7 +488,7 @@ class ActiveStreamingTurnCard extends StatelessWidget {
                           builder: (context, npuModel) => Text(
                             streamState.statusLabel ??
                                 (npuModel
-                                    ? 'Running on NPU. The reply appears when the turn completes.'
+                                    ? 'Running on NPU. The reply may be held until the turn completes.'
                                     : 'Evaluating prompt...'),
                             maxLines: npuModel ? null : 1,
                             overflow: npuModel ? null : TextOverflow.ellipsis,

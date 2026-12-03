@@ -227,10 +227,13 @@ throws `LlamaUnsupportedException` at that point. An explicit NPU requires
 NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer to confirm
 admission during initialization. The pinned runtime provides this ABI. After
 upgrading llamadart, an explicit NPU request on an older custom runtime now
-throws `LlamaUnsupportedException` and prevents silent CPU fallback. Dart
-holds output until the runtime confirms participation at turn completion.
-A cancelled NPU turn releases no output. A CPU-only or unverified turn throws
-`LlamaUnsupportedException`.
+throws `LlamaUnsupportedException` and prevents silent CPU fallback. With
+turn-progress ABI 1, explicit NPU streams after observed participation. Older
+runtimes hold output until completed-turn verification. A CPU-only or unverified
+completed turn throws `LlamaUnsupportedException`, including after early output.
+Cancel or failure preserves text already delivered. After an early NPU reply
+matches a Dart stop sequence, visible output stops and native generation drains
+to EOS or a generation limit for final verification.
 Under `auto`, a GPU engine that fails to start is
 retried on the CPU with a `LlamaLogLevel.warn` record, and
 `getBackendName()` then reports `LiteRT-LM cpu`; if the CPU engine fails too,

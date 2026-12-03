@@ -114,6 +114,26 @@ String? liteRtLmNpuPlacementAbiUnsupported(DynamicLibrary library) {
   return version == 1 ? null : 'runtime reports NPU placement ABI $version';
 }
 
+/// Resolves the optional per-turn progress reader when both ABI 1 exports exist.
+int Function(Pointer<Void>)? liteRtLmNpuTurnProgressReader(
+  DynamicLibrary library,
+) {
+  const version = 'litert_lm_native_npu_turn_progress_abi_version';
+  const participating = 'litert_lm_native_npu_turn_participating';
+  if (!library.providesSymbol(version) ||
+      !library.providesSymbol(participating)) {
+    return null;
+  }
+  final abiVersion = library.lookupFunction<Int32 Function(), int Function()>(
+    version,
+  )();
+  if (abiVersion != 1) return null;
+  return library.lookupFunction<
+    Int32 Function(Pointer<Void>),
+    int Function(Pointer<Void>)
+  >(participating);
+}
+
 /// Decodes the owner ABI's per-turn execution result.
 LiteRtLmNpuTurnPlacement liteRtLmNpuTurnFromWire(int placement) =>
     switch (placement) {

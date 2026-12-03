@@ -35,7 +35,7 @@ dependencies:
 This package has no runtime Dart API of its own. Import `package:llamadart`
 normally from the core package and use `LlamaBackend()` / `LlamaEngine` there.
 
-The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.0-1`.
+The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.0-2`.
 The runtime loads dedicated ASR `.litertlm` containers such as Whisper tiny.
 
 Companion `0.24.x` pairs with core `0.24.x`. The published `0.20.x` companion
