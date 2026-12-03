@@ -12,7 +12,9 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_tensor_npu_guard.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
@@ -25,6 +27,11 @@ void main() {
 
   int count(String name) =>
       native.lookupFunction<Int Function(), int Function()>('fixture_$name')();
+
+  int calls(int stage) =>
+      native.lookupFunction<Int Function(Int), int Function(int)>(
+        'fixture_calls',
+      )(stage);
 
   void preflight(int compatibility, int engine, {int status = 0}) =>
       native.lookupFunction<
@@ -437,6 +444,7 @@ void main() {
   (LiteRtLmService, File, LiteRtLmModelParams) openService(
     String fixture, {
     List<String>? scans,
+    bool guardTensorAttempt = false,
   }) {
     final path = libraries[fixture]!;
     native = DynamicLibrary.open(path);
@@ -454,11 +462,26 @@ void main() {
       '${directory.path}/libLiteRtDispatch_GoogleTensor.so',
     ).writeAsStringSync('fixture');
 
+    String? property(String name) => const {
+      'ro.build.version.sdk': '36',
+      'ro.build.id': 'CP1A.260505.005',
+      'ro.build.fingerprint': 'google/tensor/fixture',
+      'ro.soc.model': 'Tensor fixture',
+    }[name];
+
     final service = LiteRtLmService(
       runtimeLibraryPath: path,
+      useTempCacheDir: guardTensorAttempt ? false : null,
+      tensorNpuGuard: guardTensorAttempt
+          ? LiteRtLmTensorNpuGuard(
+              readProperty: property,
+              appData: () => directory.path,
+            )
+          : null,
       npuDispatchResolver: LiteRtLmNpuDispatchResolver(
         isAndroid: () => true,
         currentAbi: () => Abi.androidArm64,
+        readAndroidProperty: guardTensorAttempt ? property : null,
         inspectLoadedRuntime: ({required bool resolvePath}) => (
           libraryLoaded: true,
           abiError: null,
@@ -490,6 +513,94 @@ void main() {
       ),
     );
   }
+
+  Iterable<String> pendingTensorMarkers(File modelFile) =>
+      Directory('${modelFile.parent.path}/no_backup/llamadart_npu_attempts')
+          .listSync()
+          .map((entry) => entry.uri.pathSegments.last)
+          .where((name) => name.endsWith('.pending'));
+
+  for (final stage in [1, 20, 30, 81]) {
+    test(
+      'Tensor NPU clears its attempt after native settings failure $stage',
+      () async {
+        final (service, modelFile, params) = openService(
+          'v1',
+          guardTensorAttempt: true,
+        );
+        final handle = await service.loadModel(modelFile.path, params);
+        service.createContext(handle, params);
+        final preflights = count('npu_preflights');
+        final engineCreates = calls(3);
+        final settingsCalls = calls(stage);
+        failStage(stage);
+        addTearDown(() => failStage(0));
+
+        final settingsError = isA<LiteRtLmEngineSettingsException>();
+        await expectLater(
+          service.tokenize(handle, 'hello', true),
+          throwsA(settingsError),
+        );
+        expect(count('npu_preflights'), preflights);
+        expect(calls(3), engineCreates);
+        expect(count('live'), 0);
+        final pendingAfterFailure = pendingTensorMarkers(modelFile).toList();
+        await expectLater(
+          service.tokenize(handle, 'hello', true),
+          throwsA(settingsError),
+          reason:
+              'Pending markers after the first failure: $pendingAfterFailure',
+        );
+        expect(pendingAfterFailure, isEmpty);
+        expect(pendingTensorMarkers(modelFile), isEmpty);
+        expect(calls(stage), settingsCalls + 2);
+        expect(count('npu_preflights'), preflights);
+        expect(calls(3), engineCreates);
+        expect(count('live'), 0);
+      },
+    );
+  }
+
+  test('Tensor NPU keeps its attempt after null settings success', () async {
+    final (service, modelFile, params) = openService(
+      'v1',
+      guardTensorAttempt: true,
+    );
+    final handle = await service.loadModel(modelFile.path, params);
+    service.createContext(handle, params);
+    final preflights = count('npu_preflights');
+    final engineCreates = calls(3);
+    failStage(32);
+    addTearDown(() => failStage(0));
+
+    await expectLater(
+      service.tokenize(handle, 'hello', true),
+      throwsA(
+        isA<LlamaStateException>().having(
+          (error) => error.message,
+          'message',
+          contains(
+            'engine_settings_create reported success without an owned handle',
+          ),
+        ),
+      ),
+    );
+    final marker = pendingTensorMarkers(modelFile).single;
+    await expectLater(
+      service.tokenize(handle, 'hello', true),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('suspected native fault'), contains(marker)),
+        ),
+      ),
+    );
+    expect(pendingTensorMarkers(modelFile), [marker]);
+    expect(count('npu_preflights'), preflights);
+    expect(calls(3), engineCreates);
+    expect(count('live'), 0);
+  });
 
   test('the service hands each fresh dispatch report to selected v1', () async {
     final scans = <String>[];
