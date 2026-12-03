@@ -54,10 +54,11 @@ void main() {
         final regenerate = find.byKey(Key('regen_msg_${message.id}'));
         expect(regenerate, findsOneWidget);
         expect(tester.widget<IconButton>(regenerate).onPressed, isNotNull);
+        expect(find.text('Partial reasoning').hitTestable(), findsOneWidget);
         if (reachedTokenLimit == true) {
-          expect(find.textContaining('Max Tokens'), findsOneWidget);
+          expect(find.textContaining('Max Completion Tokens'), findsOneWidget);
         } else {
-          expect(find.textContaining('Max Tokens'), findsNothing);
+          expect(find.textContaining('Max Completion Tokens'), findsNothing);
           expect(
             find.text(
               'This turn ended before a final response. Select Regenerate to try again.',

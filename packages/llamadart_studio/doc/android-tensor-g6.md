@@ -67,9 +67,24 @@ supports automatic tool calling. With **Tools** on, ask “What time is it?”
 and verify that the tool card completes, the answer uses the result, and
 Inspector → Hardware reports **TPU participated** after the final round.
 Repeat the tool turn after reload and test that a new turn works after stopping
-a tool round. Reasoning, JSON Schema and required tool choice need a compatible
-CPU or GPU model. Run missing-dispatch and
-mismatched-device controls on separately approved candidates and devices.
+a tool round.
+
+**Think** is off by default. Turn it on to see reasoning in the Thought process
+panel. Reasoning counts toward **Max Completion Tokens**. The Tensor bundle
+cannot cap reasoning separately. If generation reaches its limit during
+reasoning, Studio keeps the partial reasoning and shows a notice on the turn.
+Raise **Max Completion Tokens** or turn **Think** off before regenerating.
+
+On the Tensor device, ask `Calculate 28 times 17` with **Think** on and check
+for reasoning and a clean answer. Set **Max Completion Tokens** to 128 and
+verify that a reply cut off during reasoning shows the partial reasoning and
+the limit notice. Repeat the tool turn with **Think** on, then switch it off and
+verify a follow-up with no reasoning. Check **TPU participated** after each
+completed turn.
+
+JSON Schema and required tool choice need a compatible CPU or GPU model. Run
+missing-dispatch and mismatched-device controls on separately approved
+candidates and devices.
 Verify that the generic bundle still offers CPU and GPU and that NPU is
 disabled for it.
 

@@ -17,8 +17,9 @@ class StudioAndroidNpu {
 
   /// Explains which chat features are available on the Tensor G6 NPU model.
   static const String tensorChatLimitationsReason =
-      'This NPU model supports tool calling. '
-      'Choose a compatible CPU or GPU model to use reasoning or JSON Schema.';
+      'This model cannot cap reasoning separately. '
+      'Reasoning counts toward Max Completion Tokens. '
+      'JSON Schema requires a compatible CPU or GPU model.';
 
   /// The Android app and LiteRT-LM verified the same installed dispatch kit.
   const StudioAndroidNpu.available(

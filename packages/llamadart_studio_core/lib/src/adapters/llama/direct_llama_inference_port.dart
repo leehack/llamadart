@@ -530,9 +530,13 @@ class DirectLlamaInferencePort
       );
     }
     final capabilities = snapshot.capabilities ?? await _engine.capabilities;
+    final tensorNpuThinking =
+        _liteRtNpuLoaded &&
+        StudioAndroidNpu.isTensorModel(snapshot.activeDescriptor) &&
+        request.settings.thinkingEnabled;
     final settings = _liteRtNpuLoaded
         ? request.settings.copyWith(
-            thinkingEnabled: false,
+            thinkingEnabled: tensorNpuThinking,
             thinkingBudgetTokens: 0,
           )
         : request.settings;
@@ -680,6 +684,8 @@ class DirectLlamaInferencePort
     final int? effectiveBudgetTokens = settings.thinkingEnabled
         ? (settings.thinkingBudgetTokens > 0
               ? settings.thinkingBudgetTokens
+              : _liteRtNpuLoaded
+              ? null
               : (baseGenParams.maxTokens * 0.55).round().clamp(32, 1536))
         : null;
     final nativeBudgetEligible =
@@ -749,11 +755,16 @@ class DirectLlamaInferencePort
 
     final usedToolCallIds = <String>{};
 
-    final templateKwargs = _buildThinkingTemplateKwargsHelper(
-      settings: settings,
-      capabilities: capabilities,
-      effectiveBudgetTokens: effectiveBudgetTokens,
-    );
+    final templateKwargs =
+        _liteRtNpuLoaded &&
+            settings.thinkingEnabled &&
+            effectiveBudgetTokens == null
+        ? <String, dynamic>{'enable_thinking': settings.thinkingEnabled}
+        : _buildThinkingTemplateKwargsHelper(
+            settings: settings,
+            capabilities: capabilities,
+            effectiveBudgetTokens: effectiveBudgetTokens,
+          );
 
     var currentParts = latestParts;
     var round = 0;
@@ -1103,16 +1114,15 @@ class DirectLlamaInferencePort
       currentParts = const <LlamaContentPart>[];
     }
 
-    // Safety recovery: if a reasoning model exhausted its token window inside
-    // `<think>...</think>` without emitting any visible answer or tool call
-    // (for example on multimodal turns where native ThinkingBudget is disabled),
-    // seamlessly run a non-thinking continuation pass so the user always gets
-    // a visible answer right below the preserved thought block.
-    final needsReasoningRecovery =
+    final reasoningOnly =
         !_cancelRequested &&
         thinkingBuffer.isNotEmpty &&
         textBuffer.toString().trim().isEmpty &&
         invocations.isEmpty;
+    // The recovery request would exceed the Tensor user's completion limit.
+    final preserveLimitedReasoning =
+        tensorNpuThinking && reachedTokenLimit && reasoningOnly;
+    final needsReasoningRecovery = reasoningOnly && !preserveLimitedReasoning;
     if (needsReasoningRecovery) {
       reachedTokenLimit = false;
       final recoverySession = ChatSession(
@@ -1171,7 +1181,9 @@ class DirectLlamaInferencePort
     }
 
     final finalText = textBuffer.toString();
-    if (!_cancelRequested && finalText.trim().isEmpty) {
+    if (!_cancelRequested &&
+        !preserveLimitedReasoning &&
+        finalText.trim().isEmpty) {
       throw LlamaInferenceException(
         reachedTokenLimit
             ? 'The model reached a generation limit before producing a visible '

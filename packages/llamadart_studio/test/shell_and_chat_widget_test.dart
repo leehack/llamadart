@@ -15,17 +15,11 @@ import 'studio_widget_test_helpers.dart';
 void main() {
   const textOnlyReason =
       'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.';
-  for (final (model, toolsAvailable, reason) in [
-    (
-      CuratedModelCatalog.tensorG6Gemma,
-      true,
-      'This NPU model supports tool calling. Choose a compatible CPU or GPU model to use reasoning or JSON Schema.',
-    ),
-    (
-      StudioAndroidNpu.mediaTekModel('/models/mediatek.litertlm'),
-      false,
-      textOnlyReason,
-    ),
+  const uncappedReason =
+      'This model cannot cap reasoning separately. Reasoning counts toward Max Completion Tokens.';
+  for (final (model, tensor) in [
+    (CuratedModelCatalog.tensorG6Gemma, true),
+    (StudioAndroidNpu.mediaTekModel('/models/mediatek.litertlm'), false),
   ]) {
     testWidgets('LiteRT-LM NPU controls for ${model.id} on a phone', (
       tester,
@@ -45,38 +39,55 @@ void main() {
       await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
       await tester.pumpAndSettle();
       await deps.shellController.updateSettings(
-        (s) => s.copyWith(thinkingEnabled: true, toolsEnabled: true),
+        (s) => s.copyWith(
+          thinkingEnabled: !tensor,
+          thinkingBudgetTokens: 128,
+          toolsEnabled: true,
+        ),
       );
       await tester.pumpAndSettle();
 
       final think = find.byKey(const Key('composer_toggle_think_chip'));
       final tools = find.byKey(const Key('composer_toggle_tools_chip'));
-      expect(tester.widget<InkWell>(think).onTap, isNull);
-      expect(
-        tester.widget<InkWell>(tools).onTap,
-        toolsAvailable ? isNotNull : isNull,
-      );
+      expect(tester.widget<InkWell>(think).onTap, tensor ? isNotNull : isNull);
+      expect(tester.widget<InkWell>(tools).onTap, tensor ? isNotNull : isNull);
       final tooltip = find.ancestor(of: think, matching: find.byType(Tooltip));
-      expect(tester.widget<Tooltip>(tooltip).message, reason);
+      expect(
+        tester.widget<Tooltip>(tooltip).message,
+        tensor ? 'Reasoning off — tap to enable' : textOnlyReason,
+      );
+
+      await tester.tap(think);
+      await tester.pumpAndSettle();
+      expect(deps.shellController.state.settings.thinkingEnabled, isTrue);
+      expect(
+        tester.widget<Tooltip>(tooltip).message,
+        tensor ? 'Reasoning active — tap to disable' : textOnlyReason,
+      );
 
       await tester.tap(tools);
       await tester.pumpAndSettle();
       expect(deps.shellController.state.settings.thinkingEnabled, isTrue);
-      expect(deps.shellController.state.settings.toolsEnabled, !toolsAvailable);
+      expect(deps.shellController.state.settings.toolsEnabled, !tensor);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byKey(const Key('toggle_inspector_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(Tab, 'Sampling'));
       await tester.pumpAndSettle();
-      expect(find.text(reason).hitTestable(), findsOneWidget);
-      expect(find.text('Chain-of-Thought Reasoning'), findsNothing);
+      expect(
+        find
+            .textContaining(tensor ? uncappedReason : textOnlyReason)
+            .hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Thinking Token Budget'), findsNothing);
 
       await tester.tap(find.widgetWithText(Tab, 'Tools'));
       await tester.pumpAndSettle();
       expect(
         find.text(textOnlyReason).hitTestable(),
-        toolsAvailable ? findsNothing : findsOneWidget,
+        tensor ? findsNothing : findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     });

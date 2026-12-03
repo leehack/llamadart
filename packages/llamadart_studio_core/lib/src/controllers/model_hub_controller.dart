@@ -1154,7 +1154,9 @@ class ModelHubController {
     if (npuModel) {
       nextSettings = nextSettings.copyWith(
         speculativeMode: StudioSpeculativeMode.off,
-        thinkingEnabled: false,
+        thinkingEnabled:
+            StudioAndroidNpu.isTensorModel(descriptor) &&
+            nextSettings.thinkingEnabled,
         contextSize: nextSettings.contextSize <= 0
             ? descriptor.preset.contextSize
             : nextSettings.contextSize.clamp(1, descriptor.preset.contextSize),
