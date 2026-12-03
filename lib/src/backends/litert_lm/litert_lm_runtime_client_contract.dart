@@ -18,6 +18,12 @@ final class LiteRtLmSendFailureException extends LlamaModelException {
   LiteRtLmSendFailureException(super.message, [super.details]);
 }
 
+/// A native settings failure before the runtime invokes engine creation.
+final class LiteRtLmEngineSettingsException extends LlamaModelException {
+  /// Creates an engine-settings failure with [message].
+  LiteRtLmEngineSettingsException(super.message, [super.details]);
+}
+
 /// Internal service boundary; each native ABI implements every operation rather
 /// than inheriting calls that may have a different arity or ownership contract.
 abstract interface class LiteRtLmRuntimeClientContract {

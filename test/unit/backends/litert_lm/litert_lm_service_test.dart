@@ -8556,21 +8556,38 @@ void main() {
       );
     }
 
-    test('keeps the marker after an unclassified engine failure', () async {
-      final error = LlamaStateException('Engine initialization failed.');
-      final runtime = service(error: error);
-      final model = await runtime.loadModel(modelFile.path, params);
-      runtime.createContext(model, params);
-      final failure = expectLater(
-        runtime.tokenize(model, 'hello', true),
-        throwsA(same(error)),
-      );
-      await client.initializeStarted.future;
-      final marker = markers().single.path;
-      client.completeInitialize();
-      await failure;
-      expect(markers().single.path, marker);
-    });
+    for (final (description, error, clearsMarker) in [
+      (
+        'clears the marker after a native settings failure',
+        LiteRtLmEngineSettingsException('set_max_num_tokens failed.'),
+        true,
+      ),
+      (
+        'keeps the marker after an unclassified model failure',
+        LlamaModelException('Engine initialization failed.'),
+        false,
+      ),
+      (
+        'keeps the marker after an unclassified engine failure',
+        LlamaStateException('Engine initialization failed.'),
+        false,
+      ),
+    ]) {
+      test(description, () async {
+        final runtime = service(error: error);
+        final model = await runtime.loadModel(modelFile.path, params);
+        runtime.createContext(model, params);
+        final failure = expectLater(
+          runtime.tokenize(model, 'hello', true),
+          throwsA(same(error)),
+        );
+        await client.initializeStarted.future;
+        final marker = markers().single.path;
+        client.completeInitialize();
+        await failure;
+        expect(markers().map((file) => file.path), [if (!clearsMarker) marker]);
+      });
+    }
 
     for (final (sdk, buildId, reason) in [
       ('35', 'BP1A.250505.005', 'API 35'),
