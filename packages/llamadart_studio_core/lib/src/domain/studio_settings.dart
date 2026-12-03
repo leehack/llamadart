@@ -101,6 +101,7 @@ class StudioSettings {
     this.includeWorkspaceContextInChat = false,
     this.enableMcpInChat = false,
     this.thinkingEnabled = true,
+    this.tensorNpuThinkingOptIn = false,
     this.thinkingBudgetTokens = 0,
     this.logLevel = LlamaLogLevel.none,
     this.nativeLogLevel = LlamaLogLevel.warn,
@@ -228,6 +229,9 @@ class StudioSettings {
 
   /// Whether chain-of-thought reasoning blocks are enabled.
   final bool thinkingEnabled;
+
+  /// Whether uncapped Tensor NPU reasoning was explicitly enabled.
+  final bool tensorNpuThinkingOptIn;
 
   /// Optional reasoning token cap (`0` = uncapped).
   final int thinkingBudgetTokens;
@@ -545,6 +549,7 @@ class StudioSettings {
     bool? includeWorkspaceContextInChat,
     bool? enableMcpInChat,
     bool? thinkingEnabled,
+    bool? tensorNpuThinkingOptIn,
     int? thinkingBudgetTokens,
     LlamaLogLevel? logLevel,
     LlamaLogLevel? nativeLogLevel,
@@ -556,10 +561,12 @@ class StudioSettings {
     bool clearModelBytesHint = false,
     List<String>? customModelDirectories,
   }) {
+    final nextModelId = clearActiveModelId
+        ? null
+        : (activeModelId ?? this.activeModelId);
+    final nextThinkingEnabled = thinkingEnabled ?? this.thinkingEnabled;
     return StudioSettings(
-      activeModelId: clearActiveModelId
-          ? null
-          : (activeModelId ?? this.activeModelId),
+      activeModelId: nextModelId,
       modelPath: clearModelPath ? null : (modelPath ?? this.modelPath),
       mmprojPath: clearMmprojPath ? null : (mmprojPath ?? this.mmprojPath),
       preferredBackend: preferredBackend ?? this.preferredBackend,
@@ -602,7 +609,12 @@ class StudioSettings {
       includeWorkspaceContextInChat:
           includeWorkspaceContextInChat ?? this.includeWorkspaceContextInChat,
       enableMcpInChat: enableMcpInChat ?? this.enableMcpInChat,
-      thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
+      thinkingEnabled: nextThinkingEnabled,
+      tensorNpuThinkingOptIn:
+          nextThinkingEnabled &&
+          (tensorNpuThinkingOptIn ??
+              (nextModelId == this.activeModelId &&
+                  this.tensorNpuThinkingOptIn)),
       thinkingBudgetTokens: thinkingBudgetTokens ?? this.thinkingBudgetTokens,
       logLevel: logLevel ?? this.logLevel,
       nativeLogLevel: nativeLogLevel ?? this.nativeLogLevel,
@@ -659,6 +671,7 @@ class StudioSettings {
       'includeWorkspaceContextInChat': includeWorkspaceContextInChat,
       'enableMcpInChat': enableMcpInChat,
       'thinkingEnabled': thinkingEnabled,
+      if (tensorNpuThinkingOptIn) 'tensorNpuThinkingOptIn': true,
       'thinkingBudgetTokens': thinkingBudgetTokens,
       'logLevel': logLevel.name,
       'nativeLogLevel': nativeLogLevel.name,
@@ -769,6 +782,7 @@ class StudioSettings {
           (json['includeWorkspaceContextInChat'] as bool?) ?? false,
       enableMcpInChat: (json['enableMcpInChat'] as bool?) ?? false,
       thinkingEnabled: (json['thinkingEnabled'] as bool?) ?? true,
+      tensorNpuThinkingOptIn: json['tensorNpuThinkingOptIn'] == true,
       thinkingBudgetTokens:
           (json['thinkingBudgetTokens'] as num?)?.toInt() ?? 0,
       logLevel: enumByName(

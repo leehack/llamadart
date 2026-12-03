@@ -27,6 +27,49 @@ class _SettingsStore extends InMemoryKeyValueStore {
 }
 
 void main() {
+  for (final (model, thinkingEnabled) in [
+    (CuratedModelCatalog.tensorG6Gemma, false),
+    (CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!, true),
+  ]) {
+    test('restores legacy Think setting for ${model.id}', () async {
+      final kv = InMemoryKeyValueStore({
+        _key: jsonEncode({'activeModelId': model.id, 'thinkingEnabled': true}),
+      });
+      final shell = StudioShellController(keyValueStore: kv);
+      addTearDown(shell.dispose);
+
+      await shell.initialize();
+
+      expect(shell.currentSettings.thinkingEnabled, thinkingEnabled);
+    });
+  }
+
+  test('switching models clears the Tensor NPU opt-in', () async {
+    final tensorId = CuratedModelCatalog.tensorG6Gemma.id;
+    final kv = InMemoryKeyValueStore({
+      _key: jsonEncode({
+        'activeModelId': tensorId,
+        'thinkingEnabled': true,
+        'tensorNpuThinkingOptIn': true,
+      }),
+    });
+    final shell = StudioShellController(keyValueStore: kv);
+    addTearDown(shell.dispose);
+    await shell.initialize();
+    expect(shell.currentSettings.thinkingEnabled, isTrue);
+
+    await shell.updateSettings(
+      (s) => s.copyWith(activeModelId: 'gemma-4-e2b-litertlm'),
+    );
+    expect(shell.currentSettings.thinkingEnabled, isTrue);
+    await shell.updateSettings((s) => s.copyWith(activeModelId: tensorId));
+
+    final restored = StudioShellController(keyValueStore: kv);
+    addTearDown(restored.dispose);
+    await restored.initialize();
+    expect(restored.currentSettings.thinkingEnabled, isFalse);
+  });
+
   test(
     'failed settings remain in session and Retry saves the latest values',
     () async {

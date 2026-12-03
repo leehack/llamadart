@@ -31,8 +31,10 @@ void main() {
 
       final inference = FakeInferencePort();
       await _loadTestDescriptor(inference, model);
+      final kv = InMemoryKeyValueStore();
       final deps = await buildTestDeps(
         isMobile: true,
+        keyValueStore: kv,
         inferencePort: inference,
       );
       addTearDown(deps.dispose);
@@ -40,6 +42,7 @@ void main() {
       await tester.pumpAndSettle();
       await deps.shellController.updateSettings(
         (s) => s.copyWith(
+          activeModelId: model.id,
           thinkingEnabled: !tensor,
           thinkingBudgetTokens: 128,
           toolsEnabled: true,
@@ -64,6 +67,16 @@ void main() {
         tester.widget<Tooltip>(tooltip).message,
         tensor ? 'Reasoning active — tap to disable' : textOnlyReason,
       );
+
+      if (tensor) {
+        await deps.chatController.applyPreset(
+          StudioPreset.builtInPresets.singleWhere((p) => p.id == 'tool_agent'),
+        );
+        final restored = StudioShellController(keyValueStore: kv);
+        addTearDown(restored.dispose);
+        await restored.initialize();
+        expect(restored.currentSettings.thinkingEnabled, isTrue);
+      }
 
       await tester.tap(tools);
       await tester.pumpAndSettle();

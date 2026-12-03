@@ -4,6 +4,8 @@ import 'dart:developer' as developer;
 
 import 'package:meta/meta.dart';
 
+import '../domain/curated_model_catalog.dart';
+import '../domain/studio_android_npu.dart';
 import '../domain/studio_settings.dart';
 import '../domain/studio_workspace.dart';
 import '../ports/key_value_store.dart';
@@ -146,6 +148,14 @@ class StudioShellController
         clearMmprojPath: true,
       );
       await _kv.writeString(_settingsKey, jsonEncode(restored.toJson()));
+    }
+
+    // Older builds saved the same value for a Think tap and a preset.
+    if (StudioAndroidNpu.isTensorModel(
+          CuratedModelCatalog.byId(restored.activeModelId),
+        ) &&
+        !restored.tensorNpuThinkingOptIn) {
+      restored = restored.copyWith(thinkingEnabled: false);
     }
 
     if (recovery != null) {

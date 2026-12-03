@@ -193,9 +193,10 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                             .isNotEmpty;
                     final loadedModel = runtime.activeDescriptor;
                     final npuModel = StudioAndroidNpu.isNpuModel(loadedModel);
-                    final npuThinkingUnavailable =
-                        npuModel &&
-                        !StudioAndroidNpu.isTensorModel(loadedModel);
+                    final tensorNpu = StudioAndroidNpu.isTensorModel(
+                      loadedModel,
+                    );
+                    final npuThinkingUnavailable = npuModel && !tensorNpu;
                     final npuToolsUnavailable =
                         npuModel &&
                         !StudioAndroidNpu.supportsTools(loadedModel);
@@ -465,13 +466,15 @@ class _MultimodalComposerState extends State<MultimodalComposer> {
                                         onTap: npuThinkingUnavailable
                                             ? null
                                             : () => deps.shellController
-                                                  .updateSettings(
-                                                    (StudioSettings s) =>
-                                                        s.copyWith(
-                                                          thinkingEnabled: !s
-                                                              .thinkingEnabled,
-                                                        ),
-                                                  ),
+                                                  .updateSettings((s) {
+                                                    final enabled =
+                                                        !s.thinkingEnabled;
+                                                    return s.copyWith(
+                                                      thinkingEnabled: enabled,
+                                                      tensorNpuThinkingOptIn:
+                                                          tensorNpu && enabled,
+                                                    );
+                                                  }),
                                         child: StudioPillBadge(
                                           label: 'Think',
                                           icon: Icons.psychology_outlined,

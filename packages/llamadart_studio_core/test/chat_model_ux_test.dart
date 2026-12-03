@@ -8,6 +8,60 @@ import 'package:test/test.dart';
 import 'studio_test_fakes.dart';
 
 void main() {
+  for (final (model, thinkingEnabled) in [
+    (CuratedModelCatalog.tensorG6Gemma, false),
+    (CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!, true),
+  ]) {
+    test('applies built-in preset tuning for ${model.id}', () async {
+      final kv = InMemoryKeyValueStore();
+      final shell = StudioShellController(keyValueStore: kv);
+      final inference = UnloadedThenReadyInferencePort();
+      final chat = ChatWorkspaceController(
+        conversationStore: KeyValueConversationStore(kv),
+        inferencePort: inference,
+        shellController: shell,
+      );
+      addTearDown(shell.dispose);
+      addTearDown(inference.dispose);
+      addTearDown(chat.dispose);
+      await shell.initialize();
+      await chat.initialize();
+      await inference.loadModel(
+        assets: ResolvedModelAssets(
+          descriptor: model,
+          primarySource: ModelSource.path('/models/${model.filename}'),
+        ),
+        settings: shell.currentSettings,
+        isWeb: false,
+      );
+
+      for (final preset in StudioPreset.builtInPresets) {
+        await shell.updateSettings((s) => s.copyWith(thinkingEnabled: false));
+        await chat.applyPreset(preset);
+
+        expect(
+          shell.currentSettings.thinkingEnabled,
+          thinkingEnabled && preset.thinkingEnabled,
+          reason: preset.name,
+        );
+        expect(shell.currentSettings.temperature, preset.temperature);
+        expect(shell.currentSettings.toolsEnabled, preset.toolsEnabled);
+        expect(
+          chat.state.activeConversation?.systemPrompt,
+          preset.systemPrompt,
+        );
+        expect(chat.state.activeConversation?.jsonSchema, preset.jsonSchema);
+      }
+
+      await inference.unloadModel();
+      await shell.updateSettings(
+        (s) => s.copyWith(activeModelId: model.id, thinkingEnabled: false),
+      );
+      await chat.applyPreset(StudioPreset.builtInPresets.first);
+      expect(shell.currentSettings.thinkingEnabled, thinkingEnabled);
+    });
+  }
+
   test('drafts follow conversations and busy handoffs never send', () async {
     final kv = InMemoryKeyValueStore();
     final shell = StudioShellController(keyValueStore: kv);
