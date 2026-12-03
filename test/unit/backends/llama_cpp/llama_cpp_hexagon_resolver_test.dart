@@ -424,13 +424,91 @@ void main() {
     expect(idMismatch.report.status, LlamaCppHexagonStatus.manifestMismatch);
     expect(envCalled, isFalse);
 
-    File(bundle.hostLibPath).writeAsStringSync('tampered-host-lib');
-    final hostMismatch = buildResolver(
-      validIdentity,
-    ).resolve(hexagonAssetsDir: bundle.assetsDir);
-    expect(hostMismatch.report.status, LlamaCppHexagonStatus.manifestMismatch);
-    expect(envCalled, isFalse);
+    for (final libraryPath in [bundle.hostLibPath, bundle.primaryLibPath]) {
+      final library = File(libraryPath);
+      final original = library.readAsBytesSync();
+      library.writeAsStringSync('tampered-host-lib');
+      final mismatch = buildResolver(
+        validIdentity,
+      ).resolve(hexagonAssetsDir: bundle.assetsDir);
+      expect(mismatch.report.status, LlamaCppHexagonStatus.manifestMismatch);
+      expect(
+        mismatch.report.unsupportedReason,
+        contains(path.basename(libraryPath)),
+      );
+      expect(envCalled, isFalse);
+      library.writeAsBytesSync(original);
+    }
   });
+
+  for (final libraryName in ['libggml-hexagon.so', 'libllamadart.so']) {
+    final isPrimary = libraryName == 'libllamadart.so';
+    const privateApk = '/private/app/split_config.arm64_v8a.apk';
+    for (final description in ['APK-backed', 'unresolved', 'missing']) {
+      test('refuses $description $libraryName before HTP registration', () {
+        final bundle = writeFixtureBundle('unverified');
+        final unverifiedPath = switch (description) {
+          'APK-backed' => '$privateApk!/lib/arm64-v8a/$libraryName',
+          'missing' => path.join(tempDir.path, libraryName),
+          _ => null,
+        };
+        final hostPath = isPrimary ? bundle.hostLibPath : unverifiedPath;
+        final events = <String>[];
+        final result = LlamaCppHexagonResolver(
+          isAndroid: () => true,
+          currentAbi: () => Abi.androidArm64,
+          inspectRuntime: () => (
+            libraryLoaded: true,
+            admitted: true,
+            buildIdentity: validIdentity,
+            primaryLibraryPath: isPrimary
+                ? unverifiedPath
+                : bundle.primaryLibPath,
+            barrier: makeBarrier(events: events),
+            exitTeardown: makeTeardown(events),
+            ggmlBackendFreeAddress: fakeFreePtr,
+            close: () => events.add('closeRuntime'),
+          ),
+          locateHostModule: () => (
+            present: true,
+            filePath: hostPath,
+            loadTarget: hostPath ?? 'libggml-hexagon.so',
+          ),
+          openFastRpc: () =>
+              (opened: true, close: () => events.add('closeFastRpc')),
+          isHtp0Registered: () => false,
+          setEnv: (_, _, _) {
+            events.add('setenv');
+            return 0;
+          },
+          loadBackendModule: (_) {
+            events.add('register');
+            return true;
+          },
+          findHtp0Device: () => fakeHtp0,
+        ).resolve(hexagonAssetsDir: bundle.assetsDir);
+
+        expect(result.report.status, LlamaCppHexagonStatus.runtimeUnsupported);
+        expect(result.report.isAvailable, isFalse);
+        expect(result.report.hasHostModule, isTrue);
+        expect(result.report.hasFastRpc, isTrue);
+        expect(
+          result.report.unsupportedReason,
+          contains('$libraryName SHA-256'),
+        );
+        expect(
+          result.report.unsupportedReason,
+          contains('useLegacyPackaging = true'),
+        );
+        expect(
+          result.report.unsupportedReason,
+          isNot(anyOf(contains(privateApk), contains(tempDir.path))),
+        );
+        expect(result.htp0Device, isNull);
+        expect(events, ['closeFastRpc', 'closeRuntime']);
+      });
+    }
+  }
 
   test('returns invalidSkeletonHash on 1-byte skeleton flip, extra skeleton, '
       'or symlinked skeleton before setenv', () {

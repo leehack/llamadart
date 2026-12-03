@@ -351,7 +351,9 @@ hooks:
 ```
 
 3. Configure the app's `android/app/build.gradle.kts` to extract the JNI
-   libraries and keep the bytes that the runtime verifies. Android Gradle
+   libraries and keep the bytes that the runtime verifies. If either host
+   library is loaded from the APK or cannot be located as an extracted file,
+   the probe reports `LlamaCppHexagonStatus.runtimeUnsupported`. Android Gradle
    Plugin 9.1.0 changed both library SHA-256 digests with default stripping.
    The following settings preserved both digests in the arm64 release APK:
 

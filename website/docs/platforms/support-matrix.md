@@ -42,8 +42,10 @@ unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
 Studio on Android arm64 recommends the pinned Gemma 4 E2B Model Hub bundle
 after verifying the Tensor G6 vendor kit and LiteRT-LM placement ABI 1.
 MT6989 uses a checksum-verified local import with the appropriate runtime
-feature. A successful Qualcomm Hexagon probe enables GGUF NPU selection and
-recommends Qwen3 0.6B (Q4_0). See the [Studio NPU guide](../guides/android-npu#studio-internals)
+feature. The Qualcomm Hexagon probe requires extracted host libraries for digest
+verification. After a successful probe, Studio enables GGUF NPU selection and
+recommends Qwen3 0.6B (Q4_0).
+See the [Studio NPU guide](../guides/android-npu#studio-internals)
 and [tested devices](#android-npu-tested-devices) for runtime and firmware
 details.
 
