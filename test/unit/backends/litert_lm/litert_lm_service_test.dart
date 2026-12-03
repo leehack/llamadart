@@ -8205,6 +8205,22 @@ void main() {
       );
     }
 
+    test('keeps the marker after an unclassified engine failure', () async {
+      final error = LlamaStateException('Engine initialization failed.');
+      final runtime = service(error: error);
+      final model = await runtime.loadModel(modelFile.path, params);
+      runtime.createContext(model, params);
+      final failure = expectLater(
+        runtime.tokenize(model, 'hello', true),
+        throwsA(same(error)),
+      );
+      await client.initializeStarted.future;
+      final marker = markers().single.path;
+      client.completeInitialize();
+      await failure;
+      expect(markers().single.path, marker);
+    });
+
     for (final (sdk, buildId, reason) in [
       ('35', 'BP1A.250505.005', 'API 35'),
       ('36', 'BP2A.250605.031', 'BP2A'),

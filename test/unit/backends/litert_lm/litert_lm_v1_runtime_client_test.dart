@@ -11,8 +11,10 @@ import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_legacy_service_client.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_tensor_npu_guard.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
@@ -136,6 +138,73 @@ void main() {
       'fixture_metadata_reset',
     )();
     set('fail_copies', 0);
+  });
+
+  test('Tensor NPU clears its attempt after v1 settings validation', () async {
+    final appData = directory.createTempSync('tensor_');
+    final model = File('${appData.path}/model.litertlm')
+      ..writeAsStringSync('fake model');
+    File(
+      '${appData.path}/$liteRtLmGoogleTensorDispatcher',
+    ).writeAsStringSync('Tensor dispatcher fixture');
+    String? property(String name) => switch (name) {
+      'ro.build.version.sdk' => '36',
+      'ro.build.id' => 'CP1A.260505.005',
+      'ro.build.fingerprint' => 'google/tensor/fixture',
+      'ro.soc.model' => 'Tensor fixture',
+      _ => null,
+    };
+
+    debugLiteRtLmAbiOverride = Abi.androidArm64;
+    addTearDown(() => debugLiteRtLmAbiOverride = null);
+    final service = LiteRtLmService(
+      runtimeLibraryPath: libraryPath,
+      useTempCacheDir: false,
+      npuDispatchResolver: LiteRtLmNpuDispatchResolver(
+        isAndroid: () => true,
+        currentAbi: () => Abi.androidArm64,
+        inspectLoadedRuntime: ({required bool resolvePath}) => (
+          dliFname: '${appData.path}/libLiteRtLm.so',
+          procMaps: null,
+          abiError: null,
+          libraryLoaded: true,
+        ),
+        readAndroidProperty: property,
+      ),
+      tensorNpuGuard: LiteRtLmTensorNpuGuard(
+        readProperty: property,
+        appData: () => appData.path,
+      ),
+    );
+    addTearDown(service.dispose);
+    const params = ModelParams(
+      liteRtLmBackend: LiteRtLmBackendPreference.npu,
+      contextSize: 0x80000000,
+    );
+    final handle = await service.loadModel(model.path, params);
+    service.createContext(handle, params);
+    final nativeCalls = library
+        .lookupFunction<Int Function(Int), int Function(int)>('fixture_calls');
+    final before = nativeCalls(81);
+    final validationError = throwsA(
+      isA<LlamaArgumentException>().having(
+        (error) => error.message,
+        'message',
+        contains('engine counts must be positive signed C ints'),
+      ),
+    );
+    await expectLater(service.tokenize(handle, 'hello', true), validationError);
+    final markerDirectory = Directory(
+      '${appData.path}/no_backup/llamadart_npu_attempts',
+    );
+    expect(
+      markerDirectory.listSync().where(
+        (entry) => entry.path.endsWith('.pending'),
+      ),
+      isEmpty,
+    );
+    await expectLater(service.tokenize(handle, 'hello', true), validationError);
+    expect(nativeCalls(81), before);
   });
 
   test(
