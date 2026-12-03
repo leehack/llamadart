@@ -1,0 +1,55 @@
+name: Rerun unacquired CI jobs
+
+on:
+  workflow_run:
+    workflows: [CI, Main macOS CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Target CI run ID
+        type: string
+        required: true
+      attempt:
+        description: Target CI attempt
+        type: string
+        required: true
+      dry_run:
+        description: Report the decision without rerunning
+        type: boolean
+        default: true
+
+concurrency:
+  group: rerun-unacquired-jobs-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  evaluate:
+    if: >-
+      github.repository == 'leehack/llamadart' &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4) ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # workflow_run uses the default branch ref. The triggering run supplies
+      # only metadata, even when its code came from a pull request.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Evaluate failed attempt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.attempt }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python3 tool/ci/rerun_unacquired_jobs.py
