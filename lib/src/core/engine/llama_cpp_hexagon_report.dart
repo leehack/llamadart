@@ -8,11 +8,11 @@ enum LlamaCppHexagonStatus {
   unsupportedPlatform,
 
   /// `libllamadart.so` could not be opened, failed admission, or lacks
-  /// required exception-barrier or exit-teardown symbols, or either host
-  /// library could not be located as an extracted file for digest verification.
+  /// required exception-barrier or exit-teardown symbols, or a host library
+  /// path could not be resolved to an extracted file for digest verification.
   runtimeUnsupported,
 
-  /// `libggml-hexagon.so` is not bundled or loadable.
+  /// `libggml-hexagon.so` is absent beside the extracted `libllamadart.so`.
   missingHostModule,
 
   /// `libcdsprpc.so` could not be opened on this device or manifest config.

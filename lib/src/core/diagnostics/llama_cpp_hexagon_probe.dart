@@ -11,8 +11,10 @@ import 'llama_cpp_hexagon_probe_stub.dart'
 /// `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR`, registers the Hexagon
 /// backend once per process, and runs a caught-exception `HTP0` session probe.
 /// The probe verifies both extracted host libraries before loading
-/// `libggml-hexagon.so` from beside `libllamadart.so`. An APK-backed or
-/// unresolved host library returns [LlamaCppHexagonStatus.runtimeUnsupported].
+/// `libggml-hexagon.so` from beside `libllamadart.so`. An absent sidecar beside
+/// an extracted `libllamadart.so` returns [LlamaCppHexagonStatus.missingHostModule].
+/// An APK-backed or unresolved host library returns
+/// [LlamaCppHexagonStatus.runtimeUnsupported].
 /// Other platforms return [LlamaCppHexagonStatus.unsupportedPlatform].
 Future<LlamaCppHexagonReport> probeLlamaCppHexagon({
   String? hexagonAssetsDir,
