@@ -225,11 +225,22 @@ On `main`, the dedicated macOS workflow selects from the cumulative range
 since its last successful run. The ordinary push workflows keep incremental
 selection for Linux, Windows, Web and app bundles.
 
-Triage for cancelled macOS jobs: inspect runner assignment, steps and
-`gh api repos/leehack/llamadart/check-runs/<job-id>/annotations` to separate
-PR supersession from explicit hosted-runner acquisition errors; for a
-still-current run with a confirmed acquisition error, rerun failed jobs once
-capacity returns.
+**Cancelled hosted jobs.** Rerun unacquired CI jobs evaluates failed `CI`
+and `Main macOS CI` attempts. It requests a failed-jobs rerun only when at
+least one cancelled job has no runner or steps and its check annotation
+confirms GitHub could not acquire a runner. The unsuccessful jobs must be
+confirmed acquisition failures or the failed aggregate for that workflow.
+Timeouts, test failures and manually dispatched CI are ineligible. Attempts
+1–3 can request a retry. The current attempt must belong to the newest
+CI run for an open PR's current head, or to the newest Main macOS CI
+run on `main`, where applicable.
+
+Dispatch the rerun workflow on `main` with `run_id`, `attempt` and
+`dry_run=true` to inspect its decision. For manual triage, check runner
+assignment, steps and `gh api repos/leehack/llamadart/check-runs/<job-id>/annotations`.
+If a confirmed acquisition failure is still current and automatic retries
+are exhausted, rerun failed jobs after capacity returns.
+
 Linux VM and Chrome run every root test file; macOS and Windows run only the
 host tests described under "Host OS lanes". `tool/ci/test_shards.dart` lists
 every root `*_test.dart` file and assigns each to exactly one shard of each
