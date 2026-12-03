@@ -495,7 +495,8 @@ ContractVerificationResult verifyGenkitRealModelContracts({
         }
         recorded.completed = true;
         recorded.durationMs = time - recorded.startTimeMs;
-        recorded.result ??= result;
+        // A retry can succeed after an error for the same test ID.
+        recorded.result = result;
         recorded.skipped = skipped;
         recorded.hidden = recorded.result != 'success' ? false : hidden;
       case 'done':
