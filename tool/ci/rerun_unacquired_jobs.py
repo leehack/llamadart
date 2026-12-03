@@ -44,6 +44,15 @@ def unassigned_cancel(job):
     )
 
 
+def pull_request_skip_reason(run, pull_request, newest_run_id):
+    if (pull_request is None or pull_request['state'] != 'open'
+            or pull_request['head']['sha'] != run['head_sha']):
+        return 'PR is not open on the run head'
+    if newest_run_id != run['id']:
+        return 'CI run is superseded'
+    return None
+
+
 def skip_reason(run, jobs, annotations, *, pull_request=None, newest_run_id=None):
     reason = run_skip_reason(run)
     if reason is not None:
@@ -65,11 +74,7 @@ def skip_reason(run, jobs, annotations, *, pull_request=None, newest_run_id=None
     if not unacquired:
         return 'no unacquired job'
     if run['event'] == 'pull_request':
-        if (pull_request is None or pull_request['state'] != 'open'
-                or pull_request['head']['sha'] != run['head_sha']):
-            return 'PR is not open on the run head'
-        if newest_run_id != run['id']:
-            return 'CI run is superseded'
+        return pull_request_skip_reason(run, pull_request, newest_run_id)
     if workflow == 'main_macos.yml' and newest_run_id != run['id']:
         return 'Main macOS run is superseded'
     return None
@@ -163,6 +168,13 @@ def evaluate(api, post, run_id, attempt, *, dry_run):
         if (current['id'] != run_id or current['run_attempt'] != attempt
                 or run_skip_reason(current) is not None):
             return 'SKIP: attempt is no longer current'
+        if run['event'] == 'pull_request':
+            newest = latest_run_id(api, workflow, head_sha=run['head_sha'], event='pull_request')
+            # A rerun for the old head can cancel the new head's CI, so read the PR last.
+            pull_request = current_pull_request(api, run)
+            reason = pull_request_skip_reason(run, pull_request, newest)
+            if reason is not None:
+                return f'SKIP: {reason}'
         post(f'{run_path}/rerun-failed-jobs')
     return 'RERUN'
 

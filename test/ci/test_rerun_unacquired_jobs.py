@@ -154,6 +154,10 @@ class DecisionTest(unittest.TestCase):
     def test_aggregate_failure_alone_cannot_trigger_rerun(self):
         self.assertEqual(self.pr_decision(jobs=PR_JOBS[1:]), 'no unacquired job')
 
+    def test_job_snapshot_must_be_complete(self):
+        jobs = [{**PR_STARVED, 'status': 'in_progress'}, PR_JOBS[1]]
+        self.assertEqual(self.pr_decision(jobs=jobs), 'job snapshot is incomplete')
+
     def test_attempt_four_is_the_cap(self):
         self.assertIsNone(self.pr_decision(run(run_attempt=3)))
         self.assertEqual(self.pr_decision(run(run_attempt=4)), 'attempt outside retry budget')
@@ -180,6 +184,12 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual(rerun.skip_reason(
             MAC_RUN, MAC_JOBS, MAC_ANNOTATIONS, newest_run_id=47128554549,
         ), 'Main macOS run is superseded')
+
+    def test_main_macos_run_must_have_main_head_branch(self):
+        self.assertEqual(rerun.skip_reason(
+            {**MAC_RUN, 'head_branch': 'topic'}, MAC_JOBS, MAC_ANNOTATIONS,
+            newest_run_id=MAIN_MACOS_RUN,
+        ), 'Main macOS run is outside main')
 
 
 class ApiTest(unittest.TestCase):
@@ -248,6 +258,37 @@ class ApiTest(unittest.TestCase):
         self.assertIn('SKIP', rerun.evaluate(self.api, self.post, PR_RUN, 1, dry_run=False))
         self.post.assert_not_called()
 
+    def test_pr_head_changed_during_newest_run_recheck_cannot_post(self):
+        rechecking = iter([False, True])
+
+        def get(path):
+            if path == self.newest_path and next(rechecking):
+                self.responses['/pulls/2619'] = {**PR_OPEN, 'head': {'sha': 'b' * 40}}
+            return self.responses[path]
+
+        self.api.side_effect = get
+        self.assertEqual(
+            rerun.evaluate(self.api, self.post, PR_RUN, 1, dry_run=False),
+            'SKIP: PR is not open on the run head',
+        )
+        self.post.assert_not_called()
+
+    def test_newer_ci_run_for_same_pr_head_cannot_post(self):
+        original = self.api.side_effect
+        runs = iter([PR_RUN, PR_RUN + 1])
+
+        def get(path):
+            if path == self.newest_path:
+                return {'workflow_runs': [{'id': next(runs)}]}
+            return original(path)
+
+        self.api.side_effect = get
+        self.assertEqual(
+            rerun.evaluate(self.api, self.post, PR_RUN, 1, dry_run=False),
+            'SKIP: CI run is superseded',
+        )
+        self.post.assert_not_called()
+
     def test_current_pr_can_be_resolved_from_a_fork_head(self):
         candidate = run(
             pull_requests=[], head_branch='topic',
@@ -259,6 +300,19 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(rerun.evaluate(self.api, self.post, PR_RUN, 1, dry_run=True), 'RERUN')
         self.responses[lookup].append({'number': 2620, 'head': {'repo': {'id': 123}}})
         self.assertIn('SKIP', rerun.evaluate(self.api, self.post, PR_RUN, 1, dry_run=True))
+        self.post.assert_not_called()
+
+    def test_fork_head_must_match_repository(self):
+        self.responses[self.run_path] = run(
+            pull_requests=[], head_branch='topic',
+            head_repository={'id': 123, 'owner': {'login': 'contributor'}},
+        )
+        lookup = '/pulls?state=open&head=contributor%3Atopic&per_page=2'
+        self.responses[lookup] = [{'number': 2619, 'head': {'repo': {'id': 456}}}]
+        self.assertEqual(
+            rerun.evaluate(self.api, self.post, PR_RUN, 1, dry_run=False),
+            'SKIP: PR is not open on the run head',
+        )
         self.post.assert_not_called()
 
     def test_superseded_live_pr_fixture_skips(self):
