@@ -13,7 +13,7 @@ final _timeout = Platform.isWindows
 
 void main() {
   test(
-    'chat app benchmark records per-turn results and keeps single-turn shape',
+    'chat app benchmark retries detached input and preserves result shapes',
     () async {
       final result = await runBoundedProcess(
         Platform.isWindows ? 'python' : 'python3',
@@ -29,6 +29,7 @@ void main() {
 
 const _driver = r'''
 import argparse
+import itertools
 import sys
 import types
 
@@ -41,6 +42,37 @@ sys.path.insert(0, "tool/testing")
 import playwright_chat_app_benchmark as bench
 
 
+class Textbox:
+    def __init__(self, page):
+        self.page = page
+
+    @property
+    def last(self):
+        return self
+
+    def click(self):
+        if not self.page.textbox_focused:
+            self.page.editing_attached = True
+        self.page.textbox_focused = True
+
+    def input_value(self, timeout):
+        return self.page.draft
+
+
+class Keyboard:
+    def __init__(self, page):
+        self.page = page
+
+    def press(self, key):
+        if key == "Tab":
+            self.page.textbox_focused = False
+        elif key == "Backspace":
+            self.page.draft = ""
+
+    def type(self, text):
+        self.page.draft += text
+
+
 class Button:
     def __init__(self, page, name):
         self.page, self.name = page, name
@@ -48,6 +80,11 @@ class Button:
     def click(self):
         self.page.clicks.append(self.name)
         if self.name == "Send message":
+            assert self.is_enabled(timeout=250)
+            self.page.prompts.append(self.page.draft)
+            self.page.draft = ""
+            # Flutter can leave a focused textarea detached from text editing.
+            self.page.editing_attached = False
             self.page.sent += 1
             self.page.pending = "r" * self.page.sent
             self.page.body = "avg %d.0 tok/s total %d00.0ms" % (
@@ -56,6 +93,9 @@ class Button:
             )
         if self.name == "New conversation":
             self.page.conversations += 1
+
+    def is_enabled(self, timeout):
+        return self.page.editing_attached and bool(self.page.draft)
 
     def wait_for(self, timeout=None):
         pass
@@ -73,11 +113,16 @@ class Page:
         self.clicks, self.prompts = [], []
         self.sent = self.conversations = 0
         self.response, self.body, self.pending = None, "", None
+        self.draft = ""
+        self.textbox_focused = self.editing_attached = False
+        self.keyboard = Keyboard(self)
 
     def goto(self, *a, **k):
         pass
 
     def get_by_role(self, role, name=None):
+        if role == "textbox":
+            return Textbox(self)
         return Button(self, getattr(name, "pattern", name))
 
     def evaluate(self, script):
@@ -89,7 +134,6 @@ class Page:
 page = Page()
 bench.enable_flutter_semantics = lambda p: None
 bench.wait_for_text = lambda *a, **k: ""
-bench.enter_chat_prompt = lambda p, text: page.prompts.append(text)
 bench.safe_body_text = lambda p: p.body
 def extract_state(p):
     state = {"bridgeResponse": p.response}
@@ -100,8 +144,8 @@ def extract_state(p):
 
 bench.extract_response_state = extract_state
 bench.time.sleep = lambda s: None
-_clock = iter(range(0, 10**9, 3))
-bench.time.monotonic = lambda: next(_clock)
+_clock = itertools.count(step=50)
+bench.time.monotonic = lambda: next(_clock) / 1000
 
 
 def make_args(**overrides):

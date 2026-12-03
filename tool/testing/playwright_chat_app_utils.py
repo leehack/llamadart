@@ -142,6 +142,9 @@ def enter_chat_prompt(
         attempt_deadline = min(deadline, time.monotonic() + retry_interval_s)
         if _wait_for_button_enabled(button, attempt_deadline, matches=prompt_matches):
             return
+        if time.monotonic() < deadline:
+            # Flutter can leave the focused textarea detached from text editing.
+            page.keyboard.press("Tab")
     raise TimeoutError(f"Timed out waiting for {button_name} button to enable")
 
 
