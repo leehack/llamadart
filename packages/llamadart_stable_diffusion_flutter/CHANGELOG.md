@@ -1,3 +1,7 @@
+## 0.25.0
+
+- Require core `0.25.x`. Apple SwiftPM pins `leehack/stable-diffusion-native@v0.4.0-1`.
+
 ## 0.24.0
 
 - Require core `0.24.x`. Apple SwiftPM pins `leehack/stable-diffusion-native@v0.4.0-1`.

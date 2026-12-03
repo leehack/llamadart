@@ -11,6 +11,27 @@ For upgrade planning, combine this page with the
 [Upgrade Checklist](../migration/upgrade-checklist). For breaking changes,
 validate against the exact release tag notes.
 
+## 0.25.0
+
+- Add native llama.cpp fill-in-the-middle (infill) completion API with extra-context framing and the infill sampler.
+- Add experimental opt-in Android arm64 Qualcomm Hexagon HTP (`HTP0`) support for llama.cpp via `ComputeDevice.npu`, `ModelParams.hexagonAssetsDir` and `probeLlamaCppHexagon()`. The build hook packages the digest-verified sidecar only when explicitly selected.
+- Add experimental opt-in llama.cpp OpenVINO NPU on Linux x64 with `ComputeDevice.npu`, a model-free probe, an optional compiled-graph cache and typed diagnostics (#2554).
+- Fix Linux x64 OpenVINO hook opt-in to bundle the verified sidecar, preserve `plugins.xml` and report redistribution notices.
+- Reject `ComputeDevice.npu` combined with any non-`GpuBackend.auto` `preferredBackend` in `ModelParams.validate()` across all runtimes, including LiteRT-LM.
+- Discover the installed LiteRT-LM NPU dispatcher on Android arm64 for explicit NPU loads and add a model-free probe for dispatch availability and packaging failures.
+- Stream explicit Android LiteRT-LM NPU replies after observed participation, preserve final placement checks, and pin litert-lm-native v0.20.0-2.
+- Refuse unsupported Android firmware for the LiteRT-LM Google Tensor NPU and remember unfinished native engine creation across app restarts, with an explicit retry option.
+- Throw LlamaUnsupportedException for unavailable LiteRT-LM NPU requests in native and Web contextCreate and for deprecated explicit-NPU engine creation failures, clearing the Google Tensor attempt marker consistently.
+- Expose typed image model memory refusals with byte counts and a public memory estimator.
+- Update the default llama.cpp native runtime to `llamadart-native` `v1.1.0-6` (same upstream llama.cpp commit), which adds the grammar top-k/top-p wrapper, the OpenVINO owner API with its `linux-x64-openvino` sidecar and the Android arm64 Hexagon sidecar.
+- Route eligible strict grammars on large native llama.cpp vocabularies through the v1.1.0-5 progressive top-k/top-p/min-p wrapper with legacy fallback and bit-exact seeded parity.
+- The Android Hexagon probe reports when host-library SHA-256 verification requires JNI extraction.
+- Document tested Android NPU devices, firmware, dispatchers and models, LiteRT-LM NPU packaging for install-time and on-demand feature modules, Hexagon release APK packaging and its forced-exit limitations, and CPU-first llama.cpp guidance for Tensor phones.
+- Studio (the unpublished app in this repository) adds opt-in Android NPU kits for Tensor G6, MediaTek MT6989 and Qualcomm Hexagon, Model Hub fit filters and sorting (including system RAM fit for Hexagon GGUF chat models), and automatic tool calling and opt-in reasoning for Gemma 4 E2B on Tensor G6. Built-in presets and older saved settings keep Think off unless the user has explicitly opted in.
+- Keep default WebGPU bridge assets at `v0.1.96` (unchanged from 0.24.0).
+
+Runtime baseline: native llama.cpp `v1.1.0-6` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0-2` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
+
 ## 0.24.0
 
 - Add `LlamaEngine.getLoadReport()` to report the resolved device, threads, context and typed fallback reasons for the loaded model.
@@ -36,28 +57,4 @@ validate against the exact release tag notes.
 - Keep default WebGPU bridge assets at `v0.1.96` (unchanged from 0.23.0).
 
 Runtime baseline: native llama.cpp `v1.1.0-4` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0-1` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
-
-## 0.23.1
-
-- Block llama.cpp GPU loads on Android when an Imagination PowerVR proprietary Vulkan device is registered, as for Qualcomm: `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU attempts fall back to CPU with a warning.
-- Keep the persistent CPU threadpool for llama.cpp CPU loads, including Android Vulkan fallback. With `llamadart-native` v1.1.0-2, Qwen3.5-0.8B decode on tested Tensor G6 devices rose from about 4 to about 58 tokens/s.
-- Keep the loaded llama.cpp model if `setModelFromFileDescriptor` rejects the load parameters, and reject out-of-range descriptors before truncation. Android Qwen3.5-0.8B descriptor loads keep their multimodal projector on CPU, like path loads.
-- Fix LiteRT-LM chats failing after an assistant turn that contains only thinking.
-- Fix LiteRT-LM GPU loads falling back to CPU or failing when `numberOfThreads` is set. Reject `prefillChunkSize` or `dispatchLibDir` that contradicts an explicit device during load.
-- Keep the published Apple llama.cpp companion `0.23.0` compatible with core `0.23.1`. Upgrade the companion to `0.23.1` to enable the persistent CPU threadpool.
-- Keep default WebGPU bridge assets at `v0.1.96` (unchanged from 0.23.0).
-
-Runtime baseline: native llama.cpp `v1.1.0-2` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
-
-## 0.23.0
-
-- Add `GenerationParams.dryMultiplier`, `dryBase`, `dryAllowedLength`, `dryPenaltyLastN` and `drySequenceBreakers` (DRY repetition penalty) for native llama.cpp, reported by `LlamaEngineCapabilities.samplerControls`; WebGPU and LiteRT-LM reject them. Native llama.cpp rejects a `dryAllowedLength` at or above the DRY window (capped at the context size) and settings that can exhaust a token allow-list with `LlamaArgumentException`, and a failure inside DRY sampler setup becomes `LlamaInferenceException` instead of ending the process (`llamadart-native` v1.1.0-1 and later).
-- Add `LlamaEngine.setModelFromFileDescriptor` to load a single-file GGUF from an open file descriptor without a copy (Android document grants, user-picked iOS/macOS files); it throws `LlamaUnsupportedException` on Windows, the Web, LiteRT-LM and native runtimes older than `llamadart-native` v1.1.0-1.
-- Adopt `llamadart-native` v1.1.0-1 (llama.cpp v1.1.0). Native runtime overrides must now be built from llama.cpp v1.1.0; v1.0.0 builds throw `LlamaUnsupportedException`. On Linux x64, the HIP backend needs ROCm 6.3 or newer.
-- Aligned default WebGPU bridge assets to `v0.1.96` (llama.cpp v1.1.0). Web model loading now recovers after a failed load instead of retiring the core, reads models on demand from OPFS and Cache Storage, uses a 16 MiB tensor read buffer and normalizes GPU-layer settings.
-- Block llama.cpp GPU loads on Android when a Qualcomm proprietary Vulkan device is registered: `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU attempts fall back to CPU with a warning.
-- Unsupported sampler errors now name the tuning fields to reset after disabling XTC, dynamic temperature, or Mirostat.
-- Show backend-reported per-request token counts and timings in the example chat app.
-
-Runtime baseline: native llama.cpp `v1.1.0-1` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
 
