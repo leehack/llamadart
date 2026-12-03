@@ -387,7 +387,9 @@ final class LiteRtLmV1Turn {
   late final NativeCallable<_OwnedCallbackN> _callback;
   Pointer<Void> _proxy = nullptr;
   Pointer<Pointer<Void>> _npuTurn = nullptr;
+  int Function(Pointer<Void>)? _readNpuProgress;
   LiteRtLmNpuTurnPlacement? _npuPlacement;
+  bool _npuParticipating = false;
   Pointer<Utf8> _message = nullptr;
   Pointer<Utf8> _extraContext = nullptr;
   bool _cancelled = false;
@@ -450,6 +452,7 @@ final class LiteRtLmV1Turn {
     final runtime = _conversation._runtime;
     if (runtime._activeNpuPlacement != null) {
       final library = runtime._library;
+      _readNpuProgress = runtime._readNpuTurnProgress;
       _npuTurn = calloc<Pointer<Void>>();
       _npuTurn.value = library
           .lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
@@ -513,6 +516,10 @@ final class LiteRtLmV1Turn {
           );
         }
         if (chunk != nullptr && !_cancelled && _error == null) {
+          if (!isFinal && _npuTurn != nullptr && !_npuParticipating) {
+            // Read on the owning isolate, before _finish can delete the handle.
+            _npuParticipating = _readNpuProgress?.call(_npuTurn.value) == 1;
+          }
           _chunks.add(chunk.toDartString());
         }
       }

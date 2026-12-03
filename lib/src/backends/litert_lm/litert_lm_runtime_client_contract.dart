@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/model_params.dart';
@@ -168,6 +170,18 @@ abstract interface class LiteRtLmRuntimeClientContract {
 abstract interface class LiteRtLmNpuPlacementClient {
   /// The latest preflight and send observation for an NPU request.
   LiteRtLmNpuPlacementReport? get npuPlacement;
+}
+
+/// Optional progress bound to a single generation stream, including when its
+/// events are queued after the native turn handle has been released.
+final class LiteRtLmNpuTurnProgressStream extends StreamView<String> {
+  /// Wraps the output and its per-turn participation observation.
+  LiteRtLmNpuTurnProgressStream(super.stream, this._participating);
+
+  final bool Function() _participating;
+
+  /// Whether the runtime observed NPU participation during generation.
+  bool get npuTurnParticipating => _participating();
 }
 
 /// Reads placement from clients that implement the optional observation.

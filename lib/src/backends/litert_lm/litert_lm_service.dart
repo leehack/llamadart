@@ -631,27 +631,21 @@ class LiteRtLmService {
         .toList(growable: false);
     final sw = Stopwatch()..start();
     try {
-      final stream = _applyStopSequences(
-        _verifyNpuTurn(
-          client,
-          backend,
-          client.generate(
-            rawPrompt,
-            maxOutputTokens: params.maxTokens,
-            repetitionPenalty: controls.repetitionPenalty,
-            presencePenalty: controls.presencePenalty,
-          ),
+      final stream = _streamGenerationOutput(
+        client,
+        backend,
+        client.generate(
+          rawPrompt,
+          maxOutputTokens: params.maxTokens,
+          repetitionPenalty: controls.repetitionPenalty,
+          presencePenalty: controls.presencePenalty,
         ),
         stopSequences,
-        onStop: cancelGeneration,
       );
       await for (final chunk in stream) {
-        if (_cancelRequested) {
-          break;
-        }
+        if (_cancelRequested) break;
         yield chunk;
       }
-      _lastGenerationLimit = _generationLimitOf(client);
     } finally {
       sw.stop();
       try {
@@ -994,39 +988,29 @@ class LiteRtLmService {
     final sw = Stopwatch()..start();
     var outputStarted = false;
     try {
-      final stream = _applyStopSequences(
-        _verifyNpuTurn(
-          client,
-          backend,
-          client
-              .generateMessageJson(
-                activeMessageJson,
-                jsonSchema: jsonSchema,
-                visualTokenBudget: maxNumImages == null
-                    ? null
-                    : client.resolveDefaultVisualTokenBudget(
-                        _gemma4DefaultVisualTokenBudget,
-                      ),
-                maxOutputTokens: params.maxTokens,
-                repetitionPenalty: controls.repetitionPenalty,
-                presencePenalty: controls.presencePenalty,
-                thinkingTokenBudget: controls.thinkingTokenBudget,
-              )
-              .map((chunk) {
-                outputStarted = true;
-                return chunk;
-              }),
+      final stream = _streamGenerationOutput(
+        client,
+        backend,
+        client.generateMessageJson(
+          activeMessageJson,
+          jsonSchema: jsonSchema,
+          visualTokenBudget: maxNumImages == null
+              ? null
+              : client.resolveDefaultVisualTokenBudget(
+                  _gemma4DefaultVisualTokenBudget,
+                ),
+          maxOutputTokens: params.maxTokens,
+          repetitionPenalty: controls.repetitionPenalty,
+          presencePenalty: controls.presencePenalty,
+          thinkingTokenBudget: controls.thinkingTokenBudget,
         ),
         stopSequences,
-        onStop: cancelGeneration,
+        onSourceChunk: () => outputStarted = true,
       );
       await for (final chunk in stream) {
-        if (_cancelRequested) {
-          break;
-        }
+        if (_cancelRequested) break;
         yield chunk;
       }
-      _lastGenerationLimit = _generationLimitOf(client);
     } on StateError catch (error, stackTrace) {
       _throwSendFailure(
         error,
@@ -1968,20 +1952,67 @@ class LiteRtLmService {
     );
   }
 
-  Stream<String> _verifyNpuTurn(
+  Stream<List<int>> _streamGenerationOutput(
     LiteRtLmRuntimeClientContract client,
     String backend,
     Stream<String> source,
+    List<String> stopSequences, {
+    void Function()? onSourceChunk,
+  }) async* {
+    final npu = backend == liteRtLmNpuBackend;
+    final progress = npu && source is LiteRtLmNpuTurnProgressStream
+        ? source
+        : null;
+    final observed = onSourceChunk == null
+        ? source
+        : source.map((chunk) {
+            onSourceChunk();
+            return chunk;
+          });
+    var stopped = false;
+    final output = _applyStopSequences(
+      npu ? _verifyNpuTurn(client, observed, progress) : observed,
+      stopSequences,
+      drainAfterStop: () {
+        stopped = true;
+        // Cancellation would lose terminal placement for an early NPU reply.
+        if (progress?.npuTurnParticipating ?? false) return true;
+        cancelGeneration();
+        return false;
+      },
+    );
+    await for (final chunk in output) {
+      yield chunk;
+    }
+    _lastGenerationLimit = stopped ? null : _generationLimitOf(client);
+  }
+
+  Stream<String> _verifyNpuTurn(
+    LiteRtLmRuntimeClientContract client,
+    Stream<String> source,
+    LiteRtLmNpuTurnProgressStream? progress,
   ) {
-    if (backend != liteRtLmNpuBackend) return source;
-    final held = <String>[];
+    List<String>? held = <String>[];
     var failed = false;
     return source.transform(
       StreamTransformer.fromHandlers(
-        handleData: (chunk, _) => held.add(chunk),
+        handleData: (chunk, sink) {
+          if (failed || _cancelRequested) return;
+          if (held case final buffered?) {
+            if (!(progress?.npuTurnParticipating ?? false)) {
+              buffered.add(chunk);
+              return;
+            }
+            for (final previous in buffered) {
+              sink.add(previous);
+            }
+            held = null;
+          }
+          sink.add(chunk);
+        },
         handleError: (error, stack, sink) {
           failed = true;
-          held.clear();
+          held?.clear();
           sink.addError(error, stack);
         },
         handleDone: (sink) {
@@ -1993,8 +2024,10 @@ class LiteRtLmService {
                 client.reportedNpuPlacement?.turn ??
                     LiteRtLmNpuTurnPlacement.none,
               );
-              for (final chunk in held) {
-                sink.add(chunk);
+              if (held case final buffered?) {
+                for (final chunk in buffered) {
+                  sink.add(chunk);
+                }
               }
             } on LlamaUnsupportedException catch (error, stack) {
               sink.addError(error, stack);
@@ -2009,7 +2042,7 @@ class LiteRtLmService {
   Stream<List<int>> _applyStopSequences(
     Stream<String> source,
     List<String> stopSequences, {
-    required void Function() onStop,
+    required bool Function() drainAfterStop,
   }) async* {
     if (stopSequences.isEmpty) {
       await for (final chunk in source) {
@@ -2029,6 +2062,7 @@ class LiteRtLmService {
     var stopped = false;
 
     await for (final chunk in source) {
+      if (stopped) continue;
       pending += chunk;
       final stopIndex = _firstStopIndex(pending, stopSequences);
       if (stopIndex >= 0) {
@@ -2037,8 +2071,8 @@ class LiteRtLmService {
           yield utf8.encode(allowed);
         }
         stopped = true;
-        onStop();
-        break;
+        if (!drainAfterStop()) break;
+        continue;
       }
 
       final emitLength = pending.length - keepChars;

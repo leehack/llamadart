@@ -158,6 +158,7 @@ final class LiteRtLmV1Runtime {
   ];
 
   final DynamicLibrary _library;
+  late final _readNpuTurnProgress = liteRtLmNpuTurnProgressReader(_library);
   final LiteRtLmV1CreateRunner _createRunner;
   LiteRtLmNativeSettlement _creationSettlement =
       LiteRtLmNativeSettlement.settled;

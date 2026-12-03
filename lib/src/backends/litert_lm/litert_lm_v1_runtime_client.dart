@@ -557,7 +557,7 @@ final class LiteRtLmV1RuntimeClient
     );
     late final StreamController<String> controller;
     final settled = Completer<void>();
-    final held = npu == null ? null : <String>[];
+    var held = npu == null ? null : <String>[];
     controller = StreamController<String>(
       onCancel: () async {
         turn.cancel();
@@ -568,11 +568,18 @@ final class LiteRtLmV1RuntimeClient
       try {
         await for (final raw in turn.chunks) {
           final text = assembler.add(_canonicalResponse(raw));
+          if (held case final buffered? when turn._npuParticipating) {
+            for (final chunk in buffered) {
+              controller.add(chunk);
+            }
+            held = null;
+          }
           if (text.isNotEmpty) {
-            if (held == null) {
+            final buffer = held;
+            if (buffer == null) {
               controller.add(text);
             } else {
-              held.add(text);
+              buffer.add(text);
             }
           }
         }
@@ -599,13 +606,15 @@ final class LiteRtLmV1RuntimeClient
       final cancelled =
           turn._cancelled ||
           turn.finishReason == LiteRtLmFinishReason.cancelled;
-      if (held != null && failure == null && !cancelled) {
+      if (npu != null && failure == null && !cancelled) {
         try {
           requireLiteRtLmNpuParticipation(
             turn._npuPlacement ?? LiteRtLmNpuTurnPlacement.none,
           );
-          for (final text in held) {
-            controller.add(text);
+          if (held case final buffered?) {
+            for (final text in buffered) {
+              controller.add(text);
+            }
           }
         } on LlamaUnsupportedException catch (error, stack) {
           failure = error;
@@ -617,7 +626,7 @@ final class LiteRtLmV1RuntimeClient
       }
       if (failure case final error?) {
         controller.addError(error, failureStack);
-      } else if (held == null || !cancelled) {
+      } else if (npu == null || !cancelled) {
         final tail = assembler.flush();
         if (tail.isNotEmpty) controller.add(tail);
       }
@@ -626,6 +635,12 @@ final class LiteRtLmV1RuntimeClient
       settled.complete();
       await controller.close();
     }());
+    if (turn._readNpuProgress != null) {
+      return LiteRtLmNpuTurnProgressStream(
+        controller.stream.where((_) => !turn._cancelled),
+        () => turn._npuParticipating,
+      );
+    }
     return controller.stream;
   }
 

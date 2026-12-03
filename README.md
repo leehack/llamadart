@@ -213,9 +213,11 @@ the LiteRT-LM vendor dispatcher in the app's extracted native library directory.
 before downloading a compatible compiled bundle. The pinned litert-lm-native
 runtime provides this ABI. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
-turn's observed participation. An explicit NPU turn releases output after
-participation is confirmed. For GGUF on Android arm64, experimental Qualcomm
-Hexagon HTP ships as an opt-in sidecar in `llamadart-native v1.1.0-6`. Select
+turn's observed participation. The bundled runtime streams explicit NPU output
+once it observes participation and still verifies placement at completion.
+Runtimes without progress ABI 1 hold output until completion. For GGUF on Android
+arm64, experimental Qualcomm Hexagon HTP ships as an opt-in sidecar in
+`llamadart-native v1.1.0-6`. Select
 `hexagon` in `llamadart_native_backends`, then use
 `ComputeDevice.npu` with extracted DSP skeletons and `hexagon-assets.json` passed
 via `ModelParams.hexagonAssetsDir`. `probeLlamaCppHexagon()` requires extracted
@@ -274,7 +276,7 @@ Current default runtime pins:
 | Runtime | Pin |
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.0-6` |
-| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0-1` |
+| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0-2` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.96` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
 
@@ -291,8 +293,8 @@ llamadart-native `v1.0.0-4` or a WebGPU bridge core reporting
 Native LiteRT-LM uses a lazy ABI-aware client for direct calls, services and
 speech. The public selector admits legacy runtimes and C API 1.0.x and 1.1.x.
 It refuses unknown or future versions before engine calls. The pin is published native
-[v0.20.0-1](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0-1)
-(owner `fe03d1ea` / upstream `95df4c2a`). It uses C API 1.1.0
+[v0.20.0-2](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0-2)
+(owner `c30a2423` / upstream `95df4c2a`). It uses C API 1.1.0
 and links LiteRT and the GPU accelerators into the runtime. The selected loader
 requires macOS 14+ before owned library loads, including legacy libraries and
 custom paths. Web LiteRT-LM uses `@litert-lm/core@0.20.0`; through

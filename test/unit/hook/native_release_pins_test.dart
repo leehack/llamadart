@@ -127,11 +127,11 @@ void main() {
     expect(liteRtLmVersion, liteRtLmReleaseTag.substring(1));
   });
 
-  test('LiteRT-LM SwiftPM targets match the v0.20.0-1 manifest', () {
+  test('LiteRT-LM pins match the published owner manifest', () {
     final manifest =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_20_0_1_manifest.json',
+                'test/fixtures/native/litert_lm_v0_20_0_2_manifest.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;

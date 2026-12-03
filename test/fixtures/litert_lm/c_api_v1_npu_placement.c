@@ -7,6 +7,9 @@
 static int preflights, observations, live_turns;
 static int32_t compatibility = 1, settlement = 1, turn_result = 1;
 static int preflight_status;
+static int progress_reads, terminal_reads;
+static int32_t participating;
+static const void *progress_turn;
 
 void fixture_npu_preflight(int32_t c, int32_t s, int status) {
   compatibility = c;
@@ -15,9 +18,17 @@ void fixture_npu_preflight(int32_t c, int32_t s, int status) {
 }
 
 void fixture_npu_turn_result(int32_t result) { turn_result = result; }
+void fixture_npu_participating(int32_t value) { participating = value; }
 int fixture_npu_preflights(void) { return preflights; }
 int fixture_npu_observations(void) { return observations; }
 int fixture_npu_live_turns(void) { return live_turns; }
+int fixture_npu_progress_reads(void) { return progress_reads; }
+int fixture_npu_terminal_reads(void) { return terminal_reads; }
+void fixture_npu_stream_error(void) {
+  assert(active);
+  borrowed_chunk chunk = {.error = "fixture stream failure", .final = true};
+  receiver(receiver_data, &chunk);
+}
 
 int32_t litert_lm_native_npu_abi_version(void) { return NPU_ABI; }
 
@@ -55,6 +66,8 @@ int litert_lm_native_npu_send_stream(void *turn, void *conversation,
                                    chunk_callback callback, void *data) {
   assert(!*(int *)turn);
   *(int *)turn = 1;
+  progress_turn = turn;
+  participating = 0;
   ++observations;
   return litert_lm_conversation_send_message_stream(
       conversation, message, context, options, callback, data);
@@ -63,7 +76,22 @@ int litert_lm_native_npu_send_stream(void *turn, void *conversation,
 #ifndef OMIT_NPU_READ
 int32_t litert_lm_native_npu_turn_read(const void *turn) {
   assert(*(const int *)turn && drained && !active);
+  ++terminal_reads;
   return turn_result;
+}
+#endif
+
+#if defined(NPU_PROGRESS_ABI) && !defined(OMIT_NPU_PROGRESS_VERSION)
+int32_t litert_lm_native_npu_turn_progress_abi_version(void) {
+  return NPU_PROGRESS_ABI;
+}
+#endif
+
+#if defined(NPU_PROGRESS_ABI) && !defined(OMIT_NPU_PARTICIPATING)
+int32_t litert_lm_native_npu_turn_participating(const void *turn) {
+  assert(turn && turn == progress_turn && live_turns == 1 && active);
+  ++progress_reads;
+  return participating;
 }
 #endif
 
@@ -71,6 +99,7 @@ void litert_lm_native_npu_turn_delete(void **turn) {
   assert(!active);
   if (*turn) {
     --live_turns;
+    progress_turn = NULL;
     free(*turn);
     *turn = NULL;
   }

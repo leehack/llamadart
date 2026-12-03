@@ -72,7 +72,9 @@ a compatible Android arm64 device and model, and one vendor dispatcher in the
 app's extracted native library directory. The pinned runtime provides this
 ABI. Call `probeLiteRtLmNpuDispatch()` before downloading the model. An older custom runtime, initialization without admission, or a
 completed turn without confirmed participation throws
-`LlamaUnsupportedException`.
+`LlamaUnsupportedException`. With turn-progress ABI 1 (`v0.20.0-2`), the chat
+stream yields text after observed NPU participation. Await the stream to
+completion to receive the terminal placement result or error.
 
 ## Package the OpenVINO sidecar on Linux x64
 

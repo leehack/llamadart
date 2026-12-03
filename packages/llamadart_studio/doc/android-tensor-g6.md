@@ -60,8 +60,9 @@ by `What is 2 + 2? Reply with just the number.` Capture successful vendor-call
 deltas correlated to each Studio turn and the owner placement evidence. Zero
 completed calls or unknown placement fails qualification. Read the latest-turn
 placement in the Inspector's Hardware tab. **TPU participated** confirms some
-completed TPU work and leaves CPU partition coverage unknown. Studio shows the
-reply after the runtime confirms participation at the end of the turn. The
+completed TPU work and leaves CPU partition coverage unknown. Studio streams
+text after the runtime observes participation with turn-progress ABI 1.
+Otherwise the reply appears after terminal verification. The
 composer and Inspector explain that tools and reasoning need a compatible CPU
 or GPU model. Repeat after reload and cancellation. Run missing-dispatch and
 mismatched-device controls on separately approved candidates and devices.

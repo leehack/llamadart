@@ -64,7 +64,7 @@ void main() {
   for (final (model, label) in [
     (
       CuratedModelCatalog.tensorG6Gemma,
-      'Running on NPU. The reply appears when the turn completes.',
+      'Running on NPU. The reply may be held until the turn completes.',
     ),
     (CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!, 'Evaluating prompt...'),
   ]) {
