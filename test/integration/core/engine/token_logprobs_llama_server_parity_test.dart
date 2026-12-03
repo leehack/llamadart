@@ -15,10 +15,22 @@ import 'package:test/test.dart';
 ///
 /// Set `LLAMADART_LOGPROBS_MODEL` to a small instruct GGUF, such as
 /// `qwen2.5-1.5b-instruct-q4_k_m.gguf`, and put `llama-server` on `PATH` or
-/// name it in `LLAMA_SERVER`. Both sides must run on the same kind of device,
-/// the host's default: quantized logits differ by about 0.1 nat between CPU
-/// and GPU kernels, and on macOS arm64 between the llamadart CPU runtime and
-/// stock llama.cpp, so the tolerance only holds for GPU against GPU.
+/// name it in `LLAMA_SERVER`. Both sides must run on the same kind of device
+/// (the host's default) because quantized logits differ by about 0.1 nat
+/// between CPU and GPU kernels.
+///
+/// On macOS arm64, llamadart-native carry 0008 uses ARM FP16 arithmetic for
+/// eligible `MUL_MAT` operations with an F16 left operand by rounding the
+/// F32 right operand to F16. With Q4 weights and flash attention off, this
+/// affects attention matmuls using the F16 KV cache and explains the roughly
+/// 0.13 nat mean difference from stock llama.cpp in the maintainer's retest.
+///
+/// For macOS arm64 CPU parity, use a portable `llama-server` built from the
+/// same pinned llama.cpp commit with the llamadart-native patch series,
+/// including carry 0008. In the [maintainer's retest on #2322](https://github.com/leehack/llamadart/issues/2322#issuecomment-7284190495),
+/// the portable build with carry 0008 differed by 0.0004 nat at most and
+/// matched all 15 top-five ranks. The native owner's `docs/parity_tools.md`
+/// documents verified parity only for macOS arm64 Metal.
 void main() {
   final model = Platform.environment['LLAMADART_LOGPROBS_MODEL'];
   final binary = Platform.environment['LLAMA_SERVER'] ?? 'llama-server';
