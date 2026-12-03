@@ -46,6 +46,37 @@ document LiteRT-LM compatibility. If both GGUF and `.litertlm` variants exist,
 see [Choosing llama.cpp or LiteRT-LM](../guides/backend-selection) before
 treating them as equivalent artifacts.
 
+### GPT-OSS MXFP4 conversion provenance
+
+Older `llama.cpp` converters could successfully write a GPT-OSS GGUF with
+incorrect MXFP4 expert weights when the Safetensors shard layout changed the
+order in which blocks and scales were read. The fix pairs them by layer and
+projection. The upstream PR reports element-by-element checks of dequantized
+`down_proj` and `gate_up_proj` expert tensors across shard layouts. In the
+original `down_proj` probe, the fix reduced the mismatch from 4,096 of 4,096
+elements to zero. A successful conversion or load alone does not establish
+tensor parity. See
+[llama.cpp #32546](https://github.com/ggml-org/llama.cpp/pull/32546).
+
+- For new conversions, choose a converter containing commit
+  [`ae2b404f`](https://github.com/ggml-org/llama.cpp/commit/ae2b404f082d8d10d97309a343ac1d571c04c5c4),
+  first included in [`b12907`](https://github.com/ggml-org/llama.cpp/releases/tag/b12907).
+- Reconvert existing GGUFs only when they are known or suspected to have been
+  produced by an affected converter from an affected shard layout. Record
+  missing provenance as unknown. Unknown provenance alone does not establish
+  that an artifact contains incorrect weights. The fix applies at conversion
+  time, so upgrading the runtime cannot repair existing GGUF bytes.
+- Keep the original checkpoint repository and exact revision, its shard
+  layout, the converter commit and options, and the SHA-256 of each output
+  GGUF file or shard. For a replacement you plan to recommend, verify the exact
+  GGUF bytes and record a load and behavior check on a representative
+  supported Dart backend.
+
+The runnable examples and built-in presets contain no GPT-OSS GGUF entry.
+GPT-OSS template and parser fixtures do not identify model weights, so they
+provide no checkpoint revision, converter revision or known-good GGUF digest.
+See [llamadart #2582](https://github.com/leehack/llamadart/issues/2582).
+
 ## Understanding Quantization
 
 GGUF models usually ship at several quantization levels, denoted by tags like
