@@ -2043,6 +2043,32 @@ void main() {
       ),
     ];
 
+    test('native tool accounting keeps a rejected tool turn as an error', () {
+      String render({required bool liteRtLmToolParts}) =>
+          renderPlainChatTemplatePrompt(
+            templateSource: gemma2,
+            templateName: 'bundle template',
+            messages: messages,
+            metadata: const {'tokenizer.ggml.bos_token': ''},
+            liteRtLmToolParts: liteRtLmToolParts,
+          );
+
+      expect(
+        render(liteRtLmToolParts: false),
+        contains('<start_of_turn>user\n{\n  "tool_response":'),
+      );
+      expect(
+        () => render(liteRtLmToolParts: true),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (error) => error.message,
+            'message',
+            contains('Conversation roles must alternate'),
+          ),
+        ),
+      );
+    });
+
     for (final choice in ToolChoice.values) {
       test('sends the result as a user turn with tool_choice '
           '${choice.name}', () {
@@ -2084,6 +2110,85 @@ void main() {
         );
       });
     }
+  });
+
+  group('native tool accounting', () {
+    test('keeps assistant text as a string in a typed-content template', () {
+      const template =
+          '{% for message in messages %}'
+          '{% if message.tool_calls %}'
+          '{% if message.content is string %}{{ message.content }}{% endif %}'
+          '{% for call in message.tool_calls %}{{ call.function.name }}'
+          '{% endfor %}'
+          '{% else %}'
+          '{% for part in message.content %}{{ part.text }}{% endfor %}'
+          '{% endif %}'
+          '{% endfor %}';
+      final rendered = renderPlainChatTemplatePrompt(
+        templateSource: template,
+        templateName: 'bundle template',
+        messages: const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Weather?'),
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.assistant,
+            content: [
+              LlamaTextContent('Checking.'),
+              LlamaToolCallContent(
+                name: 'get_weather',
+                arguments: {'city': 'Paris'},
+                rawJson: '{"city":"Paris"}',
+              ),
+            ],
+          ),
+        ],
+        metadata: const {},
+        liteRtLmToolParts: true,
+      );
+
+      expect(rendered, 'Weather?Checking.get_weather');
+    });
+
+    test('rejects tool media that native tool parts cannot represent', () {
+      const template =
+          '{% for message in messages %}'
+          '{% if message.content is string %}{{ message.content }}'
+          '{% else %}{% for part in message.content %}'
+          "{% if part.type == 'tool_response' %}{{ part.response }}"
+          '{% else %}{{ part.text }}{% endif %}'
+          '{% endfor %}{% endif %}'
+          '{% endfor %}';
+      String render({required bool liteRtLmToolParts}) =>
+          renderPlainChatTemplatePrompt(
+            templateSource: template,
+            templateName: 'bundle template',
+            messages: const [
+              LlamaChatMessage.withContent(
+                role: LlamaChatRole.tool,
+                content: [
+                  LlamaToolResultContent(
+                    name: 'get_map',
+                    result: 'Paris map:',
+                    content: [LlamaImageContent(path: '/tmp/map.png')],
+                  ),
+                ],
+              ),
+            ],
+            metadata: const {},
+            liteRtLmToolParts: liteRtLmToolParts,
+          );
+
+      expect(render(liteRtLmToolParts: false), 'Paris map:<__media__>');
+      expect(
+        () => render(liteRtLmToolParts: true),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('rendered 0 media markers for 1 media parts'),
+          ),
+        ),
+      );
+    });
   });
 
   group('ChatTemplateEngine.parse whitespace after content', () {

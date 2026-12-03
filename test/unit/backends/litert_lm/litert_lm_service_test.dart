@@ -1848,6 +1848,49 @@ void main() {
     });
   });
 
+  for (final name in ['gemma-3-1b-it', 'gemma-3n-e2b-it']) {
+    test('$name counts tool output as text in its bundle template', () async {
+      // Gemma 3 templates read the text part emitted by Gemma3DataProcessor.
+      const embedded =
+          '{% for message in messages %}'
+          "{% if message.role == 'tool' %}<tool_outputs>{% endif %}"
+          '{% for part in message.content %}'
+          "{% if part.type == 'text' %}{{ part.text }}{% endif %}"
+          '{% endfor %}'
+          "{% if message.role == 'tool' %}</tool_outputs>{% endif %}"
+          '{% endfor %}';
+      final file = File('${tempDir.path}/$name.litertlm');
+      await file.writeAsBytes(_thinkingBundle(modelType: 1));
+      final service = LiteRtLmService(
+        clientFactory: _FakeLiteRtLmRuntimeClient.new,
+        readBundleChatTemplate: (_) => embedded,
+      );
+      addTearDown(service.dispose);
+      final model = await service.loadModel(
+        file.path,
+        const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.cpu),
+      );
+      final metadata = service.getMetadata(model);
+      final rendered = await ChatTemplateRenderer.render(
+        loadMetadata: () async => metadata,
+        tokenize: (_, {bool addSpecial = true}) async => const [],
+        messages: const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Weather?'),
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(name: 'get_weather', result: 'sunny'),
+            ],
+          ),
+        ],
+        renderRuntimePrompt: true,
+      );
+
+      expect(rendered.prompt, 'Weather?<tool_outputs>sunny</tool_outputs>');
+      expect(metadata, isNot(contains(runtimeToolPartsMetadataKey)));
+    });
+  }
+
   group('renamed Qwen3 thinking', () {
     final qwen3 = kLiteRtLmChatTemplates.singleWhere(
       (item) => item.id == 'qwen3',
@@ -2139,20 +2182,21 @@ void main() {
 
     group('reports the template the runtime renders', () {
       const embedded = '{{ messages[0].content }} EMBEDDED';
-      final cases = <(String, String?, String?)>[
-        // (bundle file, ModelParams.chatTemplate, embedded template)
-        ('Qwen3.5-0.8B_int8.litertlm', null, embedded),
-        ('Qwen3.5-0.8B-VL_int8.litertlm', null, embedded),
-        ('gemma-4-E2B-it.litertlm', null, embedded),
-        ('Qwen2.5-1.5B-Instruct.litertlm', null, embedded),
-        ('gemma-4-E2B-it.litertlm', 'user override', embedded),
-        ('Phi-4-mini.litertlm', 'user override', embedded),
-        ('Qwen3-0.6B.litertlm', null, embedded),
-        ('Qwen3-0.6B.litertlm', 'user override', embedded),
-        ('Qwen3.5-0.8B_int8.litertlm', null, null),
-        ('Phi-4-mini.litertlm', null, embedded),
+      final cases = <(String, String?, String?, bool)>[
+        // (bundle file, ModelParams.chatTemplate, embedded template, tool parts)
+        ('Qwen3.5-0.8B_int8.litertlm', null, embedded, false),
+        ('Qwen3.5-0.8B-VL_int8.litertlm', null, embedded, false),
+        ('gemma-4-E2B-it.litertlm', null, embedded, true),
+        ('gemma-4-E2B-it.litertlm', null, null, false),
+        ('Qwen2.5-1.5B-Instruct.litertlm', null, embedded, false),
+        ('gemma-4-E2B-it.litertlm', 'user override', embedded, true),
+        ('Phi-4-mini.litertlm', 'user override', embedded, false),
+        ('Qwen3-0.6B.litertlm', null, embedded, false),
+        ('Qwen3-0.6B.litertlm', 'user override', embedded, false),
+        ('Qwen3.5-0.8B_int8.litertlm', null, null, false),
+        ('Phi-4-mini.litertlm', null, embedded, false),
       ];
-      for (final (name, override, bundleTemplate) in cases) {
+      for (final (name, override, bundleTemplate, toolParts) in cases) {
         test(
           '$name override=$override embedded=${bundleTemplate != null}',
           () async {
@@ -2190,7 +2234,7 @@ void main() {
               );
               expect(
                 metadata[runtimeToolPartsMetadataKey],
-                family != null && runtime != parsing ? 'true' : isNull,
+                toolParts ? 'true' : isNull,
               );
               expect(metadata['tokenizer.ggml.eos_token'], family?.eosToken);
             } finally {

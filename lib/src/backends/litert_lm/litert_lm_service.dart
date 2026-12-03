@@ -1340,7 +1340,8 @@ class LiteRtLmService {
     metadata['tokenizer.chat_template'] = runtimeTemplate;
     if (runtimeTemplate != parsingTemplate) {
       metadata[parsingChatTemplateMetadataKey] = parsingTemplate;
-      if (routing.family != null) {
+      // Gemma 3 and 3n format tool responses as text before rendering Jinja.
+      if (routing.family?.id == 'gemma4') {
         metadata[runtimeToolPartsMetadataKey] = 'true';
       }
     }

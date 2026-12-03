@@ -211,10 +211,11 @@ than the prompt and token count taken from the parsing template. The parsing
 template still drives streamed output parsing, web LiteRT-LM, and fallback
 prompt rendering when a request cannot use the native conversation path.
 
-For recognized native bundles with separate runtime and parsing templates,
-the runtime render uses native tool call and response shapes when counting
-tokens. `ChatSession` uses that count to decide which completed tool exchanges
-fit in the context window.
+For native Gemma 4 bundles with separate runtime and parsing templates,
+the Dart render of the runtime template uses Gemma 4's tool call and response
+shapes when counting tokens. `ChatSession` uses that count to decide which
+completed tool exchanges fit in the context window. LiteRT-LM formats Gemma 3
+and 3n tool responses as text before passing them to their bundle templates.
 
 For native Qwen3-0.6B, use the corrected
 [LiteRT-LM bundle](https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm)

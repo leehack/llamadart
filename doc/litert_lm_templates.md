@@ -32,12 +32,13 @@ messages, tools, and per-call extra context. The registry still provides the
 format handler used to parse streamed assistant output and to render prompts for
 unsupported or non-native paths.
 
-When a recognized native bundle renders a different template from the one
-llamadart parses with, prompt token accounting uses the native tool message
-shapes. Assistant text stays alongside tool calls with object arguments, and
+When a native Gemma 4 bundle uses separate runtime and parsing templates,
+prompt token accounting passes the tool message shapes that its bundle template
+consumes. Assistant text stays alongside tool calls with object arguments, and
 one tool message holds all its response parts with their original values.
-This lets `ChatSession` budget completed Gemma 4 tool exchanges without
-counting a response block for each character of a result.
+This lets `ChatSession` budget completed tool exchanges without counting a
+response block for each character of a result. LiteRT-LM formats Gemma 3 and
+3n tool responses as text before passing them to their bundle templates.
 
 For Qwen 3 text-only native conversations, llamadart supplies the same canonical
 Jinja template to the native conversation. Older Qwen 3 bundles otherwise render
