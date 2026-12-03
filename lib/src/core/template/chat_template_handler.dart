@@ -65,6 +65,7 @@ abstract class ChatTemplateHandler {
     String mediaMarker = mtmdMediaMarker,
     String? templateSource,
     bool typedContent = true,
+    bool liteRtLmToolParts = false,
   }) {
     final caps = templateSource == null
         ? null
@@ -89,6 +90,7 @@ abstract class ChatTemplateHandler {
             !caps.supportsTypedContent,
         toolResultsAsUser: polyfill,
         toolCallsAsContent: polyfill && !caps.supportsToolCalls,
+        liteRtLmToolParts: liteRtLmToolParts,
       );
     } catch (e, stackTrace) {
       if (toolCallSerialization.isEmpty) rethrow;

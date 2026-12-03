@@ -11,6 +11,7 @@ import 'package:llamadart/backend.dart' as spi;
 import 'package:llamadart/src/backends/backend.dart' as internal;
 import 'package:llamadart/src/backends/litert_lm/litert_lm_backend_web.dart';
 import 'package:llamadart/src/backends/web/web_backend.dart';
+import 'package:llamadart/src/core/engine/chat_template_renderer.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
 import 'package:llamadart/src/core/engine/engine_observer.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -478,6 +479,10 @@ void main() {
       final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
       addTearDown(engine.dispose);
       await engine.loadModelFromUrl('model.litertlm');
+      expect(
+        await engine.getMetadata(),
+        isNot(contains(runtimeToolPartsMetadataKey)),
+      );
       const messages = [
         LlamaChatMessage.fromText(
           role: LlamaChatRole.system,
