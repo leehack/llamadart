@@ -16,11 +16,12 @@ exposes **no way to read it back**, and a bundle that embeds none gets one the
 runtime builds. So the backend has to supply
 `tokenizer.chat_template` itself for metadata, template inspection, Dart-side
 parsing, web generation, and fallback prompt rendering. The native backend
-matches the bundle filename first, then recognizes unnamed Qwen 3 bundles
-from `LlmMetadata.llm_model_type.qwen3` (field 6) or the complete canonical
-Qwen 3 template in `jinja_prompt_template` (field 7). A canonical Qwen 3
-`ModelParams.chatTemplate` override also opts in; arbitrary ChatML/thinking
-markers do not identify a family. Unreadable or unrecognized metadata retains
+matches the bundle filename first. Without a filename match, it recognizes
+Qwen 3 from its model-type declaration or the complete canonical Qwen 3
+template in `jinja_prompt_template` (field 7) or `ModelParams.chatTemplate`.
+It recognizes Gemma 4 from `LlmMetadata.llm_model_type.gemma4` (field 8
+inside the model type in field 6). Arbitrary ChatML and thinking markers
+are insufficient to identify a family. Unreadable or unrecognized metadata retains
 the existing fallback; `ModelParams.chatTemplate` takes precedence over the
 bundle template. Web uses a single-turn passthrough by default; it cannot
 install a conversation template. Runtime content-shape adapters preserve the same rendered prompt for equivalent text inputs.
@@ -185,7 +186,11 @@ See [#901](https://github.com/leehack/llamadart/issues/901) and
 
 1. **Built-in registry** — if the bundle filename matches a known family
    (`kLiteRtLmChatTemplates`), its template is used. Without a filename match,
-   the Qwen 3 declaration or canonical-template match above selects Qwen 3.
+   the Qwen 3 declaration or canonical-template match selects Qwen 3,
+   followed by the Gemma 4 declaration for Gemma 4. Gemma 4 keeps its
+   native bundle template and can use native JSON Schema chat on qualified
+   backends. Schema-constrained thinking also requires a declared reasoning
+   channel and runtime support.
 2. **`ModelParams.chatTemplate` override** — if set, it always wins. This is the
    reliable path for any model, including families not in the registry.
 
@@ -221,9 +226,10 @@ not expose that constraint wiring, so `ToolChoice.required` fails with
 `ToolChoice.none` still disables tool parsing and declarations on both native
 and web paths.
 
-Detection is best-effort and based on the bundle filename. If a bundle is
-renamed or its family isn't listed above, pass the template explicitly via
-`ModelParams.chatTemplate`.
+Choose a filename that identifies the correct family when using a recognized
+family name. Without a matching name, identifying metadata, or a template
+override, the engine treats the reply as plain content. Set
+`ModelParams.chatTemplate` to supply a parsing template explicitly.
 
 The registry is ordered most-specific-first, so `gemma-4` and `gemma-3n` are
 matched before `gemma-3`, and `qwen3` is matched before the Qwen 2.5 rules.

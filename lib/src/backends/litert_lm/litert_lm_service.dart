@@ -1362,22 +1362,18 @@ class LiteRtLmService {
     ).uri.pathSegments.last.toLowerCase().replaceAll('_', '-');
     final filenameTemplate = _resolveBuiltinTemplate(modelName);
     final unnamedTemplate = filenameTemplate == null
-        ? _resolveUnnamedQwen3Template()
+        ? _resolveUnnamedTemplate()
         : null;
     return (
       family: filenameTemplate ?? unnamedTemplate,
       rendersFamilyText:
           RegExp(r'qwen-?3(?:[^.\d]|$)').hasMatch(modelName) ||
-          unnamedTemplate != null,
+          unnamedTemplate?.id == 'qwen3',
     );
   }
 
-  /// Resolves the built-in chat template for [modelName], if any.
-  ///
-  /// `.litertlm` bundles don't expose their chat template through the native
-  /// FFI, so the family is detected from the bundle filename and mapped to one
-  /// of the templates in [kLiteRtLmChatTemplates]. Callers can always override
-  /// the result with [ModelParams.chatTemplate].
+  /// Looks for a built-in template matching the filename [modelName].
+  /// [_templateRouting] handles the metadata fallback.
   LiteRtLmChatTemplate? _resolveBuiltinTemplate(String modelName) {
     final normalized = modelName.toLowerCase().replaceAll('_', '-');
     for (final template in kLiteRtLmChatTemplates) {
@@ -1390,7 +1386,7 @@ class LiteRtLmService {
 
   // Generic ChatML and thinking markers are shared by several Qwen families.
   // Only a family declaration or the complete canonical template opts in.
-  LiteRtLmChatTemplate? _resolveUnnamedQwen3Template() {
+  LiteRtLmChatTemplate? _resolveUnnamedTemplate() {
     final metadata = readLiteRtLmBundleMetadata(_modelPath!);
     final qwen3 = kLiteRtLmChatTemplates.singleWhere(
       (item) => item.id == 'qwen3',
@@ -1400,6 +1396,9 @@ class LiteRtLmService {
         (template != null &&
             template.trimLeft().startsWith(qwen3.template.trim()))) {
       return qwen3;
+    }
+    if (metadata?.isGemma4 == true) {
+      return kLiteRtLmChatTemplates.singleWhere((item) => item.id == 'gemma4');
     }
     return null;
   }

@@ -441,6 +441,7 @@ void main() {
       String name, {
       ModelParams modelParams = params,
       bool reasoningChannel = true,
+      int? modelType,
     }) async {
       client = _FakeLiteRtLmRuntimeClient()
         ..jsonSchemaSupport = true
@@ -452,6 +453,9 @@ void main() {
         readBundleFirstChannel: (_) =>
             reasoningChannel ? (name: 'thought', isReasoning: true) : null,
       );
+      if (modelType != null) {
+        await modelFile.writeAsBytes(_thinkingBundle(modelType: modelType));
+      }
       await service.loadModel(
         (await modelFile.copy('${tempDir.path}/$name')).path,
         modelParams,
@@ -503,6 +507,25 @@ void main() {
         enableThinking: true,
         whileRunning: () => client.generated.add('{}'),
       );
+      expect(client.lastJsonSchema, '{"type":"object"}');
+      expect(client.lastExtraContext?['enable_thinking'], isTrue);
+    });
+
+    test('renamed Gemma 4 admits schema-constrained thinking', () async {
+      final context = await load('download.litertlm', modelType: 8);
+      await service.prepareJsonSchemaChat();
+      expect(client.lastPromptTemplate, isNull);
+      expect(client.lastJsonSchemaConfig, isTrue);
+      expect(service.supportsJsonSchemaChatThinking, isTrue);
+      expect(
+        await generate(
+          context,
+          enableThinking: true,
+          whileRunning: () => client.generated.add('{}'),
+        ),
+        [utf8.encode('{}')],
+      );
+      expect(client.lastPromptTemplate, isNull);
       expect(client.lastJsonSchema, '{"type":"object"}');
       expect(client.lastExtraContext?['enable_thinking'], isTrue);
     });
@@ -1890,6 +1913,96 @@ void main() {
       expect(metadata, isNot(contains(runtimeToolPartsMetadataKey)));
     });
   }
+
+  group('renamed Gemma 4 routing', () {
+    const params = ModelParams(device: ComputeDevice.cpu);
+    final gemma4 = kLiteRtLmChatTemplates.singleWhere(
+      (item) => item.id == 'gemma4',
+    );
+
+    test('keeps the native template and exposes Gemma 4 parsing and '
+        'tool accounting', () async {
+      const embedded = 'BUNDLE: {{ messages }}';
+      await modelFile.writeAsBytes(
+        _thinkingBundle(modelType: 8, template: embedded),
+      );
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(clientFactory: () => client);
+      addTearDown(service.dispose);
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      final metadata = service.getMetadata(model);
+      expect(metadata['tokenizer.chat_template'], embedded);
+      expect(metadata[parsingChatTemplateMetadataKey], gemma4.template);
+      expect(metadata['tokenizer.ggml.bos_token'], '<bos>');
+      expect(metadata['tokenizer.ggml.eos_token'], '<turn|>');
+      expect(metadata[runtimeToolPartsMetadataKey], 'true');
+
+      final pending = service
+          .generateChat(
+            context,
+            const [
+              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+            ],
+            const GenerationParams(maxTokens: 8),
+            enableThinking: true,
+          )
+          .toList();
+      await Future.any([client.generateStarted.future, pending]);
+      client.generated.add('Hello');
+      await client.generated.close();
+      expect(await pending, [utf8.encode('Hello')]);
+      expect(client.lastPromptTemplate, isNull);
+    });
+
+    test('a recognized filename precedes Gemma 4 metadata', () async {
+      final qwen3 = kLiteRtLmChatTemplates.singleWhere(
+        (item) => item.id == 'qwen3',
+      );
+      final file = File('${tempDir.path}/Qwen3-0.6B.litertlm');
+      await file.writeAsBytes(_thinkingBundle(modelType: 8));
+      final service = LiteRtLmService();
+      addTearDown(service.dispose);
+      final model = await service.loadModel(file.path, params);
+      final metadata = service.getMetadata(model);
+      expect(metadata['tokenizer.chat_template'], qwen3.template);
+      expect(metadata, isNot(contains(runtimeToolPartsMetadataKey)));
+    });
+
+    test('forgets Gemma 4 metadata on reload and free', () async {
+      await modelFile.writeAsBytes(_thinkingBundle(modelType: 8));
+      final service = LiteRtLmService();
+      addTearDown(service.dispose);
+      var model = await service.loadModel(modelFile.path, params);
+      expect(
+        service.getMetadata(model)['tokenizer.chat_template'],
+        gemma4.template,
+      );
+
+      await modelFile.writeAsBytes(
+        _thinkingBundle(template: '{{ messages[0].content }}'),
+      );
+      model = await service.loadModel(modelFile.path, params);
+      expect(
+        service.getMetadata(model),
+        isNot(contains('tokenizer.chat_template')),
+      );
+
+      await modelFile.writeAsBytes(_thinkingBundle(modelType: 8));
+      model = await service.loadModel(modelFile.path, params);
+      expect(
+        service.getMetadata(model)['tokenizer.chat_template'],
+        gemma4.template,
+      );
+
+      service.freeModel(model);
+      await modelFile.writeAsBytes(_thinkingBundle(modelType: 1));
+      model = await service.loadModel(modelFile.path, params);
+      final metadata = service.getMetadata(model);
+      expect(metadata, isNot(contains('tokenizer.chat_template')));
+      expect(metadata, isNot(contains(runtimeToolPartsMetadataKey)));
+    });
+  });
 
   group('renamed Qwen3 thinking', () {
     final qwen3 = kLiteRtLmChatTemplates.singleWhere(
@@ -10745,7 +10858,7 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
 
 // FlatBuffers section header plus LlmMetadata protobuf, following LiteRT-LM
 // v0.18.0 schema/core/litertlm_header_schema.fbs and runtime/proto/llm_metadata.proto.
-Uint8List _thinkingBundle({required int modelType, String? template}) {
+Uint8List _thinkingBundle({int? modelType, String? template}) {
   List<int> varint(int value) {
     final bytes = <int>[];
     while (value >= 128) {
@@ -10757,10 +10870,7 @@ Uint8List _thinkingBundle({required int modelType, String? template}) {
 
   final text = template == null ? null : utf8.encode(template);
   final metadata = [
-    0x32,
-    2,
-    (modelType << 3) | 2,
-    0,
+    if (modelType != null) ...[0x32, 2, (modelType << 3) | 2, 0],
     if (text != null) ...[0x3a, ...varint(text.length), ...text],
   ];
   final bytes = Uint8List(136 + metadata.length);
