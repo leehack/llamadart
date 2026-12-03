@@ -13,53 +13,72 @@ import 'package:llamadart_studio_core/llamadart_studio_core.dart';
 import 'studio_widget_test_helpers.dart';
 
 void main() {
-  testWidgets('LiteRT-LM NPU controls explain text-only chat on a phone', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(360, 800));
-    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  for (final (model, toolsAvailable, reason) in [
+    (
+      CuratedModelCatalog.tensorG6Gemma,
+      true,
+      'This NPU model supports tool calling. Choose a compatible CPU or GPU model to use reasoning or JSON Schema.',
+    ),
+    (
+      StudioAndroidNpu.mediaTekModel('/models/mediatek.litertlm'),
+      false,
+      'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.',
+    ),
+  ]) {
+    testWidgets('LiteRT-LM NPU controls for ${model.id} on a phone', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    final inference = FakeInferencePort();
-    await _loadTestDescriptor(inference, CuratedModelCatalog.tensorG6Gemma);
-    final deps = await buildTestDeps(isMobile: true, inferencePort: inference);
-    addTearDown(deps.dispose);
-    await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
-    await tester.pumpAndSettle();
-    await deps.shellController.updateSettings(
-      (s) => s.copyWith(thinkingEnabled: true, toolsEnabled: true),
-    );
-    await tester.pumpAndSettle();
+      final inference = FakeInferencePort();
+      await _loadTestDescriptor(inference, model);
+      final deps = await buildTestDeps(
+        isMobile: true,
+        inferencePort: inference,
+      );
+      addTearDown(deps.dispose);
+      await tester.pumpWidget(LlamadartStudioApp(dependencies: deps));
+      await tester.pumpAndSettle();
+      await deps.shellController.updateSettings(
+        (s) => s.copyWith(thinkingEnabled: true, toolsEnabled: true),
+      );
+      await tester.pumpAndSettle();
 
-    const reason =
-        'This NPU model runs text chat only. Choose a compatible CPU or GPU model to use tools and reasoning.';
-    for (final key in [
-      'composer_toggle_think_chip',
-      'composer_toggle_tools_chip',
-    ]) {
-      final chip = find.byKey(Key(key));
-      await tester.tap(chip);
-      await tester.pump();
-      final settings = deps.shellController.state.settings;
-      expect(settings.thinkingEnabled, isTrue);
-      expect(settings.toolsEnabled, isTrue);
-      expect(tester.widget<InkWell>(chip).onTap, isNull);
-      final tooltip = find.ancestor(of: chip, matching: find.byType(Tooltip));
+      final think = find.byKey(const Key('composer_toggle_think_chip'));
+      final tools = find.byKey(const Key('composer_toggle_tools_chip'));
+      expect(tester.widget<InkWell>(think).onTap, isNull);
+      expect(
+        tester.widget<InkWell>(tools).onTap,
+        toolsAvailable ? isNotNull : isNull,
+      );
+      final tooltip = find.ancestor(of: think, matching: find.byType(Tooltip));
       expect(tester.widget<Tooltip>(tooltip).message, reason);
-    }
-    expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byKey(const Key('toggle_inspector_button')));
-    await tester.pumpAndSettle();
-    for (final tab in ['Sampling', 'Tools']) {
-      await tester.tap(find.widgetWithText(Tab, tab));
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      expect(deps.shellController.state.settings.thinkingEnabled, isTrue);
+      expect(deps.shellController.state.settings.toolsEnabled, !toolsAvailable);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('toggle_inspector_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(Tab, 'Sampling'));
       await tester.pumpAndSettle();
       expect(find.text(reason).hitTestable(), findsOneWidget);
       expect(find.text('Chain-of-Thought Reasoning'), findsNothing);
+
+      await tester.tap(find.widgetWithText(Tab, 'Tools'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(reason).hitTestable(),
+        toolsAvailable ? findsNothing : findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
-    }
-  });
+    });
+  }
 
   for (final (model, label) in [
     (
