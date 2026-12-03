@@ -169,6 +169,17 @@ void main() {
     );
   });
 
+  test('Web GPU fit uses browser limits without GPU telemetry', () async {
+    final hub = await makeHub(
+      isWeb: true,
+      runtime: const StudioRuntimeSnapshot(),
+    );
+    final matching = hub.browseModels(computeDevice: ComputeDevice.gpu);
+    expect(matching, contains(vision));
+    expect(matching, isNot(contains(plain)));
+    expect(matching, isNot(contains(unknown)));
+  });
+
   test('CPU fit uses system RAM instead of the GPU budget', () async {
     final hub = await makeHub();
     expect(
@@ -208,6 +219,7 @@ void main() {
 
       final tensor = await makeHub(
         npu: const StudioAndroidNpu.available('/app/dispatch'),
+        runtime: const StudioRuntimeSnapshot(),
       );
       tensor.setSearchQuery('');
       expect(tensor.browseModels(computeDevice: ComputeDevice.npu), [
@@ -227,19 +239,42 @@ void main() {
       );
       expect(
         hexagon.browseModels(computeDevice: ComputeDevice.npu),
-        unorderedEquals([
-          plain,
-          vision,
-          tools,
-          thinking,
-          local,
-          hybrid,
-          large,
-          unknown,
-        ]),
+        unorderedEquals([plain, vision, tools, thinking, local, hybrid]),
       );
     },
   );
+
+  test(
+    'Hexagon filter excludes GGUF chat models that exceed system RAM',
+    () async {
+      final hub = await makeHub(
+        npu: const StudioAndroidNpu.hexagon(
+          StudioHexagonNpu.available('/app/htp'),
+        ),
+        runtime: const StudioRuntimeSnapshot(
+          systemRamAvailableBytes: 3 * _gib,
+          systemRamTotalBytes: 8 * _gib,
+        ),
+      );
+      hub.setSearchQuery('');
+      final matchingIds = hub
+          .browseModels(computeDevice: ComputeDevice.npu)
+          .map((model) => model.id);
+      expect(matchingIds, contains(CuratedModelCatalog.hexagonQwen3.id));
+      expect(matchingIds, isNot(contains('gemma-4-e2b-it-q4-k-s')));
+      expect(matchingIds, isNot(contains('gemma-4-e4b-it-q4-k-s')));
+    },
+  );
+
+  test('Hexagon GPU telemetry alone does not establish GGUF fit', () async {
+    final hub = await makeHub(
+      npu: const StudioAndroidNpu.hexagon(
+        StudioHexagonNpu.available('/app/htp'),
+      ),
+      runtime: const StudioRuntimeSnapshot(vramTotalBytes: 16 * _gib),
+    );
+    expect(hub.browseModels(computeDevice: ComputeDevice.npu), isEmpty);
+  });
 
   test(
     'category, search, runtime, installed and all capabilities intersect',

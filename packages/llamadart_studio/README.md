@@ -72,8 +72,9 @@ session. Live Hugging Face repository search has its own results.
 GPU diagnostics on native hosts and Studio's browser memory limits on Web.
 **CPU** estimates fit from reported system RAM on native hosts. Models with
 unverified memory fit stay in unfiltered results. **NPU** uses the host's
-verified Android dispatch or Hexagon eligibility for Chat models. Eligibility
-and memory estimates can change with the device, context, and model.
+verified Android dispatch or Hexagon eligibility for Chat models. For Hexagon
+GGUF models, it also requires an estimated fit in reported system RAM.
+Eligibility and memory estimates can change with the device, context, and model.
 
 **Recommended first** keeps host recommendations ahead of catalog
 recommendations, followed by other models. Installed models appear first

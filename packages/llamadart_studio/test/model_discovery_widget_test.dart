@@ -31,6 +31,32 @@ class _SameFilenameStorage extends FakeStoragePort {
 }
 
 void main() {
+  testWidgets('NPU filter tooltip explains the GGUF system RAM check', (
+    tester,
+  ) async {
+    final deps = await buildTestDeps();
+    addTearDown(deps.dispose);
+    await tester.pumpWidget(
+      StudioScope(
+        deps: deps,
+        child: MaterialApp(home: const Scaffold(body: ModelHubWorkspaceView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('model_hub_filter_toggle')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('model_hub_compute_npu')),
+        matching: find.byTooltip(
+          'Eligible Android chat models with a system RAM check for GGUF',
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('360×800 filters remain usable at 1.8× text scale', (
     tester,
   ) async {
