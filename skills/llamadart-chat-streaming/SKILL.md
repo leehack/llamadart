@@ -242,9 +242,8 @@ modalities and speculative strategies before offering them.
   works with Mirostat, and throws
   `LlamaUnsupportedException` with a grammar (including tools or
   `responseFormat`) or a thinking budget. With token bans or runtime
-  suppression, validation accounts for the remaining candidate count,
-  DRY window and temperature. If those bounds cannot guarantee a finite
-  candidate, generation throws `LlamaArgumentException` before decoding.
+  suppression, validation uses the remaining candidate count, DRY window and
+  temperature. It throws `LlamaArgumentException` if no finite candidate is guaranteed.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
 - Native llama.cpp checks candidates progressively for eligible strict grammars
   with >= 131,072 vocab tokens (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw
