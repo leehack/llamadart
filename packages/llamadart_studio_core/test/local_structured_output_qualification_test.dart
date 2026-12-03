@@ -95,6 +95,61 @@ ToolDefinition _studioTool(Future<Object?> Function(ToolParams) handler) =>
       handler: handler,
     );
 
+Future<void> _expectUpstreamPromptParity(
+  String prompt,
+  Map<String, Object?> body,
+) async {
+  final server = Platform.environment['STUDIO_STRUCTURED_UPSTREAM_SERVER'];
+  final source = Platform.environment['STUDIO_STRUCTURED_UPSTREAM_SOURCE'];
+  expect(
+    server,
+    isNotNull,
+    reason: 'Parity requires an operator-started pinned llama-server.',
+  );
+  expect(
+    source,
+    isNotNull,
+    reason: 'Name the exact pinned llama.cpp source used to build the server.',
+  );
+  final pinned = File(
+    '../../tool/testing/llama_cpp_templates.ref',
+  ).readAsStringSync().trim();
+  final actualRef = await Process.run('git', [
+    '-C',
+    source!,
+    'rev-parse',
+    'HEAD',
+  ]);
+  final expectedRef = await Process.run('git', [
+    '-C',
+    source,
+    'rev-parse',
+    '$pinned^{commit}',
+  ]);
+  expect(actualRef.exitCode, 0);
+  expect(expectedRef.exitCode, 0);
+  expect(actualRef.stdout, expectedRef.stdout);
+
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final request = await client.postUrl(
+      Uri.parse(server!).resolve('/apply-template'),
+    );
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode(body));
+    final response = await request.close().timeout(const Duration(seconds: 30));
+    final text = await utf8.decoder.bind(response).join();
+    expect(response.statusCode, 200, reason: text);
+    final oracle = jsonDecode(text) as Map<String, dynamic>;
+    expect(prompt, oracle['prompt']);
+    print(
+      'STUDIO_UPSTREAM_PARITY ${jsonEncode({'sourceCommit': (actualRef.stdout as String).trim(), 'promptSha256': sha256.convert(utf8.encode(prompt)).toString()})}',
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
 void main() {
   group('deterministic Studio adapter structured proof', () {
     late Directory directory;
@@ -788,39 +843,6 @@ void main() {
       test(
         'Studio saved typed history matches pinned upstream apply-template bytes',
         () async {
-          final server =
-              Platform.environment['STUDIO_STRUCTURED_UPSTREAM_SERVER'];
-          final source =
-              Platform.environment['STUDIO_STRUCTURED_UPSTREAM_SOURCE'];
-          expect(
-            server,
-            isNotNull,
-            reason: 'Parity requires an operator-started pinned llama-server.',
-          );
-          expect(
-            source,
-            isNotNull,
-            reason:
-                'Name the exact pinned llama.cpp source used to build the server.',
-          );
-          final pinned = File(
-            '../../tool/testing/llama_cpp_templates.ref',
-          ).readAsStringSync().trim();
-          final actualRef = await Process.run('git', [
-            '-C',
-            source!,
-            'rev-parse',
-            'HEAD',
-          ]);
-          final expectedRef = await Process.run('git', [
-            '-C',
-            source,
-            'rev-parse',
-            '$pinned^{commit}',
-          ]);
-          expect(actualRef.exitCode, 0);
-          expect(expectedRef.exitCode, 0);
-          expect(actualRef.stdout, expectedRef.stdout);
           final tool = McpToolSchemaAdapter.coerceToLegacyToolDefinition(
             _studioTool((_) async => qwenResultPayload),
           );
@@ -876,40 +898,11 @@ void main() {
               },
               {'role': 'user', 'content': 'Use the same values.'},
             ],
-            'tools': [
-              {
-                'type': 'function',
-                'function': {
-                  'name': tool.name,
-                  'description': tool.description,
-                  'parameters': tool.toJsonSchema(),
-                },
-              },
-            ],
+            'tools': [tool.toJson()],
             'add_generation_prompt': true,
             'chat_template_kwargs': {'enable_thinking': false},
           };
-          final client = HttpClient()
-            ..connectionTimeout = const Duration(seconds: 15);
-          try {
-            final request = await client.postUrl(
-              Uri.parse(server!).resolve('/apply-template'),
-            );
-            request.headers.contentType = ContentType.json;
-            request.write(jsonEncode(body));
-            final response = await request.close().timeout(
-              const Duration(seconds: 30),
-            );
-            final text = await utf8.decoder.bind(response).join();
-            expect(response.statusCode, 200, reason: text);
-            final oracle = jsonDecode(text) as Map<String, dynamic>;
-            expect(backend.prompts.last, oracle['prompt']);
-            print(
-              'STUDIO_UPSTREAM_PARITY ${jsonEncode({'sourceCommit': (actualRef.stdout as String).trim(), 'promptSha256': sha256.convert(utf8.encode(backend.prompts.last)).toString()})}',
-            );
-          } finally {
-            client.close(force: true);
-          }
+          await _expectUpstreamPromptParity(backend.prompts.last, body);
         },
       );
 
@@ -941,6 +934,113 @@ void main() {
     tags: const ['local-only'],
     skip: modelPath == null
         ? 'Native qualification pending: explicit STUDIO_STRUCTURED_MODEL is required; this skip is not model evidence.'
+        : false,
+  );
+
+  final hermesModelPath =
+      Platform.environment['STUDIO_STRUCTURED_HERMES_MODEL'];
+  test(
+    'native Studio Hermes JSON narrows required MCP tools and matches upstream',
+    () async {
+      final model = File(hermesModelPath!);
+      expect(model.existsSync(), isTrue);
+      final backend = StructuredRecordingBackend(
+        LlamaBackend.withTextHistory(),
+      );
+      final port = DirectLlamaInferencePort(backend: backend);
+      addTearDown(port.dispose);
+      await _load(port, model.path);
+
+      const prompt = 'Call inspect with answer 7, then tell me the result.';
+      final calls = <(String, Map<String, dynamic>)>[];
+      ToolDefinition mcpTool(String name) =>
+          McpToolSchemaAdapter.toLlamaToolDefinition(
+            McpToolDescriptor(
+              serverId: 'synthetic',
+              serverName: 'Synthetic',
+              name: name,
+              exposedToolName: name,
+              inputSchema: _schema,
+            ),
+            handler: (params) async {
+              calls.add((name, params.raw));
+              return {'answer': 7};
+            },
+          );
+      final inspect = mcpTool('inspect');
+      final alternate = mcpTool('alternate');
+      final rendered = await port.engine.chatTemplate(
+        [
+          const LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: prompt,
+          ),
+        ],
+        tools: [inspect],
+        toolChoice: ToolChoice.required,
+        enableThinking: false,
+        includeTokenCount: false,
+      );
+      expect(rendered.format, ChatFormat.hermes.index);
+
+      final events = await port
+          .streamTurn(
+            StudioTurnRequest(
+              history: [_message('hermes', StudioRole.user, prompt)],
+              settings: _settings,
+              includeBuiltInTools: false,
+              extraTools: [inspect, alternate],
+              requiredToolName: inspect.name,
+            ),
+          )
+          .toList();
+      final params = backend.requests.first;
+      expect(params.grammar, isNotNull);
+      expect(params.grammarLazy, isFalse);
+      String envelope(String arguments, {String name = 'inspect'}) =>
+          '<tool_call>\n{"name":"$name","arguments":$arguments}\n</tool_call>';
+      const valid = '{"answer":7}';
+      final complete = envelope(valid);
+      validateStudioCompiledGrammar(model.path, params.grammar!, {
+        complete: true,
+        envelope(valid, name: 'alternate'): false,
+        envelope('{"answer":8}'): false,
+        envelope('{"answer":"7"}'): false,
+        envelope('{}'): false,
+        envelope('{"answer":7,"extra":true}'): false,
+        complete.replaceFirst('</tool_call>', ''): false,
+        'The answer is 7.': false,
+      });
+      expect(calls, hasLength(1));
+      expect(calls.single.$1, 'inspect');
+      expect(calls.single.$2, {'answer': 7});
+      expect(
+        events
+            .whereType<StudioTurnCompletedEvent>()
+            .single
+            .result
+            .toolInvocations,
+        hasLength(1),
+      );
+      expect(events.whereType<StudioToolAvailabilityEvent>(), isEmpty);
+
+      await _expectUpstreamPromptParity(backend.prompts.first, {
+        'messages': [
+          {'role': 'user', 'content': prompt},
+        ],
+        'tools': [inspect.toJson()],
+        'tool_choice': 'required',
+        'add_generation_prompt': true,
+        'chat_template_kwargs': {'enable_thinking': false},
+      });
+      print(
+        'STUDIO_HERMES_NATIVE ${jsonEncode({'modelSha256': (await sha256.bind(model.openRead()).first).toString(), 'backend': await backend.getBackendName(), 'threads': 2, 'computeDevice': 'cpu'})}',
+      );
+    },
+    tags: const ['local-only'],
+    timeout: const Timeout(Duration(minutes: 3)),
+    skip: hermesModelPath == null
+        ? 'Set STUDIO_STRUCTURED_HERMES_MODEL to a local Hermes JSON GGUF, such as Studio’s pinned Qwen3 0.6B Q4_0.'
         : false,
   );
 }
