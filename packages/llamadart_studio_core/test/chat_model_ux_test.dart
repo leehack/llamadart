@@ -8,10 +8,9 @@ import 'package:test/test.dart';
 import 'studio_test_fakes.dart';
 
 void main() {
-  for (final (model, thinkingEnabled) in [
-    (CuratedModelCatalog.tensorG6Gemma, false),
-    (CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!, true),
-  ]) {
+  const tensor = CuratedModelCatalog.tensorG6Gemma;
+  final cpu = CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
+  for (final (model, thinkingEnabled) in [(tensor, false), (cpu, true)]) {
     test('applies built-in preset tuning for ${model.id}', () async {
       final kv = InMemoryKeyValueStore();
       final shell = StudioShellController(keyValueStore: kv);
@@ -52,6 +51,18 @@ void main() {
         );
         expect(chat.state.activeConversation?.jsonSchema, preset.jsonSchema);
       }
+
+      final selectedModel = model == tensor ? cpu : tensor;
+      await shell.updateSettings(
+        (s) =>
+            s.copyWith(activeModelId: selectedModel.id, thinkingEnabled: false),
+      );
+      await chat.applyPreset(StudioPreset.builtInPresets.first);
+      expect(
+        shell.currentSettings.thinkingEnabled,
+        isFalse,
+        reason: 'While switching from ${model.id} to ${selectedModel.id}',
+      );
 
       await inference.unloadModel();
       await shell.updateSettings(
