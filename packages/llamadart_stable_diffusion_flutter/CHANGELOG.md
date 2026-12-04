@@ -1,3 +1,7 @@
+## Unreleased
+
+- Updated Apple SwiftPM native pin to `leehack/stable-diffusion-native@v0.4.0-2`.
+
 ## 0.25.0
 
 - Require core `0.25.x`. Apple SwiftPM pins `leehack/stable-diffusion-native@v0.4.0-1`.

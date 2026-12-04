@@ -368,6 +368,21 @@ external bool sd_dart_generate_image(
   ffi.Pointer<ffi.Int> num_images_out,
 );
 
+@ffi.Native<
+  ffi.Bool Function(
+    ffi.Pointer<sd_ctx_t>,
+    ffi.Pointer<sd_img_gen_params_t>,
+    ffi.Pointer<ffi.Pointer<sd_image_t>>,
+    ffi.Pointer<ffi.Int>,
+  )
+>()
+external bool sd_dart_generate_image_required_loras_v1(
+  ffi.Pointer<sd_ctx_t> sd_ctx,
+  ffi.Pointer<sd_img_gen_params_t> sd_img_gen_params,
+  ffi.Pointer<ffi.Pointer<sd_image_t>> images_out,
+  ffi.Pointer<ffi.Int> num_images_out,
+);
+
 @ffi.Native<ffi.Int32 Function()>()
 external int sd_dart_gpu_device_count();
 

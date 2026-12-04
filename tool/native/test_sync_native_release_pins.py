@@ -4496,6 +4496,14 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
 
     def test_pins_the_companion_xcframework_from_the_manifest(self) -> None:
         companion = self.add_companion()
+        self.pins.write_text(
+            re.sub(
+                r"const (?:String\? )?stableDiffusionAppleCompanionVersion = [^;]+;",
+                "const stableDiffusionAppleCompanionVersion = '0.0.1';",
+                self.pins.read_text(encoding="utf-8"),
+            ),
+            encoding="utf-8",
+        )
         manifest, release = _sd_fixture("v0.3.0", SD_BUNDLES, xcframework=True)
         result = self.run_sync("v0.3.0", manifest, release)
 
@@ -4506,6 +4514,10 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('let stableDiffusionTag = "v0.3.0"', swift)
         self.assertIn(f'checksum: "{checksum}"', swift)
+        self.assertIn(
+            "const String? stableDiffusionAppleCompanionVersion = null;",
+            self.pins.read_text(encoding="utf-8"),
+        )
         self.assertIn(
             "The Apple SwiftPM manifest pins "
             "`leehack/stable-diffusion-native@v0.3.0`.",
