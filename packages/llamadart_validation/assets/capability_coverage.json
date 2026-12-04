@@ -258,12 +258,13 @@
     },
     {
       "surfaces": [
+        "api:probeLiteRtLmNpuDispatch",
         "matrix:LiteRT-LM NPU placement evidence"
       ],
       "exemption": {
         "id": "litert-lm-npu-placement",
         "issue": "https://github.com/leehack/llamadart/issues/2549",
-        "reason": "Host C fixtures and service/web tests cover dispatch discovery, extraction, collisions, ABI skew, admission, CPU fallback, turn participation, native/web context refusal parity, and Studio host probe gating (#2398). Progress ABI fixtures cover ordered early output, version skew, cancellation and errors, and terminal placement after Dart stop matches on raw and chat paths (#2602). The public probe also checks Google's Tensor firmware floor, and host tests exercise attempt-marker ownership, typed refusals, native creation settlement, and explicit retries (#2555). Studio has a device-targeted app bundle and local bundletool verification for Tensor G6, MediaTek MT6989 and a base-only negative control. MT6989 participated on DDP and failed the semantic checks for the tested responses (#2455). Google Play internal-track delivery and a validation pack for Android NPU placement and process-crash recovery remain pending."
+        "reason": "Host C fixtures and service/web tests cover dispatch discovery, extraction, collisions, ABI skew, admission, CPU fallback, turn participation, native/web context refusal parity, and Studio host probe gating (#2398). Progress ABI fixtures cover ordered early output, version skew, cancellation and errors, and terminal placement after Dart stop matches on raw and chat paths (#2602). The public probe also checks Google's Tensor firmware floor, and host tests exercise attempt-marker ownership, typed refusals, native creation settlement, and explicit retries (#2555). The Tensor path clears the attempt marker when settings validation fails before engine creation, so a retry reports the settings error instead of crash recovery (#2625, #2659). Studio has a device-targeted app bundle and local bundletool verification for Tensor G6, MediaTek MT6989 and a base-only negative control. MT6989 participated on DDP and failed the semantic checks for the tested responses (#2455). Google Play internal-track delivery and a validation pack for Android NPU placement and process-crash recovery remain pending."
       }
     },
     {
@@ -278,6 +279,7 @@
     },
     {
       "surfaces": [
+        "api:collectLlamaRuntimeSetupReport",
         "matrix:Model-free setup report"
       ],
       "exemption": {
@@ -383,6 +385,8 @@
         "api:LlamaEngine.setDartLogLevel",
         "api:LlamaEngine.setLogLevel",
         "api:LlamaEngine.setNativeLogLevel",
+        "api:hasPersistentCacheSensitiveUrlParts",
+        "api:resolveModelContextBatchSizes",
         "capability:EngineCapabilities.backendName",
         "capability:EngineCapabilities.isSupported",
         "capability:EngineCapabilities.unsupportedReason",
@@ -397,6 +401,16 @@
         "id": "configuration-and-diagnostics",
         "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
         "issue": "https://github.com/leehack/llamadart/issues/1196"
+      }
+    },
+    {
+      "surfaces": [
+        "api:estimateImageGenerationMemoryBytes"
+      ],
+      "exemption": {
+        "id": "image-memory-estimation",
+        "issue": "https://github.com/leehack/llamadart/issues/1196",
+        "reason": "Model-free engine tests cover estimates and typed LlamaImageMemoryException refusals (#2547, #2569). verifyImageSettingsEvidence tests also cover legacy schema-v1 refusal receipts. Linux CPU estimate calibration and cross-device memory checks, including Vulkan (#1024), still need a versioned validation pack."
       }
     },
     {
@@ -499,6 +513,7 @@
     },
     {
       "surfaces": [
+        "api:rawTokenLogprobs",
         "capability:LlamaEngineCapabilities.supportsTokenLogprobs",
         "matrix:topLogprobs"
       ],
@@ -526,6 +541,16 @@
     },
     {
       "surfaces": [
+        "matrix:Large-vocabulary strict grammar shortlist"
+      ],
+      "exemption": {
+        "id": "native-large-vocab-strict-grammar-shortlist",
+        "issue": "https://github.com/leehack/llamadart/issues/2444",
+        "reason": "Model-free native tests cover routing from llama_dart_sampler_init_grammar_top_k_p to llama_dart_sampler_init_grammar_top_k and raw grammar, including thinkingBudget and raw-distribution topLogprobs (#2580, #2658). The local CPU gemma4-grammar-sampling row checks Gemma 4 seeded parity against raw grammar and measures latency. Neither structured_output (S01–S08) nor sampler_controls (32k-vocabulary Stories15M) exercises this route. Physical Pixel 11 Pro XL 5-pair A/B qualification remains open on #2444."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Renamed legacy Qwen3 thinking switch"
       ],
       "exemption": {
@@ -536,12 +561,22 @@
     },
     {
       "surfaces": [
+        "matrix:LiteRT-LM bundle model-type routing"
+      ],
+      "exemption": {
+        "id": "litert-bundle-model-type-routing",
+        "issue": "https://github.com/leehack/llamadart/issues/1196",
+        "reason": "Host protobuf and service tests (litert_lm_bundle_template_test.dart and litert_lm_service_test.dart) cover declared bundle families for renamed bundles (#2613, #2641) and precedence over conflicting Gemma 4 filenames (#2647, #2650). Local-only litert_lm_renamed_gemma4_e2e_test.dart and litert_lm_renamed_qwen3_e2e_test.dart exercise real renamed bundles. The locked chat-litert-cpu.json profile lacks renamed and conflicting-filename cases. LiteRT-LM Web uses filename matching only."
+      }
+    },
+    {
+      "surfaces": [
         "capability:LlamaEngineCapabilities.speculativeDecodingStrategies",
         "matrix:Speculative decoding"
       ],
       "exemption": {
         "id": "speculative-decoding",
-        "reason": "The local-only litert-lm-web-speculative scenario covers drafter admission and plain and speculative WebGPU turns against the pinned JS runtime, with bundle and browser identity. See https://github.com/leehack/llamadart/issues/1156. Draft/MTP/ngram strategies need a dedicated pack with target/draft output and memory controls; ordinary text generation is insufficient. Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes. Device evidence for the lift is recorded on the issue, not by a pack. https://github.com/leehack/llamadart/issues/948",
+        "reason": "The local-only litert-lm-web-speculative scenario covers drafter admission and plain and speculative WebGPU turns against the pinned JS runtime, with bundle and browser identity. See https://github.com/leehack/llamadart/issues/1156. Draft/MTP/ngram strategies need a dedicated pack with target/draft output and memory controls; ordinary text generation is insufficient. The native refusal uses LlamaSpeculativeDecodingUnsupportedException. The gemma4-mtp-smoke and llama-cpp-speculative-benchmark rows are local-only. Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes. Device evidence for the lift is recorded on the issue, not by a pack. https://github.com/leehack/llamadart/issues/948",
         "issue": "https://github.com/leehack/llamadart/issues/1196"
       }
     },
@@ -926,22 +961,24 @@
     },
     {
       "surfaces": [
+        "api:probeLlamaCppHexagon",
         "matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)"
       ],
       "exemption": {
         "id": "llama-cpp-hexagon-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2553",
-        "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. Release Flutter device runs observed CPU and HTP0 generation with Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75 and Galaxy S25 Ultra SM8750/v79, and typed refusal on Tensor G4. Forced C process exit can produce fatal signals. Broader model coverage, a versioned validation pack, and crash-free teardown remain open."
+        "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. The resolver verifies both extracted libraries' SHA-256 digests (libllamadart.so and libggml-hexagon.so) before loading the Hexagon sidecar (#2626). Locator tests cover the restored missingHostModule diagnostic (#2636) and a symlinked primary library (#2645). Release Flutter device runs observed CPU and HTP0 generation with Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75 and Galaxy S25 Ultra SM8750/v79, and typed refusal on Tensor G4. Forced C process exit can produce fatal signals. Broader model coverage, a versioned validation pack, and crash-free teardown remain open."
       }
     },
     {
       "surfaces": [
+        "api:probeLlamaCppOpenVino",
         "matrix:llama.cpp OpenVINO NPU (Linux x64, opt-in)"
       ],
       "exemption": {
         "id": "llama-cpp-openvino-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2554",
-        "reason": "Host contracts cover opt-in packaging, exact files and manifest verification, native status and version-skew refusals, GPU exclusion, NPU routing and operation limits. A local Linux x64 CPU-plugin overlay exercises owner FFI open, decode, default-device isolation and cleanup. Intel Lunar Lake and Panther Lake NPU execution and Windows sidecar qualification remain pending on this issue."
+        "reason": "Host contracts cover opt-in packaging, exact files and manifest verification, native status and version-skew refusals, GPU exclusion, NPU routing and operation limits. A local Linux x64 CPU-plugin overlay exercises owner FFI open, decode, default-device isolation and cleanup. The local-only openvino-npu-smoke row requires a physical Intel NPU. Intel Lunar Lake and Panther Lake NPU execution and Windows sidecar qualification remain pending on this issue."
       }
     }
   ]
