@@ -4245,7 +4245,7 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
         tag: str,
         manifest: dict,
         release: dict,
-        *,
+        *extra: str,
         manifest_digest: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         manifest_bytes = json.dumps(manifest).encode("utf-8")
@@ -4277,6 +4277,7 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
                 str(self.release_dir),
                 "--stable-diffusion-tag",
                 tag,
+                *extra,
             ],
             cwd=self.repo_root,
             check=False,
@@ -4493,6 +4494,19 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
                 encoding="utf-8",
             )
         return self.repo_root / package
+
+    def test_a_bumped_companion_version_is_a_non_nullable_const(self) -> None:
+        self.add_companion()
+        manifest, release = _sd_fixture("v0.3.0", SD_BUNDLES, xcframework=True)
+        result = self.run_sync(
+            "v0.3.0", manifest, release, "--bump-companion-versions"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(
+            self.pins.read_text(encoding="utf-8"),
+            r"\nconst stableDiffusionAppleCompanionVersion = '[^']+';",
+        )
 
     def test_pins_the_companion_xcframework_from_the_manifest(self) -> None:
         companion = self.add_companion()

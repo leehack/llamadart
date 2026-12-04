@@ -1284,13 +1284,16 @@ def main() -> int:
             )
             project_doc_dependency_versions[package_root.name] = companion_version
             if swift_text != original_swift_text:
-                first_release = (
-                    f"'{companion_version}'" if args.bump_companion_versions else "null"
+                # Dart's analyzer rejects a nullable type on a non-null const.
+                declaration = (
+                    f"const stableDiffusionAppleCompanionVersion = '{companion_version}';"
+                    if args.bump_companion_versions
+                    else "const String? stableDiffusionAppleCompanionVersion = null;"
                 )
                 pins_text = replace_one(
                     pins_text,
                     r"const (?:String\? )?stableDiffusionAppleCompanionVersion = (?:'[^']+'|null);",
-                    f"const String? stableDiffusionAppleCompanionVersion = {first_release};",
+                    declaration,
                     "native pins Apple SD companion version",
                 )
 
