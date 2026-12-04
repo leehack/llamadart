@@ -131,6 +131,8 @@ dart run skills@ get
 
 To check a desktop setup without a model, run `dart run llamadart:doctor`; see
 [setup report scope](https://llamadart.leehack.com/docs/platforms/diagnose-setup#desktop-setup-report).
+For Dart Web and Flutter Web, call `collectLlamaWebSetupReport()` in the
+[browser](https://llamadart.leehack.com/docs/platforms/diagnose-setup#browser--webgpu-setup-report).
 
 Hosts bundling a Linux Vulkan runtime can preflight the system loader with
 `probeLinuxVulkanUnavailableReason()` from `package:llamadart/backend.dart`;
