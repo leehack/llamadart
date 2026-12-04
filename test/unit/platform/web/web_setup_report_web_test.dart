@@ -1,6 +1,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -44,6 +45,50 @@ void main() {
       expect(gpu['shader_f16'], 'unknown');
       expect(report.adapterLimits.maxBufferSize, isNull);
     });
+  }
+
+  for (final rejects in [false, true]) {
+    test(
+      'reports a pending adapter request before late ${rejects ? 'rejection' : 'resolution'}',
+      () async {
+        _define(globalContext, 'isSecureContext', true.toJS);
+        _define(globalContext, 'crossOriginIsolated', false.toJS);
+        final bridge = (() {}).toJS
+          ..['supportsCorePreflight'] = true.toJS
+          ..['supportsJsBackedModelStaging'] = true.toJS;
+        _define(globalContext, 'LlamaWebGpuBridge', bridge);
+        final pending = Completer<JSAny?>();
+        _define(
+          globalContext['navigator'] as JSObject,
+          'gpu',
+          JSObject()..['requestAdapter'] = (() => pending.future.toJS).toJS,
+        );
+
+        final report = await collectLlamaWebSetupReport();
+        expect(report.webGpuApi, 'present');
+        expect(report.adapter, 'error');
+        expect(report.shaderF16, 'unknown');
+        expect(report.adapterLimits.maxBufferSize, isNull);
+        expect(report.toText(), contains('WEBGPU_ADAPTER_UNAVAILABLE'));
+        expect(report.secureContext, 'true');
+        expect(report.crossOriginIsolated, 'false');
+        expect(report.bridgeGlobal, 'present');
+        expect(report.bridgeCapabilities['supports_core_preflight'], 'true');
+        final snapshot = report.toJson();
+
+        if (rejects) {
+          pending.completeError(StateError('late browser error'));
+        } else {
+          pending.complete(
+            JSObject()
+              ..['limits'] = (JSObject()..['maxBufferSize'] = 268435456.toJS),
+          );
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(report.toJson(), snapshot);
+      },
+      timeout: Timeout(Duration(seconds: 8)),
+    );
   }
 
   for (final supported in [true, false]) {
@@ -141,15 +186,40 @@ void main() {
   test(
     'bridge absence and legacy capabilities produce distinct hints',
     () async {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.missing));
       _define(globalContext, 'LlamaWebGpuBridge', null);
+      final missing = await collectLlamaWebSetupReport();
+      expect(missing.bridgeGlobal, 'missing');
       expect(
-        (await collectLlamaWebSetupReport()).toText(),
-        contains('BRIDGE_NOT_LOADED'),
+        missing.toText(),
+        allOf(
+          contains('BRIDGE_NOT_LOADED: window.LlamaWebGpuBridge is absent.'),
+          contains('after bootstrap settles'),
+          contains('bridgeScriptUrl'),
+          contains('dart run llamadart:web_setup'),
+        ),
       );
       _define(globalContext, 'LlamaWebGpuBridge', (() {}).toJS);
       final legacy = await collectLlamaWebSetupReport();
       expect(legacy.bridgeCapabilities.values, everyElement('unknown'));
       expect(legacy.toText(), contains('BRIDGE_CAPABILITIES_LIMITED'));
+    },
+  );
+
+  test(
+    'reports limited bridge flags when only core preflight exists',
+    () async {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.missing));
+      final bridge = (() {}).toJS..['supportsCorePreflight'] = true.toJS;
+      _define(globalContext, 'LlamaWebGpuBridge', bridge);
+
+      final report = await collectLlamaWebSetupReport();
+      expect(report.bridgeCapabilities['supports_core_preflight'], 'true');
+      expect(
+        report.bridgeCapabilities['supports_js_backed_model_staging'],
+        'unknown',
+      );
+      expect(report.toText(), contains('BRIDGE_CAPABILITIES_LIMITED'));
     },
   );
 

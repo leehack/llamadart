@@ -19,9 +19,12 @@ in the llamadart-getting-started and llamadart-chat-streaming skills.
 
 ## Check browser setup
 
-Call `collectLlamaWebSetupReport()` on the affected page after bridge bootstrap.
+Call `collectLlamaWebSetupReport()` on the affected page after bridge bootstrap
+settles. A missing bridge global is expected before an app's lazy
+`bridgeScriptUrl` loader runs.
 It reports adapter and shared Wasm memory prerequisites, static bridge flags,
-fixed remediation hints, and URL override presence. Use `jsonEncode` with
+fixed remediation hints, and URL override presence. An adapter request that
+times out is reported as `adapter: error`. Use `jsonEncode` with
 `toJson()` for schema 1. Loaded bridge version and memory mode are unknown.
 Core startup, served files, LiteRT-LM Web and inference remain unchecked.
 
