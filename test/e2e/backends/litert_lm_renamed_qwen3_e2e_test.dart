@@ -34,6 +34,7 @@ void main() {
           expect(readLiteRtLmBundleMetadata(link.path), (
             chatTemplate: null,
             isQwen3: false,
+            isGemma4: false,
           ));
           await engine.loadModel(
             link.path,
