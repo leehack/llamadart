@@ -99,6 +99,13 @@ final List<BridgeTagPin> bridgeTagPins = <BridgeTagPin>[
     ),
   ),
   BridgeTagPin(
+    'lib/src/core/diagnostics/web_setup_report.dart',
+    RegExp(
+      r"^const String expectedWebBridgeAssetsTag = '(v\d+\.\d+\.\d+)';$",
+      multiLine: true,
+    ),
+  ),
+  BridgeTagPin(
     'lib/src/web_setup/web_bridge_setup.dart',
     RegExp(
       r"^const String webBridgeAssetsTag = '(v\d+\.\d+\.\d+)';$",

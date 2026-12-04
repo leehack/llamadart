@@ -1,6 +1,6 @@
 ---
 title: Diagnose setup
-description: Collect a model-free setup report with llamadart:doctor, or probe one native runtime with llamadart:doctor_native, and read their exit codes.
+description: Collect model-free desktop and browser setup reports, or probe one native runtime with llamadart:doctor_native.
 ---
 
 Two model-free desktop commands report what a llamadart setup looks like before
@@ -63,11 +63,52 @@ logs are excluded. Remediation uses fixed codes and hints.
 
 Mobile/Web collection throws `LlamaUnsupportedException` with scope guidance.
 A Dart CLI report does not validate an already-built Flutter app, device or
-browser. `web_setup --check` remains a separate offline asset check, not a live
-browser diagnosis. Native bootstrap, mobile/browser diagnostics and broader
-doctor work remain in [#124](https://github.com/leehack/llamadart/issues/124).
+browser. Use the [browser setup report](#browser--webgpu-setup-report) on Web.
+Broader diagnostics work is tracked in [#124](https://github.com/leehack/llamadart/issues/124).
 To check a load before it runs, see
 [Check a load before it runs](../guides/backend-selection#check-a-load-before-it-runs).
+
+## Browser / WebGPU setup report
+
+Call `collectLlamaWebSetupReport()` from the page running your Dart Web or
+Flutter Web app. Run it after your bridge bootstrap settles to inspect the
+static capabilities of the loaded bridge.
+
+```dart
+import 'dart:convert';
+
+import 'package:llamadart/llamadart.dart';
+
+Future<void> printBrowserSetupReport() async {
+  final LlamaWebSetupReport report = await collectLlamaWebSetupReport();
+  print(report.toText());
+  print(jsonEncode(report.toJson()));
+}
+```
+
+Schema 1 reports the secure context, cross-origin isolation and whether the
+page can post shared Wasm memory. It probes the browser's default WebGPU
+adapter, `shader-f16` and four bounded adapter limits. Missing limits are
+`null` in JSON. The bridge section shows the expected release tag, static
+capability flags and whether bootstrap recorded an error. The loaded version
+is `unknown`.
+
+The fallback posture describes browser prerequisites. An unavailable adapter
+or missing `shader-f16` indicates WebAssembly CPU fallback under automatic
+device selection. Shared Wasm memory enables the threaded path. If posting
+shared memory fails on a non-isolated page, the report indicates single-thread
+fallback or an explicit opt-out. If the same probe fails on an isolated page,
+threading is `unknown`. The selected Wasm memory mode is always `unknown`
+because it depends on the core and model load.
+
+Override fields contain allowlisted URL setting names as `set` or `unset`
+and the normalized single-thread policy. JSON and text omit URL values, raw
+browser errors and device identity. The collector performs no network work,
+starts no workers and initializes no Wasm core. Served assets, LiteRT-LM Web,
+model capabilities and inference remain unchecked. Run
+`dart run llamadart:web_setup --check` on desktop to verify local assets and
+test the target model separately. The Web collector throws
+`LlamaUnsupportedException` on native platforms.
 
 ## Isolated native check
 

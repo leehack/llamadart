@@ -17,6 +17,23 @@ llama.cpp (WebGPU, or WebAssembly CPU), and `.litertlm` models run through
 `@litert-lm/core`. The web runtime is experimental. Loading and chat basics are
 in the llamadart-getting-started and llamadart-chat-streaming skills.
 
+## Check browser setup
+
+Call `collectLlamaWebSetupReport()` on the affected page after bridge bootstrap.
+It reports adapter and shared Wasm memory prerequisites, static bridge flags,
+fixed remediation hints, and URL override presence. Use `jsonEncode` with
+`toJson()` for schema 1. Loaded bridge version and memory mode are unknown.
+Core startup, served files, LiteRT-LM Web and inference remain unchecked.
+
+```dart
+import 'package:llamadart/llamadart.dart';
+
+Future<void> printBrowserSetupReport() async {
+  final LlamaWebSetupReport report = await collectLlamaWebSetupReport();
+  print(report.toText());
+}
+```
+
 ## Guidelines
 
 - Catch `LlamaArgumentException` for WebGPU request argument rejections,
