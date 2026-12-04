@@ -532,7 +532,7 @@ and may fetch the asset again when one is missing or damaged. Use non-empty
 HTTP(S) file endpoints for prefetch, and keep URLs containing credentials out
 of persistent browser storage.
 
-Starting with `v0.1.96`, the cache query also finds worker-cached models in
+With assets `v0.1.96+`, the cache query also finds worker-cached models in
 the origin private file system (OPFS). The chat app can recognize those models
 when Cache Storage is unavailable.
 

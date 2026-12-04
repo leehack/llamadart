@@ -429,7 +429,7 @@ web backend load options).
   records through `isModelCached`. Split models require every shard. A WebKit
   hit is advisory because the query does not read or verify the parts. A later
   load can retry from the network when a part is missing or damaged.
-  Starting with `v0.1.96`, the query also recognizes models the worker stored
+  With assets `v0.1.96+`, the query also recognizes models the worker stored
   in the origin private file system (OPFS). The chat app can recognize those
   entries even when Cache Storage is unavailable.
 - For the same assets, projector loads pass the original resolved URL and
