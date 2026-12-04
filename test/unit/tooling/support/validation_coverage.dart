@@ -15,6 +15,14 @@ Map<String, String> validationSurfaces(Directory root) {
   final surfaces = <String, String>{};
   final declarations = _exports(root, 'lib/llamadart.dart', {});
   for (final (path, declaration, name) in declarations) {
+    if (declaration is FunctionDeclaration) {
+      final key = 'api:$name';
+      if (surfaces.containsKey(key)) {
+        throw FormatException('Duplicate public surface: $key');
+      }
+      surfaces[key] = path;
+      continue;
+    }
     final isEngine =
         name == 'LlamaEngine' ||
         name == 'LlamaTextEmbedder' ||
@@ -93,16 +101,13 @@ List<(String, AstNode, String)> _exports(
   final unit = _parse(root, path);
   final result = <(String, AstNode, String)>[];
   for (final declaration in unit.declarations) {
-    if (declaration is! ClassDeclaration &&
-        declaration is! ExtensionDeclaration) {
-      continue;
-    }
     // Class names moved from .name to .namePart between supported analyzer
     // versions. The token after class is stable, and cannot come from metadata
     // strings. Unnamed extensions export no named declaration here.
     final name = switch (declaration) {
       ClassDeclaration() => declaration.classKeyword.next!.lexeme,
       ExtensionDeclaration() => declaration.name?.lexeme,
+      FunctionDeclaration(propertyKeyword: null) => declaration.name.lexeme,
       _ => null,
     };
     if (name == null) continue;

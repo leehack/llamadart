@@ -7,8 +7,9 @@ It is independent of the public package's implementation and exports.
 ## Public capability coverage
 
 `assets/capability_coverage.json` maps source-derived public engine APIs,
-capability report members and the support matrix's runtime-feature rows to an
-existing feature/case/profile binding or an explicit exemption. From the root:
+exported top-level functions, capability report members, and the support
+matrix's runtime-feature rows to an existing feature/case/profile binding or an
+explicit exemption. From the root:
 
 ```sh
 dart test -p vm test/unit/tooling/validation_coverage_test.dart
