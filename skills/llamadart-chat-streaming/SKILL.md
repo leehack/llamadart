@@ -185,11 +185,9 @@ modalities and speculative strategies before offering them.
   MoE) or `thinking_mode` (MiniMax M3), wins
   over the value derived from `enableThinking`, but with `enableThinking:
   false` llamadart still closes a thought that setting opens. Native LiteRT-LM
-  identifies Gemma 4 and Qwen 3 from metadata without a usable filename match.
-  A declared Gemma 4 type overrides a Gemma 2, 3, or 3n filename match. A
-  Gemma 4 filename yields to another declared named family. A conflicting
-  Qwen 3 bundle uses Qwen 3 reasoning markers. Other conflicts in Gemma 4
-  filenames yield plain content.
+  identifies Gemma 4 and Qwen 3 from metadata if no filename matches. Declared
+  Gemma 4 overrides Gemma 2, 3, and 3n names. A Gemma 4 name yields to another
+  declared family, using Qwen 3 reasoning markers for Qwen 3 or plain content.
   Gemma 4 streams reasoning in `chunk.thinking` with its native template.
   The canonical bundle template or override also identifies Qwen 3. For
   legacy bundles, keep `Qwen3` in the filename or set
