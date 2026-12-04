@@ -155,6 +155,9 @@ enum ChatFormat {
   /// Ling 3.0 (Bailing V3) — `<role>` turns with `<tool_call>name` and
   /// `<arg_key>`/`<arg_value>` tool calls.
   ling3,
+
+  /// Apertus v1.5 with block-based assistant history and JSON tool calls.
+  apertus15,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

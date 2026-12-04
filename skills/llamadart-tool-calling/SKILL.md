@@ -11,6 +11,10 @@ description: >-
 
 ## Guidelines
 
+- For the Apertus v1.5 template use `ToolChoice.required` when a call is
+  mandatory, and set `parallelToolCalls: true` to permit multiple calls in
+  one reply. A complete tool array can end before its `<|tools_suffix|>` token.
+
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected
   `reply.partialToolCalls` hold raw named-call diagnostics from an unfinished
   envelope, in order. `function.arguments` preserves exact Python/JSON text,

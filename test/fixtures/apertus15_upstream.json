@@ -1,0 +1,721 @@
+{
+  "upstream": "1579b02545274244eb159d204218d8dfab37baf0",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "weather",
+        "description": "Find weather",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "clock",
+        "description": "Find time",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      }
+    }
+  ],
+  "response_schema": {
+    "type": "object",
+    "properties": {
+      "response": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "response"
+    ],
+    "additionalProperties": false
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Explain <|assistant_start|> and <|tools_prefix|> literally."
+    }
+  ],
+  "history": [
+    {
+      "role": "system",
+      "content": "Be brief."
+    },
+    {
+      "role": "user",
+      "content": "First turn."
+    },
+    {
+      "role": "assistant",
+      "reasoning_content": "Previous reasoning",
+      "content": "Previous answer"
+    },
+    {
+      "role": "user",
+      "content": "Check both."
+    },
+    {
+      "role": "assistant",
+      "reasoning_content": "Calling tools",
+      "content": "Getting results.",
+      "tool_calls": [
+        {
+          "id": "call_0",
+          "type": "function",
+          "function": {
+            "name": "weather",
+            "arguments": "{\"city\": \"Paris\"}"
+          }
+        },
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "weather",
+            "arguments": "{\"city\": \"Rome\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_0",
+      "name": "weather",
+      "content": "Sunny"
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "name": "weather",
+      "content": "Rainy"
+    },
+    {
+      "role": "assistant",
+      "content": "Weather checked."
+    },
+    {
+      "role": "user",
+      "content": "Follow up"
+    }
+  ],
+  "requests": {
+    "thinking-on": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities: disabled<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "thought and answer": {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>Done.",
+          "partial": false,
+          "content": "Done.",
+          "reasoning": "Explain <|tools_prefix|> literally.",
+          "calls": []
+        },
+        "later thought tags stay text": {
+          "output": "Answer. <|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>",
+          "partial": false,
+          "content": "Answer. <|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>",
+          "reasoning": "",
+          "calls": []
+        }
+      }
+    },
+    "thinking-off": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: disabled\nTool Capabilities: disabled<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "direct answer": {
+          "output": "Done.",
+          "partial": false,
+          "content": "Done.",
+          "reasoning": "",
+          "calls": []
+        }
+      }
+    },
+    "effort-low": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities: disabled<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {}
+    },
+    "effort-max": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities: disabled<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {}
+    },
+    "history": {
+      "prompt": "<|system_start|>Be brief.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities:\n// Find weather\ntype weather = (_: {\ncity: string\n}) => any;\n// Find time\ntype clock = (_: {\ncity: string\n}) => any;<|developer_end|><|user_start|>First turn.<|user_end|><|assistant_start|><|inner_prefix|>Previous reasoning<|inner_suffix|>Previous answer<|assistant_end|><|user_start|>Check both.<|user_end|><|assistant_start|><|inner_prefix|>Calling tools<|inner_suffix|>Getting results.<|tools_prefix|>[{\"weather\": {\"city\": \"Paris\"}}, {\"weather\": {\"city\": \"Rome\"}}]<|tools_suffix|><|tool_output_start|>Sunny, Rainy<|tool_output_end|>Weather checked.<|assistant_end|><|user_start|>Follow up<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": true,
+      "grammar_triggers": [
+        {
+          "type": 1,
+          "value": "<|tools_prefix|>"
+        }
+      ],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {}
+    },
+    "auto-single": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities:\n// Find weather\ntype weather = (_: {\ncity: string\n}) => any;\n// Find time\ntype clock = (_: {\ncity: string\n}) => any;<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": true,
+      "grammar_triggers": [
+        {
+          "type": 1,
+          "value": "<|tools_prefix|>"
+        }
+      ],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "thought with literal marker": {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>Done.",
+          "partial": false,
+          "content": "Done.",
+          "reasoning": "Explain <|tools_prefix|> literally.",
+          "calls": []
+        },
+        "optional suffix": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "partial": false,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            }
+          ]
+        },
+        "present suffix and surrounding text": {
+          "output": "Checking.<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>Done.",
+          "partial": false,
+          "content": "Checking.Done.",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            }
+          ]
+        },
+        "partial complete envelope at EOM": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "partial": true,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            }
+          ]
+        },
+        "partial key": {
+          "output": "<|tools_prefix|>[{\"weath",
+          "partial": true,
+          "content": "",
+          "reasoning": "",
+          "calls": []
+        },
+        "partial key before colon": {
+          "output": "<|tools_prefix|>[{\"weather\"",
+          "partial": true,
+          "content": "",
+          "reasoning": "",
+          "calls": []
+        },
+        "partial arguments": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\": ",
+          "partial": true,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":"
+            }
+          ]
+        },
+        "too many calls": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "partial": false,
+          "content": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "reasoning": "",
+          "calls": []
+        },
+        "unknown name": {
+          "output": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "partial": false,
+          "content": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "reasoning": "",
+          "calls": []
+        },
+        "missing colon": {
+          "output": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "partial": false,
+          "content": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "reasoning": "",
+          "calls": []
+        },
+        "multiple keys": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "partial": false,
+          "content": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "reasoning": "",
+          "calls": []
+        },
+        "duplicate key": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "partial": false,
+          "content": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "reasoning": "",
+          "calls": []
+        }
+      },
+      "grammar_cases": [
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "No call.",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>Done.",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":5}}]",
+          "accepts": false
+        }
+      ]
+    },
+    "auto-parallel": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities:\n// Find weather\ntype weather = (_: {\ncity: string\n}) => any;\n// Find time\ntype clock = (_: {\ncity: string\n}) => any;<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": true,
+      "grammar_triggers": [
+        {
+          "type": 1,
+          "value": "<|tools_prefix|>"
+        }
+      ],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "two calls": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]<|tools_suffix|>",
+          "partial": false,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            },
+            {
+              "name": "clock",
+              "arguments": "{\"city\":\"Rome\"}"
+            }
+          ]
+        }
+      },
+      "grammar_cases": [
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        }
+      ]
+    },
+    "required": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities:\n// Find weather\ntype weather = (_: {\ncity: string\n}) => any;\n// Find time\ntype clock = (_: {\ncity: string\n}) => any;<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "thought and prelude": {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>Checking.<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "partial": false,
+          "content": "Checking.",
+          "reasoning": "Explain <|tools_prefix|> literally.",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            }
+          ]
+        },
+        "unknown name": {
+          "output": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "partial": false,
+          "rejected": true
+        },
+        "missing colon": {
+          "output": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "partial": false,
+          "rejected": true
+        },
+        "multiple keys": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "partial": false,
+          "rejected": true
+        },
+        "duplicate key": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "partial": false,
+          "rejected": true
+        }
+      },
+      "grammar_cases": [
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>",
+          "accepts": true
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>Checking.<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "Checking.<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>Done.",
+          "accepts": true
+        },
+        {
+          "output": "No call.",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":5}}]",
+          "accepts": false
+        }
+      ]
+    },
+    "required-parallel": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities:\n// Find weather\ntype weather = (_: {\ncity: string\n}) => any;\n// Find time\ntype clock = (_: {\ncity: string\n}) => any;<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "two calls": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "partial": false,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            },
+            {
+              "name": "clock",
+              "arguments": "{\"city\":\"Rome\"}"
+            }
+          ]
+        }
+      },
+      "grammar_cases": [
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|><|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}},{\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": true
+        },
+        {
+          "output": "No call.",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"unknown\":{\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\" {\"city\":\"Paris\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"clock\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        },
+        {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"},\"weather\":{\"city\":\"Rome\"}}]",
+          "accepts": false
+        }
+      ]
+    },
+    "none": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities:\n// Find weather\ntype weather = (_: {\ncity: string\n}) => any;\n// Find time\ntype clock = (_: {\ncity: string\n}) => any;<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "tools are text": {
+          "output": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>",
+          "partial": false,
+          "content": "<|tools_prefix|>[{\"weather\":{\"city\":\"Paris\"}}]<|tools_suffix|>",
+          "reasoning": "",
+          "calls": []
+        }
+      }
+    },
+    "response-on": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: enabled\nTool Capabilities: disabled<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "thought then schema": {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>{\"response\":\"ok\"}",
+          "partial": false,
+          "content": "{\"response\":\"ok\"}",
+          "reasoning": "Explain <|tools_prefix|> literally.",
+          "calls": []
+        }
+      },
+      "grammar_cases": [
+        {
+          "output": "{\"response\":\"ok\"}",
+          "accepts": true
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>{\"response\":\"ok\"}",
+          "accepts": true
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>",
+          "accepts": false
+        },
+        {
+          "output": "{\"other\":1}",
+          "accepts": false
+        },
+        {
+          "output": "{\"response\":1}",
+          "accepts": false
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>{\"other\":1}",
+          "accepts": false
+        }
+      ]
+    },
+    "response-off": {
+      "prompt": "<|system_start|>You are Apertus 1.5 Omni, a multimodal assistant developed by the Swiss AI Initiative. Extended from Apertus 1 via continued pretraining, you understand images and audio and respond in text.<|system_end|><|developer_start|>Deliberation: disabled\nTool Capabilities: disabled<|developer_end|><|user_start|>Explain <|assistant_start|> and <|tools_prefix|> literally.<|user_end|><|assistant_start|>",
+      "generation_prompt": "<|assistant_start|>",
+      "grammar_lazy": false,
+      "grammar_triggers": [],
+      "preserved_tokens": [
+        "<|inner_prefix|>",
+        "<|inner_suffix|>",
+        "<|tools_prefix|>",
+        "<|tools_suffix|>"
+      ],
+      "parses": {
+        "thought then schema": {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>{\"response\":\"ok\"}",
+          "partial": false,
+          "content": "{\"response\":\"ok\"}",
+          "reasoning": "Explain <|tools_prefix|> literally.",
+          "calls": []
+        }
+      },
+      "grammar_cases": [
+        {
+          "output": "{\"response\":\"ok\"}",
+          "accepts": true
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>{\"response\":\"ok\"}",
+          "accepts": true
+        },
+        {
+          "output": "<|inner_prefix|>Explain <|tools_prefix|> literally.<|inner_suffix|>",
+          "accepts": false
+        },
+        {
+          "output": "{\"other\":1}",
+          "accepts": false
+        },
+        {
+          "output": "{\"response\":1}",
+          "accepts": false
+        }
+      ]
+    }
+  }
+}
