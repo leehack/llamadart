@@ -4245,7 +4245,7 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
         tag: str,
         manifest: dict,
         release: dict,
-        *,
+        *extra: str,
         manifest_digest: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         manifest_bytes = json.dumps(manifest).encode("utf-8")
@@ -4277,6 +4277,7 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
                 str(self.release_dir),
                 "--stable-diffusion-tag",
                 tag,
+                *extra,
             ],
             cwd=self.repo_root,
             check=False,
@@ -4494,8 +4495,29 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
             )
         return self.repo_root / package
 
+    def test_a_bumped_companion_version_is_a_non_nullable_const(self) -> None:
+        self.add_companion()
+        manifest, release = _sd_fixture("v0.3.0", SD_BUNDLES, xcframework=True)
+        result = self.run_sync(
+            "v0.3.0", manifest, release, "--bump-companion-versions"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(
+            self.pins.read_text(encoding="utf-8"),
+            r"\nconst stableDiffusionAppleCompanionVersion = '[^']+';",
+        )
+
     def test_pins_the_companion_xcframework_from_the_manifest(self) -> None:
         companion = self.add_companion()
+        self.pins.write_text(
+            re.sub(
+                r"const (?:String\? )?stableDiffusionAppleCompanionVersion = [^;]+;",
+                "const stableDiffusionAppleCompanionVersion = '0.0.1';",
+                self.pins.read_text(encoding="utf-8"),
+            ),
+            encoding="utf-8",
+        )
         manifest, release = _sd_fixture("v0.3.0", SD_BUNDLES, xcframework=True)
         result = self.run_sync("v0.3.0", manifest, release)
 
@@ -4506,6 +4528,10 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('let stableDiffusionTag = "v0.3.0"', swift)
         self.assertIn(f'checksum: "{checksum}"', swift)
+        self.assertIn(
+            "const String? stableDiffusionAppleCompanionVersion = null;",
+            self.pins.read_text(encoding="utf-8"),
+        )
         self.assertIn(
             "The Apple SwiftPM manifest pins "
             "`leehack/stable-diffusion-native@v0.3.0`.",

@@ -10,12 +10,10 @@ import 'package:hooks/hooks.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
-import 'package:llamadart/src/hook/apple_companion_constraint.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/hook/windows_file_version.dart';
 
 import '../../../hook/build.dart' as build_hook;
-import '../../support/hook_core_version.dart';
 import '../../support/hook_project_root.dart';
 import '../../support/hooks_runner_layout.dart';
 import '../../support/native_bundle_cache.dart';
@@ -273,57 +271,6 @@ void main() {
       );
     });
   });
-
-  test(
-    'a locked v0.4.0 Apple companion still links with upgrade guidance',
-    () async {
-      final constraint = appleCompanionConstraint(
-        readCheckoutCoreVersion(),
-        firstPinningRelease: stableDiffusionAppleCompanionVersion,
-      )!;
-      final defines = await _flutterAppleApp(
-        companions: const [_stableDiffusionCompanionName],
-        defines: {
-          'llamadart_native_runtimes': ['stable_diffusion'],
-        },
-        editManifest: (manifest) => manifest.replaceFirst(
-          'let stableDiffusionTag = "$stableDiffusionReleaseTag"',
-          'let stableDiffusionTag = "v0.4.0"',
-        ),
-      );
-      final logs = await _captureHookLog(
-        () => project.testCodeBuildHook(
-          mainMethod: build_hook.main,
-          targetOS: OS.iOS,
-          targetArchitecture: Architecture.arm64,
-          targetIOSSdk: IOSSdk.iPhoneOS,
-          userDefines: defines,
-          check: (_, output) {
-            expect(
-              _stableDiffusionAsset(output).linkMode,
-              isA<LookupInProcess>(),
-            );
-          },
-        ),
-      );
-      expect(
-        logs,
-        contains(
-          allOf(
-            startsWith('WARNING: '),
-            contains(
-              'stable-diffusion-native@v0.4.0, an earlier stable_diffusion',
-            ),
-            contains('Compatibility: no Apple changes'),
-            contains(
-              'Depend on `$_stableDiffusionCompanionName: $constraint` '
-              'to link $stableDiffusionReleaseTag.',
-            ),
-          ),
-        ),
-      );
-    },
-  );
 
   test('unset, empty, unrecognised and both selections never bundle '
       'stable_diffusion', () async {
@@ -1036,6 +983,8 @@ dependencies:
     ),
     for (final rebuild in [3, 4, 6])
       _publishedStableDiffusionAppleArtifact(rebuild),
+    for (final tag in ['v0.4.0', 'v0.4.0-1'])
+      (tag, '3a9d99a0f818c1511c62b585d3170c41c68f35756143979fe29f4a476bece3ce'),
   ]) {
     test('rejects a locked companion pinning the published $tag '
         'XCFramework', () async {
@@ -1076,15 +1025,7 @@ dependencies:
     });
   }
 
-  for (final (core, requirement) in const [
-    (
-      '0.19.11',
-      'Resolve llamadart_stable_diffusion_flutter with a Package.swift pin '
-          'matching leehack/stable-diffusion-native@v0.4.0-1',
-    ),
-    ('0.20.0', 'Depend on `llamadart_stable_diffusion_flutter: ^0.20.7`'),
-    ('0.20.1', 'Depend on `llamadart_stable_diffusion_flutter: ^0.20.7`'),
-  ]) {
+  for (final core in ['0.19.11', '0.20.0', '0.20.1', '0.25.1']) {
     test('core $core: the stable_diffusion companion rejection gives matching '
         'pin guidance', () async {
       final defines = await _flutterAppleApp(
@@ -1105,7 +1046,14 @@ dependencies:
           userDefines: defines,
           check: (_, _) => fail('Must not emit in-process assets'),
         ),
-        throwsA(predicate((error) => error.toString().contains(requirement))),
+        throwsA(
+          predicate(
+            (error) => error.toString().contains(
+              'Resolve llamadart_stable_diffusion_flutter with a Package.swift '
+              'pin matching leehack/stable-diffusion-native@$stableDiffusionReleaseTag',
+            ),
+          ),
+        ),
       );
     });
   }
