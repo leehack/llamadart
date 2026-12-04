@@ -194,6 +194,11 @@ description: >-
   thought and text may precede the calls, so leave room in `maxTokens`, and
   the Qwen3-Coder template's first call may leave out `<tool_call>` and start
   at `<function=name>`. With `ToolChoice.auto` that tag is text.
+- Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
+  Auto scans for the invoke token and required mode needs a declared function.
+  Return ordinary text or JSON results in `LlamaToolResultContent.result`.
+  Typed tool-result content and the upstream `reasoning_format: none` output
+  mode are unavailable in Dart.
 - Ling 3.0 (Bailing V3) replies parse as in llama-server: a `<tool_call>` ends
   a forced-open thought, a call is `<tool_call>name` with `<arg_key>` and
   `<arg_value>` pairs (a string value up to `</arg_value>`, any other JSON), and

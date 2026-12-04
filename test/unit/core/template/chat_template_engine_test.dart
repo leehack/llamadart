@@ -608,6 +608,7 @@ void main() {
         ChatFormat.museGlimmer: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.laguna: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.ling3: TemplateToolCallSerialization.normalizeOnly,
+        ChatFormat.inkling: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.gemma4: TemplateToolCallSerialization.normalizeOnly,
       };
 

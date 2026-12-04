@@ -735,6 +735,22 @@
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
+    },
+    "inkling": {
+      "toolCallOpening": null,
+      "keepsThoughtTagsAsContent": false,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": true,
+      "handlerOwnsPartialToolContent": true,
+      "retainsTextAroundToolCalls": true,
+      "endsThoughtAtToolCallOpening": false,
+      "hasRepeatedContentChannels": true,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
     }
   },
   "incompleteToolCalls": {
@@ -1279,6 +1295,18 @@
       "text <tool_call>": "calls=0"
     },
     "ling3": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "inkling": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -1843,6 +1871,18 @@
       "<tool_call:opensource>": "calls=0",
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
+    },
+    "inkling": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
     }
   },
   "routing": {
@@ -2295,6 +2335,16 @@
       "responseSchema": "gemma4 lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.gemma4. Use a supported JSON-envelope format or the legacy ToolParam API."
+    },
+    "inkling": {
+      "noTools": "inkling lazy=false grammar=false",
+      "noToolsNone": "inkling lazy=false grammar=false",
+      "auto": "inkling lazy=false grammar=true",
+      "required": "inkling lazy=false grammar=true",
+      "none": "inkling lazy=false grammar=false",
+      "responseSchema": "inkling lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.inkling. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "chatml": {
       "noTools": "contentOnly lazy=false grammar=false",

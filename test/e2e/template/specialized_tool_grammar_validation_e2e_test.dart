@@ -38,6 +38,7 @@ import 'package:llamadart/src/core/template/handlers/llama_cpp_specialized_handl
 import 'package:test/test.dart';
 
 import '../../support/forced_open_required_calls.dart';
+import '../../support/inkling_upstream.dart';
 import '../../support/litert_qwen_content_fixture.dart';
 import '../../support/llama_cpp_grammar_load.dart';
 import '../../support/pydantic_audit_schemas.dart';
@@ -58,6 +59,32 @@ void main() {
       reason: 'Set LLAMA_CPP_GBNF_VALIDATOR to llama.cpp test-gbnf-validator.',
     );
     expect(File(validator).existsSync(), isTrue);
+  });
+
+  test('compiled Inkling grammars match the v1.1.1 validator', () {
+    for (final MapEntry(key: version, value: oracle)
+        in inklingUpstreamVersions.entries) {
+      final source = inklingTemplate(version);
+      for (final MapEntry(key: mode, value: expected)
+          in (oracle['modes'] as Map<String, dynamic>).entries) {
+        final cases = expected['grammarCases'] as List<dynamic>?;
+        if (cases == null) continue;
+        final result = renderInkling(source, mode);
+        expect(result.grammarLazy, isFalse);
+        _expectGrammar(
+          validator,
+          result.grammar!,
+          valid: [
+            for (final row in cases)
+              if (row['accepted'] == true) row['input'] as String,
+          ],
+          invalid: [
+            for (final row in cases)
+              if (row['accepted'] == false) row['input'] as String,
+          ],
+        );
+      }
+    }
   });
 
   test('negative maximum grammars reject leading-zero JSON integers', () {

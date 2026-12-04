@@ -101,6 +101,10 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/unsloth-mistral-Devstral-Small-2507.jinja':
       '11111101',
   'test/fixtures/llama_cpp_templates/upstage-Solar-Open-100B.jinja': '11111011',
+  'test/fixtures/llama_cpp_templates/thinkingmachines-Inkling-2-Small.jinja':
+      '11111001',
+  'test/fixtures/llama_cpp_templates/thinkingmachines-Inkling.jinja':
+      '11111001',
   'test/fixtures/templates/DeepSeek-R1-Distill-Llama-8B.jinja': '10001000',
   'test/fixtures/templates/DeepSeek-R1-Distill-Qwen-1_5B.jinja': '10001000',
   // Current LFM2.5 render fixture: pinned from JinjaAnalyzer, not /props.

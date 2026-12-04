@@ -150,5 +150,9 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
   'mistralNemo': (format: ChatFormat.mistralNemo, source: '[TOOL_CALLS]'),
   'gemma': (format: ChatFormat.gemma, source: '<start_of_turn>'),
   'gemma4': (format: ChatFormat.gemma4, source: '<|turn><turn|>'),
+  'inkling': (
+    format: ChatFormat.inkling,
+    source: '<|message_user|><|content_image|>',
+  ),
   'chatml': (format: ChatFormat.contentOnly, source: '<|im_start|>'),
 };

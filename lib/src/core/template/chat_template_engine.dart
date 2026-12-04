@@ -325,27 +325,18 @@ class ChatTemplateEngine {
               message.parts.any((part) => part is LlamaToolResultContent),
         );
 
-    // No template gets a media part: each becomes the media marker in the
-    // message text, as llama.cpp renders it. Templates that also read string
-    // content take it through renderWithMultimodalContent. Templates that
-    // read only typed parts (e.g. SmolVLM's `message['content'][0]['type']`)
-    // get it in a text part.
-    // Tool-result media are already marker text in their result.
+    final handlesMultimodalRendering = handler.handlesMultimodalRendering;
     final hasMediaParts = effectiveMessages.any(
       (message) => message.parts.any(
-        (part) => part is LlamaImageContent || part is LlamaAudioContent,
+        (part) =>
+            part is LlamaImageContent ||
+            part is LlamaAudioContent ||
+            (handlesMultimodalRendering && part is LlamaVideoContent),
       ),
     );
-    final needsTypedContent =
-        caps.supportsTypedContent &&
-        caps.supportsStringContent &&
-        hasMediaParts;
-
-    if (needsTypedContent) {
-      LlamaLogger.instance.debug(
-        'ChatTemplateEngine: Using multimodal content format '
-        'for template that accesses content as list',
-      );
+    if (hasMediaParts &&
+        (handlesMultimodalRendering ||
+            (caps.supportsTypedContent && caps.supportsStringContent))) {
       var rendered = _renderTemplate(
         templateName,
         retryWithToolResultsAsUser: retryWithToolResultsAsUser,
@@ -384,7 +375,8 @@ class ChatTemplateEngine {
         effectiveTools,
         toolChoice,
         responseSchema,
-        thinkingEndTag: handler.thinkingEndTag,
+        handler: handler,
+        enableThinking: enableThinking,
       );
       return _normalizeGrammarLazyForToolChoice(withGrammar, toolChoice);
     }
@@ -451,7 +443,8 @@ class ChatTemplateEngine {
       effectiveTools,
       toolChoice,
       responseSchema,
-      thinkingEndTag: handler.thinkingEndTag,
+      handler: handler,
+      enableThinking: enableThinking,
     );
     return _normalizeGrammarLazyForToolChoice(withGrammar, toolChoice);
   }
@@ -544,7 +537,7 @@ class ChatTemplateEngine {
   /// Apply grammar constraints based on tool definitions and response format.
   ///
   /// After a forced-open thought, a grammar added here first takes the rest of
-  /// the thought and [thinkingEndTag], as llama.cpp's reasoning parser does:
+  /// the thought and its end tag, as llama.cpp's reasoning parser does:
   /// it applies from the first token, and unclosed output parses as
   /// reasoning.
   static LlamaChatTemplateResult _applyGrammar(
@@ -552,10 +545,14 @@ class ChatTemplateEngine {
     List<ToolDefinition>? tools,
     ToolChoice toolChoice,
     Map<String, dynamic>? responseSchema, {
-    required String thinkingEndTag,
+    required ChatTemplateHandler handler,
+    required bool enableThinking,
   }) {
     String afterThought(String grammar) => result.thinkingForcedOpen
-        ? ToolCallGrammarUtils.afterForcedOpenThought(grammar, thinkingEndTag)
+        ? ToolCallGrammarUtils.afterForcedOpenThought(
+            grammar,
+            handler.thinkingEndTag,
+          )
         : grammar;
     if (responseSchema != null) {
       if (toolChoice != ToolChoice.none &&
@@ -564,14 +561,24 @@ class ChatTemplateEngine {
           'Canonical schema tools cannot be combined with responseFormat: the response grammar would replace the tool grammar. Use separate requests.',
         );
       }
+      final formatGrammar = handler.buildResponseFormatGrammar(
+        responseSchema,
+        enableThinking: enableThinking,
+        thinkingForcedOpen: result.thinkingForcedOpen,
+        prompt: result.prompt,
+      );
       final copy = LlamaChatTemplateResult(
         prompt: result.prompt,
         format: result.format,
-        grammar: afterThought(responseFormatGrammar(responseSchema)),
-        grammarLazy: result.grammarLazy,
+        grammar:
+            formatGrammar ??
+            afterThought(responseFormatGrammar(responseSchema)),
+        grammarLazy: formatGrammar == null && result.grammarLazy,
         additionalStops: result.additionalStops,
         preservedTokens: result.preservedTokens,
-        grammarTriggers: result.grammarTriggers,
+        grammarTriggers: formatGrammar == null
+            ? result.grammarTriggers
+            : const [],
         thinkingForcedOpen: result.thinkingForcedOpen,
         parser: result.parser,
         tokenCount: result.tokenCount,

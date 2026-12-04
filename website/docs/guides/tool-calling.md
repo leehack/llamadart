@@ -636,6 +636,19 @@ this format.
 A later assistant turn still separates tool rounds, and unrelated consecutive
 user messages retain the template's usual validation.
 
+### Inkling tool calls
+
+Inkling 1 and 2 use JSON blocks with `name` and `args` after
+`<|content_invoke_tool_json|>`. Use legacy `ToolParam` definitions.
+`ToolChoice.auto` allows a plain answer and validates the call body when the
+tool token appears. `ToolChoice.required` requires a declared function name.
+Enable `parallelToolCalls` to permit multiple call blocks. Use a separate
+request for `responseFormat` when you also need Inkling tool calls.
+
+Return text or JSON as `LlamaToolResultContent.result`. Structured
+`LlamaToolResultContent.content`, including images, is unavailable for
+Inkling and throws `LlamaUnsupportedException`.
+
 ## Tool choice semantics
 
 - `ToolChoice.none`: disable tool calls for that request.
