@@ -139,6 +139,14 @@ The default breakers, custom breakers, and DRY off must produce three
 distinct locked sequences. The custom sequence must repeat exactly. G17 in
 Catalogs 19–20 retains its original 12-token oracle.
 
+Catalog 22 upgrades G02–G05 to case version 2. G02 requires seeded Min-P 0.2
+to differ from both the greedy and unfiltered outputs for the same seed,
+with an exact repeat for each seed. G03 and G04 check separate locked token
+sequences for repeat and presence penalties. G05 checks the exact greedy
+prefix and the single space before the forced message at each budget.
+Catalogs 15–21 retain their original case contracts. See the
+[Catalog 22 case contract](../../doc/cross_platform_validation.md#catalog-22-sampler-control-discrimination).
+
 ## Running validation
 
 Start from the repository root:
