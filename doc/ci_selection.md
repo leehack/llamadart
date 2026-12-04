@@ -39,9 +39,10 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | DartPad GGUF example (non-Markdown files under `example/dartpad_gguf/`) | Root static checks, Example Package Tests (VM and Chrome), and Markdown Tests | None |
 | Basic App, Laya Command Bar, Laya Tetris, llamadart CLI, llamadart Server, TUI Coding Agent | Root static checks, Example Package Tests and Markdown Tests. Basic App files imported or read by root suites also select Linux VM and those suites' Chrome or native lanes, including the smoke YAML and native C++ reference | None |
 | Training notebook (`example/training_notebook/`) | Root static checks including the package archive, and Markdown Tests | None |
-| Root `test/**` (extant Linux-only leaf suite on PR vs host-sensitive suite, helper/fixture, deleted/unknown, or push) | Static, all Linux VM tests, Chrome and Windows host tests; Mac native shards only when `test_shards.dart hosts-json` reports host-relevant or on helper/fixture/push/probe-failure; shared fixtures/helpers also run Studio, `studio-macos` and Apple cache | None |
+| Root `test/**` (extant Linux-only leaf suite on PR vs host-sensitive suite, helper/fixture, deleted/unknown, or push) | Static, all Linux VM tests, Chrome and Windows host tests; Mac native shards only when `test_shards.dart hosts-json` reports host-relevant or on helper/fixture/push/probe-failure; shared fixtures/helpers also run Studio, plus `studio-macos` and Apple cache except on a PR into `main` | None |
 | Browser backend trees (`lib/src/backends/web/**`, `lib/src/backends/webgpu/**`) | Non-Mac full graph (Linux, Chrome, Windows native, Ubuntu Studio, Web Chat, Genkit, Model Store, examples) with zero Mac allocations | Linux desktop, Web and iOS inputs on PRs. Windows desktop and Android also run on pushes. |
 | Root runtime/hooks/dependencies, unclassified example inputs, conditional backend entrypoints | Full behavioral graph | All targets; a PR defers Windows and macOS desktops and Android unless it changes their build inputs (`.flutter-version` included for both desktops) |
+| `lib/**` other than `lib/src/hook/` on a PR into `main` | Full behavioral graph without Companion Packages (macOS) or `studio-macos`; Mac native shards except for `lib/src/core/**` alone. [Main macOS CI](#main-macos-ci) runs the rest after merge | As above |
 | Workflow/selector or unclassified paths | Full graph including synthetic artifact transport (workflows/selector) | All targets; a PR defers `windows-2022`, `macos-15` and `android` unless it changes their build inputs (`validation_bundles.yml`, `select_jobs.py`, `hook/`, `lib/src/hook/`, `pubspec.*`, `.flutter-version` for `windows-2022` and `macos-15`, `tool/testing/validation*`, or compiled `packages/llamadart_validation/`) |
 | Missing, empty or invalid diff; explicit manual bundle run | Full fallback | All targets |
 
@@ -314,7 +315,8 @@ The lane runs model-free VM tests with isolated temporary directories. The dedic
 `studio-macos` job runs on `macos-15` and checks native lifecycle and accessibility
 regressions against the SPM Flutter framework when `studio-macos` is true (all
 non-packaging Studio inputs, companions, root fixtures/helpers, and shared/full
-changes; exempting `packages/llamadart_studio/{web,windows,linux}/`).
+changes; exempting `packages/llamadart_studio/{web,windows,linux}/`, and root
+library and test helper changes on a PR into `main`).
 
 Full CI uses four macOS jobs: two native shards, Companion Packages, and
 the Studio macOS job. Validation bundles have their own target selection.
@@ -378,7 +380,15 @@ including pushes that GitHub does not turn into workflow runs.
 The ordinary `main` push workflows use their own push diff for the remaining
 jobs. Chat deployment waits for the core non-macOS result and its Web Chat
 artifact. PRs, ordinary manual runs, and release-branch pushes still use
-their existing macOS selection and check names.
+their existing macOS selection and check names, except that a PR into `main`
+leaves to this lane the macOS checks its library Dart cannot reach before
+merge. Companions, the Studio macOS tests and the Apple cache and memory checks
+import no root library or root test code, and `lib/src/core/` has no
+host-specific code, so a PR changing only `lib/src/core/` runs no macOS job; other
+`lib/` trees keep the Mac native shards. `lib/src/hook/`, root `hook/`,
+`pubspec.*`, workflows, the selector, Apple, companion, Studio, chat app and
+unclassified paths keep their full PR selection. A PR into a release branch
+has no later macOS lane and keeps the full selection.
 
 ## Host OS lanes
 

@@ -1858,5 +1858,203 @@ class MacosPathGatingTest(unittest.TestCase):
                 self.assertLessEqual(macos_job_count(plan), base_count, label)
 
 
+
+class MainPullRequestMacosDeferralTest(unittest.TestCase):
+    """Main macOS CI checks every merged change, so PRs into main defer some."""
+
+    CORE = 'lib/src/core/engine/engine.dart'
+    NATIVE_LIB = (
+        'lib/src/backends/llama_cpp/llama_cpp_service.dart',
+        'lib/src/backends/litert_lm/litert_lm_backend.dart',
+        'lib/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart',
+        'lib/src/backends/native/native_backend.dart',
+        'lib/src/backends/backend.dart',
+        'lib/src/platform/io/platform_io.dart',
+        'lib/src/web_setup/web_bridge_setup.dart',
+        'lib/llamadart.dart',
+        'lib/backend.dart',
+        'lib/llama_cpp_bindings.dart',
+        'lib/src/new_area/unknown.dart',
+    )
+    UNCHANGED = (
+        'lib/src/hook/native_release_pins.dart',
+        'hook/build.dart',
+        'pubspec.yaml',
+        'pubspec.lock',
+        '.flutter-version',
+        '.gitattributes',
+        '.github/workflows/ci.yml',
+        '.github/workflows/main_macos.yml',
+        'tool/ci/select_jobs.py',
+        'test/ci/test_select_jobs.py',
+        'new/unknown.file',
+        'example/foo/lib/main.dart',
+        'packages/llamadart_llama_cpp_flutter/darwin/llamadart_llama_cpp_flutter/Package.swift',
+        'packages/llamadart_studio/macos/Runner/AppDelegate.swift',
+        'packages/llamadart_studio/lib/main.dart',
+        'example/chat_app/macos/Runner/AppDelegate.swift',
+        'example/chat_app/ios/Runner/AppDelegate.swift',
+        'example/chat_app/lib/main.dart',
+        'packages/llamadart_validation/lib/src/process_memory_darwin.dart',
+        'tool/release/verify_release_candidate.sh',
+        'test/integration/apple_companion_flutter_cache_test.dart',
+        'README.md',
+    )
+
+    def _deferred(self, paths, **kwargs):
+        return ci.select(paths, pull_request=True, defer_macos=True, **kwargs)
+
+    def _assert_no_hosted_macos(self, plan):
+        self.assertFalse(plan['studio-macos'])
+        self.assertFalse(plan['macos-validation-memory'])
+        self.assertFalse(plan['apple-cache'])
+        self.assertEqual(plan['companions'], [])
+        self.assertFalse(ci.companion_job_selected(plan))
+        self.assertNotIn('macos-15', plan['desktops'])
+
+    def test_core_library_defers_every_macos_job_and_keeps_the_rest(self):
+        plan = self._deferred([self.CORE])
+        self._assert_no_hosted_macos(plan)
+        self.assertFalse(plan['macos-native'])
+        self.assertEqual(plan['test-other-os-matrix'], list(ci.WINDOWS_SHARDS))
+        full = ci.select([self.CORE], pull_request=True)
+        for job, selected in full['jobs'].items():
+            if job != 'companion-packages':
+                self.assertEqual(plan['jobs'][job], selected, job)
+        self.assertFalse(plan['jobs']['companion-packages'])
+        self.assertEqual(plan['apps'], full['apps'])
+        self.assertTrue(plan['windows-native'])
+
+    def test_native_and_unlisted_library_keep_macos_native_shards_only(self):
+        for path in self.NATIVE_LIB:
+            with self.subTest(path=path):
+                plan = self._deferred([path])
+                self.assertTrue(plan['macos-native'])
+                self.assertTrue(plan['windows-native'])
+                self._assert_no_hosted_macos(plan)
+                self.assertTrue(plan['jobs']['studio'])
+                self.assertTrue(plan['jobs']['test-linux-coverage'])
+
+    def test_apple_native_tooling_and_unknown_paths_are_not_deferred(self):
+        for path in self.UNCHANGED:
+            with self.subTest(path=path):
+                self.assertEqual(self._deferred([path]),
+                                 ci.select([path], pull_request=True))
+        for path in ('.github/workflows/ci.yml', 'lib/src/hook/native_release_pins.dart',
+                     'hook/build.dart', 'pubspec.yaml', 'new/unknown.file'):
+            with self.subTest(path=path):
+                plan = self._deferred([path, self.CORE])
+                self.assertTrue(plan['macos-native'])
+                self.assertTrue(plan['studio-macos'])
+                self.assertTrue(plan['apple-cache'])
+                self.assertEqual(plan['companions'],
+                                 ['packages/' + name for name in ci.COMPANIONS])
+
+    def test_root_test_helpers_defer_studio_macos_and_apple_cache(self):
+        for path in ('test/support/helper.dart',
+                     'test/fixtures/templates/Qwen3_5-0_8B.jinja'):
+            with self.subTest(path=path):
+                plan = self._deferred([path])
+                self.assertTrue(plan['macos-native'])
+                self.assertTrue(plan['jobs']['studio'])
+                self._assert_no_hosted_macos(plan)
+
+    def test_without_deferral_every_selection_is_unchanged(self):
+        # Release-branch PRs, pushes and Main macOS CI keep full macOS work.
+        for paths in ([self.CORE], ['test/support/helper.dart'], list(self.NATIVE_LIB)):
+            for pull_request in (True, False):
+                with self.subTest(paths=paths, pull_request=pull_request):
+                    plan = ci.select(paths, pull_request=pull_request)
+                    self.assertTrue(plan['macos-native'])
+                    self.assertTrue(plan['studio-macos'])
+                    self.assertTrue(plan['apple-cache'])
+
+    def test_aggregate_accepts_deferred_skips_and_rejects_failed_selected_work(self):
+        for paths in ([self.CORE], ['lib/src/backends/llama_cpp/llama_cpp_service.dart']):
+            with self.subTest(paths=paths):
+                plan = self._deferred(paths)
+                needs = successful_needs(plan)
+                self.assertEqual(needs['studio-macos']['result'], 'skipped')
+                self.assertEqual(needs['companion-packages']['result'], 'skipped')
+                self.assertEqual(ci.aggregate(plan, needs), [])
+                for job in ('studio-macos', 'companion-packages'):
+                    ran = {**needs, job: {'result': 'success'}}
+                    self.assertIn(f'{job}: selected=False, result=success',
+                                  ci.aggregate(plan, ran))
+                for result in ('cancelled', 'failure', 'skipped'):
+                    broken = {**needs, 'test-other-os': {'result': result}}
+                    self.assertIn(f'test-other-os: selected=True, result={result}',
+                                  ci.aggregate(plan, broken))
+
+    def test_probe_still_decides_mac_admission_beside_deferred_core(self):
+        suite = 'test/unit/core/grammar/response_schema_validation_test.dart'
+        paths = [self.CORE, suite]
+        self.assertTrue(ci.needs_dart_probe(paths, pull_request=True, defer_macos=True))
+        self.assertFalse(ci.needs_dart_probe(paths, pull_request=True))
+        neutral = self._deferred(paths, host_suites={suite: False})
+        self.assertFalse(neutral['macos-native'])
+        self.assertTrue(self._deferred(paths, host_suites={suite: True})['macos-native'])
+        self.assertTrue(self._deferred(paths)['macos-native'])
+
+    def test_cli_defers_only_for_pull_requests_into_main(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            def git(*args):
+                return subprocess.check_output(['git', '-C', scratch, *args], text=True).strip()
+            git('init', '-q')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'CI test')
+            (Path(scratch) / 'tool/ci').mkdir(parents=True)
+            (Path(scratch) / 'tool/ci/select_jobs.py').write_text(
+                (ROOT / 'tool/ci/select_jobs.py').read_text())
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            core = Path(scratch) / self.CORE
+            core.parent.mkdir(parents=True)
+            core.write_text('void main() {}\n')
+            git('add', '.')
+            git('commit', '-qm', 'core change')
+            head = git('rev-parse', 'HEAD')
+            event = Path(scratch) / 'event.json'
+            output = Path(scratch) / 'output'
+            env = dict(os.environ, GITHUB_EVENT_NAME='pull_request',
+                       GITHUB_EVENT_PATH=str(event), GITHUB_OUTPUT=str(output))
+            plans = {}
+            for label, base_ref in (('main', {'ref': 'main'}),
+                                    ('release', {'ref': 'release/0.25.x'}),
+                                    ('missing', {})):
+                event.write_text(json.dumps({'pull_request': {
+                    'base': {'sha': base, **base_ref}, 'head': {'sha': head}}}))
+                result = subprocess.run([sys.executable, 'tool/ci/select_jobs.py', 'select'],
+                                        cwd=scratch, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                plans[label] = json.loads(result.stdout)
+            self.assertFalse(plans['main']['macos-native'])
+            self._assert_no_hosted_macos(plans['main'])
+            for label in ('release', 'missing'):
+                self.assertTrue(plans[label]['macos-native'], label)
+                self.assertTrue(plans[label]['studio-macos'], label)
+                self.assertTrue(ci.companion_job_selected(plans[label]), label)
+
+    def test_recent_main_pr_diffs_allocate_fewer_macos_jobs(self):
+        def macos_job_count(plan):
+            return (sum(row['lane'] == 'macos' for row in plan['test-other-os-matrix'])
+                    + int(ci.companion_job_selected(plan))
+                    + int(plan['studio-macos'])
+                    + int('macos-15' in plan['desktops']))
+
+        cases = (
+            ('#2684', ['lib/src/core/diagnostics/web_setup_report.dart', 'README.md'], 0),
+            ('#2686', ['lib/src/backends/backend.dart',
+                       'lib/src/core/engine/chat_session.dart'], 2),
+            ('#2658', ['lib/src/backends/llama_cpp/llama_cpp_service.dart'], 2),
+            ('#2688', ['.gitattributes', 'hook/build.dart'], 5),
+            ('#2671', ['.github/workflows/ci.yml'], 4),
+            ('docs', ['website/docs/guides/models.md'], 0),
+        )
+        for label, paths, expected in cases:
+            with self.subTest(label=label):
+                self.assertEqual(macos_job_count(self._deferred(paths)), expected)
+
 if __name__ == '__main__':
     unittest.main()
