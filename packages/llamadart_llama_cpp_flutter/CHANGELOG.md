@@ -1,3 +1,7 @@
+## 0.25.1
+
+- Refresh the install example for core `0.25.1`. Apple SwiftPM still pins `leehack/llamadart-native@v1.1.0-6`.
+
 ## 0.25.0
 
 - Require core `0.25.x`. Apple SwiftPM pins `leehack/llamadart-native@v1.1.0-6`.
