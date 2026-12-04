@@ -386,6 +386,7 @@
         "api:LlamaEngine.setLogLevel",
         "api:LlamaEngine.setNativeLogLevel",
         "api:hasPersistentCacheSensitiveUrlParts",
+        "api:rawGenerationUsage",
         "api:resolveModelContextBatchSizes",
         "capability:EngineCapabilities.backendName",
         "capability:EngineCapabilities.isSupported",
@@ -399,7 +400,7 @@
       ],
       "exemption": {
         "id": "configuration-and-diagnostics",
-        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
+        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Model-free VM and Chrome tests exercise rawGenerationUsage and TextGenerationCompletion.usage, including clean backend completion, cancellation and failure. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
         "issue": "https://github.com/leehack/llamadart/issues/1196"
       }
     },

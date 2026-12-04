@@ -102,6 +102,42 @@ void main() {
     },
   );
 
+  for (final request in const <LlamaOperation>[
+    LlamaTokenCompletionOperation(
+      model: 'ignored-model',
+      runtime: LlamaRuntime.llamaCpp,
+      promptTokenCount: 2,
+      params: GenerationParams(),
+    ),
+    LlamaInfillOperation(
+      model: 'ignored-model',
+      runtime: LlamaRuntime.llamaCpp,
+      extraContextCount: 0,
+      pattern: LlamaInfillPattern.prefixSuffixMiddle,
+      params: GenerationParams(),
+    ),
+  ]) {
+    test(
+      '${request.runtimeType} exports a text completion and finish reason',
+      () async {
+        const observer = OtelObserver(
+          modelLabel: 'approved-model',
+          langfuse: true,
+        );
+        observer
+            .onStart(request)
+            .onEnd(const LlamaOperationResult(finishReason: 'length'));
+        await otel.OTel.tracerProvider().forceFlush();
+        final span = spans.findSpanByName('text_completion approved-model');
+        expect(span, isNotNull);
+        final attrs = attributes(span!);
+        expect(attrs['gen_ai.operation.name'], 'text_completion');
+        expect(attrs['langfuse.observation.type'], 'generation');
+        expect(attrs['gen_ai.response.finish_reasons'], ['length']);
+      },
+    );
+  }
+
   test(
     'missing usage emits no invented zeros, no Langfuse attributes',
     () async {
@@ -112,6 +148,7 @@ void main() {
       await reader.forceFlush();
       final attrs = attributes(spans.spans.single);
       expect(attrs.keys.any((key) => key.startsWith('gen_ai.usage.')), isFalse);
+      expect(attrs, isNot(contains('gen_ai.response.finish_reasons')));
       expect(attrs.keys.any((key) => key.startsWith('langfuse.')), isFalse);
       expect(metrics.findMetricByName('llamadart.generation.tokens'), isNull);
       expect(
@@ -138,6 +175,12 @@ void main() {
       expect(spans.spans[1].status, otel.SpanStatusCode.Error);
       expect(spans.spans[1].statusDescription, 'Operation failed');
       expect(spans.spans[1].spanEvents ?? [], isEmpty);
+      for (final span in spans.spans) {
+        expect(
+          attributes(span),
+          isNot(contains('gen_ai.response.finish_reasons')),
+        );
+      }
     },
   );
 

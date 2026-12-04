@@ -95,7 +95,9 @@ streams.
   `package:llamadart/backend.dart`, such as `BackendStatePersistence` when a
   runtime supports native KV-cache snapshots, or `BackendLoraSupport` and
   `BackendMultimodalSupport` for runtime LoRA adapters and multimodal
-  projectors.
+  projectors. Implement `BackendGenerationUsageReporting` for per-request
+  token counts and timings and `BackendGenerationLimitReporting` to report
+  truncation. See [Token usage and timings](./generation-and-streaming#token-usage-and-timings).
 
 ```dart
 import 'dart:convert';
