@@ -485,25 +485,22 @@ llama.LlamaContentPart _toToolResultPart(
         status: genkit.StatusCode.invalidArgument,
       );
     }
-    if (!isImage && !(isAudio && !remote)) {
+    if (!isImage && !isAudio) {
       throw genkit.GenkitException(
-        'Tool results carry image media only; return an image from a local '
-        'path, file URL, data URL or resolver-fetched HTTP(S) URL, or '
-        'normalize other media in the application.',
+        'Tool results support image/* and audio/* media. Normalize other '
+        'media in the application before returning it.',
         status: genkit.StatusCode.unimplemented,
       );
     }
-    final converted =
-        mediaOverrides[(media.url, media.contentType)] ??
-        _toLlamaMediaPart(media);
-    if (converted is llama.LlamaImageContent && converted.url != null) {
+    final resolved = mediaOverrides[(media.url, media.contentType)];
+    if (remote && resolved == null) {
       throw genkit.GenkitException(
-        'Remote images in tool results need a LlamaDartMediaResolver on a '
-        'native runtime; otherwise return a local path or data URL.',
+        'Remote media in tool results needs a LlamaDartMediaResolver on a '
+        'native runtime. Return a local path or data URL without a resolver.',
         status: genkit.StatusCode.invalidArgument,
       );
     }
-    return converted;
+    return resolved ?? _toLlamaMediaPart(media);
   }
   return llama.LlamaTextContent(_toolResultText(part));
 }
@@ -526,7 +523,7 @@ String _toolResultText(Object? part) {
     return value['text'] as String;
   }
   throw genkit.GenkitException(
-    'llamadart tool-result content supports text and image media parts only.',
+    'llamadart tool-result content supports text, image and audio parts.',
     status: genkit.StatusCode.unimplemented,
   );
 }
