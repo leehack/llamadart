@@ -72,7 +72,10 @@ To check a load before it runs, see
 
 Call `collectLlamaWebSetupReport()` from the page running your Dart Web or
 Flutter Web app. Run it after your bridge bootstrap settles to inspect the
-static capabilities of the loaded bridge.
+static capabilities of the loaded bridge. `BRIDGE_NOT_LOADED` means the bridge
+global was absent when sampled. Apps that configure
+`WebGpuLlamaBackend(bridgeScriptUrl: ...)` can load the bridge on demand, so
+the global may be absent until that loader runs.
 
 ```dart
 import 'dart:convert';
@@ -88,10 +91,11 @@ Future<void> printBrowserSetupReport() async {
 
 Schema 1 reports the secure context, cross-origin isolation and whether the
 page can post shared Wasm memory. It probes the browser's default WebGPU
-adapter, `shader-f16` and four bounded adapter limits. Missing limits are
-`null` in JSON. The bridge section shows the expected release tag, static
-capability flags and whether bootstrap recorded an error. The loaded version
-is `unknown`.
+adapter, `shader-f16` and four bounded adapter limits. The adapter request has
+a two-second deadline. On timeout, the report records `adapter: error` and
+includes the other observations. Missing limits are `null` in JSON. The bridge
+section shows the expected release tag, static capability flags and whether
+bootstrap recorded an error. The loaded version is `unknown`.
 
 The fallback posture describes browser prerequisites. An unavailable adapter
 or missing `shader-f16` indicates WebAssembly CPU fallback under automatic

@@ -86,7 +86,9 @@ Future<(bool?, WebSetupAdapter, JSObject?)> _requestAdapter() async {
   try {
     final request = (gpu as JSObject).callMethod<JSAny?>('requestAdapter'.toJS);
     if (!request.isA<JSPromise>()) return (true, WebSetupAdapter.error, null);
-    final adapter = await (request as JSPromise<JSAny?>).toDart;
+    final adapter = await (request as JSPromise<JSAny?>).toDart.timeout(
+      const Duration(seconds: 2),
+    );
     if (adapter == null) return (true, WebSetupAdapter.unavailable, null);
     if (!adapter.isA<JSObject>()) return (true, WebSetupAdapter.error, null);
     return (true, WebSetupAdapter.granted, adapter as JSObject);

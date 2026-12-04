@@ -278,10 +278,10 @@ final class LlamaWebSetupReport {
 
 /// Collects browser and static WebGPU bridge readiness without loading a model.
 ///
-/// The probe requests an adapter and attempts to post a scratch shared
-/// WebAssembly.Memory. It makes no network requests, starts no workers and
-/// initializes no bridge or Wasm core. Throws [LlamaUnsupportedException]
-/// outside browser Web builds.
+/// The probe requests an adapter with a short timeout and attempts to post a
+/// scratch shared WebAssembly.Memory. It makes no network requests, starts no
+/// workers and initializes no bridge or Wasm core. Throws
+/// [LlamaUnsupportedException] outside browser Web builds.
 Future<LlamaWebSetupReport> collectLlamaWebSetupReport() =>
     platform.collectWebSetupReport();
 
@@ -392,7 +392,9 @@ const _hints = {
   'BRIDGE_LOAD_ERROR':
       'Bridge bootstrap recorded a load error; inspect browser console and run dart run llamadart:web_setup --check on desktop.',
   'BRIDGE_NOT_LOADED':
-      'window.LlamaWebGpuBridge is absent; run dart run llamadart:web_setup and load the bridge before flutter_bootstrap.js.',
+      'window.LlamaWebGpuBridge is absent. Collect again after bootstrap settles. '
+      'If the app configures bridgeScriptUrl, the bridge can load on demand. '
+      'To preload it, run dart run llamadart:web_setup.',
   'BRIDGE_CAPABILITIES_LIMITED':
       'Loaded bridge lacks modern static capability flags; refresh assets with dart run llamadart:web_setup to match the pinned release.',
   'NO_MODEL_LOADED':
