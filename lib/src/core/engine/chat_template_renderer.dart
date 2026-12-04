@@ -2,6 +2,7 @@ import '../exceptions.dart';
 import '../llama_logger.dart';
 import '../models/chat/chat_message.dart';
 import '../models/chat/chat_template_result.dart';
+import '../models/chat/content_part.dart';
 import '../models/chat/tool_result_parts.dart';
 import '../models/inference/tool_choice.dart';
 import '../models/tools/tool_definition.dart';
@@ -93,6 +94,8 @@ class ChatTemplateRenderer {
     required ChatTemplateMetadataLoader loadMetadata,
     required ChatTemplateTokenizer tokenize,
     ChatTemplateRuntimePromptTokenizer? tokenizeRuntimePrompt,
+    Future<int> Function(String prompt, List<LlamaContentPart> media)?
+    countMultimodalPrompt,
     required List<LlamaChatMessage> messages,
     bool addAssistant = true,
     Map<String, dynamic>? jsonSchema,
@@ -157,8 +160,20 @@ class ChatTemplateRenderer {
       now: templateNow,
       mediaMarker: hasMedia ? chatPromptMediaMarker : mtmdMediaMarker,
     );
+    final countedMedia = !includeTokenCount || countMultimodalPrompt == null
+        ? const <LlamaContentPart>[]
+        : messages
+              .expand(partsInPromptOrder)
+              .where(
+                (part) =>
+                    part is LlamaImageContent || part is LlamaAudioContent,
+              )
+              .toList(growable: false);
     final runtimePrompt =
-        renderRuntimePrompt && customTemplate == null && runtimeTemplate != null
+        renderRuntimePrompt &&
+            countedMedia.isEmpty &&
+            customTemplate == null &&
+            runtimeTemplate != null
         ? _runtimePrompt(
             runtimeTemplate,
             messages: messages,
@@ -181,7 +196,9 @@ class ChatTemplateRenderer {
         : renderedPrompt;
 
     int? tokenCount;
-    if (includeTokenCount) {
+    if (countMultimodalPrompt != null && countedMedia.isNotEmpty) {
+      tokenCount = await countMultimodalPrompt(renderedPrompt, countedMedia);
+    } else if (includeTokenCount) {
       try {
         final tokens = runtimePrompt != null && tokenizeRuntimePrompt != null
             ? await tokenizeRuntimePrompt(prompt)

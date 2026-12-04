@@ -7724,9 +7724,149 @@ class LlamaCppService {
     required String? chatMediaMarker,
     Allocator allocator = calloc,
   }) {
-    _calls.failures.ensureUsable(mmCtx, 'This multimodal projector');
     int initialTokens = 0;
     int? evaluatedTokens;
+    _withTokenizedMultimodalPrompt(
+      mmCtx,
+      vocab,
+      prompt,
+      mediaParts,
+      chatMediaMarker: chatMediaMarker,
+      allocator: allocator,
+      useChunks: (chunks) {
+        final newPast = allocator<llama_pos>();
+        try {
+          final unguardedChunkEvalApi = _mtmdChunkEvalApi();
+          final exitTeardown = _mtmdExitTeardown;
+          final chunkEvalApi = exitTeardown == null
+              ? unguardedChunkEvalApi
+              : unguardedChunkEvalApi?.withExitTeardown(exitTeardown);
+          final int evalResult;
+          MtmdChunkEvalFailure? chunkFailure;
+          if (chunkEvalApi == null) {
+            evalResult = _mtmdHelperEvalChunks(
+              mmCtx,
+              ctx.pointer,
+              chunks,
+              0,
+              0,
+              modelParams.n_batch,
+              true,
+              newPast,
+            );
+          } else {
+            _checkNonCausalMediaChunks(
+              chunkEvalApi,
+              mmCtx,
+              chunks,
+              batchTokens: modelParams.n_batch,
+              microBatchTokens: llama_n_ubatch(ctx.pointer),
+            );
+            chunkFailure = evalMtmdChunksUntilCancelled(
+              chunkEvalApi,
+              mmCtx,
+              ctx.pointer,
+              chunks,
+              modelParams.n_batch,
+              newPast,
+              cancelToken,
+              onChunkEvaluated: (tokens) =>
+                  evaluatedTokens = (evaluatedTokens ?? 0) + tokens,
+            );
+            evalResult = chunkFailure?.result ?? 0;
+            if (evalResult == _nativeStatusException) {
+              _calls.failures.throwIfCaught(
+                'the mtmd chunk evaluation ($chunkFailure)',
+                LlamaInferenceException.new,
+                freeOnly: [mmCtx, ctx.pointer],
+              );
+            }
+          }
+          if (evalResult == 0) {
+            // The tracked mtmd evaluations wait for the backend, as the
+            // object calls' decode does; upstream libmtmd returns before an
+            // asynchronous one has finished.
+            if (exitTeardown == null) _calls.synchronize(ctx.pointer);
+            initialTokens = newPast.value;
+          } else {
+            throw Exception(
+              'Multimodal prompt evaluation failed: $evalResult'
+              '${chunkFailure == null ? '' : ' ($chunkFailure)'}. '
+              'The active context window may be too small for this image and conversation history.',
+            );
+          }
+        } finally {
+          allocator.free(newPast);
+        }
+      },
+    );
+    ctx.cachedPromptTokens = null;
+    return (
+      nPast: initialTokens,
+      evaluatedTokens: evaluatedTokens ?? initialTokens,
+    );
+  }
+
+  /// Counts the same mtmd chunks that native generation would evaluate.
+  int countMultimodalPromptTokens(
+    int modelHandle,
+    String prompt,
+    String mediaMarker,
+    List<LlamaContentPart> media,
+  ) {
+    final model = _models[modelHandle];
+    if (model == null) {
+      throw LlamaStateException('The model is no longer loaded.');
+    }
+    _ensureModelUsable(model);
+    final mmCtx = _mtmdContexts[_modelToMtmd[modelHandle]];
+    if (mmCtx == null) {
+      throw LlamaUnsupportedException(
+        'Cannot count image or audio prompt tokens without a loaded multimodal projector.',
+      );
+    }
+    return _withTokenizedMultimodalPrompt(
+      mmCtx,
+      llama_model_get_vocab(model.pointer),
+      prompt,
+      media,
+      chatMediaMarker: mediaMarker,
+      useChunks: (chunks) {
+        final api = _mtmdChunkEvalApi();
+        if (api != null) {
+          try {
+            final chunkCount = api.chunksSize(chunks);
+            var tokens = 0;
+            for (var i = 0; i < chunkCount; i++) {
+              tokens += api.chunkTokenCount(api.chunksGet(chunks, i));
+            }
+            return tokens;
+          } on ArgumentError {
+            // A custom runtime may expose tokenization without chunk readers.
+          }
+        }
+        throw LlamaUnsupportedException(
+          'Cannot count image or audio prompt tokens because this llama.cpp '
+          'runtime does not expose the mtmd chunk token count.',
+        );
+      },
+    );
+  }
+
+  MtmdChunkEvalApi? _mtmdChunkEvalApi() => _mtmdPrimarySymbolsUnavailable
+      ? _resolveMtmdFallbackApi()?.chunkEval
+      : MtmdChunkEvalApi.primary;
+
+  T _withTokenizedMultimodalPrompt<T>(
+    Pointer<mtmd_context> mmCtx,
+    Pointer<llama_vocab> vocab,
+    String prompt,
+    List<LlamaContentPart> mediaParts, {
+    required String? chatMediaMarker,
+    required T Function(Pointer<mtmd_input_chunks>) useChunks,
+    Allocator allocator = calloc,
+  }) {
+    _calls.failures.ensureUsable(mmCtx, 'This multimodal projector');
     // Zeroed, so the cleanup of a part that failed skips the slots after it.
     final bitmaps = allocator<Pointer<mtmd_bitmap>>(mediaParts.length);
     Pointer<mtmd_input_chunks> chunks = nullptr;
@@ -7829,77 +7969,11 @@ class LlamaCppService {
         mediaParts.length,
       );
 
-      if (res == 0) {
-        final newPast = allocator<llama_pos>();
-        try {
-          final unguardedChunkEvalApi = _mtmdPrimarySymbolsUnavailable
-              ? _resolveMtmdFallbackApi()?.chunkEval
-              : MtmdChunkEvalApi.primary;
-          final exitTeardown = _mtmdExitTeardown;
-          final chunkEvalApi = exitTeardown == null
-              ? unguardedChunkEvalApi
-              : unguardedChunkEvalApi?.withExitTeardown(exitTeardown);
-          final int evalResult;
-          MtmdChunkEvalFailure? chunkFailure;
-          if (chunkEvalApi == null) {
-            evalResult = _mtmdHelperEvalChunks(
-              mmCtx,
-              ctx.pointer,
-              chunks,
-              0,
-              0,
-              modelParams.n_batch,
-              true,
-              newPast,
-            );
-          } else {
-            _checkNonCausalMediaChunks(
-              chunkEvalApi,
-              mmCtx,
-              chunks,
-              batchTokens: modelParams.n_batch,
-              microBatchTokens: llama_n_ubatch(ctx.pointer),
-            );
-            chunkFailure = evalMtmdChunksUntilCancelled(
-              chunkEvalApi,
-              mmCtx,
-              ctx.pointer,
-              chunks,
-              modelParams.n_batch,
-              newPast,
-              cancelToken,
-              onChunkEvaluated: (tokens) =>
-                  evaluatedTokens = (evaluatedTokens ?? 0) + tokens,
-            );
-            evalResult = chunkFailure?.result ?? 0;
-            if (evalResult == _nativeStatusException) {
-              _calls.failures.throwIfCaught(
-                'the mtmd chunk evaluation ($chunkFailure)',
-                LlamaInferenceException.new,
-                freeOnly: [mmCtx, ctx.pointer],
-              );
-            }
-          }
-          if (evalResult == 0) {
-            // The tracked mtmd evaluations wait for the backend, as the
-            // object calls' decode does; upstream libmtmd returns before an
-            // asynchronous one has finished.
-            if (exitTeardown == null) _calls.synchronize(ctx.pointer);
-            initialTokens = newPast.value;
-          } else {
-            throw Exception(
-              'Multimodal prompt evaluation failed: $evalResult'
-              '${chunkFailure == null ? '' : ' ($chunkFailure)'}. '
-              'The active context window may be too small for this image and conversation history.',
-            );
-          }
-        } finally {
-          allocator.free(newPast);
-        }
-      } else {
+      if (res != 0) {
         throw _missingEncoderFor(mmCtx, mediaParts) ??
-            Exception("mtmd_tokenize failed: $res");
+            Exception('mtmd_tokenize failed: $res');
       }
+      return useChunks(chunks);
     } finally {
       // Free in finally so a tokenize/eval failure above does not leak the
       // prompt buffer or the input-text struct.
@@ -7911,11 +7985,6 @@ class LlamaCppService {
       allocator.free(bitmaps);
       if (chunks != nullptr) _mtmdInputChunksFree(chunks);
     }
-    ctx.cachedPromptTokens = null;
-    return (
-      nPast: initialTokens,
-      evaluatedTokens: evaluatedTokens ?? initialTokens,
-    );
   }
 
   /// Rejects a prompt whose non-causal media chunk llama.cpp would abort on.

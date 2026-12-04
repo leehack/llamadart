@@ -74,6 +74,10 @@ budget and, when the budget allows, at least 128 tokens.
 `session.lastRequestFitContext` is `false` when the active turn still did not
 fit after trimming.
 
+On native llama.cpp, the budget includes projected image and audio tokens,
+including media in tool results. If the runtime cannot count them, the turn
+throws `LlamaUnsupportedException` before generation.
+
 On LiteRT-LM Web the session estimates tokens instead of counting them; see
 [LiteRT-LM on web](../guides/backend-selection#litert-lm-on-web).
 

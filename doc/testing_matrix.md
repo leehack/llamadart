@@ -787,6 +787,9 @@ case switches as the image smoke. The history cases cover encoded WAV bytes,
 a local WAV path and raw PCM samples. The qualifying run used Gemma 4 E2B and
 its Q8_0 audio projector on macOS CPU and Metal with thinking enabled and
 disabled (`test/fixtures/gemma4_tool_audio_upstream.md`).
+The history cases also compare projected prompt tokens against dispatch usage
+at the `ChatSession` budget boundary, with a user image when the projector
+supports vision.
 
 The dedicated `gguf-audio-chat-smoke` scenario validates byte-backed audio
 question answering against `--expect` after model and projector initialization.
