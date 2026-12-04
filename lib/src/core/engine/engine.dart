@@ -2424,6 +2424,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// session budget estimation here, not the runtime's rendered model template.
   /// Exact JS tokenization is unavailable; generation uses the original messages.
   ///
+  /// On native llama.cpp, the count for prompts carrying image or audio
+  /// includes the tokens produced by the loaded projector. If the runtime
+  /// cannot count them, this throws [LlamaUnsupportedException].
+  ///
   /// Set [includeTokenCount] to false to skip the prompt tokenization pass
   /// and reduce per-request overhead when token count is not needed.
   ///
@@ -2500,6 +2504,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     _rejectUnsupportedToolMedia(messages);
     await _rejectUnsupportedToolResultMedia(messages);
     final runtimePromptTokenizer = runtimePromptTokenizerOf(backend);
+    final multimodalCounter = includeTokenCount
+        ? multimodalPromptTokenCounterOf(backend)
+        : null;
     return ChatTemplateRenderer.render(
       loadMetadata: _getCachedMetadata,
       tokenize: tokenize,
@@ -2509,6 +2516,22 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               _modelHandle!,
               prompt,
             ),
+      // Generation owns the typed refusal for video input.
+      countMultimodalPrompt:
+          multimodalCounter == null ||
+              messages
+                  .expand(partsInPromptOrder)
+                  .any((part) => part is LlamaVideoContent)
+          ? null
+          : (prompt, media) {
+              _ensureReady(requireContext: false);
+              return multimodalCounter(
+                _modelHandle!,
+                prompt,
+                chatPromptMediaMarker,
+                media,
+              );
+            },
       messages: messages,
       addAssistant: addAssistant,
       jsonSchema: jsonSchema,

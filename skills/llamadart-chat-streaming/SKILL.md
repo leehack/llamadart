@@ -331,8 +331,9 @@ modalities and speculative strategies before offering them.
 - Reply text keeps whitespace the model ended it with (`reply.text` can end
   in `\n`, also before a stop sequence); `trimRight()` it before an exact
   comparison. `session.history` stores the assistant turn without it.
-- Use `engine.getTokenCount(text)` for context budgeting instead of estimating
-  from characters.
+- Use `engine.getTokenCount(text)` for text. Native llama.cpp `ChatSession`
+  counts projected image/audio tokens, including tool results. It throws
+  `LlamaUnsupportedException` before dispatch if those counts are unavailable.
 
 On Web, with bridge assets `v0.1.89+`, catch
 `LlamaModelUnloadedException` to prompt a fresh model load after a direct

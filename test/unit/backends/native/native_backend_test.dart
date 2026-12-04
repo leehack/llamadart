@@ -1574,6 +1574,29 @@ void main() {
     }
   });
 
+  test('resolves projected prompt counts from the active delegate', () async {
+    final llama = _FakeBackend(handle: 11);
+    final liteRt = _FakeBackend(handle: 22);
+    Future<int> count(
+      int model,
+      String prompt,
+      String marker,
+      List<LlamaContentPart> media,
+    ) async => 420;
+    registerMultimodalPromptTokenCounter(llama, () => count);
+    final backend = NativeAutoBackend(
+      llamaCppFactory: () => llama,
+      liteRtLmFactory: () => liteRt,
+    );
+    addTearDown(backend.dispose);
+
+    expect(multimodalPromptTokenCounterOf(backend), isNull);
+    await backend.modelLoad('/models/model.gguf', const ModelParams());
+    expect(multimodalPromptTokenCounterOf(backend), same(count));
+    await backend.modelLoad('/models/model.litertlm', const ModelParams());
+    expect(multimodalPromptTokenCounterOf(backend), isNull);
+  });
+
   test('forwards generation usage from a reporting delegate only', () async {
     final llama = _UsageReportingFakeBackend(handle: 11);
     final backend = NativeAutoBackend(

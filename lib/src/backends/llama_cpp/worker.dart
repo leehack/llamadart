@@ -834,6 +834,16 @@ void runLlamaWorkerForTesting(
             );
             message.sendPort.send(TokenizeResponse(tokens));
 
+          case MultimodalPromptTokenCountRequest():
+            message.sendPort.send(
+              service.countMultimodalPromptTokens(
+                message.modelHandle,
+                message.prompt,
+                message.mediaMarker,
+                message.media,
+              ),
+            );
+
           case DetokenizeRequest():
             final text = service.detokenize(
               message.modelHandle,

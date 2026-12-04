@@ -140,6 +140,10 @@ class NativeLlamaBackend
        _workerEntrypoint = workerEntrypoint,
        _workerStartupTimeout = workerStartupTimeout,
        _cancelFlagAllocator = cancelFlagAllocator {
+    registerMultimodalPromptTokenCounter(
+      this,
+      () => _countMultimodalPromptTokens,
+    );
     if (initialSendPort != null) {
       _sendPort = initialSendPort;
       _isReady = true;
@@ -1065,6 +1069,29 @@ class NativeLlamaBackend
     if (res is TokenizeResponse) return res.tokens;
     if (res is ErrorResponse) throw _workerError(res);
     throw Exception("Tokenization failed");
+  }
+
+  Future<int> _countMultimodalPromptTokens(
+    int modelHandle,
+    String prompt,
+    String mediaMarker,
+    List<LlamaContentPart> media,
+  ) async {
+    final rp = _openResponsePort();
+    _dispatchRequest(
+      rp,
+      MultimodalPromptTokenCountRequest(
+        modelHandle,
+        prompt,
+        mediaMarker,
+        media,
+        rp.sendPort,
+      ),
+    );
+    final response = await _receiveResponse(rp);
+    if (response is int) return response;
+    if (response is ErrorResponse) throw _workerError(response);
+    throw LlamaInferenceException('Multimodal prompt token count failed.');
   }
 
   @override
