@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:genkit/genkit.dart';
 import 'package:genkit/plugin.dart' as api;
 import 'package:genkit_llamadart/genkit_llamadart.dart';
+import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as image;
 import 'package:schemantic/schemantic.dart';
 import 'package:test/test.dart';
@@ -125,6 +126,136 @@ void main() {
       timeout: const Timeout(Duration(minutes: 10)),
     );
   }
+
+  test(
+    'Gemma 4 transcribes inline and HTTP WAV returned by a Genkit tool',
+    () async {
+      final audioModel = env['LLAMADART_TOOL_AUDIO_MODEL'];
+      final audioProjector = env['LLAMADART_TOOL_AUDIO_MMPROJ'];
+      if (audioModel == null || audioProjector == null) {
+        markTestSkipped(
+          'Set LLAMADART_TOOL_AUDIO_MODEL and LLAMADART_TOOL_AUDIO_MMPROJ.',
+        );
+        return;
+      }
+      final recording = File('test/integration/genkit/media/fixtures/jfk.wav');
+      final bytes = await recording.readAsBytes();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final uri = Uri(
+        scheme: 'http',
+        host: server.address.address,
+        port: server.port,
+        path: '/recording.wav',
+      );
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        request.response.headers.contentType = ContentType('audio', 'wav');
+        request.response.add(bytes);
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+      final client = http.Client();
+      addTearDown(client.close);
+
+      final plugin = LlamaDartPlugin(
+        models: [
+          LlamaModelDefinition(
+            name: 'audio',
+            modelPath: audioModel,
+            mmprojPath: audioProjector,
+            modelParams: const ModelParams(
+              contextSize: 4096,
+              device: ComputeDevice.cpu,
+              numberOfThreads: 2,
+              numberOfThreadsBatch: 2,
+            ),
+            supportsEmbeddings: false,
+          ),
+        ],
+        mediaResolver: HttpLlamaDartMediaResolver(
+          client: client,
+          allowUri: (target) => target == uri,
+          maxBytes: bytes.length,
+        ),
+      );
+      final ai = Genkit(plugins: [plugin], isDevEnv: false);
+      addTearDown(() async {
+        await plugin.dispose();
+        await ai.shutdown();
+      });
+      String? source;
+      var calls = 0;
+      final recorder = ai.defineTool<Map<String, dynamic>, String>(
+        name: 'record_audio',
+        description: 'Return the recording.',
+        inputSchema: SchemanticType.from(
+          jsonSchema: {'type': 'object'},
+          parse: (v) => (v as Map).cast<String, dynamic>(),
+        ),
+        outputSchema: SchemanticType.string(),
+        fn: (_, _) async {
+          calls++;
+          return ToolResult.response(
+            'ok',
+            parts: [
+              MediaPart(
+                media: Media(url: source!, contentType: 'audio/wav'),
+              ),
+            ],
+          );
+        },
+      );
+      final finish = ai.defineGenerateMiddleware<void>(
+        name: 'answerFromRecording',
+        create: (_, _) => _AnswerFromToolResult(),
+      );
+      for (final (kind, url, expectedRequests) in [
+        ('inline', 'data:audio/wav;base64,${base64Encode(bytes)}', 0),
+        ('HTTP', uri.toString(), 1),
+      ]) {
+        source = url;
+        calls = 0;
+        final result = await ai.generate(
+          model: llamaDart.model('audio'),
+          system:
+              'You have a recorder. Call record_audio once. Transcribe the '
+              'returned recording verbatim.',
+          prompt: 'Call record_audio now and transcribe the recording.',
+          tools: [recorder],
+          toolChoice: ToolChoice.required,
+          maxTurns: 3,
+          use: [finish()],
+          config: const LlamaDartGenerationConfig(
+            temperature: 0,
+            penalty: 1,
+            seed: 1,
+            maxTokens: 256,
+            enableThinking: false,
+          ),
+        );
+        stdout.writeln(
+          jsonEncode({
+            'case': kind,
+            'text': result.text,
+            'finish': '${result.finishReason}',
+            'calls': calls,
+            'requests': requests,
+          }),
+        );
+        expect(
+          result.finishReason,
+          FinishReason.stop,
+          reason: '${result.error}',
+        );
+        expect(result.text.toLowerCase(), contains('my fellow americans'));
+        expect(result.text.toLowerCase(), contains('ask not'));
+        expect(calls, 1);
+        expect(requests, expectedRequests);
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 }
 
 image.Image _solid(int r, int g, int b) {

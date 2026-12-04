@@ -23,6 +23,7 @@ _setup(
   List<List<llama.LlamaCompletionChunk>>? scripts,
   List<String>? calls,
   LlamaDartMediaResolver? resolver,
+  Map<String, dynamic>? inputSchema,
 }) async {
   final runtime = FakeRuntime()
     ..capabilitySnapshot = capabilities
@@ -59,13 +60,15 @@ _setup(
     name: 'render',
     description: 'Render',
     inputSchema: SchemanticType.from(
-      jsonSchema: {
-        'type': 'object',
-        'properties': {
-          'key': {'type': 'string'},
-        },
-        'required': ['key'],
-      },
+      jsonSchema:
+          inputSchema ??
+          {
+            'type': 'object',
+            'properties': {
+              'key': {'type': 'string'},
+            },
+            'required': ['key'],
+          },
       parse: (v) => (v as Map).cast<String, dynamic>(),
     ),
     outputSchema: SchemanticType.string(),
@@ -238,6 +241,134 @@ void main() {
     },
   );
 
+  test(
+    'streaming audio tool results retain text order and count both clips',
+    () async {
+      final s = await _setup(
+        (key) => [
+          TextPart(text: 'clip $key'),
+          MediaPart(media: Media(url: 'data:audio/wav;base64,BAUG')),
+        ],
+        capabilities: const llama.LlamaEngineCapabilities(
+          isSupported: true,
+          supportsAudio: true,
+          supportsMultiTurnChat: true,
+          supportsToolCalling: true,
+          toolResultMedia: {llama.LlamaToolResultMedia.audio},
+        ),
+      );
+      final stream = s.ai.generateStream(
+        model: llamaDart.model('local'),
+        prompt: 'record',
+        tools: [s.tool],
+        maxTurns: 2,
+        config: const LlamaDartGenerationConfig(parallelToolCalls: true),
+      );
+
+      final chunks = await stream.toList();
+      final response = await stream.onResult;
+      expect(chunks.map((chunk) => chunk.text).join(), 'done');
+      expect(
+        response.finishReason,
+        FinishReason.stop,
+        reason: '${response.error}',
+      );
+      expect(s.runtime.createCallCount, 2);
+      expect(response.usage?.inputAudioFiles, 2);
+      final results = s.runtime.recordedMessages[1]
+          .expand((message) => message.parts)
+          .whereType<llama.LlamaToolResultContent>()
+          .toList();
+      expect(results.map((result) => result.id), ['first', 'second']);
+      expect(
+        results.map(
+          (result) => (result.content.first as llama.LlamaTextContent).text,
+        ),
+        ['clip one', 'clip two'],
+      );
+      for (final result in results) {
+        expect(result.result, isNull);
+        expect(result.content, hasLength(2));
+        expect((result.content.last as llama.LlamaAudioContent).bytes, [
+          4,
+          5,
+          6,
+        ]);
+      }
+    },
+  );
+
+  test(
+    'a malformed streamed tool call after audio never reaches the handler',
+    () async {
+      final calls = <String>[];
+      final s = await _setup(
+        (_) => [MediaPart(media: Media(url: 'data:audio/wav;base64,BAUG'))],
+        capabilities: const llama.LlamaEngineCapabilities(
+          isSupported: true,
+          supportsAudio: true,
+          supportsGrammar: true,
+          supportsMultiTurnChat: true,
+          supportsToolCalling: true,
+          toolResultMedia: {llama.LlamaToolResultMedia.audio},
+        ),
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'key': {'type': 'string'},
+            'mode': {'type': 'null'},
+          },
+          'required': ['key', 'mode'],
+          'additionalProperties': false,
+        },
+        scripts: [
+          [
+            thinkingChunk('Choose the first recording.'),
+            toolCallChunk(
+              id: 'valid',
+              name: 'render',
+              arguments: '{"key":"one","mode":null}',
+            ),
+          ],
+          [
+            toolCallChunk(
+              id: 'invalid',
+              name: 'render',
+              arguments: '{"key":"two","mode":2}',
+            ),
+            stopChunk(),
+          ],
+        ],
+        calls: calls,
+      );
+      final stream = s.ai.generateStream(
+        model: llamaDart.model('local'),
+        prompt: 'record',
+        tools: [s.tool],
+        maxTurns: 3,
+        toolChoice: ToolChoice.auto,
+      );
+      final chunks = await stream.toList();
+      final response = await stream.onResult;
+
+      expect(response.finishReason, FinishReason.failed);
+      expect(calls, ['one']);
+      expect(s.runtime.createCallCount, 2);
+      expect(
+        chunks
+            .expand((chunk) => chunk.content)
+            .where((part) => part.isToolRequest)
+            .map((part) => part.toolRequest!.ref),
+        ['valid'],
+      );
+      final result = s.runtime.recordedMessages.last
+          .expand((message) => message.parts)
+          .whereType<llama.LlamaToolResultContent>()
+          .single;
+      expect(result.content.single, isA<llama.LlamaAudioContent>());
+    },
+  );
+
   test('audio results need an audio-capable runtime', () async {
     final s = await _setup(
       (_) => [
@@ -248,6 +379,12 @@ void main() {
           ),
         ),
       ],
+      capabilities: const llama.LlamaEngineCapabilities(
+        isSupported: true,
+        supportsAudio: true,
+        supportsMultiTurnChat: true,
+        supportsToolCalling: true,
+      ),
     );
     final result = await s.ai.generate(
       model: llamaDart.model('local'),
@@ -257,7 +394,16 @@ void main() {
     );
     expect(result.finishReason, FinishReason.failed);
     expect(s.runtime.createCallCount, 1);
-    expect('${result.cause}', contains('audio tool-result content'));
+    expect(
+      result.cause,
+      isA<GenkitException>()
+          .having((error) => error.status, 'status', StatusCode.unimplemented)
+          .having(
+            (error) => error.message,
+            'message',
+            contains('audio tool-result content'),
+          ),
+    );
   });
 
   test(

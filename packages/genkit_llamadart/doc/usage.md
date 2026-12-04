@@ -316,21 +316,20 @@ Resolver failures have sanitized messages and no original exception cause.
   being appended a second time. Empty text values are preserved. Missing or
   empty `parts` falls back to the normal `output` representation.
   Genkit continues to own tool execution, interrupts and resume.
-- Tool results can also carry images: add `MediaPart` values to `parts` and
-  they reach the next model turn as typed tool-result content, in order with
-  the text parts. As with text, `output` stays in Genkit history and is not
-  sent to the model. Images come from local paths, `file://` or `data:` URLs,
-  or from HTTP(S) URLs on native runtimes with a `mediaResolver`, which applies
-  its limits and cancellation. This needs native llama.cpp with a loaded
-  projector and a tool-call template qualified for tool-result media, such as
-  Qwen3-VL's; see the
-  [example](../example/genkit_llamadart_tool_media_example.dart). A runtime or
-  template that cannot carry the media, any audio part (no runtime reports
-  audio tool results yet), and resource, data, video, PDF and other non-image
-  parts fail with `UNIMPLEMENTED` before the next model call rather than becoming text or an
-  extra user turn. Normalize PDFs, video and resources in the application. Local paths and
-  `file://` URLs a tool returns are read as given, so normalize any path that
-  came from untrusted input before returning it.
+- Add image or audio `MediaPart` values to `parts` to pass them to the next
+  model turn in order with the text parts. `output` stays in Genkit history.
+  Both modalities take a local path, `file://` or `data:` URL, or a native
+  HTTP(S) URL with a `mediaResolver`. The resolver applies its URL policy,
+  transfer limits and cancellation. HTTP(S) tool results without a native
+  resolver fail with `INVALID_ARGUMENT`.
+- The loaded core must report the modality in
+  `LlamaEngineCapabilities.toolResultMedia`. Native llama.cpp needs a
+  projector for the modality and a compatible tool-call template. For images,
+  see the [Qwen3-VL example](../example/genkit_llamadart_tool_media_example.dart).
+  Audio was qualified with Gemma 4 E2B and an audio projector. Unsupported
+  runtimes or templates, resource and data parts, video and PDF fail with
+  `UNIMPLEMENTED` before the next model call. Normalize these inputs and any
+  paths derived from untrusted input in the application before returning them.
 - Tool input schemas and tool-request inputs must be JSON objects. Primitive or
   list root inputs cannot be represented by `llamadart`'s map argument API and
   fail with `INVALID_ARGUMENT`.

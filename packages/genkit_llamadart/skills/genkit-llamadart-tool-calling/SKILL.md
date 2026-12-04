@@ -19,13 +19,15 @@ description: >-
   JSON-compatible data, or supply `parts: [TextPart(text: '...')]` for the
   model-facing presentation. Nonempty text parts are joined with newlines;
   structured `output` remains in Genkit history and is not appended to that
-  presentation. Missing/empty parts fall back to output. `MediaPart` images in
-  `parts` (local path, `file://`, `data:` or resolver-fetched HTTP(S)) reach the
-  next turn as typed tool-result content on native llama.cpp with a projector
-  and a qualified tool template (Qwen3-VL); audio, resource, data, video and other non-image
-  parts, and runtimes or templates that cannot carry the media, fail with
-  `UNIMPLEMENTED` before the next model call. Tool-returned local paths are read
-  as given: normalize any derived from untrusted input.
+  presentation. Missing/empty parts fall back to output. Return image or audio
+  `MediaPart` values via local paths, `file://`, `data:` or native HTTP(S) with
+  a `mediaResolver`. The loaded core must report the corresponding modality
+  in `LlamaEngineCapabilities.toolResultMedia`. Native llama.cpp requires a
+  projector for that modality and a compatible tool template. Gemma 4 E2B
+  was qualified for audio tool results. HTTP(S) without a native resolver
+  fails with `INVALID_ARGUMENT`; other part types and unsupported runtime or
+  template combinations fail with `UNIMPLEMENTED` before the next model call.
+  Normalize paths derived from untrusted input before returning them.
 - Tool input schemas and tool-call arguments must be JSON objects, because
   llamadart passes arguments as `Map<String, dynamic>`. Primitive or list root
   inputs fail with `INVALID_ARGUMENT`. For a no-argument tool, use an object
