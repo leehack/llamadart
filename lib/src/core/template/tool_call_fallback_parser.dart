@@ -20,6 +20,10 @@ class ToolCallFallbackParseResult {
   });
 }
 
+/// Normalizes arguments for a tool named by a loose fallback call.
+typedef ToolCallArgumentsNormalizer =
+    Map<String, dynamic> Function(String name, Map<String, dynamic> arguments);
+
 /// Parses tool calls from loose plain-text payloads.
 ///
 /// This is intentionally permissive and used only when a format-specific
@@ -35,6 +39,7 @@ ToolCallFallbackParseResult parseToolCallsFromLooseText(
   bool isPartial = false,
   bool holdRecoveredCallSuffix = false,
   Iterable<String>? allowedToolNames,
+  ToolCallArgumentsNormalizer normalizeArguments = _defaultArgumentsNormalizer,
 }) {
   final trimmed = input.trim();
   if (trimmed.isEmpty) {
@@ -52,6 +57,7 @@ ToolCallFallbackParseResult parseToolCallsFromLooseText(
       input,
       allowedNames: allowedNames,
       isPartial: isPartial,
+      normalizeArguments: normalizeArguments,
     );
     if (function != null) return function;
   }
@@ -62,6 +68,7 @@ ToolCallFallbackParseResult parseToolCallsFromLooseText(
     codeSpans: codeSpans,
     allowedNames: allowedNames,
     isPartial: isPartial,
+    normalizeArguments: normalizeArguments,
   );
   if (json != null) {
     if (!preserveJsonProse) {
@@ -105,6 +112,7 @@ ToolCallFallbackParseResult parseToolCallsFromLooseText(
     final functionCall = _parseFunctionCallSyntax(
       trimmed,
       allowedNames: allowedNames,
+      normalizeArguments: normalizeArguments,
     );
     if (functionCall != null) {
       return ToolCallFallbackParseResult(
@@ -218,6 +226,7 @@ bool _hasDeclaredLooseCalls(
     decoded,
     startIndex: 0,
     allowedNames: allowedNames,
+    normalizeArguments: _defaultArgumentsNormalizer,
   ).isNotEmpty;
 }
 
@@ -791,6 +800,11 @@ Map<String, dynamic> decodeToolArgumentsObject(String? rawArguments) {
   return const <String, dynamic>{};
 }
 
+Map<String, dynamic> _defaultArgumentsNormalizer(
+  String _,
+  Map<String, dynamic> arguments,
+) => normalizeFallbackToolArguments(arguments);
+
 /// Normalizes fallback argument aliases.
 Map<String, dynamic> normalizeFallbackToolArguments(
   Map<String, dynamic> arguments,
@@ -840,6 +854,7 @@ _parseJsonLikeToolCalls(
   String input, {
   required _MarkdownCodeSpans codeSpans,
   required Set<String>? allowedNames,
+  required ToolCallArgumentsNormalizer normalizeArguments,
   required bool isPartial,
 }) {
   if (allowedNames != null && allowedNames.isEmpty) {
@@ -852,6 +867,7 @@ _parseJsonLikeToolCalls(
     startIndex: 0,
     codeSpans: codeSpans,
     allowedNames: allowedNames,
+    normalizeArguments: normalizeArguments,
   );
   if (first == null) {
     return null;
@@ -888,6 +904,7 @@ _parseJsonLikeToolCalls(
             startIndex: calls.length,
             codeSpans: codeSpans,
             allowedNames: allowedNames,
+            normalizeArguments: normalizeArguments,
           );
     if (next != null &&
         input.substring(afterSemi, next.callStart).trim().isEmpty) {
@@ -1037,6 +1054,7 @@ _findFirstLooseCall(
   required int startIndex,
   required _MarkdownCodeSpans codeSpans,
   required Set<String>? allowedNames,
+  required ToolCallArgumentsNormalizer normalizeArguments,
 }) {
   var pos = from;
   while (pos < input.length) {
@@ -1069,6 +1087,7 @@ _findFirstLooseCall(
             decoded,
             startIndex: startIndex,
             allowedNames: allowedNames,
+            normalizeArguments: normalizeArguments,
           );
           if (calls.isNotEmpty) {
             return (calls: calls, callStart: pos, callEnd: scan.end);
@@ -1099,6 +1118,7 @@ List<LlamaCompletionChunkToolCall> _toolCallsFromDecoded(
   Object decoded, {
   required int startIndex,
   required Set<String>? allowedNames,
+  required ToolCallArgumentsNormalizer normalizeArguments,
 }) {
   final decodedMap = ToolCallParsingUtils.coerceMap(decoded);
   if (decodedMap != null) {
@@ -1108,6 +1128,7 @@ List<LlamaCompletionChunkToolCall> _toolCallsFromDecoded(
         toolCallsRaw,
         startIndex: startIndex,
         allowedNames: allowedNames,
+        normalizeArguments: normalizeArguments,
       );
       if (calls.isNotEmpty) {
         return calls;
@@ -1118,6 +1139,7 @@ List<LlamaCompletionChunkToolCall> _toolCallsFromDecoded(
       decodedMap,
       index: startIndex,
       allowedNames: allowedNames,
+      normalizeArguments: normalizeArguments,
     );
     if (call == null) {
       return const <LlamaCompletionChunkToolCall>[];
@@ -1137,6 +1159,7 @@ List<LlamaCompletionChunkToolCall> _toolCallsFromDecoded(
         item,
         index: startIndex + i,
         allowedNames: allowedNames,
+        normalizeArguments: normalizeArguments,
       );
       if (call != null) {
         calls.add(call);
@@ -1152,6 +1175,7 @@ LlamaCompletionChunkToolCall? _toolCallFromMap(
   Map<String, dynamic> object, {
   required int index,
   required Set<String>? allowedNames,
+  required ToolCallArgumentsNormalizer normalizeArguments,
 }) {
   final candidate =
       ToolCallParsingUtils.coerceMap(object['tool_call']) ?? object;
@@ -1209,11 +1233,7 @@ LlamaCompletionChunkToolCall? _toolCallFromMap(
   final argsMap = argumentsRaw == null
       ? _extractInlineArguments(candidate)
       : _toArgumentsObject(argumentsRaw);
-  final normalizedArgs = normalizeFallbackToolArguments(argsMap);
-  final normalizedName = normalizeFallbackToolName(
-    nameRaw,
-    arguments: normalizedArgs,
-  );
+  final normalizedName = normalizeFallbackToolName(nameRaw);
 
   if (normalizedName.isEmpty) {
     return null;
@@ -1227,7 +1247,7 @@ LlamaCompletionChunkToolCall? _toolCallFromMap(
     index: index,
     name: normalizedName,
     id: object['id'] is String ? object['id'] as String : null,
-    arguments: normalizedArgs,
+    arguments: normalizeArguments(normalizedName, argsMap),
   );
 }
 
@@ -1278,6 +1298,7 @@ Map<String, dynamic> _toArgumentsObject(Object? raw) {
 LlamaCompletionChunkToolCall? _parseFunctionCallSyntax(
   String input, {
   Set<String>? allowedNames,
+  required ToolCallArgumentsNormalizer normalizeArguments,
 }) {
   if (allowedNames != null && allowedNames.isEmpty) {
     return null;
@@ -1298,13 +1319,7 @@ LlamaCompletionChunkToolCall? _parseFunctionCallSyntax(
     return null;
   }
 
-  final normalizedArgs = normalizeFallbackToolArguments(
-    args ?? const <String, dynamic>{},
-  );
-  final normalizedName = normalizeFallbackToolName(
-    nameRaw,
-    arguments: normalizedArgs,
-  );
+  final normalizedName = normalizeFallbackToolName(nameRaw);
   if (normalizedName.isEmpty) {
     return null;
   }
@@ -1320,7 +1335,7 @@ LlamaCompletionChunkToolCall? _parseFunctionCallSyntax(
   return ToolCallParsingUtils.createFunctionToolCall(
     index: 0,
     name: normalizedName,
-    arguments: normalizedArgs,
+    arguments: normalizeArguments(normalizedName, args ?? const {}),
   );
 }
 
@@ -1330,6 +1345,7 @@ final _bareFunctionValue = RegExp(r'[A-Za-z0-9_.+\-]+');
 ToolCallFallbackParseResult? _parseLeadingFunctionCall(
   String input, {
   required Set<String>? allowedNames,
+  required ToolCallArgumentsNormalizer normalizeArguments,
   required bool isPartial,
 }) {
   if (allowedNames != null && allowedNames.isEmpty) {
@@ -1393,7 +1409,7 @@ ToolCallFallbackParseResult? _parseLeadingFunctionCall(
       ToolCallParsingUtils.createFunctionToolCall(
         index: 0,
         name: name,
-        arguments: normalizeFallbackToolArguments(scan.arguments),
+        arguments: normalizeArguments(name, scan.arguments),
       ),
     ],
   );
