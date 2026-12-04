@@ -126,6 +126,8 @@ Map<String, Object?> _traitsOf(ChatFormat format) {
     'retainsTextAroundToolCalls': traits.retainsTextAroundToolCalls,
     'endsThoughtAtToolCallOpening': traits.endsThoughtAtToolCallOpening,
     'hasRepeatedContentChannels': traits.hasRepeatedContentChannels,
+    if (traits.streamsWithoutToolsThroughParser)
+      'streamsWithoutToolsThroughParser': true,
     'disabledByResponseSchema': traits.disabledByResponseSchema,
     'requiredKeepsLazyGrammar': traits.requiredKeepsLazyGrammar,
     'routesThroughGeneric': traits.routesThroughGeneric,

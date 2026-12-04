@@ -101,6 +101,7 @@ final class ChatFormatTraits {
     this.retainsTextAroundToolCalls = false,
     this.endsThoughtAtToolCallOpening = false,
     this.hasRepeatedContentChannels = false,
+    this.streamsWithoutToolsThroughParser = false,
     this.disabledByResponseSchema = false,
     this.requiredKeepsLazyGrammar = false,
     this.routesThroughGeneric = false,
@@ -180,6 +181,10 @@ final class ChatFormatTraits {
   /// Whether accepted replies can repeat content channels whose fragments must
   /// be joined and whose framing must be parsed even without tool calling.
   final bool hasRepeatedContentChannels;
+
+  /// Whether text-only streaming uses the handler to preserve its framing
+  /// and whitespace rules.
+  final bool streamsWithoutToolsThroughParser;
 
   /// Whether a response schema disables the format's handler, as in
   /// llama.cpp: rendering falls back to generic with tool calls and to
@@ -555,7 +560,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       mayEmbedToolEnvelopeAfterContent: true,
       handlerOwnsPartialToolContent: true,
       retainsTextAroundToolCalls: true,
-      hasRepeatedContentChannels: true,
+      streamsWithoutToolsThroughParser: true,
       rendersDisabledToolDefinitions: true,
     ),
   ),
