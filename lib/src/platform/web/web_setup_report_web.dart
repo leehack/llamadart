@@ -1,0 +1,136 @@
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:web/web.dart';
+
+import '../../core/diagnostics/web_setup_report.dart';
+
+@JS('WebAssembly.Memory')
+extension type _WasmMemory._(JSObject _) implements JSObject {
+  external _WasmMemory(JSObject descriptor);
+}
+
+/// Collects browser observations without initializing the inference runtime.
+Future<LlamaWebSetupReport> collectWebSetupReport() async {
+  final secureContext = _boolProperty(globalContext, 'isSecureContext');
+  final isolated = _boolProperty(globalContext, 'crossOriginIsolated');
+  final shared = _canPostSharedMemory();
+  final bridge = _property(globalContext, 'LlamaWebGpuBridge');
+  final constructor = bridge.isA<JSFunction>() ? bridge as JSFunction : null;
+  final loadError =
+      _property(globalContext, '__llamadartBridgeLoadError') != null;
+  final overrides = {
+    for (final name in webSetupUrlOverrides)
+      if (globalContext.has(name)) name: true,
+    webSetupSingleThreadPolicy: _readPolicy(),
+  };
+  final capabilities = {
+    for (final flag in webSetupBridgeFlags.values)
+      flag: _boolProperty(constructor, flag),
+  };
+  final (webGpuApi, adapter, handle) = await _requestAdapter();
+  final features = _objectProperty(handle, 'features');
+  final limits = _objectProperty(handle, 'limits');
+
+  return buildWebSetupReport(
+    secureContext: secureContext,
+    crossOriginIsolated: isolated,
+    sharedWasmMemory: shared,
+    webGpuApi: webGpuApi,
+    adapter: adapter,
+    shaderF16: _hasShaderF16(features),
+    bridgePresent: constructor != null,
+    bridgeLoadErrorPresent: loadError,
+    capabilities: capabilities,
+    overrides: overrides,
+    limits: {
+      for (final name in webSetupAdapterLimitNames)
+        name: _numberProperty(limits, name),
+    },
+  );
+}
+
+bool _canPostSharedMemory() {
+  // Posting matches the browser constraint on the bridge's pthread startup.
+  MessageChannel? channel;
+  try {
+    final memory = _WasmMemory(
+      JSObject()
+        ..['initial'] = 1.toJS
+        ..['maximum'] = 1.toJS
+        ..['shared'] = true.toJS,
+    );
+    channel = MessageChannel();
+    channel.port1.postMessage(memory);
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    channel?.port1.close();
+    channel?.port2.close();
+  }
+}
+
+Future<(bool?, WebSetupAdapter, JSObject?)> _requestAdapter() async {
+  final navigator = _objectProperty(globalContext, 'navigator');
+  if (navigator == null) return (null, WebSetupAdapter.notChecked, null);
+
+  final JSAny? gpu;
+  try {
+    gpu = navigator['gpu'];
+  } catch (_) {
+    return (null, WebSetupAdapter.notChecked, null);
+  }
+  if (!gpu.isA<JSObject>()) return (false, WebSetupAdapter.notChecked, null);
+
+  try {
+    final request = (gpu as JSObject).callMethod<JSAny?>('requestAdapter'.toJS);
+    if (!request.isA<JSPromise>()) return (true, WebSetupAdapter.error, null);
+    final adapter = await (request as JSPromise<JSAny?>).toDart;
+    if (adapter == null) return (true, WebSetupAdapter.unavailable, null);
+    if (!adapter.isA<JSObject>()) return (true, WebSetupAdapter.error, null);
+    return (true, WebSetupAdapter.granted, adapter as JSObject);
+  } catch (_) {
+    return (true, WebSetupAdapter.error, null);
+  }
+}
+
+bool? _hasShaderF16(JSObject? features) {
+  try {
+    final present = features?.callMethod<JSAny?>('has'.toJS, 'shader-f16'.toJS);
+    return present.isA<JSBoolean>() ? (present as JSBoolean).toDart : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Object? _readPolicy() {
+  final value = _property(globalContext, webSetupSingleThreadPolicy);
+  if (value.isA<JSBoolean>()) return (value as JSBoolean).toDart;
+  if (value.isA<JSString>()) return (value as JSString).toDart;
+  if (value.isA<JSNumber>()) return (value as JSNumber).toDartDouble;
+  return null;
+}
+
+JSAny? _property(JSObject? object, String name) {
+  try {
+    return object?[name];
+  } catch (_) {
+    return null;
+  }
+}
+
+JSObject? _objectProperty(JSObject? object, String name) {
+  final value = _property(object, name);
+  return value.isA<JSObject>() ? value as JSObject : null;
+}
+
+bool? _boolProperty(JSObject? object, String name) {
+  final value = _property(object, name);
+  return value.isA<JSBoolean>() ? (value as JSBoolean).toDart : null;
+}
+
+double? _numberProperty(JSObject? object, String name) {
+  final value = _property(object, name);
+  return value.isA<JSNumber>() ? (value as JSNumber).toDartDouble : null;
+}

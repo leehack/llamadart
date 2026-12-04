@@ -290,6 +290,16 @@
     },
     {
       "surfaces": [
+        "api:collectLlamaWebSetupReport"
+      ],
+      "exemption": {
+        "id": "web-setup-report",
+        "reason": "VM and Chrome tests cover schema, typed native refusal, real and simulated browser APIs, fallback posture and redaction. This report initializes no bridge core and provides no model-backed or GPU hardware qualification. WebGPU inference has separate validation profiles.",
+        "issue": "https://github.com/leehack/llamadart/issues/124"
+      }
+    },
+    {
+      "surfaces": [
         "api:LlamaEngine.checkLoad",
         "matrix:Pre-load check"
       ],

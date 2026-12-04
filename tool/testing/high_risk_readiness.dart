@@ -386,6 +386,7 @@ const rawTextConsumedSources = <String>{
   'example/dartpad_gguf/lib/bridge_bootstrap_web.dart',
   'hook/build.dart',
   'lib/src/backends/litert_lm/litert_lm_runtime.dart',
+  'lib/src/core/diagnostics/web_setup_report.dart',
   'lib/src/hook/native_release_pins.dart',
   'lib/src/web_setup/web_bridge_setup.dart',
   'packages/genkit_llamadart/example/dartpad/lib/bridge_bootstrap_web.dart',

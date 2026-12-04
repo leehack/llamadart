@@ -42,6 +42,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   Web/mobile throw `LlamaUnsupportedException`; a Dart CLI report does not
   validate a Flutter app/device/browser. Keep `web_setup --check` as separate
   offline asset advice and use loaded-model capabilities for feature decisions.
+  On Web, use `collectLlamaWebSetupReport()` for the model-free browser
+  and WebGPU bridge snapshot. See the llamadart-web skill.
 
 - On Linux x64, a consumer can add `openvino` to the
   `llamadart_native_backends.platforms.linux-x64` list under
