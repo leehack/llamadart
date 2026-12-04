@@ -16,6 +16,13 @@ const registryPath =
 Map<String, dynamic> registry() =>
     jsonDecode(File(registryPath).readAsStringSync()) as Map<String, dynamic>;
 
+Map exemptionFor(String surface) {
+  final mapping = (registry()['mappings'] as List).cast<Map>().singleWhere(
+    (entry) => (entry['surfaces'] as List).contains(surface),
+  );
+  return mapping['exemption'] as Map;
+}
+
 void main() {
   final root = Directory.current;
 
@@ -199,7 +206,10 @@ void main() {
     );
     expect(
       hexagon['surfaces'],
-      contains('matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)'),
+      containsAll([
+        'matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)',
+        'api:probeLlamaCppHexagon',
+      ]),
     );
     expect(
       (hexagon['exemption'] as Map)['issue'],
@@ -207,12 +217,17 @@ void main() {
     );
     expect(
       (hexagon['exemption'] as Map)['reason'],
-      allOf(
+      allOf([
         contains('published v1.1.0-6 Hexagon sidecar'),
         contains('Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75'),
         contains('Galaxy S25 Ultra SM8750/v79'),
         contains('a versioned validation pack, and crash-free teardown'),
-      ),
+        contains('SHA-256'),
+        contains('libllamadart.so'),
+        contains('libggml-hexagon.so'),
+        contains('#2626'),
+        contains('missingHostModule'),
+      ]),
     );
   });
 
@@ -224,10 +239,91 @@ void main() {
       ),
     );
     final exemption = entry['exemption'] as Map;
+    expect(entry['surfaces'], contains('api:probeLlamaCppOpenVino'));
     expect(exemption['id'], 'llama-cpp-openvino-npu');
     expect(
       exemption['issue'],
       'https://github.com/leehack/llamadart/issues/2554',
+    );
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'openvino-npu-smoke',
+    );
+    expect(exemption['reason'], contains(row.id));
+  });
+
+  test('tracks LiteRT-LM NPU placement and settings failure recovery', () {
+    final exemption = exemptionFor('matrix:LiteRT-LM NPU placement evidence');
+    expect(exemptionFor('api:probeLiteRtLmNpuDispatch'), exemption);
+    expect(exemption['id'], 'litert-lm-npu-placement');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/2549',
+    );
+    expect(
+      exemption['reason'],
+      allOf(
+        contains('clears the attempt marker'),
+        contains('settings validation fails before engine creation'),
+        contains('#2625'),
+        contains('#2659'),
+      ),
+    );
+  });
+
+  test('tracks large-vocabulary strict grammar shortlist against #2444', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'gemma4-grammar-sampling',
+    );
+    final exemption = exemptionFor(
+      'matrix:Large-vocabulary strict grammar shortlist',
+    );
+    expect(exemption['id'], 'native-large-vocab-strict-grammar-shortlist');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/2444',
+    );
+    expect(
+      exemption['reason'],
+      allOf(
+        contains(row.id),
+        contains('thinkingBudget'),
+        contains('topLogprobs'),
+        contains('Pixel 11 Pro XL 5-pair A/B qualification remains open'),
+      ),
+    );
+  });
+
+  test('tracks LiteRT-LM bundle model-type routing', () {
+    final exemption = exemptionFor(
+      'matrix:LiteRT-LM bundle model-type routing',
+    );
+    expect(exemption['id'], 'litert-bundle-model-type-routing');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1196',
+    );
+    expect(
+      exemption['reason'],
+      allOf(
+        contains('#2613'),
+        contains('#2641'),
+        contains('#2647'),
+        contains('#2650'),
+        contains('LiteRT-LM Web uses filename matching only'),
+      ),
+    );
+  });
+
+  test('tracks image memory estimator and typed refusal', () {
+    final exemption = exemptionFor('api:estimateImageGenerationMemoryBytes');
+    expect(exemption['id'], 'image-memory-estimation');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1196',
+    );
+    expect(
+      exemption['reason'],
+      allOf(contains('LlamaImageMemoryException'), contains('#2547')),
     );
   });
 
@@ -235,6 +331,7 @@ void main() {
     final inventory = validationSurfaces(root);
     for (final key in [
       'api:LlamaEngine.newMethod',
+      'api:newTopLevelProbe',
       'capability:LlamaEngineCapabilities.supportsNewFeature',
       'matrix:New runtime feature',
     ]) {
@@ -375,6 +472,8 @@ void main() {
         "export 'engine.dart';\nexport 'reports.dart';\n",
       );
       write('lib/engine.dart', '''
+void _privateHelper() {}
+int get exportedGetter => 1;
 class LlamaEngine {
   void create() {}
   void _privateMethod() {}
@@ -385,12 +484,14 @@ extension LlamaEngineCompletionExtension on LlamaEngine {
 }
 ''');
       write('lib/reports.dart', '''
-export 'capabilities.dart' show LlamaEngineCapabilities, ExtraCapabilities;
+export 'capabilities.dart' show LlamaEngineCapabilities, ExtraCapabilities, exportedHelper;
 ''');
       write('lib/capabilities.dart', '''
 class LlamaEngineCapabilities { final bool supportsVision = false; }
 class ExtraCapabilities { bool get supported => false; }
 class HiddenCapabilities { final bool ignored = false; }
+int exportedHelper() => 1;
+void hiddenHelper() {}
 ''');
       write('website/docs/platforms/support-matrix.md', '''
 ## Features by runtime
@@ -403,14 +504,16 @@ class HiddenCapabilities { final bool ignored = false; }
     tearDown(() => fixture.deleteSync(recursive: true));
 
     test(
-      'includes methods, getters, extension methods and re-exported reports',
+      'includes public members and functions through filtered re-exports',
       () {
+        final inventory = validationSurfaces(fixture);
         expect(
-          validationSurfaces(fixture).keys,
+          inventory.keys,
           unorderedEquals([
             'api:LlamaEngine.create',
             'api:LlamaEngine.isReady',
             'api:LlamaEngine.complete',
+            'api:exportedHelper',
             'capability:LlamaEngineCapabilities.supportsVision',
             'capability:ExtraCapabilities.supported',
             'matrix:Embeddings',
@@ -419,42 +522,37 @@ class HiddenCapabilities { final bool ignored = false; }
       },
     );
 
-    test(
-      'a newly declared flag or member is discovered without editing the test',
-      () {
-        final engine = File(p.join(fixture.path, 'lib/engine.dart'));
-        engine.writeAsStringSync(
-          engine.readAsStringSync().replaceFirst(
-            'void create() {}',
-            'void create() {}\n  int newApi() => 1;',
-          ),
-        );
-        final capabilities = File(
-          p.join(fixture.path, 'lib/capabilities.dart'),
-        );
-        capabilities.writeAsStringSync(
-          capabilities.readAsStringSync().replaceFirst(
-            'final bool supportsVision = false;',
-            'final bool supportsVision = false; final bool newFlag = true;',
-          ),
-        );
-        expect(
-          validationSurfaces(fixture).keys,
-          containsAll([
-            'api:LlamaEngine.newApi',
-            'capability:LlamaEngineCapabilities.newFlag',
-          ]),
-        );
-        final matrix = File(
-          p.join(fixture.path, 'website/docs/platforms/support-matrix.md'),
-        );
-        matrix.writeAsStringSync(
-          '${matrix.readAsStringSync()}'
-          '| New capability | Yes | No | No | No |\n',
-        );
-        expect(validationSurfaces(fixture), contains('matrix:New capability'));
-      },
-    );
+    test('discovers newly declared flags, members and functions', () {
+      final engine = File(p.join(fixture.path, 'lib/engine.dart'));
+      final source = engine.readAsStringSync().replaceFirst(
+        'void create() {}',
+        'void create() {}\n  int newApi() => 1;',
+      );
+      engine.writeAsStringSync('$source\nvoid probeNewBackend() {}\n');
+      final capabilities = File(p.join(fixture.path, 'lib/capabilities.dart'));
+      capabilities.writeAsStringSync(
+        capabilities.readAsStringSync().replaceFirst(
+          'final bool supportsVision = false;',
+          'final bool supportsVision = false; final bool newFlag = true;',
+        ),
+      );
+      expect(
+        validationSurfaces(fixture).keys,
+        containsAll([
+          'api:LlamaEngine.newApi',
+          'api:probeNewBackend',
+          'capability:LlamaEngineCapabilities.newFlag',
+        ]),
+      );
+      final matrix = File(
+        p.join(fixture.path, 'website/docs/platforms/support-matrix.md'),
+      );
+      matrix.writeAsStringSync(
+        '${matrix.readAsStringSync()}'
+        '| New capability | Yes | No | No | No |\n',
+      );
+      expect(validationSurfaces(fixture), contains('matrix:New capability'));
+    });
 
     test('runtime matrix discovery is identical with LF and CRLF', () {
       final matrix = File(
@@ -479,9 +577,10 @@ class LlamaEngine {
 }
 ''');
       final inventory = validationSurfaces(fixture);
-      expect(inventory.keys.where((key) => key.startsWith('api:')), [
-        'api:LlamaEngine.create',
-      ]);
+      expect(
+        inventory.keys.where((key) => key.startsWith('api:')),
+        unorderedEquals(['api:LlamaEngine.create', 'api:exportedHelper']),
+      );
       expect(inventory.keys, isNot(contains(contains('invented'))));
     });
 
