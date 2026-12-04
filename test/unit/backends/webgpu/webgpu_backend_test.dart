@@ -119,6 +119,7 @@ void main() {
       expect(runtime, isA<BackendToolResultMedia>());
       final toolMedia = runtime as BackendToolResultMedia;
       expect(toolMedia.toolResultMedia, isEmpty);
+      bridge['supportsAudio'] = (() => true).toJS;
       bridge['getCompletionCapabilities'] = (() => Future.value(
         JSObject()..['lazyGrammar'] = true.toJS,
       ).toJS).toJS;

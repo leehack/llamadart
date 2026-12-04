@@ -1,0 +1,470 @@
+{
+  "endpoint": "POST /apply-template",
+  "upstream_commit": "171527522610996f5f0acf12334e185156ca8f44",
+  "binary_sha256": "dcc00ac17d109e3a4962d29d4e41a98053f559e6efe2aa31619ec736ca26e483",
+  "media_marker": "<__media__>",
+  "model_sha256": "0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99",
+  "mmproj_sha256": "042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429",
+  "audio_sha256": {
+    "JFK_WAV": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+    "LIBRI_WAV": "799f78ed4beb4de7ceae3a809262d4ce242394342ccd1d58cef7d49dbc2def46"
+  },
+  "requests": {
+    "single_audio_result": [
+      {
+        "role": "user",
+        "content": "Call record_audio now and transcribe the recording verbatim."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "record_audio",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "name": "record_audio",
+        "tool_call_id": "call_0",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "JFK_WAV",
+              "format": "wav"
+            }
+          }
+        ]
+      }
+    ],
+    "two_audio_results": [
+      {
+        "role": "user",
+        "content": "Record both clips and transcribe each one."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "record_audio",
+              "arguments": "{}"
+            }
+          },
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "record_audio",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "name": "record_audio",
+        "tool_call_id": "call_0",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "JFK_WAV",
+              "format": "wav"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "name": "record_audio",
+        "tool_call_id": "call_1",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "LIBRI_WAV",
+              "format": "wav"
+            }
+          }
+        ]
+      }
+    ],
+    "user_audio_then_tool_audio": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "JFK_WAV",
+              "format": "wav"
+            }
+          },
+          {
+            "type": "text",
+            "text": "Compare this with a new recording."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "record_audio",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "name": "record_audio",
+        "tool_call_id": "call_0",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "LIBRI_WAV",
+              "format": "wav"
+            }
+          }
+        ]
+      }
+    ],
+    "mixed_image_and_audio_result": [
+      {
+        "role": "user",
+        "content": "Call record_audio now and transcribe the recording verbatim."
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_0",
+            "type": "function",
+            "function": {
+              "name": "record_audio",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "name": "record_audio",
+        "tool_call_id": "call_0",
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"ok\":true}"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "RED"
+            }
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "LIBRI_WAV",
+              "format": "wav"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "templates": {
+    "templates/gemma-4-E2B-it.jinja": {
+      "template_sha256": "33204f1acb5bd0002713e16a593847f24ceeafe711ed88bda2a352dc996a3373",
+      "chat_template_caps": {
+        "supports_object_arguments": true,
+        "supports_parallel_tool_calls": true,
+        "supports_preserve_reasoning": false,
+        "supports_reasoning_effort": false,
+        "supports_string_content": true,
+        "supports_system_role": true,
+        "supports_tool_calls": true,
+        "supports_tools": true,
+        "supports_typed_content": true,
+        "reasoning_effort_levels": [],
+        "reasoning_effort_rejected": []
+      },
+      "prompts": {
+        "single_audio_result": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall record_audio now and transcribe the recording verbatim.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><|tool_response>response:record_audio{value:<|\"|>{\"ok\":true}<__media__><|\"|>}<tool_response|>",
+        "two_audio_results": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nRecord both clips and transcribe each one.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><|tool_call>call:record_audio{}<tool_call|><|tool_response>response:record_audio{value:<|\"|>{\"ok\":true}<__media__><|\"|>}<tool_response|><|tool_response>response:record_audio{value:<|\"|>{\"ok\":true}<__media__><|\"|>}<tool_response|>",
+        "user_audio_then_tool_audio": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\n<__media__>Compare this with a new recording.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><|tool_response>response:record_audio{value:<|\"|>{\"ok\":true}<__media__><|\"|>}<tool_response|>",
+        "mixed_image_and_audio_result": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall record_audio now and transcribe the recording verbatim.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><|tool_response>response:record_audio{value:<|\"|>{\"ok\":true}<__media__><__media__><|\"|>}<tool_response|>"
+      }
+    },
+    "llama_cpp_templates/google-gemma-4-31B-it-interleaved.jinja": {
+      "template_sha256": "65f93a25708c952457106a30e185ba7beffddd726121c8d7e3f3e08b23c16c67",
+      "chat_template_caps": {
+        "supports_object_arguments": true,
+        "supports_parallel_tool_calls": true,
+        "supports_preserve_reasoning": false,
+        "supports_reasoning_effort": false,
+        "supports_string_content": true,
+        "supports_system_role": true,
+        "supports_tool_calls": true,
+        "supports_tools": true,
+        "supports_typed_content": true,
+        "reasoning_effort_levels": [],
+        "reasoning_effort_rejected": []
+      },
+      "prompts": {
+        "single_audio_result": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall record_audio now and transcribe the recording verbatim.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}<__media__><turn|>\n<|turn>model\n",
+        "two_audio_results": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nRecord both clips and transcribe each one.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><|tool_call>call:record_audio{}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}<__media__><turn|>\n<|turn>tool\n{\"ok\":true}<__media__><turn|>\n<|turn>model\n",
+        "user_audio_then_tool_audio": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\n<__media__>Compare this with a new recording.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}<__media__><turn|>\n<|turn>model\n",
+        "mixed_image_and_audio_result": "<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nCall record_audio now and transcribe the recording verbatim.<turn|>\n<|turn>model\n<|tool_call>call:record_audio{}<tool_call|><turn|>\n<|turn>tool\n{\"ok\":true}<__media__><__media__><turn|>\n<|turn>model\n"
+      }
+    },
+    "templates/Qwen3-VL-2B-Instruct.jinja": {
+      "template_sha256": "3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4",
+      "chat_template_caps": {
+        "supports_object_arguments": true,
+        "supports_parallel_tool_calls": true,
+        "supports_preserve_reasoning": false,
+        "supports_reasoning_effort": false,
+        "supports_string_content": true,
+        "supports_system_role": true,
+        "supports_tool_calls": true,
+        "supports_tools": true,
+        "supports_typed_content": true,
+        "reasoning_effort_levels": [],
+        "reasoning_effort_rejected": []
+      },
+      "prompts": {
+        "single_audio_result": "<|im_start|>user\nCall record_audio now and transcribe the recording verbatim.<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"record_audio\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "two_audio_results": "<|im_start|>user\nRecord both clips and transcribe each one.<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"record_audio\", \"arguments\": {}}\n</tool_call>\n<tool_call>\n{\"name\": \"record_audio\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response>\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "user_audio_then_tool_audio": "<|im_start|>user\n<__media__>Compare this with a new recording.<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"record_audio\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+        "mixed_image_and_audio_result": "<|im_start|>user\nCall record_audio now and transcribe the recording verbatim.<|im_end|>\n<|im_start|>assistant\n<tool_call>\n{\"name\": \"record_audio\", \"arguments\": {}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__><__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n"
+      }
+    },
+    "templates/Qwen3_5-0_8B.jinja": {
+      "template_sha256": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+      "chat_template_caps": {
+        "supports_object_arguments": true,
+        "supports_parallel_tool_calls": true,
+        "supports_preserve_reasoning": false,
+        "supports_reasoning_effort": false,
+        "supports_string_content": true,
+        "supports_system_role": true,
+        "supports_tool_calls": true,
+        "supports_tools": true,
+        "supports_typed_content": true,
+        "reasoning_effort_levels": [],
+        "reasoning_effort_rejected": []
+      },
+      "prompts": {
+        "single_audio_result": "<|im_start|>user\nCall record_audio now and transcribe the recording verbatim.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=record_audio>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "two_audio_results": "<|im_start|>user\nRecord both clips and transcribe each one.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=record_audio>\n</function>\n</tool_call>\n<tool_call>\n<function=record_audio>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response>\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "user_audio_then_tool_audio": "<|im_start|>user\n<__media__>Compare this with a new recording.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=record_audio>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n",
+        "mixed_image_and_audio_result": "<|im_start|>user\nCall record_audio now and transcribe the recording verbatim.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=record_audio>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"ok\":true}<__media__><__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+      }
+    }
+  },
+  "reference_completions": [
+    {
+      "backend": "metal",
+      "thinking": false,
+      "clip": "JFK_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    {
+      "backend": "metal",
+      "thinking": false,
+      "clip": "JFK_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "The transcription of the recording is: \"And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.\"",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "metal",
+      "thinking": false,
+      "clip": "LIBRI_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel."
+    },
+    {
+      "backend": "metal",
+      "thinking": false,
+      "clip": "LIBRI_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel.",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "metal",
+      "thinking": true,
+      "clip": "JFK_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    {
+      "backend": "metal",
+      "thinking": true,
+      "clip": "JFK_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "The transcription of the recording is: \"And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.\"",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "metal",
+      "thinking": true,
+      "clip": "LIBRI_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel."
+    },
+    {
+      "backend": "metal",
+      "thinking": true,
+      "clip": "LIBRI_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "cpu",
+      "thinking": false,
+      "clip": "JFK_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    {
+      "backend": "cpu",
+      "thinking": false,
+      "clip": "JFK_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "cpu",
+      "thinking": false,
+      "clip": "LIBRI_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel."
+    },
+    {
+      "backend": "cpu",
+      "thinking": false,
+      "clip": "LIBRI_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel.",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "cpu",
+      "thinking": true,
+      "clip": "JFK_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    {
+      "backend": "cpu",
+      "thinking": true,
+      "clip": "JFK_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "The transcription of the recording is: \"And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.\"",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    },
+    {
+      "backend": "cpu",
+      "thinking": true,
+      "clip": "LIBRI_WAV",
+      "case": "history",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel."
+    },
+    {
+      "backend": "cpu",
+      "thinking": true,
+      "clip": "LIBRI_WAV",
+      "case": "loop",
+      "finish": "stop",
+      "text": "Mr. Quilter is the apostle of the middle classes and we are glad to welcome his gospel.",
+      "first_finish": "tool_calls",
+      "first_call": {
+        "name": "record_audio",
+        "arguments": "{}"
+      }
+    }
+  ]
+}

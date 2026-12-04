@@ -60,10 +60,10 @@ Set<LlamaToolResultMedia> toolResultMediaIn(List<LlamaChatMessage> messages) =>
 /// Throws when a tool result in [messages] has a `content` part no runtime
 /// takes there.
 ///
-/// A nested tool call, tool result or thinking part, or a [LlamaToolOutput]
-/// `result`, throws [LlamaArgumentException]. A video part, or an image without a `path` or
-/// `bytes`, throws [LlamaUnsupportedException]; its message never holds the
-/// image URL, which may be signed.
+/// Nested tool calls, tool results, thinking parts, audio without a source,
+/// and a [LlamaToolOutput] in `result` throw [LlamaArgumentException].
+/// Video and images without a local path or bytes throw
+/// [LlamaUnsupportedException]. The exception omits the image URL.
 void validateToolResultContent(List<LlamaChatMessage> messages) {
   for (final result in _toolResults(messages)) {
     if (result.result is LlamaToolOutput) {
@@ -74,8 +74,15 @@ void validateToolResultContent(List<LlamaChatMessage> messages) {
     }
     for (final part in result.content) {
       switch (part) {
-        case LlamaTextContent() || LlamaAudioContent():
+        case LlamaTextContent():
           break;
+        case LlamaAudioContent(:final path, :final bytes, :final samples):
+          if (path == null && bytes == null && samples == null) {
+            throw LlamaArgumentException(
+              'Audio in LlamaToolResultContent.content needs a path, '
+              'bytes or samples.',
+            );
+          }
         case LlamaImageContent(:final path, :final bytes):
           if (path == null && bytes == null) {
             throw LlamaUnsupportedException(
@@ -87,7 +94,7 @@ void validateToolResultContent(List<LlamaChatMessage> messages) {
         case LlamaVideoContent():
           throw LlamaUnsupportedException(
             'Video in LlamaToolResultContent.content is unsupported on all '
-            'runtimes. Return text, JSON or an image from the tool instead.',
+            'runtimes. Return text, JSON, an image or audio from the tool instead.',
           );
         case LlamaToolCallContent() ||
             LlamaToolResultContent() ||

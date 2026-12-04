@@ -218,6 +218,9 @@ class LlamaToolResultContent extends LlamaContentPart {
   /// others throw [LlamaUnsupportedException]. Media also need the engine
   /// to report the modality in `LlamaEngineCapabilities.toolResultMedia`.
   /// On Web, tool-result images require non-empty [LlamaImageContent.bytes].
+  /// On native llama.cpp, tool-result audio needs a loaded audio projector
+  /// and [LlamaAudioContent.path], [LlamaAudioContent.bytes] or
+  /// [LlamaAudioContent.samples].
   /// A video part, a URL-only image, or a nested tool call, tool result or
   /// thinking part is rejected before rendering.
   final List<LlamaContentPart> content;

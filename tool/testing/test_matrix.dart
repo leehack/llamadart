@@ -640,6 +640,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'test/fixtures/templates/Qwen3-VL-2B-Instruct.jinja.',
   ),
   TestMatrixRow(
+    id: 'tool-result-audio-smoke',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'native llama.cpp audio tool results on Gemma 4 E2B: WAV bytes, '
+        'local paths, PCM samples, and a sendWithTools follow-up',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'tool-result-audio-smoke --model-path <gemma-4-e2b.gguf> '
+        '--mmproj-path <audio-mmproj.gguf> --backend cpu',
+    useWhen:
+        'Audio tool-result support, marker order or attachment handling '
+        'changes. Run CPU and Metal with thinking enabled and disabled.',
+  ),
+  TestMatrixRow(
     id: 'gguf-audio-chat-smoke',
     tier: 'targeted',
     mode: 'local-only',

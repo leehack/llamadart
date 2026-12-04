@@ -79,10 +79,14 @@ void main() {
     Map mappingFor(String surface) => mappings.singleWhere(
       (entry) => (entry['surfaces'] as List).contains(surface),
     );
-    expect(
-      mappingFor('capability:LlamaEngineCapabilities.toolResultMedia')['pack'],
-      'tools',
+    final capability = mappingFor(
+      'capability:LlamaEngineCapabilities.toolResultMedia',
     );
+    expect(capability['pack'], 'tools');
+    final audioRow = testMatrixRows.singleWhere(
+      (row) => row.id == 'tool-result-audio-smoke',
+    );
+    expect(capability['notes'], contains(audioRow.id));
     final exemption =
         mappingFor('matrix:Tool-result media')['exemption'] as Map;
     expect(exemption['id'], 'web-tool-result-image-profile');

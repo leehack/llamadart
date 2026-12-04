@@ -94,10 +94,10 @@ and vision with CPU audio.
 
 ## Build multimodal message
 
-Send image/audio input in a user message. A tool's images go in
-`LlamaToolResultContent.content` where `LlamaEngineCapabilities.toolResultMedia`
-reports them (native llama.cpp, Hermes-style templates such as Qwen3-VL); see
-[tool-result media](./tool-calling#tool-result-media). Tool-role image/audio
+Send image/audio input in a user message. Tool-result images and audio go in
+`LlamaToolResultContent.content` when `LlamaEngineCapabilities.toolResultMedia`
+reports the modality. Audio tool results require native llama.cpp and an
+audio projector. See [tool-result media](./tool-calling#tool-result-media). Tool-role image/audio
 parts, and image/audio siblings of `LlamaToolResultContent` under any role,
 throw `LlamaUnsupportedException` in `create` and `chatTemplate` before
 rendering or dispatch.

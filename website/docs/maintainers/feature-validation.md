@@ -85,6 +85,12 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   llama-server reference preserved markers in the E2B and older interleaved
   Gemma 4 templates. Evidence for the older interleaved 31B template is
   limited to prompt parity. Gemma 4 and Qwen XML are unqualified on Web.
+  `tool-result-audio-smoke` used the same Gemma 4 E2B weights and projector on
+  macOS arm64 CPU and Metal with thinking on and off. It transcribed two
+  different clips through seeded history and handler output, covering local
+  paths, WAV bytes and PCM samples. The pinned llama.cpp v1.1.0 server also
+  transcribed both clips. Its `/apply-template` fixture covers audio marker
+  parity for E2B, Gemma 4 31B interleaved, Qwen3-VL Hermes and Qwen3.5 XML.
 
 ## Studio Android model downloads
 

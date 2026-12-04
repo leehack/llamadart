@@ -1920,7 +1920,10 @@ void main() {
       expect(backend.toolResultMedia, isEmpty);
 
       await backend.modelLoad('/models/qwen.gguf', const ModelParams());
-      expect(backend.toolResultMedia, {LlamaToolResultMedia.image});
+      expect(backend.toolResultMedia, {
+        LlamaToolResultMedia.image,
+        LlamaToolResultMedia.audio,
+      });
 
       await backend.modelLoad(
         '/models/gemma-4-E2B-it.litertlm',
@@ -3138,6 +3141,7 @@ class _ToolResultMediaFakeBackend extends _FakeBackend
   @override
   Set<LlamaToolResultMedia> get toolResultMedia => const {
     LlamaToolResultMedia.image,
+    LlamaToolResultMedia.audio,
   };
 }
 

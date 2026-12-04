@@ -702,6 +702,31 @@ void main() {
     ).firstMatch(row.useWhen)!.group(0)!;
     expect(File(template).existsSync(), isTrue);
   });
+  test(
+    'tool-result audio matrix row reaches its local-only scenario',
+    () async {
+      final row = testMatrixRows.singleWhere(
+        (r) => r.id == 'tool-result-audio-smoke',
+      );
+      expect(row.mode, 'local-only');
+      final args = row.command
+          .split(' ')
+          .skip(3)
+          .map((arg) => arg.startsWith('<') ? '/local/model.gguf' : arg)
+          .toList();
+      final result = await runLocalE2e(
+        [...args, '--dry-run'],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        contains('test/e2e/backends/tool_result_audio_e2e_test.dart'),
+      );
+      expect(row.covers, contains('PCM samples'));
+    },
+  );
   test('hires-fix matrix identifies its bounded CPU and Metal '
       'qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-hires-fix');

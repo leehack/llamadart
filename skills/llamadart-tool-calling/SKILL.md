@@ -118,8 +118,13 @@ description: >-
   a vision projector, bridge assets v0.1.75+ reporting `lazyGrammar`, and
   non-empty image bytes within the usual Web media limits. Only Qwen3-VL with a Hermes-style template has real-model
   qualification on Web. Qwen XML and Gemma 4 are unqualified on Web.
-  Audio, video, URL-only images and unsupported formats or runtimes throw
-  `LlamaUnsupportedException`.
+  For a recording, check for `LlamaToolResultMedia.audio` and pass a
+  `LlamaAudioContent` with a local path, encoded bytes or PCM samples through
+  the same tool result path. Native llama.cpp requires an audio projector and
+  one of those chat formats. Gemma 4 E2B was qualified on CPU and Metal.
+  Video, URL-only images, Web audio and unsupported formats or runtimes throw
+  `LlamaUnsupportedException`. Audio with no source throws
+  `LlamaArgumentException`.
 - With `ChatSession`, the assistant's tool calls are already in history; add
   the tool results with `session.addMessage(...)` and continue with
   `session.create(const [])`. With `engine.create`, append the collected

@@ -59,11 +59,13 @@ speculative strategies before offering them.
 - Put media in a message with
   `LlamaChatMessage.withContent(role: ..., content: [...])`, or pass the parts
   to `ChatSession.create`. Place media before the text that refers to it.
-- Keep image/audio in user messages, separate from tool results. A tool's
-  images go in `LlamaToolResultContent.content` only when
-  `(await engine.capabilities).toolResultMedia` contains
-  `LlamaToolResultMedia.image` (native llama.cpp, vision projector,
-  Hermes-style template such as Qwen3-VL). Tool-role media and media alongside
+- Put user input media in user messages. Put a tool's images or audio in
+  `LlamaToolResultContent.content` when
+  `(await engine.capabilities).toolResultMedia` reports the modality.
+  Native llama.cpp needs the corresponding projector and a Hermes-style,
+  Qwen XML or Gemma 4 template. WebGPU supports image tool results with
+  bridge assets v0.1.75+ reporting `lazyGrammar` and non-empty image bytes.
+  Tool-role media and media alongside
   `LlamaToolResultContent` under any role throw `LlamaUnsupportedException` in
   `create` and `chatTemplate`, including session history budgeting.
 - Media sources that each runtime actually reads:
