@@ -530,6 +530,31 @@ BackendRuntimeToolCalls? runtimeToolCallReporterOf(Object? backend) =>
     ? backend
     : _runtimeToolCallReporters[backend];
 
+/// Counts all prompt tokens, including the projected media, or throws if
+/// the loaded runtime cannot count them.
+typedef MultimodalPromptTokenCounter =
+    Future<int> Function(
+      int modelHandle,
+      String prompt,
+      String mediaMarker,
+      List<LlamaContentPart> media,
+    );
+
+final _multimodalPromptTokenCounters =
+    Expando<MultimodalPromptTokenCounter? Function()>();
+
+/// Registers the internal counter without exposing it on the backend class.
+void registerMultimodalPromptTokenCounter(
+  Object backend,
+  MultimodalPromptTokenCounter? Function() counterOf,
+) {
+  _multimodalPromptTokenCounters[backend] = counterOf;
+}
+
+/// Returns the internal multimodal prompt counter, if registered.
+MultimodalPromptTokenCounter? multimodalPromptTokenCounterOf(Object? backend) =>
+    backend == null ? null : _multimodalPromptTokenCounters[backend]?.call();
+
 /// Internal backend probe for the tokens a runtime prefills for a prompt it
 /// renders from its own chat template.
 abstract class BackendRuntimePromptTokenization {

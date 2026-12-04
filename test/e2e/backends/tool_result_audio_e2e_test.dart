@@ -105,6 +105,85 @@ void main() {
   );
 
   if (cases != 'loop') {
+    test('ChatSession budget agrees with projected tokens at dispatch', () async {
+      final image = (await engine.capabilities).supportsVision;
+      final messages = [
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.user,
+          content: [
+            const LlamaTextContent(_request),
+            if (image)
+              const LlamaImageContent(
+                path:
+                    'packages/llamadart_validation/assets/embeddings/v1/checker.png',
+              ),
+          ],
+        ),
+        const LlamaChatMessage.withContent(
+          role: LlamaChatRole.assistant,
+          content: [
+            LlamaToolCallContent(
+              id: 'call_0',
+              name: 'record_audio',
+              arguments: {},
+              rawJson: '{}',
+            ),
+          ],
+        ),
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.tool,
+          content: [
+            LlamaToolResultContent(
+              id: 'call_0',
+              name: 'record_audio',
+              result: const {'ok': true},
+              content: [LlamaAudioContent(path: _clips['jfk']!.path)],
+            ),
+          ],
+        ),
+      ];
+      final template = await engine.chatTemplate(
+        messages,
+        enableThinking: thinking,
+      );
+      final markerTokens = (await engine.tokenize(
+        template.prompt,
+        addSpecial: false,
+      )).length;
+      final projectedTokens = template.tokenCount!;
+      expect(projectedTokens, greaterThan(markerTokens + 1));
+      expect(projectedTokens, greaterThan(128));
+      for (final fits in [true, false]) {
+        final limit = projectedTokens + 128 - (fits ? 0 : 1);
+        final session = ChatSession(engine, maxContextTokens: limit);
+        messages.forEach(session.addMessage);
+        final chunks = await session
+            .create(
+              const [],
+              enableThinking: thinking,
+              params: const GenerationParams(temp: 0, maxTokens: 1),
+            )
+            .toList();
+        final dispatched = chunks
+            .map((chunk) => chunk.usage?.promptTokens)
+            .nonNulls
+            .last;
+        expect(session.lastRequestFitContext, fits);
+        expect(dispatched, projectedTokens);
+        stdout.writeln(
+          jsonEncode({
+            'case': 'projected-context-budget',
+            'user_image': image,
+            'marker_tokens': markerTokens,
+            'projected_tokens': projectedTokens,
+            'dispatch_tokens': dispatched,
+            'session_limit': limit,
+            'fits': fits,
+          }),
+        );
+      }
+    });
+
     for (final (clip, source) in [
       ('jfk', 'bytes'),
       ('librispeech', 'path'),
