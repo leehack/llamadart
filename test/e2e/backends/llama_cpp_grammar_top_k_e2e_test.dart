@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
@@ -20,6 +21,10 @@ const _sampleSymbol = 'llama_dart_sampler_sample';
 const _topKSymbol = 'llama_dart_sampler_init_grammar_top_k';
 const _topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
 const _wrapperName = 'llamadart-grammar-top-k-p';
+const _budgetName = 'llamadart-reasoning-budget';
+const _thoughtStart = '<|channel>thought\n';
+const _thoughtEnd = '<channel|>';
+const _forcedClose = '\nBudget exhausted.\n';
 const _modelParams = ModelParams(
   gpuLayers: 0,
   preferredBackend: GpuBackend.cpu,
@@ -81,6 +86,22 @@ const _schema = {
 
 typedef _SampleNative =
     Int32 Function(Pointer<llama_sampler>, Pointer<llama_context>, Int32);
+
+typedef _WrapTopKPNative =
+    Pointer<llama_sampler> Function(
+      Pointer<llama_sampler>,
+      Int32,
+      Float,
+      Float,
+      Size,
+    );
+
+typedef _ProbeResult = ({
+  String text,
+  List<int> ids,
+  double sampleMs,
+  List<LlamaGeneratedTokenLogprobs> logprobs,
+});
 
 void main() {
   final modelPath = Platform.environment['LLAMADART_GEMMA4_GRAMMAR_MODEL'];
@@ -310,11 +331,132 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 15)),
   );
+
+  for (final withBudget in [true, false]) {
+    final label = withBudget ? 'thinking budget' : 'top logprobs';
+    test('Gemma 4 strict grammar parity with $label', () async {
+      if (modelPath == null || !File(modelPath).existsSync()) {
+        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to a Gemma 4 GGUF.');
+      }
+      LlamaCppService().initializeBackend();
+      final cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      final full = _GenerationProbe(modelPath, fast: false);
+      addTearDown(full.dispose);
+      final fast = _GenerationProbe(modelPath, fast: true);
+      addTearDown(fast.dispose);
+
+      final grammar = JsonSchemaConverter.convert(_schema);
+      final params = withBudget
+          ? _studioParams.copyWith(
+              grammar: grammar,
+              maxTokens: 256,
+              thinkingBudget: const ThinkingBudget(
+                maxTokens: 24,
+                startTag: _thoughtStart,
+                endTag: _thoughtEnd,
+                forcedMessage: _forcedClose,
+              ),
+              preservedTokens: const [_thoughtEnd],
+            )
+          : _studioParams.copyWith(grammar: grammar, topLogprobs: 5);
+      final prompt = withBudget
+          ? '<|turn>system\n<|think|>\n<turn|>\n'
+                '<|turn>user\n$_prompt'
+                'Think in detail about the possible actions before answering.'
+                '<turn|>\n<|turn>model\n$_thoughtStart'
+          : _prompt;
+
+      final reference = await full.run(params, cancel, prompt: prompt);
+      final String json;
+      if (withBudget) {
+        final close = reference.text.indexOf('$_forcedClose$_thoughtEnd');
+        expect(close, greaterThan(0), reason: 'Expected forced thought close');
+        json = reference.text.substring(
+          close + _forcedClose.length + _thoughtEnd.length,
+        );
+      } else {
+        json = reference.text;
+        expect(
+          reference.logprobs.map((entry) => entry.sampled.token),
+          reference.ids.take(reference.ids.length - 1),
+        );
+        expect(
+          reference.logprobs.map((entry) => entry.top.length),
+          everyElement(5),
+        );
+        expect(
+          reference.logprobs.expand((entry) => entry.sampled.bytes),
+          utf8.encode(reference.text),
+        );
+      }
+      expect(
+        jsonDecode(json),
+        isA<Map<String, dynamic>>()
+            .having(
+              (value) => value.keys,
+              'keys',
+              unorderedEquals(_schema['required']! as List<String>),
+            )
+            .having((value) => value['summary'], 'summary', isNotEmpty),
+      );
+
+      final referenceLogprobs = _logprobBits(reference.logprobs);
+      void expectParity(_ProbeResult result) {
+        expect(result.ids, reference.ids);
+        expect(result.text, reference.text);
+        expect(_logprobBits(result.logprobs), referenceLogprobs);
+      }
+
+      expectParity(await fast.run(params, cancel, prompt: prompt));
+      final fullSamples = <double>[];
+      final fastSamples = <double>[];
+      for (final fastFirst in [false, true]) {
+        final first = await (fastFirst ? fast : full).run(
+          params,
+          cancel,
+          prompt: prompt,
+        );
+        final second = await (fastFirst ? full : fast).run(
+          params,
+          cancel,
+          prompt: prompt,
+        );
+        expectParity(first);
+        expectParity(second);
+        fullSamples.add((fastFirst ? second : first).sampleMs);
+        fastSamples.add((fastFirst ? first : second).sampleMs);
+      }
+      final fullMedian = _median(fullSamples);
+      final fastMedian = _median(fastSamples);
+      expect(fastMedian, lessThan(fullMedian));
+      stdout.writeln(
+        '$label, ${fullSamples.length} pairs, '
+        '${reference.ids.length} samples including EOG, '
+        '${reference.logprobs.length} logprob entries, '
+        'full ${fullMedian.toStringAsFixed(3)} ms/token, '
+        'fast ${fastMedian.toStringAsFixed(3)} ms/token',
+      );
+    }, timeout: const Timeout(Duration(minutes: 5)));
+  }
 }
 
 double _median(List<double> values) {
   final sorted = List<double>.of(values)..sort();
   return sorted[sorted.length ~/ 2];
+}
+
+List<Object> _logprobBits(List<LlamaGeneratedTokenLogprobs> entries) {
+  final bits = ByteData(8);
+  List<Object> encode(LlamaTokenLogprob entry) {
+    bits.setFloat64(0, entry.logprob);
+    return [entry.token, entry.bytes, bits.getUint64(0)];
+  }
+
+  return [
+    for (final entry in entries)
+      [encode(entry.sampled), for (final token in entry.top) encode(token)],
+  ];
 }
 
 final class _GenerationProbe {
@@ -352,12 +494,37 @@ final class _GenerationProbe {
           ? _sample.nativeFunction
           : ExitTeardownApi.symbolAddress(name, isWindows: isWindows),
     )!;
+    if (fast) {
+      final wrap =
+          NativeBarrierApi.symbolAddress(_topKPSymbol, isWindows: isWindows)
+              .cast<NativeFunction<_WrapTopKPNative>>()
+              .asFunction<
+                Pointer<llama_sampler> Function(
+                  Pointer<llama_sampler>,
+                  int,
+                  double,
+                  double,
+                  int,
+                )
+              >();
+      _wrap = NativeCallable<_WrapTopKPNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+        int topK,
+        double topP,
+        double minP,
+        int minKeep,
+      ) {
+        _wraps++;
+        return wrap(grammar, topK, topP, minP, minKeep);
+      });
+    }
     final barrier = NativeBarrierApi.tryResolve(
       isWindows: isWindows,
       symbol: (name) {
         if (!fast && (name == _topKPSymbol || name == _topKSymbol)) {
           throw ArgumentError.value(name, 'name', 'missing');
         }
+        if (name == _topKPSymbol) return _wrap!.nativeFunction;
         return NativeBarrierApi.symbolAddress(name, isWindows: isWindows);
       },
     )!;
@@ -374,18 +541,22 @@ final class _GenerationProbe {
 
   final bool fast;
   late final NativeCallable<_SampleNative> _sample;
+  NativeCallable<_WrapTopKPNative>? _wrap;
+  var _wraps = 0;
   late final LlamaCppService service;
   late int _model;
   late int context;
   final _ids = <int>[];
   late List<String> _names;
 
-  Future<({String text, List<int> ids, double sampleMs})> run(
+  Future<_ProbeResult> run(
     GenerationParams params,
     Pointer<Int8> cancel, {
     String prompt = _prompt,
   }) async {
     _ids.clear();
+    final wraps = _wraps;
+    final logprobs = <LlamaGeneratedTokenLogprobs>[];
     final text = await utf8.decoder
         .bind(
           service.generate(
@@ -395,16 +566,26 @@ final class _GenerationProbe {
             cancel.address,
             countPromptTokensInPenalties: true,
             onLimit: (limit) => fail('Expected EOG, reached $limit'),
+            onTokenLogprobs: logprobs.addAll,
           ),
         )
         .join();
     final perf = service.getPerformanceContext(context)!;
-    expect(_names, contains(fast ? _wrapperName : 'grammar'));
+    expect(_wraps - wraps, fast ? 1 : 0);
+    expect(
+      _names,
+      contains(
+        params.thinkingBudget != null
+            ? _budgetName
+            : (fast ? _wrapperName : 'grammar'),
+      ),
+    );
     expect(_ids, hasLength(perf.evalTokens + 1));
     return (
       text: text,
       ids: List.of(_ids),
       sampleMs: perf.sampleMs / _ids.length,
+      logprobs: logprobs,
     );
   }
 
@@ -429,5 +610,6 @@ final class _GenerationProbe {
   void dispose() {
     service.dispose();
     _sample.close();
+    _wrap?.close();
   }
 }

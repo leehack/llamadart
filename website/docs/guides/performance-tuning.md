@@ -273,9 +273,11 @@ Runtimes without `v1.1.0-5` fall back to `llama_dart_sampler_init_grammar_top_k`
 same downstream sampler chain selects and accepts the token, preserving
 bit-exact greedy output and seeded sampling.
 
-Older runtimes and requests with lazy grammar, a thinking budget, DRY,
-top-n-sigma, Mirostat, requested token logprobs, or speculative decoding keep
-their existing paths.
+Eligible strict grammars also use progressive certification with a thinking
+budget or `topLogprobs`. Reported logprobs still come from the raw decoder
+distribution before grammar and other sampler adjustments. Requests with
+lazy grammar, DRY, top-n-sigma, Mirostat, or speculative decoding use the
+full-vocabulary grammar path when a grammar is active.
 
 ## Speculative decoding
 

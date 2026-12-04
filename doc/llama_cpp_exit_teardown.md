@@ -108,8 +108,11 @@ the fallback chain `top_k_p` -> `top_k` -> raw grammar. Both take ownership of
 the strict grammar on success. On failure Dart reads the native error
 synchronously, then frees the untransferred grammar and the sampler chain. The
 chain owns the wrapper after insertion and frees it on normal completion or
-cancellation. A runtime without `top_k_p` keeps the barrier and falls back to
-`top_k` (or the raw grammar when both exports are absent).
+cancellation. With a thinking budget, `llama_dart_sampler_init_reasoning_budget`
+or its multi-end variant takes ownership of the grammar wrapper on success.
+If budget initialization fails, Dart frees the wrapper and chain, and the
+wrapper frees the inner grammar. A runtime without `top_k_p` keeps the barrier
+and falls back to `top_k` (or the raw grammar when both exports are absent).
 
 `llama_dart_build_identity` (`v0.7.0-3`) is called directly, outside both:
 it returns a constant of the library and touches no llama.cpp object, so
