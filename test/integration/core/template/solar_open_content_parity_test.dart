@@ -97,14 +97,14 @@ Future<void> _expectStream(
 }
 
 void main() {
-  test('only Solar opts into repeated content channels', () {
+  test('registry pins formats with repeated content channels', () {
     expect(
       [
         for (final registration in chatFormatRegistrations)
           if (registration.traits.hasRepeatedContentChannels)
             registration.format,
       ],
-      [ChatFormat.solarOpen],
+      [ChatFormat.solarOpen, ChatFormat.inkling],
     );
   });
   for (final tools in [false, true]) {
