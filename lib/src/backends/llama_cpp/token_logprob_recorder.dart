@@ -94,7 +94,7 @@ final class TokenLogprobRecorder {
   /// The queue that holds entries until their bytes are visible.
   final TokenLogprobQueue queue = TokenLogprobQueue();
 
-  /// Reads the logits of the last decoded position of [context].
+  /// Reads the logits at batch [index] in [context].
   ///
   /// [sampledBytes] are the bytes the sampled [token] added to the stream.
   /// The read follows the guarded sample and `tokenToPiece` calls and only
@@ -103,9 +103,10 @@ final class TokenLogprobRecorder {
   LlamaGeneratedTokenLogprobs read(
     Pointer<llama_context> context,
     int token,
-    List<int> sampledBytes,
-  ) {
-    final logitsPtr = llama_get_logits_ith(context, -1);
+    List<int> sampledBytes, {
+    required int index,
+  }) {
+    final logitsPtr = llama_get_logits_ith(context, index);
     if (logitsPtr == nullptr) {
       throw LlamaInferenceException(
         'llama.cpp returned no logits for the sampled position.',
