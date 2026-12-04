@@ -2,8 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
-import 'package:llamadart/src/core/template/chat_template_engine.dart';
 
 const apertus15TemplatePath =
     'test/fixtures/llama_cpp_templates/swiss-ai-Apertus-v1.5.jinja';

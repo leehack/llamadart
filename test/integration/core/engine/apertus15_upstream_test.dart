@@ -3,8 +3,6 @@ library;
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
-import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
-import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:test/test.dart';
 
 import '../../../support/apertus15_fixture.dart';
@@ -56,14 +54,13 @@ void main() {
         test(name, () async {
           final output = sample['output'] as String;
           final partial = sample['partial'] as bool;
-          final ChatParseResult Function() parse = () =>
-              ChatTemplateEngine.parseRendered(
-                rendered,
-                output,
-                isPartial: partial,
-                parseToolCalls: parseTools,
-                tools: parseTools ? apertus15Tools : null,
-              );
+          ChatParseResult parse() => ChatTemplateEngine.parseRendered(
+            rendered,
+            output,
+            isPartial: partial,
+            parseToolCalls: parseTools,
+            tools: parseTools ? apertus15Tools : null,
+          );
           if (sample['rejected'] == true) {
             expect(parse, throwsA(isA<LlamaInferenceException>()));
             return;

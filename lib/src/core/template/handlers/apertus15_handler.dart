@@ -233,7 +233,7 @@ class Apertus15Handler extends ChatTemplateHandler
     final thought = p.optional(
       p.literal(_thoughtStart) +
           p.reasoning(p.until(_thoughtEnd)) +
-          _thoughtEnd,
+          p.literal(_thoughtEnd),
     );
     if (tools != null && tools.isEmpty) {
       p.setRoot(thought + p.content(p.rest()) + p.end());
@@ -246,11 +246,11 @@ class Apertus15Handler extends ChatTemplateHandler
       final key = p.atomic(
         p.toolOpen(p.literal('{')) +
             p.space() +
-            '"' +
+            p.literal('"') +
             p.toolName(name) +
-            '"' +
+            p.literal('"') +
             p.space() +
-            ':',
+            p.literal(':'),
       );
       return p.tool(
         key +
@@ -265,16 +265,16 @@ class Apertus15Handler extends ChatTemplateHandler
         ? call(p.jsonStringContent())
         : p.choice([for (final tool in tools) call(p.literal(tool.name))]);
     final calls = parallel
-        ? choice + p.zeroOrMore(p.space() + ',' + p.space() + choice)
+        ? choice + p.zeroOrMore(p.space() + p.literal(',') + p.space() + choice)
         : choice;
     final section =
         p.literal(_callStart) +
         p.space() +
-        '[' +
+        p.literal('[') +
         p.space() +
         calls +
         p.space() +
-        ']' +
+        p.literal(']') +
         p.space() +
         p.optional(p.literal(_callEnd));
     p.setRoot(

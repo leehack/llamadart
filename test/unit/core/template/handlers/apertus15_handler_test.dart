@@ -4,7 +4,6 @@ library;
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:test/test.dart';
 
 void main() {
