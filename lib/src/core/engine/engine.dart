@@ -2752,7 +2752,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         params: params,
         parts: parts,
         onLimit: recordLimit,
-        onUsage: operation == null ? null : (reported) => usage = reported,
+        onUsage: (reported) {
+          usage = reported;
+          _rawGenerationUsages[generation] = reported;
+        },
         logprobs: logprobs,
         request: request,
       );
@@ -2768,7 +2771,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           limit == null ? 'stop' : 'length',
           usage,
         ),
-        cancelResult: () => const LlamaOperationResult(cancelled: true),
+        cancelResult: () => LlamaOperationResult(cancelled: true, usage: usage),
       );
     });
     if (logprobs != null) _rawTokenLogprobs[generation] = logprobs.released;
@@ -2786,17 +2789,23 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     List<LlamaContentPart>? parts,
   }) {
     late GenerationRequest taskRequest;
+    late Stream<String> generation;
     final snapshot = parts == null
         ? null
         : List<LlamaContentPart>.unmodifiable(parts);
     final source = _generationCancellation.request((request) {
       taskRequest = request;
-      return _generationCancellation.inherit(
+      generation = _generationCancellation.inherit(
         request,
         () => generate(prompt, params: params, parts: snapshot),
       );
+      return generation;
     });
-    return startTextGenerationTask(source, taskRequest.isCancelled);
+    return startTextGenerationTask(
+      source,
+      taskRequest.isCancelled,
+      usage: () => rawGenerationUsage(generation),
+    );
   }
 
   LlamaOperationResult _generationResult(
@@ -2979,16 +2988,22 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           }
           logprobs.bind(candidate as BackendTokenLogprobsReporting, stream);
         }
+        var backendCompleted = false;
         await for (final token in _cancellableText(
           stream,
           request,
           'Generation',
           onBytes: logprobs?.onBytes,
+          onBackendDone: () => backendCompleted = true,
         )) {
           yield token;
         }
         logprobs?.finish();
-        _reportGenerationOutcome(stream, onLimit, onUsage);
+        _reportGenerationOutcome(
+          stream,
+          onLimit,
+          backendCompleted ? onUsage : null,
+        );
       } catch (error, stackTrace) {
         // Wrap raw backend failures so callers catching LlamaException (the
         // documented error contract) don't see unexpected error types escape,
@@ -3170,11 +3185,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     GenerationRequest request,
     String operation, {
     List<int> Function(List<int> bytes)? onBytes,
+    void Function()? onBackendDone,
   }) {
     final text = StreamController<String>(sync: true);
     final subscription = (onBytes == null ? tokens : tokens.map(onBytes))
         .transform(const Utf8Decoder(allowMalformed: true))
-        .listen(text.add, onError: text.addError, onDone: text.close);
+        .listen(
+          text.add,
+          onError: text.addError,
+          onDone: () {
+            // A subscription cancel can close text without ending tokens.
+            onBackendDone?.call();
+            text.close();
+          },
+        );
     // Hand out the cancel future of [tokens] once. The stop below returns it;
     // the cancel that closing [text] triggers would drop it, leaving a
     // backend error in it unhandled.
@@ -3326,6 +3350,13 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   }) {
     final snapshot = List<LlamaEmbeddingInput>.unmodifiable(inputs);
     final cancelEpoch = _embeddingCancelEpoch;
+    if (observers.isEmpty) {
+      return _embedContentBatch(
+        snapshot,
+        normalize: normalize,
+        cancelEpoch: cancelEpoch,
+      );
+    }
     return observeFuture(
       () => _embedContentBatch(
         snapshot,
@@ -4879,6 +4910,9 @@ final Expando<BackendGenerationLimit> _completionGenerationLimits =
 final Expando<BackendGenerationLimit> _rawGenerationLimits =
     Expando<BackendGenerationLimit>();
 
+final Expando<LlamaGenerationUsage> _rawGenerationUsages =
+    Expando<LlamaGenerationUsage>();
+
 final Expando<List<LlamaGeneratedTokenLogprobs>> _rawTokenLogprobs =
     Expando<List<LlamaGeneratedTokenLogprobs>>();
 
@@ -4889,6 +4923,18 @@ final Expando<List<LlamaGeneratedTokenLogprobs>> _rawTokenLogprobs =
 /// was reported; cancellation and errors never publish a limit here.
 BackendGenerationLimit? rawGenerationLimit(Stream<String> generation) =>
     _rawGenerationLimits[generation];
+
+/// Backend-reported usage for the original stream returned by
+/// [LlamaEngine.generate], [LlamaEngine.generateFromTokens], or
+/// [LlamaEngine.generateInfill].
+///
+/// Read this after the stream ends. Usage is null before the backend ends
+/// cleanly, after a failure, or when the backend provides no usage. Cancelling
+/// the subscription before the backend ends leaves usage null.
+/// [LlamaEngine.cancelGeneration] can preserve partial usage if the backend
+/// ends cleanly and reports it.
+LlamaGenerationUsage? rawGenerationUsage(Stream<String> generation) =>
+    _rawGenerationUsages[generation];
 
 /// The token log-probabilities of a [LlamaEngine.generate],
 /// [LlamaEngine.generateFromTokens], or [LlamaEngine.generateInfill] stream

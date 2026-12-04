@@ -5,9 +5,8 @@ description: Observe local inference with optional OpenTelemetry instrumentation
 
 `llamadart` exposes operation observers and per-request usage. Your app can use
 these hooks for logging, tracing or metrics without installing OpenTelemetry.
-The optional OpenTelemetry package planned in
-[#696](https://github.com/leehack/llamadart/issues/696) is separate work; this
-guide uses an application-owned adapter today.
+This guide uses an application-owned adapter. The optional OpenTelemetry
+companion is on hold in [#696](https://github.com/leehack/llamadart/issues/696).
 
 ## Choose the pieces you need
 
@@ -41,7 +40,9 @@ add its pinned SDK dependencies to use it there.
 
 The adapter creates an `INTERNAL` span for each chat completion, raw text
 completion, embeddings request and model load. Inference runs in-process.
-`createStructuredJson` and `ChatSession.create` use the chat observer too.
+`generate`, `generateFromTokens`, and `generateInfill` map to `text_completion`.
+`embed`, `embedBatch`, `embedContent`, and `embedContentBatch` map to
+`embeddings`. `createStructuredJson` and `ChatSession.create` use the chat observer.
 A model-load span covers a whole `LlamaEngine.load` or `setModel` call, with
 its downloads; a download has no span of its own. This hook does not
 automatically trace tool execution, next-token scoring, speech APIs or GPU
@@ -62,6 +63,7 @@ the lifecycle contract and a logger-only observer.
 | `llamadart.generation.tokens` histogram, tokens | Input and output token counts per request, separated by `gen_ai.token.type` |
 | `llamadart.backend.time_to_first_token` histogram, seconds | Backend time to first streamed text, before main-isolate stream batching |
 | `llamadart.backend.duration_s` span attribute | Backend generation duration when reported |
+| `gen_ai.response.finish_reasons` span attribute | A list containing the finish reason when reported, for example `["length"]` |
 | `llamadart.outcome` | `completed`, `cancelled` or `error`; cancellation alone is not an error |
 
 The example uses application-specific metric names so it does not promise full
@@ -76,16 +78,19 @@ not a reliable per-request tokens-per-second measurement.
 
 ### Backend coverage
 
-| Path | Observed operations | Per-request generation usage |
-| --- | --- | --- |
-| Native llama.cpp | Yes | When the backend reports it on the final `create` chunk |
-| WebGPU bridge with `supportsCompletionUsage` | Yes | When the bridge reports it on the final `create` chunk |
-| WebGPU bridges without it | Yes | Unavailable |
-| LiteRT-LM, native or Web | Yes | Unavailable |
-| Raw `generate`, embeddings, model load | Yes | No final chat usage object |
+| Path | Per-request generation usage |
+| --- | --- |
+| Native llama.cpp | Final `create` chunk, `rawGenerationUsage(stream)`, `TextGenerationCompletion.usage`, and `LlamaOperationResult.usage` when the backend reports it |
+| WebGPU bridge with `supportsCompletionUsage` | Same usage accessors for supported generation methods when the bridge reports it |
+| WebGPU bridges without the usage probe | Unavailable |
+| Native LiteRT-LM | Unavailable ([#2349](https://github.com/leehack/llamadart/issues/2349)) |
+| Web LiteRT-LM | Unavailable ([#725](https://github.com/leehack/llamadart/issues/725)) |
+| Embeddings and model load | No generation usage |
 
-Missing counts or timings are omitted, not converted to zero. A request
-cancelled while queued may have no usage. Backend duration and time to first
+Raw usage requires a clean backend end. An engine cancellation can preserve
+the backend's partial usage if it finishes cleanly. A raw subscription cancelled
+before backend EOF and a failed request have no usage. Missing counts or timings
+are omitted. Backend duration and time to first
 token exclude queueing and template rendering. Cached prompt tokens are
 already part of input tokens; do not add them again. Native llama.cpp counts
 the media tokens of multimodal input, as llama-server does; WebGPU counts

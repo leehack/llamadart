@@ -14,7 +14,7 @@ experimental. Native targets need no network once the model is on the device.
 - Embeddings, reranking, and image and audio input with multimodal models.
 - Speech to text (including incremental live PCM streaming on native `llama.cpp` via `LlamaCppLiveAsrAdapter` for Voxtral Realtime and LFM3-Audio, opt-in bounded windowed live PCM via `Qwen3WindowedAsrAdapter` for Qwen3-ASR, and on native LiteRT-LM), text to speech (Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox and Pocket TTS on native; experimental PCM streaming for Qwen3-TTS, LFM3-Audio and Pocket TTS), and decision models with cooperative task cancellation.
 - Image generation from text prompts on native platforms (Preview).
-- Runtime LoRA adapters for llama.cpp, observability hooks and typed capability checks.
+- Runtime LoRA adapters for llama.cpp, per-request token usage, observability hooks and typed capability checks.
 
 Native llama.cpp can keep generating past end-of-generation tokens with
 `GenerationParams(ignoreEos: true)`, as the `--ignore-eos` CLI option does,
@@ -131,6 +131,8 @@ dart run skills@ get
 
 To check a desktop setup without a model, run `dart run llamadart:doctor`; see
 [setup report scope](https://llamadart.leehack.com/docs/platforms/diagnose-setup#desktop-setup-report).
+For Dart Web and Flutter Web, call `collectLlamaWebSetupReport()` in the
+[browser](https://llamadart.leehack.com/docs/platforms/diagnose-setup#browser--webgpu-setup-report).
 
 Hosts bundling a Linux Vulkan runtime can preflight the system loader with
 `probeLinuxVulkanUnavailableReason()` from `package:llamadart/backend.dart`;

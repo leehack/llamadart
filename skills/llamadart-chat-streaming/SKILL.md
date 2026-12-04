@@ -67,13 +67,10 @@ modalities and speculative strategies before offering them.
   system/user/assistant text through
   `engine.create` and `ChatSession` when the loaded runtime's preface/history
   API probe passes; check `supportsMultiTurnChat` after loading. Each request
-  owns a new conversation and supplies its visible transcript once. Stored
-  assistant reasoning stays in app history and is omitted from replay/accounting
-  (except with an assistant tool call). Use a Web-compatible
-  `.litertlm` bundle. Existing default/direct constructors keep legacy LiteRT
-  Web single-user-text
-  routing and subclass hooks. Native selection is unchanged; Genkit adoption is
-  separate. On this Web path, `ToolChoice.required`, `parallelToolCalls`,
+  opens a fresh conversation and supplies its transcript once. Assistant reasoning
+  replays only with an assistant tool call. Use a Web-compatible `.litertlm` bundle.
+  Default/direct constructors retain legacy single-user-text routing and subclass
+  hooks. On this Web path, `ToolChoice.required`, `parallelToolCalls`,
   tool-result `content`, media and user/system thinking parts, a final assistant/system
   message, custom templates, `enableThinking: false`, template kwargs and explicit
   template clocks throw `LlamaUnsupportedException`. Model-default thinking stays
@@ -95,12 +92,11 @@ modalities and speculative strategies before offering them.
   also needs a runtime that supports the model architecture.
 - `engine.createTask(messages)` and `engine.generateTask(prompt)` start eagerly
   and expose `events`, `done`, `result` and `cancel()`. They borrow the engine.
-  Listening to events is optional; events buffer for a late or paused listener.
-  Cancelling the events subscription only stops observation. Call `task.cancel()`
-  and await `task.done` to stop the request and finish cleanup. `done` never
-  throws and reports `GenerationTaskState.completed`, `cancelled` or `failed`,
-  retaining `partialResult`; `result` throws on cancellation/failure. Attach an
-  error handler as soon as you read `result`. Cleanup errors remain failures.
+  Events buffer for late or paused listeners. Call `task.cancel()` and await
+  `task.done` to stop generation and finish cleanup. Cancelling the events
+  subscription only stops observation. `done` always returns a state and
+  `partialResult`. Attach an error handler when reading `result`, which throws
+  on cancellation, generation failure or cleanup failure.
 - The original generation APIs return a `Stream`. Read `chunk.text` for answer text and
   `chunk.thinking` for reasoning (empty strings when a chunk has none), and
   render the channels separately. `chunk.finishReason` is a typed
@@ -273,8 +269,11 @@ modalities and speculative strategies before offering them.
   applies it (`supportsIgnoreEos`); a tool-call grammar (any `ToolChoice` but
   `none`), a `responseFormat` grammar or a non-empty `grammar` throws
   `LlamaUnsupportedException`.
-- Token usage (`chunk.usage`) is only on the final chunk and may be null (for
-  example on LiteRT-LM or a cancelled request). Never assume it is present.
+- Chat usage is optional and appears on the final chunk. For raw text, token
+  prompts and infill, read `rawGenerationUsage(stream)` after the original stream
+  ends, or `(await task.done).usage` for `generateTask`. A clean backend end
+  can report partial usage after engine cancellation. Early subscription
+  cancellation, failure and missing backend counters yield null.
 - `chunk.model` is the last path segment of the model source (`qwen.gguf`),
   without directories or hosts, or `llama_model`. Compare it with the file
   name, and set your own model id on OpenAI-compatible responses: a URL whose
@@ -386,14 +385,10 @@ import 'package:llamadart/llamadart.dart';
 
 Future<void> explain(LlamaEngine engine) async {
   final List<LlamaChatMessage> messages = [
-    const LlamaChatMessage.fromText(
-      role: LlamaChatRole.system,
-      text: 'Answer in one paragraph.',
-    ),
-    const LlamaChatMessage.fromText(
-      role: LlamaChatRole.user,
-      text: 'Explain top-p sampling.',
-    ),
+    const LlamaChatMessage.fromText(role: LlamaChatRole.system,
+        text: 'Answer in one paragraph.'),
+    const LlamaChatMessage.fromText(role: LlamaChatRole.user,
+        text: 'Explain top-p sampling.'),
   ];
 
   LlamaCompletionChunk? last;
@@ -406,10 +401,14 @@ Future<void> explain(LlamaEngine engine) async {
     last = chunk;
   }
 
-  final LlamaGenerationUsage? usage = last?.usage;
-  if (usage != null) {
-    print('prompt ${usage.promptTokens}, completion ${usage.completionTokens}');
-  }
+  print(last?.usage?.totalTokens);
+}
+
+Future<void> measureRaw(LlamaEngine engine, String prompt) async {
+  final stream = engine.generate(prompt);
+  await stream.drain<void>();
+  print(rawGenerationUsage(stream)?.totalTokens);
+  print((await engine.generateTask(prompt).done).usage?.totalTokens);
 }
 ```
 

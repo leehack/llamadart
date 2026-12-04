@@ -1,0 +1,269 @@
+import 'dart:convert';
+
+import 'package:llamadart/src/core/diagnostics/web_setup_report.dart';
+import 'package:test/test.dart';
+
+void main() {
+  LlamaWebSetupReport report({
+    bool? secure = true,
+    bool? isolated = true,
+    bool? shared = true,
+    bool? gpu = true,
+    WebSetupAdapter adapter = WebSetupAdapter.granted,
+    bool? f16 = true,
+    bool bridge = true,
+    bool loadError = false,
+    Map<String, Object?> capabilities = const {
+      'supportsCorePreflight': true,
+      'supportsJsBackedModelStaging': true,
+    },
+    Map<String, Object?> overrides = const {},
+    Map<String, Object?> limits = const {},
+  }) => buildWebSetupReport(
+    secureContext: secure,
+    crossOriginIsolated: isolated,
+    sharedWasmMemory: shared,
+    webGpuApi: gpu,
+    adapter: adapter,
+    shaderF16: f16,
+    bridgePresent: bridge,
+    bridgeLoadErrorPresent: loadError,
+    capabilities: capabilities,
+    overrides: overrides,
+    limits: limits,
+  );
+
+  test('schema 1 fixes key order and nullable limits', () {
+    final output = report().toJson();
+    const keys = {
+      'context': [
+        'secure_context',
+        'cross_origin_isolated',
+        'shared_wasm_memory',
+      ],
+      'webgpu': ['api', 'adapter', 'shader_f16', 'limits'],
+      'bridge': [
+        'expected_release_tag',
+        'loaded_version',
+        'global',
+        'load_error',
+        'capabilities',
+      ],
+      'overrides': [
+        '__llamadartBridgeCoreModuleUrl',
+        '__llamadartBridgeCoreModuleUrlMem64',
+        '__llamadartBridgeCoreModuleUrlSt',
+        '__llamadartBridgeCoreModuleUrlMem64St',
+        '__llamadartBridgeWasmUrl',
+        '__llamadartBridgeWasmUrlMem64',
+        '__llamadartBridgeWasmUrlSt',
+        '__llamadartBridgeWasmUrlMem64St',
+        '__llamadartBridgeWorkerUrl',
+        '__llamadartBridgeAllowSingleThreadCore',
+      ],
+      'fallback_posture': [
+        'expected_compute',
+        'expected_threading',
+        'expected_memory_mode',
+      ],
+      'observations': [
+        'core_preflight',
+        'vendored_assets',
+        'litert_lm_web',
+        'model_capabilities',
+        'inference',
+      ],
+    };
+    expect(output.keys, [
+      'schema_version',
+      'scope',
+      ...keys.keys,
+      'remediation',
+    ]);
+    expect(output['schema_version'], 1);
+    expect(output['scope'], 'web_browser_setup');
+    for (final entry in keys.entries) {
+      expect((output[entry.key] as Map).keys, entry.value);
+    }
+    final webGpu = output['webgpu'] as Map;
+    expect((webGpu['limits'] as Map).entries.map((e) => (e.key, e.value)), [
+      ('max_buffer_size', null),
+      ('max_storage_buffer_binding_size', null),
+      ('max_compute_workgroup_storage_size', null),
+      ('max_compute_invocations_per_workgroup', null),
+    ]);
+    final bridge = output['bridge'] as Map;
+    expect(bridge['expected_release_tag'], expectedWebBridgeAssetsTag);
+    expect(bridge['loaded_version'], 'unknown');
+    expect((bridge['capabilities'] as Map).keys, [
+      'supports_core_preflight',
+      'supports_js_backed_model_staging',
+      'supports_model_cache_query',
+      'supports_completion_usage',
+      'supports_safari_adaptive_gpu',
+      'supports_caller_model_source',
+    ]);
+    expect((output['observations'] as Map).values, everyElement('not_checked'));
+    expect((output['remediation'] as List).single.keys, ['code', 'hint']);
+  });
+
+  test('report fields and all JSON collections are deeply immutable', () {
+    void check(Object? value) {
+      switch (value) {
+        case Map():
+          expect(() => value.clear(), throwsUnsupportedError);
+          value.values.forEach(check);
+        case List():
+          expect(() => value.clear(), throwsUnsupportedError);
+          value.forEach(check);
+      }
+    }
+
+    final overrides = <String, Object?>{'__llamadartBridgeWorkerUrl': true};
+    final capabilities = <String, Object?>{'supportsCorePreflight': true};
+    final setup = report(overrides: overrides, capabilities: capabilities);
+    overrides.clear();
+    capabilities.clear();
+    expect(setup.overrides['__llamadartBridgeWorkerUrl'], 'set');
+    expect(setup.bridgeCapabilities['supports_core_preflight'], 'true');
+    check(setup.overrides);
+    check(setup.bridgeCapabilities);
+    check(setup.remediation);
+    check(setup.adapterLimits.toJson());
+    check(setup.toJson());
+  });
+
+  test('compute posture depends on context, adapter and shader-f16', () {
+    expect(report().expectedCompute, 'webgpu');
+    for (final setup in [
+      report(secure: false),
+      report(gpu: false, adapter: WebSetupAdapter.notChecked),
+      report(adapter: WebSetupAdapter.unavailable),
+      report(adapter: WebSetupAdapter.error),
+      report(f16: false),
+    ]) {
+      expect(setup.expectedCompute, 'wasm_cpu_fallback');
+    }
+    expect(report(f16: null).expectedCompute, 'unknown');
+    expect(report(secure: null).expectedCompute, 'unknown');
+  });
+
+  test('threading posture mirrors non-isolated shared-memory fallback', () {
+    const policy = '__llamadartBridgeAllowSingleThreadCore';
+    expect(report().expectedThreading, 'threaded');
+    expect(report(isolated: false).expectedThreading, 'threaded');
+    expect(report(shared: false).expectedThreading, 'unknown');
+    expect(report(isolated: null, shared: false).expectedThreading, 'unknown');
+    expect(report(isolated: false, shared: null).expectedThreading, 'unknown');
+    expect(
+      report(isolated: false, shared: false).expectedThreading,
+      'single_thread_fallback',
+    );
+    for (final value in [true, 'true', 1, 'yes', ' On ']) {
+      expect(
+        report(
+          isolated: false,
+          shared: false,
+          overrides: {policy: value},
+        ).expectedThreading,
+        'single_thread_fallback',
+      );
+    }
+    for (final value in [false, 'false', 0, 'no', ' OFF ']) {
+      final setup = report(
+        isolated: false,
+        shared: false,
+        overrides: {policy: value},
+      );
+      expect(setup.expectedThreading, 'blocked_by_single_thread_opt_out');
+      expect(setup.remediation.first['code'], 'SINGLE_THREAD_OPTED_OUT');
+    }
+  });
+
+  test('bridge and fallback hints are fixed and ordered', () {
+    List<String?> codes(LlamaWebSetupReport setup) =>
+        setup.remediation.map((entry) => entry['code']).toList();
+
+    expect(
+      codes(
+        report(
+          secure: false,
+          gpu: false,
+          adapter: WebSetupAdapter.notChecked,
+          isolated: false,
+          shared: false,
+          bridge: false,
+          loadError: true,
+        ),
+      ),
+      [
+        'INSECURE_CONTEXT',
+        'WEBGPU_API_MISSING',
+        'NOT_CROSS_ORIGIN_ISOLATED',
+        'BRIDGE_LOAD_ERROR',
+        'BRIDGE_NOT_LOADED',
+        'NO_MODEL_LOADED',
+      ],
+    );
+    expect(codes(report(adapter: WebSetupAdapter.error)), [
+      'WEBGPU_ADAPTER_UNAVAILABLE',
+      'NO_MODEL_LOADED',
+    ]);
+    expect(codes(report(f16: false, capabilities: {})), [
+      'SHADER_F16_UNSUPPORTED',
+      'BRIDGE_CAPABILITIES_LIMITED',
+      'NO_MODEL_LOADED',
+    ]);
+  });
+
+  test('adapter limits only retain bounded nonnegative integers', () {
+    const key = 'maxBufferSize';
+    for (final value in [
+      -1,
+      2.5,
+      double.nan,
+      double.infinity,
+      9007199254740994,
+      '42',
+    ]) {
+      final setup = report(limits: {key: value});
+      expect(setup.adapterLimits.maxBufferSize, isNull);
+      expect(setup.toText(), contains('maxBufferSize=unknown'));
+    }
+    for (final value in [0, 42, 9007199254740992]) {
+      final setup = report(limits: {key: value});
+      expect(setup.adapterLimits.maxBufferSize, value);
+      expect(setup.toText(), contains('maxBufferSize=$value'));
+    }
+  });
+
+  test(
+    'allowlisted presence never discloses values or selects memory mode',
+    () {
+      const memory = '__llamadartBridgeCoreModuleUrlMem64';
+      const canary = 'SECRET_CANARY';
+      final setup = report(
+        capabilities: {'supportsCorePreflight': 'Bearer $canary\n'},
+        overrides: {
+          memory: 'https://cdn.example/core.wasm?token=$canary',
+          '__llamadartBridgeAllowSingleThreadCore': '/private/$canary',
+          canary: 'Bearer $canary',
+        },
+        limits: {'maxBufferSize': 'Bearer $canary'},
+      );
+      expect(setup.overrides[memory], 'set');
+      expect(setup.bridgeCapabilities['supports_core_preflight'], 'unknown');
+      expect(
+        (setup.toJson()['fallback_posture'] as Map)['expected_memory_mode'],
+        'unknown',
+      );
+      expect(
+        (report().toJson()['fallback_posture'] as Map)['expected_memory_mode'],
+        'unknown',
+      );
+      for (final output in [jsonEncode(setup.toJson()), setup.toText()]) {
+        expect(output, isNot(contains(canary)));
+      }
+    },
+  );
+}

@@ -20,7 +20,9 @@ final class OtelObserver extends LlamaEngineObserver {
   LlamaOperationObserver onStart(LlamaOperation operation) {
     final name = switch (operation) {
       LlamaChatOperation() => 'chat',
-      LlamaTextCompletionOperation() => 'text_completion',
+      LlamaTextCompletionOperation() ||
+      LlamaTokenCompletionOperation() ||
+      LlamaInfillOperation() => 'text_completion',
       LlamaEmbeddingsOperation() => 'embeddings',
       LlamaModelLoadOperation() => 'model_load',
       _ => 'other',
@@ -39,10 +41,9 @@ final class OtelObserver extends LlamaEngineObserver {
       attributes: otel.OTel.attributesFromMap({
         ...attributes,
         if (langfuse) ...{
-          'langfuse.observation.type': switch (operation) {
-            LlamaChatOperation() ||
-            LlamaTextCompletionOperation() => 'generation',
-            LlamaEmbeddingsOperation() => 'embedding',
+          'langfuse.observation.type': switch (name) {
+            'chat' || 'text_completion' => 'generation',
+            'embeddings' => 'embedding',
             _ => 'span',
           },
           'langfuse.observation.model.name': modelLabel,
@@ -76,6 +77,11 @@ final class _Operation extends LlamaOperationObserver {
     });
     try {
       span.addAttributes(dimensions);
+      if (result.finishReason case final finishReason?) {
+        span.setStringListAttribute('gen_ai.response.finish_reasons', [
+          finishReason,
+        ]);
+      }
       // Error messages/stacks may contain prompts, paths or credentials.
       if (result.error != null) {
         span.setStatus(otel.SpanStatusCode.Error, 'Operation failed');

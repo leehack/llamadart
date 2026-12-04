@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/engine/generation_task.dart';
 import 'package:test/test.dart';
@@ -47,6 +48,15 @@ class _ControlledBackend extends MockLlamaBackend {
   }
 }
 
+const _usage = LlamaGenerationUsage(promptTokens: 4, completionTokens: 1);
+
+class _UsageBackend extends _ControlledBackend
+    implements BackendGenerationUsageReporting {
+  @override
+  LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) =>
+      _usage;
+}
+
 Future<LlamaEngine> _load(MockLlamaBackend backend) async {
   final engine = LlamaEngine(backend);
   await engine.loadModel('fake.gguf');
@@ -81,6 +91,70 @@ void main() {
       expect(task.isCancellationRequested, isFalse);
     },
   );
+
+  test('raw task reports usage without an observer', () async {
+    final engine = await _load(LimitReportingMockBackend()..nextUsage = _usage);
+    final task = engine.generateTask('hello');
+    final done = await task.done;
+    expect(done.state, GenerationTaskState.completed);
+    expect(done.usage, same(_usage));
+    await task.events.drain<void>();
+  });
+
+  test('raw task reports no usage when the backend reports none', () async {
+    final engine = await _load(MockLlamaBackend());
+    final task = engine.generateTask('hello');
+    expect((await task.done).usage, isNull);
+    await task.events.drain<void>();
+  });
+
+  test(
+    'raw task preserves partial usage after clean engine cancellation',
+    () async {
+      final backend = _UsageBackend();
+      final engine = await _load(backend);
+      final task = engine.generateTask('hello');
+      await backend.firstStarted.future;
+      final first = task.events.first;
+      backend.sources.single.add(utf8.encode('partial'));
+      expect(await first, 'partial');
+
+      engine.cancelGeneration();
+      backend.releaseAll();
+      await backend.sources.single.close();
+      final done = await task.done;
+      expect(done.state, GenerationTaskState.cancelled);
+      expect(done.partialResult, 'partial');
+      expect(done.usage, same(_usage));
+    },
+  );
+
+  test('failed raw task omits a stale backend usage report', () async {
+    final backend = _UsageBackend();
+    final engine = await _load(backend);
+    final task = engine.generateTask('hello');
+    await backend.firstStarted.future;
+    backend.releaseAll();
+    backend.sources.single.addError(StateError('generation failed'));
+
+    final done = await task.done;
+    expect(done.state, GenerationTaskState.failed);
+    expect(done.error, isA<LlamaInferenceException>());
+    expect(done.usage, isNull);
+    await task.events.drain<void>();
+  });
+
+  test('failed raw task does not read its usage callback', () async {
+    final task = startTextGenerationTask(
+      Stream<String>.error(StateError('generation failed')),
+      () => false,
+      usage: () => _usage,
+    );
+    final done = await task.done;
+    expect(done.state, GenerationTaskState.failed);
+    expect(done.usage, isNull);
+    await task.events.drain<void>();
+  });
 
   test('chat task eagerly uses the existing completion parser', () async {
     final backend = MockLlamaBackend()..generationText = 'hello world';
@@ -182,7 +256,7 @@ void main() {
   test(
     'cancel awaits source cleanup and does not cancel a sibling request',
     () async {
-      final backend = _ControlledBackend();
+      final backend = _UsageBackend();
       final engine = await _load(backend);
       final first = engine.generateTask('first');
       await backend.firstStarted.future;
@@ -203,6 +277,7 @@ void main() {
       expect(cancelled.state, GenerationTaskState.cancelled);
       expect(cancelled.partialResult, 'partial');
       expect(cancelled.result, isNull);
+      expect(cancelled.usage, isNull);
       backend.sources[1].add(utf8.encode('still running'));
       backend.cleanup[1].complete();
       await backend.sources[1].close();

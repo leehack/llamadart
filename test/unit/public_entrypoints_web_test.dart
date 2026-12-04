@@ -15,6 +15,15 @@ void main() {
       throwsA(isA<app.LlamaUnsupportedException>()),
     );
   });
+  test(
+    'the Web setup collector is available through the app entrypoint',
+    () async {
+      final app.LlamaWebSetupReport report = await app
+          .collectLlamaWebSetupReport();
+      expect(report.schemaVersion, 1);
+    },
+  );
+
   test('Linux Vulkan preflight is a no-op on Web', () {
     expect(backend.probeLinuxVulkanUnavailableReason(), isNull);
   });
