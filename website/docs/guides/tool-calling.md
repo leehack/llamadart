@@ -515,7 +515,7 @@ When a Hermes template forces reasoning open (such as QwQ), the
 calls, for schema and `ToolParam` tools.
 
 With Qwen3-Coder XML templates (Qwen3-Coder, Qwen3.5, StepFun3.5-Flash,
-Nemotron 3 Nano), a call counts, as in llama-server, only with a line break
+Nemotron 3 Nano, LFM3), a call counts, as in llama-server, only with a line break
 after each tag and around each value, and with its required arguments before
 its optional ones; a string value is kept as generated, up to the first
 `\n</parameter>\n`. The tool-call grammar enforces the same shape. The
@@ -527,6 +527,10 @@ out `<tool_call>` and start at `<function=name>` for a declared tool. Only a
 required call does: with `ToolChoice.auto`, a declared `<function=name>` is
 text, and the reply keeps it and everything after it. llama-server instead
 starts its grammar there and ends the content at it.
+
+LFM3 replays ordinary tool results inside `<tool_response>`. The Dart API
+does not support LFM3 deferred tool definitions (`defer_loading`) or
+references (`tool_reference`).
 
 `required` may name a property that `properties` does not declare: the
 grammar requires that key, with a value matching `additionalProperties` (any

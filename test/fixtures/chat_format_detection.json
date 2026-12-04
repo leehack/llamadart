@@ -1987,6 +1987,7 @@
     "test/fixtures/llama_cpp_templates/Apriel-1.6-15b-Thinker-fixed.jinja": "contentOnly",
     "test/fixtures/llama_cpp_templates/CohereForAI-c4ai-command-r-plus-tool_use.jinja": "contentOnly",
     "test/fixtures/llama_cpp_templates/LFM2-8B-A1B.jinja": "lfm2",
+    "test/fixtures/llama_cpp_templates/LFM3.jinja": "qwen3CoderXml",
     "test/fixtures/llama_cpp_templates/MiniMax-M2.jinja": "minimaxM2",
     "test/fixtures/llama_cpp_templates/NousResearch-Hermes-2-Pro-Llama-3-8B-tool_use.jinja": "hermes",
     "test/fixtures/llama_cpp_templates/Qwen-QwQ-32B.jinja": "hermes",

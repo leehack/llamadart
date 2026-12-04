@@ -28,6 +28,10 @@ the release tarball the detection test downloads.
 llama.cpp `v0.9.0` (`cd959bae9`) too, for `closed_thought_upstream_test.dart`:
 both open the thought whatever the thinking flag.
 
+`LFM3.jinja` is copied from llama.cpp `v1.1.1` (`1579b025`), and is
+identical at the admitted native revision `17152752`. Its upstream MIT
+notice is in `LFM3.LICENSE`.
+
 `test/integration/core/template/llama_cpp_template_detection_integration_test.dart`
 needs the full set and only reads it from `LLAMA_CPP_TEMPLATES_DIR`, defaulting to
 `.dart_tool/llama_cpp/models/templates`. Nothing in the test provisions that
