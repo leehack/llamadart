@@ -113,6 +113,25 @@ void main() {
       },
     );
 
+    test(
+      'registers the projected prompt counter and dispatches its request',
+      () async {
+        final counter = multimodalPromptTokenCounterOf(backend);
+        expect(counter, isNotNull);
+        final media = [
+          LlamaImageContent(bytes: Uint8List.fromList([1])),
+        ];
+        expect(await counter!(11, 'prompt <media>', '<media>', media), 413);
+        final request = harness.received
+            .whereType<MultimodalPromptTokenCountRequest>()
+            .single;
+        expect(request.modelHandle, 11);
+        expect(request.prompt, 'prompt <media>');
+        expect(request.mediaMarker, '<media>');
+        expect((request.media.single as LlamaImageContent).bytes, [1]);
+      },
+    );
+
     test('rejects LiteRT-LM-only fields before any worker request', () async {
       await expectLater(
         backend.modelLoad(
@@ -3292,6 +3311,8 @@ class _FakeWorkerHarness {
           } else {
             message.sendPort.send(DoneResponse());
           }
+        case MultimodalPromptTokenCountRequest():
+          message.sendPort.send(413);
         case TokenizeRequest():
           if (message.text == 'boom') {
             message.sendPort.send(

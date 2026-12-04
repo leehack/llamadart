@@ -117,8 +117,41 @@ void main() {
       }
     }
 
+    test('reports unsupported video before counting mixed media', () async {
+      final backend = _ProjectedTokenBackend(
+        countError: Exception('mtmd_tokenize failed: 2'),
+      );
+      final engine = await _loaded(backend, template: template);
+      final session = ChatSession(engine, maxContextTokens: 1024);
+      await expectLater(
+        session.create([
+          image,
+          audio,
+          LlamaVideoContent(bytes: Uint8List.fromList([3])),
+        ], params: params).drain<void>(),
+        _unsupported('Video input is not supported by the active backend'),
+      );
+      expect(backend.countedPrompt, isNull);
+      expect(backend.chatPrompt, isNull);
+      expect(session.history, isEmpty);
+    });
+
+    test('fits when the projected count equals the prompt budget', () async {
+      final backend = _ProjectedTokenBackend(projectedTokens: 896);
+      final engine = await _loaded(backend, template: template);
+      final session = ChatSession(engine, maxContextTokens: 1024);
+      await session.create([image], params: params).drain<void>();
+      expect(backend.countedPrompt, backend.chatPrompt);
+      expect(backend.countedPrompt, isNotNull);
+      expect(session.lastRequestFitContext, isTrue);
+    });
+
     test('reports an unavailable count before dispatching', () async {
-      final backend = _ProjectedTokenBackend(countAvailable: false);
+      final backend = _ProjectedTokenBackend(
+        countError: LlamaUnsupportedException(
+          'Test projector token count unavailable',
+        ),
+      );
       final engine = await _loaded(backend, template: template);
       final session = ChatSession(engine, maxContextTokens: 1024);
       await expectLater(
@@ -1083,14 +1116,16 @@ class _AudioToolMediaBackend extends _CaptureBackend
 }
 
 class _ProjectedTokenBackend extends _AudioToolMediaBackend {
-  _ProjectedTokenBackend({this.countAvailable = true}) : super(audio: true) {
+  _ProjectedTokenBackend({this.projectedTokens = 897, this.countError})
+    : super(audio: true) {
     registerMultimodalPromptTokenCounter(
       this,
       () => countMultimodalPromptTokens,
     );
   }
 
-  final bool countAvailable;
+  final int projectedTokens;
+  final Object? countError;
   String? countedPrompt;
   String? countedMarker;
   List<LlamaContentPart>? countedMedia;
@@ -1104,10 +1139,8 @@ class _ProjectedTokenBackend extends _AudioToolMediaBackend {
     countedPrompt = prompt;
     countedMarker = mediaMarker;
     countedMedia = media;
-    if (!countAvailable) {
-      throw LlamaUnsupportedException('Test projector token count unavailable');
-    }
-    return 897;
+    if (countError case final error?) throw error;
+    return projectedTokens;
   }
 }
 

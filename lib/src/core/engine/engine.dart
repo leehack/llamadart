@@ -2516,7 +2516,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               _modelHandle!,
               prompt,
             ),
-      countMultimodalPrompt: multimodalCounter == null
+      // Generation owns the typed refusal for video input.
+      countMultimodalPrompt:
+          multimodalCounter == null ||
+              messages
+                  .expand(partsInPromptOrder)
+                  .any((part) => part is LlamaVideoContent)
           ? null
           : (prompt, media) {
               _ensureReady(requireContext: false);
