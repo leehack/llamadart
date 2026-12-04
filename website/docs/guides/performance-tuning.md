@@ -170,7 +170,10 @@ A separate diagnostic app on the same phone used the G6-compiled Gemma 4 E2B
 bundle and verified calls to Google's Tensor dispatch. Its median native
 decode rate was 26.6 tok/s and time to first token was 0.148 s after engine
 creation. The diagnostic used a different model artifact and timing boundary.
-Tensor G6 NPU execution in ordinary Studio installs is pending qualification.
+Separate Studio runs on a Pixel 11 Pro verified Tensor G6 participation on
+Developer Device Platform. See the [tested devices](../platforms/support-matrix#android-npu-tested-devices)
+for the exact configuration and the [Android NPU guide](./android-npu) for
+setup and placement verification.
 
 #### Four-Pixel native C API harness
 

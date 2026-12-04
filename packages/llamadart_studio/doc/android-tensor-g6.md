@@ -3,8 +3,9 @@
 Studio builds the arm64 dispatch from Google's Maven AAR
 `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1`.
 Gradle verifies the AAR and copies the original dispatch ELF, `LICENSE`, and
-`THIRD_PARTY_NOTICE.txt`. The license includes Apache-2.0 and the Caffe
-binary redistribution notice. Android provides `libedgetpu_litert.so` and
+`THIRD_PARTY_NOTICE.txt`. Review both files for redistribution. They include
+Apache-2.0, the Caffe binary redistribution notice and third-party license
+text, including GPL-2.0 text. Android provides `libedgetpu_litert.so` and
 `libedgetpu_util.so`. The model is downloaded separately from the
 [pinned LiteRT Community model card][model] under Apache-2.0.
 
@@ -129,6 +130,22 @@ qualification still requires the release signing setup, a Play-served
 install with automatic group assignment, and an upgrade from the
 standalone APK.
 
+## Tensor redistribution review
+
+Run the Gradle archive check from `android/` with the Studio Flutter SDK and
+release signing configuration. It builds the ordinary APK and, in the second
+invocation, the Play AAB. It verifies the exact hashes of both notices in the
+ordinary APK assets and the AAB's `google_tensor_runtime` feature assets.
+
+```sh
+gradle :app:verifyReleaseTensorNotices -Ptarget-platform=android-arm64
+gradle :app:verifyReleaseTensorNotices -Ptarget-platform=android-arm64 -PstudioPlayFeatureDelivery=true
+```
+
+For the maintainer review in [#2451][tensor-qualification], record the APK and
+AAB digests, the notice verification results, review of both notice files and
+the [pinned model card][model], and the result of the Play delivery review.
+
 ## Qualcomm Hexagon HTP
 
 Ordinary arm64 Studio APKs and the base of the device-targeted arm64 app
@@ -174,3 +191,5 @@ See the [device evidence matrix][tested-devices].
 [mediatek-model]: https://huggingface.co/litert-community/Gemma3-1B-IT/blob/a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm
 [tested-devices]: ../../../website/docs/platforms/support-matrix.md#android-npu-tested-devices
 [mediatek-qualification]: https://github.com/leehack/llamadart/issues/2455
+
+[tensor-qualification]: https://github.com/leehack/llamadart/issues/2451

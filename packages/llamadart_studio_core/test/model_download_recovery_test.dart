@@ -83,10 +83,11 @@ void main() {
   }
 
   test(
-    'burst callbacks are throttled and ready keeps the final bytes',
+    '10,000 callbacks in one second emit at most ten progress updates',
     () async {
       manager.download = (source, options, report) async {
         for (var i = 1; i <= _model.sizeBytes; i++) {
+          now = now.add(const Duration(microseconds: 100));
           report!(
             ModelDownloadProgress(
               receivedBytes: i,
@@ -101,8 +102,14 @@ void main() {
       await _deliverProgress();
 
       expect(
+        events
+            .where((event) => event.stage == ModelDownloadTaskStage.downloading)
+            .map((event) => event.receivedBytes),
+        [for (var bytes = 1; bytes < _model.sizeBytes; bytes += 1000) bytes],
+      );
+      expect(
         events.where(
-          (event) => event.stage == ModelDownloadTaskStage.downloading,
+          (event) => event.stage == ModelDownloadTaskStage.verifying,
         ),
         hasLength(1),
       );
