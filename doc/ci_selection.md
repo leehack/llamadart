@@ -11,7 +11,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 |---|---|---|
 | Documentation (including `MIGRATION.md`), website, docs tooling | Docs build/tool tests plus version and bridge-pin checks | None |
 | Any path | Adds `Markdown Tests`, unless the Linux VM tests are selected | None |
-| Any path that selects Linux VM tests | Also runs `Markdown-Free Tests` against the non-gated reader exemptions | None |
+| Any path that selects Linux VM tests | Also runs `Markdown-Free Tests` against root suites outside the Markdown inventory | None |
 | Published skills, Dartdoc options, `docker/`, Dependabot configuration | Root static checks and Markdown Tests | None |
 | PR description template | Markdown Tests (template and release-note contracts) | None |
 | Root `.dockerignore` | Markdown Tests | None |
@@ -158,16 +158,20 @@ these shapes explicitly by listing the suite or reviewing the code and recording
 an exemption. The line digest catches changes on token-bearing lines, so a
 read hidden on other lines can escape the static check.
 
-`Markdown-Free Tests` runs the non-gated exempt suites on Linux with tracked
-Markdown outside `test/` overwritten, then deleted. Overwriting checks whether
-the suites depend on the content, and deletion checks whether they depend on
-the files being present. Both passes require the same pinned llama.cpp chat
-templates as the Linux VM shards so the detection and tool-loop suites run.
-The job runs whenever Linux VM tests are selected, and the
-Linux and Web aggregate requires it to pass. This checks exercised Linux paths
-in those suites. The remaining suites, gated and other-host paths, and reads
-from Git objects such as `git show HEAD:README.md` are outside that proof
-([#1670](https://github.com/leehack/llamadart/issues/1670)).
+`Markdown-Free Tests` uses three `tool/ci/test_shards.dart markdown-free` shards
+to cover every root suite outside `tool/ci/markdown_test_suites.txt`, including
+non-gated exempt suites and newly added suites. The selector rejects a missing,
+malformed or stale inventory. On Linux, each shard overwrites tracked Markdown
+outside `test/` and runs its suites, then deletes those files and runs the same
+suites again. This checks dependencies on both content and file presence.
+The job prepares the pinned llama.cpp chat templates, the tiny GGUF model
+(`LLAMADART_TEST_MODELS_DIR`) and the conditional Node warmup used by
+`Test Linux VM`. The Linux and Web aggregate requires the job to pass
+whenever Linux VM tests are selected.
+
+The proof covers exercised Linux paths. Suites gated by `local-only`,
+other-host paths and reads from Git objects such as `git show HEAD:README.md`
+are outside that proof ([#1670](https://github.com/leehack/llamadart/issues/1670)).
 
 **Exemption contract.** Each entry is `({reason, evidence, gate})`.
 
@@ -183,8 +187,6 @@ from Git objects such as `git show HEAD:README.md` are outside that proof
   suite cannot be both exempt and listed.
 - `gate: 'local-only'` additionally requires the suite to declare that
   `@Tags`, because the job excludes the tag; otherwise it is `null`.
-- `tool/ci/markdown_free_suites.txt` must list exactly the suites with a null
-  gate, in sorted order.
 - A helper exemption (`helperExemptions`) removes one non-suite file's tokens
   from every suite's evidence, so claim only what holds for every caller. The
   file must exist, be reached by some suite, and still carry exactly the
@@ -196,8 +198,9 @@ from Git objects such as `git show HEAD:README.md` are outside that proof
   is listed, so the text changes only with the fixture, which selects the
   host tests (`macos_litert_lm_prepare_app_script_test.dart`).
 
-The inventories, discovery engine, exemption evidence and contract test have
-explicit CODEOWNERS assignments. Owner approval depends on repository rules.
+The inventory, shard selector, discovery engine, exemption evidence and
+contract test have explicit CODEOWNERS assignments. Owner approval depends on
+repository rules.
 
 **Branch protection as of 2026-12-03.** The active "Copilot review for default
 branch" ruleset (16193138) on `main` blocks deletion and non-fast-forward pushes
@@ -211,8 +214,9 @@ lands. The aggregate covers both Markdown jobs according to selection.
 Requiring code-owner approval is a separate owner setting and needs a bypass
 if the sole owner is also to merge their own PRs.
 
-Root tests run as file shards: Linux VM (3), Chrome (3), macOS `Test Native`
-(2) and Windows `Test Native` (1 `windows-tooling`, 1 `windows-runtime`).
+Root tests run as file shards: Linux VM (3), Markdown-Free Tests (3), Chrome
+(3), macOS `Test Native` (2) and Windows `Test Native` (1 `windows-tooling`,
+1 `windows-runtime`).
 `Test Native` (`test-other-os`) builds its `matrix.include` from separate
 `macos-native` and `windows-native` decisions (`test-other-os-matrix`), so a
 PR can run Windows-only or Mac-only shards instead of always allocating both.
