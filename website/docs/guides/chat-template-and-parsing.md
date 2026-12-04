@@ -195,11 +195,12 @@ always report all three.
 GGUF models expose `tokenizer.chat_template` metadata directly through the
 llama.cpp backend. For `.litertlm` bundles, `llamadart` detects the format and
 parses output with a registry of supported Gemma and Qwen LiteRT-LM
-templates, or with `ModelParams.chatTemplate`. Native LiteRT-LM checks the
-filename first and discards a Gemma 4 match if the bundle declares another
-named family. Conflicting Qwen 3 bundles use Qwen 3 parsing and reasoning
-markers. Other conflicts fall back to plain content. Generic, missing,
-unreadable, and unknown model types preserve the Gemma 4 filename match.
+templates, or with `ModelParams.chatTemplate`. Native LiteRT-LM uses a
+declared Gemma 4 model type when the filename matches Gemma 2, 3, or 3n. A
+Gemma 4 filename match yields to another declared named family. Conflicting
+Qwen 3 bundles use Qwen 3 parsing and reasoning markers. Other conflicts in
+Gemma 4 filenames fall back to plain content. Generic, missing, unreadable,
+and unknown model types preserve the filename match.
 
 Native LiteRT-LM `engine.create(...)` uses LiteRT-LM's Conversation APIs for
 eligible chat requests, including images and audio, so system messages,

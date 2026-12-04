@@ -194,6 +194,9 @@ instead of silently degrading.
 | GGUF | Broad llama.cpp compatibility, Metal/Vulkan/CUDA/CPU, WebGPU bridge | llama.cpp |
 | `.litertlm` | LiteRT-LM deployments, Android GPU/NPU-oriented bundles, Gemma-family LiteRT packages | LiteRT-LM |
 
+Native LiteRT-LM uses a bundle's declared Gemma 4 model type for chat template
+routing even if the filename matches an earlier Gemma family.
+
 llama.cpp uses Metal on Apple platforms, Vulkan on Linux and Windows, and
 WebGPU in the browser. Android Vulkan is experimental and opt-in.
 llama.cpp refuses GPU loads when Android registers a Qualcomm or Imagination

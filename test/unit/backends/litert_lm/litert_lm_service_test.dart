@@ -1956,7 +1956,48 @@ void main() {
       expect(client.lastPromptTemplate, isNull);
     });
 
-    test('a recognized filename precedes Gemma 4 metadata', () async {
+    for (final name in ['medgemma-2-e4b-it', 'gemma-3n-probe']) {
+      test('declared Gemma 4 overrides the $name filename', () async {
+        final file = File('${tempDir.path}/$name.litertlm');
+        await file.writeAsBytes(
+          _thinkingBundle(modelType: 8, template: embedded),
+        );
+        final service = LiteRtLmService();
+        addTearDown(service.dispose);
+        final model = await service.loadModel(file.path, params);
+        final metadata = service.getMetadata(model);
+
+        expect(metadata['tokenizer.ggml.eos_token'], '<turn|>');
+        expect(metadata['tokenizer.chat_template'], embedded);
+        expect(metadata[parsingChatTemplateMetadataKey], gemma4.template);
+        expect(metadata[runtimeToolPartsMetadataKey], 'true');
+      });
+    }
+
+    for (final (name, modelType) in [
+      ('gemma-2-2b-it', 1),
+      ('gemma-3-1b-it', 1),
+      ('medgemma-2-e4b-it', null),
+    ]) {
+      test(
+        '$name keeps its filename route with model type $modelType',
+        () async {
+          final file = File('${tempDir.path}/$name.litertlm');
+          await file.writeAsBytes(
+            _thinkingBundle(modelType: modelType, template: embedded),
+          );
+          final service = LiteRtLmService();
+          addTearDown(service.dispose);
+          final model = await service.loadModel(file.path, params);
+          final metadata = service.getMetadata(model);
+
+          expect(metadata['tokenizer.ggml.eos_token'], '<end_of_turn>');
+          expect(metadata, isNot(contains(runtimeToolPartsMetadataKey)));
+        },
+      );
+    }
+
+    test('a Qwen3 filename precedes Gemma 4 metadata', () async {
       final qwen3 = kLiteRtLmChatTemplates.singleWhere(
         (item) => item.id == 'qwen3',
       );
