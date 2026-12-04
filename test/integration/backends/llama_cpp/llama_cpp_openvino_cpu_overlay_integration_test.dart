@@ -46,7 +46,7 @@ void main() {
         LlamaCppOpenVinoStatus.available,
         reason: probe.unsupportedReason,
       );
-      expect(probe.openvinoVersion, startsWith('2026.4.1'));
+      expect(probe.openvinoVersion, startsWith('2026.5.0'));
       expect(probe.deviceDescription, isNotNull);
 
       const params = ModelParams(

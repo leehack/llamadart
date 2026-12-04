@@ -10,19 +10,19 @@ import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 const _admitted =
-    'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;';
+    'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;';
 
 // A null identity is the runtime without the export, or one reporting nothing.
 const Map<String, String?> _refused = {
   'null': null,
   'empty': '',
   'unknown': 'unknown',
-  'schema2': 'llamadart-native-build/2;llama.cpp=17152752;',
+  'schema2': 'llamadart-native-build/2;llama.cpp=1579b025;',
   'commit unknown': 'llamadart-native-build/1;llama.cpp=unknown;',
   'dirty':
-      'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44+dirty.1;',
+      'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0+dirty.1;',
   'duplicate':
-      'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;llama.cpp=unknown;',
+      'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;llama.cpp=unknown;',
   'v1.0.0':
       'llamadart-native-build/1;llama.cpp=b1b770d90d94cad9e9ea5b993bdbc383a522fb28;',
   'v0.9.0':

@@ -89,7 +89,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   token they receive, even though disposal no longer waits for their work.
 - Await `dispose()` before host shutdown. Killing a worker is not cooperative
   cancellation. Reclaiming models/contexts created during a forced kill needs
-  owner API v1, supplied by the pinned `v1.1.0-6` runtime. Custom runtimes
+  owner API v1, supplied by the pinned `v1.1.1` runtime. Custom runtimes
   without it retain that gap. Other raw allocations have separate limits.
 - `LlamaBackend()` routes by model format: LiteRT-LM bundles run on LiteRT-LM
   and GGUF on llama.cpp. Native targets read the file header, so extensionless
@@ -199,7 +199,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   litert-lm-native `v0.20.0-1` or newer with placement ABI 1. Inspect
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. For opt-in
   llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
-  `hexagon` sidecar from `llamadart-native v1.1.0-6` or later, call
+  `hexagon` sidecar from `llamadart-native v1.1.1` or later, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
   and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 generated on
