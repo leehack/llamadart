@@ -242,9 +242,8 @@ modalities and speculative strategies before offering them.
   works with Mirostat, and throws
   `LlamaUnsupportedException` with a grammar (including tools or
   `responseFormat`) or a thinking budget. With token bans or runtime
-  suppression, validation accounts for the remaining candidate count,
-  DRY window and temperature. If those bounds cannot guarantee a finite
-  candidate, generation throws `LlamaArgumentException` before decoding.
+  suppression, validation uses the remaining candidate count, DRY window and
+  temperature. It throws `LlamaArgumentException` if no finite candidate is guaranteed.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
 - Native llama.cpp checks candidates progressively for eligible strict grammars
   with >= 131,072 vocab tokens (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw
@@ -253,7 +252,8 @@ modalities and speculative strategies before offering them.
   fallback. Stochastic requests with `topK` `1..128` and/or `topP` in `(0, 1)`
   (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
   progressively on `v1.1.0-5` (`topK` `1..64` on `v1.1.0-3`), keeping bit-exact
-  seeded parity and falling back to full scan for `topK > 128` or un-truncated.
+  seeded parity, including eligible requests with thinking budgets or `topLogprobs`.
+  Stochastic requests with `topK > 128` or no truncation fall back to the full scan.
 - Check `(await engine.capabilities).supportsTokenLogprobs` before setting
   `GenerationParams(topLogprobs: n)` (0 to 20) on native llama.cpp. They are
   raw-distribution values, before logit bias, penalties, grammar and

@@ -8567,6 +8567,15 @@ class LlamaCppService {
       );
     }
 
+    if (grammarSampler != nullptr) {
+      grammarSampler = _wrapStrictGrammarSampler(
+        grammarSampler,
+        sampler,
+        params,
+        vocabSize,
+      );
+    }
+
     if (thinkingBudgetConfig != null) {
       final api = reasoningBudgetApi;
       if (api == null) {
@@ -8620,12 +8629,6 @@ class LlamaCppService {
       grammarSampler = nullptr;
       llama_sampler_chain_add(sampler, budgetSampler);
     } else if (grammarSampler != nullptr) {
-      grammarSampler = _wrapStrictGrammarSampler(
-        grammarSampler,
-        sampler,
-        params,
-        vocabSize,
-      );
       llama_sampler_chain_add(sampler, grammarSampler);
     }
 
@@ -8791,7 +8794,6 @@ class LlamaCppService {
         params.dryMultiplier != 0 ||
         params.topNSigma > 0 ||
         params.mirostat != 0 ||
-        params.topLogprobs != null ||
         params.isSpeculativeDecodingEnabled) {
       return grammarSampler;
     }
