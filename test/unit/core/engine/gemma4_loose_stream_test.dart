@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:llamadart/llamadart.dart';
@@ -157,6 +158,44 @@ void main() {
       ('undeclared and nested', closed, withUndeclared, valid),
       ('open root', open, withUndeclared, {...valid, 'type': null}),
       ('legacy', legacy, withUndeclared, withUndeclared),
+      (
+        'pattern key with a closed additional property schema',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'patternProperties': {
+            r'^x-': {'type': 'object'},
+          },
+          'additionalProperties': closedItem,
+        }),
+        {
+          'x-a': {'keep': 'pattern', 'extra': 1},
+          'options': {'keep': 'declared', 'extra': 2},
+        },
+        {
+          'x-a': {'keep': 'pattern', 'extra': 1},
+          'options': {'keep': 'declared'},
+        },
+      ),
+      for (final rule in extendedPropertyRules.entries)
+        for (final alias in ['arguments', 'input'])
+          (
+            '$alias wrapper with nonmatching ${rule.key}',
+            _SchemaTool({
+              'type': 'object',
+              'properties': {'options': closedItem},
+              'additionalProperties': false,
+              rule.key: rule.value,
+            }),
+            {
+              alias: {
+                'options': {'keep': 'root', 'extra': 1},
+              },
+            },
+            {
+              'options': {'keep': 'root'},
+            },
+          ),
       for (final rule in extendedPropertyRules.entries)
         (
           'conservative ${rule.key}',
@@ -246,37 +285,42 @@ void main() {
           },
         );
 
-        test('$syntax stream emits only the allowed keys: $label', () async {
-          final rendered = ChatTemplateEngine.render(
-            templateSource: template,
-            messages: const [
-              LlamaChatMessage.fromText(
-                role: LlamaChatRole.user,
-                text: 'Inspect',
-              ),
-            ],
-            metadata: const {},
-            tools: [tool],
-            toolChoice: ToolChoice.auto,
-            enableThinking: false,
-          );
-          final chunks = await ChatCompletionStreamParser.parse(
-            tokenStream: Stream.fromIterable(call.split('')),
-            templateResult: rendered,
-            parseToolCallsEnabled: true,
-            enableThinking: false,
-            modelName: 'gemma4',
-            completionId: 'gemma4-closed-arguments',
-            tools: [tool],
-          ).toList();
-          expect(_content(chunks), isEmpty);
-          expect(chunks.last.choices.single.finishReason, 'tool_calls');
-          final calls = chunks.expand(
-            (chunk) => chunk.choices.single.delta.toolCalls ?? const [],
-          );
-          expect(calls.single.function?.name, 'inspect');
-          expect(jsonDecode(calls.single.function!.arguments!), expected);
-        });
+        for (final chunkSize in [1, 3, 7, 1000]) {
+          test('$syntax stream chunks of $chunkSize: $label', () async {
+            final rendered = ChatTemplateEngine.render(
+              templateSource: template,
+              messages: const [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: 'Inspect',
+                ),
+              ],
+              metadata: const {},
+              tools: [tool],
+              toolChoice: ToolChoice.auto,
+              enableThinking: false,
+            );
+            final chunks = await ChatCompletionStreamParser.parse(
+              tokenStream: Stream.fromIterable([
+                for (var offset = 0; offset < call.length; offset += chunkSize)
+                  call.substring(offset, min(offset + chunkSize, call.length)),
+              ]),
+              templateResult: rendered,
+              parseToolCallsEnabled: true,
+              enableThinking: false,
+              modelName: 'gemma4',
+              completionId: 'gemma4-closed-arguments',
+              tools: [tool],
+            ).toList();
+            expect(_content(chunks), isEmpty);
+            expect(chunks.last.choices.single.finishReason, 'tool_calls');
+            final calls = chunks.expand(
+              (chunk) => chunk.choices.single.delta.toolCalls ?? const [],
+            );
+            expect(calls.single.function?.name, 'inspect');
+            expect(jsonDecode(calls.single.function!.arguments!), expected);
+          });
+        }
       }
     }
   });

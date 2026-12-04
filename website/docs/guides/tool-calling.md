@@ -600,9 +600,13 @@ For Gemma 4, the parser drops undeclared keys from argument objects that
 explicitly set `additionalProperties: false` in `ToolDefinition.toJsonSchema()`.
 This applies to directly declared nested objects and to calls recovered by the
 fallbacks. Objects with `patternProperties`, `unevaluatedProperties`, or
-`propertyNames` keep their keys. The filter does not resolve `anyOf` or
-`oneOf` branches, including nullable closed objects declared inside them.
-Open objects and legacy `ToolParam` objects retain extra keys during parsing.
+`propertyNames` keep their keys. When `patternProperties` is present, values
+without an explicit property declaration keep their original shape. A wrapper
+name such as `arguments` or `input` stays as an argument in a closed root only
+when a property or pattern declares the name. The filter does not resolve
+`anyOf` or `oneOf` branches, including nullable closed objects declared inside
+them. Open objects and legacy `ToolParam` objects retain extra keys during
+parsing.
 
 ### Tool results on templates without a tool role
 

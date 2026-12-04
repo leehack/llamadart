@@ -630,16 +630,15 @@ class Gemma4Handler extends ChatTemplateHandler
 
       final schema = tool.toJsonSchema();
       final properties = schema['properties'];
-      // A schema can allow an "input" or "arguments" parameter itself.
-      final preserveWrapper =
-          schema['additionalProperties'] == false &&
-          (_hasUnresolvedPropertyKeywords(schema) ||
-              arguments.length == 1 &&
-                  properties is Map &&
-                  properties.containsKey(arguments.keys.single));
-      final normalized = preserveWrapper
-          ? arguments
-          : normalizeFallbackToolArguments(arguments);
+      final normalized = normalizeFallbackToolArguments(
+        arguments,
+        // A schema can allow an "input" or "arguments" parameter itself.
+        preserveWrapper: schema['additionalProperties'] == false
+            ? (key) =>
+                  (properties is Map && properties.containsKey(key)) ||
+                  _matchesPatternProperty(schema['patternProperties'], key)
+            : null,
+      );
       _removeUndeclaredArguments(normalized, schema);
       return normalized;
     }
@@ -655,10 +654,14 @@ class Gemma4Handler extends ChatTemplateHandler
       if (additional == false && !_hasUnresolvedPropertyKeywords(schema)) {
         value.removeWhere((name, _) => !declared.containsKey(name));
       }
+      // An undeclared key can be governed by a pattern instead.
+      final additionalSchema = schema.containsKey('patternProperties')
+          ? null
+          : additional;
       for (final entry in value.entries) {
         _removeUndeclaredArguments(
           entry.value,
-          declared[entry.key] ?? additional,
+          declared[entry.key] ?? additionalSchema,
         );
       }
     } else if (value is List && schema['items'] is Map) {
@@ -666,6 +669,19 @@ class Gemma4Handler extends ChatTemplateHandler
         _removeUndeclaredArguments(item, schema['items']);
       }
     }
+  }
+
+  bool _matchesPatternProperty(Object? patterns, String key) {
+    if (patterns is! Map) return false;
+    for (final pattern in patterns.keys.whereType<String>()) {
+      try {
+        if (RegExp(pattern).hasMatch(key)) return true;
+      } on FormatException {
+        // Custom schemas can supply patterns Dart cannot compile.
+        continue;
+      }
+    }
+    return false;
   }
 
   bool _hasUnresolvedPropertyKeywords(Map<Object?, Object?> schema) =>

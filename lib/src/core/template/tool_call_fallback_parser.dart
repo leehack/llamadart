@@ -807,10 +807,14 @@ Map<String, dynamic> _defaultArgumentsNormalizer(
 
 /// Normalizes fallback argument aliases.
 Map<String, dynamic> normalizeFallbackToolArguments(
-  Map<String, dynamic> arguments,
-) {
+  Map<String, dynamic> arguments, {
+  bool Function(String name)? preserveWrapper,
+}) {
   final normalized = <String, dynamic>{...arguments};
-  final wrappedArguments = _unwrapArgumentContainer(normalized);
+  final wrappedArguments = _unwrapArgumentContainer(
+    normalized,
+    preserveWrapper,
+  );
   if (wrappedArguments != null) {
     normalized
       ..clear()
@@ -819,14 +823,18 @@ Map<String, dynamic> normalizeFallbackToolArguments(
   return normalized;
 }
 
-Map<String, dynamic>? _unwrapArgumentContainer(Map<String, dynamic> arguments) {
+Map<String, dynamic>? _unwrapArgumentContainer(
+  Map<String, dynamic> arguments,
+  bool Function(String name)? preserveWrapper,
+) {
   const wrapperKeys = <String>{'arguments', 'parameters', 'params', 'input'};
   if (arguments.length != 1) {
     return null;
   }
 
   final entry = arguments.entries.first;
-  if (!wrapperKeys.contains(entry.key)) {
+  if (!wrapperKeys.contains(entry.key) ||
+      preserveWrapper?.call(entry.key) == true) {
     return null;
   }
 

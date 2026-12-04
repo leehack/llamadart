@@ -206,7 +206,10 @@ description: >-
   `additionalProperties: false` in `ToolDefinition.toJsonSchema()`, including
   directly declared nested objects and recovered calls. Objects with
   `patternProperties`, `unevaluatedProperties`, or `propertyNames` keep
-  their keys. The filter does not resolve `anyOf` or `oneOf` branches.
+  their keys. When `patternProperties` is present, values without an
+  explicit property declaration keep their original shape. A wrapper name
+  stays as an argument in a closed root only when a property or pattern
+  declares the name. The filter does not resolve `anyOf` or `oneOf` branches.
   Open and legacy `ToolParam` objects retain extra keys during parsing.
 - Gemma 4 loose-JSON and function-call-syntax fallbacks only accept calls
   whose name matches a declared tool. A standalone function call needs a
