@@ -2822,7 +2822,10 @@ void main() {
         'source_dirty': false,
         'android_staged_model': true,
       });
-      final remotePlan = plan(profile: id);
+      final remotePlan = RemotePlan({
+        ...plan(profile: id).json,
+        'android_staged_model': true,
+      });
       final config = jsonDecode(jsonEncode(remotePlan.json)) as Map;
       config['settings']['quota']['verified_at'] = DateTime.now()
           .toUtc()
