@@ -115,6 +115,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Validation harness, report, bundle or cloud orchestration changes.',
   ),
   TestMatrixRow(
+    id: 'android-litert-npu-tensor-g6',
+    tier: 'platform',
+    mode: 'dry-run recipe; physical execution separately authorized',
+    covers:
+        'Tensor G6 APK pair, app-private model staging and terminal LiteRT-LM NPU placement',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario android-litert-npu-tensor-g6 --dry-run',
+    useWhen:
+        'Tensor G6 kit, Android validation model delivery or NPU placement evidence changes.',
+  ),
+  TestMatrixRow(
     id: 'validation-model-core',
     tier: 'platform',
     mode: 'opt-in; owned hardware or explicit remote run',

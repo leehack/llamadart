@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stream-verify the exact model and dispatch kit embedded in a validation APK."""
+"""Stream-verify the dispatch kit and the model delivery policy of a validation APK."""
 import argparse
 import hashlib
 import json
@@ -26,7 +26,16 @@ def verify(apk, profile, kit):
                                          "lib/arm64-v8a/libQnn"))}
         if npu_names != set(kit["libraries"]):
             raise ValueError("Unexpected NPU libraries in APK")
-        entries = {"assets/llamadart_npu/model.litertlm": profile["model"]}
+        entries = {}
+        delivery = profile["npu_target"].get("model_delivery", "apk_asset")
+        if delivery == "apk_asset":
+            entries["assets/llamadart_npu/model.litertlm"] = profile["model"]
+        elif delivery == "app_private_stage":
+            if any(name.startswith("assets/llamadart_npu/") and name.endswith(".litertlm")
+                   for name in names):
+                raise ValueError("App-private staged APK contains a model")
+        else:
+            raise ValueError("Unknown NPU model delivery")
         for name, record in kit["libraries"].items():
             if Path(name).name != name:
                 raise ValueError("Unsafe library name")
@@ -51,4 +60,4 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
     verify(args.apk, json.loads(args.profile.read_text()), json.loads(args.kit.read_text()))
-    print("NPU APK model and library hashes verified")
+    print("NPU APK model delivery and library hashes verified")

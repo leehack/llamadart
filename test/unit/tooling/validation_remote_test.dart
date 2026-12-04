@@ -2797,6 +2797,66 @@ void main() {
   );
 
   test(
+    'Tensor G6 refuses Firebase planning and run before provider calls',
+    () async {
+      const id = 'npu-tensor-g6';
+      final profile =
+          jsonDecode(
+                File(
+                  'packages/llamadart_validation/assets/profiles/$id.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>;
+      final model = File(p.join(bundle.path, 'staged-model.litertlm'))
+        ..writeAsStringSync('fixture model');
+      profile['model']['bytes'] = model.lengthSync();
+      profile['model']['sha256'] = sha256
+          .convert(model.readAsBytesSync())
+          .toString();
+      File(
+        p.join(bundle.path, 'profile.json'),
+      ).writeAsStringSync(jsonEncode(profile));
+      await writeBundleManifest(bundle, {
+        'target': 'android',
+        'profile': id,
+        'source_dirty': false,
+        'android_staged_model': true,
+      });
+      final remotePlan = plan(profile: id);
+      final config = jsonDecode(jsonEncode(remotePlan.json)) as Map;
+      config['settings']['quota']['verified_at'] = DateTime.now()
+          .toUtc()
+          .toIso8601String();
+      final configFile = File(p.join(scratch.path, 'config.json'))
+        ..writeAsStringSync(jsonEncode(config));
+      final planFile = File(p.join(scratch.path, 'plan.json'));
+
+      final result = await Process.run(Platform.resolvedExecutable, [
+        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+        'tool/testing/validation.dart',
+        'plan',
+        '--target',
+        'firebase-android',
+        '--config',
+        configFile.path,
+        '--bundle',
+        bundle.path,
+        '--out',
+        planFile.path,
+      ]);
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('android-litert-npu-tensor-g6'));
+      expect(planFile.existsSync(), isFalse);
+
+      final provider = FakeProvider();
+      final state = await controller(provider).run(remotePlan);
+      expect(state['error'], contains('android-litert-npu-tensor-g6'));
+      expect(provider.calls, isEmpty);
+      expect(provider.starts, 0);
+    },
+  );
+
+  test(
     'NPU bundles are blocked before provider preflight or submission',
     () async {
       const id = 'npu-qualcomm-sm8650';
