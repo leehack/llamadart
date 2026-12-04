@@ -3,9 +3,12 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/backend.dart'
+    show registerMultimodalPromptTokenCounter;
 import 'package:test/test.dart';
 
 import '../../../support/qwen3_vl_tool_media_fixture.dart';
@@ -55,6 +58,120 @@ void main() {
   final qwenXml = File(
     'test/fixtures/templates/Qwen3_5-0_8B.jinja',
   ).readAsStringSync();
+
+  group('ChatSession projected token budget', () {
+    final template = File(
+      'test/fixtures/templates/gemma-4-E2B-it.jinja',
+    ).readAsStringSync();
+    const params = GenerationParams(maxTokens: 1);
+    final image = LlamaImageContent(bytes: Uint8List.fromList([1]));
+    final audio = LlamaAudioContent(bytes: Uint8List.fromList([2]));
+    for (final (name, part) in [('image', image), ('audio', audio)]) {
+      for (final toolResult in [false, true]) {
+        test(
+          'counts $name in ${toolResult ? 'tool result' : 'user input'}',
+          () async {
+            final backend = _ProjectedTokenBackend();
+            final engine = await _loaded(backend, template: template);
+            final session = ChatSession(engine, maxContextTokens: 1024);
+            if (toolResult) {
+              session.addMessage(
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: 'Use the recorder or camera.',
+                ),
+              );
+              session.addMessage(
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.assistant,
+                  content: [
+                    const LlamaToolCallContent(
+                      id: 'call_0',
+                      name: 'take_photo',
+                      arguments: {},
+                      rawJson: '{}',
+                    ),
+                  ],
+                ),
+              );
+              session.addMessage(_toolWith([part]));
+            }
+            await session
+                .create(
+                  toolResult
+                      ? const []
+                      : [const LlamaTextContent('Describe it.'), part],
+                  params: params,
+                )
+                .toList();
+            expect(session.lastRequestFitContext, isFalse);
+            expect(backend.countedPrompt, backend.chatPrompt);
+            expect(backend.countedMarker, backend.marker);
+            expect(backend.countedMedia, orderedEquals([same(part)]));
+            expect(
+              backend.parts!.where((value) => identical(value, part)),
+              orderedEquals(backend.countedMedia!),
+            );
+          },
+        );
+      }
+    }
+
+    test('reports unsupported video before counting mixed media', () async {
+      final backend = _ProjectedTokenBackend(
+        countError: Exception('mtmd_tokenize failed: 2'),
+      );
+      final engine = await _loaded(backend, template: template);
+      final session = ChatSession(engine, maxContextTokens: 1024);
+      await expectLater(
+        session.create([
+          image,
+          audio,
+          LlamaVideoContent(bytes: Uint8List.fromList([3])),
+        ], params: params).drain<void>(),
+        _unsupported('Video input is not supported by the active backend'),
+      );
+      expect(backend.countedPrompt, isNull);
+      expect(backend.chatPrompt, isNull);
+      expect(session.history, isEmpty);
+    });
+
+    test('fits when the projected count equals the prompt budget', () async {
+      final backend = _ProjectedTokenBackend(projectedTokens: 896);
+      final engine = await _loaded(backend, template: template);
+      final session = ChatSession(engine, maxContextTokens: 1024);
+      await session.create([image], params: params).drain<void>();
+      expect(backend.countedPrompt, backend.chatPrompt);
+      expect(backend.countedPrompt, isNotNull);
+      expect(session.lastRequestFitContext, isTrue);
+    });
+
+    test('reports an unavailable count before dispatching', () async {
+      final backend = _ProjectedTokenBackend(
+        countError: LlamaUnsupportedException(
+          'Test projector token count unavailable',
+        ),
+      );
+      final engine = await _loaded(backend, template: template);
+      final session = ChatSession(engine, maxContextTokens: 1024);
+      await expectLater(
+        session.create([image], params: params).drain<void>(),
+        _unsupported('projector token count unavailable'),
+      );
+      expect(backend.chatPrompt, isNull);
+      expect(session.history, isEmpty);
+    });
+
+    test('keeps text-only requests on the text tokenizer', () async {
+      final backend = _ProjectedTokenBackend();
+      final engine = await _loaded(backend);
+      final session = ChatSession(engine, maxContextTokens: 1024);
+      await session.send('Hello.', params: params);
+      expect(session.lastRequestFitContext, isTrue);
+      expect(backend.tokenizeCalls, greaterThan(0));
+      expect(backend.countedPrompt, isNull);
+    });
+  });
 
   group('capabilities.toolResultMedia', () {
     test('reports images for native llama.cpp, a vision projector and a '
@@ -996,6 +1113,35 @@ class _AudioToolMediaBackend extends _CaptureBackend
 
   @override
   Future<bool> supportsAudio(int mmContextHandle) async => audio;
+}
+
+class _ProjectedTokenBackend extends _AudioToolMediaBackend {
+  _ProjectedTokenBackend({this.projectedTokens = 897, this.countError})
+    : super(audio: true) {
+    registerMultimodalPromptTokenCounter(
+      this,
+      () => countMultimodalPromptTokens,
+    );
+  }
+
+  final int projectedTokens;
+  final Object? countError;
+  String? countedPrompt;
+  String? countedMarker;
+  List<LlamaContentPart>? countedMedia;
+
+  Future<int> countMultimodalPromptTokens(
+    int modelHandle,
+    String prompt,
+    String mediaMarker,
+    List<LlamaContentPart> media,
+  ) async {
+    countedPrompt = prompt;
+    countedMarker = mediaMarker;
+    countedMedia = media;
+    if (countError case final error?) throw error;
+    return projectedTokens;
+  }
 }
 
 class _ImageOnlyAudioProjectorBackend extends _ToolMediaBackend {

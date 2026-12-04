@@ -370,6 +370,30 @@ class TokenizeRequest extends WorkerRequest {
   TokenizeRequest(this.modelHandle, this.text, this.addSpecial, super.sendPort);
 }
 
+/// Request to count the tokens in a rendered prompt with projected media.
+class MultimodalPromptTokenCountRequest extends WorkerRequest {
+  /// The loaded model, which owns the projector used to count the prompt.
+  final int modelHandle;
+
+  /// The rendered chat prompt.
+  final String prompt;
+
+  /// The chat renderer's marker for a media part.
+  final String mediaMarker;
+
+  /// Image and audio parts in prompt order.
+  final List<LlamaContentPart> media;
+
+  /// Creates a request for the native model worker.
+  MultimodalPromptTokenCountRequest(
+    this.modelHandle,
+    this.prompt,
+    this.mediaMarker,
+    this.media,
+    super.sendPort,
+  );
+}
+
 /// Request to detokenize tokens.
 class DetokenizeRequest extends WorkerRequest {
   /// The handle of the model.
