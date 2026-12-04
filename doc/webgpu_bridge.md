@@ -246,6 +246,8 @@ physical playback, intelligibility or speaker-reference fidelity.
   with `CrossOriginIsolationError` (`code: 'CROSS_ORIGIN_ISOLATION_REQUIRED'`);
   `gpu_unavailable:<reason>` appears in the runtime notes when `nGpuLayers > 0`
   and the GPU is not active; at 0 GPU layers the WebGPU backend is not created.
+- `v0.1.89+`: a literal `supportsModelCacheQuery: true` advertises
+  format-independent cache queries and cache-aware projector loads.
 - `v0.1.90+`: fetch-backed loads request the full GGUF URL and reuse the
   WasmFS fetch worker across loads on the same core.
   [Bridge #298](https://github.com/leehack/llama-web-bridge/pull/298),
@@ -427,6 +429,9 @@ web backend load options).
   records through `isModelCached`. Split models require every shard. A WebKit
   hit is advisory because the query does not read or verify the parts. A later
   load can retry from the network when a part is missing or damaged.
+  Starting with `v0.1.96`, the query also recognizes models the worker stored
+  in the origin private file system (OPFS). The chat app can recognize those
+  entries even when Cache Storage is unavailable.
 - For the same assets, projector loads pass the original resolved URL and
   use the prefetch cache name. Only HTTP(S) URLs without credential-sensitive
   parts are eligible. Cache policy checks the URL resolved by the browser.
@@ -559,7 +564,8 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 - `prefetchModelToCache(url, { useCache, force, cacheName, progressCallback })`
 - `isModelCached(url, { cacheName })` when the static cache query flag is true
 - `evictModelFromCache(url, { cacheName })`
-- `loadMultimodalProjector(url)`
+- `loadMultimodalProjector(url, { useCache, cacheName })` when the cache query
+  flag is true. Older bridges take `loadMultimodalProjector(url)`.
 - `unloadMultimodalProjector()`
 - `supportsVision()`
 - `supportsAudio()`

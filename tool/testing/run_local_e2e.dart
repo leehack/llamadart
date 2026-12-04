@@ -6,6 +6,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:llamadart/src/core/cache_policy.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
 
 /// Result returned by [runLocalE2e].
@@ -165,6 +166,10 @@ class LocalE2eRunContext {
     required this.expectProvided,
     required this.allowAnyResponse,
     required this.skipBuild,
+    this.serveOnly = false,
+    this.host,
+    this.tlsCert,
+    this.tlsKey,
     Map<String, String>? environment,
   }) : _environment = environment;
 
@@ -203,6 +208,10 @@ class LocalE2eRunContext {
   final bool expectProvided;
   final bool allowAnyResponse;
   final bool skipBuild;
+  final bool serveOnly;
+  final String? host;
+  final String? tlsCert;
+  final String? tlsKey;
   final Map<String, String>? _environment;
 
   /// Whether `--backend webgpu` asked the Web smoke for the WebGPU backend with
@@ -260,6 +269,8 @@ class LocalE2eScenario {
     ];
   }
 }
+
+const _safariCacheWarmReload = 'web-safari-cache-warm-reload';
 
 const String _chatAppMacOsBundleId = 'com.example.llamaDartChatExample';
 
@@ -1928,6 +1939,84 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description: 'Verify staging, generation and typed refusals',
         ),
       ],
+    ),
+    LocalE2eScenario(
+      name: _safariCacheWarmReload,
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Verify a warm model and projector cache after a full Safari reload, '
+          'with separate direct and worker origin GET counts.',
+      requiresDevice: false,
+      stepsBuilder: (context) {
+        const build = 'build/web_safari_cache_warm_reload';
+        return [
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+            environment: {
+              'WEBGPU_BRIDGE_OUT_DIR':
+                  '${context.projectRoot}/$build/webgpu_bridge',
+              'WEBGPU_BRIDGE_ASSETS_REPO': webBridgeAssetsRepository,
+              'WEBGPU_BRIDGE_ASSETS_TAG': webBridgeAssetsTag,
+            },
+            description: 'Fetch pinned WebGPU bridge assets',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'run',
+              'llamadart:web_setup',
+              '--check',
+              '--no-index-html',
+              '--web-dir',
+              build,
+            ],
+            description: 'Verify the pinned manifest and bridge bytes',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'compile',
+              'js',
+              'test/e2e/webgpu/fixtures/safari_cache_warm_reload.dart',
+              '-o',
+              '$build/safari_cache_warm_reload.js',
+            ],
+            description: 'Compile the public Dart cache fixture',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: context.python,
+            arguments: [
+              'tool/testing/safari_cache_warm_reload.py',
+              '--port',
+              '${context.port}',
+              '--backend',
+              context.webgpuRequested ? 'webgpu' : 'cpu',
+              '--bridge-tag',
+              webBridgeAssetsTag,
+              '--manifest-sha256',
+              webBridgeManifestSha256,
+              if (context.modelPath case final path?) ...['--model-path', path],
+              if (context.mmprojPath case final path?) ...[
+                '--mmproj-path',
+                path,
+              ],
+              if (context.modelUrl case final url?) ...['--model-url', url],
+              if (context.mmprojUrl case final url?) ...['--mmproj-url', url],
+              if (context.serveOnly) '--serve-only',
+              if (context.host case final host?) ...['--host', host],
+              if (context.tlsCert case final cert?) ...['--tls-cert', cert],
+              if (context.tlsKey case final key?) ...['--tls-key', key],
+            ],
+            description: 'Count origin GETs during cold and warm Safari loads',
+            inheritStdio: context.serveOnly,
+          ),
+        ];
+      },
     ),
     LocalE2eScenario(
       name: 'web-webgpu-generation',
@@ -3901,6 +3990,7 @@ Future<LocalE2eResult> runLocalE2e(
     'chat-app-web-real-model-smoke',
     'web-single-thread-core',
     'web-js-backed-model-staging',
+    _safariCacheWarmReload,
   };
   if (webGpuSmokeScenarios.contains(scenario.name) &&
       parsed.backendProvided &&
@@ -3916,7 +4006,8 @@ Future<LocalE2eResult> runLocalE2e(
       64,
       stderr:
           '--backend webgpu applies only to chat-app-web-real-model-smoke, '
-          'web-single-thread-core and web-js-backed-model-staging; '
+          'web-single-thread-core, web-js-backed-model-staging and '
+          '$_safariCacheWarmReload; '
           '${scenario.name} does not accept it.\n',
     );
   }
@@ -3935,6 +4026,62 @@ Future<LocalE2eResult> runLocalE2e(
     return const LocalE2eResult(
       64,
       stderr: '--backend gpu is required for litert-lm-web-speculative.\n',
+    );
+  }
+  final hasSafariServerOptions =
+      parsed.serveOnly ||
+      parsed.host != null ||
+      parsed.tlsCert != null ||
+      parsed.tlsKey != null;
+  if (scenario.name == _safariCacheWarmReload) {
+    final paths = [parsed.modelPath, parsed.mmprojPath];
+    final urls = [parsed.modelUrl, parsed.mmprojUrl];
+    final bothPaths =
+        paths.every((path) => path?.isNotEmpty == true) &&
+        urls.every((url) => url == null);
+    final bothUrls =
+        urls.every((url) => url?.isNotEmpty == true) &&
+        paths.every((path) => path == null);
+    if (!bothPaths && !bothUrls) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'Provide --model-path and --mmproj-path, or '
+            '--model-url and --mmproj-url.\n',
+      );
+    }
+    if (bothUrls) {
+      for (final value in urls) {
+        final url = Uri.tryParse(value!);
+        if (url == null ||
+            (url.scheme != 'http' && url.scheme != 'https') ||
+            url.host.isEmpty ||
+            url.userInfo.isNotEmpty ||
+            hasPersistentCacheSensitiveUrlParts(value)) {
+          return const LocalE2eResult(
+            64,
+            stderr:
+                'Safari cache probe URLs must be public HTTP(S) URLs '
+                'without credentials.\n',
+          );
+        }
+      }
+    }
+    if (hasSafariServerOptions && !parsed.serveOnly ||
+        (parsed.tlsCert == null) != (parsed.tlsKey == null)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--host, --tls-cert and --tls-key require --serve-only. '
+            'Pass both TLS options together.\n',
+      );
+    }
+  } else if (hasSafariServerOptions) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--serve-only, --host, --tls-cert and --tls-key apply only to '
+          '$_safariCacheWarmReload.\n',
     );
   }
   if (parsed.mmprojPath != null && parsed.modelPath == null) {
@@ -4587,6 +4734,10 @@ Future<LocalE2eResult> runLocalE2e(
     expectProvided: parsed.expectProvided,
     allowAnyResponse: parsed.allowAnyResponse,
     skipBuild: parsed.skipBuild,
+    serveOnly: parsed.serveOnly,
+    host: parsed.host,
+    tlsCert: parsed.tlsCert,
+    tlsKey: parsed.tlsKey,
     environment: environment,
   );
   final steps = scenario.steps(context);
@@ -4811,6 +4962,10 @@ Options:
                                  (defaults to the resolved benchmark prompt).
   --expect <text>                Expected transcript, Web response, or MTP load refusal substring.
   --allow-any-response           Accept any non-empty real-model Web response.
+  --serve-only                   Serve the Safari cache probe for a manual browser run.
+  --host <bind-ip>                Bind address for the manual Safari cache probe (default: 127.0.0.1).
+  --tls-cert <path>              Certificate for the manual Safari cache probe.
+  --tls-key <path>               Private key for the manual Safari cache probe.
   --skip-build                   Reuse an existing Flutter web build where supported.
   -h, --help                     Show this help.
 
@@ -4912,6 +5067,10 @@ class _ParsedArgs {
     required this.expectProvided,
     required this.allowAnyResponse,
     required this.skipBuild,
+    this.serveOnly = false,
+    this.host,
+    this.tlsCert,
+    this.tlsKey,
     this.scenario,
     this.modelPath,
     this.tokenizerPath,
@@ -4972,6 +5131,10 @@ class _ParsedArgs {
   final bool expectProvided;
   final bool allowAnyResponse;
   final bool skipBuild;
+  final bool serveOnly;
+  final String? host;
+  final String? tlsCert;
+  final String? tlsKey;
 
   factory _ParsedArgs.parse(List<String> args) {
     var list = false;
@@ -4994,6 +5157,10 @@ class _ParsedArgs {
     var expectProvided = false;
     var allowAnyResponse = false;
     var skipBuild = false;
+    var serveOnly = false;
+    String? host;
+    String? tlsCert;
+    String? tlsKey;
     var modelPreset = 'moonshine-tiny';
     String? scenario;
     String? modelPath;
@@ -5026,6 +5193,14 @@ class _ParsedArgs {
           dryRun = true;
         case '--skip-build':
           skipBuild = true;
+        case '--serve-only':
+          serveOnly = true;
+        case '--host':
+          host = _readValue(args, ++index, arg);
+        case '--tls-cert':
+          tlsCert = _readValue(args, ++index, arg);
+        case '--tls-key':
+          tlsKey = _readValue(args, ++index, arg);
         case '--allow-any-response':
           allowAnyResponse = true;
         case '--scenario':
@@ -5138,6 +5313,10 @@ class _ParsedArgs {
       expectProvided: expectProvided,
       allowAnyResponse: allowAnyResponse,
       skipBuild: skipBuild,
+      serveOnly: serveOnly,
+      host: host,
+      tlsCert: tlsCert,
+      tlsKey: tlsKey,
     );
   }
 
