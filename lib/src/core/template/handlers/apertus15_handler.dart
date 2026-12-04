@@ -222,6 +222,7 @@ class Apertus15Handler extends ChatTemplateHandler
     isPartial: isPartial,
     parseToolCalls: parseToolCalls,
     accumulateContent: true,
+    emptyPartialArguments: '{',
   );
 
   static String _buildParser(

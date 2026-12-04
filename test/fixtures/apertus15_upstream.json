@@ -286,6 +286,30 @@
           "reasoning": "",
           "calls": []
         },
+        "partial key after colon": {
+          "output": "<|tools_prefix|>[{\"weather\":",
+          "partial": true,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{"
+            }
+          ]
+        },
+        "partial key after colon and space": {
+          "output": "<|tools_prefix|>[{\"weather\": ",
+          "partial": true,
+          "content": "",
+          "reasoning": "",
+          "calls": [
+            {
+              "name": "weather",
+              "arguments": "{"
+            }
+          ]
+        },
         "partial arguments": {
           "output": "<|tools_prefix|>[{\"weather\":{\"city\": ",
           "partial": true,
