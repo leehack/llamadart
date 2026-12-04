@@ -51,7 +51,11 @@ export 'src/core/diagnostics/web_setup_report.dart'
 
 // Engine & Chat
 export 'src/core/engine/engine.dart'
-    show LlamaEngine, LlamaEngineCompletionExtension, rawTokenLogprobs;
+    show
+        LlamaEngine,
+        LlamaEngineCompletionExtension,
+        rawGenerationUsage,
+        rawTokenLogprobs;
 export 'src/core/engine/engine_capabilities.dart';
 export 'src/core/engine/llamadart_engine.dart';
 export 'src/core/engine/engine_observer.dart';

@@ -11,6 +11,7 @@ class _ObservedBackend extends LimitReportingMockBackend
     implements BackendEmbeddings, BackendRuntimeIdentity {
   Map<String, String>? metadata;
   Object? generateError;
+  void Function()? onUsageRead;
   Completer<void>? metadataGate;
   final Completer<void> metadataRead = Completer<void>();
 
@@ -35,6 +36,12 @@ class _ObservedBackend extends LimitReportingMockBackend
     final error = generateError;
     if (error != null) return Stream<List<int>>.error(error);
     return super.generate(contextHandle, prompt, params, parts: parts);
+  }
+
+  @override
+  LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) {
+    onUsageRead?.call();
+    return super.generationUsageOf(generation);
   }
 
   @override
@@ -469,6 +476,24 @@ void main() {
       expect(recorder.results.single.usage, same(_usage));
     });
 
+    test(
+      'retains usage if the subscription cancels after backend EOF',
+      () async {
+        backend.nextUsage = _usage;
+        final cancelled = Completer<void>();
+        late final StreamSubscription<String> subscription;
+        backend.onUsageRead = () {
+          subscription.pause();
+          scheduleMicrotask(() => cancelled.complete(subscription.cancel()));
+        };
+        subscription = engine.generate('raw').listen((_) {});
+        await cancelled.future;
+
+        expect(recorder.results.single.cancelled, isTrue);
+        expect(recorder.results.single.usage, same(_usage));
+      },
+    );
+
     test('reports a stop finish without a limit', () async {
       await engine.generate('raw').drain<void>();
 
@@ -490,6 +515,43 @@ void main() {
       expect(batch.model, 'Tiny Llama');
       expect(recorder.results.map((r) => r.error), [null, null]);
     });
+
+    for (final observed in [false, true]) {
+      test(
+        'content embeddings use the same backend observed=$observed',
+        () async {
+          final target = observed ? engine : LlamaEngine(_ObservedBackend());
+          if (!observed) {
+            addTearDown(target.dispose);
+            await target.loadModel('fake.gguf');
+          }
+          final first = LlamaEmbeddingInput([
+            const LlamaTextContent('private'),
+          ]);
+          final second = LlamaEmbeddingInput([const LlamaTextContent('text')]);
+
+          expect(await target.embedContent(first), [7.0]);
+          expect(await target.embedContentBatch([first, second]), [
+            [7.0],
+            [4.0],
+          ]);
+          if (observed) {
+            final operations = recorder.operations
+                .cast<LlamaEmbeddingsOperation>();
+            expect(operations.map((operation) => operation.inputs), [[], []]);
+            expect(operations.map((operation) => operation.inputPartKinds), [
+              [
+                [LlamaEmbeddingModality.text],
+              ],
+              [
+                [LlamaEmbeddingModality.text],
+                [LlamaEmbeddingModality.text],
+              ],
+            ]);
+          }
+        },
+      );
+    }
 
     test('starts synchronously in the calling zone', () async {
       final result = runZoned(

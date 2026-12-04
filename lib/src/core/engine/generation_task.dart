@@ -3,6 +3,7 @@ import 'dart:async';
 import '../exceptions.dart';
 import '../models/chat/completion.dart';
 import '../models/chat/completion_chunk.dart';
+import '../models/inference/generation_usage.dart';
 
 /// Terminal state of a text or chat generation task.
 enum GenerationTaskState {
@@ -47,6 +48,7 @@ class TextGenerationCompletion {
   TextGenerationCompletion._(_TaskCompletion<String> completion)
     : state = completion.state,
       partialResult = completion.partial,
+      usage = completion.usage,
       error = completion.error,
       stackTrace = completion.stackTrace;
 
@@ -59,6 +61,10 @@ class TextGenerationCompletion {
   /// The complete text, or null unless the operation completed successfully.
   String? get result =>
       state == GenerationTaskState.completed ? partialResult : null;
+
+  /// Usage from a clean backend completion, possibly partial after engine
+  /// cancellation. Null on failure or when no usage is available.
+  final LlamaGenerationUsage? usage;
 
   /// The failure, including cancellation cleanup failures.
   final LlamaException? error;
@@ -156,14 +162,16 @@ ChatGenerationTask startChatGenerationTask(
 /// Package-internal bridge from the engine's request stream to a text task.
 TextGenerationTask startTextGenerationTask(
   Stream<String> source,
-  bool Function() isCancelled,
-) {
+  bool Function() isCancelled, {
+  LlamaGenerationUsage? Function()? usage,
+}) {
   final text = StringBuffer();
   final operation = _GenerationOperation<String, String>(
     source,
     text.write,
     text.toString,
     isCancelled,
+    usage: usage,
   );
   final task = TextGenerationTask._(operation);
   operation.start();
@@ -171,9 +179,16 @@ TextGenerationTask startTextGenerationTask(
 }
 
 class _TaskCompletion<R> {
-  const _TaskCompletion(this.state, this.partial, this.error, this.stackTrace);
+  const _TaskCompletion(
+    this.state,
+    this.partial,
+    this.error,
+    this.stackTrace,
+    this.usage,
+  );
   final GenerationTaskState state;
   final R partial;
+  final LlamaGenerationUsage? usage;
   final LlamaException? error;
   final StackTrace? stackTrace;
 }
@@ -185,13 +200,15 @@ class _GenerationOperation<E, R> {
     this._source,
     this._add,
     this._snapshot,
-    this._cancelled,
-  );
+    this._cancelled, {
+    LlamaGenerationUsage? Function()? usage,
+  }) : _usage = usage;
 
   final Stream<E> _source;
   final void Function(E) _add;
   final R Function() _snapshot;
   final bool Function() _cancelled;
+  final LlamaGenerationUsage? Function()? _usage;
   final StreamController<E> _events = StreamController<E>();
   final Completer<_TaskCompletion<R>> _done = Completer<_TaskCompletion<R>>();
   StreamSubscription<E>? _subscription;
@@ -299,6 +316,7 @@ class _GenerationOperation<E, R> {
                 ),
               },
         failure?.$2,
+        state == GenerationTaskState.failed ? null : _usage?.call(),
       ),
     );
     // close waits for a late event listener; terminal completion must not.

@@ -430,7 +430,7 @@ abstract class BackendVideoRuntimeSupport {
   Future<bool?> supportsVideoRuntime(int mmContextHandle);
 }
 
-/// Token limit that ended a generation before the model finished.
+/// Token limit that a backend reports when generation ends early.
 enum BackendGenerationLimit {
   /// The generation produced [GenerationParams.maxTokens] tokens.
   maxTokens,
@@ -456,14 +456,15 @@ abstract class BackendGenerationLimitSupport {
   String? get generationLimitUnsupportedReason;
 }
 
-/// Internal backend probe for the limit that ended a generation stream.
+/// Optional SPI for backends that distinguish truncation from a normal stop.
 abstract class BackendGenerationLimitReporting {
-  /// The limit that ended [generation], a stream this backend returned from
-  /// `generate`.
+  /// The limit that ended this backend's original [generation] stream.
   ///
-  /// Returns null while [generation] is still open, when it ended at an
-  /// end-of-generation token, a stop sequence, cancellation or an error, or
-  /// when the backend cannot tell.
+  /// Implement this for the backend's supported generation entrypoints,
+  /// including text, chat, token prompt and infill. Report a limit only after
+  /// the stream ends cleanly because of that limit. Return null while it is
+  /// open, on a normal stop, cancellation or failure, or when the backend
+  /// cannot determine the reason.
   BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation);
 }
 
@@ -713,13 +714,15 @@ abstract class BackendLoadCheck {
   String? checkLoad(ModelParams params, ModelFormat? format);
 }
 
-/// Internal backend probe for the usage of a finished generation stream.
+/// Optional SPI for backends that report per-request generation usage.
 abstract class BackendGenerationUsageReporting {
-  /// The usage of [generation], a stream this backend returned from
-  /// `generate`.
+  /// The usage of this backend's original [generation] stream.
   ///
-  /// Returns null while [generation] is still open, when it ended with an
-  /// error, or when the backend cannot report usage.
+  /// Implement this for the backend's supported generation entrypoints,
+  /// including text, chat, token prompt and infill. Report usage after the
+  /// stream ends cleanly. It may be partial if the engine requested
+  /// cancellation and the backend ended the stream cleanly. Return null
+  /// while it is open, on failure, or when usage is unavailable.
   LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation);
 }
 
