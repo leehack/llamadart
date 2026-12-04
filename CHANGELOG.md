@@ -1,6 +1,17 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.25.1
+
+- Document how to choose a fixed GPT-OSS MXFP4 converter and retain GGUF provenance.
+- Verify the Android Hexagon host library before loading it. Report `missingHostModule` if the app extracts `libllamadart.so` without the Hexagon sidecar.
+- Clear the Google Tensor NPU attempt marker when LiteRT-LM rejects invalid engine settings before native creation so retries report the original settings error.
+- Count Gemma 4 LiteRT-LM tool results as the runtime renders them, so ChatSession keeps completed tool rounds.
+- Use the model-type declaration to recognize renamed Gemma 4 bundles in native LiteRT-LM so thinking is parsed and JSON Schema chat is admitted. A declaration for another family takes precedence over a Gemma 4 filename.
+- Keep the default WebGPU bridge assets at `v0.1.96` (unchanged from 0.25.0).
+
+Runtime baseline: native llama.cpp `v1.1.0-6` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0-2` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
+
 ## 0.25.0
 
 - Add native llama.cpp fill-in-the-middle (infill) completion API with extra-context framing and the infill sampler.

@@ -1,3 +1,7 @@
+## 0.25.1
+
+- Refresh the install example for core `0.25.1`. Apple SwiftPM still pins `leehack/litert-lm-native@v0.20.0-2`.
+
 ## 0.25.0
 
 - Require core `0.25.x`. Apple SwiftPM pins `leehack/litert-lm-native@v0.20.0-2`.

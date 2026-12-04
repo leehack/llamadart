@@ -5,7 +5,7 @@ This document covers the major breaking upgrade paths.
 ## `0.24.x` -> `0.25.0`: Apple companions and explicit NPU requests
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
-  `0.25.0` companions require `llamadart: '>=0.25.0 <0.26.0'`. The
+  `0.25.x` companions require `llamadart: '>=0.25.0 <0.26.0'`. The
   `0.24.x` companions require core below `0.25.0`. The new llama.cpp
   and LiteRT-LM companions pin `llamadart-native` `v1.1.0-6` and
   `litert-lm-native` `v0.20.0-2`.
