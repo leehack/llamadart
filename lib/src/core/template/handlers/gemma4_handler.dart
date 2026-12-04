@@ -630,13 +630,14 @@ class Gemma4Handler extends ChatTemplateHandler
 
       final schema = tool.toJsonSchema();
       final properties = schema['properties'];
-      // A declared parameter can itself be named "input" or "arguments".
-      final hasDeclaredWrapper =
+      // A schema can allow an "input" or "arguments" parameter itself.
+      final preserveWrapper =
           schema['additionalProperties'] == false &&
-          arguments.length == 1 &&
-          properties is Map &&
-          properties.containsKey(arguments.keys.single);
-      final normalized = hasDeclaredWrapper
+          (_hasUnresolvedPropertyKeywords(schema) ||
+              arguments.length == 1 &&
+                  properties is Map &&
+                  properties.containsKey(arguments.keys.single));
+      final normalized = preserveWrapper
           ? arguments
           : normalizeFallbackToolArguments(arguments);
       _removeUndeclaredArguments(normalized, schema);
@@ -651,7 +652,7 @@ class Gemma4Handler extends ChatTemplateHandler
       final properties = schema['properties'];
       final declared = properties is Map ? properties : const {};
       final additional = schema['additionalProperties'];
-      if (additional == false) {
+      if (additional == false && !_hasUnresolvedPropertyKeywords(schema)) {
         value.removeWhere((name, _) => !declared.containsKey(name));
       }
       for (final entry in value.entries) {
@@ -666,6 +667,11 @@ class Gemma4Handler extends ChatTemplateHandler
       }
     }
   }
+
+  bool _hasUnresolvedPropertyKeywords(Map<Object?, Object?> schema) =>
+      schema.containsKey('patternProperties') ||
+      schema.containsKey('unevaluatedProperties') ||
+      schema.containsKey('propertyNames');
 
   int _findToolCallEnd(String text, int from) {
     var offset = from;

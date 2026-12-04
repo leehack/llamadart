@@ -204,8 +204,10 @@ description: >-
   framing while retaining the accepted content.
 - Gemma 4 drops undeclared keys from objects explicitly closed by
   `additionalProperties: false` in `ToolDefinition.toJsonSchema()`, including
-  nested objects and recovered calls. Open and legacy `ToolParam` objects
-  keep extra keys during parsing.
+  directly declared nested objects and recovered calls. Objects with
+  `patternProperties`, `unevaluatedProperties`, or `propertyNames` keep
+  their keys. The filter does not resolve `anyOf` or `oneOf` branches.
+  Open and legacy `ToolParam` objects retain extra keys during parsing.
 - Gemma 4 loose-JSON and function-call-syntax fallbacks only accept calls
   whose name matches a declared tool. A standalone function call needs a
   well-formed, closed argument list followed only by whitespace or call

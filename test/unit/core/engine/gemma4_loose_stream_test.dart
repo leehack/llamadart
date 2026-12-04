@@ -144,11 +144,74 @@ void main() {
       'additionalProperties': false,
     });
 
+    const extendedPropertyRules = <String, Object>{
+      'patternProperties': {
+        r'^x-': {'type': 'integer'},
+      },
+      'unevaluatedProperties': false,
+      'propertyNames': {'pattern': r'^(options|x-.*)$'},
+    };
+
     for (final (label, tool, arguments, expected) in [
       ('valid', closed, valid, valid),
       ('undeclared and nested', closed, withUndeclared, valid),
       ('open root', open, withUndeclared, {...valid, 'type': null}),
       ('legacy', legacy, withUndeclared, withUndeclared),
+      for (final rule in extendedPropertyRules.entries)
+        (
+          'conservative ${rule.key}',
+          _SchemaTool({
+            'type': 'object',
+            'properties': {'options': closedItem},
+            'additionalProperties': false,
+            rule.key: rule.value,
+          }),
+          {
+            'options': {'keep': 'root', 'nestedExtra': 1},
+            'x-extra': 42,
+          },
+          {
+            'options': {'keep': 'root'},
+            'x-extra': 42,
+          },
+        ),
+      (
+        'conservative nested patterns',
+        _SchemaTool({
+          'type': 'object',
+          'properties': {
+            'options': {
+              'type': 'object',
+              'patternProperties': extendedPropertyRules['patternProperties'],
+              'additionalProperties': false,
+            },
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'options': {'x-extra': 42},
+          'type': null,
+        },
+        {
+          'options': {'x-extra': 42},
+        },
+      ),
+      (
+        'conservative pattern-defined wrapper name',
+        _SchemaTool(const {
+          'type': 'object',
+          'patternProperties': {
+            r'^input$': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
       (
         'declared wrapper',
         wrapper,
