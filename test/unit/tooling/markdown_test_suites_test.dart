@@ -7,11 +7,11 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
+import '../../../tool/ci/test_shards.dart';
 import 'support/markdown_reader_exemptions.dart';
 import 'support/markdown_readers.dart';
 
 const String _inventoryPath = 'tool/ci/markdown_test_suites.txt';
-const String _freeSuitesPath = 'tool/ci/markdown_free_suites.txt';
 const _templateSetupAction = './.github/actions/prepare-llama-cpp-templates';
 const _templateCachePath = '.dart_tool/llama_cpp_templates';
 const _templateRefPath = 'tool/testing/llama_cpp_templates.ref';
@@ -32,7 +32,12 @@ void expectMarkdownJob(Map job) {
 }
 
 const _freeSuitesCommand =
-    'xargs dart test -p vm -j 1 --exclude-tags local-only < $_freeSuitesPath';
+    r'dart test -p vm -j 1 --exclude-tags local-only ${{ steps.shard.outputs.files }}';
+const _tinyGgufCache = 'Cache tiny GGUF test model';
+const _tinyGgufDownload = 'Download tiny GGUF test model';
+const _shardSelection = 'Select shard test files';
+const _nodeWarmup = 'Load Node for tooling fixtures';
+const _modelDirectoryEnv = 'LLAMADART_TEST_MODELS_DIR';
 const _trackedMarkdown = "git ls-files -z -- '*.md' ':(exclude)test/**'";
 const _freeSuiteSteps = <String, String>{
   'Overwrite tracked Markdown outside test':
@@ -42,31 +47,85 @@ const _freeSuiteSteps = <String, String>{
       r"  printf '%s\n' 'Markdown content unavailable in this job.' > "
       r'"$path"'
       '\ndone\n',
-  'Run exempt suites with overwritten Markdown': _freeSuitesCommand,
+  'Run Markdown-free suites with overwritten Markdown': _freeSuitesCommand,
   'Delete tracked Markdown outside test':
       '$_trackedMarkdown | xargs -0 -r rm --',
-  'Run exempt suites with deleted Markdown': _freeSuitesCommand,
+  'Run Markdown-free suites with deleted Markdown': _freeSuitesCommand,
 };
 
-void expectMarkdownFreeJob(Map job) {
+void expectMarkdownFreeJob(Map job, Map linuxVm) {
+  expect(
+    job['name'],
+    r'Markdown-Free Tests (${{ matrix.shard }}/${{ strategy.job-total }})',
+  );
   expect(job['needs'], 'changes');
   expect(job['if'], "needs.changes.outputs.test-linux-coverage == 'true'");
   expect(job['runs-on'], 'ubuntu-latest');
+  expect(job['timeout-minutes'], 30);
   expect(job['continue-on-error'], anyOf(isNull, isFalse));
-  final steps = (job['steps'] as List)
-      .cast<Map>()
-      .where((step) => _freeSuiteSteps.containsKey(step['name']))
-      .toList();
+  expect(job['strategy'], {
+    'fail-fast': false,
+    'matrix': {
+      'shard': [1, 2, 3],
+    },
+  });
+
+  final steps = (job['steps'] as List).cast<Map>();
+  final names = [
+    _tinyGgufCache,
+    _tinyGgufDownload,
+    _shardSelection,
+    _nodeWarmup,
+    ..._freeSuiteSteps.keys,
+  ];
+  final selected = steps.where((step) => names.contains(step['name'])).toList();
+  expect(selected.map((step) => step['name']), orderedEquals(names));
+  for (final step in selected) {
+    expect(
+      step['continue-on-error'],
+      anyOf(isNull, isFalse),
+      reason: '${step['name']}',
+    );
+  }
+
+  final [cache, download, shard, node, ...passes] = selected;
+  final linuxSteps = (linuxVm['steps'] as List).cast<Map>();
+  for (final step in [cache, download, node]) {
+    final name = step['name'];
+    expect(
+      step,
+      linuxSteps.singleWhere((candidate) => candidate['name'] == name),
+      reason: '$name',
+    );
+  }
+  expect(cache['with'], {
+    'path': '.dart_tool/test_models/stories15M.gguf',
+    'key': r'tiny-gguf-stories15M-${{ runner.os }}-v1',
+  });
+  expect(download['if'], "steps.tiny-gguf-cache.outputs.cache-hit != 'true'");
+  expect(download['env'], {'HF_TOKEN': r'${{ secrets.HF_TOKEN }}'});
   expect(
-    steps.map((step) => step['name']),
-    orderedEquals(_freeSuiteSteps.keys),
+    node['if'],
+    "contains(steps.shard.outputs.files, 'test/unit/tooling/playwright_chat_app_real_model_smoke_test.dart')",
   );
-  for (final step in steps) {
+  expect(node['timeout-minutes'], 5);
+  expect(node['run'], contains("node -e 'console.log(process.version)'"));
+  expect(shard['id'], 'shard');
+  expect(shard.containsKey('if'), isFalse);
+  expect(
+    shard['run'],
+    r'dart tool/ci/test_shards.dart markdown-free ${{ matrix.shard }} ${{ strategy.job-total }}',
+  );
+
+  for (final step in passes) {
     final name = step['name'];
     expect(step.containsKey('if'), isFalse, reason: '$name');
-    expect(step['continue-on-error'], anyOf(isNull, isFalse), reason: '$name');
     expect(step['run'], _freeSuiteSteps[name], reason: '$name');
-    if (_freeSuiteSteps[name]!.startsWith(_trackedMarkdown)) {
+    if (step['run'] == _freeSuitesCommand) {
+      expect(step['env'], {
+        _modelDirectoryEnv: r'${{ github.workspace }}/.dart_tool/test_models',
+      }, reason: '$name');
+    } else {
       expect(step['shell'], 'bash', reason: '$name');
     }
   }
@@ -226,14 +285,28 @@ void main() {
     );
   });
 
-  test('the Markdown-free inventory matches the non-gated exemptions', () {
-    final expected =
-        suiteExemptions.entries
-            .where((entry) => entry.value.gate == null)
-            .map((entry) => entry.key)
-            .toList()
-          ..sort();
-    expect(File(_freeSuitesPath).readAsLinesSync(), expected);
+  test('the Markdown-free shards cover every non-inventory root suite', () {
+    final workflow =
+        loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+    final matrix =
+        workflow['jobs']['markdown-free-tests']['strategy']['matrix'] as Map;
+    final selected = laneFiles('markdown-free', rootTests);
+    expect(selected.toSet().intersection(inventory.toSet()), isEmpty);
+    expect([...selected, ...inventory], unorderedEquals(rootTests));
+    expect(
+      selected,
+      containsAll([
+        for (final entry in suiteExemptions.entries)
+          if (entry.value.gate == null) entry.key,
+      ]),
+    );
+    final shards = partitionTests(
+      selected,
+      readWeights()[testShardLanes['markdown-free']]!,
+      (matrix['shard'] as List).length,
+    );
+    expect(shards, everyElement(isNotEmpty));
+    expect(shards.expand((shard) => shard), unorderedEquals(selected));
   });
 
   test('the workflow row attributes both desktop SDK inputs', () {
@@ -288,10 +361,14 @@ void main() {
     }
   });
 
-  test('the Markdown-Free Tests job runs both exemption controls', () {
+  test('the Markdown-Free Tests job runs each shard under both controls', () {
     final workflow =
         loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
-    expectMarkdownFreeJob(workflow['jobs']['markdown-free-tests'] as Map);
+    final jobs = workflow['jobs'] as Map;
+    expectMarkdownFreeJob(
+      jobs['markdown-free-tests'] as Map,
+      jobs['test-linux-vm'] as Map,
+    );
   });
 
   const templateConsumers = {
@@ -402,40 +479,89 @@ void main() {
     },
   );
 
-  test('the Markdown-free job contract rejects omitted or masked steps', () {
+  test('the Markdown-free contract rejects missing or fail-fast shards', () {
     final workflow =
         loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
-    final job = workflow['jobs']['markdown-free-tests'] as Map;
-    final steps = (job['steps'] as List).cast<Map>().toList();
-    for (final (index, step) in steps.indexed) {
-      if (!_freeSuiteSteps.containsKey(step['name'])) continue;
-      final name = step['name'];
-      for (final mutation in <Map<String, Object?>?>[
-        null,
-        {'continue-on-error': true},
-        {'if': false},
-        {'run': "${(step['run'] as String).trimRight()} || true"},
-      ]) {
-        final mutated = [...steps];
-        if (mutation == null) {
-          mutated.removeAt(index);
-        } else {
-          mutated[index] = {...step, ...mutation};
-        }
-        expect(
-          () => expectMarkdownFreeJob({...job, 'steps': mutated}),
-          throwsA(isA<TestFailure>()),
-          reason: '$name: $mutation',
-        );
-      }
+    final jobs = workflow['jobs'] as Map;
+    final job = jobs['markdown-free-tests'] as Map;
+    final linuxVm = jobs['test-linux-vm'] as Map;
+    final strategy = job['strategy'] as Map;
+    for (final mutation in [
+      {...strategy, 'matrix': <String, Object>{}},
+      {...strategy, 'fail-fast': true},
+    ]) {
+      expect(
+        () => expectMarkdownFreeJob({...job, 'strategy': mutation}, linuxVm),
+        throwsA(isA<TestFailure>()),
+        reason: '$mutation',
+      );
     }
   });
+
+  test(
+    'the Markdown-free job contract rejects broken fixture setup and passes',
+    () {
+      final workflow =
+          loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+      final jobs = workflow['jobs'] as Map;
+      final job = jobs['markdown-free-tests'] as Map;
+      final linuxVm = jobs['test-linux-vm'] as Map;
+      final steps = (job['steps'] as List).cast<Map>().toList();
+      for (final (index, step) in steps.indexed) {
+        final name = step['name'];
+        if (![
+          _tinyGgufCache,
+          _tinyGgufDownload,
+          _shardSelection,
+          _nodeWarmup,
+          ..._freeSuiteSteps.keys,
+        ].contains(name)) {
+          continue;
+        }
+        for (final mutation in <Map<String, Object?>?>[
+          null,
+          {'continue-on-error': true},
+          {'if': false},
+          if (step['run'] case final String run)
+            {'run': '${run.trimRight()} || true'},
+          if (name == _tinyGgufCache)
+            {
+              'with': {...step['with'] as Map, 'key': 'wrong-cache-key'},
+            },
+          if (step['run'] == _freeSuitesCommand) {'env': <String, Object>{}},
+        ]) {
+          final mutated = [...steps];
+          if (mutation == null) {
+            mutated.removeAt(index);
+          } else {
+            mutated[index] = {...step, ...mutation};
+          }
+          expect(
+            () => expectMarkdownFreeJob({...job, 'steps': mutated}, linuxVm),
+            throwsA(isA<TestFailure>()),
+            reason: '$name: $mutation',
+          );
+        }
+        final reordered = [...steps]
+          ..removeAt(index)
+          ..add(step);
+        if (name != _freeSuiteSteps.keys.last) {
+          expect(
+            () => expectMarkdownFreeJob({...job, 'steps': reordered}, linuxVm),
+            throwsA(isA<TestFailure>()),
+            reason: '$name runs too late',
+          );
+        }
+      }
+    },
+  );
 
   test('the reader inventory, engine and exemptions have CODEOWNERS', () {
     expect(
       File('.github/CODEOWNERS').readAsLinesSync(),
       containsAll([
-        '/tool/ci/markdown_free_suites.txt @leehack',
+        '/tool/ci/markdown_test_suites.txt @leehack',
+        'tool/ci/test_shards.dart @leehack',
         '/test/unit/tooling/markdown_test_suites_test.dart @leehack',
         '/test/unit/tooling/support/markdown_readers.dart @leehack',
         '/test/unit/tooling/support/markdown_reader_exemptions.dart @leehack',
@@ -891,6 +1017,20 @@ void main() {
       ]);
       tree.write(helper, "final a = File('c.md');");
       expect(tree.problems(suites: exempt), [contains('evidence changed')]);
+    });
+
+    test('reports an exempt suite whose helper stops naming Markdown', () {
+      final tree = readerTree();
+      final recorded = tree.evidence(suite);
+      expect(recorded, isNotEmpty);
+      final exempt = {suite: _exempt(recorded)};
+      expect(tree.problems(suites: exempt), isEmpty);
+
+      tree.write(helper, 'const value = 1;');
+      expect(tree.evidence(suite), isEmpty);
+      expect(tree.problems(suites: exempt), [
+        allOf(contains('$suite: evidence changed from'), contains('to (none)')),
+      ]);
     });
 
     test('keeps an exempt suite valid across edits to other lines', () {

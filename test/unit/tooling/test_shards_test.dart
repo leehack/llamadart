@@ -9,6 +9,76 @@ import 'package:test/test.dart';
 import '../../../tool/ci/test_shards.dart';
 
 void main() {
+  group('markdown-free lane', () {
+    const inventory = ['test/b_test.dart', 'test/d_test.dart'];
+    const files = [
+      'test/a_test.dart',
+      'test/b_test.dart',
+      'test/c_test.dart',
+      'test/d_test.dart',
+      'test/e_test.dart',
+    ];
+    late Directory root;
+    late File manifest;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('markdown-free-shards-');
+      manifest = File('${root.path}/$markdownInventoryPath')
+        ..parent.createSync(recursive: true);
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    test('assigns precisely the non-inventory suites once', () {
+      manifest.writeAsStringSync('${inventory.join('\n')}\n');
+      expect(markdownInventoryFiles(root.path), inventory.toSet());
+      expect(testShardLanes['markdown-free'], 'linux-vm');
+
+      final selected = laneFiles('markdown-free', files, root.path);
+      expect(selected, [
+        'test/a_test.dart',
+        'test/c_test.dart',
+        'test/e_test.dart',
+      ]);
+      final shards = partitionTests(selected, const {}, 3);
+      expect(shards, everyElement(isNotEmpty));
+      expect(shards.expand((shard) => shard), unorderedEquals(selected));
+    });
+
+    test('fails when the inventory is missing', () {
+      expect(
+        () => laneFiles('markdown-free', files, root.path),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+
+    for (final (label, content) in [
+      ('empty', ''),
+      ('blank line', 'test/b_test.dart\n\ntest/d_test.dart\n'),
+      ('duplicate', 'test/b_test.dart\ntest/b_test.dart\n'),
+      ('unsorted', 'test/d_test.dart\ntest/b_test.dart\n'),
+      ('traversal', 'test/../b_test.dart\n'),
+      ('shell metacharacter', 'test/b;d_test.dart\n'),
+      ('non-root path', 'packages/example/test/b_test.dart\n'),
+    ]) {
+      test('fails when the inventory has $label', () {
+        manifest.writeAsStringSync(content);
+        expect(() => markdownInventoryFiles(root.path), throwsFormatException);
+        expect(
+          () => laneFiles('markdown-free', files, root.path),
+          throwsFormatException,
+        );
+      });
+    }
+
+    test('fails when the inventory names a missing suite', () {
+      manifest.writeAsStringSync('test/missing_test.dart\n');
+      expect(
+        () => laneFiles('markdown-free', files, root.path),
+        throwsFormatException,
+      );
+    });
+  });
+
   group('partitionTests', () {
     test('puts every file in exactly one shard, balanced by weight', () {
       final files = [for (var i = 0; i < 9; i++) 'test/f${i}_test.dart'];

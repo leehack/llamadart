@@ -2724,6 +2724,10 @@ runs:
           legs: uniform('test-linux-vm'),
           select: selectOf('test-linux-vm'),
         ),
+        'markdown-free': (
+          legs: uniform('markdown-free-tests'),
+          select: selectOf('markdown-free-tests'),
+        ),
         'chrome': (legs: uniform('test-web'), select: selectOf('test-web')),
         for (final lane in ['macos', 'windows-tooling', 'windows-runtime'])
           lane: (
@@ -2757,7 +2761,12 @@ runs:
           reason: lane,
         );
       }
-      for (final job in ['test-linux-vm', 'test-web', 'test-other-os']) {
+      for (final job in [
+        'test-linux-vm',
+        'markdown-free-tests',
+        'test-web',
+        'test-other-os',
+      ]) {
         expect(jobs()[job]['strategy']['fail-fast'], isFalse, reason: job);
       }
       // test-other-os is the only job that mixes lanes, so only it may take
@@ -2863,13 +2872,14 @@ runs:
       final steps = jobs[job]['steps'] as List;
       int index(String run) => steps.indexWhere((s) => s['run'] == run);
       final seed = index('bash tool/ci/litert_lm_temp_canary.sh seed');
-      final tests = steps.indexWhere(
-        (s) => '${s['run']}'.contains('dart test -p vm -j 1 '),
-      );
+      bool runsVmTests(dynamic step) =>
+          '${step['run']}'.contains('dart test -p vm -j 1 ');
+      final firstTest = steps.indexWhere(runsVmTests);
+      final lastTest = steps.lastIndexWhere(runsVmTests);
       final check = index('bash tool/ci/litert_lm_temp_canary.sh check');
       expect(seed, greaterThanOrEqualTo(0), reason: job);
-      expect(tests, greaterThan(seed), reason: job);
-      expect(check, greaterThan(tests), reason: job);
+      expect(firstTest, greaterThan(seed), reason: job);
+      expect(check, greaterThan(lastTest), reason: job);
       final seedStep = steps[seed] as Map;
       expect(seedStep['id'], 'litert_canary_seed', reason: job);
       expect(seedStep.containsKey('if'), isFalse, reason: job);

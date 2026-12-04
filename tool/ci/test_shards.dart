@@ -5,6 +5,7 @@ import 'dart:io';
 /// weights it is balanced by.
 const Map<String, String> testShardLanes = {
   'linux-vm': 'linux-vm',
+  'markdown-free': 'linux-vm',
   'chrome': 'chrome',
   'macos': 'macos',
   'windows-tooling': 'windows',
@@ -27,6 +28,7 @@ const List<String> windowsToolingPaths = [
 ];
 
 const String weightsPath = 'tool/ci/test_shard_weights.json';
+const String markdownInventoryPath = 'tool/ci/markdown_test_suites.txt';
 
 // Paths reach the workflow as shell words, so anything else is rejected.
 final RegExp _safeTestPath = RegExp(r'^test/[A-Za-z0-9_./-]+_test\.dart$');
@@ -233,9 +235,45 @@ List<String> rootTestFiles([String root = '.']) {
   return files;
 }
 
+/// Reads the sorted inventory of root suites that require tracked Markdown.
+Set<String> markdownInventoryFiles([String root = '.']) {
+  final path = '$root/$markdownInventoryPath';
+  final lines = File(path).readAsLinesSync();
+  if (lines.isEmpty) throw FormatException('Empty test inventory: $path');
+
+  String? previous;
+  for (final line in lines) {
+    if (!_safeTestPath.hasMatch(line) || line.split('/').contains('..')) {
+      throw FormatException('Unsupported test file path in $path: $line');
+    }
+    if (previous != null && previous.compareTo(line) >= 0) {
+      throw FormatException(
+        'Test inventory must be sorted and unique: $path ($line)',
+      );
+    }
+    previous = line;
+  }
+  return lines.toSet();
+}
+
 /// The files of [files] that [lane] runs. Linux VM and Chrome run every
-/// file; macOS and Windows run the files [hostReasons] names a reason for.
+/// file, Markdown-free excludes the inventory, and macOS and Windows run
+/// the files [hostReasons] names a reason for.
 List<String> laneFiles(String lane, List<String> files, [String root = '.']) {
+  if (lane == 'markdown-free') {
+    final inventory = markdownInventoryFiles(root);
+    final missing = inventory.difference(files.toSet());
+    if (missing.isNotEmpty) {
+      throw FormatException(
+        'Unknown root suites in $markdownInventoryPath: ${missing.join(', ')}',
+      );
+    }
+    return [
+      for (final file in files)
+        if (!inventory.contains(file)) file,
+    ];
+  }
+
   bool host(String file) => hostReasons(file, root).isNotEmpty;
   bool tooling(String file) => windowsToolingPaths.any(file.startsWith);
   return switch (lane) {
@@ -342,7 +380,7 @@ Usage:
   dart tool/ci/test_shards.dart <lane> <shard> <shards>
       Prints the test files of 1-based <shard> of <shards> for <lane>, and
       writes them as `files` to \$GITHUB_OUTPUT when that is set.
-      Lanes: linux-vm, chrome, macos, windows-tooling, windows-runtime.
+      Lanes: linux-vm, markdown-free, chrome, macos, windows-tooling, windows-runtime.
   dart tool/ci/test_shards.dart hosts [<test file>...]
       Prints whether each root test file (default: all) runs on Linux only
       or on every OS, and why.
