@@ -25,7 +25,10 @@ void main() {
             LlamaToolResultContent(
               name: 'get_map',
               result: 'Paris map:',
-              content: [LlamaImageContent(path: 'map.png')],
+              content: [
+                LlamaImageContent(path: 'map.png'),
+                LlamaAudioContent(path: 'directions.wav'),
+              ],
             ),
           ],
         ),
@@ -33,7 +36,7 @@ void main() {
       renderRuntimePrompt: true,
     );
 
-    const prompt = 'RUNTIME:Paris map:<__media__>';
+    const prompt = 'RUNTIME:Paris map:<__media__><__media__>';
     expect(
       (prompt: result.prompt, tokenCount: result.tokenCount),
       (prompt: prompt, tokenCount: prompt.length),

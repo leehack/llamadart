@@ -83,9 +83,32 @@ void main() {
         backend == GpuBackend.cpu ? 0 : greaterThan(0),
       );
     }
-    expect((await engine.capabilities).toolResultMedia, {
+    final capabilities = await engine.capabilities;
+    expect(capabilities.toolResultMedia, {
       LlamaToolResultMedia.image,
+      if (capabilities.supportsAudio) LlamaToolResultMedia.audio,
     });
+    if (!capabilities.supportsAudio) {
+      await expectLater(
+        engine.complete([
+          const LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'Transcribe the recording.',
+          ),
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(
+                name: 'record_audio',
+                result: null,
+                content: [LlamaAudioContent(path: 'unopened.wav')],
+              ),
+            ],
+          ),
+        ]),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+    }
   });
 
   for (final color in cases == 'loop' ? const <String>[] : photos.keys) {

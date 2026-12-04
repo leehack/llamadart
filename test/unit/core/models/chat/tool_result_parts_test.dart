@@ -191,6 +191,21 @@ void main() {
       validate(_image);
       validate(LlamaImageContent(bytes: Uint8List(1)));
       validate(const LlamaAudioContent(path: '/a.wav'));
+      validate(LlamaAudioContent(bytes: Uint8List(1)));
+      validate(LlamaAudioContent(samples: Float32List(1)));
+    });
+
+    test('rejects audio without a source', () {
+      expect(
+        () => validate(const LlamaAudioContent()),
+        throwsA(
+          isA<LlamaArgumentException>().having(
+            (error) => error.message,
+            'message',
+            contains('needs a path, bytes or samples'),
+          ),
+        ),
+      );
     });
 
     test('rejects a URL-only image without echoing the URL', () {

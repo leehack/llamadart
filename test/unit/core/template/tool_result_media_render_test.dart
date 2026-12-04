@@ -8,6 +8,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 import '../../../support/qwen3_vl_tool_media_fixture.dart';
+import '../../../support/tool_audio_fixture.dart';
 
 LlamaChatTemplateResult _render(
   List<LlamaChatMessage> messages, {
@@ -260,6 +261,44 @@ void main() {
         expect(
           () =>
               _render(Qwen3VlToolMediaFixture.twoResults(), template: template),
+          _unsupported(
+            'rendered ${copies * 2} media markers for 2 media parts',
+          ),
+        );
+      });
+    }
+  });
+
+  group('audio tool-result content', () {
+    final cases = toolAudioCases();
+    final prompts = toolAudioReferencePrompts();
+    for (final entry in toolAudioTemplateFormats.entries) {
+      final template = File('test/fixtures/${entry.key}').readAsStringSync();
+      for (final entryCase in cases.entries) {
+        test(
+          '${entry.key} renders ${entryCase.key} as pinned llama-server does',
+          () {
+            final rendered = _render(entryCase.value, template: template);
+            expect(rendered.format, entry.value.index);
+            final bos = entry.value == ChatFormat.gemma4 ? '<bos>' : '';
+            expect(
+              rendered.prompt,
+              '$bos${prompts[entry.key]![entryCase.key]}',
+            );
+          },
+        );
+      }
+    }
+
+    for (final copies in [0, 2]) {
+      test('rejects rendering each audio marker $copies times', () {
+        final template =
+            '{#- OpenAI Chat Completions: #}'
+            '<|turn>{% for m in messages %}{% if m.role == "tool" %}'
+            '${List.filled(copies, '{{ m.content }}').join()}'
+            '{% endif %}{% endfor %}<turn|>';
+        expect(
+          () => _render(cases['two_audio_results']!, template: template),
           _unsupported(
             'rendered ${copies * 2} media markers for 2 media parts',
           ),

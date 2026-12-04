@@ -159,7 +159,7 @@ Pick targeted rows based on the touched surface:
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
 | Chat template, parser, tools, thinking extraction | `template-parity`, `llama-cpp-chat-template-smoke`, `gguf-chat-features-smoke`, `litert-lm-chat-features-smoke`, `web-tool-choice-grammar` (Web LFM2), `web-tool-result-image` (Web Qwen3-VL), `web-bos-eos-prompt-tokens` (Web BOS/EOS prompts) |
-| Tool-result media (`LlamaToolResultContent.content`, `LlamaToolOutput`) | `root-vm`, `tool-result-image-smoke`, validation `qwen3vl-gguf-cpu` / `-metal` (`M01`) |
+| Tool-result media (`LlamaToolResultContent.content`, `LlamaToolOutput`) | `root-vm`, `tool-result-image-smoke`, `tool-result-audio-smoke`, validation `qwen3vl-gguf-cpu` / `-metal` (`M01`) |
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
 | Web bridge bootstrap or interop | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
@@ -525,6 +525,11 @@ dart run tool/testing/run_local_e2e.dart --scenario tool-result-image-smoke \
   --mmproj-path /path/to/mmproj-Qwen3VL-2B-Instruct-F16.gguf \
   --backend cpu
 
+dart run tool/testing/run_local_e2e.dart --scenario tool-result-audio-smoke \
+  --model-path /path/to/gemma-4-E2B-it-Q4_K_S.gguf \
+  --mmproj-path /path/to/mmproj-gemma-4-E2B-it-Q8_0.gguf \
+  --backend metal
+
 dart run tool/testing/run_local_e2e.dart --scenario gguf-audio-chat-smoke \
   --model-path /path/to/gemma-4-E2B-it-Q4_K_S.gguf \
   --backend metal \
@@ -775,6 +780,13 @@ a closest-family model without Qwen3-VL weights, set
 `LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE=test/fixtures/templates/Qwen3-VL-2B-Instruct.jinja`
 so the Qwen3-VL template is used. Its prompts match llama-server
 (`test/fixtures/qwen3_vl_tool_media_upstream.md`).
+
+`tool-result-audio-smoke` checks transcription of two recordings from seeded
+tool results and `sendWithTools` handler output. It uses the same thinking and
+case switches as the image smoke. The history cases cover encoded WAV bytes,
+a local WAV path and raw PCM samples. The qualifying run used Gemma 4 E2B and
+its Q8_0 audio projector on macOS CPU and Metal with thinking enabled and
+disabled (`test/fixtures/gemma4_tool_audio_upstream.md`).
 
 The dedicated `gguf-audio-chat-smoke` scenario validates byte-backed audio
 question answering against `--expect` after model and projector initialization.

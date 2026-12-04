@@ -1762,8 +1762,11 @@ void main() {
     expect(NativeLlamaBackend().runtime, LlamaRuntime.llamaCpp);
   });
 
-  test('places only images at tool-result markers', () {
-    expect(NativeLlamaBackend().toolResultMedia, {LlamaToolResultMedia.image});
+  test('places images and audio at tool-result markers', () {
+    expect(NativeLlamaBackend().toolResultMedia, {
+      LlamaToolResultMedia.image,
+      LlamaToolResultMedia.audio,
+    });
   });
 
   test(

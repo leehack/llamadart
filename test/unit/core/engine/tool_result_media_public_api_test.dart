@@ -9,6 +9,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 import '../../../support/qwen3_vl_tool_media_fixture.dart';
+import '../../../support/tool_audio_fixture.dart';
 import 'engine_test.dart' show MockLlamaBackend, NativeChatMockBackend;
 
 Future<LlamaEngine> _loaded(
@@ -175,6 +176,156 @@ void main() {
     });
   }
 
+  group('create sends audio in prompt order', () {
+    final cases = toolAudioCases();
+    final prompts = toolAudioReferencePrompts();
+    for (final entry in toolAudioTemplateFormats.entries) {
+      final template = File('test/fixtures/${entry.key}').readAsStringSync();
+      for (final audioCase in cases.entries) {
+        test('${entry.value.name}: ${audioCase.key}', () async {
+          final backend = _AudioToolMediaBackend(audio: true);
+          final engine = await _loaded(backend, template: template);
+          final messages = audioCase.value;
+          final parts =
+              [
+                for (final message in messages)
+                  for (final part in message.parts)
+                    if (part is LlamaToolResultContent)
+                      ...part.content
+                    else
+                      part,
+              ].where(
+                (part) =>
+                    part is LlamaImageContent || part is LlamaAudioContent,
+              );
+
+          await engine.create(messages).drain<void>();
+
+          expect(
+            backend.parts!.where(
+              (part) => part is LlamaImageContent || part is LlamaAudioContent,
+            ),
+            orderedEquals(parts.map(same)),
+          );
+          final bos = entry.value == ChatFormat.gemma4 ? '<bos>' : '';
+          final prompt = prompts[entry.key]![audioCase.key]!;
+          expect(
+            backend.chatPrompt,
+            bos + prompt.replaceAll('<__media__>', backend.marker!),
+          );
+        });
+      }
+    }
+  });
+
+  group('Gemma 4 streaming after an audio tool result', () {
+    final template = File(
+      'test/fixtures/templates/gemma-4-E2B-it.jinja',
+    ).readAsStringSync();
+    final messages = toolAudioCases()['single_audio_result']!;
+    final inspector = ToolDefinition(
+      name: 'inspect',
+      description: 'Inspect the recording.',
+      parameters: [
+        ToolParam.integer('count', required: true),
+        ToolParam.boolean('active', required: true),
+        ToolParam.nullType('empty', required: true),
+        ToolParam.object('options', properties: [], required: true),
+        ToolParam.array(
+          'items',
+          itemType: ToolParam.string('item'),
+          required: true,
+        ),
+      ],
+    );
+    const thinking = '<|channel>thought\nInspect the recording.<channel|>';
+    const envelope =
+        '<|tool_call>call:inspect{count:7,active:true,empty:null,'
+        'options:{},items:[]}<tool_call|>';
+
+    for (final choice in ToolChoice.values) {
+      test('tool-choice streaming preserves typed arguments after audio '
+          '(${choice.name})', () async {
+        final backend = _ScriptedBackend(
+          ['$thinking$envelope'],
+          audio: true,
+          chunked: true,
+        );
+        final engine = await _loaded(backend, template: template);
+
+        final chunks = await engine
+            .create(
+              messages,
+              tools: [inspector],
+              toolChoice: choice,
+              enableThinking: true,
+            )
+            .toList();
+
+        expect(backend.media.single.single, isA<LlamaAudioContent>());
+        expect(backend.marker, isNotNull);
+        expect(backend.prompts.single, contains(backend.marker!));
+        expect(
+          chunks.map((chunk) => chunk.thinking).join(),
+          'Inspect the recording.',
+        );
+        final calls = chunks
+            .expand((chunk) => chunk.choices.single.delta.toolCalls ?? const [])
+            .toList();
+        if (choice == ToolChoice.none) {
+          expect(calls, isEmpty);
+          expect(chunks.last.choices.single.finishReason, 'stop');
+        } else {
+          expect(chunks.map((chunk) => chunk.text).join(), isEmpty);
+          expect(calls.single.function?.name, 'inspect');
+          expect(jsonDecode(calls.single.function!.arguments!), {
+            'count': 7,
+            'active': true,
+            'empty': null,
+            'options': {},
+            'items': [],
+          });
+          expect(chunks.last.choices.single.finishReason, 'tool_calls');
+        }
+      });
+    }
+
+    test(
+      'a malformed final tool envelope stays uncalled after audio',
+      () async {
+        const malformed = '<|tool_call>call:inspect{count:<tool_call|>';
+        final backend = _ScriptedBackend(
+          ['$thinking$malformed'],
+          audio: true,
+          chunked: true,
+        );
+        final engine = await _loaded(backend, template: template);
+
+        final chunks = await engine
+            .create(messages, tools: [inspector], enableThinking: true)
+            .toList();
+
+        expect(backend.media.single.single, isA<LlamaAudioContent>());
+        expect(backend.marker, isNotNull);
+        expect(
+          chunks.map((chunk) => chunk.thinking).join(),
+          'Inspect the recording.',
+        );
+        expect(
+          chunks.take(chunks.length - 1).map((chunk) => chunk.text).join(),
+          isEmpty,
+        );
+        expect(
+          chunks.expand(
+            (chunk) => chunk.choices.single.delta.toolCalls ?? const [],
+          ),
+          isEmpty,
+        );
+        expect(chunks.last.choices.single.finishReason, 'stop');
+      },
+    );
+  });
+
   group('Gemma 4 image tool results', () {
     final template = File(
       'test/fixtures/templates/gemma-4-E2B-it.jinja',
@@ -302,16 +453,34 @@ void main() {
         );
       });
 
-      test('$call: audio, which no backend places', () async {
+      test('$call: audio on an image-only backend', () async {
         await expectRefused(_ToolMediaBackend(), [
           _toolWith(const [LlamaAudioContent(path: '/a.wav')]),
         ], _unsupported('Tool-result audio'));
       });
 
       test('$call: audio the projector does not take', () async {
-        await expectRefused(_AudioToolMediaBackend(audio: false), [
-          _toolWith(const [LlamaAudioContent(path: '/a.wav')]),
-        ], _unsupported('Tool-result audio'));
+        await expectRefused(
+          _AudioToolMediaBackend(audio: false),
+          [
+            _toolWith(const [LlamaAudioContent(path: '/a.wav')]),
+          ],
+          _unsupported(
+            allOf(
+              contains('Tool-result audio'),
+              contains(
+                'loaded multimodal projector with audio on native llama.cpp',
+              ),
+              contains('LlamaEngineCapabilities.toolResultMedia'),
+            ),
+          ),
+        );
+      });
+
+      test('$call: audio without a source', () async {
+        await expectRefused(_AudioToolMediaBackend(audio: true), [
+          _toolWith(const [LlamaAudioContent()]),
+        ], throwsA(isA<LlamaArgumentException>()));
       });
 
       test('$call: a URL-only image, without echoing the URL', () async {
@@ -360,6 +529,26 @@ void main() {
     );
     expect(backend.chatPrompt, isNull);
   });
+
+  test(
+    'an unqualified template refuses audio with an audio projector',
+    () async {
+      final backend = _AudioToolMediaBackend(audio: true);
+      final engine = await _loaded(
+        backend,
+        template: '{% for m in messages %}{{ m.content }}{% endfor %}',
+      );
+      expect((await engine.capabilities).toolResultMedia, isEmpty);
+
+      await expectLater(
+        engine.create([
+          _toolWith(const [LlamaAudioContent(path: '/a.wav')]),
+        ]).drain<void>(),
+        _unsupported('not qualified'),
+      );
+      expect(backend.chatPrompt, isNull);
+    },
+  );
 
   test('backends that take chat natively refuse text content', () async {
     final backend = NativeChatMockBackend();
@@ -649,6 +838,55 @@ void main() {
       },
     );
 
+    test('audio reaches the next round and invalid audio rolls back', () async {
+      final backend = _ScriptedBackend([
+        call('front'),
+        'The recording is clear.',
+        call('back'),
+      ], audio: true);
+      final engine = await _loaded(backend);
+      final session = ChatSession(engine, maxContextTokens: 4096);
+      final tool = camera();
+      const audio = LlamaAudioContent(path: '/front.wav');
+      late int tokensBeforeAudio;
+
+      final completed = await session.sendWithTools(
+        'Record the front channel.',
+        tools: [tool],
+        onToolCall: (_) {
+          tokensBeforeAudio = backend.tokenizeCalls;
+          return const LlamaToolOutput(output: 'recorded', content: [audio]);
+        },
+      );
+
+      expect(completed.stopReason, LlamaToolLoopStopReason.completed);
+      expect(session.lastRequestFitContext, isTrue);
+      expect(backend.tokenizeCalls, greaterThan(tokensBeforeAudio));
+      expect(backend.media.last, [same(audio)]);
+      expect(backend.prompts.last, contains('recorded${backend.marker}'));
+
+      final history = session.history.toList();
+      final dispatches = backend.prompts.length;
+      late int tokensBeforeInvalid;
+      await expectLater(
+        session.sendWithTools(
+          'Record the back channel.',
+          tools: [tool],
+          onToolCall: (_) {
+            tokensBeforeInvalid = backend.tokenizeCalls;
+            return const LlamaToolOutput(
+              output: 'recorded',
+              content: [LlamaAudioContent()],
+            );
+          },
+        ),
+        throwsA(isA<LlamaArgumentException>()),
+      );
+      expect(backend.tokenizeCalls, tokensBeforeInvalid);
+      expect(backend.prompts, hasLength(dispatches + 1));
+      expect(session.history, orderedEquals(history));
+    });
+
     test('a finite context budget handles local images and refuses URL-only '
         'tool results before dispatch', () async {
       final backend = _ScriptedBackend([
@@ -767,7 +1005,24 @@ class _ImageOnlyAudioProjectorBackend extends _ToolMediaBackend {
 
 /// Replies with [replies] in order, recording each prompt and its media.
 class _ScriptedBackend extends _ToolMediaBackend {
-  _ScriptedBackend(this.replies, {this.followUp});
+  _ScriptedBackend(
+    this.replies, {
+    this.followUp,
+    this.audio = false,
+    this.chunked = false,
+  });
+
+  final bool audio;
+  final bool chunked;
+
+  @override
+  Future<bool> supportsAudio(int mmContextHandle) async => audio;
+
+  @override
+  Set<LlamaToolResultMedia> get toolResultMedia => {
+    ...super.toolResultMedia,
+    if (audio) LlamaToolResultMedia.audio,
+  };
 
   final List<String> replies;
   final Stream<List<int>> Function()? followUp;
@@ -781,7 +1036,13 @@ class _ScriptedBackend extends _ToolMediaBackend {
         if (part is LlamaImageContent || part is LlamaAudioContent) part,
     ]);
     if (prompts.length == 2 && followUp != null) return followUp!();
-    return Stream.value(utf8.encode(replies.removeAt(0)));
+    final reply = replies.removeAt(0);
+    if (chunked) {
+      return Stream.fromIterable(
+        reply.runes.map((rune) => utf8.encode(String.fromCharCode(rune))),
+      );
+    }
+    return Stream.value(utf8.encode(reply));
   }
 
   @override

@@ -118,10 +118,11 @@ whose template selects a supported JSON tool format (generic JSON fallback,
 Hermes or Mistral Nemo JSON). Unsupported formats and runtimes fail explicitly;
 see the [schema subset](https://llamadart.leehack.com/docs/guides/tool-calling#import-a-json-schema).
 
-Tool results are text or JSON here. A tool's images go in
-`LlamaToolResultContent.content` (or a handler's `LlamaToolOutput`) only where
-`LlamaEngineCapabilities.toolResultMedia` reports them. Native llama.cpp
-needs a vision projector and a Hermes-style, Qwen XML or Gemma 4 template.
+Tool results are text or JSON here. A tool's images and audio go in
+`LlamaToolResultContent.content` or a handler's `LlamaToolOutput` when
+`LlamaEngineCapabilities.toolResultMedia` reports the modality. Native llama.cpp
+needs a projector for that modality and a Hermes-style, Qwen XML or Gemma 4
+template. For audio, pass a local path, encoded bytes or raw PCM samples.
 Image/audio parts in tool-role messages or alongside `LlamaToolResultContent` throw
 `LlamaUnsupportedException`.
 

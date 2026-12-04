@@ -11,6 +11,7 @@ import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
 import 'package:llamadart/src/core/grammar/llama_cpp_grammar_limits.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
+import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/template/response_format.dart';
@@ -877,6 +878,72 @@ void main() {
       ],
     );
   });
+
+  test(
+    'required Gemma 4 grammar remains strict after an audio tool result',
+    () {
+      final template = File(
+        'test/fixtures/templates/gemma-4-E2B-it.jinja',
+      ).readAsStringSync();
+
+      LlamaChatTemplateResult render(LlamaAudioContent audio) =>
+          ChatTemplateEngine.render(
+            templateSource: template,
+            messages: [
+              const LlamaChatMessage.fromText(
+                role: LlamaChatRole.user,
+                text: 'Use the recording to look up the weather.',
+              ),
+              const LlamaChatMessage.withContent(
+                role: LlamaChatRole.assistant,
+                content: [
+                  LlamaToolCallContent(
+                    id: 'call_0',
+                    name: 'record_audio',
+                    arguments: {},
+                    rawJson: '{}',
+                  ),
+                ],
+              ),
+              LlamaChatMessage.withContent(
+                role: LlamaChatRole.tool,
+                content: [
+                  LlamaToolResultContent(
+                    id: 'call_0',
+                    name: 'record_audio',
+                    result: null,
+                    content: [audio],
+                  ),
+                ],
+              ),
+            ],
+            metadata: const {},
+            toolChoice: ToolChoice.required,
+            tools: [_weatherWithCityTool],
+          );
+
+      final rendered = render(const LlamaAudioContent(path: 'recording.wav'));
+      expect(rendered.format, ChatFormat.gemma4.index);
+      expect(rendered.prompt, contains('<__media__>'));
+      expect(rendered.grammarLazy, isFalse);
+      _expectGrammar(
+        validator,
+        rendered.grammar!,
+        valid: ['<|tool_call>call:weather{"city":"Seoul"}<tool_call|>'],
+        invalid: [
+          '<|tool_call>call:weather{"city":"Seoul"}',
+          '<|tool_call>call:unknown{"city":"Seoul"}<tool_call|>',
+          '<|tool_call>call:weather{}<tool_call|>',
+          '<|tool_call>call:weather{"city":7}<tool_call|>',
+          '<|tool_call>call:weather{"city":"Seoul","extra":true}<tool_call|>',
+        ],
+      );
+      expect(
+        () => render(const LlamaAudioContent()),
+        throwsA(isA<LlamaArgumentException>()),
+      );
+    },
+  );
 
   test('MiniMax M1 accepts quoted names and rejects invalid JSON names', () {
     final grammar = MinimaxM1Handler().buildGrammar([_schemaTool])!;

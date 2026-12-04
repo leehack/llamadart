@@ -214,7 +214,9 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// `customTemplate` or a response schema with tools, still throws
   /// `LlamaUnsupportedException`, as does a template that does not render
   /// each media part once in the prompt.
-  /// No runtime reports [LlamaToolResultMedia.audio] yet.
+  /// Native llama.cpp reports [LlamaToolResultMedia.audio] with an audio
+  /// projector and one of the formats above. Real-model qualification covers
+  /// Gemma 4 E2B on CPU and Metal. WebGPU and LiteRT-LM omit audio.
   final Set<LlamaToolResultMedia> toolResultMedia;
 
   /// Creates a capability snapshot.

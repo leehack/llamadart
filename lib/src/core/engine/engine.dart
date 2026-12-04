@@ -2577,7 +2577,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       'Tool-result images need a loaded multimodal projector with vision '
       'on native llama.cpp or WebGPU. WebGPU requires bridge assets '
       'v0.1.75+ exposing supportsVision() and '
-      'getCompletionCapabilities().lazyGrammar. Check '
+      'getCompletionCapabilities().lazyGrammar. Tool-result audio needs '
+      'a loaded multimodal projector with audio on native llama.cpp. Check '
       'LlamaEngineCapabilities.toolResultMedia, or return the result '
       'without media.',
     );

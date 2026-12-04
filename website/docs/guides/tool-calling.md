@@ -312,7 +312,7 @@ message with several results is rendered as one tool message per result.
 
 ### Tool-result media
 
-A tool can return images with its result. Return a `LlamaToolOutput` from a
+A tool can return images or audio with its result. Return a `LlamaToolOutput` from a
 handler or `onToolCall`, or put the parts in `LlamaToolResultContent.content`
 yourself:
 
@@ -333,12 +333,14 @@ if ((await engine.capabilities).toolResultMedia
 }
 ```
 
+For a recording handler, check for `LlamaToolResultMedia.audio` and return a
+`LlamaToolOutput` with `LlamaAudioContent` in its `content`.
+
 The tool turn holds the result as text (JSON for a non-string result, nothing
-for `null`), then each `content` part in order: text parts joined by a
-newline, and a media marker at each image, exactly as llama-server renders a
-`tool` message whose `content` array has `image_url` parts. Without an image,
-templates that read typed content get the parts typed, as llama-server passes
-them. `toJson` emits that array shape. Images reach the model in prompt order.
+for `null`), then each `content` part in order. Text parts are joined by a
+newline, and each attachment becomes a media marker, as llama-server renders
+`image_url` and `input_audio` parts. Without media, templates that read typed
+content receive typed text parts. Attachments reach the model in prompt order.
 
 In a manual loop, `ToolDefinition.invoke` returns the handler's
 `LlamaToolOutput` as is: pass its `output` as `result` and its `content` as
@@ -348,21 +350,23 @@ Support is a chat-format property:
 
 | Requirement | Supported |
 | --- | --- |
-| Runtime | Native llama.cpp or the WebGPU bridge with a loaded vision projector. Web requires bridge assets v0.1.75+ with the `supportsVision()` and `getCompletionCapabilities().lazyGrammar` probes. |
+| Runtime | Native llama.cpp supports images and audio with the corresponding projector. WebGPU supports images with a vision projector and bridge assets v0.1.75+ with the `supportsVision()` and `getCompletionCapabilities().lazyGrammar` probes. |
 | Chat formats | Hermes-style `<tool_call>` templates, Qwen3.5/Qwen3-Coder XML (`ChatFormat.qwen3CoderXml`) and Gemma 4 (`ChatFormat.gemma4`) on native and on Web when the bridge checks pass. Only Qwen3-VL with a Hermes-style template has real-model qualification on Web. Qwen XML and Gemma 4 are unqualified on Web. See the [support matrix](../platforms/support-matrix) for model and backend results. |
-| Media | Native images take a local `path` or `bytes`. Web images require non-empty `bytes` and use the bridge's image and generation limits. |
+| Media | Native images take a local `path` or encoded `bytes`. Native audio takes a local `path`, encoded `bytes` such as WAV, or PCM `samples` as a `Float32List`. Web images require non-empty `bytes` and use the bridge's image and generation limits. |
 
-`LlamaEngineCapabilities.toolResultMedia` reports `{image}` when the runtime,
-projector and loaded model's template pass the capability checks. The following
+`LlamaEngineCapabilities.toolResultMedia` reports each modality for which the
+runtime, projector and loaded model's template pass the capability checks.
+Native audio was qualified on Gemma 4 E2B on macOS CPU and Metal. The following
 throw `LlamaUnsupportedException` before rendering or dispatch, including
 session history budgeting:
 
 - other formats, such as Llama 3.2 Instruct, even for text
   `content`, and a request that routes to the generic format (a response
   schema with tools);
-- LiteRT-LM and other runtimes, a missing vision projector, or older Web bridge assets;
-- audio or video parts, URL-only images, or Web images without non-empty
-  bytes. Resolve images in the app before returning them on Web;
+- LiteRT-LM and other runtimes, a projector missing the requested modality,
+  Web audio, or older Web bridge assets;
+- video, URL-only images, or Web images without non-empty bytes. Resolve
+  images in the app before returning them on Web;
 - a template that renders a tool result's marker other than once.
 
 Core sets no global byte or pixel limit for native images. The Web bridge uses
@@ -375,7 +379,7 @@ size and dimension limits in the app and resolve remote URLs before returning
 [`LlamaDartMediaResolver`](../integrations/genkit) for media resolution.
 Use `ImageGenerationEngine` for batch image generation.
 
-Nested tool calls, tool results or thinking parts throw
+Nested tool calls, tool results, thinking parts and audio without a source throw
 `LlamaArgumentException`. Image/audio parts beside `LlamaToolResultContent`,
 or on a tool-role message, throw; put them in `content` instead.
 

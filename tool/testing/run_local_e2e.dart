@@ -744,38 +744,42 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
       ],
     ),
-    LocalE2eScenario(
-      name: 'tool-result-image-smoke',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify image tool results on a real vision GGUF: tool-turn photos '
-          'reach the next model turn through native llama.cpp.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '-p',
-            'vm',
-            '--run-skipped',
-            '-t',
-            'local-only',
-            'test/e2e/backends/tool_result_media_e2e_test.dart',
-          ],
-          environment: {
-            'LLAMADART_TOOL_MEDIA_MODEL': context.modelPath!,
-            'LLAMADART_TOOL_MEDIA_MMPROJ': context.mmprojPath!,
-            if (context.backendProvided)
-              'LLAMADART_TOOL_MEDIA_BACKEND': context.backend,
-            'LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE':
-                ?context.environment['LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE'],
-          },
-          description: 'Tool-result image E2E',
-        ),
-      ],
-    ),
+    for (final media in ['image', 'audio'])
+      LocalE2eScenario(
+        name: 'tool-result-$media-smoke',
+        group: LocalE2eScenarioGroup.dartLocalOnly,
+        description:
+            'Qualify $media tool results on a real GGUF and projector '
+            'through native llama.cpp.',
+        requiresDevice: false,
+        stepsBuilder: (context) => [
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: [
+              'test',
+              '-p',
+              'vm',
+              '--run-skipped',
+              '-t',
+              'local-only',
+              if (media == 'audio')
+                'test/e2e/backends/tool_result_audio_e2e_test.dart'
+              else
+                'test/e2e/backends/tool_result_media_e2e_test.dart',
+            ],
+            environment: {
+              'LLAMADART_TOOL_MEDIA_MODEL': context.modelPath!,
+              'LLAMADART_TOOL_MEDIA_MMPROJ': context.mmprojPath!,
+              if (context.backendProvided)
+                'LLAMADART_TOOL_MEDIA_BACKEND': context.backend,
+              'LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE':
+                  ?context.environment['LLAMADART_TOOL_MEDIA_CHAT_TEMPLATE'],
+            },
+            description: 'Tool-result $media E2E',
+          ),
+        ],
+      ),
     LocalE2eScenario(
       name: 'native-prompt-cancel',
       group: LocalE2eScenarioGroup.dartLocalOnly,
@@ -3956,13 +3960,13 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: 'validation-multimodal-chat requires the locked CPU backend.\n',
     );
   }
-  if (scenario.name == 'tool-result-image-smoke' &&
+  if ((scenario.name == 'tool-result-image-smoke' ||
+          scenario.name == 'tool-result-audio-smoke') &&
       (parsed.modelPath == null || parsed.mmprojPath == null)) {
-    return const LocalE2eResult(
+    return LocalE2eResult(
       64,
       stderr:
-          '--model-path and --mmproj-path are required for '
-          'tool-result-image-smoke.\n',
+          '--model-path and --mmproj-path are required for ${scenario.name}.\n',
     );
   }
   if (scenario.name == 'decision-model-smoke' &&

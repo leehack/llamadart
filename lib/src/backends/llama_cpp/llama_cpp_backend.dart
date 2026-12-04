@@ -1430,10 +1430,10 @@ class NativeLlamaBackend
   LlamaRuntime get runtime => LlamaRuntime.llamaCpp;
 
   // mtmd takes each media part at its marker wherever the prompt holds it.
-  // Only images are qualified (#1008).
   @override
   Set<LlamaToolResultMedia> get toolResultMedia => const {
     LlamaToolResultMedia.image,
+    LlamaToolResultMedia.audio,
   };
 
   @override
