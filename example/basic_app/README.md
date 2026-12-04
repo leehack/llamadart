@@ -47,6 +47,9 @@ session.
 - **Decision Model Demo**: Triages a support ticket with a Laya decision model through `DecisionEngine`. Run `dart run bin/llamadart_decision_task_example.dart /path/to/laya.gguf /path/to/laya-head.safetensors` for typed task completion and cooperative Ctrl-C cancellation. Once dispatched, cancellation waits for backend work to finish.
 - **Image Generation Demo (experimental)**: Writes a PNG with SDXS, SD-Turbo or a desktop model (SDXL-Lightning, FLUX.1-schnell, SD 3.5 Large Turbo, Z-Image-Turbo) through `ImageGenerationEngine`, with progress and Ctrl-C cancellation.
 
+For a native `.litertlm` chat bundle, a Gemma 4 model-type declaration selects
+Gemma 4 chat parsing even if the filename matches Gemma 2, 3, or 3n.
+
 After loading a model, check `await engine.capabilities` before enabling
 optional controls. Native `supportsThinkingBudget` requires the runtime's
 reasoning-budget export. Native `mtp` can use an external `draftModel`;

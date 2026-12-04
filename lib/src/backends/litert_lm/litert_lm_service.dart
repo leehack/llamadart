@@ -1382,6 +1382,17 @@ class LiteRtLmService {
       modelPath,
     ).uri.pathSegments.last.toLowerCase().replaceAll('_', '-');
     final filenameTemplate = _resolveBuiltinTemplate(modelName);
+    if ((filenameTemplate?.id == 'gemma' ||
+            filenameTemplate?.id == 'gemma3n') &&
+        readLiteRtLmBundleMetadata(modelPath)?.isGemma4 == true) {
+      return (
+        family: kLiteRtLmChatTemplates.singleWhere(
+          (item) => item.id == 'gemma4',
+        ),
+        rendersFamilyText: false,
+        vetoedGemma4Filename: false,
+      );
+    }
     final candidateModelType = filenameTemplate?.id == 'gemma4'
         ? readLiteRtLmBundleMediaProcessor(modelPath)?.family
         : null;
