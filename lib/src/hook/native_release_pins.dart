@@ -34,8 +34,7 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.1.1':
-      '3079a074c241063664d6250d3cd0607707e2c710ec9f005c09dbe05a419b401c',
+  'v1.1.1': '3079a074c241063664d6250d3cd0607707e2c710ec9f005c09dbe05a419b401c',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
