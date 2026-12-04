@@ -244,8 +244,10 @@ In the browser console, `window.LlamaWebGpuBridge` should exist and
 
 1. Run [`collectLlamaWebSetupReport()`](../platforms/diagnose-setup#browser--webgpu-setup-report)
    in the affected page to check the secure context, default adapter, features,
-   limits and static bridge capabilities. Check current GPU drivers if the
-   browser cannot grant a usable adapter.
+   limits and static bridge capabilities. For a missing bridge global,
+   collect again after bootstrap settles or after the app's lazy
+   `bridgeScriptUrl` loader runs. Check current GPU drivers if the browser
+   cannot grant a usable adapter.
 2. For large single-file GGUF loads, check `window.crossOriginIsolated === true`
    and that the origin sends COOP/COEP headers (`require-corp`; `credentialless`
    does not isolate Safari). Bridge assets `v0.1.85+` fail at once with
