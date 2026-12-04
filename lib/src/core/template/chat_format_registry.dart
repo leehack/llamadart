@@ -555,6 +555,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       mayEmbedToolEnvelopeAfterContent: true,
       handlerOwnsPartialToolContent: true,
       retainsTextAroundToolCalls: true,
+      hasRepeatedContentChannels: true,
       rendersDisabledToolDefinitions: true,
     ),
   ),

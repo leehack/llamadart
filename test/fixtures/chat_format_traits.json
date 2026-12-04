@@ -744,7 +744,7 @@
       "handlerOwnsPartialToolContent": true,
       "retainsTextAroundToolCalls": true,
       "endsThoughtAtToolCallOpening": false,
-      "hasRepeatedContentChannels": false,
+      "hasRepeatedContentChannels": true,
       "disabledByResponseSchema": false,
       "requiredKeepsLazyGrammar": false,
       "routesThroughGeneric": false,
