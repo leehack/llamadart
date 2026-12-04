@@ -132,15 +132,9 @@ standalone APK.
 
 ## Tensor redistribution review
 
-Run the Gradle archive check from `android/` with the Studio Flutter SDK and
-release signing configuration. It builds the ordinary APK and, in the second
-invocation, the Play AAB. It verifies the exact hashes of both notices in the
-ordinary APK assets and the AAB's `google_tensor_runtime` feature assets.
-
-```sh
-gradle :app:verifyReleaseTensorNotices -Ptarget-platform=android-arm64
-gradle :app:verifyReleaseTensorNotices -Ptarget-platform=android-arm64 -PstudioPlayFeatureDelivery=true
-```
+The ordinary release APK and Play AAB builds above run the Gradle task
+`:app:verifyReleaseTensorNotices`. It verifies the exact hashes of both notices
+in the ordinary APK assets and the AAB's `google_tensor_runtime` feature assets.
 
 For the maintainer review in [#2451][tensor-qualification], record the APK and
 AAB digests, the notice verification results, review of both notice files and

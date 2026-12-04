@@ -63,7 +63,7 @@ androidComponents.onVariants { variant ->
 
 if (npuStage == null) {
     androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
-        tasks.register<VerifyTensorNotices>("verifyReleaseTensorNotices") {
+        val verifyNotices = tasks.register<VerifyTensorNotices>("verifyReleaseTensorNotices") {
             group = "verification"
             description = "Checks the pinned Tensor license and notice in the release archive."
             if (playFeatureDelivery) {
@@ -74,6 +74,8 @@ if (npuStage == null) {
                 })
             }
         }
+        val releaseTask = if (playFeatureDelivery) "bundleRelease" else "assembleRelease"
+        tasks.matching { it.name == releaseTask }.configureEach { dependsOn(verifyNotices) }
     }
 }
 
