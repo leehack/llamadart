@@ -208,6 +208,23 @@ the next turn. For a closest-family model, set
 `test/fixtures/templates/Qwen3-VL-2B-Instruct.jinja`. Run it with an isolated
 `TMPDIR` and record model, backend, OS and result in PR evidence.
 
+For audio, use Gemma 4 E2B IT Q4_K_S (SHA-256
+`0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99`) and
+its Q8_0 projector (SHA-256
+`042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429`).
+Use a checkout or a published core that reports audio tool-result support.
+The test transcribes the included JFK clip first from inline WAV and then from
+a loopback HTTP server through the application resolver.
+
+```bash
+TMPDIR="$(mktemp -d)" \
+LLAMADART_TOOL_AUDIO_MODEL=/models/gemma-4-E2B-it-Q4_K_S.gguf \
+LLAMADART_TOOL_AUDIO_MMPROJ=/models/mmproj-gemma-4-E2B-it-Q8_0.gguf \
+dart test -t real-model -j 1 \
+  test/integration/genkit/plugin/real_model_tool_result_media_test.dart \
+  --plain-name 'Gemma 4 transcribes inline and HTTP WAV returned by a Genkit tool'
+```
+
 ### Real tool-model qualification
 
 Run this optional production Genkit tool-loop qualification before releasing

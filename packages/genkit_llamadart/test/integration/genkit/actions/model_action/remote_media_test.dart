@@ -310,9 +310,13 @@ void main() {
       runtime.capabilitySnapshot = const llama.LlamaEngineCapabilities(
         isSupported: true,
         supportsVision: true,
+        supportsAudio: true,
         supportsMultiTurnChat: true,
         supportsToolCalling: true,
-        toolResultMedia: {llama.LlamaToolResultMedia.image},
+        toolResultMedia: {
+          llama.LlamaToolResultMedia.image,
+          llama.LlamaToolResultMedia.audio,
+        },
       );
     });
 
@@ -329,6 +333,101 @@ void main() {
       expect(image.bytes, [7, 8, 9]);
       expect(image.url, isNull);
       expect(resolver.calls, ['image/png']);
+    });
+
+    test(
+      'remote audio resolves to bytes in the tool result on native',
+      () async {
+        final request = _toolResultRequest('audio/wav');
+        if (!native) {
+          await expectLater(
+            model(request),
+            throwsA(
+              isA<genkit.GenkitException>().having(
+                (error) => error.status,
+                'status',
+                genkit.StatusCode.invalidArgument,
+              ),
+            ),
+          );
+          expect(resolver.calls, isEmpty);
+          expect(factories, 0);
+          return;
+        }
+        final response = await model(request);
+        final result =
+            runtime.lastMessages!.single.parts.single
+                as llama.LlamaToolResultContent;
+        expect(result.id, 'call');
+        expect(result.result, isNull);
+        expect(
+          (result.content.first as llama.LlamaTextContent).text,
+          'caption',
+        );
+        expect((result.content.last as llama.LlamaAudioContent).bytes, [
+          7,
+          8,
+          9,
+        ]);
+        expect(response.usage?.inputAudioFiles, 1);
+        expect(resolver.calls, ['audio/wav']);
+      },
+    );
+
+    test(
+      'tool-result audio resolution redacts errors and keeps their code',
+      () async {
+        if (!native) return;
+        resolver.error = genkit.GenkitException(
+          'secret signed URL',
+          cause: 'secret',
+          status: genkit.StatusCode.deadlineExceeded,
+        );
+        await expectLater(
+          model(_toolResultRequest('audio/wav')),
+          throwsA(
+            isA<genkit.GenkitException>()
+                .having(
+                  (error) => error.status,
+                  'status',
+                  genkit.StatusCode.deadlineExceeded,
+                )
+                .having(
+                  (error) => error.toString(),
+                  'message',
+                  isNot(contains('secret')),
+                )
+                .having((error) => error.cause, 'cause', isNull),
+          ),
+        );
+        expect(factories, 0);
+      },
+    );
+
+    test('cancelling tool-result audio resolution prevents dispatch', () async {
+      if (!native) return;
+      final active = genkit.CancellationController();
+      final release = Completer<void>();
+      resolver.started = Completer<void>();
+      resolver.gate = release.future;
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      final pending = model(
+        _toolResultRequest('audio/wav'),
+        cancel: active.token,
+      );
+      final rejected = expectLater(
+        pending,
+        throwsA(isA<genkit.CancelledException>()),
+      );
+      await Future.any([resolver.started!.future, rejected]);
+      active.cancel();
+      release.complete();
+      await rejected;
+      expect(resolver.calls, ['audio/wav']);
+      expect(resolver.lastCancel, same(active.token));
+      expect(factories, 0);
     });
 
     test('resolver failures are sanitized before model load', () async {
@@ -367,7 +466,6 @@ void main() {
 
     for (final (url, type) in [
       ('https://media.example/clip', 'video/mp4'),
-      ('https://media.example/voice', 'audio/wav'),
       ('https://media.example/doc.pdf', 'application/pdf'),
     ]) {
       test('remote $type is rejected without resolution', () async {

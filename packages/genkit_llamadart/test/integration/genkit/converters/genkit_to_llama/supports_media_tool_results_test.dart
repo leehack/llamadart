@@ -88,6 +88,19 @@ void main() {
     expect(converted.content.single, isA<llama.LlamaImageContent>());
   });
 
+  test('audio file URLs and plain paths become local audio', () {
+    for (final url in ['file:///tmp/a.wav', '/tmp/a.wav']) {
+      final audio =
+          _convert([
+                {
+                  'media': {'url': url},
+                },
+              ]).content.single
+              as llama.LlamaAudioContent;
+      expect(audio.path, '/tmp/a.wav');
+    }
+  });
+
   test('a file URL becomes a local path', () {
     final image =
         _convert([
@@ -126,8 +139,8 @@ void main() {
         },
       ],
     ),
-    'remote audio': (
-      unimplemented,
+    'remote audio without a resolver': (
+      invalid,
       [
         {
           'media': {
@@ -225,6 +238,9 @@ void main() {
         ),
       );
       expect(error.toString(), isNot(contains('SENTINEL')));
+      if (entry.key.endsWith('without a resolver')) {
+        expect(error.toString(), contains('LlamaDartMediaResolver'));
+      }
     });
   }
 }
