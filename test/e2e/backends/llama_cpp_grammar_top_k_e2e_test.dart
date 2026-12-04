@@ -112,6 +112,15 @@ void main() {
       if (modelPath == null || !File(modelPath).existsSync()) {
         fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to a Gemma 4 GGUF.');
       }
+      final receiptPath = Platform.environment['LLAMADART_GRAMMAR_BENCH_JSON'];
+      final receiptFile = receiptPath == null || receiptPath.isEmpty
+          ? null
+          : File(receiptPath);
+      if (receiptFile != null &&
+          FileSystemEntity.typeSync(receiptFile.path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        fail('Set LLAMADART_GRAMMAR_BENCH_JSON to a new file path.');
+      }
       LlamaCppService().initializeBackend();
       final cancel = calloc<Int8>();
       addTearDown(() => calloc.free(cancel));
@@ -121,6 +130,33 @@ void main() {
       final fast = _GenerationProbe(modelPath, fast: true);
       addTearDown(fast.dispose);
       final grammar = JsonSchemaConverter.convert(_schema);
+      final modelBasename = File(modelPath).uri.pathSegments.last;
+      final receipt = StringBuffer();
+
+      void recordTiming(
+        String label,
+        int samplesWithEog,
+        List<double> fullSamples,
+        List<double> fastSamples,
+      ) {
+        final fullMedian = _median(fullSamples);
+        final fastMedian = _median(fastSamples);
+        expect(fastMedian, lessThan(fullMedian), reason: label);
+        if (receiptFile == null) return;
+        receipt.writeln(
+          jsonEncode({
+            'label': label,
+            'pairs': fullSamples.length,
+            'samplesWithEog': samplesWithEog,
+            'fullMedianMsPerToken': fullMedian,
+            'fastMedianMsPerToken': fastMedian,
+            'speedup': fastMedian == 0 ? null : fullMedian / fastMedian,
+            'exactTokenParity': true,
+            'exactLogprobParity': null,
+            'modelBasename': modelBasename,
+          }),
+        );
+      }
 
       final threeFieldCases = [
         (
@@ -200,9 +236,7 @@ void main() {
             'fast ${fastResult.sampleMs.toStringAsFixed(3)} ms/token',
           );
         }
-        final fullMedian = _median(fullSamples);
-        final fastMedian = _median(fastSamples);
-        expect(fastMedian, lessThan(fullMedian));
+        recordTiming(label, fullWarmup.ids.length, fullSamples, fastSamples);
       }
 
       for (final seed in [1, 7, 42]) {
@@ -260,7 +294,12 @@ void main() {
             'fast ${fastResult.sampleMs.toStringAsFixed(3)} ms/token',
           );
         }
-        expect(_median(fastSamples), lessThan(_median(fullSamples)));
+        recordTiming(
+          'studio restricted seed=$seed',
+          fullWarmup.ids.length,
+          fullSamples,
+          fastSamples,
+        );
       }
 
       final escaped = jsonEncode({'summary': 'A quoted "line" beside 𰻞.\n'});
@@ -285,6 +324,10 @@ void main() {
       expect(IsolateShutdownReleases.current.debugHeldForTesting, held);
       fast.reload(modelPath);
       expect((await fast.run(escapedParams, cancel)).ids, fullEscaped.ids);
+      if (receiptFile != null) {
+        await receiptFile.create(exclusive: true);
+        await receiptFile.writeAsString(receipt.toString());
+      }
     },
     timeout: const Timeout(Duration(minutes: 15)),
   );

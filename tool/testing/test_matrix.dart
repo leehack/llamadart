@@ -576,6 +576,20 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'an existing cache path or --ngram-cache-build-static-path.',
   ),
   TestMatrixRow(
+    id: 'gemma4-grammar-sampling',
+    tier: 'targeted',
+    mode: 'local-only; native CPU',
+    covers:
+        'Seeded token and EOG parity against raw strict grammar, valid JSON, '
+        'and paired sampling latency on Gemma 4',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'gemma4-grammar-sampling --model-path <gemma-4-E2B-it.gguf>',
+    useWhen:
+        'Strict grammar wrapper routing, grammar interactions with thinking '
+        'budgets or token logprobs, or native grammar sampler pin changes.',
+  ),
+  TestMatrixRow(
     id: 'gemma4-mtp-smoke',
     tier: 'targeted',
     mode: 'local-only',

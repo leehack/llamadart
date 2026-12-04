@@ -36,6 +36,7 @@ class LocalE2eCommandStep {
     this.environment = const {},
     this.background = false,
     this.inheritStdio = false,
+    this.isolateSystemTemp = false,
     this.waitForPort,
     this.foregroundStdoutEncoding = systemEncoding,
   });
@@ -47,6 +48,7 @@ class LocalE2eCommandStep {
   final String description;
   final bool background;
   final bool inheritStdio;
+  final bool isolateSystemTemp;
   final int? waitForPort;
 
   /// Codec for foreground stdout; controlled Dart protocols can opt into
@@ -275,6 +277,7 @@ LocalE2eCommandStep _withoutAppNap(
   description: step.description,
   background: step.background,
   inheritStdio: step.inheritStdio,
+  isolateSystemTemp: step.isolateSystemTemp,
   waitForPort: step.waitForPort,
   foregroundStdoutEncoding: step.foregroundStdoutEncoding,
 );
@@ -2193,6 +2196,37 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       },
     ),
     LocalE2eScenario(
+      name: 'gemma4-grammar-sampling',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare raw and progressive strict grammar sampling on a local '
+          'Gemma 4 GGUF on CPU, with exact sampled-token parity.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'vm',
+            '--run-skipped',
+            'test/e2e/backends/llama_cpp_grammar_top_k_e2e_test.dart',
+            '--reporter',
+            'expanded',
+          ],
+          environment: {
+            'LLAMADART_GEMMA4_GRAMMAR_MODEL': context.modelPath!,
+            if (context.environment['LLAMADART_GRAMMAR_BENCH_JSON']
+                case final path? when path.isNotEmpty)
+              'LLAMADART_GRAMMAR_BENCH_JSON': path,
+          },
+          isolateSystemTemp: true,
+          description: 'Gemma 4 strict grammar benchmark',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'gemma4-mtp-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -3688,30 +3722,46 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
 Future<ProcessResult> runLocalE2eForegroundStep(
   LocalE2eCommandStep step,
 ) async {
-  if (step.inheritStdio) {
-    final process = await Process.start(
+  final temp = step.isolateSystemTemp
+      ? await Directory.systemTemp.createTemp('llamadart_local_e2e_')
+      : null;
+  final environment = {
+    ...step.environment,
+    if (temp != null)
+      if (Platform.isWindows) ...{
+        'TEMP': temp.path,
+        'TMP': temp.path,
+      } else
+        'TMPDIR': temp.path,
+  };
+  try {
+    if (step.inheritStdio) {
+      final process = await Process.start(
+        step.executable,
+        step.arguments,
+        workingDirectory: step.workingDirectory,
+        environment: environment.isEmpty ? null : environment,
+        mode: ProcessStartMode.inheritStdio,
+      );
+      return ProcessResult(process.pid, await process.exitCode, '', '');
+    }
+    final diagnostics = Platform.isWindows
+        ? systemEncoding
+        : const Utf8Codec(allowMalformed: true);
+    return await Process.run(
       step.executable,
       step.arguments,
       workingDirectory: step.workingDirectory,
-      environment: step.environment.isEmpty ? null : step.environment,
-      mode: ProcessStartMode.inheritStdio,
+      environment: environment.isEmpty ? null : environment,
+      runInShell: false,
+      stdoutEncoding: step.foregroundStdoutEncoding == systemEncoding
+          ? diagnostics
+          : step.foregroundStdoutEncoding,
+      stderrEncoding: diagnostics,
     );
-    return ProcessResult(process.pid, await process.exitCode, '', '');
+  } finally {
+    await temp?.delete(recursive: true);
   }
-  final diagnostics = Platform.isWindows
-      ? systemEncoding
-      : const Utf8Codec(allowMalformed: true);
-  return Process.run(
-    step.executable,
-    step.arguments,
-    workingDirectory: step.workingDirectory,
-    environment: step.environment.isEmpty ? null : step.environment,
-    runInShell: false,
-    stdoutEncoding: step.foregroundStdoutEncoding == systemEncoding
-        ? diagnostics
-        : step.foregroundStdoutEncoding,
-    stderrEncoding: diagnostics,
-  );
 }
 
 Future<LocalE2eResult> runLocalE2e(
@@ -4268,6 +4318,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'chat-app-flutter-active-shutdown' ||
           scenario.name == 'chat-app-flutter-image-shutdown' ||
           scenario.name == 'gemma4-mtp-smoke' ||
+          scenario.name == 'gemma4-grammar-sampling' ||
           scenario.name == 'native-embedding-benchmark' ||
           scenario.name == 'native-embedding-sweep') &&
       parsed.modelPath == null) {
@@ -4484,6 +4535,18 @@ Future<LocalE2eResult> runLocalE2e(
     );
   }
 
+  if (scenario.name == 'gemma4-grammar-sampling' && !parsed.dryRun) {
+    final model = Directory(root).absolute.uri.resolveUri(
+      Uri.file(parsed.modelPath!, windows: Platform.isWindows),
+    );
+    if (!File.fromUri(model).existsSync()) {
+      return const LocalE2eResult(
+        64,
+        stderr: '--model-path must name an existing Gemma 4 GGUF file.\n',
+      );
+    }
+  }
+
   final context = LocalE2eRunContext(
     projectRoot: root,
     device: parsed.device,
@@ -4695,6 +4758,9 @@ String _formatDryRun(
   for (final step in steps) {
     buffer.writeln('- ${step.description}:');
     buffer.writeln('  ${step.toDisplayString(shell: shell)}');
+    if (step.isolateSystemTemp) {
+      buffer.writeln('  The runner gives this command a fresh temp directory.');
+    }
   }
   return buffer.toString();
 }
