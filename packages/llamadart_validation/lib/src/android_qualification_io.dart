@@ -29,9 +29,9 @@ Map<String, dynamic> readAndroidQualificationBinding(
       value['schema'] != 1 ||
       value['plan_sha256'] != (consumerPlanHash ?? plan.hash) ||
       value['source_dirty'] != false ||
-      value['native_tag'] != 'v1.1.1' ||
+      value['native_tag'] != 'v1.1.1-1' ||
       value['native_archive_sha256'] !=
-          '7c61c5057fa8d38ee6cb6b6f1811ccbec051be39a327485a81f1c7eff4986800') {
+          '07a2e4ca10168da5c3ddfce87e120618a2610f1610aa9433d993b322ecb6018f') {
     throw const FormatException('Android diagnostic build binding mismatch');
   }
   for (final key in ['source_commit', 'source_tree']) {

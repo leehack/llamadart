@@ -21,7 +21,17 @@ typedef struct {
     int32_t **seq_id;
     int8_t *logits;
 } batch;
-static int calls[10];
+static int calls[13];
+
+typedef struct { int32_t token; float bias; } logit_bias;
+static logit_bias recorded_bias[3];
+static int32_t recorded_count;
+static bool recorded_ignore_eos;
+
+EXPORT int32_t fixture_bias_count(void) { return recorded_count; }
+EXPORT bool fixture_ignore_eos(void) { return recorded_ignore_eos; }
+EXPORT int32_t fixture_bias_token(int32_t index) { return recorded_bias[index].token; }
+EXPORT float fixture_bias_value(int32_t index) { return recorded_bias[index].bias; }
 EXPORT const char *llama_dart_build_identity(void) {
     return "llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;";
 }
@@ -40,10 +50,29 @@ EXPORT batch llama_batch_init(int32_t count, int32_t embd, int32_t seq) {
 EXPORT void llama_batch_free(batch value) {}
 EXPORT void *llama_dart_speculative_init(void *model, void *draft, void *context,
                                         context_params params, void *config) {
-    require_null(model); require_null(draft); require_null(context); require_null(config);
-    calls[0]++;
+    require_null(model); require_null(draft); require_null(context);
+    calls[config ? 10 : 0]++;
     return NULL;
 }
+#ifdef EXPORT_INIT_EXT
+EXPORT void *llama_dart_speculative_init_ext(void *model, void *draft, void *context,
+                                            context_params params, void *config,
+                                            const logit_bias *biases, int32_t count,
+                                            bool ignore_eos) {
+    require_null(model); require_null(draft); require_null(context);
+    if (!config) {
+        if (biases || count != 0 || ignore_eos) abort();
+        calls[11]++;
+        return NULL;
+    }
+    if (count < 0 || count > 3 || (count > 0 && !biases)) abort();
+    calls[12]++;
+    recorded_count = count;
+    recorded_ignore_eos = ignore_eos;
+    for (int32_t i = 0; i < count; i++) recorded_bias[i] = biases[i];
+    return NULL;
+}
+#endif
 EXPORT void llama_dart_speculative_free(void *session) { require_null(session); calls[1]++; }
 EXPORT void *llama_dart_speculative_get_draft_context(void *session) {
     require_null(session); calls[2]++; return NULL;
