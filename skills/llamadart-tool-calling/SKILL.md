@@ -207,6 +207,15 @@ description: >-
 - Consume all parsed Solar Open content-channel segments, preserving the
   whitespace between them. Parsed and streamed completions remove channel
   framing while retaining the accepted content.
+- Gemma 4 drops undeclared keys from objects explicitly closed by
+  `additionalProperties: false` in `ToolDefinition.toJsonSchema()`, including
+  directly declared nested objects and recovered calls. Objects with
+  `patternProperties`, `unevaluatedProperties`, or `propertyNames` keep
+  their keys. When `patternProperties` is present, values without an
+  explicit property declaration keep their original shape. A wrapper name
+  stays as an argument in a closed root only when a property or pattern
+  declares the name. The filter does not resolve `anyOf` or `oneOf` branches.
+  Open and legacy `ToolParam` objects retain extra keys during parsing.
 - Gemma 4 loose-JSON and function-call-syntax fallbacks only accept calls
   whose name matches a declared tool. A standalone function call needs a
   well-formed, closed argument list followed only by whitespace or call
