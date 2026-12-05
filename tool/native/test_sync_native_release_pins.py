@@ -836,11 +836,13 @@ class LiteRtRuntimeInventoryDispatchTest(unittest.TestCase):
         self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
         self.manifest["upstream"]["compatibilityTag"] = "v0.20.0"
         self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
+        self.manifest["upstream"]["compatibilityTag"] = "v0.20.1"
+        self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
         self.manifest["upstream"]["compatibilityTag"] = "v0.18.1"
         self.assertFalse(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
 
     def test_unknown_or_malformed_api_mapping_refuses(self) -> None:
-        for version in ("v0.19.2", "v0.20.1", "v0.21.0", "v1.0.0", "g83ce6067f2e2", "", None):
+        for version in ("v0.19.2", "v0.20.2", "v0.21.0", "v1.0.0", "g83ce6067f2e2", "", None):
             with self.subTest(version=version):
                 self.manifest["upstream"]["compatibilityTag"] = version
                 with self.assertRaises(ReleaseError):
@@ -1190,7 +1192,7 @@ class LiteRtV019SamplerTransitionTest(unittest.TestCase):
         self.macos["artifactPaths"].remove("bin/macos/arm64/libLiteRtWebGpuAccelerator.dylib")
         with self.assertRaisesRegex(ReleaseError, "owner inventory"):
             self.prepare(self.original)
-        for unreviewed in ("v0.19.2", "v0.20.1", "v0.21.0"):
+        for unreviewed in ("v0.19.2", "v0.20.2", "v0.21.0"):
             with self.subTest(version=unreviewed):
                 self.setUp()
                 self.manifest["upstream"]["compatibilityTag"] = unreviewed

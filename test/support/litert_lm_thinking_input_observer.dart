@@ -45,6 +45,8 @@ final class ThinkingInputObserver implements LiteRtLmRuntimeClientContract {
   @override
   LiteRtLmFinishReason? get lastFinishReason => _client.lastFinishReason;
   @override
+  LiteRtLmTurnUsage? get lastTurnUsage => _client.lastTurnUsage;
+  @override
   LiteRtLmNativeSettlement get nativeSettlement => _client.nativeSettlement;
   @override
   ({bool vision, bool audio, bool speculativeDecoding})? bundleCapabilities(

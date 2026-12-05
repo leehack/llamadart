@@ -24,11 +24,11 @@ interface does not establish backend/model support; read `await engine.capabilit
 
 ## Guidelines
 
-- Use the pinned native LiteRT-LM v0.20.0-2 runtime. Direct calls, service
+- Use the pinned native LiteRT-LM v0.20.1 runtime. Direct calls, service
   probes and speech share ABI-aware discovery. Public selection admits legacy
   runtimes and C API 1.0.x and 1.1.x. Unknown versions are refused before engine
-  calls. The pin is published native v0.20.0-2
-  (owner `c30a2423` / upstream `95df4c2a`) and reports C API 1.1.0. The selected
+  calls. The pin is published native v0.20.1
+  (owner `11979985` / upstream `12e5b654`) and reports C API 1.1.0. The selected
   loader requires macOS 14+ even for legacy libraries and custom paths. Web uses
   `@litert-lm/core@0.20.0`.
 
@@ -89,7 +89,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   token they receive, even though disposal no longer waits for their work.
 - Await `dispose()` before host shutdown. Killing a worker is not cooperative
   cancellation. Reclaiming models/contexts created during a forced kill needs
-  owner API v1, supplied by the pinned `v1.1.0-6` runtime. Custom runtimes
+  owner API v1, supplied by the pinned `v1.1.1` runtime. Custom runtimes
   without it retain that gap. Other raw allocations have separate limits.
 - `LlamaBackend()` routes by model format: LiteRT-LM bundles run on LiteRT-LM
   and GGUF on llama.cpp. Native targets read the file header, so extensionless
@@ -162,9 +162,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   loads without a copy: `engine.setModelFromFileDescriptor(fd, size: length)`.
   The app keeps `fd` and closes it after the call; the file must not be
   truncated while the model is loaded. It throws `LlamaUnsupportedException` on
-  Windows, the Web, LiteRT-LM and a native runtime older than
-  `llamadart-native` v1.1.0-1 (including a `v1.1.0` override): catch
-  `LlamaException`, copy the file into the app cache and `setModel` that path.
+  Windows, the Web, LiteRT-LM and a native runtime without the descriptor
+  loader. Catch `LlamaException`, copy the file into the app cache and pass
+  that path to `setModel`.
   A pipe from a streaming provider throws `LlamaArgumentException`, a split
   GGUF or a GGUF at an offset `LlamaModelException`; projectors, LoRA adapters
   and `gpuMemoryFit` stay path-based. The Android Qwen3.5-0.8B CPU-projector
@@ -199,7 +199,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   litert-lm-native `v0.20.0-1` or newer with placement ABI 1. Inspect
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. For opt-in
   llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
-  `hexagon` sidecar from `llamadart-native v1.1.0-6` or later, call
+  `hexagon` sidecar from `llamadart-native v1.1.1` or later, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
   and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 generated on

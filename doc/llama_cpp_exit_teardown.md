@@ -95,9 +95,9 @@ the optional sampler constructors. The DRY sampler constructor
 (`GenerationParams.dryMultiplier`) detokenizes the vocabulary and tokenizes
 every sequence breaker, so its setup goes through `llama_dart_sampler_init_dry`
 from `v1.1.0-1`. A caught exception is a `LlamaInferenceException`, and
-teardown waits for the wrapper call. A
-`v1.1.0` runtime admitted by its upstream commit can lack the export; the
-barrier then stays and only that call falls back to upstream
+teardown waits for the wrapper call. A runtime admitted by its upstream
+commit but built from an earlier wrapper can lack the export; the barrier
+then stays and only that call falls back to upstream
 `llama_sampler_init_dry`, with the behavior it had before: an exception ends
 the process and teardown does not wait for it. See "C++ exceptions".
 

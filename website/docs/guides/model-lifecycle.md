@@ -334,8 +334,8 @@ try {
   or a GGUF at an offset is refused by llama.cpp with `LlamaModelException`.
 - Single-file GGUF on native llama.cpp only, with `llamadart-native` v1.1.0-1
   or later. Windows, the Web, LiteRT-LM and `ModelParams.gpuMemoryFit` throw
-  `LlamaUnsupportedException`; so does a `v1.1.0` runtime override, which
-  lacks the loader. It never reports success without it.
+  `LlamaUnsupportedException`. A native runtime that lacks the loader also
+  throws `LlamaUnsupportedException`.
 - The model has no file name, so the Android workaround that keeps the
   projector of a Qwen3.5-0.8B file on the CPU reads the GGUF's `general.name`,
   `general.basename` and `general.size_label` instead.
