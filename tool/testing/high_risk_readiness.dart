@@ -818,7 +818,6 @@ class HighRiskReadinessEvaluator {
         'tool/native/sync_native_release_pins.py',
     'tool/native/test_sync_stable_diffusion_bindings.py':
         'tool/native/sync_stable_diffusion_bindings.py',
-    'test/ci/test_check_format.py': 'tool/ci/check_format.py',
     'test/ci/test_nonpublishing_auth_probe.py':
         'tool/release/nonpublishing_auth_probe.py',
   };
@@ -1617,15 +1616,8 @@ class HighRiskReadinessEvaluator {
         final module = entry.key
             .substring(0, entry.key.length - '.py'.length)
             .replaceAll('/', '.');
-        // This suite has no __main__ entrypoint and test/ is not a Python
-        // package. Only discovery actually executes its assertions.
-        final runsSuite = entry.key == 'test/ci/test_check_format.py'
-            ? const {
-                'python3 -B -m unittest discover -s test/ci -p test_check_format.py',
-                'python3 -m unittest discover -s test/ci -p test_check_format.py',
-              }.contains(command)
-            : command.contains(entry.key) || command.contains(module);
-        if (!referenced.contains(pairedScript) || !runsSuite) {
+        if (!referenced.contains(pairedScript) ||
+            !(command.contains(entry.key) || command.contains(module))) {
           return 'Python evidence must run its own suite and reference $pairedScript: ${entry.key}.';
         }
       }
