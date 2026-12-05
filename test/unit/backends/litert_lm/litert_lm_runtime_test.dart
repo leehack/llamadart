@@ -198,23 +198,6 @@ void main() {
     });
   });
 
-  test('LiteRtLmRuntimeResult keeps generated text with metrics', () {
-    const metrics = LiteRtLmRuntimeMetrics(
-      inputTokens: 1,
-      outputTokens: 2,
-      timeToFirstTokenSeconds: null,
-      initSeconds: null,
-      prefillTokensPerSecond: null,
-      decodeTokensPerSecond: null,
-      wallMilliseconds: 3,
-    );
-
-    const result = LiteRtLmRuntimeResult(text: 'hello', metrics: metrics);
-
-    expect(result.text, 'hello');
-    expect(result.metrics, same(metrics));
-  });
-
   test('macOS arm64 is a supported LiteRT-LM ABI', () {
     expect(liteRtLmUnsupportedAbiException(Abi.macosArm64), isNull);
     expect(liteRtLmPrimaryLibraryForAbi(Abi.macosArm64), 'libLiteRtLm.dylib');

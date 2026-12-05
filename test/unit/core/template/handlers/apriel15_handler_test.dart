@@ -1,11 +1,27 @@
 import 'dart:convert';
 
+import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/apriel15_handler.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
+  test('parses Apriel 1.5 tool call arrays', () {
+    const output =
+        '<thinking>reasoning</thinking>'
+        '<tool_calls>[{"name": "weather", "arguments": {"city": "Seoul"}}]</tool_calls>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.apriel15.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
   test('Apriel15Handler emits xml-style grammar for tools', () {
     final handler = Apriel15Handler();
     final tools = [
@@ -77,16 +93,11 @@ void main() {
     const call =
         '<tool_calls>[{"name": "weather", '
         '"arguments": {"city": "Paris"}}]</tool_calls>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</thinking>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = Apriel15Handler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      Apriel15Handler.new,
+      call: call,
+      endTag: '</thinking>',
+    );
   });
 }
 

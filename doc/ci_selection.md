@@ -649,3 +649,6 @@ job for initial, head, receipt or review changes. Adding or removing the
 release-prep label checks the real head's changelog policy again. Analyze
 and docs-versions both carry the full-history policy check. When Analyze
 runs, selection folds the duplicate docs-versions check into it.
+The tested merge's first parent may advance past the event base on ordinary
+PRs and must match it exactly for core release prep, recovery, and changelog
+cutover.

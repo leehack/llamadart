@@ -611,8 +611,7 @@ conflicting provenance blocks generation.
 
 Land individual PRs, including independent package release preps, with
 **Squash and merge**. Keep the `(#N)` subject suffix and the `## Changelog`
-section in the squash message. Reserve rebase merges for batch integration
-PRs whose constituent commits already carry both.
+section in the squash message.
 
 If a landed commit has a readable `## Changelog` section and lacks a trailing
 `(#N)`, hold publication and follow the
@@ -623,10 +622,8 @@ commits with a readable landed section.
 
 To resolve an already-landed, single-commit PR whose commit lacks both a
 trailing `(#N)` and a readable `## Changelog` section, commit a reviewed
-record at `tool/release/pr_resolutions/<40-hex-sha>.json`. Never use a
-resolution record for a batch integration PR, even one with a single
-constituent commit. Use one compact JSON line with the keys in the order
-below and a final LF.
+record at `tool/release/pr_resolutions/<40-hex-sha>.json`. Use one compact
+JSON line with the keys in the order below and a final LF.
 Run `dart tool/release/collect_pr_changelog.dart --section-sha256 PR_BODY.md`
 on the reviewed PR description to compute the digest.
 
@@ -697,8 +694,8 @@ gh api graphql -f owner=leehack -f name=llamadart -F number="$number" -f query='
   }'
 ```
 
-`PR changelog` validates PR descriptions, including docs, bots and batch
-envelopes. Analyze and docs version CI compare the real PR head against
+`PR changelog` validates PR descriptions, including those for docs and bot
+PRs. Analyze and docs version CI compare the real PR head against
 its merge base with the immutable event base. Core release prep can change
 numbered core changelogs or the archive. The
 [unpublished prep recovery](#5-if-automation-is-blocked) is the only other

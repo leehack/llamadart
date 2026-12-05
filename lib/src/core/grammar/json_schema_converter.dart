@@ -59,8 +59,15 @@ final _primitiveRules = <String, _BuiltinRule>{
   'array': _BuiltinRule('"[" space ( value ("," space value)* )? "]" space', [
     'value',
   ]),
+  // Diverge from upstream llama.cpp's `"u" [0-9a-fA-F]{4}` so JSON Schema
+  // minLength/maxLength count Unicode scalar values: a valid surrogate pair
+  // is one repetition and unpaired surrogate escapes are rejected.
   'char': _BuiltinRule(
-    r'[^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4})',
+    r'[^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" ('
+    r'[0-9a-cA-Ce-fE-F] [0-9a-fA-F]{3} | '
+    r'[dD] ([0-7] [0-9a-fA-F]{2} | '
+    r'[89abAB] [0-9a-fA-F]{2} "\\u" [dD] [c-fC-F] [0-9a-fA-F]{2})'
+    r'))',
     [],
   ),
   'string': _BuiltinRule(r'"\"" char* "\"" space', ['char']),
@@ -753,12 +760,37 @@ class JsonSchemaConverter {
 
       // Every key trie in the grammar shares one short-named rule per set.
       String escapeExcluding(List<int> runes) {
-        final units = {
+        final bmp = runes.where((rune) => rune <= 0xFFFF);
+        final highSurrogates = <int>{
           for (final rune in runes)
-            rune > 0xFFFF ? 0xD800 + ((rune - 0x10000) >> 10) : rune,
-        }.toList()..sort();
-        final rule =
-            '[\\\\] (["\\\\bfnrt] | "u" (${_hexExcluding(units, 0)!}))';
+            if (rune > 0xFFFF) 0xD800 + ((rune - 0x10000) >> 10),
+        };
+        final nonD = _hexExcluding(
+          bmp,
+          0,
+          digits: _hexDigits.where((digit) => digit != 0xD),
+        );
+        final dBmp = _hexExcluding(
+          bmp.where((rune) => rune >= 0xD000 && rune < 0xD800),
+          1,
+          digits: _hexDigits.take(8),
+        );
+        // A pair sharing a declared key's high unit must not bypass its trie.
+        final pairHigh = _hexExcluding(
+          highSurrogates,
+          1,
+          digits: _hexDigits.skip(8).take(4),
+        );
+        const lowSurrogate = r'"\\u" [dD] [c-fC-F] [0-9a-fA-F]{2}';
+        final escapes = [
+          ?nonD,
+          if (dBmp != null) '[dD] ($dBmp)',
+          if (pairHigh != null) '[dD] ($pairHigh) $lowSurrogate',
+        ];
+        const short = r'["\\bfnrt]';
+        final rule = escapes.isEmpty
+            ? '[\\\\] $short'
+            : '[\\\\] ($short | "u" (${escapes.join(' | ')}))';
         return escapeRules[rule] ??= emit(
           _escapeRuleNames[rule] ??
               'esc-${_escapeRuleNames.length + newEscapeRules++}',
@@ -840,9 +872,32 @@ class JsonSchemaConverter {
     return keyRule;
   }
 
-  /// Matches four hex digits, in either case, spelling none of the sorted
-  /// code [units], which share their first [depth] digits.
-  static String? _hexExcluding(List<int> units, int depth) {
+  static const _hexDigits = [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+  ];
+
+  /// Matches the hex suffix at [depth], spelling none of [units].
+  /// [digits] limits the first digit in the suffix.
+  static String? _hexExcluding(
+    Iterable<int> units,
+    int depth, {
+    Iterable<int> digits = _hexDigits,
+  }) {
     final shift = 4 * (3 - depth);
     final byDigit = <int, List<int>>{};
     for (final unit in units) {
@@ -850,12 +905,13 @@ class JsonSchemaConverter {
     }
     final alternatives = <String>[
       if (depth < 3)
-        for (final MapEntry(key: digit, value: rest) in byDigit.entries)
-          if (_hexExcluding(rest, depth + 1) case final tail?)
-            '${_hexClass([digit])} ($tail)',
+        for (final digit in digits)
+          if (byDigit[digit] case final rest?)
+            if (_hexExcluding(rest, depth + 1) case final tail?)
+              '${_hexClass([digit])} ($tail)',
     ];
     final other = [
-      for (var digit = 0; digit < 16; digit++)
+      for (final digit in digits)
         if (!byDigit.containsKey(digit)) digit,
     ];
     if (other.isNotEmpty) {

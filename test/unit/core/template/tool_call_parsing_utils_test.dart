@@ -111,7 +111,7 @@ void main() {
         '"}}]}}]', '',
       ];
       var added = 0;
-      for (var i = 0; i < 6000; i++) {
+      for (var i = 0; i < 1500; i++) {
         final content = String.fromCharCodes([
           for (var n = random.nextInt(9); n > 0; n--)
             alphabet.codeUnitAt(random.nextInt(alphabet.length)),

@@ -269,7 +269,7 @@ void main() {
       ),
     )..initializeBackend();
 
-    test('a runtime that lacks it, as a v1.1.0 override, throws unsupported '
+    test('a runtime without the descriptor loader throws unsupported '
         'naming v1.1.0-1 and still loads by path', () {
       final skewed = withoutLoader();
       addTearDown(skewed.dispose);
@@ -283,7 +283,7 @@ void main() {
             'message',
             allOf(
               contains('v1.1.0-1'),
-              contains('v1.1.0 runtime override'),
+              contains('Use the package-pinned native runtime'),
               contains('file descriptor'),
             ),
           ),

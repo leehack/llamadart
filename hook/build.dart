@@ -2888,7 +2888,7 @@ _acquireBackendSidecarLibraryPaths({
       if (manifest != null &&
           manifest.publishesOnlyAsSidecar(bundle: bundle, backend: backend)) {
         final remedy = backend == 'hexagon'
-            ? 'use llamadart-native v1.1.0-6 or later with a Hexagon '
+            ? 'use llamadart-native v1.1.1 or later with a Hexagon '
                   'sidecar, or supply an owner-built bundle via '
                   'llamadart_native_path'
             : 'use a release that publishes its sidecar';

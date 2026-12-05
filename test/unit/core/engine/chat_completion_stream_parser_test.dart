@@ -1060,48 +1060,48 @@ void main() {
       },
     );
 
-    test(
-      'LFM2 keeps its paced delivery cadence after a parenthetical',
-      () async {
-        final tokens = [
-          'The',
-          ' weather',
-          ' (forecast)',
-          ...List.filled(22, ' stays'),
-        ];
-        var received = 0;
-        Stream<String> paced() async* {
-          for (final token in tokens) {
+    test('LFM2 keeps its paced delivery cadence after a parenthetical', () async {
+      final tokens = [
+        'The',
+        ' weather',
+        ' (forecast)',
+        ...List.filled(22, ' stays'),
+      ];
+      var received = 0;
+      Stream<String> paced() async* {
+        for (final (index, token) in tokens.indexed) {
+          if (index == 2) {
+            // The parenthetical arrives after the signal-driven parse interval.
             await Future<void>.delayed(const Duration(milliseconds: 35));
-            received++;
-            yield token;
           }
+          received++;
+          yield token;
         }
+      }
 
-        final deliveries = <int>[];
-        final visible = StringBuffer();
-        await for (final chunk in ChatCompletionStreamParser.parse(
-          tokenStream: paced(),
-          templateResult: LlamaChatTemplateResult(
-            prompt: '',
-            format: ChatFormat.lfm2.index,
-          ),
-          parseToolCallsEnabled: true,
-          enableThinking: true,
-          modelName: 'LFM2',
-          completionId: 'lfm2-paced-parenthetical',
-          tools: [_weatherTool],
-        )) {
-          final text = chunk.choices.single.delta.content ?? '';
-          if (text.isNotEmpty) {
-            deliveries.add(received);
-            visible.write(text);
-          }
+      final deliveries = <int>[];
+      final visible = StringBuffer();
+      await for (final chunk in ChatCompletionStreamParser.parse(
+        tokenStream: paced(),
+        templateResult: LlamaChatTemplateResult(
+          prompt: '',
+          format: ChatFormat.lfm2.index,
+        ),
+        parseToolCallsEnabled: true,
+        enableThinking: true,
+        modelName: 'LFM2',
+        completionId: 'lfm2-paced-parenthetical',
+        tools: [_weatherTool],
+      )) {
+        final text = chunk.choices.single.delta.content ?? '';
+        if (text.isNotEmpty) {
+          deliveries.add(received);
+          visible.write(text);
         }
-        expect(deliveries, [1, 5, 9, 13, 17, 21, 25]);
-        expect(visible.toString(), tokens.join());
-      },
-    );
+      }
+      expect(deliveries, [1, 5, 9, 13, 17, 21, 25]);
+      expect(visible.toString(), tokens.join());
+    });
 
     test('LFM2 and Kimi K2 gate tool calls in content and thoughts', () async {
       for (final (format, call, opening) in [
@@ -4501,34 +4501,40 @@ Future<void> _checkChunkBoundaryProperties(
 
   await check(Stream.value(raw), 'whole');
 
-  final markerCuts = <int>{};
+  final markerCuts = <int>{1, raw.length ~/ 2, raw.length - 1};
   for (final marker in markers) {
     for (
       var at = raw.indexOf(marker);
       at >= 0;
       at = raw.indexOf(marker, at + 1)
     ) {
-      for (
-        var cut = max(1, at - 1);
-        cut <= min(raw.length - 1, at + marker.length + 1);
-        cut++
-      ) {
-        markerCuts.add(cut);
-      }
+      final end = at + marker.length;
+      markerCuts.addAll([
+        at - 1,
+        at,
+        at + 1,
+        at + marker.length ~/ 2,
+        end - 1,
+        end,
+        end + 1,
+      ]);
     }
   }
+  // Every single cut is exhaustive. For longer inputs, combine cuts around
+  // and inside each marker without crossing every pair of interior positions.
+  final pairCuts = raw.length <= 48
+      ? [for (var cut = 1; cut < raw.length; cut++) cut]
+      : (markerCuts.where((cut) => cut > 0 && cut < raw.length).toList()
+          ..sort());
   final partitions = <String>{};
   for (final cuts in [
     ...explicit,
     for (final width in [1, 4, 8])
       [for (var cut = width; cut < raw.length; cut += width) cut],
     for (var cut = 1; cut < raw.length; cut++) [cut],
-    for (var first = 1; first < raw.length; first++)
-      for (var second = first + 1; second < raw.length; second++)
-        if (raw.length <= 48 ||
-            (second - first - 1) % 7 == 0 ||
-            (markerCuts.contains(first) && markerCuts.contains(second)))
-          [first, second],
+    for (final (index, first) in pairCuts.indexed)
+      for (var second = index + 1; second < pairCuts.length; second++)
+        [first, pairCuts[second]],
   ]) {
     if (!partitions.add(cuts.join(','))) continue;
     final boundaries = [0, ...cuts, raw.length];

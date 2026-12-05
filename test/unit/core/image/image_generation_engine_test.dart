@@ -2641,6 +2641,7 @@ void main() {
 
     test('a GGUF source format loads like no format', () async {
       await load(_sdxs(ModelSource.path(_model, format: ModelFormat.gguf)));
+      expect(driver.started.single.files, {'model': _model});
     });
 
     for (final capacity in [

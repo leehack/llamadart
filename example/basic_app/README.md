@@ -97,6 +97,9 @@ hooks:
           linux-x64: [cpu, vulkan, openvino]
 ```
 
+Native LiteRT-LM `v0.20.1` exposes `usage` on the final chat chunk and
+`rawGenerationUsage(stream)` after raw generation completes.
+
 ## Usage
 
 Custom Jinja chat templates accept `\xHH` string escapes. Use
