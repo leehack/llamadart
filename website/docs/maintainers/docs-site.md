@@ -91,8 +91,7 @@ dart run tool/testing/verify_release_docs_versions.dart
 
 `./tool/docs/build_site.sh` checks the observability example, builds the Jaspr
 site, runs `website/tool/finalize_site.dart` (which fails on any broken
-internal link or anchor), and indexes search with Pagefind, so a separate
-`validate_links.sh` call is not needed. Also run
+internal link or anchor), and indexes search with Pagefind. Also run
 `TMPDIR="$(mktemp -d)" dart test -p vm test/unit/tooling/` and
 `TMPDIR="$(mktemp -d)" xargs dart test -p vm -j 1 --exclude-tags local-only < tool/ci/markdown_test_suites.txt`
 when touching docs checked by root Markdown tests.
