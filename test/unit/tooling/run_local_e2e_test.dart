@@ -1588,7 +1588,6 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('llama-cpp-speculative-benchmark'));
       expect(result.stdout, contains('llama-cpp-chat-template-smoke'));
       expect(result.stdout, contains('litert-lm-chat-features-smoke'));
-      expect(result.stdout, contains('webgpu-multimodal-regression'));
       expect(result.stdout, contains('chat-app-model-cache'));
       expect(result.stdout, contains('chat-app-web-real-model-smoke'));
       expect(result.stdout, contains('chat-app-web-tool-penalty-smoke'));
@@ -1598,7 +1597,6 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('chat-app-web-text-to-speech-smoke'));
       expect(result.stdout, contains('chat-app-web-mock-smoke'));
       expect(result.stdout, contains('chat-app-web-litert-gemma4-smoke'));
-      expect(result.stdout, contains('bridge-smoke'));
       expect(result.stdout, contains('Dart local-only'));
       expect(result.stdout, contains('Flutter device'));
       expect(result.stdout, contains('Web smoke'));
@@ -2650,40 +2648,14 @@ Future<void> main(List<String> args) async {
       },
     );
 
-    test('dry-runs packaged bridge smoke with build and serve steps', () async {
+    test('validates an existing chat web build when skipped', () async {
       final result = await runLocalE2e(
         const [
           '--scenario',
-          'bridge-smoke',
-          '--python',
-          '/custom/python',
+          'chat-app-web-mock-smoke',
+          '--skip-build',
           '--dry-run',
         ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 0);
-      expect(
-        result.stdout,
-        contains(
-          'CHAT_APP_BASE_HREF=/example/chat_app/build/web/ '
-          'bash scripts/build_chat_app_web.sh',
-        ),
-      );
-      expect(result.stdout, contains('serve_static_with_headers.py'));
-      expect(
-        result.stdout,
-        contains(
-          '/custom/python tool/testing/playwright_bridge_smoke.py '
-          'http://127.0.0.1:7358/example/chat_app/build/web/',
-        ),
-      );
-    });
-
-    test('validates an existing packaged bridge build when skipped', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'bridge-smoke', '--skip-build', '--dry-run'],
         projectRoot: '/repo',
         displayShell: LocalE2eDisplayShell.posix,
       );
@@ -4672,32 +4644,6 @@ dev_dependencies:
       },
     );
 
-    test('dry-runs WebGPU regression with forwarded runner options', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'webgpu-multimodal-regression',
-          '--port',
-          '9123',
-          '--python',
-          '/custom/python',
-          '--skip-build',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 0);
-      expect(result.stdout, contains('PLAYWRIGHT_GATE_PORT=9123'));
-      expect(result.stdout, contains('PLAYWRIGHT_PYTHON=/custom/python'));
-      expect(result.stdout, contains('LLAMADART_SKIP_WEB_BUILD=1'));
-      expect(
-        result.stdout,
-        contains('bash tool/testing/run_webgpu_multimodal_regression_gate.sh'),
-      );
-    });
-
     test('reports unknown scenarios without executing anything', () async {
       final result = await runLocalE2e(
         const ['--scenario', 'does-not-exist', '--dry-run'],
@@ -4714,12 +4660,18 @@ dev_dependencies:
     });
 
     test('reports port conflicts before starting Web smoke servers', () async {
-      final tempDir = await _createBridgeSmokeFixture();
+      final tempDir = await _createWebSmokeFixture();
       addTearDown(() => tempDir.delete(recursive: true));
       const port = 9123;
 
       final result = await runLocalE2e(
-        ['--scenario', 'bridge-smoke', '--skip-build', '--port', '$port'],
+        [
+          '--scenario',
+          'chat-app-web-mock-smoke',
+          '--skip-build',
+          '--port',
+          '$port',
+        ],
         projectRoot: tempDir.path,
         displayShell: LocalE2eDisplayShell.posix,
         foregroundStepRun: _successfulForegroundStep,
@@ -4734,7 +4686,7 @@ dev_dependencies:
       expect(result.exitCode, isNot(0));
       expect(
         result.stdout,
-        contains('Running local E2E scenario: bridge-smoke'),
+        contains('Running local E2E scenario: chat-app-web-mock-smoke'),
       );
       expect(result.stderr, contains('Port $port is already in use'));
     });
@@ -4749,7 +4701,7 @@ dev_dependencies:
       final result = await runLocalE2e(
         [
           '--scenario',
-          'bridge-smoke',
+          'chat-app-web-mock-smoke',
           '--skip-build',
           '--python',
           Platform.resolvedExecutable,
@@ -4809,8 +4761,8 @@ dev_dependencies:
   });
 }
 
-Future<Directory> _createBridgeSmokeFixture() async {
-  return Directory.systemTemp.createTemp('run_local_e2e_bridge_test_');
+Future<Directory> _createWebSmokeFixture() async {
+  return Directory.systemTemp.createTemp('run_local_e2e_web_test_');
 }
 
 Future<ProcessResult> _successfulForegroundStep(LocalE2eCommandStep _) async =>

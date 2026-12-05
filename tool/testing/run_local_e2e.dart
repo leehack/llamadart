@@ -3084,27 +3084,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       },
     ),
     LocalE2eScenario(
-      name: 'webgpu-multimodal-regression',
-      group: LocalE2eScenarioGroup.webSmoke,
-      description: 'Run CPU and WebGPU Qwen multimodal regression gate.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'bash',
-          arguments: const [
-            'tool/testing/run_webgpu_multimodal_regression_gate.sh',
-          ],
-          environment: {
-            'PLAYWRIGHT_GATE_PORT': '${context.port}',
-            'PLAYWRIGHT_PYTHON': context.python,
-            'LLAMADART_SKIP_WEB_BUILD': context.skipBuild ? '1' : '0',
-          },
-          description: 'WebGPU multimodal regression E2E',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
       name: 'chat-app-model-cache',
       group: LocalE2eScenarioGroup.flutterDevice,
       description: 'Run chat app model/mmproj download-cache-load E2E.',
@@ -3777,38 +3756,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ]);
         return steps;
       },
-    ),
-    LocalE2eScenario(
-      name: 'bridge-smoke',
-      group: LocalE2eScenarioGroup.webSmoke,
-      description: 'Run the packaged WebGPU bridge bootstrap smoke.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        _prepareChatAppWebBuild(context),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: context.python,
-          arguments: [
-            'tool/testing/serve_static_with_headers.py',
-            '--directory',
-            '.',
-            '--port',
-            '${context.port}',
-          ],
-          description: 'Serve repo root with COOP/COEP headers',
-          background: true,
-          waitForPort: context.port,
-        ),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: context.python,
-          arguments: [
-            'tool/testing/playwright_bridge_smoke.py',
-            context.webBuildUrl,
-          ],
-          description: 'Run packaged bridge smoke',
-        ),
-      ],
     ),
   ];
 }
