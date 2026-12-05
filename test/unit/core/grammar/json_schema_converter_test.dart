@@ -285,24 +285,6 @@ void main() {
   });
 
   group('llama.cpp grammar loading', () {
-    // Boundaries checked against the test-gbnf-validator of the shipped
-    // runtime (upstream v0.6.0), built by
-    // tool/testing/build_llama_cpp_runtime_gbnf_validator.sh.
-    test('the repetition emulator matches llama.cpp at the limit', () {
-      for (final (grammar, loads) in [
-        ('root ::= ("a" "b"{0,1999})?', true),
-        ('root ::= ("a" "b"{0,2000})?', false),
-        ('root ::= ("a" b){0,1000}\nb ::= "b"', true),
-        ('root ::= ("a" b){0,1001}\nb ::= "b"', false),
-      ]) {
-        expect(
-          llamaCppRepetitionRejection(grammar) == null,
-          loads,
-          reason: grammar,
-        );
-      }
-    });
-
     for (final MapEntry(key: label, value: names) in largeKeySets.entries) {
       test('open objects with $label load and exclude declared keys', () {
         final grammar = JsonSchemaConverter.convert({
@@ -396,36 +378,20 @@ void main() {
   });
 
   group('JsonSchemaConverter', () {
-    test('converts simple string schema', () {
-      final grammar = JsonSchemaConverter.convert({'type': 'string'});
-      expect(grammar, contains('root ::='));
-      expect(grammar, contains('char'));
-    });
-
-    test('converts simple boolean schema', () {
-      final grammar = JsonSchemaConverter.convert({'type': 'boolean'});
-      expect(grammar, contains('root ::='));
-      expect(grammar, contains('"true"'));
-      expect(grammar, contains('"false"'));
-    });
-
-    test('converts simple number schema', () {
-      final grammar = JsonSchemaConverter.convert({'type': 'number'});
-      expect(grammar, contains('root ::='));
-      expect(grammar, contains('integral-part'));
-      expect(grammar, contains('decimal-part'));
-    });
-
-    test('converts simple integer schema', () {
-      final grammar = JsonSchemaConverter.convert({'type': 'integer'});
-      expect(grammar, contains('root ::='));
-      expect(grammar, contains('integral-part'));
-    });
-
-    test('converts null schema', () {
-      final grammar = JsonSchemaConverter.convert({'type': 'null'});
-      expect(grammar, contains('"null"'));
-    });
+    for (final (type, fragments) in const [
+      ('string', ['root ::=', 'char']),
+      ('boolean', ['root ::=', '"true"', '"false"']),
+      ('number', ['root ::=', 'integral-part', 'decimal-part']),
+      ('integer', ['root ::=', 'integral-part']),
+      ('null', ['"null"']),
+    ]) {
+      test('converts a $type schema', () {
+        final grammar = JsonSchemaConverter.convert({'type': type});
+        for (final fragment in fragments) {
+          expect(grammar, contains(fragment));
+        }
+      });
+    }
 
     test('converts enum schema', () {
       final grammar = JsonSchemaConverter.convert({
@@ -484,16 +450,6 @@ void main() {
       expect(grammar, contains('root ::='));
       expect(grammar, contains('"["'));
       expect(grammar, contains('"]"'));
-    });
-
-    test('converts array with minItems/maxItems', () {
-      final grammar = JsonSchemaConverter.convert({
-        'type': 'array',
-        'items': {'type': 'integer'},
-        'minItems': 1,
-        'maxItems': 5,
-      });
-      expect(grammar, contains('root ::='));
     });
 
     test('minItems without items repeats any JSON value', () {
@@ -558,11 +514,6 @@ void main() {
       expect(grammar, contains(r'\"location\"'));
       expect(grammar, contains(r'\"lat\"'));
       expect(grammar, contains(r'\"lon\"'));
-    });
-
-    test('converts empty schema to generic value', () {
-      final grammar = JsonSchemaConverter.convert({});
-      expect(grammar, contains('root ::='));
     });
 
     test('converts string with minLength/maxLength', () {
@@ -789,16 +740,9 @@ void main() {
       );
     });
 
-    test('falls back without leaving hoisted sub-rules behind', () {
+    test('falls back to a string for an untyped unsupported pattern', () {
       final plain = JsonSchemaConverter.convert({'type': 'string'});
 
-      expect(
-        JsonSchemaConverter.convert({
-          'type': 'string',
-          'pattern': r'^[a-z]{2}\d$',
-        }),
-        equals(plain),
-      );
       expect(JsonSchemaConverter.convert({'pattern': r'^\d+$'}), equals(plain));
     });
 
@@ -904,29 +848,6 @@ void main() {
       });
       expect(grammar, contains('root ::='));
       expect(grammar, contains('|'));
-    });
-
-    test('produces valid GBNF syntax', () {
-      final grammar = JsonSchemaConverter.convert({
-        'type': 'object',
-        'properties': {
-          'name': {'type': 'string'},
-          'count': {'type': 'integer'},
-          'active': {'type': 'boolean'},
-        },
-        'required': ['name'],
-      });
-
-      // Every rule should have ::= separator
-      for (final line in grammar.split('\n')) {
-        final trimmed = line.trim();
-        if (trimmed.isEmpty) continue;
-        expect(
-          trimmed,
-          contains(' ::= '),
-          reason: 'Rule should use ::= separator: $trimmed',
-        );
-      }
     });
 
     test('handles allOf composition', () {

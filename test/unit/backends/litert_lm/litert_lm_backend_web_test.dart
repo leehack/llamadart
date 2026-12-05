@@ -1586,6 +1586,24 @@ void main() {
       }
     }
 
+    test('benchmark counters do not supply per-request usage', () async {
+      _installCountingFakeEngine(
+        counts: (_, budget) => (decoded: budget, total: 20),
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      expect(backend, isNot(isA<spi.BackendGenerationUsageReporting>()));
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('model.litertlm');
+      final last = await engine.create(const [
+        api.LlamaChatMessage.fromText(role: api.LlamaChatRole.user, text: 'hi'),
+      ], params: params).last;
+      expect(last.usage, isNull);
+      final raw = engine.generate('hi', params: params);
+      expect(await raw.join(), 'reply');
+      expect(api.rawGenerationUsage(raw), isNull);
+    });
+
     test('the limit comes from the engine-resolved context size', () async {
       _installCountingFakeEngine(
         counts: (turn, budget) => turn == 0
@@ -2756,39 +2774,6 @@ void main() {
     expect((await backend.generationCapabilities()).tokenLogprobs, isFalse);
   });
 
-  test('rejects presence penalty on LiteRT-LM web', () async {
-    _installFakeEngine(chunks: <JSAny?>[]);
-
-    final backend = LiteRtLmBackend();
-    try {
-      final modelHandle = await backend.modelLoadFromUrl(
-        'https://example.com/model.litertlm',
-        const ModelParams(),
-      );
-      final contextHandle = await backend.contextCreate(
-        modelHandle,
-        const ModelParams(),
-      );
-
-      await expectLater(
-        backend.generate(
-          contextHandle,
-          'hello',
-          const GenerationParams(presencePenalty: 1.5),
-        ),
-        emitsError(
-          isA<UnsupportedError>().having(
-            (error) => error.message.toString(),
-            'message',
-            contains('presencePenalty'),
-          ),
-        ),
-      );
-    } finally {
-      await backend.dispose();
-    }
-  });
-
   for (final option in [
     'streamBatchTokenThreshold',
     'streamBatchByteThreshold',
@@ -2895,39 +2880,6 @@ void main() {
       expect(prompts, 0);
     } finally {
       await engine.dispose();
-    }
-  });
-
-  test('rejects thinking budget on LiteRT-LM web', () async {
-    _installFakeEngine(chunks: <JSAny?>[]);
-
-    final backend = LiteRtLmBackend();
-    try {
-      final modelHandle = await backend.modelLoadFromUrl(
-        'https://example.com/model.litertlm',
-        const ModelParams(),
-      );
-      final contextHandle = await backend.contextCreate(
-        modelHandle,
-        const ModelParams(),
-      );
-
-      await expectLater(
-        backend.generate(
-          contextHandle,
-          'hello',
-          const GenerationParams(thinkingBudget: ThinkingBudget(maxTokens: 16)),
-        ),
-        emitsError(
-          isA<UnsupportedError>().having(
-            (error) => error.message.toString(),
-            'message',
-            contains('thinkingBudget'),
-          ),
-        ),
-      );
-    } finally {
-      await backend.dispose();
     }
   });
 

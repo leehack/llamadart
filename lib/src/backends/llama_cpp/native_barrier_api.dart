@@ -171,8 +171,8 @@ final class NativeBarrierApi {
   ) {
     Pointer<NativeFunction<T>> function<T extends Function>(String name) =>
         symbol(name).cast();
-    // A `v1.1.0` runtime is admitted by its upstream commit and can lack
-    // exports a later wrapper rebuild adds, so these never disable the API.
+    // A runtime is admitted by its upstream commit and can lack exports a
+    // later wrapper rebuild adds, so these never disable the API.
     Pointer<NativeFunction<T>>? optionalFunction<T extends Function>(
       String name,
     ) {

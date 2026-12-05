@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -129,11 +130,40 @@ void runLlamaWorkerForTesting(
   var shuttingDown = false;
   var forwardsLogs = false;
 
-  // Tracks the currently running generation so dispose can wait for it to emit
-  // its terminal response (and stop reading the shared native cancel token)
-  // before tearing the isolate down. Without this, Isolate.exit() abandons an
-  // in-flight generate with no DoneResponse, hanging the consumer's stream.
-  Future<void> activeGenerate = Future<void>.value();
+  // Disposal waits for terminal responses before freeing native resources or
+  // exiting the isolate. Until then, each stream owns its cancel flag.
+  final activeGenerations = <Future<void>>{};
+  final deferred = Queue<WorkerRequest>();
+  int? parallelContext;
+  bool draining = false;
+  late final Future<void> Function(Object?) handleMessage;
+
+  bool canJoinParallel(WorkerRequest request) =>
+      request is GenerateRequest &&
+      request.contextHandle == parallelContext &&
+      service.canScheduleGeneration(request);
+
+  void drainDeferred() {
+    if (draining || shuttingDown || deferred.isEmpty) return;
+    draining = true;
+    unawaited(() async {
+      try {
+        while (!shuttingDown && deferred.isNotEmpty) {
+          final next = deferred.first;
+          if (parallelContext != null && !canJoinParallel(next)) break;
+          deferred.removeFirst();
+          if (next is GenerateRequest && service.canScheduleGeneration(next)) {
+            unawaited(handleMessage(next));
+          } else {
+            await handleMessage(next);
+          }
+        }
+      } finally {
+        draining = false;
+      }
+    }());
+  }
+
   Completer<void>? activeTextToSpeech;
   var pendingTextToSpeech = 0;
   int? activeAsrSessionId;
@@ -142,7 +172,10 @@ void runLlamaWorkerForTesting(
 
   Future<bool> waitForActiveGenerate({Duration? timeout}) async {
     try {
-      final generate = activeGenerate;
+      final generate = Future.wait(
+        activeGenerations.toList(),
+        eagerError: false,
+      );
       if (timeout == null) {
         await generate;
       } else {
@@ -220,9 +253,18 @@ void runLlamaWorkerForTesting(
     }
   }
 
-  receivePort.listen((message) async {
+  handleMessage = (message) async {
     if (message is DisposeRequest) {
       shuttingDown = true;
+      service.cancelParallelGenerations();
+      for (final request in deferred) {
+        request.sendPort.send(
+          _toErrorResponse(
+            LlamaStateException('The llama.cpp worker is disposing.'),
+          ),
+        );
+      }
+      deferred.clear();
       service.cancelTextToSpeech();
       service.cancelAsrStream();
       // Let any in-flight generation observe the cancel flag and finish
@@ -396,11 +438,19 @@ void runLlamaWorkerForTesting(
           case GenerateRequest():
             // Capture the generation future so a concurrent DisposeRequest can
             // await its terminal response before tearing down the isolate.
+            final parallel = service.canScheduleGeneration(message);
+            if (parallel) parallelContext = message.contextHandle;
             final generateFuture = () async {
               try {
                 final stopwatch = Stopwatch()..start();
                 Duration? timeToFirstToken;
                 BackendGenerationLimit? limit;
+                ({
+                  int promptTokens,
+                  int cachedPromptTokens,
+                  int completionTokens,
+                })?
+                parallelUsage;
                 final pendingLogprobs = <LlamaGeneratedTokenLogprobs>[];
                 void recordLogprobs(
                   List<LlamaGeneratedTokenLogprobs> logprobs,
@@ -417,7 +467,14 @@ void runLlamaWorkerForTesting(
                 final chatMediaMarker = message.chatMediaMarker;
                 final tokenIds = message.tokenIds;
                 final infill = message.infill;
-                final stream = infill != null
+                final stream = parallel
+                    ? service.generateParallel(
+                        message,
+                        onLimit: (reached) => limit = reached,
+                        onTokenLogprobs: recordLogprobs,
+                        onUsage: (usage) => parallelUsage = usage,
+                      )
+                    : infill != null
                     ? service.generateInfill(
                         message.contextHandle,
                         infill,
@@ -489,9 +546,9 @@ void runLlamaWorkerForTesting(
                   );
                 }
 
-                final counts = service.lastGenerationTokenCounts(
-                  message.contextHandle,
-                );
+                final counts = parallel
+                    ? parallelUsage
+                    : service.lastGenerationTokenCounts(message.contextHandle);
                 message.sendPort.send(
                   DoneResponse(
                     generationLimit: limit,
@@ -510,8 +567,16 @@ void runLlamaWorkerForTesting(
                 message.sendPort.send(_toErrorResponse(error));
               }
             }();
-            activeGenerate = generateFuture;
-            await generateFuture;
+            activeGenerations.add(generateFuture);
+            try {
+              await generateFuture;
+            } finally {
+              activeGenerations.remove(generateFuture);
+              if (activeGenerations.isEmpty) {
+                parallelContext = null;
+                drainDeferred();
+              }
+            }
 
           case TextToSpeechModelSupportRequest():
             message.sendPort.send(
@@ -1005,5 +1070,29 @@ void runLlamaWorkerForTesting(
         message.sendPort.send(_toErrorResponse(error));
       }
     }
+  };
+
+  receivePort.listen((message) {
+    if (shuttingDown &&
+        message is WorkerRequest &&
+        message is! DisposeRequest) {
+      message.sendPort.send(
+        _toErrorResponse(
+          LlamaStateException('The llama.cpp worker is disposing.'),
+        ),
+      );
+      return;
+    }
+    if (message is WorkerRequest &&
+        message is! DisposeRequest &&
+        message is! AsrStreamCancelRequest &&
+        !message.runsDuringGeneration &&
+        (draining ||
+            deferred.isNotEmpty ||
+            (parallelContext != null && !canJoinParallel(message)))) {
+      deferred.add(message);
+      return;
+    }
+    unawaited(handleMessage(message));
   });
 }

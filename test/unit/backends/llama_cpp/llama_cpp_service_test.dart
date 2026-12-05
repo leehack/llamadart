@@ -4529,7 +4529,7 @@ void main() {
       late String modelPath;
 
       const identity =
-          'llamadart-native-build/1;owner=test;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;';
+          'llamadart-native-build/1;owner=test;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;';
       final fakeHtp0 = Pointer<ggml_backend_device>.fromAddress(0xABC000);
       final fakeSession = Pointer<ggml_backend>.fromAddress(0xABC100);
       final fakeFree =

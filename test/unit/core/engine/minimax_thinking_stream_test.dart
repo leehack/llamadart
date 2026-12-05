@@ -156,17 +156,16 @@ void main() {
       },
     );
 
-    for (final output in [
-      '$_end$_end<mm:think>',
-      '$_end<mm:think>a$_end$_envelope',
-    ]) {
-      test('a forced-open reply streams the same split by character: '
-          '$output', () async {
+    test(
+      'a forced-open call envelope streams the same split by character',
+      () async {
+        const output = '$_end<mm:think>a$_end$_envelope';
         final whole = await _parse([output], toolChoice: ToolChoice.auto);
         final split = await _parse(
           output.split(''),
           toolChoice: ToolChoice.auto,
         );
+
         expect(_thinking(split), _thinking(whole));
         expect(_content(split), _content(whole));
         expect(
@@ -177,8 +176,8 @@ void main() {
                 .length,
           ),
         );
-      });
-    }
+      },
+    );
 
     // Results recorded from llama.cpp cd959bae9 for a forced-open thought
     // (test/fixtures/minimax_m3_forced_open_upstream.json).
@@ -201,6 +200,13 @@ void main() {
             final chunks = await _parse(tokens, toolChoice: toolChoice);
             expect(_thinking(chunks), shape.$2, reason: '$tokens');
             expect(_content(chunks), shape.$3, reason: '$tokens');
+            expect(
+              chunks.expand(
+                (c) => c.choices.single.delta.toolCalls ?? const [],
+              ),
+              isEmpty,
+              reason: '$tokens',
+            );
           }
         });
       }

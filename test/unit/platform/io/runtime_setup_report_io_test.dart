@@ -77,8 +77,8 @@ void main() {
           'stable_diffusion',
         ]);
         expect(report.runtimes.map((runtime) => runtime.expectedReleaseTag), [
-          'v1.1.0-6',
-          'v0.20.0-2',
+          'v1.1.1',
+          'v0.20.1',
           'v0.4.0-2',
         ]);
         expect(report.dartVersion, '3.13.1');

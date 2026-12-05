@@ -2246,6 +2246,7 @@ external ffi.Pointer<ggml_tensor> ggml_flash_attn_ext(
   double logit_softcap,
 );
 
+@Deprecated('use ggml_flash_attn_ext_set_bias instead')
 @ffi.Native<
   ffi.Void Function(
     ffi.Pointer<ggml_tensor>,
@@ -2255,10 +2256,11 @@ external ffi.Pointer<ggml_tensor> ggml_flash_attn_ext(
 >()
 external void ggml_flash_attn_ext_add_indexed_bias(
   ffi.Pointer<ggml_tensor> a,
-  ffi.Pointer<ggml_tensor> table,
-  ffi.Pointer<ggml_tensor> indices,
+  ffi.Pointer<ggml_tensor> bias,
+  ffi.Pointer<ggml_tensor> bias_idxs,
 );
 
+@Deprecated('use ggml_flash_attn_ext_set_sinks instead')
 @ffi.Native<
   ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.Pointer<ggml_tensor>)
 >()
@@ -2276,6 +2278,7 @@ ggml_prec ggml_flash_attn_ext_get_prec(ffi.Pointer<ggml_tensor> a) {
   return ggml_prec.fromValue(_ggml_flash_attn_ext_get_prec(a));
 }
 
+@Deprecated('use ggml_flash_attn_ext_bias_is_indexed instead')
 @ffi.Native<ffi.Bool Function(ffi.Pointer<ggml_tensor>)>()
 external bool ggml_flash_attn_ext_has_indexed_bias(ffi.Pointer<ggml_tensor> a);
 
@@ -2304,10 +2307,31 @@ external ffi.Pointer<ggml_tensor> ggml_flash_attn_ext_rows(
   double logit_softcap,
 );
 
+@ffi.Native<
+  ffi.Void Function(
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+  )
+>()
+external void ggml_flash_attn_ext_set_bias(
+  ffi.Pointer<ggml_tensor> a,
+  ffi.Pointer<ggml_tensor> bias,
+  ffi.Pointer<ggml_tensor> bias_idxs,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.Int32)>()
 external void ggml_flash_attn_ext_set_n_kv_max(
   ffi.Pointer<ggml_tensor> a,
   int n_kv_max,
+);
+
+@ffi.Native<
+  ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.Pointer<ggml_tensor>)
+>()
+external void ggml_flash_attn_ext_set_sinks(
+  ffi.Pointer<ggml_tensor> a,
+  ffi.Pointer<ggml_tensor> sinks,
 );
 
 @ffi.Native<
@@ -3495,6 +3519,23 @@ external ffi.Pointer<ggml_tensor> ggml_mul_mat(
     ffi.Pointer<ggml_tensor>,
     ffi.Pointer<ggml_tensor>,
     ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+  )
+>()
+external ffi.Pointer<ggml_tensor> ggml_mul_mat_ext(
+  ffi.Pointer<ggml_context> ctx,
+  ffi.Pointer<ggml_tensor> a,
+  ffi.Pointer<ggml_tensor> b,
+  ffi.Pointer<ggml_tensor> scale_a,
+  ffi.Pointer<ggml_tensor> scale_b,
+);
+
+@ffi.Native<
+  ffi.Pointer<ggml_tensor> Function(
+    ffi.Pointer<ggml_context>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
   )
 >()
 external ffi.Pointer<ggml_tensor> ggml_mul_mat_id(
@@ -3502,6 +3543,25 @@ external ffi.Pointer<ggml_tensor> ggml_mul_mat_id(
   ffi.Pointer<ggml_tensor> as,
   ffi.Pointer<ggml_tensor> b,
   ffi.Pointer<ggml_tensor> ids,
+);
+
+@ffi.Native<
+  ffi.Pointer<ggml_tensor> Function(
+    ffi.Pointer<ggml_context>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+    ffi.Pointer<ggml_tensor>,
+  )
+>()
+external ffi.Pointer<ggml_tensor> ggml_mul_mat_id_ext(
+  ffi.Pointer<ggml_context> ctx,
+  ffi.Pointer<ggml_tensor> as,
+  ffi.Pointer<ggml_tensor> b,
+  ffi.Pointer<ggml_tensor> ids,
+  ffi.Pointer<ggml_tensor> scale_as,
+  ffi.Pointer<ggml_tensor> scale_b,
 );
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.UnsignedInt)>(
@@ -3521,6 +3581,13 @@ external int ggml_nbytes(ffi.Pointer<ggml_tensor> tensor);
 
 @ffi.Native<ffi.Size Function(ffi.Pointer<ggml_tensor>)>()
 external int ggml_nbytes_pad(ffi.Pointer<ggml_tensor> tensor);
+
+@ffi.Native<ffi.Bool Function(ffi.UnsignedInt)>(symbol: 'ggml_needs_scale')
+external bool _ggml_needs_scale(int type);
+
+bool ggml_needs_scale(ggml_type type) {
+  return _ggml_needs_scale(type.value);
+}
 
 @ffi.Native<
   ffi.Pointer<ggml_tensor> Function(
@@ -10121,6 +10188,8 @@ const int GGML_FILE_MAGIC = 1734831468;
 
 const int GGML_FILE_VERSION = 2;
 
+const int GGML_INTERNAL_OP_PARAMS = 8;
+
 const int GGML_MAX_DIMS = 4;
 
 const int GGML_MAX_NAME = 64;
@@ -10435,6 +10504,17 @@ typedef ggml_backend_dev_get_extra_bufts_t =
     ffi.Pointer<ffi.NativeFunction<ggml_backend_dev_get_extra_bufts_tFunction>>;
 typedef ggml_backend_dev_get_extra_bufts_tFunction =
     ffi.Pointer<ggml_backend_buffer_type_t> Function(ggml_backend_dev_t device);
+typedef ggml_backend_dev_graph_preprocess_t =
+    ffi.Pointer<
+      ffi.NativeFunction<ggml_backend_dev_graph_preprocess_tFunction>
+    >;
+typedef ggml_backend_dev_graph_preprocess_tFunction =
+    ffi.Void Function(
+      ggml_backend_dev_t device,
+      ffi.Pointer<ggml_cgraph> graph,
+    );
+typedef Dartggml_backend_dev_graph_preprocess_tFunction =
+    void Function(ggml_backend_dev_t device, ffi.Pointer<ggml_cgraph> graph);
 
 final class ggml_backend_dev_props extends ffi.Struct {
   external ffi.Pointer<ffi.Char> name;

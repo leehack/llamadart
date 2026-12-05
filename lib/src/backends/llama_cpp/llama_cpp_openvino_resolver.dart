@@ -329,10 +329,10 @@ String? _safeDetail(LlamaCppOpenVinoStatus status, String detail) {
     'plugin list: plugins.xml' ||
     'module origin' ||
     'ggml-base instance' ||
-    'runtime origin: libopenvino.so.2641' ||
+    'runtime origin: libopenvino.so.2650' ||
     'runtime origin: libtbb.so.12' ||
     'runtime origin: libOpenCL.so.1' ||
-    'runtime binding: libopenvino.so.2641' ||
+    'runtime binding: libopenvino.so.2650' ||
     'global runtime symbol: get_openvino_version' ||
     'global runtime symbol: TBB_runtime_version' ||
     'global runtime symbol: TBB_runtime_interface_version' ||

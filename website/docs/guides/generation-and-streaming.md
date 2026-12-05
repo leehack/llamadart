@@ -334,12 +334,19 @@ fallback text streams in order. Executable calls arrive on the final chunk.
 
 ## Token usage and timings
 
-On native llama.cpp, and on WebGPU, the final
-`create` chunk carries the request's usage whenever the backend reports it.
-The backend can report none, for example for a request cancelled while it is
-queued. Usage is null on LiteRT-LM, on bridge assets that do not report it and on every
-earlier chunk. On WebGPU, `completionTokens` can include tokens generated after
-a stop sequence, before the stop reached the bridge.
+The final `create` chunk carries usage when native llama.cpp, native LiteRT-LM
+or the WebGPU bridge reports it. Earlier chunks and requests cancelled while
+queued have null usage.
+
+Native LiteRT-LM `v0.20.1` counts the prompt that the runtime prefilled, including
+rendered chat history and media tokens. Completion tokens exclude the native end
+sequence and any tokens rolled back during speculative decoding. Time to first
+token measures the first text passed to the worker stream, before batching, and
+is null for a turn that emits no text. The runtime leaves cached prompt tokens
+unavailable. Older runtimes without usage ABI 1 and
+[LiteRT-LM Web](https://github.com/leehack/llamadart/issues/725) return null usage.
+On WebGPU, `completionTokens` can include tokens generated while a stop signal
+was in flight.
 
 ```dart
 final usage = (await engine.complete(messages)).usage;
