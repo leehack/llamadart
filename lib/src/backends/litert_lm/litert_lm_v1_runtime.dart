@@ -28,6 +28,7 @@ import 'litert_lm_npu_placement.dart';
 import 'litert_lm_runtime.dart' as legacy;
 import 'litert_lm_runtime_client_contract.dart';
 import 'litert_lm_sampler_params.dart';
+import 'litert_lm_usage.dart';
 
 part 'litert_lm_v1_json_schema.dart';
 part 'litert_lm_v1_embedding.dart';
@@ -158,6 +159,7 @@ final class LiteRtLmV1Runtime {
   ];
 
   final DynamicLibrary _library;
+  late final _readUsage = liteRtLmUsageReader(_library);
   late final _readNpuTurnProgress = liteRtLmNpuTurnProgressReader(_library);
   final LiteRtLmV1CreateRunner _createRunner;
   LiteRtLmNativeSettlement _creationSettlement =

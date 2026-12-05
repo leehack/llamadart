@@ -3731,6 +3731,78 @@ void main() {
     }
   });
 
+  test('open objects consume escaped pairs in undeclared keys', () {
+    final schema = <String, dynamic>{
+      'type': 'object',
+      'properties': {
+        'ab': {'type': 'boolean'},
+        'q😀x': {'type': 'boolean'},
+      },
+      'additionalProperties': true,
+    };
+    for (final (grammar, output) in _openObjectGrammars(schema)) {
+      _expectGrammar(
+        validator,
+        grammar,
+        valid: [
+          output('{"😀":"v"}'),
+          output('{"a😀":"v"}'),
+          output(r'{"\ud83d\ude00":"v"}'),
+          output(r'{"a\ud83d\ude00":"v"}'),
+          output(r'{"q\uD800\uDC00":"v"}'),
+          output(r'{"q\uDBFF\uDFFF":"v"}'),
+          output(r'{"a\ud7ff":"v"}'),
+          output(r'{"a\ue000":"v"}'),
+          output('{"q😀x":true}'),
+        ],
+        invalid: [
+          output(r'{"\ud83d":"v"}'),
+          output(r'{"a\udc00x":"v"}'),
+          output(r'{"q\ud800\ud800":"v"}'),
+          output(r'{"q\ud800\ue000":"v"}'),
+          output(r'{"q\ud83d\ude00x":"v"}'),
+        ],
+      );
+    }
+  });
+
+  test('open objects exclude escaped D000-D7FF declared keys', () {
+    final schema = <String, dynamic>{
+      'type': 'object',
+      'properties': {
+        '한글': {'type': 'boolean'},
+        'a한': {'type': 'boolean'},
+      },
+      'additionalProperties': true,
+    };
+    for (final (grammar, output) in _openObjectGrammars(schema)) {
+      _expectGrammar(
+        validator,
+        grammar,
+        valid: [
+          output('{"한":"v"}'),
+          output('{"한국":"v"}'),
+          output(r'{"\uD55D":"v"}'),
+          output(r'{"\ud7ff":"v"}'),
+          output(r'{"\uD800\uDC00":"v"}'),
+          output(r'{"a\uD55D":"v"}'),
+          output(r'{"a\ud83d\ude00":"v"}'),
+          output('{"한글":true}'),
+        ],
+        invalid: [
+          output(r'{"\uD55C글":"v"}'),
+          output(r'{"\ud55c글":"v"}'),
+          output(r'{"a\uD55C":"v"}'),
+          output(r'{"\ud800":"v"}'),
+          output(r'{"\udbffx":"v"}'),
+          output(r'{"\udc00":"v"}'),
+          output(r'{"a\ud800":"v"}'),
+          output(r'{"a\udfff":"v"}'),
+        ],
+      );
+    }
+  });
+
   test('open objects force required keys they leave undeclared', () {
     final tool = ToolDefinition.fromJsonSchema(
       name: 'spec',

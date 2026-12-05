@@ -15,11 +15,19 @@ import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 final class FakeNativeBarrier {
   /// Fails the calls named in [throwing] and [failing]; the others go on to
   /// [real].
-  FakeNativeBarrier({this.real, this.hasDrySampler = true});
+  FakeNativeBarrier({
+    this.real,
+    this.hasDrySampler = true,
+    this.hasEogTokens = false,
+  });
 
   /// Whether the fake exports `llama_dart_sampler_init_dry`, as a runtime
   /// older than `NativeBarrierApi.drySamplerNativeRelease` does not.
   final bool hasDrySampler;
+
+  final bool hasEogTokens;
+  List<int> eogTokens = const [];
+  final List<int> eogCapacities = [];
 
   /// The functions that do the work of a call that does not fail.
   final NativeBarrierApi? real;
@@ -150,6 +158,23 @@ final class FakeNativeBarrier {
               sequenceBreakers,
               sequenceBreakerCount,
             );
+          },
+    modelEogTokens: !hasEogTokens
+        ? null
+        : (model, vocabSize, tokens, capacity) {
+            const name = 'llama_dart_model_get_eog_tokens';
+            eogCapacities.add(capacity);
+            if (!_succeeds(name)) {
+              return throwing.contains(name) ? _statusException : -1;
+            }
+            final wrapper = real?.modelEogTokens;
+            if (wrapper != null) {
+              return wrapper(model, vocabSize, tokens, capacity);
+            }
+            for (var i = 0; i < capacity && i < eogTokens.length; i++) {
+              tokens[i] = eogTokens[i];
+            }
+            return eogTokens.length;
           },
     tokenize:
         (

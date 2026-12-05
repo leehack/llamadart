@@ -253,7 +253,8 @@ void main() {
       _minVocab,
       false,
     ),
-    ('vocabulary below the floor', _params, _minVocab - 1, false),
+    ('small vocabulary', _params, _minVocab - 1, true),
+    ('synthetic vocabulary', _params, null, true),
     ('plain text', const GenerationParams(topK: 1, temp: 0), _minVocab, false),
     (
       'lazy flag without triggers',
@@ -296,11 +297,12 @@ void main() {
   ]) {
     test('sampler routing for $label', () {
       final service = serviceWith();
+      final vocab = loadVocab(service);
       final sampler = chain(
         service,
-        loadVocab(service),
+        vocab,
         params,
-        vocabSize: vocabSize,
+        vocabSize: vocabSize ?? llama_vocab_n_tokens(vocab),
       );
       try {
         final names = _names(sampler);

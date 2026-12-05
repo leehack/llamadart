@@ -416,6 +416,28 @@ typedef _LlamaDartSpeculativeInitDart =
       llama_context_params,
       Pointer<llama_dart_speculative_params>,
     );
+typedef _LlamaDartSpeculativeInitExtNative =
+    Pointer<llama_dart_speculative> Function(
+      Pointer<llama_model>,
+      Pointer<llama_model>,
+      Pointer<llama_context>,
+      llama_context_params,
+      Pointer<llama_dart_speculative_params>,
+      Pointer<llama_logit_bias>,
+      Int32,
+      Bool,
+    );
+typedef _LlamaDartSpeculativeInitExtDart =
+    Pointer<llama_dart_speculative> Function(
+      Pointer<llama_model>,
+      Pointer<llama_model>,
+      Pointer<llama_context>,
+      llama_context_params,
+      Pointer<llama_dart_speculative_params>,
+      Pointer<llama_logit_bias>,
+      int,
+      bool,
+    );
 typedef _LlamaDartSpeculativeFreeNative =
     Void Function(Pointer<llama_dart_speculative>);
 typedef _LlamaDartSpeculativeFreeDart =
@@ -606,6 +628,21 @@ external Pointer<llama_dart_speculative> _llamadartWrapperSpeculativeInit(
   Pointer<llama_context> targetContext,
   llama_context_params contextParams,
   Pointer<llama_dart_speculative_params> params,
+);
+
+@Native<_LlamaDartSpeculativeInitExtNative>(
+  assetId: _llamadartWrapperAssetId,
+  symbol: 'llama_dart_speculative_init_ext',
+)
+external Pointer<llama_dart_speculative> _llamadartWrapperSpeculativeInitExt(
+  Pointer<llama_model> targetModel,
+  Pointer<llama_model> draftModel,
+  Pointer<llama_context> targetContext,
+  llama_context_params contextParams,
+  Pointer<llama_dart_speculative_params> params,
+  Pointer<llama_logit_bias> logitBias,
+  int logitBiasCount,
+  bool ignoreEos,
 );
 
 @Native<_LlamaDartSpeculativeFreeNative>(

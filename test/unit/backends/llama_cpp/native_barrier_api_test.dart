@@ -37,12 +37,14 @@ const _symbols = [
   'llama_dart_ggml_backend_sched_synchronize',
 ];
 
+const _eogSymbol = 'llama_dart_model_get_eog_tokens';
 const _drySymbol = 'llama_dart_sampler_init_dry';
 const _grammarTopKSymbol = 'llama_dart_sampler_init_grammar_top_k';
 const _grammarTopKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
 const _allSymbols = [
   ..._symbols,
   _drySymbol,
+  _eogSymbol,
   _grammarTopKSymbol,
   _grammarTopKPSymbol,
 ];
@@ -79,6 +81,20 @@ void main() {
           reason: missing,
         );
       }
+    });
+
+    test('a runtime without the guarded EOG export keeps the barrier', () {
+      final exports = _RecordingExports(hasEogTokens: false);
+      addTearDown(exports.close);
+      final api = NativeBarrierApi.tryResolve(
+        isWindows: false,
+        symbol: exports.symbol,
+      );
+
+      expect(api!.modelEogTokens, isNull);
+      expect(api.samplerInitDry, isNotNull);
+      expect(api.caughtException(), isNull);
+      expect(exports.called, ['llama_dart_last_error']);
     });
 
     test('a runtime without the DRY sampler wrapper keeps the rest of the '
@@ -171,6 +187,7 @@ void main() {
         _grammarTopKPSymbol: () =>
             api.samplerInitGrammarTopKP!(nullptr, 1, 1.0, 0.0, 1),
         _drySymbol: () => api.samplerInitDry!(nullptr, 0, 0, 0, 0, nullptr, 0),
+        _eogSymbol: () => api.modelEogTokens!(nullptr, nullptr, nullptr, 0),
         'llama_dart_tokenize': () =>
             api.tokenize(nullptr, nullptr, 0, nullptr, 0, false, false),
         'llama_dart_token_to_piece': () =>
@@ -567,6 +584,9 @@ int _tokenOf(
 /// Stands in for a runtime's exports: one native function per name, each of
 /// which records its name in [called] and returns zero.
 final class _RecordingExports {
+  _RecordingExports({this.hasEogTokens = true});
+
+  final bool hasEogTokens;
   final List<String> called = <String>[];
 
   late final Map<String, NativeCallable<Function>> _functions = {
@@ -655,6 +675,24 @@ final class _RecordingExports {
             nullptr.cast<llama_sampler>(),
           ),
         ),
+    if (hasEogTokens)
+      _eogSymbol:
+          NativeCallable<
+            Int32 Function(
+              Pointer<llama_model>,
+              Pointer<Int32>,
+              Pointer<llama_token>,
+              Int32,
+            )
+          >.isolateLocal(
+            (
+              Pointer<llama_model> _,
+              Pointer<Int32> _,
+              Pointer<llama_token> _,
+              int _,
+            ) => _record(_eogSymbol, -1),
+            exceptionalReturn: -1,
+          ),
     'llama_dart_tokenize':
         NativeCallable<
           Int32 Function(
@@ -804,7 +842,11 @@ final class _RecordingExports {
   }
 
   /// The address of the function exported as [name].
-  Pointer<NativeType> symbol(String name) => _functions[name]!.nativeFunction;
+  Pointer<NativeType> symbol(String name) {
+    final function = _functions[name];
+    if (function == null) throw ArgumentError.value(name, 'name');
+    return function.nativeFunction;
+  }
 
   void close() {
     for (final function in _functions.values) {

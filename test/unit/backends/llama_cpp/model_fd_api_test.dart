@@ -58,8 +58,7 @@ void main() {
       expect(ModelFdApi.tryResolve(symbol: _exports(_version(2))), isNotNull);
     });
 
-    test('a runtime without the version export, as a v1.1.0 override that '
-        'predates the loader, resolves to nothing', () {
+    test('a runtime without the version export resolves to nothing', () {
       final requested = <String>[];
       expect(
         ModelFdApi.tryResolve(
@@ -108,12 +107,6 @@ void main() {
         throwsStateError,
       );
     });
-
-    test('resolves from the loaded pinned runtime off Windows', () {
-      if (Platform.isWindows) return;
-      final api = ModelFdApi.tryResolve();
-      expect(api, isNotNull);
-    });
   });
 
   group('modelFdUnsupported', () {
@@ -124,7 +117,7 @@ void main() {
           'Loading a model from a caller-owned file descriptor',
           ModelFdApi.minimumNativeRelease,
           'llama_dart_model_fd_api_version',
-          'v1.1.0 runtime override',
+          'Use the package-pinned native runtime',
           'Load the model by path',
         ]),
       );
@@ -361,8 +354,7 @@ void main() {
       expect(subject.modelFd, isNotNull);
     });
 
-    test('a runtime with exit teardown but not the loader, as a v1.1.0 '
-        'override, keeps loading by path and refuses a descriptor', () {
+    test('a runtime with exit teardown and no loader refuses a descriptor', () {
       final subject = LlamaCppObjectCalls.resolve(
         isWindows: false,
         symbol: _exports(_version(1), missing: {..._symbols}),
@@ -372,7 +364,10 @@ void main() {
       expect(subject.modelFd, isNull);
       expect(
         () => subject.requireModelFd(),
-        _throwsUnsupportedNaming(['v1.1.0-1', 'v1.1.0 runtime override']),
+        _throwsUnsupportedNaming([
+          'v1.1.0-1',
+          'Use the package-pinned native runtime',
+        ]),
       );
     });
   });

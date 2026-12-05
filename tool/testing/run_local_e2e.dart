@@ -1665,9 +1665,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'example/basic_app/test/fixtures/split_local_checkpoint.py',
+            'tool/testing/split_local_checkpoint.dart',
             context.modelPath!,
             '${context.projectRoot}/build/local-image-set-fixture',
           ],
@@ -2437,7 +2437,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Compare raw and progressive strict grammar sampling on a local '
-          'Gemma 4 GGUF on CPU, with exact sampled-token parity.',
+          'GGUF on CPU, with exact sampled-token parity.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2454,12 +2454,14 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           environment: {
             'LLAMADART_GEMMA4_GRAMMAR_MODEL': context.modelPath!,
+            'LLAMADART_GRAMMAR_BENCH_THINKING':
+                ?context.environment['LLAMADART_GRAMMAR_BENCH_THINKING'],
             if (context.environment['LLAMADART_GRAMMAR_BENCH_JSON']
                 case final path? when path.isNotEmpty)
               'LLAMADART_GRAMMAR_BENCH_JSON': path,
           },
           isolateSystemTemp: true,
-          description: 'Gemma 4 strict grammar benchmark',
+          description: 'Native CPU strict grammar benchmark',
         ),
       ],
     ),
@@ -4089,6 +4091,8 @@ Future<LocalE2eResult> runLocalE2e(
       'v1.1.0-4',
       'v1.1.0-5',
       'v1.1.0-6',
+      'v1.1.1',
+      'v1.1.1-1',
     ];
     if (sha.length != 40 ||
         !RegExp(r'^[0-9a-f]{40}$').hasMatch(sha) ||
@@ -4846,7 +4850,7 @@ Future<LocalE2eResult> runLocalE2e(
     if (!File.fromUri(model).existsSync()) {
       return const LocalE2eResult(
         64,
-        stderr: '--model-path must name an existing Gemma 4 GGUF file.\n',
+        stderr: '--model-path must name an existing GGUF file.\n',
       );
     }
   }
