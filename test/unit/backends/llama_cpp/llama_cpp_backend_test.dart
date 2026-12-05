@@ -1953,7 +1953,8 @@ void main() {
 
   test('disposal keeps a standalone host alive until worker exit', () async {
     final result = await Process.run(Platform.resolvedExecutable, [
-      'run',
+      '--disable-dart-dev',
+      '--packages=.dart_tool/package_config.json',
       'test/fixtures/shutdown/worker_dispose_host.dart',
     ]);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
