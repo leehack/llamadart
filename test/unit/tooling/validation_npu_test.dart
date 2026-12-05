@@ -398,127 +398,133 @@ void main() {
     expect(calls, 0);
   });
 
-  test(
-    'verified NPU build passes the staged inputs to every Android build',
-    () async {
-      for (final path in [
-        '.flutter-version',
-        'hook/build.dart',
-        'scripts/fetch_webgpu_bridge_assets.sh',
-        'packages/llamadart_validation/pubspec.lock',
-        'example/chat_app/pubspec.lock',
-        'example/chat_app/android/app/src/main/AndroidManifest.xml',
-      ]) {
-        final target = File(p.join(root.path, path));
-        target.parent.createSync(recursive: true);
-        File(path).copySync(target.path);
-      }
-      File(
-        p.join(root.path, 'lib/src/hook/native_release_pins.dart'),
-      ).writeAsStringSync(
-        "const llamaCppTag = 'v0.0.0';\n"
-        "const liteRtLmVersion = '$npuRuntimeTag';\n",
-      );
-      final javaHome = p.join(root.path, 'jdk');
-      File(
-        p.join(javaHome, 'bin', Platform.isWindows ? 'java.exe' : 'java'),
-      ).createSync(recursive: true);
-      final commands = <(String, List<String>, Map<String, String>?)>[];
-      final outputs = p.join(root.path, 'example/chat_app/build/app/outputs');
-      await buildValidationBundle(
-        root.path,
-        'android',
-        p.join(root.path, 'out'),
-        profile: id,
-        npuKit: kit.path,
-        model: model.path,
-        environment: {'JAVA_HOME': javaHome},
-        execute: (binary, args, {directory, timeout, environment}) async {
-          commands.add((binary, args, environment));
-          if (binary == 'git') {
-            return CommandResult(
-              0,
-              args.first == 'rev-parse' ? 'a' * 40 : '',
-              '',
-            );
-          }
-          if (binary == 'flutter' && args.first == '--version') {
-            return CommandResult(
-              0,
-              jsonEncode({
-                'frameworkVersion': File(
-                  '.flutter-version',
-                ).readAsStringSync().trim(),
-                'dartSdkVersion': Platform.version.split(' ').first,
-              }),
-              '',
-            );
-          }
-          if (binary == 'flutter' && args.first == 'config') {
-            return CommandResult(0, jsonEncode({'jdk-dir': javaHome}), '');
-          }
-          for (final path in [
-            if (binary == 'flutter' && args.first == 'build')
-              p.join(outputs, 'flutter-apk', 'app-debug.apk'),
-            if (binary.contains('gradlew'))
-              p.join(
-                outputs,
-                'apk',
-                'androidTest',
-                'debug',
-                'app-debug-androidTest.apk',
-              ),
-          ]) {
-            final output = File(path)..createSync(recursive: true);
-            if (binary == 'flutter') {
-              final stage = environment!['LLAMADART_VALIDATION_NPU_STAGE']!;
-              final archive = Archive();
-              for (final (folder, zipPrefix) in [
-                ('assets/llamadart_npu', 'assets/llamadart_npu'),
-                ('jniLibs/arm64-v8a', 'lib/arm64-v8a'),
-              ]) {
-                for (final entry in Directory(
-                  p.join(stage, folder),
-                ).listSync().whereType<File>()) {
-                  archive.addFile(
-                    ArchiveFile.bytes(
-                      '$zipPrefix/${p.basename(entry.path)}',
-                      entry.readAsBytesSync(),
-                    ),
-                  );
-                }
-              }
-              output.writeAsBytesSync(ZipEncoder().encode(archive));
-            }
-          }
-          return const CommandResult(0, '', '');
-        },
-      );
-      final builds = commands.where(
-        (command) =>
-            command.$2.take(2).join(' ') == 'pub get' ||
-            command.$2.first == 'build' ||
-            command.$1.contains('gradlew'),
-      );
-      expect(builds.map((command) => command.$2.first), [
-        'pub',
-        'build',
-        'build',
-        'app:assembleAndroidTest',
-      ]);
-      for (final (binary, args, environment) in builds) {
-        expect(
-          environment,
-          containsPair(
-            'LLAMADART_VALIDATION_NPU_STAGE',
-            isA<String>().having(p.basename, 'basename', 'npu'),
-          ),
-          reason: '$binary $args',
+  for (final tampered in [false, true]) {
+    test(
+      tampered
+          ? 'NPU builds refuse an APK whose packaged library differs from the kit'
+          : 'verified NPU build passes the staged inputs to every Android build',
+      () async {
+        for (final path in [
+          '.flutter-version',
+          'hook/build.dart',
+          'scripts/fetch_webgpu_bridge_assets.sh',
+          'packages/llamadart_validation/pubspec.lock',
+          'example/chat_app/pubspec.lock',
+          'example/chat_app/android/app/src/main/AndroidManifest.xml',
+        ]) {
+          final target = File(p.join(root.path, path));
+          target.parent.createSync(recursive: true);
+          File(path).copySync(target.path);
+        }
+        File(
+          p.join(root.path, 'lib/src/hook/native_release_pins.dart'),
+        ).writeAsStringSync(
+          "const llamaCppTag = 'v0.0.0';\n"
+          "const liteRtLmVersion = '$npuRuntimeTag';\n",
         );
-      }
-    },
-    skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
-  );
+        final javaHome = p.join(root.path, 'jdk');
+        File(
+          p.join(javaHome, 'bin', Platform.isWindows ? 'java.exe' : 'java'),
+        ).createSync(recursive: true);
+        final commands = <(String, List<String>, Map<String, String>?)>[];
+        final outputs = p.join(root.path, 'example/chat_app/build/app/outputs');
+        final build = buildValidationBundle(
+          root.path,
+          'android',
+          p.join(root.path, 'out'),
+          profile: id,
+          npuKit: kit.path,
+          model: model.path,
+          environment: {'JAVA_HOME': javaHome},
+          execute: (binary, args, {directory, timeout, environment}) async {
+            commands.add((binary, args, environment));
+            if (binary == 'git') {
+              return CommandResult(
+                0,
+                args.first == 'rev-parse' ? 'a' * 40 : '',
+                '',
+              );
+            }
+            if (binary == 'flutter' && args.first == '--version') {
+              return CommandResult(
+                0,
+                jsonEncode({
+                  'frameworkVersion': File(
+                    '.flutter-version',
+                  ).readAsStringSync().trim(),
+                  'dartSdkVersion': Platform.version.split(' ').first,
+                }),
+                '',
+              );
+            }
+            if (binary == 'flutter' && args.first == 'config') {
+              return CommandResult(0, jsonEncode({'jdk-dir': javaHome}), '');
+            }
+            for (final path in [
+              if (binary == 'flutter' && args.first == 'build')
+                p.join(outputs, 'flutter-apk', 'app-debug.apk'),
+              if (binary.contains('gradlew'))
+                p.join(
+                  outputs,
+                  'apk',
+                  'androidTest',
+                  'debug',
+                  'app-debug-androidTest.apk',
+                ),
+            ]) {
+              if (binary == 'flutter') {
+                _writeStagedApk(
+                  path,
+                  environment!['LLAMADART_VALIDATION_NPU_STAGE']!,
+                  tamper: tampered,
+                );
+              } else {
+                File(path).createSync(recursive: true);
+              }
+            }
+            return const CommandResult(0, '', '');
+          },
+        );
+        if (tampered) {
+          await expectLater(
+            build,
+            throwsA(
+              isA<StateError>().having(
+                (error) => error.message,
+                'message',
+                startsWith('NPU APK contents failed verification'),
+              ),
+            ),
+          );
+          return;
+        }
+        await build;
+        final builds = commands.where(
+          (command) =>
+              command.$2.take(2).join(' ') == 'pub get' ||
+              command.$2.first == 'build' ||
+              command.$1.contains('gradlew'),
+        );
+        expect(builds.map((command) => command.$2.first), [
+          'pub',
+          'build',
+          'build',
+          'app:assembleAndroidTest',
+        ]);
+        for (final (binary, args, environment) in builds) {
+          expect(
+            environment,
+            containsPair(
+              'LLAMADART_VALIDATION_NPU_STAGE',
+              isA<String>().having(p.basename, 'basename', 'npu'),
+            ),
+            reason: '$binary $args',
+          );
+        }
+      },
+      skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
+    );
+  }
 
   group('Tensor G6', () {
     const g6 = 'npu-tensor-g6';
@@ -742,9 +748,10 @@ void main() {
               return CommandResult(0, jsonEncode({'jdk-dir': javaHome}), '');
             }
             if (binary == 'flutter' && args.first == 'build') {
-              File(
+              _writeStagedApk(
                 p.join(appOutputs, 'flutter-apk/app-debug.apk'),
-              ).createSync(recursive: true);
+                environment!['LLAMADART_VALIDATION_NPU_STAGE']!,
+              );
             }
             if (binary.contains('gradlew')) {
               File(
@@ -771,4 +778,26 @@ void main() {
       skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
     );
   });
+}
+
+/// Packages the staged NPU assets and libraries the way the Flutter build does.
+void _writeStagedApk(String path, String stage, {bool tamper = false}) {
+  final archive = Archive();
+  for (final (folder, zipPrefix) in [
+    ('assets/llamadart_npu', 'assets/llamadart_npu'),
+    ('jniLibs/arm64-v8a', 'lib/arm64-v8a'),
+  ]) {
+    for (final entry in Directory(
+      p.join(stage, folder),
+    ).listSync().whereType<File>()) {
+      final bytes = entry.readAsBytesSync();
+      if (tamper && folder.startsWith('jniLibs')) bytes[0] ^= 1;
+      archive.addFile(
+        ArchiveFile.bytes('$zipPrefix/${p.basename(entry.path)}', bytes),
+      );
+    }
+  }
+  File(path)
+    ..createSync(recursive: true)
+    ..writeAsBytesSync(ZipEncoder().encode(archive));
 }
