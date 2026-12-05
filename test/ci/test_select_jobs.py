@@ -129,7 +129,7 @@ class SelectionTest(unittest.TestCase):
         cases = (
             ('TOOLS_STATIC', '7b33930024a4ccd3215ede4481b78f96d25a577c9e830ba6dcf993d3d741d54e',
              static, False, False),
-            ('TOOLS_LINUX_VM', '5a2082dcc7456d9b1859c21be6473aae7dd645fd96388c5344309bbb3fb9bde4',
+            ('TOOLS_LINUX_VM', 'b8312397a94f5090403b51e8ce33884c96beb22700461da80097988c22117cd4',
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),

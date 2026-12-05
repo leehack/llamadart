@@ -127,6 +127,7 @@ TOOLS_STATIC = {
     'tool/web_fair_litert_vs_llamadart.sh',
 }
 TOOLS_LINUX_VM = {
+    'tool/git/merge_only_proof.dart',
     'tool/litert_lm_templates/gemma.jinja',
     'tool/litert_lm_templates/gemma3n.jinja',
     'tool/litert_lm_templates/qwen25.jinja',
@@ -135,6 +136,7 @@ TOOLS_LINUX_VM = {
     'tool/release/nonpublishing_auth_probe.py',
     'tool/release/patch_branch.dart',
     'tool/release/reopen_unreleased_changelog.dart',
+    'tool/testing/carry_readiness_evidence.dart',
     'tool/testing/gemma4_mtp_smoke.dart',
     'tool/testing/run_llama_cpp_chat_tests.sh',
 }
