@@ -36,6 +36,22 @@ void main() {
       },
     );
 
+    test('mixed text and image keeps both parts and exposes the text', () {
+      final msg = LlamaChatMessage.withContent(
+        role: LlamaChatRole.user,
+        content: [
+          const LlamaTextContent('Describe this image:'),
+          const LlamaImageContent(path: 'test_image.jpg'),
+        ],
+      );
+
+      expect(msg.role, LlamaChatRole.user);
+      expect(msg.parts.length, 2);
+      expect(msg.parts[0], isA<LlamaTextContent>());
+      expect(msg.parts[1], isA<LlamaImageContent>());
+      expect(msg.content, 'Describe this image:');
+    });
+
     test('multimodal message with multiple text parts', () {
       final msg = LlamaChatMessage.withContent(
         role: LlamaChatRole.user,
