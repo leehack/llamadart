@@ -4600,8 +4600,8 @@ class LlamaCppService {
     bool kvFromStateLoad = false,
   }) {
     final ctx = _contexts[contextHandle]!;
-    ctx.cachedPromptTokens = tokens;
-    ctx.kvFromStateLoad = kvFromStateLoad;
+    ctx.primarySequence.cachedPromptTokens = tokens;
+    ctx.primarySequence.kvFromStateLoad = kvFromStateLoad;
   }
 
   /// Reads cached prompt token state on [contextHandle] for ASR unit tests.
@@ -4609,8 +4609,8 @@ class LlamaCppService {
   getAsrTestCachedPromptState(int contextHandle) {
     final ctx = _contexts[contextHandle]!;
     return (
-      cachedPromptTokens: ctx.cachedPromptTokens,
-      kvFromStateLoad: ctx.kvFromStateLoad,
+      cachedPromptTokens: ctx.primarySequence.cachedPromptTokens,
+      kvFromStateLoad: ctx.primarySequence.kvFromStateLoad,
     );
   }
 
@@ -6518,7 +6518,8 @@ class LlamaCppService {
       final modelHandle = _contextToModel[contextHandle]!;
       final model = _models[modelHandle]!;
       final modelParams = _contextParams[contextHandle]!;
-      final nCtx = llama_n_ctx(ctx.pointer);
+      final nCtx = _calls.contextSequenceCapacity(ctx.pointer);
+      final sequence = ctx.primarySequence;
       final vocab = llama_model_get_vocab(model.pointer);
       final List<int>? framedTokens;
       if (infill != null) {
@@ -6847,6 +6848,7 @@ class LlamaCppService {
         tokensPtr,
         nCtx,
         modelParams,
+        sequence: sequence,
         exactTokenCount: effectiveTokenIds?.length,
         chatMediaMarker: chatMediaMarker,
         allowTextPromptReuse:
@@ -6864,7 +6866,7 @@ class LlamaCppService {
       ctx.lastPerfPromptEvalTokens = evaluatedPromptTokens;
       if (effectiveTokenIds != null) {
         ctx.lastPerfExactPromptEvalTokens =
-            evaluatedPromptTokens - ctx.lastPerfCachedPromptTokens;
+            evaluatedPromptTokens - sequence.lastPerfCachedPromptTokens;
         if (prefillOnly ||
             Pointer<Int8>.fromAddress(cancelTokenAddress).value == 1) {
           return;
@@ -6935,6 +6937,7 @@ class LlamaCppService {
         yield* _runInferenceLoop(
           ctx,
           batch,
+          sequence,
           vocab,
           sampler,
           params,
@@ -7014,7 +7017,7 @@ class LlamaCppService {
     final modelParams = _contextParams[contextHandle]!;
     ctx = _resetContext(contextHandle, ctx, clearMemory: !reusePromptPrefix);
     _resetRequestPerformance(contextHandle, ctx);
-    final nCtx = llama_n_ctx(ctx.pointer);
+    final nCtx = _calls.contextSequenceCapacity(ctx.pointer);
     final tokensPtr = malloc<Int32>(nCtx);
     var pieceCapacity = 256;
     var pieceBuf = malloc<Uint8>(pieceCapacity);
@@ -7026,6 +7029,7 @@ class LlamaCppService {
         tokensPtr,
         nCtx,
         ctx,
+        sequence: ctx.primarySequence,
         maxBatchTokens: modelParams.n_batch,
         allowPromptReuse: reusePromptPrefix,
         speculativeSession: nullptr,
@@ -7161,7 +7165,7 @@ class LlamaCppService {
       _calls.synchronize(ctx.pointer);
       if (resetPerformance) _resetRequestPerformance(contextHandle, ctx);
       _clearContextMemory(ctx.pointer, strict: false);
-      ctx.cachedPromptTokens = null;
+      ctx.invalidatePromptCaches();
       llama_set_embeddings(ctx.pointer, true);
 
       var decodedTokens = 0;
@@ -7365,7 +7369,7 @@ class LlamaCppService {
       try {
         _calls.synchronize(ctx.pointer);
         _clearContextMemory(ctx.pointer, strict: false);
-        ctx.cachedPromptTokens = null;
+        ctx.invalidatePromptCaches();
         llama_set_embeddings(ctx.pointer, true);
 
         batch.n_tokens = groupTokenCount;
@@ -7622,7 +7626,7 @@ class LlamaCppService {
 
     if (clearMemory) {
       _clearContextMemory(ctx.pointer);
-      ctx.cachedPromptTokens = null;
+      ctx.invalidatePromptCaches();
     }
 
     _contexts[contextHandle] = ctx;
@@ -7662,6 +7666,7 @@ class LlamaCppService {
     Pointer<Int32> tokensPtr,
     int nCtx,
     llama_context_params modelParams, {
+    required _LlamaSequenceState sequence,
     required int? exactTokenCount,
     required String? chatMediaMarker,
     required bool allowTextPromptReuse,
@@ -7703,6 +7708,7 @@ class LlamaCppService {
               tokensPtr,
               nCtx,
               ctx,
+              sequence: sequence,
               maxBatchTokens: modelParams.n_batch,
               allowPromptReuse: allowTextPromptReuse,
               speculativeSession: speculativeSession,
@@ -7715,6 +7721,7 @@ class LlamaCppService {
               tokensPtr,
               exactTokenCount,
               ctx,
+              sequence: sequence,
               maxBatchTokens: modelParams.n_batch,
               allowPromptReuse: allowTextPromptReuse,
               speculativeSession: nullptr,
@@ -7819,7 +7826,7 @@ class LlamaCppService {
         }
       },
     );
-    ctx.cachedPromptTokens = null;
+    ctx.invalidatePromptCaches();
     return (
       nPast: initialTokens,
       evaluatedTokens: evaluatedTokens ?? initialTokens,
@@ -8148,6 +8155,7 @@ class LlamaCppService {
     Pointer<Int32> tokensPtr,
     int nCtx,
     _LlamaContextWrapper ctx, {
+    required _LlamaSequenceState sequence,
     required int maxBatchTokens,
     required bool allowPromptReuse,
     required Pointer<llama_dart_speculative> speculativeSession,
@@ -8181,6 +8189,7 @@ class LlamaCppService {
       tokensPtr,
       nTokens,
       ctx,
+      sequence: sequence,
       maxBatchTokens: maxBatchTokens,
       allowPromptReuse: allowPromptReuse,
       speculativeSession: speculativeSession,
@@ -8195,6 +8204,7 @@ class LlamaCppService {
     Pointer<Int32> tokensPtr,
     int nTokens,
     _LlamaContextWrapper ctx, {
+    required _LlamaSequenceState sequence,
     required int maxBatchTokens,
     required bool allowPromptReuse,
     required Pointer<llama_dart_speculative> speculativeSession,
@@ -8208,6 +8218,7 @@ class LlamaCppService {
         tokensPtr,
         ctx,
         nTokens,
+        sequence: sequence,
         maxBatchTokens: maxBatchTokens,
         outputAllLogits: speculativeSession != nullptr,
         speculativeSession: speculativeSession,
@@ -8217,13 +8228,14 @@ class LlamaCppService {
       );
     }
 
-    final cachedTokens = ctx.cachedPromptTokens;
+    final cachedTokens = sequence.cachedPromptTokens;
     if (cachedTokens == null || cachedTokens.isEmpty) {
       return _decodeAndCacheFullPrompt(
         batch,
         tokensPtr,
         ctx,
         nTokens,
+        sequence: sequence,
         maxBatchTokens: maxBatchTokens,
         outputAllLogits: speculativeSession != nullptr,
         speculativeSession: speculativeSession,
@@ -8239,7 +8251,7 @@ class LlamaCppService {
     // on kvFromStateLoad so the in-process reuse path stays bit-exact against
     // a cleared baseline (parity property).
     final exactStateLoadMatch =
-        ctx.kvFromStateLoad &&
+        sequence.kvFromStateLoad &&
         reusedPrefix == nTokens &&
         cachedTokens.length == nTokens;
 
@@ -8252,6 +8264,7 @@ class LlamaCppService {
         tokensPtr,
         ctx,
         nTokens,
+        sequence: sequence,
         maxBatchTokens: maxBatchTokens,
         existingCachedTokens: canReuseCachedCopy ? cachedTokens : null,
         outputAllLogits: speculativeSession != nullptr,
@@ -8269,6 +8282,7 @@ class LlamaCppService {
         tokensPtr,
         ctx,
         nTokens,
+        sequence: sequence,
         maxBatchTokens: maxBatchTokens,
         outputAllLogits: speculativeSession != nullptr,
         speculativeSession: speculativeSession,
@@ -8280,17 +8294,22 @@ class LlamaCppService {
 
     final decodeStart = exactStateLoadMatch ? nTokens - 1 : reusedPrefix;
 
-    final maxSeqPos = llama_memory_seq_pos_max(memory, 0);
+    final maxSeqPos = llama_memory_seq_pos_max(memory, sequence.id);
     final removeTo = maxSeqPos >= decodeStart ? maxSeqPos + 1 : decodeStart;
-    ctx.cachedPromptTokens = null;
-    ctx.kvFromStateLoad = false;
-    final removedTail = llama_memory_seq_rm(memory, 0, decodeStart, removeTo);
+    sequence.invalidatePromptCache();
+    final removedTail = llama_memory_seq_rm(
+      memory,
+      sequence.id,
+      decodeStart,
+      removeTo,
+    );
     if (!removedTail) {
       return _decodeAndCacheFullPrompt(
         batch,
         tokensPtr,
         ctx,
         nTokens,
+        sequence: sequence,
         maxBatchTokens: maxBatchTokens,
         outputAllLogits: speculativeSession != nullptr,
         speculativeSession: speculativeSession,
@@ -8300,7 +8319,7 @@ class LlamaCppService {
       );
     }
 
-    ctx.lastPerfCachedPromptTokens = decodeStart;
+    sequence.lastPerfCachedPromptTokens = decodeStart;
     final suffixTokenCount = nTokens - decodeStart;
     final decodedEnd =
         decodeStart +
@@ -8308,6 +8327,7 @@ class LlamaCppService {
           batch,
           tokensPtr,
           ctx,
+          sequenceId: sequence.id,
           startTokenIndex: decodeStart,
           tokenCount: suffixTokenCount,
           maxBatchTokens: maxBatchTokens,
@@ -8318,10 +8338,9 @@ class LlamaCppService {
           isCancelled: isCancelled,
         );
 
-    ctx.cachedPromptTokens = exactStateLoadMatch && decodedEnd == nTokens
+    sequence.cachedPromptTokens = exactStateLoadMatch && decodedEnd == nTokens
         ? cachedTokens
         : _copyPromptTokens(tokensPtr, decodedEnd);
-    ctx.kvFromStateLoad = false;
 
     return decodedEnd;
   }
@@ -8331,6 +8350,7 @@ class LlamaCppService {
     Pointer<Int32> tokensPtr,
     _LlamaContextWrapper ctx,
     int nTokens, {
+    required _LlamaSequenceState sequence,
     required int maxBatchTokens,
     List<int>? existingCachedTokens,
     bool outputAllLogits = false,
@@ -8339,13 +8359,13 @@ class LlamaCppService {
     _LlamaCppSpeculativeConfig? speculativeConfig,
     required bool Function() isCancelled,
   }) {
-    ctx.cachedPromptTokens = null;
-    ctx.kvFromStateLoad = false;
+    ctx.invalidatePromptCaches();
     _clearContextMemory(ctx.pointer);
     final decoded = _decodePromptSegment(
       batch,
       tokensPtr,
       ctx,
+      sequenceId: sequence.id,
       startTokenIndex: 0,
       tokenCount: nTokens,
       maxBatchTokens: maxBatchTokens,
@@ -8355,10 +8375,10 @@ class LlamaCppService {
       speculativeConfig: speculativeConfig,
       isCancelled: isCancelled,
     );
-    ctx.cachedPromptTokens = decoded == nTokens && existingCachedTokens != null
+    sequence.cachedPromptTokens =
+        decoded == nTokens && existingCachedTokens != null
         ? existingCachedTokens
         : _copyPromptTokens(tokensPtr, decoded);
-    ctx.kvFromStateLoad = false;
     return decoded;
   }
 
@@ -8382,6 +8402,7 @@ class LlamaCppService {
     llama_batch batch,
     Pointer<Int32> tokensPtr,
     _LlamaContextWrapper ctx, {
+    required int sequenceId,
     required int startTokenIndex,
     required int tokenCount,
     required int maxBatchTokens,
@@ -8427,7 +8448,7 @@ class LlamaCppService {
         batch.token[i] = tokensPtr[tokenIndex];
         batch.pos[i] = tokenIndex;
         batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = 0;
+        batch.seq_id[i][0] = sequenceId;
         final isLastTokenInPrompt = decoded + i == tokenCount - 1;
         batch.logits[i] = outputAllLogits || isLastTokenInPrompt ? 1 : 0;
       }
@@ -8956,10 +8977,10 @@ class LlamaCppService {
     return topK >= 1 ? (topK: topK, topP: 1.0, minP: 0.0) : null;
   }
 
-  /// Helper: Runs the main inference loop and yields tokens.
   Stream<List<int>> _runInferenceLoop(
     _LlamaContextWrapper ctx,
     llama_batch batch,
+    _LlamaSequenceState sequence,
     Pointer<llama_vocab> vocab,
     Pointer<llama_sampler> sampler,
     GenerationParams params,
@@ -8973,71 +8994,36 @@ class LlamaCppService {
     TokenLogprobRecorder? logprobs,
     void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
   ) async* {
-    final cancelToken = Pointer<Int8>.fromAddress(cancelTokenAddress);
-    int currentPos = startPos;
-    final stopBuffer = StopSequenceBuffer(stopSequences);
-    BackendGenerationLimit? limit = BackendGenerationLimit.maxTokens;
-    final evalStopwatch = Stopwatch()..start();
-    var sampleMicros = 0;
+    final run = _LlamaGenerationRun(
+      calls: _calls,
+      context: ctx.pointer,
+      vocab: vocab,
+      sampler: sampler,
+      currentPosition: startPos,
+      capacity: nCtx,
+      maxTokens: params.maxTokens,
+      cancelToken: Pointer<Int8>.fromAddress(cancelTokenAddress),
+      pieceBuffer: pieceBuf,
+      preservedTokenIds: preservedTokenIds,
+      stopBuffer: StopSequenceBuffer(stopSequences),
+      logprobs: logprobs,
+      onTokenLogprobs: onTokenLogprobs,
+    );
     var evalMicros = 0;
-    var generatedTokens = 0;
-
-    for (int i = 0; i < params.maxTokens; i++) {
-      if (cancelToken.value == 1) {
-        limit = null;
+    while (run.canSample()) {
+      final sampled = run.sample(-1);
+      if (sampled == null) break;
+      if (sampled.visible.isNotEmpty) yield sampled.visible;
+      if (run.isStopped) {
+        run.stopWithoutLimit();
         break;
-      }
-      if (currentPos >= nCtx) {
-        limit = BackendGenerationLimit.contextSize;
-        break;
-      }
-
-      final sampleTick = Stopwatch()..start();
-      final selectedToken = _calls.samplerSample(sampler, ctx.pointer, -1);
-      sampleTick.stop();
-      sampleMicros += sampleTick.elapsedMicroseconds;
-      if (llama_vocab_is_eog(vocab, selectedToken)) {
-        limit = null;
-        break;
-      }
-
-      final pieceTick = Stopwatch()..start();
-      final n = _calls.tokenToPiece(
-        vocab,
-        selectedToken,
-        pieceBuf.cast(),
-        256,
-        0,
-        preservedTokenIds.contains(selectedToken),
-      );
-      pieceTick.stop();
-      sampleMicros += pieceTick.elapsedMicroseconds;
-      generatedTokens++;
-
-      if (n > 0) {
-        final bytes = pieceBuf.asTypedList(n).toList();
-        logprobs?.queue.add(logprobs.read(ctx.pointer, selectedToken, bytes));
-        final visible = stopBuffer.add(bytes);
-        if (logprobs != null) {
-          final released = logprobs.queue.release(visible.length);
-          if (released.isNotEmpty) onTokenLogprobs!(released);
-        }
-        if (visible.isNotEmpty) yield visible;
-        if (stopBuffer.isStopped) {
-          limit = null;
-          break;
-        }
-      } else {
-        logprobs?.queue.add(
-          logprobs.read(ctx.pointer, selectedToken, const []),
-        );
       }
 
       batch.n_tokens = 1;
-      batch.token[0] = selectedToken;
-      batch.pos[0] = currentPos++;
+      batch.token[0] = sampled.token;
+      batch.pos[0] = run.currentPosition++;
       batch.n_seq_id[0] = 1;
-      batch.seq_id[0][0] = 0;
+      batch.seq_id[0][0] = sequence.id;
       batch.logits[0] = 1;
 
       final evalTick = Stopwatch()..start();
@@ -9045,32 +9031,20 @@ class LlamaCppService {
       evalTick.stop();
       evalMicros += evalTick.elapsedMicroseconds;
       if (decodeStatus != 0) {
-        limit = null;
+        run.stopWithoutLimit();
         break;
       }
     }
 
-    final remaining = stopBuffer.finish();
-    if (logprobs != null) {
-      final released = logprobs.queue.release(remaining.length);
-      if (released.isNotEmpty) onTokenLogprobs!(released);
-    }
+    final remaining = run.finish();
     if (remaining.isNotEmpty) yield remaining;
-    if (limit != null &&
-        (currentPos == 0 ||
-            !llama_vocab_is_eog(
-              vocab,
-              _calls.samplerSample(sampler, ctx.pointer, -1),
-            ))) {
-      onLimit?.call(limit);
-    }
+    run.reportLimit(onLimit);
 
-    evalStopwatch.stop();
     ctx.lastPerfEvalMs = evalMicros / 1000.0;
-    ctx.lastPerfSampleMs = sampleMicros / 1000.0;
+    ctx.lastPerfSampleMs = run.sampleMicros / 1000.0;
     ctx.lastPerfDecodeMs = evalMicros / 1000.0;
-    ctx.lastPerfEvalTokens = generatedTokens;
-    ctx.lastPerfSampleCount = generatedTokens;
+    ctx.lastPerfEvalTokens = run.generatedTokens;
+    ctx.lastPerfSampleCount = run.generatedTokens;
   }
 
   Stream<List<int>> _runSpeculativeInferenceLoop(
@@ -9926,8 +9900,7 @@ class LlamaCppService {
     final countPtr = malloc<Size>();
     // llama.cpp clears the KV cache when a load fails after reading the
     // token list, so the cached prefix must not survive any load attempt.
-    ctx.cachedPromptTokens = null;
-    ctx.kvFromStateLoad = false;
+    ctx.invalidatePromptCaches();
     try {
       countPtr.value = 0;
       final ok = _calls.stateLoadFile(
@@ -9961,8 +9934,8 @@ class LlamaCppService {
         );
       }
       final loaded = List<int>.generate(actual, (i) => tokensPtr[i]);
-      ctx.cachedPromptTokens = loaded;
-      ctx.kvFromStateLoad = true;
+      ctx.primarySequence.cachedPromptTokens = loaded;
+      ctx.primarySequence.kvFromStateLoad = true;
       return loaded;
     } finally {
       malloc.free(pathPtr);
@@ -10294,18 +10267,18 @@ class LlamaCppService {
         }
         activeLoras[path] = scale;
         _applyActiveLoras(ctx.pointer, modelAdapters, activeLoras);
-        ctx.cachedPromptTokens = null;
+        ctx.invalidatePromptCaches();
       } else if (op == 'remove') {
         if (path == null) {
           throw Exception('LoRA path is required for remove operation');
         }
         activeLoras.remove(path);
         _applyActiveLoras(ctx.pointer, modelAdapters, activeLoras);
-        ctx.cachedPromptTokens = null;
+        ctx.invalidatePromptCaches();
       } else if (op == 'clear') {
         activeLoras.clear();
         _applyActiveLoras(ctx.pointer, modelAdapters, activeLoras);
-        ctx.cachedPromptTokens = null;
+        ctx.invalidatePromptCaches();
       } else {
         throw Exception('Unknown LoRA operation: $op');
       }
@@ -11374,11 +11347,11 @@ class LlamaCppService {
     return GpuBackend.auto;
   }
 
-  /// Returns the context size for the given [contextHandle].
+  /// Returns the per-sequence context capacity for [contextHandle].
   int getContextSize(int contextHandle) {
     final ctx = _contexts[contextHandle];
     if (ctx == null) return 0;
-    return llama_n_ctx(ctx.pointer);
+    return _calls.contextSequenceCapacity(ctx.pointer);
   }
 
   /// Token counts of the last generation on [contextHandle], or null when
@@ -11391,7 +11364,7 @@ class LlamaCppService {
     }
     return (
       promptTokens: ctx.lastPerfPromptEvalTokens,
-      cachedPromptTokens: ctx.lastPerfCachedPromptTokens,
+      cachedPromptTokens: ctx.primarySequence.lastPerfCachedPromptTokens,
       completionTokens: ctx.lastPerfEvalTokens,
     );
   }
@@ -13156,17 +13129,151 @@ class _LlamaModelWrapper {
   }
 }
 
-class _LlamaContextWrapper {
-  final Pointer<llama_context> pointer;
-  // Keep a strong model reference while the context pointer is alive.
-  // ignore: unused_field
-  final _LlamaModelWrapper? _modelKeepAlive;
+class _LlamaGenerationRun {
+  _LlamaGenerationRun({
+    required this.calls,
+    required this.context,
+    required this.vocab,
+    required this.sampler,
+    required this.currentPosition,
+    required this.capacity,
+    required this.maxTokens,
+    required this.cancelToken,
+    required this.pieceBuffer,
+    required this.preservedTokenIds,
+    required this.stopBuffer,
+    required this.logprobs,
+    required this.onTokenLogprobs,
+  });
+
+  final LlamaCppObjectCalls calls;
+  final Pointer<llama_context> context;
+  final Pointer<llama_vocab> vocab;
+  final Pointer<llama_sampler> sampler;
+  final int capacity;
+  final int maxTokens;
+  final Pointer<Int8> cancelToken;
+  final Pointer<Uint8> pieceBuffer;
+  final Set<int> preservedTokenIds;
+  final StopSequenceBuffer stopBuffer;
+  final TokenLogprobRecorder? logprobs;
+  final void Function(List<LlamaGeneratedTokenLogprobs>)? onTokenLogprobs;
+
+  int currentPosition;
+  int generatedTokens = 0;
+  int sampleMicros = 0;
+  BackendGenerationLimit? _limit = BackendGenerationLimit.maxTokens;
+
+  bool get isStopped => stopBuffer.isStopped;
+
+  bool canSample() {
+    if (generatedTokens >= maxTokens) return false;
+    if (cancelToken.value == 1) {
+      stopWithoutLimit();
+      return false;
+    }
+    if (currentPosition >= capacity) {
+      _limit = BackendGenerationLimit.contextSize;
+      return false;
+    }
+    return true;
+  }
+
+  ({int token, List<int> visible})? sample(int index) {
+    final sampleTick = Stopwatch()..start();
+    final token = calls.samplerSample(sampler, context, index);
+    sampleTick.stop();
+    sampleMicros += sampleTick.elapsedMicroseconds;
+    if (llama_vocab_is_eog(vocab, token)) {
+      stopWithoutLimit();
+      return null;
+    }
+
+    final pieceTick = Stopwatch()..start();
+    final length = calls.tokenToPiece(
+      vocab,
+      token,
+      pieceBuffer.cast(),
+      256,
+      0,
+      preservedTokenIds.contains(token),
+    );
+    pieceTick.stop();
+    sampleMicros += pieceTick.elapsedMicroseconds;
+    generatedTokens++;
+
+    final bytes = length > 0
+        ? pieceBuffer.asTypedList(length).toList()
+        : const <int>[];
+    final recorder = logprobs;
+    recorder?.queue.add(recorder.read(context, token, bytes, index: index));
+    if (bytes.isEmpty) return (token: token, visible: const <int>[]);
+
+    final visible = stopBuffer.add(bytes);
+    _releaseLogprobs(visible.length);
+    return (token: token, visible: visible);
+  }
+
+  void stopWithoutLimit() {
+    _limit = null;
+  }
+
+  List<int> finish() {
+    final remaining = stopBuffer.finish();
+    _releaseLogprobs(remaining.length);
+    return remaining;
+  }
+
+  void reportLimit(void Function(BackendGenerationLimit)? onLimit) {
+    final limit = _limit;
+    if (limit != null &&
+        (currentPosition == 0 ||
+            !llama_vocab_is_eog(
+              vocab,
+              calls.samplerSample(sampler, context, -1),
+            ))) {
+      onLimit?.call(limit);
+    }
+  }
+
+  void _releaseLogprobs(int byteCount) {
+    final released = logprobs?.queue.release(byteCount);
+    if (released != null && released.isNotEmpty) onTokenLogprobs!(released);
+  }
+}
+
+class _LlamaSequenceState {
+  _LlamaSequenceState(this.id);
+
+  final int id;
   List<int>? cachedPromptTokens;
 
   /// Set by stateLoadFile, cleared by any decode. Gates the exact-prompt
   /// single-token resume path; without the gate, the in-process reuse path
   /// would diverge from the cleared+full-decode baseline (parity property).
   bool kvFromStateLoad = false;
+  int lastPerfCachedPromptTokens = 0;
+
+  void invalidatePromptCache() {
+    cachedPromptTokens = null;
+    kvFromStateLoad = false;
+  }
+}
+
+class _LlamaContextWrapper {
+  final Pointer<llama_context> pointer;
+  // Keep a strong model reference while the context pointer is alive.
+  // ignore: unused_field
+  final _LlamaModelWrapper? _modelKeepAlive;
+  final _sequences = [_LlamaSequenceState(0)];
+
+  _LlamaSequenceState get primarySequence => _sequences.first;
+
+  void invalidatePromptCaches() {
+    for (final sequence in _sequences) {
+      sequence.invalidatePromptCache();
+    }
+  }
 
   double lastPerfPromptEvalMs = 0;
   double lastPerfEvalMs = 0;
@@ -13177,7 +13284,6 @@ class _LlamaContextWrapper {
   int lastPerfPromptEvalTokens = 0;
   // llama.cpp may count a one-token prefill batch as generation.
   int? lastPerfExactPromptEvalTokens;
-  int lastPerfCachedPromptTokens = 0;
   int lastPerfEvalTokens = 0;
   int lastPerfSampleCount = 0;
   int lastPerfSpeculativeDraftTokens = 0;
@@ -13210,7 +13316,7 @@ class _LlamaContextWrapper {
     lastPerfSpeculativeVerifyMs = 0;
     lastPerfPromptEvalTokens = 0;
     lastPerfExactPromptEvalTokens = null;
-    lastPerfCachedPromptTokens = 0;
+    primarySequence.lastPerfCachedPromptTokens = 0;
     lastPerfEvalTokens = 0;
     lastPerfSampleCount = 0;
     lastPerfSpeculativeDraftTokens = 0;
@@ -13222,8 +13328,7 @@ class _LlamaContextWrapper {
   }
 
   void dispose() {
-    cachedPromptTokens = null;
-    kvFromStateLoad = false;
+    invalidatePromptCaches();
     IsolateShutdownReleases.current.release(pointer);
     _calls.freeContext(pointer);
   }
