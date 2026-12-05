@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:llamadart/llamadart.dart';
@@ -31,6 +32,16 @@ final _tools = [
     parameters: [ToolParam.string('location', required: true)],
   ),
 ];
+
+class _SchemaTool extends ToolDefinition {
+  _SchemaTool(this.schema)
+    : super(name: 'inspect', description: 'Inspect', parameters: const []);
+
+  final Map<String, dynamic> schema;
+
+  @override
+  Map<String, dynamic> toJsonSchema() => schema;
+}
 
 class _GemmaBackend extends MockLlamaBackend {
   _GemmaBackend(this.template);
@@ -69,6 +80,250 @@ void main() {
     toolChoice: tools ? ToolChoice.auto : ToolChoice.none,
     parallelToolCalls: parallelToolCalls,
   );
+
+  group('explicitly closed Gemma 4 tool arguments', () {
+    const closedItem = {
+      'type': 'object',
+      'properties': {
+        'keep': {'type': 'string'},
+      },
+      'additionalProperties': false,
+    };
+    const properties = {
+      'count': {'type': 'integer'},
+      'active': {'type': 'boolean'},
+      'empty': {'type': 'null'},
+      'options': closedItem,
+      'items': {'type': 'array', 'items': closedItem},
+      'openOptions': {'type': 'object', 'additionalProperties': true},
+      'values': {'type': 'object', 'additionalProperties': closedItem},
+    };
+    const valid = <String, dynamic>{
+      'count': 7,
+      'active': true,
+      'empty': null,
+      'options': {'keep': 'root'},
+      'items': [
+        {'keep': 'array'},
+        null,
+      ],
+      'openOptions': {'custom': 42},
+      'values': {
+        'arbitrary': {'keep': 'map'},
+      },
+    };
+    final withUndeclared = <String, dynamic>{
+      ...valid,
+      'options': {'keep': 'root', 'nestedExtra': 1},
+      'items': [
+        {'keep': 'array', 'nestedExtra': 2},
+        null,
+      ],
+      'values': {
+        'arbitrary': {'keep': 'map', 'nestedExtra': 3},
+      },
+      'type': null,
+    };
+    final closed = _SchemaTool(const {
+      'type': 'object',
+      'properties': properties,
+      'additionalProperties': false,
+    });
+    final open = _SchemaTool(const {
+      'type': 'object',
+      'properties': properties,
+      'additionalProperties': true,
+    });
+    final legacy = ToolDefinition(
+      name: 'inspect',
+      description: 'Inspect',
+      parameters: [ToolParam.integer('count')],
+    );
+    final wrapper = _SchemaTool(const {
+      'type': 'object',
+      'properties': {'input': closedItem},
+      'additionalProperties': false,
+    });
+
+    const extendedPropertyRules = <String, Object>{
+      'patternProperties': {
+        r'^x-': {'type': 'integer'},
+      },
+      'unevaluatedProperties': false,
+      'propertyNames': {'pattern': r'^(options|x-.*)$'},
+    };
+
+    for (final (label, tool, arguments, expected) in [
+      ('valid', closed, valid, valid),
+      ('undeclared and nested', closed, withUndeclared, valid),
+      ('open root', open, withUndeclared, {...valid, 'type': null}),
+      ('legacy', legacy, withUndeclared, withUndeclared),
+      (
+        'pattern key with a closed additional property schema',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'patternProperties': {
+            r'^x-': {'type': 'object'},
+          },
+          'additionalProperties': closedItem,
+        }),
+        {
+          'x-a': {'keep': 'pattern', 'extra': 1},
+          'options': {'keep': 'declared', 'extra': 2},
+        },
+        {
+          'x-a': {'keep': 'pattern', 'extra': 1},
+          'options': {'keep': 'declared'},
+        },
+      ),
+      for (final rule in extendedPropertyRules.entries)
+        for (final alias in ['arguments', 'input'])
+          (
+            '$alias wrapper with nonmatching ${rule.key}',
+            _SchemaTool({
+              'type': 'object',
+              'properties': {'options': closedItem},
+              'additionalProperties': false,
+              rule.key: rule.value,
+            }),
+            {
+              alias: {
+                'options': {'keep': 'root', 'extra': 1},
+              },
+            },
+            {
+              'options': {'keep': 'root'},
+            },
+          ),
+      for (final rule in extendedPropertyRules.entries)
+        (
+          'conservative ${rule.key}',
+          _SchemaTool({
+            'type': 'object',
+            'properties': {'options': closedItem},
+            'additionalProperties': false,
+            rule.key: rule.value,
+          }),
+          {
+            'options': {'keep': 'root', 'nestedExtra': 1},
+            'x-extra': 42,
+          },
+          {
+            'options': {'keep': 'root'},
+            'x-extra': 42,
+          },
+        ),
+      (
+        'conservative nested patterns',
+        _SchemaTool({
+          'type': 'object',
+          'properties': {
+            'options': {
+              'type': 'object',
+              'patternProperties': extendedPropertyRules['patternProperties'],
+              'additionalProperties': false,
+            },
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'options': {'x-extra': 42},
+          'type': null,
+        },
+        {
+          'options': {'x-extra': 42},
+        },
+      ),
+      (
+        'conservative pattern-defined wrapper name',
+        _SchemaTool(const {
+          'type': 'object',
+          'patternProperties': {
+            r'^input$': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
+      (
+        'declared wrapper',
+        wrapper,
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
+    ]) {
+      final args = jsonEncode(arguments);
+      for (final (syntax, call) in [
+        ('native', '<|tool_call>call:inspect$args<tool_call|>'),
+        ('loose JSON', '{"name":"inspect","arguments":$args}'),
+        ('function syntax', 'inspect($args)'),
+      ]) {
+        test(
+          '$syntax direct parse preserves only the allowed keys: $label',
+          () {
+            final parsed = ChatTemplateEngine.parse(
+              ChatFormat.gemma4.index,
+              call,
+              tools: [tool],
+            );
+            expect(parsed.content, isEmpty);
+            expect(parsed.toolCalls.single.function?.name, 'inspect');
+            expect(
+              jsonDecode(parsed.toolCalls.single.function!.arguments!),
+              expected,
+            );
+          },
+        );
+
+        for (final chunkSize in [1, 3, 7, 1000]) {
+          test('$syntax stream chunks of $chunkSize: $label', () async {
+            final rendered = ChatTemplateEngine.render(
+              templateSource: template,
+              messages: const [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: 'Inspect',
+                ),
+              ],
+              metadata: const {},
+              tools: [tool],
+              toolChoice: ToolChoice.auto,
+              enableThinking: false,
+            );
+            final chunks = await ChatCompletionStreamParser.parse(
+              tokenStream: Stream.fromIterable([
+                for (var offset = 0; offset < call.length; offset += chunkSize)
+                  call.substring(offset, min(offset + chunkSize, call.length)),
+              ]),
+              templateResult: rendered,
+              parseToolCallsEnabled: true,
+              enableThinking: false,
+              modelName: 'gemma4',
+              completionId: 'gemma4-closed-arguments',
+              tools: [tool],
+            ).toList();
+            expect(_content(chunks), isEmpty);
+            expect(chunks.last.choices.single.finishReason, 'tool_calls');
+            final calls = chunks.expand(
+              (chunk) => chunk.choices.single.delta.toolCalls ?? const [],
+            );
+            expect(calls.single.function?.name, 'inspect');
+            expect(jsonDecode(calls.single.function!.arguments!), expected);
+          });
+        }
+      }
+    }
+  });
 
   const oslo = '{"name":"weather","arguments":{"city":"Oslo"}}';
   const paris = '{"name":"weather","arguments":{"city":"Paris"}}';
