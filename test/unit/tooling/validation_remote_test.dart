@@ -20,6 +20,7 @@ import 'package:test/test.dart';
 import '../../../packages/llamadart_validation/lib/src/report.dart';
 import '../../../tool/testing/validation/bundle.dart';
 import '../../../tool/testing/validation/collect.dart';
+import '../../../tool/testing/validation/npu.dart';
 import '../../../tool/testing/validation/process.dart';
 import '../../../tool/testing/validation/remote.dart';
 import '../../../tool/testing/validation/runtime_bundle.dart';
@@ -2880,6 +2881,36 @@ void main() {
       expect(provider.starts, 0);
     },
   );
+
+  test('NPU pre-upload verification refuses a malformed hashed APK', () async {
+    const id = 'npu-qualcomm-sm8650';
+    final profileFile = File(
+      'packages/llamadart_validation/assets/profiles/$id.json',
+    ).copySync(p.join(bundle.path, 'profile.json'));
+    final profile = jsonDecode(profileFile.readAsStringSync()) as Map;
+    final npuTarget = profile['npu_target'] as Map;
+    File(p.join(bundle.path, 'npu-kit.json')).writeAsStringSync('{}');
+    File(p.join(bundle.path, 'app.apk')).writeAsStringSync('malformed APK');
+    await writeBundleManifest(bundle, {
+      'target': 'android',
+      'profile': id,
+      'source_dirty': false,
+      'execution_path': profile['execution_path'],
+      'npu': {
+        'schema_version': 1,
+        'runtime_tag': npuLockedRuntimeTag(npuTarget),
+        'model_sha256': (profile['model'] as Map)['sha256'],
+        'device_model': 'test-device',
+      },
+    });
+
+    final provider = FakeProvider();
+    final result = await controller(provider).run(plan(profile: id));
+    expect(result['phase'], 'PREFLIGHT_FAILED');
+    expect(result['failure'], containsPair('error_type', 'StateError'));
+    expect(provider.calls, isEmpty);
+    expect(provider.starts, 0);
+  });
 
   test(
     'command host source fixtures preserve receipts and failure cleanup',
