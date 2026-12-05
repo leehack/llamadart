@@ -231,6 +231,7 @@ void main() {
             expect(File(entry.filePath).readAsBytesSync(), payload);
           } else if (operation == 'remove') {
             await manager.remove(source.cacheKey);
+            expect(modelFile.existsSync(), isFalse);
           } else {
             expect(await manager.prune(maxBytes: 0), hasLength(1));
           }

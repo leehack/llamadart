@@ -21,6 +21,7 @@ import '../../core/models/config/compute_device.dart';
 import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/inference/generation_params.dart';
+import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/gpu_layer_count.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
@@ -311,6 +312,7 @@ class LiteRtLmService {
   ({bool penalties, bool thinkingBudget})? _runtimeGenerationControls;
   bool? _runtimeFinishReasons;
   BackendGenerationLimit? _lastGenerationLimit;
+  LlamaGenerationUsage? _lastGenerationUsage;
   bool? _bundleDeclaresThinkingChannel;
   LlamaLogLevel _logLevel = LlamaLogLevel.warn;
   bool _modelLoaded = false;
@@ -580,6 +582,7 @@ class LiteRtLmService {
     GenerationParams params, {
     List<LlamaContentPart>? parts,
   }) async* {
+    final requestClock = Stopwatch()..start();
     resetPerformanceMetrics();
     _lastGenerationLimit = null;
     _checkContextHandle(contextHandle);
@@ -646,6 +649,7 @@ class LiteRtLmService {
         .where((sequence) => sequence.isNotEmpty)
         .toList(growable: false);
     final sw = Stopwatch()..start();
+    Duration? timeToFirstToken;
     try {
       final stream = _streamGenerationOutput(
         client,
@@ -660,8 +664,10 @@ class LiteRtLmService {
       );
       await for (final chunk in stream) {
         if (_cancelRequested) break;
+        timeToFirstToken ??= requestClock.elapsed;
         yield chunk;
       }
+      _recordGenerationUsage(client, timeToFirstToken, requestClock.elapsed);
     } finally {
       sw.stop();
       try {
@@ -806,9 +812,13 @@ class LiteRtLmService {
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? templateNow,
   }) async* {
+    final requestClock = Stopwatch()..start();
+    resetPerformanceMetrics();
+    _cancelRequested = false;
     validateJsonSchemaChatRequest(messages, params);
     jsonSchemaChatPayload(jsonDecode(jsonSchema) as Map<String, dynamic>);
     await prepareJsonSchemaChat();
+    if (_cancelRequested) return;
     validateJsonSchemaChatRequest(
       messages,
       params,
@@ -825,6 +835,7 @@ class LiteRtLmService {
         chatTemplateKwargs: chatTemplateKwargs,
         templateNow: templateNow,
         jsonSchema: jsonSchema,
+        usageClock: requestClock,
       )) {
         outputStarted = true;
         yield chunk;
@@ -849,6 +860,7 @@ class LiteRtLmService {
         !_cancelRequested &&
         _lastGenerationLimit == null &&
         _client?.lastFinishReason != LiteRtLmFinishReason.stop) {
+      _lastGenerationUsage = null;
       throw LlamaInferenceException(
         'Native JSON Schema chat ended without a stop or length finish '
         'reason, so the reply may be incomplete.',
@@ -895,7 +907,9 @@ class LiteRtLmService {
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? templateNow,
     String? jsonSchema,
+    Stopwatch? usageClock,
   }) async* {
+    final requestClock = usageClock ?? (Stopwatch()..start());
     resetPerformanceMetrics();
     _lastGenerationLimit = null;
     _checkContextHandle(contextHandle);
@@ -1002,6 +1016,7 @@ class LiteRtLmService {
         .where((sequence) => sequence.isNotEmpty)
         .toList(growable: false);
     final sw = Stopwatch()..start();
+    Duration? timeToFirstToken;
     var outputStarted = false;
     try {
       final stream = _streamGenerationOutput(
@@ -1025,8 +1040,10 @@ class LiteRtLmService {
       );
       await for (final chunk in stream) {
         if (_cancelRequested) break;
+        timeToFirstToken ??= requestClock.elapsed;
         yield chunk;
       }
+      _recordGenerationUsage(client, timeToFirstToken, requestClock.elapsed);
     } on StateError catch (error, stackTrace) {
       _throwSendFailure(
         error,
@@ -1518,6 +1535,7 @@ class LiteRtLmService {
   /// Invalidates metrics when an admitted generation produces no runtime run.
   void resetPerformanceMetrics() {
     _lastMetrics = null;
+    _lastGenerationUsage = null;
   }
 
   /// Returns the most recent LiteRT-LM performance metrics.
@@ -2570,6 +2588,25 @@ class LiteRtLmService {
   /// at a stop token, a stop sequence, cancellation or an error, is still
   /// running, or ran on a runtime without [reportsFinishReasons].
   BackendGenerationLimit? get lastGenerationLimit => _lastGenerationLimit;
+
+  /// Usage for the latest settled generation when native counts are available.
+  LlamaGenerationUsage? get lastGenerationUsage => _lastGenerationUsage;
+
+  void _recordGenerationUsage(
+    LiteRtLmRuntimeClientContract client,
+    Duration? timeToFirstToken,
+    Duration duration,
+  ) {
+    final usage = client.lastTurnUsage;
+    if (usage == null) return;
+    _lastGenerationUsage = LlamaGenerationUsage(
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      cachedPromptTokens: usage.cachedPromptTokens,
+      timeToFirstToken: timeToFirstToken,
+      duration: duration,
+    );
+  }
 
   // Cancellation wins over a limit the runtime reported at the same time.
   BackendGenerationLimit? _generationLimitOf(

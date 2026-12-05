@@ -306,6 +306,13 @@ feature. For which runtime supports which feature, see the
 
 - Some Vulkan drivers crash in the cooperative-matrix path; see
   [GPU crash or device loss](../troubleshooting/common-issues#gpu-crash-or-device-loss).
+- From `llamadart-native` `v1.1.1`, llama.cpp Vulkan prompt processing on an
+  AMD Radeon 780M (RDNA3 integrated GPU, Mesa RADV) is 10 to 19% slower than
+  with `v1.1.0`; token generation is unchanged. llama.cpp `v1.1.1` changed the
+  cooperative-matrix int8 matrix multiplication shader
+  ([llama.cpp#33625](https://github.com/ggml-org/llama.cpp/issues/33625)), and
+  the fix ([llama.cpp#33651](https://github.com/ggml-org/llama.cpp/pull/33651))
+  is not in a release yet. llamadart has not measured other RDNA3 GPUs.
 - WebGPU readiness depends on the browser, device, bridge assets and model
   size; see [WebGPU bridge](./webgpu-bridge).
 - Safari terminates a hidden or background tab that exceeds its inactive

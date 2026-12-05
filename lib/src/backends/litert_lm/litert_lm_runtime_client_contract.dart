@@ -24,6 +24,13 @@ final class LiteRtLmEngineSettingsException extends LlamaModelException {
   LiteRtLmEngineSettingsException(super.message, [super.details]);
 }
 
+/// Exact token counts for a settled native turn.
+typedef LiteRtLmTurnUsage = ({
+  int promptTokens,
+  int completionTokens,
+  int? cachedPromptTokens,
+});
+
 /// Internal service boundary; each native ABI implements every operation rather
 /// than inheriting calls that may have a different arity or ownership contract.
 abstract interface class LiteRtLmRuntimeClientContract {
@@ -65,6 +72,9 @@ abstract interface class LiteRtLmRuntimeClientContract {
 
   /// Terminal native cause of the latest completed turn, or null while pending.
   LiteRtLmFinishReason? get lastFinishReason;
+
+  /// Counts for the latest settled turn when the runtime measured them.
+  LiteRtLmTurnUsage? get lastTurnUsage;
 
   /// Native callback/handle lifetime, independent of Dart request completion.
   LiteRtLmNativeSettlement get nativeSettlement;
