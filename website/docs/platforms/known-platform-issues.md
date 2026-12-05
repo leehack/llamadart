@@ -126,7 +126,8 @@ feature. For which runtime supports which feature, see the
   pushes past 80 nesting levels, and the shader unrolls `512 / subgroup size`
   early-exit iterations. Reproduced on stable-diffusion-native `v0.4.0-1` with
   lavapipe forced to subgroup size 2 and 4 (noise) and 8 (correct); CPU is
-  correct. ggml-vulkan never selects lavapipe automatically, so only forcing a
+  correct. The `v0.4.0-2` wrapper rebuild keeps the same upstream ggml shader.
+  ggml-vulkan never selects lavapipe automatically, so only forcing a
   CPU-type device with `GGML_VK_VISIBLE_DEVICES` reaches it. No physical GPU is
   known to be affected. Set `ImageModelParams(device: ComputeDevice.cpu)` to
   avoid the Vulkan path.

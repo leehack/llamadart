@@ -293,15 +293,15 @@ void main() {
     },
   );
 
-  test('stable_diffusion pins the published v0.4.0-1 release artifacts', () {
+  test('stable_diffusion pins the published v0.4.0-2 release artifacts', () {
     // Exact published owner manifest, independently checked against GitHub
     // asset digests before adoption. This also binds the Apple binary target.
     final manifestBytes = File(
-      'test/fixtures/native/stable_diffusion_v0_4_0_1_manifest.json',
+      'test/fixtures/native/stable_diffusion_v0_4_0_2_manifest.json',
     ).readAsBytesSync();
     expect(
       sha256.convert(manifestBytes).toString(),
-      '2468c584c4bf948475d37d78f3288363c7a3f08d8a2b23d8d5b952ab5b2d4bc5',
+      '7835fe9e2bfbc12d7c123b0bbe9d7c62e6029140f56bb547534a864a52ec83b9',
     );
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
@@ -335,7 +335,7 @@ void main() {
     final apple = artifacts.singleWhere(
       (artifact) =>
           artifact['file'] ==
-          'stable-diffusion-native-apple-xcframework-v0.4.0-1.zip',
+          'stable-diffusion-native-apple-xcframework-v0.4.0-2.zip',
     );
     final swift = File(
       'packages/llamadart_stable_diffusion_flutter/darwin/'
@@ -343,13 +343,9 @@ void main() {
     ).readAsStringSync();
     expect(swift, contains('let stableDiffusionTag = "${manifest['tag']}"'));
     expect(swift, contains('checksum: "${apple['sha256']}"'));
-    expect(stableDiffusionCompatibleAppleCompanionTags, {
-      'v0.4.0':
-          'no Apple changes (v0.4.0-1 only bundles Windows Visual C++ runtime DLLs)',
-    });
+    expect(stableDiffusionCompatibleAppleCompanionTags, isEmpty);
     expect(stableDiffusionAppleCompanionChecksums, {
       stableDiffusionReleaseTag: apple['sha256'],
-      'v0.4.0': apple['sha256'],
     });
   });
 
@@ -374,8 +370,11 @@ void main() {
         firstPinning = section.group(1);
       }
     }
-    expect(firstPinning, anyOf('Unreleased', '0.20.7'));
-    expect(stableDiffusionAppleCompanionVersion, '0.20.7');
+    expect(firstPinning, isNotNull);
+    expect(
+      stableDiffusionAppleCompanionVersion,
+      firstPinning == 'Unreleased' ? null : firstPinning,
+    );
   });
 
   test('stable_diffusion cache version is the release tag without its v', () {

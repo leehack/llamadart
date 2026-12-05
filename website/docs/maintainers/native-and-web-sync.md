@@ -394,11 +394,12 @@ any companion libraries, such as the Windows Visual C++ runtime DLLs. It
 also rewrites the `llamadart_stable_diffusion_flutter` `Package.swift` tag and
 checksum from the manifest's `xcframework` artifact, after checking that
 artifact against its GitHub digest, and records the pin in the companion
-README and CHANGELOG. It does not touch other docs: update the pin in
-`website/docs/platforms/support-matrix.md` by hand. It
-fails if a pinned bundle is no longer published or the tag moves backwards,
-and only notes new targets: a new target needs a `StableDiffusionBundleSpec`
-and a `stableDiffusionBundleForNativeBundle` mapping by hand.
+README and CHANGELOG. When the companion version stays unchanged, release
+prep records the first matching release in `stableDiffusionAppleCompanionVersion`.
+Update the pin in `website/docs/platforms/support-matrix.md` by hand. Sync fails
+if a pinned bundle is no longer published or the tag moves backwards. It only
+reports new targets, which need a `StableDiffusionBundleSpec` and a
+`stableDiffusionBundleForNativeBundle` mapping by hand.
 
 `sync_stable_diffusion_bindings.py` downloads the pinned `linux-x64` archive
 (or takes `--archive`), checks it against the pin, stages
