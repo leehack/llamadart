@@ -188,10 +188,12 @@ request. Each step decodes either a prompt chunk for one sequence or one token
 per generating sequence. The step samples or reads log-probabilities by batch
 index before yielding, since the next decode replaces the logits.
 
-Slot admission calls guarded synchronize before reading or updating KV. The
-sequence removal is unguarded and runs in the same synchronous section,
+Slot admission and failed-slot cleanup call guarded synchronize before updating
+KV. Sequence removal is unguarded and runs in the same synchronous section,
 inside the settle window. A failed partial removal falls back to clearing the
-same sequence. A caught decode exception leaves the context free-only and the
+same sequence. A sampler or post-processing error clears that request's
+sequence and leaves other requests running when the context and vocabulary
+remain usable. A caught decode exception leaves the context free-only and the
 scheduler ends all its streams with the error.
 
 Disposal cancels the scheduler and waits for every active response before

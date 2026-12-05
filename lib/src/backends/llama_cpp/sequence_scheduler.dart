@@ -124,13 +124,15 @@ final class _SequenceScheduler {
   void _dropCancelled(List<_ScheduledGeneration> generations) {
     for (final generation in generations.toList()) {
       if (_stopping || generation.cancelled) {
-        generation.run.stopWithoutLimit();
-        if (!generation.abandoned &&
-            generation.slot != null &&
-            generation.run.currentPosition < generation.promptLength) {
-          _rememberPrompt(generation);
-        }
-        _finish(generation);
+        _postProcess(generation, () {
+          generation.run.stopWithoutLimit();
+          if (!generation.abandoned &&
+              generation.slot != null &&
+              generation.run.currentPosition < generation.promptLength) {
+            _rememberPrompt(generation);
+          }
+          _finish(generation);
+        });
       }
     }
   }
@@ -152,22 +154,13 @@ final class _SequenceScheduler {
       final sequence = generation.slot!;
       sequence.invalidatePromptCache();
 
-      // Refresh the exit-teardown settle window before reading or editing KV.
-      _calls.synchronize(context.pointer);
-      final memory = llama_get_memory(context.pointer);
-      if (memory == nullptr) {
-        throw LlamaContextException('Parallel generation requires KV memory.');
-      }
+      final memory = _sequenceMemory();
       var retained = bestPrefix == generation.promptLength ? 0 : bestPrefix;
       if (retained > 0 &&
           !llama_memory_seq_rm(memory, sequence.id, retained, -1)) {
         retained = 0;
       }
-      if (retained == 0 && !llama_memory_seq_rm(memory, sequence.id, -1, -1)) {
-        throw LlamaContextException(
-          'Failed to clear KV for generation sequence ${sequence.id}.',
-        );
-      }
+      if (retained == 0) _clearSequence(memory, sequence.id);
       generation.cached = retained;
       generation.run.currentPosition = retained;
     }
@@ -207,12 +200,14 @@ final class _SequenceScheduler {
     run.currentPosition = last;
     generation.promptEvaluated += count;
     if (finalChunk) {
-      _rememberPrompt(generation);
-      if (generation.prefillOnly) {
-        _finish(generation);
-      } else {
-        _sample(generation, count - 1);
-      }
+      _postProcess(generation, () {
+        _rememberPrompt(generation);
+        if (generation.prefillOnly) {
+          _finish(generation);
+        } else {
+          _sample(generation, count - 1);
+        }
+      });
     }
   }
 
@@ -240,14 +235,16 @@ final class _SequenceScheduler {
     final elapsed = tick.elapsedMicroseconds;
     for (final (index, generation) in generations.indexed) {
       generation.evalMicros += elapsed;
-      if (status == 0) {
-        generation.run.currentPosition++;
-        _sample(generation, index);
-      } else {
-        generation.slot!.invalidatePromptCache();
-        generation.run.stopWithoutLimit();
-        _finish(generation);
-      }
+      _postProcess(generation, () {
+        if (status == 0) {
+          generation.run.currentPosition++;
+          _sample(generation, index);
+        } else {
+          generation.slot!.invalidatePromptCache();
+          generation.run.stopWithoutLimit();
+          _finish(generation);
+        }
+      });
     }
   }
 
@@ -291,8 +288,6 @@ final class _SequenceScheduler {
   }
 
   void _finish(_ScheduledGeneration generation) {
-    _pending.remove(generation);
-    _active.remove(generation);
     if (!generation.abandoned) {
       final tail = generation.run.finish();
       if (tail.isNotEmpty) generation.output.add(tail);
@@ -314,7 +309,46 @@ final class _SequenceScheduler {
       context.lastPerfSampleMs = generation.run.sampleMicros / 1000.0;
       context.performanceAvailable = true;
     }
+    _pending.remove(generation);
+    _active.remove(generation);
     unawaited(generation.output.close());
+  }
+
+  void _postProcess(_ScheduledGeneration generation, void Function() action) {
+    try {
+      action();
+    } catch (error, stack) {
+      try {
+        _calls.failures.ensureUsable(context.pointer, 'This context');
+        _calls.failures.ensureUsable(generation.run.vocab, 'This model');
+      } on LlamaStateException {
+        Error.throwWithStackTrace(error, stack);
+      }
+      final sequence = generation.slot;
+      if (sequence != null) {
+        sequence.invalidatePromptCache();
+        _clearSequence(_sequenceMemory(), sequence.id);
+      }
+      _fail(generation, error, stack);
+    }
+  }
+
+  llama_memory_t _sequenceMemory() {
+    // Refresh the exit-teardown settle window before reading or editing KV.
+    _calls.synchronize(context.pointer);
+    final memory = llama_get_memory(context.pointer);
+    if (memory == nullptr) {
+      throw LlamaContextException('Parallel generation requires KV memory.');
+    }
+    return memory;
+  }
+
+  void _clearSequence(llama_memory_t memory, int id) {
+    if (!llama_memory_seq_rm(memory, id, -1, -1)) {
+      throw LlamaContextException(
+        'Failed to clear KV for generation sequence $id.',
+      );
+    }
   }
 
   void _fail(
