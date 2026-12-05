@@ -15,6 +15,9 @@ ACQUISITION = 'was not acquired by Runner'
 WORKFLOWS = {
     '.github/workflows/ci.yml': ('ci.yml', 'Test Linux & Web (with Coverage)'),
     '.github/workflows/main_macos.yml': ('main_macos.yml', 'Main macOS result'),
+    '.github/workflows/validation_bundles.yml': (
+        'validation_bundles.yml', 'Validation bundle result',
+    ),
 }
 
 
@@ -24,13 +27,25 @@ def run_skip_reason(run):
     if not 1 <= run['run_attempt'] < MAX_ATTEMPT:
         return 'attempt outside retry budget'
     workflow = WORKFLOWS.get(run['path'])
-    if workflow is None or run['event'] not in ('pull_request', 'push', 'schedule'):
+    if workflow is None:
+        return 'workflow or event is ineligible'
+    event = run['event']
+    allowed_events = (
+        ('pull_request', 'push') if workflow[0] == 'validation_bundles.yml'
+        else ('pull_request', 'push', 'schedule')
+    )
+    if event not in allowed_events:
         return 'workflow or event is ineligible'
     if workflow[0] == 'main_macos.yml' and (
-        run['head_branch'] != 'main' or run['event'] not in ('push', 'schedule')
+        run['head_branch'] != 'main' or event not in ('push', 'schedule')
     ):
         return 'Main macOS run is outside main'
-    if run['event'] == 'pull_request' and not re.fullmatch(r'[0-9a-f]{40}', run['head_sha']):
+    if workflow[0] == 'validation_bundles.yml' and event == 'push' and not (
+        run['head_branch'] == 'main'
+        or re.fullmatch(r'release/[0-9]+\.[0-9]+\.x', run['head_branch'] or '')
+    ):
+        return 'Validation bundles push is outside main or a patch release branch'
+    if event == 'pull_request' and not re.fullmatch(r'[0-9a-f]{40}', run['head_sha']):
         return 'invalid PR run head'
     return None
 

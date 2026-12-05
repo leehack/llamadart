@@ -1,13 +1,16 @@
 import 'manifest.dart';
 
-/// Platform adapter for a hash-verified, same-process native dispatch probe.
-abstract interface class NpuExecutionMonitor {
+/// Installed and hash-verified native dispatch inputs.
+abstract interface class NpuDispatchHost {
   /// Installed, read-only Android native library directory.
   String get dispatchDirectory;
 
   /// Non-secret vendor, device and library identities recorded with every run.
   Map<String, dynamic> get identity;
+}
 
+/// Platform adapter for a hash-verified, same-process native dispatch probe.
+abstract interface class NpuExecutionMonitor implements NpuDispatchHost {
   /// Schema, sync started/completed/failed, async submitted/failed, in-flight.
   List<int> snapshot();
 }
@@ -48,6 +51,36 @@ Map<String, dynamic> npuGenerationEvidence(List<int> before, List<int> after) {
     'reason': verified
         ? 'Completed synchronous vendor calls during this generation; CPU partition coverage unknown'
         : 'Missing, reset, failed, in-flight or async-only execution proof',
+  };
+}
+
+/// Records terminal placement and distinguishes a requested abort from proof.
+Map<String, dynamic> npuPlacementEvidence({
+  required String compatibility,
+  required String engine,
+  required String turn,
+  required bool cancelRequested,
+}) {
+  final admitted = compatibility == 'compatible' && engine == 'admitted';
+  final verified = admitted && turn == 'participated';
+  final consistent =
+      verified || (admitted && turn == 'aborted' && cancelRequested);
+  return {
+    'schema_version': 1,
+    'abi': 1,
+    'compatibility': compatibility,
+    'engine': engine,
+    'turn': turn,
+    'verified': verified,
+    'consistent': consistent,
+    'placement': verified
+        ? 'npu_participation_cpu_partitions_unknown'
+        : 'unverified',
+    'reason': verified
+        ? 'Completed turn observed NPU participation; CPU partition coverage unknown'
+        : consistent
+        ? 'Requested cancellation aborted an admitted NPU turn'
+        : 'Missing or unsuccessful terminal NPU placement evidence',
   };
 }
 

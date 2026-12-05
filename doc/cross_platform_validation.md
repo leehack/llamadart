@@ -547,7 +547,10 @@ it does not export supplied local paths. Exit 1 and `status: NOT_RUN` remain
 intentional even when `inputs_verified: true`: file integrity is not native
 execution or qualification. It creates no remote resources and uses no quota.
 
-The kit contains flat regular library files and `npu-kit.json` with schema 1,
+The legacy builds require LiteRT-LM `0.17.0-6`. Imported legacy receipts
+continue to match the kit against the runtime recorded in each receipt.
+
+The legacy kit contains flat regular library files and `npu-kit.json` with schema 1,
 `target`, `runtime_tag`, `litert_revision`, `dispatch_header_sha256`, and a
 `libraries` map from basename to `sha256`/`bytes`. Host libraries must be
 AArch64 ELF64; the Qualcomm V75 skeleton is Hexagon ELF32. The lock includes
@@ -573,7 +576,7 @@ vendor calls and exports lifetime counters for synchronous completions/failures,
 async submissions/failures and synchronous calls in flight. Async submission is
 not completion; positive counts establish some NPU work, never all-NPU placement.
 
-The builder stages the model as an uncompressed APK asset and the verified kit
+The legacy builder stages the model as an uncompressed APK asset and the verified kit
 as extracted native libraries. The final APK checker streams every model/library
 entry and rechecks sizes/hashes; remote upload repeats this check. The Android
 host checks `Build.SOC_MODEL`, API and ABI before loading, checks installed library
@@ -624,7 +627,7 @@ explicit thinking-disable setting is not reused. The public NPU path runs the
 14-case quick chat inventory, including Unicode tokenization, raw/history,
 cancel/control/recovery, one-token limit and missing-model recovery.
 
-Every generation records before/after probe counters. The reporter recomputes
+The legacy `dispatch_probe` mode records before/after probe counters for each generation. The reporter recomputes
 deltas and rejects absent, reset, failed, in-flight or async-only proof. Positive
 proof means **NPU participation; CPU partition coverage unknown**, never all-NPU.
 Native controls are labelled separately and do not qualify the public Dart path.
@@ -649,6 +652,66 @@ generation fixture and aggregate paired-control qualification remain future
 work; the existing Qwen CPU retry is not a matched Gemma control. A per-run green
 report is not completion of the full NPU pack. The `validation-harness` row covers
 the model-free identity/proof/input checks and APK tampering tests.
+
+### Tensor G6 placement validation
+
+`npu-tensor-g6` locks Gemma 4 E2B IT for Tensor G6, Android API 37 or newer,
+arm64-v8a and LiteRT-LM `0.20.0-2`. Use the model
+`gemma-4-E2B-it_Google_Tensor_G6.litertlm` at revision
+`2e12bfd869b2962984f97a1f2a26807316d534cc` (3,453,960,202 bytes) and the SHA-256
+in the profile. Context 4096, four threads and the 32-token cap are the inputs
+for the first hardware run. The pack uses the public API with thinking off by
+default.
+
+Prepare the Tensor kit locally:
+
+1. Download the Google Maven AAR
+   `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1`.
+   Verify its 689,114-byte size and SHA-256
+   `944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7`.
+2. Extract `jni/arm64-v8a/libLiteRtDispatch_GoogleTensor.so` as a regular file
+   in the kit directory. Verify SHA-256
+   `c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b`.
+   Add the AAR's `LICENSE` and `THIRD_PARTY_NOTICE.txt` as `license-LICENSE`
+   and `license-THIRD_PARTY_NOTICE.txt`.
+3. Write `npu-kit.json` with `schema_version: 1`, `target: Google_Tensor_G6`,
+   the four fields from the profile's `npu_target.kit_lock`, and a
+   `libraries` map with the dispatcher basename and its `sha256` and `bytes`.
+   The dispatcher is the only shared library in this kit.
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario android-litert-npu-tensor-g6 \
+  --dry-run --device <adb-serial> --model-path <locked-model> --kit <audited-kit>
+```
+
+The preview can run without the kit, model or device and prints placeholders
+for omitted inputs. Use a fresh output directory and confirm
+`inputs_verified: true` in the preflight report before starting the build.
+Build, install and run the matched chat-app instrumentation pair on the exact
+device. The APK contains the dispatcher and profile lock. The builder puts
+the model in the verified `staged-model.litertlm` sidecar. Instrumentation
+copies it from the shell staging file into
+`Context.filesDir/validation/models/<sha256>/<pid>/<filename>`. The host
+checks the path, size and digest before loading. The profile requires local
+instrumentation and refuses Firebase and the direct native C API. Pull the
+new run journal and perform the two printed staging cleanup commands even
+after a failed run.
+
+`placement_abi_1` records the public load report's latest-send observation
+after each generation. The report has no turn ID. Use the observation written
+by the runner on the same generation record. The importer recomputes
+participation from `compatible`, `admitted` and `participated`. It accepts an
+`aborted` observation as consistent only for a compatible, admitted turn with
+a recorded cancellation request. Every case still needs a participated
+generation, and every expected generation must be consistent. A passing
+report establishes **NPU participation; CPU partition coverage unknown**.
+
+Physical execution is `NOT_RUN`. In the first device pass for
+[#2451](https://github.com/leehack/llamadart/issues/2451), run the
+staged-model integrity control with a disposable copy containing one altered
+byte and the original size and expected digest. Expect
+`NPU model integrity failed` before inference. Clean the staged copies between
+the negative and positive runs.
 
 ## Build and run
 
@@ -2681,6 +2744,25 @@ vary with the C++ standard library. The new cases are omitted outside the
 locked native CPU profile. Use the
 [Catalog 15 local command](#catalog-15-sampler-controls) to run all cases and
 reimport the resulting journal.
+
+## Catalog 22: sampler control discrimination
+
+Catalog 22 upgrades G02–G05 to case version 2 on the locked Stories15M CPU
+profile. Catalogs 15–21 retain their original case evidence and fixture hashes.
+
+| Case | Required proof |
+| --- | --- |
+| `G02.min_p` | At temperature 1.5, Min-P 0.2 repeats for seeds 1–4 and differs from both Min-P 1.0 (greedy) and unfiltered sampling for at least one of those same seeds. |
+| `G03.repeat_penalty` | Repeat penalty 1.5 produces the locked 12-token sequence twice. The unpenalized request matches the G06 greedy baseline. |
+| `G04.presence_penalty` | Presence penalty 2.0 produces a separate locked 12-token sequence twice. The unpenalized request matches the G06 greedy baseline, and the presence and frequency sequences differ at token 12. |
+| `G05.thinking_budget` | Budgets 0 and 4 preserve their locked greedy prefixes. Each prefix is followed immediately by one ASCII space and `Time is up.</think>`. |
+
+The G03 and G04 token IDs match upstream `llama-server` at
+`171527522610996f5f0acf12334e185156ca8f44` with the same raw prompt and sampler
+settings. Use the [local command](#catalog-15-sampler-controls) for Stories15M
+CPU and keep the journal with the report. Seeded comparisons apply within a
+single host. G05 covers explicit raw-prompt tags. Template-derived tags,
+accelerators and other models require separate evidence.
 
 ## Android Vulkan embedding performance (#1304)
 

@@ -54,5 +54,24 @@ class NpuApkTest(unittest.TestCase):
         with self.assertRaises(ValueError): verify(self.apk, self.profile, self.kit)
 
 
+    def test_app_private_stage_keeps_model_out_and_verifies_dispatcher(self):
+        self.profile["npu_target"]["model_delivery"] = "app_private_stage"
+        self.files["assets/llamadart_npu/profile.json"] = json.dumps(self.profile).encode()
+        del self.files["assets/llamadart_npu/model.litertlm"]
+        self.write()
+        verify(self.apk, self.profile, self.kit)
+
+        self.files["assets/llamadart_npu/renamed.litertlm"] = b"model"
+        self.write()
+        with self.assertRaisesRegex(ValueError, "contains a model"):
+            verify(self.apk, self.profile, self.kit)
+        del self.files["assets/llamadart_npu/renamed.litertlm"]
+
+        self.files["lib/arm64-v8a/libLiteRtDispatch_Test.so"] = b"Library"
+        self.write()
+        with self.assertRaisesRegex(ValueError, "hash differs"):
+            verify(self.apk, self.profile, self.kit)
+
+
 if __name__ == "__main__":
     unittest.main()

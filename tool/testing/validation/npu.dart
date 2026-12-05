@@ -4,13 +4,31 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+// ignore: avoid_relative_lib_imports
+import '../../../packages/llamadart_validation/lib/src/npu_profile_policy.dart';
+
 import 'process.dart';
 
-/// The native release and its actual LiteRT dependency, not the LiteRT-LM tag.
-const npuRuntimeTag = '0.17.0-6';
-const npuLiteRtRevision = '9fe5be45564c868408e6514c8aabb83e211a0911';
-const npuDispatchHeaderHash =
-    '11dd4d98bd084157ac987b1ee1951f3f96e2b3ca6b51a27c10e645686bf0e3ee';
+// ignore: avoid_relative_lib_imports
+export '../../../packages/llamadart_validation/lib/src/npu_profile_policy.dart';
+
+const tensorG6NpuProfile = 'npu-tensor-g6';
+const tensorG6NpuScenario = 'android-litert-npu-tensor-g6';
+
+final class LocalNpuDeliveryRequired extends StateError {
+  LocalNpuDeliveryRequired()
+    : super(
+        'App-private NPU model staging requires the local $tensorG6NpuScenario scenario.',
+      );
+}
+
+void requireRemoteNpuDelivery(Map profile, String remoteTarget) {
+  if (remoteTarget.startsWith('firebase-') &&
+      profile['backend'] == 'npu' &&
+      npuModelDelivery(profile['npu_target'] as Map) == appPrivateStage) {
+    throw LocalNpuDeliveryRequired();
+  }
+}
 
 /// Requires locally supplied gated models and verified Android NPU kits, and
 /// keeps `webgpu` profiles to Web bundles and Web decision bundles to WebGPU.
@@ -56,7 +74,7 @@ void requireExecutableValidationProfile(
 }
 
 /// Stages only verified inputs for the opt-in Android build. No credentials or
-/// downloads are involved; models are streamed from APK assets on the device.
+/// downloads are involved. APK assets are used for legacy profiles only.
 Future<Map<String, dynamic>> stageNpuAndroid(
   String root,
   String profileId,
@@ -85,7 +103,10 @@ Future<Map<String, dynamic>> stageNpuAndroid(
   );
   final profile = jsonDecode(profileFile.readAsStringSync()) as Map;
   profileFile.copySync(p.join(assets.path, 'profile.json'));
-  File(model!).copySync(p.join(assets.path, 'model.litertlm'));
+  final modelDelivery = report['model_delivery'];
+  if (modelDelivery == apkAsset) {
+    File(model!).copySync(p.join(assets.path, 'model.litertlm'));
+  }
   File(
     p.join(kit!, 'npu-kit.json'),
   ).copySync(p.join(assets.path, 'npu-kit.json'));
@@ -97,27 +118,30 @@ Future<Map<String, dynamic>> stageNpuAndroid(
       file.copySync(p.join(assets.path, p.basename(file.path)));
     }
   }
-  final systemLibrary = profileId == 'npu-qualcomm-sm8650'
-      ? 'libcdsprpc.so'
-      : 'libedgetpu_litert.so';
+  final systemLibraries = switch (profileId) {
+    'npu-qualcomm-sm8650' => ['libcdsprpc.so'],
+    tensorG6NpuProfile => ['libedgetpu_litert.so', 'libedgetpu_util.so'],
+    _ => ['libedgetpu_litert.so'],
+  };
   final original = File(
     p.join(root, 'example/chat_app/android/app/src/main/AndroidManifest.xml'),
   ).readAsStringSync();
   File(p.join(stage.path, 'AndroidManifest.xml')).writeAsStringSync(
     original.replaceFirst(
       '</application>',
-      '<uses-native-library android:name="$systemLibrary" android:required="false"/>\n    </application>',
+      '${systemLibraries.map((name) => '<uses-native-library android:name="$name" android:required="false"/>').join('\n        ')}\n    </application>',
     ),
   );
   return {
     'schema_version': 1,
     'model_sha256': (profile['model'] as Map)['sha256'],
     'device_model': (profile['npu_target'] as Map)['firebase_model'],
-    'runtime_tag': npuRuntimeTag,
+    'runtime_tag': report['runtime_tag'],
+    if (modelDelivery == appPrivateStage) 'model_delivery': modelDelivery,
   };
 }
 
-/// Rechecks embedded model and libraries in final APKs, including before upload.
+/// Rechecks final APK library hashes and model delivery, including before upload.
 Future<void> verifyNpuApks(
   String root,
   Directory bundle, {
@@ -147,7 +171,11 @@ Future<Map<String, dynamic>> inspectNpuInputs(
   String? modelPath,
   String? kitPath,
 }) async {
-  if (!const ['npu-qualcomm-sm8650', 'npu-tensor-g5'].contains(profileId)) {
+  if (!const [
+    'npu-qualcomm-sm8650',
+    'npu-tensor-g5',
+    tensorG6NpuProfile,
+  ].contains(profileId)) {
     throw const FormatException('Select a locked NPU profile');
   }
   final profile =
@@ -163,6 +191,9 @@ Future<Map<String, dynamic>> inspectNpuInputs(
           as Map<String, dynamic>;
   final target = profile['npu_target'] as Map<String, dynamic>;
   final model = profile['model'] as Map<String, dynamic>;
+  final evidence = npuEvidenceKind(target);
+  final modelDelivery = npuModelDelivery(target);
+  final lockedRuntime = npuLockedRuntimeTag(target);
   final checks = <Map<String, dynamic>>[];
   void check(String id, bool pass, String reason) => checks.add({
     'id': id,
@@ -177,8 +208,8 @@ Future<Map<String, dynamic>> inspectNpuInputs(
   ).firstMatch(pins)?.group(1);
   check(
     'runtime_pin',
-    tag == npuRuntimeTag,
-    tag == npuRuntimeTag
+    tag == lockedRuntime,
+    tag == lockedRuntime
         ? 'Runtime matches the audited LiteRT dependency'
         : 'Runtime pin changed; resolve and audit its LiteRT dependency again',
   );
@@ -196,16 +227,16 @@ Future<Map<String, dynamic>> inspectNpuInputs(
     }
   }
   final identityMatches =
-      kit?['schema_version'] == 1 &&
-      kit?['target'] == target['soc'] &&
-      kit?['runtime_tag'] == npuRuntimeTag &&
-      kit?['litert_revision'] == npuLiteRtRevision &&
-      kit?['dispatch_header_sha256'] == npuDispatchHeaderHash;
+      kit != null &&
+      kit['schema_version'] == 1 &&
+      npuKitIdentityMatches(target, kit, runtimeTag: lockedRuntime);
   check(
     'kit_identity',
     identityMatches,
-    'Kit must bind the compiled SoC, runtime tag and exact LiteRT source/header; '
-        'matching an API version string alone is insufficient',
+    evidence == placementAbi1
+        ? 'Kit must match the compiled SoC and the profile kit lock'
+        : 'Kit must bind the compiled SoC, runtime tag and exact LiteRT source/header; '
+              'matching an API version string alone is insufficient',
   );
   final inventory = kit?['libraries'];
   final libraries = inventory is Map ? inventory : const {};
@@ -287,8 +318,12 @@ Future<Map<String, dynamic>> inspectNpuInputs(
     'target': target['soc'],
     'model': model,
     'runtime_tag': tag,
-    'litert_revision': npuLiteRtRevision,
-    'dispatch_header_sha256': npuDispatchHeaderHash,
+    'evidence': evidence,
+    'model_delivery': modelDelivery,
+    if (evidence == dispatchProbe) ...{
+      'litert_revision': npuLiteRtRevision,
+      'dispatch_header_sha256': npuDispatchHeaderHash,
+    },
     'checks': checks,
     'libraries': libraryEvidence,
     'inputs_verified': checks.every((check) => check['status'] == 'PASS'),
@@ -298,7 +333,10 @@ Future<Map<String, dynamic>> inspectNpuInputs(
     'remaining': [
       'Inspect final APK dependencies, licenses and sandbox-accessible model delivery',
       'Check on-device Build.SOC_MODEL, ABI and API level before native load',
-      'Run installed-app direct-native reference and public Dart NPU bundles separately',
+      if (evidence == dispatchProbe)
+        'Run installed-app direct-native reference and public Dart NPU bundles separately'
+      else
+        'Run the local $tensorG6NpuScenario public API validation and grade terminal placement',
       'Require per-generation completed NPU execution evidence; selector and async submission do not qualify',
     ],
   };

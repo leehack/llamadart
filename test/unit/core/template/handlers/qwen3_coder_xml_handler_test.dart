@@ -9,6 +9,7 @@ import 'package:llamadart/src/core/template/chat_parse_result.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/qwen3_coder_xml_handler.dart';
 import 'package:llamadart/src/core/template/template_internal_metadata.dart';
+import 'package:llamadart/src/core/template/thinking_utils.dart';
 import 'package:test/test.dart';
 
 import '../../../../support/gbnf_recognizer.dart';
@@ -18,6 +19,24 @@ void main() {
   _enumGrammarTests();
   _stringOrIntegerValueTests();
   _valueEndCollisionTests();
+
+  test('keeps a template-closed thought with no trailing newline', () {
+    final rendered = Qwen3CoderXmlHandler().render(
+      templateSource: '<|im_start|>assistant\n<think></think>',
+      messages: const [],
+      metadata: const {},
+      enableThinking: false,
+    );
+    expect(rendered.prompt, '<|im_start|>assistant\n<think></think>');
+    expect(rendered.thinkingForcedOpen, isFalse);
+    expect(thinkingForcedClosedOf(rendered), isTrue);
+    final parsed = ChatTemplateEngine.parseRendered(
+      rendered,
+      '<think>Literal tags</think>',
+    );
+    expect(parsed.content, '<think>Literal tags</think>');
+    expect(parsed.reasoningContent, isNull);
+  });
 
   test('Qwen3CoderXmlHandler parses qwen XML tool calls', () {
     final handler = Qwen3CoderXmlHandler();

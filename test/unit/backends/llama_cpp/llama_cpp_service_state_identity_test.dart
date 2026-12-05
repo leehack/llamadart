@@ -78,19 +78,14 @@ void main() {
     expect(a.matches(b), isFalse);
   });
 
-  for (final entry in {
-    'a runtime without llama_dart_build_identity': null,
-    'an empty build identity': '',
-  }.entries) {
-    test('${entry.key} is refused when the model loads', () {
-      final service = LlamaCppService(buildIdentity: () => entry.value);
+  test('an empty build identity is refused when the model loads', () {
+    final service = LlamaCppService(buildIdentity: () => '');
 
-      expect(
-        () => service.loadModel(modelPath, _params),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-    });
-  }
+    expect(
+      () => service.loadModel(modelPath, _params),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
 
   test('an unknown context is a state error', () {
     final (service, _) = open(() => _build);

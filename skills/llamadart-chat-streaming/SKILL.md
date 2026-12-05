@@ -42,9 +42,9 @@ modalities and speculative strategies before offering them.
   none/parsing-disabled output stays literal.
 
 - Pick the entry point by who owns history:
-  - `ChatSession.create(parts)` for multi-turn chat. It applies the system
-    prompt, appends user and assistant turns, and trims the oldest turns to fit
-    `maxContextTokens` (default: the loaded context size).
+  - `ChatSession.create(parts)` applies the system prompt, appends both turns
+    and trims history to `maxContextTokens` (default: `engine.getContextSize()`).
+    With partitioned llama.cpp KV, the default is the native per-sequence size.
   - `engine.create(messages)` when the app owns the transcript (servers,
     one-shot tasks, edited or persisted histories). Pass the full message list
     every call and append the assistant reply yourself.
@@ -242,8 +242,7 @@ modalities and speculative strategies before offering them.
   temperature. It throws `LlamaArgumentException` if no finite candidate is guaranteed.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
 - Native llama.cpp checks candidates progressively for eligible strict grammars
-  with >= 131,072 vocab tokens (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw
-  grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
+  across vocabulary sizes (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
   it checks the highest-logit candidate at any `topK` before progressive
   fallback. Stochastic requests with `topK` `1..128` and/or `topP` in `(0, 1)`
   (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
@@ -269,11 +268,11 @@ modalities and speculative strategies before offering them.
   honor `ignoreEos` and `logitBias`. A tool-call grammar (any `ToolChoice` but
   `none`), a `responseFormat` grammar or a non-empty `grammar` throws
   `LlamaUnsupportedException`.
-- Chat usage is optional and appears on the final chunk. For raw text, token
-  prompts and infill, read `rawGenerationUsage(stream)` after the original stream
-  ends, or `(await task.done).usage` for `generateTask`. A clean backend end
-  can report partial usage after engine cancellation. Early subscription
-  cancellation, failure and missing backend counters yield null.
+- Read optional `usage` on the final chat chunk, `rawGenerationUsage(stream)` after raw text, token prompt or infill EOF,
+  or `(await task.done).usage` for `generateTask`. Engine cancellation can preserve partial usage after backend EOF.
+  Early subscription cancellation, failure and missing backend counters yield null.
+- Native LiteRT-LM `v0.20.1` counts rendered history and excludes native end sequences. TTFT measures the first streamed
+  text. Cached prompt counts are unavailable. LiteRT-LM Web returns null usage.
 - `chunk.model` is the last path segment of the model source (`qwen.gguf`),
   without directories or hosts, or `llama_model`. Compare it with the file
   name, and set your own model id on OpenAI-compatible responses: a URL whose

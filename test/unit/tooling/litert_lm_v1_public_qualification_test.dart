@@ -18,7 +18,7 @@ import '../../support/suite_system_temp.dart';
 void main() {
   useSuiteSystemTemp();
   late Directory directory;
-  late String script, dispatchScript, core;
+  late String script, dispatchScript, core, taggedFixture;
   late File model, manifest, chat, speech;
   late DynamicLibrary library;
   String hash(File file) => sha256.convert(file.readAsBytesSync()).toString();
@@ -46,6 +46,17 @@ void main() {
       core,
     ]);
     expect(built.exitCode, 0, reason: '${built.stderr}');
+    taggedFixture = '${directory.path}/tagged-$coreName';
+    final taggedBuilt = await Process.run('cc', [
+      '-shared',
+      '-fPIC',
+      '-pthread',
+      '-DFIXTURE_TAGGED_SETTINGS',
+      'test/fixtures/litert_lm/c_api_v1_public_dispatch.c',
+      '-o',
+      taggedFixture,
+    ]);
+    expect(taggedBuilt.exitCode, 0, reason: '${taggedBuilt.stderr}');
     final stub = File('${directory.path}/companion.c')
       ..writeAsStringSync('int fixture_companion_stub(void) { return 1; }\n');
     final stubLibrary = '${directory.path}/stub.bin';
@@ -107,16 +118,7 @@ void main() {
         final tagged = Directory('${directory.path}/tagged-$route')
           ..createSync();
         final taggedCore = '${tagged.path}/${File(core).uri.pathSegments.last}';
-        final built = await Process.run('cc', [
-          '-shared',
-          '-fPIC',
-          '-pthread',
-          '-DFIXTURE_TAGGED_SETTINGS',
-          'test/fixtures/litert_lm/c_api_v1_public_dispatch.c',
-          '-o',
-          taggedCore,
-        ]);
-        expect(built.exitCode, 0, reason: '${built.stderr}');
+        File(taggedFixture).copySync(taggedCore);
         for (final name in liteRtLmRequiredLibrariesForAbi(Abi.current())) {
           if (name != File(core).uri.pathSegments.last) {
             File('${directory.path}/$name').copySync('${tagged.path}/$name');

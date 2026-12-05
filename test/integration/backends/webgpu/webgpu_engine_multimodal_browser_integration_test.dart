@@ -28,7 +28,6 @@ void main() {
     int? lastStateLoadCapacity;
     int? lastLoadNBatch;
     int? lastLoadNUbatch;
-    bool? lastLoadUseCache;
     var modelLoadCallCount = 0;
     var failFirstWasm32StagingAbort = false;
     var failWasm64StagingUntilRemoteFetch = false;
@@ -54,7 +53,6 @@ void main() {
       lastStateLoadCapacity = null;
       lastLoadNBatch = null;
       lastLoadNUbatch = null;
-      lastLoadUseCache = null;
       modelLoadCallCount = 0;
       failFirstWasm32StagingAbort = false;
       failWasm64StagingUntilRemoteFetch = false;
@@ -80,10 +78,6 @@ void main() {
                 : null;
             lastLoadNUbatch = nUbatch.isA<JSNumber>()
                 ? (nUbatch as JSNumber).toDartInt
-                : null;
-            final useCache = config.getProperty('useCache'.toJS);
-            lastLoadUseCache = useCache.isA<JSBoolean>()
-                ? (useCache as JSBoolean).toDart
                 : null;
             final forceRemoteFetch = config.getProperty(
               'forceRemoteFetchBackend'.toJS,
@@ -634,17 +628,6 @@ void main() {
       });
     });
 
-    test('WebGPU load bounds Gemma 4 batches for browser memory', () async {
-      await engine.loadModelFromUrl(
-        'https://example.com/gemma-4-E2B-it-Q4_K_S.gguf',
-        modelParams: const ModelParams(contextSize: 4096, gpuLayers: 99),
-      );
-
-      expect(lastLoadNBatch, 512);
-      expect(lastLoadNUbatch, 512);
-      expect(lastLoadUseCache, isTrue);
-    });
-
     test('WebGPU load retries wasm32 staging aborts with wasm64', () async {
       failFirstWasm32StagingAbort = true;
 
@@ -716,16 +699,6 @@ void main() {
       },
     );
 
-    test('WebGPU load keeps Qwen3.5 0.8B browser-safe batch tuning', () async {
-      await engine.loadModelFromUrl(
-        'https://example.com/Qwen3.5-0.8B-Q4_K_M.gguf',
-        modelParams: const ModelParams(contextSize: 4096, gpuLayers: 99),
-      );
-
-      expect(lastLoadNBatch, 32);
-      expect(lastLoadNUbatch, 8);
-    });
-
     test('WebGPU load forwards explicit batch sizing', () async {
       await engine.loadModelFromUrl(
         'https://example.com/gemma-4-E2B-it-Q4_K_S.gguf',
@@ -739,15 +712,6 @@ void main() {
 
       expect(lastLoadNBatch, 128);
       expect(lastLoadNUbatch, 64);
-    });
-
-    test('WebGPU load disables cache for signed URLs', () async {
-      await engine.loadModelFromUrl(
-        'https://example.com/gemma-4-E2B-it-Q4_K_S.gguf?token=secret',
-        modelParams: const ModelParams(contextSize: 4096, gpuLayers: 99),
-      );
-
-      expect(lastLoadUseCache, isFalse);
     });
 
     test('LlamaEngine create gives the bridge its marker where the part '

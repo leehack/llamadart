@@ -68,7 +68,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @ead2c0c8',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @52f21903',
   'test/ci/test_stage_genkit_package.py':
       '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
@@ -446,13 +446,6 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
-  'test/unit/tooling/chrome_test_supervisor_test.dart': (
-    reason: 'Its Python tests glob .github/workflows/*.yml.',
-    evidence: {
-      'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
-    },
-    gate: null,
-  ),
   'test/unit/tooling/ci_workflow_selection_test.dart': (
     reason:
         'Passes Markdown paths to the selector and inspects YAML without running preview helpers.',
@@ -460,7 +453,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._ciToolFiles,
       'test/unit/tooling/ci_workflow_selection_test.dart':
-          '.md | AGENTS | CONTRIBUTING | README | doc/ | git checkout | git clone | listSync | website/ @96c99c03',
+          '.md | AGENTS | CONTRIBUTING | README | doc/ | git checkout | git clone | listSync | website/ @0c02ad0a',
     },
     gate: null,
   ),

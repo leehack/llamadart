@@ -18,10 +18,15 @@ import 'runtime_bundle.dart';
 
 const androidStagedModelPayload = 'staged-model.litertlm';
 
+bool _stagesPrivateNpuModel(Map profile) =>
+    profile['backend'] == 'npu' &&
+    npuModelDelivery(profile['npu_target'] as Map) == appPrivateStage;
+
 Map<String, dynamic> _androidStagedModelLock(Map<String, dynamic> profile) {
   final model = profile['model'];
   if (profile['runtime'] != 'litert' ||
-      !const ['cpu', 'gpu', 'auto'].contains(profile['backend']) ||
+      (!const ['cpu', 'gpu', 'auto'].contains(profile['backend']) &&
+          !_stagesPrivateNpuModel(profile)) ||
       model is! Map<String, dynamic> ||
       model['kind'] != 'chat' ||
       model['filename'] is! String ||
@@ -244,7 +249,9 @@ Future<Directory> buildValidationBundle(
       ? imageProfileTestTarget(selectedProfile)
       : 'integration_test/validation_test.dart';
   final npu = selectedProfile['backend'] == 'npu';
-  final stagedModel = target == 'android' && !npu && model != null
+  final privateNpuModel = _stagesPrivateNpuModel(selectedProfile);
+  final stagedModel =
+      target == 'android' && (!npu || privateNpuModel) && model != null
       ? _androidStagedModelLock(selectedProfile)
       : null;
   if (stagedModel != null && internalDiagnosticRunId != null) {
@@ -259,6 +266,11 @@ Future<Directory> buildValidationBundle(
     verifiedAndroidKit:
         npu && target == 'android' && npuKit != null && model != null,
   );
+  if (executionPath == 'native_c_api' &&
+      npu &&
+      npuEvidenceKind(selectedProfile['npu_target'] as Map) == placementAbi1) {
+    throw const FormatException('placement_abi_1 requires public_api');
+  }
   if (!['public_api', 'native_c_api'].contains(executionPath) ||
       (executionPath == 'native_c_api' && !npu)) {
     throw const FormatException('native_c_api requires an Android NPU kit');
@@ -370,9 +382,6 @@ Future<Directory> buildValidationBundle(
     ),
   )..createSync(recursive: true);
   try {
-    if (stagedModel != null) {
-      await _stageAndroidModel(model!, destination, stagedModel);
-    }
     if (npu) {
       final stage = Directory(p.join(scratch.path, 'npu'));
       provenance['npu'] = await stageNpuAndroid(
@@ -383,6 +392,9 @@ Future<Directory> buildValidationBundle(
         stage,
       );
       npuStage = stage.path;
+    }
+    if (stagedModel != null) {
+      await _stageAndroidModel(model!, destination, stagedModel);
     }
     if (target == 'desktop') {
       await command(Platform.resolvedExecutable, ['pub', 'get'], package);
@@ -670,12 +682,18 @@ Future<Directory> buildValidationBundle(
     File(p.join(destination.path, 'RUN.txt')).writeAsStringSync(
       'llamadart validation bundle\nTarget: $target\nSource: $source\n'
       'Desktop: bin/llamadart-validate --profile $profile --environment-file environment.json --out results\n'
-      '${npu
+      '${privateNpuModel
+          ? 'The verified NPU model sidecar requires local Android instrumentation and app-private staging. See $tensorG6NpuScenario.'
+          : npu
           ? 'NPU model and licensed vendor libraries are embedded and SHA256-verified.'
           : stagedModel != null
           ? 'The private model sidecar is SHA256-verified and sent with the instrumentation pair. The interactive app uses the download path.'
           : 'Models are downloaded and SHA256-verified; weights are not in this bundle.'}\n'
-      '${image ? 'Image generation: app.apk plus test.apk (or tests.zip) run $testTarget; there is no qa-app.apk.' : 'Android: install qa-app.apk for interactive use; app.apk plus test.apk are a matched instrumentation pair.'}\n'
+      '${image
+          ? 'Image generation: app.apk plus test.apk (or tests.zip) run $testTarget; there is no qa-app.apk.'
+          : privateNpuModel
+          ? 'Android: install the matched app.apk and test.apk instrumentation pair.'
+          : 'Android: install qa-app.apk for interactive use; app.apk plus test.apk are a matched instrumentation pair.'}\n'
       'iOS: build/sign XCTest on a Mac. Web: serve with required isolation headers.\n',
     );
     await writeBundleManifest(destination, provenance);

@@ -7,7 +7,7 @@ import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 
 void main(List<String> arguments) {
-  final [mode, expected, libraryPath] = arguments;
+  final [expected, libraryPath, ...modes] = arguments;
   final library = DynamicLibrary.open(libraryPath);
   final spy = library.lookupFunction<Int32 Function(), int Function()>(
     'fixture_by_value_calls',
@@ -17,7 +17,7 @@ void main(List<String> arguments) {
   ClassMirror type(String name) =>
       owner.declarations[member(name)]! as ClassMirror;
 
-  Object? attempt() {
+  Object? attempt(String mode) {
     switch (mode) {
       case 'load':
         final directory = Directory.systemTemp.createTempSync('admission-');
@@ -46,38 +46,42 @@ void main(List<String> arguments) {
     throw ArgumentError(mode);
   }
 
-  Object? error;
-  Object? result;
-  try {
-    result = attempt();
-  } catch (caught) {
-    error = caught;
-  }
+  for (final mode in modes) {
+    final callsBefore = spy();
+    Object? error;
+    Object? result;
+    try {
+      result = attempt(mode);
+    } catch (caught) {
+      error = caught;
+    }
+    final calls = spy() - callsBefore;
 
-  if (expected == 'refused') {
-    if (error is! LlamaUnsupportedException ||
-        !error.message.contains('llama.cpp v1.1.1')) {
-      throw StateError('$mode was not refused: $error');
-    }
-    if (spy() != 0) {
-      throw StateError(
-        '$mode made ${spy()} by-value calls on a refused runtime',
-      );
-    }
-  } else {
-    if (error is LlamaUnsupportedException &&
-        error.message.contains('llama.cpp v1.1.1')) {
-      throw StateError('$mode refused an admitted runtime: $error');
-    }
-    // The spy has no mtmd exports and `load` stops at the first missing
-    // backend symbol: both only need to get past admission.
-    final mustProceed = switch (mode) {
-      'dynamic' => result == null,
-      'direct' || 'windows' || 'mtmd-default' => spy() < 1,
-      _ => false,
-    };
-    if (mustProceed) {
-      throw StateError('$mode did not proceed: $error');
+    if (expected == 'refused') {
+      if (error is! LlamaUnsupportedException ||
+          !error.message.contains('llama.cpp v1.1.1')) {
+        throw StateError('$mode was not refused: $error');
+      }
+      if (calls != 0) {
+        throw StateError(
+          '$mode made $calls by-value calls on a refused runtime',
+        );
+      }
+    } else {
+      if (error is LlamaUnsupportedException &&
+          error.message.contains('llama.cpp v1.1.1')) {
+        throw StateError('$mode refused an admitted runtime: $error');
+      }
+      // Load stops at the first missing backend symbol. The mtmd dynamic
+      // library can also stop at missing symbols after passing admission.
+      final didNotProceed = switch (mode) {
+        'dynamic' => result == null,
+        'direct' || 'windows' || 'mtmd-default' => calls < 1,
+        _ => false,
+      };
+      if (didNotProceed) {
+        throw StateError('$mode did not proceed: $error');
+      }
     }
   }
 }

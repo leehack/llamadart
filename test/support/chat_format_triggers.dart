@@ -88,6 +88,10 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
   'gptOss': (format: ChatFormat.gptOss, source: '<|channel|>'),
   'seedOss': (format: ChatFormat.seedOss, source: '<seed:think>'),
   'nemotronV2': (format: ChatFormat.nemotronV2, source: '<SPECIAL_10>'),
+  'apertus15': (
+    format: ChatFormat.apertus15,
+    source: 'You are Apertus 1.5 Omni<|inner_prefix|><|tools_prefix|>',
+  ),
   'apertus': (
     format: ChatFormat.apertus,
     source: '<|system_start|><|tools_prefix|>',
@@ -150,5 +154,9 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
   'mistralNemo': (format: ChatFormat.mistralNemo, source: '[TOOL_CALLS]'),
   'gemma': (format: ChatFormat.gemma, source: '<start_of_turn>'),
   'gemma4': (format: ChatFormat.gemma4, source: '<|turn><turn|>'),
+  'inkling': (
+    format: ChatFormat.inkling,
+    source: '<|message_user|><|content_image|>',
+  ),
   'chatml': (format: ChatFormat.contentOnly, source: '<|im_start|>'),
 };

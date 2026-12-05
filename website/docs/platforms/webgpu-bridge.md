@@ -532,6 +532,10 @@ and may fetch the asset again when one is missing or damaged. Use non-empty
 HTTP(S) file endpoints for prefetch, and keep URLs containing credentials out
 of persistent browser storage.
 
+With assets `v0.1.96+`, the cache query also finds worker-cached models in
+the origin private file system (OPFS). The chat app can recognize those models
+when Cache Storage is unavailable.
+
 After a direct Wasm core abort, further model calls can throw
 `LlamaModelUnloadedException`. Reload the model and any required projector,
 draft model, or LoRA adapters. The worker runtime normally replaces the
@@ -582,9 +586,9 @@ Which repository owns bridge changes:
 ## Older bridge assets
 
 The pinned assets include everything below. This table is for diagnosing a
-page that loads older assets, and the only place this documentation lists
-older asset tags. Where a feature has a capability probe, `llamadart` checks the
-probe, not the tag.
+page that loads older assets, and lists the version that
+introduced each behavior. Where a feature has a capability probe, `llamadart`
+checks the probe.
 
 | Assets | Behavior from this tag | Older assets |
 | --- | --- | --- |
@@ -609,3 +613,4 @@ probe, not the tag.
 | `v0.1.79+` | A worker image or audio `embed` gets 10 minutes per input | Two minutes per request |
 | `v0.1.84+` | A thinking budget keeps a grammar that takes the thought applied (`thinkingBudgetPauseGrammar`) | That combination throws `LlamaUnsupportedException` |
 | `v0.1.85+` | A page without cross-origin isolation rejects the load at once (`CrossOriginIsolationError`); `gpu_unavailable:<reason>` runtime note; 0 GPU layers skip the WebGPU backend | Minutes of init timeout, then a generic error; no reason note; the WebGPU backend is created anyway |
+| `v0.1.89+` | Format-independent model cache queries and cache-aware projector loads | Whole-response Cache Storage lookup and blob URLs for cached projectors |

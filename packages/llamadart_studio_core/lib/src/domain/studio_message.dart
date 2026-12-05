@@ -265,6 +265,9 @@ class StudioTurnMetrics {
     this.reachedTokenLimit = false,
     this.modelName,
     this.backendLabel,
+    this.requestedComputeDevice,
+    this.appliedComputeDevice,
+    this.npuPlacementSummary,
   });
 
   /// Runtime completion tokens, or a fallback count when unavailable.
@@ -294,6 +297,18 @@ class StudioTurnMetrics {
   /// Hardware backend label active when this turn was generated.
   final String? backendLabel;
 
+  /// Device requested at model load, when the runtime reports it.
+  final ComputeDevice? requestedComputeDevice;
+
+  /// Device selected by the runtime. NPU selection alone does not prove execution.
+  final ComputeDevice? appliedComputeDevice;
+
+  /// LiteRT-LM placement observed on the latest send in this turn.
+  ///
+  /// Participation leaves CPU partition coverage unknown. Cancelled turns
+  /// omit this snapshot because the latest report may belong to an earlier send.
+  final LiteRtLmNpuPlacementReport? npuPlacementSummary;
+
   /// Decode throughput in tokens per second.
   double get tokensPerSecond {
     final effectiveMs = decodeElapsedMs > 0 ? decodeElapsedMs : elapsedMs;
@@ -316,11 +331,23 @@ class StudioTurnMetrics {
       'reachedTokenLimit': reachedTokenLimit,
       if (modelName != null) 'modelName': modelName,
       if (backendLabel != null) 'backendLabel': backendLabel,
+      if (requestedComputeDevice case final device?)
+        'requestedComputeDevice': device.name,
+      if (appliedComputeDevice case final device?)
+        'appliedComputeDevice': device.name,
+      if (npuPlacementSummary case final placement?)
+        'npuPlacementSummary': {
+          'compatibility': placement.compatibility.name,
+          'engine': placement.engine.name,
+          'turn': placement.turn.name,
+        },
     };
   }
 
   /// Restores [StudioTurnMetrics] from JSON.
   factory StudioTurnMetrics.fromJson(Map<String, Object?> json) {
+    final placement = json['npuPlacementSummary'];
+    final devices = ComputeDevice.values.asNameMap();
     return StudioTurnMetrics(
       generatedTokens: (json['generatedTokens'] as num?)?.toInt() ?? 0,
       hasRuntimeTokenCount: json['hasRuntimeTokenCount'] == true,
@@ -331,6 +358,24 @@ class StudioTurnMetrics {
       reachedTokenLimit: (json['reachedTokenLimit'] as bool?) ?? false,
       modelName: json['modelName'] as String?,
       backendLabel: json['backendLabel'] as String?,
+      requestedComputeDevice: devices[json['requestedComputeDevice']],
+      appliedComputeDevice: devices[json['appliedComputeDevice']],
+      npuPlacementSummary: placement is Map
+          ? LiteRtLmNpuPlacementReport(
+              compatibility:
+                  LiteRtLmNpuCompatibility.values
+                      .asNameMap()[placement['compatibility']] ??
+                  LiteRtLmNpuCompatibility.unknown,
+              engine:
+                  LiteRtLmNpuEnginePlacement.values
+                      .asNameMap()[placement['engine']] ??
+                  LiteRtLmNpuEnginePlacement.unknown,
+              turn:
+                  LiteRtLmNpuTurnPlacement.values
+                      .asNameMap()[placement['turn']] ??
+                  LiteRtLmNpuTurnPlacement.none,
+            )
+          : null,
     );
   }
 }

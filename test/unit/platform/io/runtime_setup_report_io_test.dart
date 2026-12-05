@@ -9,6 +9,8 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/platform/io/runtime_setup_report_io.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+
 LlamaRuntimeSetupReport _host(String os, String abi) => buildDesktopSetupReport(
   os: os,
   osVersion: '1.2.3',
@@ -19,6 +21,25 @@ LlamaRuntimeSetupReport _host(String os, String abi) => buildDesktopSetupReport(
 );
 
 void main() {
+  late final String doctorSnapshot;
+  late final String packagesOption;
+  setUpAll(() async {
+    doctorSnapshot = await compileDartScript('bin/doctor.dart');
+    packagesOption =
+        '--packages=${File('.dart_tool/package_config.json').absolute.path}';
+  });
+
+  Future<ProcessResult> runDoctor(
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+  }) => Process.run(
+    Platform.resolvedExecutable,
+    ['--disable-dart-dev', packagesOption, doctorSnapshot, ...arguments],
+    workingDirectory: workingDirectory,
+    environment: environment,
+  );
+
   test(
     'published, unavailable and unknown policies cover known desktop ABIs',
     () {
@@ -57,7 +78,7 @@ void main() {
         ]);
         expect(report.runtimes.map((runtime) => runtime.expectedReleaseTag), [
           'v1.1.1-1',
-          'v0.20.0-2',
+          'v0.20.1',
           'v0.4.0-2',
         ]);
         expect(report.dartVersion, '3.13.1');
@@ -120,9 +141,7 @@ void main() {
         'unknown',
       );
 
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
-        File('bin/doctor.dart').absolute.path,
+      final result = await runDoctor([
         '--json',
       ], workingDirectory: directory.path);
       expect(result.exitCode, 0, reason: '${result.stderr}');
@@ -153,9 +172,8 @@ void main() {
     'real CLI VM produces one JSON document with invalid native overrides',
     () async {
       const secret = 'PRIVATE_DOCTOR_CANARY';
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        ['bin/doctor.dart', '--json'],
+      final result = await runDoctor(
+        ['--json'],
         environment: {
           'LLAMADART_NATIVE_LIB_DIR': '/nonexistent/$secret',
           'LLAMADART_BACKEND_MODULE_DIR': r'C:\nonexistent\' + secret,
@@ -183,10 +201,7 @@ void main() {
     ('extra help argument', ['--help', 'SECRET']),
   ]) {
     test('real CLI rejects $name without echoing arguments', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        'bin/doctor.dart',
-        ...args,
-      ]);
+      final result = await runDoctor(args);
       expect(result.exitCode, 64);
       expect(result.stdout, isEmpty);
       expect(result.stderr, 'doctor: invalid arguments. Use --help.\n');
@@ -194,10 +209,7 @@ void main() {
   }
 
   test('real CLI help explains build-hook preparation', () async {
-    final help = await Process.run(Platform.resolvedExecutable, [
-      'bin/doctor.dart',
-      '--help',
-    ]);
+    final help = await runDoctor(['--help']);
     expect(help.exitCode, 0);
     expect(help.stdout, contains('build hook can prepare/download assets'));
   });
@@ -205,9 +217,7 @@ void main() {
   test(
     'real CLI human output states runtime verification is unchecked',
     () async {
-      final human = await Process.run(Platform.resolvedExecutable, [
-        'bin/doctor.dart',
-      ]);
+      final human = await runDoctor([]);
       expect(human.exitCode, 0);
       expect(human.stdout, contains('runtime not verified'));
     },
