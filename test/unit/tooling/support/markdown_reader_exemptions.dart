@@ -80,7 +80,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @767ea083',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @2f8963b1',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
   'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
