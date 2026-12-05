@@ -83,16 +83,21 @@ void main() {
     }
   });
 
-  test('documents the Gemma 4 CPU strict grammar benchmark', () {
+  test('documents the native CPU strict grammar benchmark', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-grammar-sampling',
     );
     expect(row.mode, 'local-only; native CPU');
-    expect(row.command, contains('--scenario ${row.id} --model-path'));
+    expect(
+      row.command,
+      contains('--scenario ${row.id} --model-path <model.gguf>'),
+    );
     expect(row.covers, contains('EOG parity against raw strict grammar'));
+    expect(row.covers, contains('smaller vocabularies'));
     final doc = File('doc/testing_matrix.md').readAsStringSync();
     expect(doc, contains('--scenario ${row.id}'));
     expect(doc, contains('LLAMADART_GRAMMAR_BENCH_JSON'));
+    expect(doc, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
   });
 
   test('documents Gemma 4 MTP smoke with bundled and external drafters', () {

@@ -129,7 +129,7 @@ class SelectionTest(unittest.TestCase):
         cases = (
             ('TOOLS_STATIC', '556472e4b6d67c50f6d957d041d77852059b6c7f9db4a1fd5bc1a4e9e9c63564',
              static, False, False),
-            ('TOOLS_LINUX_VM', '5a2082dcc7456d9b1859c21be6473aae7dd645fd96388c5344309bbb3fb9bde4',
+            ('TOOLS_LINUX_VM', 'b8312397a94f5090403b51e8ce33884c96beb22700461da80097988c22117cd4',
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
@@ -254,7 +254,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '12dc520ceceea2fd07bf6cbecf5c25ec30b57d198c9714b6f928ad7850bfac55',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), 'ae61de0042ede16142f80ff8842e2e371b8d3b74534d5c87cec4c88b68464b54',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
@@ -600,7 +600,6 @@ class SelectionTest(unittest.TestCase):
             },
             # Operator steps are tested as rendered commands and help text.
             'tool/testing/run_local_e2e.dart': {
-                basic + 'test/fixtures/split_local_checkpoint.py',
                 basic + 'test/image_exit_teardown_e2e_test.dart',
             },
         }

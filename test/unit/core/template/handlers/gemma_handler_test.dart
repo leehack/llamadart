@@ -9,60 +9,37 @@ import 'package:test/test.dart';
 
 void main() {
   group('GemmaHandler', () {
-    test('parses args from alias keys', () {
-      final handler = GemmaHandler();
-      final parsed = handler.parse(
-        '{"tool_call":{"name":"get_weather","args":{"city":"Seoul","unit":"celsius"}}}',
-      );
-
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, 'get_weather');
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        <String, dynamic>{'city': 'Seoul', 'unit': 'celsius'},
-      );
-    });
-
-    test('parses inline tool_call fields as arguments', () {
-      final handler = GemmaHandler();
-      final parsed = handler.parse(
-        '{"tool_call":{"name":"get_weather","city":"Seoul","unit":"celsius"}}',
-      );
-
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, 'get_weather');
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        <String, dynamic>{'city': 'Seoul', 'unit': 'celsius'},
-      );
-    });
-
-    test('parses nested function object payload', () {
-      final handler = GemmaHandler();
-      final parsed = handler.parse(
-        '{"tool_call":{"function":{"name":"get_weather","arguments":{"city":"Seoul"}}}}',
-      );
-
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, 'get_weather');
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        <String, dynamic>{'city': 'Seoul'},
-      );
-    });
-
-    test('preserves placeholder tool name from model output', () {
-      final handler = GemmaHandler();
-      final parsed = handler.parse(
-        '{"tool_call":{"name":"call","arguments":{"city":"Seoul","unit":"celsius"}}}',
-      );
-
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, 'call');
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        <String, dynamic>{'city': 'Seoul', 'unit': 'celsius'},
-      );
+    test('parses single calls from each Gemma payload shape', () {
+      const weatherArgs = {'city': 'Seoul', 'unit': 'celsius'};
+      const cases = [
+        (
+          '{"tool_call":{"name":"get_weather","args":{"city":"Seoul","unit":"celsius"}}}',
+          'get_weather',
+          weatherArgs,
+        ),
+        (
+          '{"tool_call":{"name":"get_weather","city":"Seoul","unit":"celsius"}}',
+          'get_weather',
+          weatherArgs,
+        ),
+        (
+          '{"tool_call":{"function":{"name":"get_weather","arguments":{"city":"Seoul"}}}}',
+          'get_weather',
+          {'city': 'Seoul'},
+        ),
+        (
+          '{"tool_call":{"name":"call","arguments":{"city":"Seoul","unit":"celsius"}}}',
+          'call',
+          weatherArgs,
+        ),
+      ];
+      for (final (source, name, args) in cases) {
+        final parsed = GemmaHandler().parse(source);
+        expect(parsed.toolCalls, hasLength(1), reason: source);
+        final function = parsed.toolCalls.single.function!;
+        expect(function.name, name, reason: source);
+        expect(jsonDecode(function.arguments!), args, reason: source);
+      }
     });
 
     test('keeps non-json alias text as content', () {

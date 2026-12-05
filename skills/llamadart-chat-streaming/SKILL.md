@@ -242,8 +242,7 @@ modalities and speculative strategies before offering them.
   temperature. It throws `LlamaArgumentException` if no finite candidate is guaranteed.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
 - Native llama.cpp checks candidates progressively for eligible strict grammars
-  with >= 131,072 vocab tokens (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw
-  grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
+  across vocabulary sizes (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
   it checks the highest-logit candidate at any `topK` before progressive
   fallback. Stochastic requests with `topK` `1..128` and/or `topP` in `(0, 1)`
   (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
@@ -263,17 +262,17 @@ modalities and speculative strategies before offering them.
   non-finite `temp`, `topP`, `minP`, `penalty` or `presencePenalty`, a `penalty`
   outside 0.001-100, a `presencePenalty` outside -100-100, or a positive `temp`
   outside 0.000001-1000000.
-- `GenerationParams(ignoreEos: true)` keeps generating past end-of-generation
-  tokens, until `maxTokens`, the context limit, a stop sequence (including the
-  chat template's own stop strings) or cancellation. Only native llama.cpp
-  applies it (`supportsIgnoreEos`); a tool-call grammar (any `ToolChoice` but
+- `GenerationParams(ignoreEos: true)` suppresses end-of-generation tokens until
+  `maxTokens`, the context limit, a stop sequence (including template stops)
+  or cancellation. On pinned native llama.cpp (`supportsIgnoreEos`), drafts
+  honor `ignoreEos` and `logitBias`. A tool-call grammar (any `ToolChoice` but
   `none`), a `responseFormat` grammar or a non-empty `grammar` throws
   `LlamaUnsupportedException`.
-- Chat usage is optional and appears on the final chunk. For raw text, token
-  prompts and infill, read `rawGenerationUsage(stream)` after the original stream
-  ends, or `(await task.done).usage` for `generateTask`. A clean backend end
-  can report partial usage after engine cancellation. Early subscription
-  cancellation, failure and missing backend counters yield null.
+- Read optional `usage` on the final chat chunk, `rawGenerationUsage(stream)` after raw text, token prompt or infill EOF,
+  or `(await task.done).usage` for `generateTask`. Engine cancellation can preserve partial usage after backend EOF.
+  Early subscription cancellation, failure and missing backend counters yield null.
+- Native LiteRT-LM `v0.20.1` counts rendered history and excludes native end sequences. TTFT measures the first streamed
+  text. Cached prompt counts are unavailable. LiteRT-LM Web returns null usage.
 - `chunk.model` is the last path segment of the model source (`qwen.gguf`),
   without directories or hosts, or `llama_model`. Compare it with the file
   name, and set your own model id on OpenAI-compatible responses: a URL whose
@@ -310,6 +309,7 @@ modalities and speculative strategies before offering them.
   are trivial and accepted. UUID aliases use the same lexical rule as uuid, with
   uppercase hex allowed. Bounded arrays do not require items; their elements can
   be any JSON value. Negative integer maxima reject leading-zero JSON.
+  GBNF and parse count Unicode scalar values for `minLength` and `maxLength`. GBNF `char` rejects unpaired surrogates, as does parse for string-schema values except exact matches to an `enum` or `const` literal on that schema or required through `allOf` or `$ref`.
   Integer bounds, compatible fixed tuples (`items: [...]` or `prefixItems`),
   additive allOf object merges and enum intersections are supported. Object
   merges ignore annotation-only components. AllOf primitive/nested/union

@@ -671,6 +671,10 @@ void main() {
         }
         expect(chunks.join(), 'answer ');
         expect(service.lastGenerationLimit, isNull);
+        expect(
+          service.lastGenerationUsage?.completionTokens,
+          end == 'fallback' ? isNull : 3,
+        );
         expect(count('npu_terminal_reads'), terminalReads + 1);
         expect(count('npu_live_turns'), 0);
       });

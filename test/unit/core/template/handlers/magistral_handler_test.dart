@@ -4,7 +4,6 @@ import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
-import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/handlers/magistral_handler.dart';
 import 'package:test/test.dart';
 
@@ -38,7 +37,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(rendered.grammarLazy, isTrue);
     expect(rendered.additionalStops, contains('[TOOL_CALLS]'));

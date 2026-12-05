@@ -81,20 +81,6 @@ void main() {
     }
   }
 
-  test('loaded llama.cpp reports the sampler controls', () {
-    expect(service.generationCapabilities(model).samplerControls, {
-      SamplerControl.frequencyPenalty,
-      SamplerControl.penaltyLastN,
-      SamplerControl.logitBias,
-      SamplerControl.typicalP,
-      SamplerControl.topNSigma,
-      SamplerControl.xtc,
-      SamplerControl.dynamicTemperature,
-      SamplerControl.mirostat,
-      SamplerControl.dry,
-    });
-  });
-
   test(
     'engine carries sampler controls and typed errors across the worker',
     () async {

@@ -566,10 +566,10 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only; native CPU',
     covers:
         'Seeded token and EOG parity against raw strict grammar, valid JSON, '
-        'and paired sampling latency on Gemma 4',
+        'and paired CPU sampling latency on Gemma 4 and smaller vocabularies',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
-        'gemma4-grammar-sampling --model-path <gemma-4-E2B-it.gguf>',
+        'gemma4-grammar-sampling --model-path <model.gguf>',
     useWhen:
         'Strict grammar wrapper routing, grammar interactions with thinking '
         'budgets or token logprobs, or native grammar sampler pin changes.',

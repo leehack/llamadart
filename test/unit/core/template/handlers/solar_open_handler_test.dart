@@ -10,6 +10,16 @@ import 'package:llamadart/src/core/template/handlers/solar_open_handler.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('parses Solar Open reasoning/content boundary', () {
+    const output =
+        '<|think|>reasoning<|end|><|begin|>assistant<|content|>final answer';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.solarOpen.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.content, equals('final answer'));
+  });
+
   test('SolarOpenHandler emits parser and preserves tool tokens', () {
     final handler = SolarOpenHandler();
     final tools = <ToolDefinition>[

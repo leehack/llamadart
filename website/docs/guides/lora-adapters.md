@@ -208,7 +208,7 @@ Custom native runtimes must export the aLoRA metadata functions; see
 
 - `ModelParams.loras` and runtime LoRA operations are supported by native
   llama.cpp/GGUF backends.
-- Native LiteRT-LM runtimes v0.18.1 through v0.20.0-2 reject initial text LoRA
+- Native LiteRT-LM runtimes v0.18.1 through v0.20.1 reject initial text LoRA
   at model load with `LlamaUnsupportedException`. The load requires both
   probe exports, probe ABI 1 and a support value of 1. v0.20.0 introduces the
   probe and reports support 0. Use a compatible llama.cpp model and adapter.

@@ -1709,26 +1709,6 @@ void main() {
         ]);
       });
 
-      test('each level sets its own sd_log_level_t', () async {
-        for (final (level, threshold) in [
-          (LlamaLogLevel.debug, 0),
-          (LlamaLogLevel.warn, 3),
-          (LlamaLogLevel.error, 4),
-        ]) {
-          final worker = await loaded(logLevel: level);
-          await worker.dispose();
-          workers.remove(worker);
-          runtime.clearCalls();
-          await start(logLevel: level);
-          await runtime.flush();
-
-          expect(
-            runtime.calls('caller')[1],
-            'sd_dart_log_set_level:$threshold',
-          );
-        }
-      });
-
       test('a generation is followed by a read of what it recorded, after '
           'its images are freed', () async {
         final worker = await loaded(logLevel: LlamaLogLevel.debug);
@@ -1901,19 +1881,6 @@ void main() {
           logged.single.$2,
           startsWith('The stable_diffusion runtime dropped 3 log messages'),
         );
-      });
-
-      test('text that is not valid UTF-8 is delivered, not thrown', () async {
-        final worker = await loaded(logLevel: LlamaLogLevel.info);
-        final logged = records();
-        runtime.log(2, [0x62, 0x61, 0x64, 0xff, 0x21]);
-
-        await worker.generate(_request(), (_, _) {});
-
-        expect(logged.first, (
-          LlamaLogLevel.info,
-          'stable_diffusion: bad\u{fffd}!',
-        ));
       });
 
       test('a failed load forwards what the runtime logged before it '

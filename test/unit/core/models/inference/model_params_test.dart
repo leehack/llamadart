@@ -10,6 +10,57 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('ModelParams preserves all three JS-backed staging settings', () {
+    const params = ModelParams();
+    expect(params.jsBackedModelStaging, isNull);
+    final enabled = params.copyWith(jsBackedModelStaging: true);
+    expect(enabled.jsBackedModelStaging, isTrue);
+    expect(enabled.copyWith(contextSize: 512).jsBackedModelStaging, isTrue);
+    final disabled = enabled.copyWith(jsBackedModelStaging: false);
+    expect(disabled.jsBackedModelStaging, isFalse);
+    expect(disabled.copyWith().jsBackedModelStaging, isFalse);
+    expect(
+      disabled.copyWith(clearJsBackedModelStaging: true).jsBackedModelStaging,
+      isNull,
+    );
+  });
+
+  group('ModelParams mem64 fields', () {
+    test('default to null', () {
+      const params = ModelParams();
+      expect(params.preferMemory64, isNull);
+      expect(params.modelBytesHint, isNull);
+    });
+
+    test('copyWith sets and preserves the fields', () {
+      const params = ModelParams();
+      final updated = params.copyWith(
+        preferMemory64: true,
+        modelBytesHint: 1234,
+      );
+      expect(updated.preferMemory64, isTrue);
+      expect(updated.modelBytesHint, 1234);
+
+      // Omitting the fields preserves them.
+      final preserved = updated.copyWith(contextSize: 2048);
+      expect(preserved.preferMemory64, isTrue);
+      expect(preserved.modelBytesHint, 1234);
+    });
+
+    test('copyWith clear sentinels reset the fields to null', () {
+      final params = const ModelParams().copyWith(
+        preferMemory64: false,
+        modelBytesHint: 99,
+      );
+      final cleared = params.copyWith(
+        clearPreferMemory64: true,
+        clearModelBytesHint: true,
+      );
+      expect(cleared.preferMemory64, isNull);
+      expect(cleared.modelBytesHint, isNull);
+    });
+  });
+
   test('OpenVINO cache is NPU-only, exclusive and retained across copies', () {
     const npu = LlamaCppModelParams(
       device: ComputeDevice.npu,
@@ -210,30 +261,6 @@ void main() {
     expect(updated.microBatchSize, 64);
     expect(updated.maxParallelSequences, 8);
     expect(updated.speculativeRollbackTokenMax, 3);
-  });
-
-  test('ModelParams exposes load-time tuning knobs', () {
-    const params = ModelParams(
-      useMmap: false,
-      useMlock: true,
-      loadMtp: true,
-      flashAttention: FlashAttention.enabled,
-      cacheTypeK: KvCacheType.q8_0,
-      cacheTypeV: KvCacheType.q8_0,
-      kvUnified: true,
-      ropeFrequencyBase: 1000000.0,
-      ropeFrequencyScale: 0.5,
-    );
-
-    expect(params.useMmap, isFalse);
-    expect(params.useMlock, isTrue);
-    expect(params.loadMtp, isTrue);
-    expect(params.flashAttention, FlashAttention.enabled);
-    expect(params.cacheTypeK, KvCacheType.q8_0);
-    expect(params.cacheTypeV, KvCacheType.q8_0);
-    expect(params.kvUnified, isTrue);
-    expect(params.ropeFrequencyBase, 1000000.0);
-    expect(params.ropeFrequencyScale, 0.5);
   });
 
   test('ModelParams copyWith updates load-time tuning knobs', () {
@@ -1059,40 +1086,48 @@ void main() {
       ropeFrequencyScale: 0.5,
     );
 
-    test('clearChatTemplate: true sets chatTemplate to null', () {
-      final cleared = populated.copyWith(clearChatTemplate: true);
-      expect(cleared.chatTemplate, isNull);
-      // Other fields preserved.
-      expect(
-        cleared.liteRtLmActivationDataType,
-        LiteRtLmActivationDataType.float16,
-      );
-      expect(cleared.kvUnified, isTrue);
-      expect(cleared.ropeFrequencyBase, 1000000.0);
-    });
+    test('clears only the field named by each flag', () {
+      Map<String, Object?> fields(ModelParams params) => {
+        'chatTemplate': params.chatTemplate,
+        'liteRtLmActivationDataType': params.liteRtLmActivationDataType,
+        'liteRtLmPrefillChunkSize': params.liteRtLmPrefillChunkSize,
+        'liteRtLmParallelFileSectionLoading':
+            params.liteRtLmParallelFileSectionLoading,
+        'liteRtLmDispatchLibDir': params.liteRtLmDispatchLibDir,
+        'kvUnified': params.kvUnified,
+        'ropeFrequencyBase': params.ropeFrequencyBase,
+        'ropeFrequencyScale': params.ropeFrequencyScale,
+      };
 
-    test('clearLiteRtLmActivationDataType: true sets field to null', () {
-      final cleared = populated.copyWith(clearLiteRtLmActivationDataType: true);
-      expect(cleared.liteRtLmActivationDataType, isNull);
-      expect(cleared.liteRtLmPrefillChunkSize, 128);
+      final original = fields(populated);
+      for (final (field, cleared) in [
+        ('chatTemplate', populated.copyWith(clearChatTemplate: true)),
+        (
+          'liteRtLmActivationDataType',
+          populated.copyWith(clearLiteRtLmActivationDataType: true),
+        ),
+        (
+          'liteRtLmPrefillChunkSize',
+          populated.copyWith(clearLiteRtLmPrefillChunkSize: true),
+        ),
+        (
+          'liteRtLmParallelFileSectionLoading',
+          populated.copyWith(clearLiteRtLmParallelFileSectionLoading: true),
+        ),
+        (
+          'liteRtLmDispatchLibDir',
+          populated.copyWith(clearLiteRtLmDispatchLibDir: true),
+        ),
+        ('kvUnified', populated.copyWith(clearKvUnified: true)),
+        ('ropeFrequencyBase', populated.copyWith(clearRopeFrequencyBase: true)),
+        (
+          'ropeFrequencyScale',
+          populated.copyWith(clearRopeFrequencyScale: true),
+        ),
+      ]) {
+        expect(fields(cleared), {...original, field: null}, reason: field);
+      }
     });
-
-    test('clearLiteRtLmPrefillChunkSize: true sets field to null', () {
-      final cleared = populated.copyWith(clearLiteRtLmPrefillChunkSize: true);
-      expect(cleared.liteRtLmPrefillChunkSize, isNull);
-      expect(cleared.liteRtLmParallelFileSectionLoading, isFalse);
-    });
-
-    test(
-      'clearLiteRtLmParallelFileSectionLoading: true sets field to null',
-      () {
-        final cleared = populated.copyWith(
-          clearLiteRtLmParallelFileSectionLoading: true,
-        );
-        expect(cleared.liteRtLmParallelFileSectionLoading, isNull);
-        expect(cleared.liteRtLmDispatchLibDir, '/opt/litert');
-      },
-    );
 
     test('copyWith sets, keeps, and clears LiteRT-LM cache options', () {
       final updated = populated.copyWith(
@@ -1117,33 +1152,6 @@ void main() {
       expect(clearedCap.liteRtLmMaxProgramCacheBytes, isNull);
     });
 
-    test('clearLiteRtLmDispatchLibDir: true sets field to null', () {
-      final cleared = populated.copyWith(clearLiteRtLmDispatchLibDir: true);
-      expect(cleared.liteRtLmDispatchLibDir, isNull);
-      expect(
-        cleared.liteRtLmActivationDataType,
-        LiteRtLmActivationDataType.float16,
-      );
-    });
-
-    test('clearKvUnified: true sets kvUnified to null', () {
-      final cleared = populated.copyWith(clearKvUnified: true);
-      expect(cleared.kvUnified, isNull);
-      expect(cleared.chatTemplate, 'custom-template');
-    });
-
-    test('clearRopeFrequencyBase: true sets ropeFrequencyBase to null', () {
-      final cleared = populated.copyWith(clearRopeFrequencyBase: true);
-      expect(cleared.ropeFrequencyBase, isNull);
-      expect(cleared.ropeFrequencyScale, 0.5);
-    });
-
-    test('clearRopeFrequencyScale: true sets ropeFrequencyScale to null', () {
-      final cleared = populated.copyWith(clearRopeFrequencyScale: true);
-      expect(cleared.ropeFrequencyScale, isNull);
-      expect(cleared.ropeFrequencyBase, 1000000.0);
-    });
-
     test('clear* flags can be combined with new value setters', () {
       final updated = populated.copyWith(
         clearKvUnified: true,
@@ -1166,12 +1174,6 @@ void main() {
   });
 
   group('runtime-specific subtypes', () {
-    Matcher rejectsArgument(String name, String message) => throwsA(
-      isA<LlamaArgumentException>()
-          .having((e) => e.name, 'name', name)
-          .having((e) => e.message, 'message', contains(message)),
-    );
-
     test('LlamaCppModelParams sets llama.cpp fields only', () {
       const params = LlamaCppModelParams(
         contextSize: 8192,
@@ -1301,25 +1303,6 @@ void main() {
       );
       expect(updated, isA<LiteRtLmModelParams>());
       expect(updated.liteRtLmBackend, LiteRtLmBackendPreference.gpu);
-    });
-
-    test('copyWith rejects the other runtime\'s fields', () {
-      const ModelParams llamaCpp = LlamaCppModelParams();
-      expect(
-        () => llamaCpp.copyWith(liteRtLmCacheDir: '/cache'),
-        rejectsArgument(
-          'liteRtLmCacheDir',
-          'LlamaCppModelParams.copyWith does not take liteRtLmCacheDir',
-        ),
-      );
-      const ModelParams liteRtLm = LiteRtLmModelParams();
-      expect(
-        () => liteRtLm.copyWith(batchSize: 256, loadMtp: false),
-        rejectsArgument(
-          'batchSize',
-          'LiteRtLmModelParams.copyWith does not take batchSize',
-        ),
-      );
     });
   });
 
@@ -1538,6 +1521,15 @@ void main() {
 
     test('copyWith rejects each argument and clear flag of the other '
         'runtime', () {
+      Matcher rejectsArgument(ModelParams params, String name) =>
+          isA<LlamaArgumentException>()
+              .having((error) => error.name, 'name', name)
+              .having(
+                (error) => error.message,
+                'message',
+                contains('${params.runtimeType}.copyWith does not take $name'),
+              );
+
       const llamaCppOnly = <Symbol, Object>{
         #numberOfThreadsBatch: 1,
         #batchSize: 1,
@@ -1596,13 +1588,16 @@ void main() {
           final name = argument.toString().split('"')[1];
           expect(
             () => Function.apply(params.copyWith, const [], {argument: value}),
-            throwsA(
-              isA<LlamaArgumentException>().having((e) => e.name, 'name', name),
-            ),
+            throwsA(rejectsArgument(params, name)),
             reason: '${params.runtimeType}.copyWith($name)',
           );
         }
       }
+      const ModelParams combined = LiteRtLmModelParams();
+      expect(
+        () => combined.copyWith(batchSize: 256, loadMtp: false),
+        throwsA(rejectsArgument(combined, 'batchSize')),
+      );
       expect(
         fieldsOf(llamaCpp.copyWith(clearKvUnified: false)),
         fieldsOf(llamaCpp),

@@ -70,6 +70,112 @@ void main() {
     content: [const LlamaTextContent('Describe this.'), media],
   );
 
+  const bundles = [
+    'Qwen3-0.6B.litertlm',
+    'Qwen3.5-0.8B_int8.litertlm',
+    'qwen-3-vl.litertlm',
+  ];
+  for (final bundle in bundles) {
+    for (final kind in ['image', 'audio']) {
+      final bytes = kind == 'image' ? [1, 2, 3] : [4, 5, 6];
+      final media = kind == 'image'
+          ? LlamaImageContent(bytes: Uint8List.fromList(bytes))
+          : LlamaAudioContent(bytes: Uint8List.fromList(bytes));
+      test('$bundle renders the $kind marker in the Dart template', () async {
+        final loaded = await load(
+          bundle,
+          encoders: true,
+          rendersMessages: false,
+        );
+        try {
+          final rendered = await loaded.engine.chatTemplate(
+            [user(media)],
+            tools: [
+              ToolDefinition(
+                name: 'lookup',
+                description: 'Lookup',
+                parameters: const [],
+                handler: (_) async => 'unused',
+              ),
+            ],
+            includeTokenCount: false,
+          );
+          expect(
+            rendered.prompt,
+            endsWith(
+              '<|im_start|>user\nDescribe this.<__media__><|im_end|>\n'
+              '<|im_start|>assistant\n',
+            ),
+          );
+          expect(rendered.format, ChatFormat.hermes.index);
+          expect(rendered.grammarTriggers.single.value, '<tool_call>');
+          expect(rendered.preservedTokens, ['<tool_call>', '</tool_call>']);
+        } finally {
+          await loaded.engine.dispose();
+        }
+      });
+    }
+  }
+
+  test('a video part gets the typed video error, not a template error, '
+      'through ChatSession', () async {
+    final loaded = await load(
+      'Qwen3-0.6B.litertlm',
+      encoders: true,
+      rendersMessages: false,
+    );
+    try {
+      final video = LlamaVideoContent(bytes: Uint8List.fromList([7, 8, 9]));
+      final rendered = await loaded.engine.chatTemplate([
+        user(video),
+      ], includeTokenCount: false);
+      expect(
+        rendered.prompt,
+        '<|im_start|>user\nDescribe this.<__media__><|im_end|>\n'
+        '<|im_start|>assistant\n',
+      );
+      await expectLater(
+        ChatSession(loaded.engine).create(user(video).parts).drain<void>(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('Video input is not consumable'),
+          ),
+        ),
+      );
+      expect(loaded.clients.every((client) => client.conversations == 0), true);
+    } finally {
+      await loaded.engine.dispose();
+    }
+  });
+
+  test('a text-only turn on a Qwen 3 bundle still gets the built-in '
+      'template as the native override', () async {
+    final loaded = await load(
+      'Qwen3-0.6B.litertlm',
+      encoders: true,
+      rendersMessages: true,
+    );
+    try {
+      expect(
+        await loaded.engine.create(const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hello'),
+        ]).text(),
+        'A cat.',
+      );
+      final client = loaded.clients.last;
+      expect(
+        client.promptTemplates.single,
+        (await loaded.engine.getMetadata())['tokenizer.chat_template'],
+      );
+      expect(client.events, ['create', 'send']);
+      expect(client.renderedMessages, isEmpty);
+    } finally {
+      await loaded.engine.dispose();
+    }
+  });
+
   for (final rendersMessages in [false, true]) {
     final renderer = rendersMessages ? 'native renderer' : 'no native renderer';
     group(renderer, () {
@@ -92,56 +198,12 @@ void main() {
         );
       }
 
-      for (final bundle in [
-        'Qwen3-0.6B.litertlm',
-        'Qwen3.5-0.8B_int8.litertlm',
-        'qwen-3-vl.litertlm',
-      ]) {
+      for (final bundle in bundles) {
         for (final kind in ['image', 'audio']) {
           final bytes = kind == 'image' ? [1, 2, 3] : [4, 5, 6];
           LlamaContentPart media() => kind == 'image'
               ? LlamaImageContent(bytes: Uint8List.fromList(bytes))
               : LlamaAudioContent(bytes: Uint8List.fromList(bytes));
-
-          test(
-            '$bundle renders the $kind marker in the Dart template',
-            () async {
-              final loaded = await load(
-                bundle,
-                encoders: true,
-                rendersMessages: rendersMessages,
-              );
-              try {
-                final rendered = await loaded.engine.chatTemplate(
-                  [user(media())],
-                  tools: [
-                    ToolDefinition(
-                      name: 'lookup',
-                      description: 'Lookup',
-                      parameters: const [],
-                      handler: (_) async => 'unused',
-                    ),
-                  ],
-                  includeTokenCount: false,
-                );
-                expect(
-                  rendered.prompt,
-                  endsWith(
-                    '<|im_start|>user\nDescribe this.<__media__><|im_end|>\n'
-                    '<|im_start|>assistant\n',
-                  ),
-                );
-                expect(rendered.format, ChatFormat.hermes.index);
-                expect(rendered.grammarTriggers.single.value, '<tool_call>');
-                expect(rendered.preservedTokens, [
-                  '<tool_call>',
-                  '</tool_call>',
-                ]);
-              } finally {
-                await loaded.engine.dispose();
-              }
-            },
-          );
 
           test(
             '$bundle $kind request fails at the native media boundary when the '
@@ -236,71 +298,6 @@ void main() {
           });
         }
       }
-
-      test('a video part gets the typed video error, not a template error, '
-          'through ChatSession', () async {
-        final loaded = await load(
-          'Qwen3-0.6B.litertlm',
-          encoders: true,
-          rendersMessages: rendersMessages,
-        );
-        try {
-          final video = LlamaVideoContent(bytes: Uint8List.fromList([7, 8, 9]));
-          final rendered = await loaded.engine.chatTemplate([
-            user(video),
-          ], includeTokenCount: false);
-          expect(
-            rendered.prompt,
-            '<|im_start|>user\nDescribe this.<__media__><|im_end|>\n'
-            '<|im_start|>assistant\n',
-          );
-          await expectLater(
-            ChatSession(loaded.engine).create(user(video).parts).drain<void>(),
-            throwsA(
-              isA<LlamaUnsupportedException>().having(
-                (error) => error.message,
-                'message',
-                contains('Video input is not consumable'),
-              ),
-            ),
-          );
-          expect(
-            loaded.clients.every((client) => client.conversations == 0),
-            true,
-          );
-        } finally {
-          await loaded.engine.dispose();
-        }
-      });
-
-      test('a text-only turn on a Qwen 3 bundle still gets the built-in '
-          'template as the native override', () async {
-        final loaded = await load(
-          'Qwen3-0.6B.litertlm',
-          encoders: true,
-          rendersMessages: rendersMessages,
-        );
-        try {
-          expect(
-            await loaded.engine.create(const [
-              LlamaChatMessage.fromText(
-                role: LlamaChatRole.user,
-                text: 'Hello',
-              ),
-            ]).text(),
-            'A cat.',
-          );
-          final client = loaded.clients.last;
-          expect(
-            client.promptTemplates.single,
-            (await loaded.engine.getMetadata())['tokenizer.chat_template'],
-          );
-          expect(client.events, ['create', 'send']);
-          expect(client.renderedMessages, isEmpty);
-        } finally {
-          await loaded.engine.dispose();
-        }
-      });
     });
   }
 }
@@ -347,6 +344,8 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
 
   @override
   LiteRtLmFinishReason? get lastFinishReason => null;
+  @override
+  LiteRtLmTurnUsage? get lastTurnUsage => null;
 
   @override
   LiteRtLmNativeSettlement get nativeSettlement =>

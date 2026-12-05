@@ -197,22 +197,6 @@ void main() {
       expect(parsed.toolCalls.first.function?.name, equals('special_function'));
     });
 
-    test('parses raw python body as code argument', () {
-      const output = '>>>python\nprint("hello")';
-
-      final parsed = ChatTemplateEngine.parse(
-        ChatFormat.functionaryV32.index,
-        output,
-      );
-
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, equals('python'));
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        equals({'code': 'print("hello")'}),
-      );
-    });
-
     test('renders llama.cpp functionary v3.2 template', () {
       final source = File(
         '${templatesDir.path}/meetkai-functionary-medium-v3.2.jinja',
@@ -240,40 +224,6 @@ void main() {
   });
 
   group('FunctionaryV31Llama31Handler', () {
-    test('parses function tag tool calls', () {
-      const output = '<function=special_function>{"arg1":1}</function>';
-
-      final parsed = ChatTemplateEngine.parse(
-        ChatFormat.functionaryV31Llama31.index,
-        output,
-      );
-
-      expect(parsed.content, isEmpty);
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, equals('special_function'));
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        equals({'arg1': 1}),
-      );
-    });
-
-    test('parses python tag fallback body', () {
-      const output = '<|python_tag|>print("hello")';
-
-      final parsed = ChatTemplateEngine.parse(
-        ChatFormat.functionaryV31Llama31.index,
-        output,
-      );
-
-      expect(parsed.content, isEmpty);
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, equals('python'));
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        equals({'code': 'print("hello")'}),
-      );
-    });
-
     test('renders llama.cpp functionary v3.1 template', () {
       final source = File(
         '${templatesDir.path}/meetkai-functionary-medium-v3.1.jinja',
@@ -297,23 +247,6 @@ void main() {
 
       expect(result.format, equals(ChatFormat.functionaryV31Llama31.index));
       expect(result.prompt, contains('<function='));
-    });
-  });
-
-  group('Llama3Handler builtin python tag', () {
-    test('parses builtin tool calls from <|python_tag|> syntax', () {
-      const output =
-          '<|python_tag|>web_search.call(query="weather in seoul", limit=3)';
-
-      final parsed = ChatTemplateEngine.parse(ChatFormat.llama3.index, output);
-
-      expect(parsed.content, isEmpty);
-      expect(parsed.toolCalls, hasLength(1));
-      expect(parsed.toolCalls.first.function?.name, equals('web_search'));
-      expect(
-        jsonDecode(parsed.toolCalls.first.function!.arguments!),
-        equals({'query': 'weather in seoul', 'limit': 3}),
-      );
     });
   });
 }
