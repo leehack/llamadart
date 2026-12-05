@@ -1665,9 +1665,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'example/basic_app/test/fixtures/split_local_checkpoint.py',
+            'tool/testing/split_local_checkpoint.dart',
             context.modelPath!,
             '${context.projectRoot}/build/local-image-set-fixture',
           ],

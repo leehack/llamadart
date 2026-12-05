@@ -4013,7 +4013,7 @@ dev_dependencies:
         expect(ready.exitCode, 0);
         expect(
           ready.stdout,
-          contains('split_local_checkpoint.py /full.safetensors'),
+          contains('split_local_checkpoint.dart /full.safetensors'),
         );
         expect(ready.stdout, contains('test/local_image_set_e2e_test.dart'));
         expect(ready.stdout, contains('/repo/build/local-image-set-fixture'));
