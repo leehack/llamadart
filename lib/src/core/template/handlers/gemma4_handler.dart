@@ -342,6 +342,8 @@ class Gemma4Handler extends ChatTemplateHandler
         preserveJsonProse: true,
         isPartial: isPartial,
         holdRecoveredCallSuffix: isPartial,
+        normalizeArguments: (name, arguments) =>
+            _normalizeArguments(name, arguments, tools),
         allowedToolNames: {
           for (final tool in tools ?? const <ToolDefinition>[]) tool.name,
         },
@@ -602,23 +604,90 @@ class Gemma4Handler extends ChatTemplateHandler
       end += _toolCallEnd.length;
     }
 
-    final decodedArguments = normalizeFallbackToolArguments(
-      parsedArguments.value,
-    );
-    final normalizedName = normalizeFallbackToolName(
-      name,
-      arguments: decodedArguments,
-    );
+    final normalizedName = normalizeFallbackToolName(name);
 
     return (
       end: end,
       toolCall: ToolCallParsingUtils.createFunctionToolCall(
         index: index,
         name: normalizedName,
-        arguments: decodedArguments,
+        arguments: _normalizeArguments(
+          normalizedName,
+          parsedArguments.value,
+          tools,
+        ),
       ),
     );
   }
+
+  Map<String, dynamic> _normalizeArguments(
+    String name,
+    Map<String, dynamic> arguments,
+    List<ToolDefinition>? tools,
+  ) {
+    for (final tool in tools ?? const <ToolDefinition>[]) {
+      if (tool.name != name) continue;
+
+      final schema = tool.toJsonSchema();
+      final properties = schema['properties'];
+      final normalized = normalizeFallbackToolArguments(
+        arguments,
+        // A schema can allow an "input" or "arguments" parameter itself.
+        preserveWrapper: schema['additionalProperties'] == false
+            ? (key) =>
+                  (properties is Map && properties.containsKey(key)) ||
+                  _matchesPatternProperty(schema['patternProperties'], key)
+            : null,
+      );
+      _removeUndeclaredArguments(normalized, schema);
+      return normalized;
+    }
+    return normalizeFallbackToolArguments(arguments);
+  }
+
+  void _removeUndeclaredArguments(Object? value, Object? schema) {
+    if (schema is! Map) return;
+    if (value is Map<String, dynamic>) {
+      final properties = schema['properties'];
+      final declared = properties is Map ? properties : const {};
+      final additional = schema['additionalProperties'];
+      if (additional == false && !_hasUnresolvedPropertyKeywords(schema)) {
+        value.removeWhere((name, _) => !declared.containsKey(name));
+      }
+      // An undeclared key can be governed by a pattern instead.
+      final additionalSchema = schema.containsKey('patternProperties')
+          ? null
+          : additional;
+      for (final entry in value.entries) {
+        _removeUndeclaredArguments(
+          entry.value,
+          declared[entry.key] ?? additionalSchema,
+        );
+      }
+    } else if (value is List && schema['items'] is Map) {
+      for (final item in value) {
+        _removeUndeclaredArguments(item, schema['items']);
+      }
+    }
+  }
+
+  bool _matchesPatternProperty(Object? patterns, String key) {
+    if (patterns is! Map) return false;
+    for (final pattern in patterns.keys.whereType<String>()) {
+      try {
+        if (RegExp(pattern).hasMatch(key)) return true;
+      } on FormatException {
+        // Custom schemas can supply patterns Dart cannot compile.
+        continue;
+      }
+    }
+    return false;
+  }
+
+  bool _hasUnresolvedPropertyKeywords(Map<Object?, Object?> schema) =>
+      schema.containsKey('patternProperties') ||
+      schema.containsKey('unevaluatedProperties') ||
+      schema.containsKey('propertyNames');
 
   int _findToolCallEnd(String text, int from) {
     var offset = from;
