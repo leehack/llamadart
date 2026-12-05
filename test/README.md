@@ -46,6 +46,14 @@ tool/testing/run_template_parity_suites.sh
 - Mark platform-specific files with `@TestOn('vm')` or `@TestOn('browser')`.
 - Use `@Tags(['local-only'])` for tests that should not run in default/CI flows.
 
+## Parallel llama.cpp worker tests
+
+`test/unit/backends/llama_cpp/sequence_scheduler_test.dart` exercises the
+internal scheduler through the worker message loop with the pinned native
+runtime and stories15M on CPU. The recording teardown helper captures sequence
+IDs and sample indices at the guarded calls. The test provisions its context
+through the internal service until the public load option is available.
+
 ## Chat-format policy guard
 
 `chat_format_registry_test.dart` scans every Dart file under `lib/`, including

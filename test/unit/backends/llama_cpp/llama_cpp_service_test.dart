@@ -6102,7 +6102,7 @@ void main() {
     )[contextHandle]!;
 
     List<int>? cachedPromptTokens() =>
-        reflect(context()).getField(#cachedPromptTokens).reflectee
+        _primarySequence(context()).getField(#cachedPromptTokens).reflectee
             as List<int>?;
 
     Pointer<llama_context> contextPointer() =>
@@ -6139,6 +6139,7 @@ void main() {
           '_ingestTextPrompt',
           [batch(), vocab, text, tokens, params.contextSize, context()],
           {
+            #sequence: _primarySequence(context()).reflectee,
             #maxBatchTokens: params.batchSize,
             #allowPromptReuse: true,
             #speculativeSession: nullptr,
@@ -6220,6 +6221,7 @@ void main() {
             '_decodePromptSegment',
             [batch(), tokens, context()],
             {
+              #sequenceId: 0,
               #startTokenIndex: 0,
               #tokenCount: promptTokens.length,
               #maxBatchTokens: params.batchSize,
@@ -6416,10 +6418,10 @@ void main() {
         service,
         '_contexts',
       )[contextHandle]!;
-      expect(reflect(context).getField(#cachedPromptTokens).reflectee, [
-        1,
-        ...textIds,
-      ]);
+      expect(
+        _primarySequence(context).getField(#cachedPromptTokens).reflectee,
+        [1, ...textIds],
+      );
       expect(
         service.lastGenerationTokenCounts(contextHandle)?.promptTokens,
         textIds.length + 1,
@@ -6744,18 +6746,15 @@ void main() {
           service,
           '_contexts',
         )[handle]!;
-        reflect(context).setField(#cachedPromptTokens, [7, 8, 9]);
+        final sequence = _primarySequence(context);
+        sequence.setField(#cachedPromptTokens, [7, 8, 9]);
         final fits = textOfTokens(64);
         final exceeds = textOfTokens(65);
         expect(
           () => service.embedBatch(handle, [fits, exceeds]),
           throwsA(isA<LlamaInferenceException>()),
         );
-        expect(reflect(context).getField(#cachedPromptTokens).reflectee, [
-          7,
-          8,
-          9,
-        ]);
+        expect(sequence.getField(#cachedPromptTokens).reflectee, [7, 8, 9]);
         expect(service.embed(handle, fits), hasLength(16));
       },
     );
@@ -6813,16 +6812,13 @@ void main() {
           service,
           '_contexts',
         )[handle]!;
-        reflect(context).setField(#cachedPromptTokens, [7, 8, 9]);
+        final sequence = _primarySequence(context);
+        sequence.setField(#cachedPromptTokens, [7, 8, 9]);
         expect(
           () => service.embedBatch(handle, ['short', textOfTokens(65)]),
           throwsA(isA<LlamaInferenceException>()),
         );
-        expect(reflect(context).getField(#cachedPromptTokens).reflectee, [
-          7,
-          8,
-          9,
-        ]);
+        expect(sequence.getField(#cachedPromptTokens).reflectee, [7, 8, 9]);
         expect(service.embed(handle, 'short'), hasLength(16));
       });
     }
@@ -10244,6 +10240,9 @@ int _registerNullModelForTesting(LlamaCppService service) {
       model;
   return handle;
 }
+
+InstanceMirror _primarySequence(Object context) =>
+    reflect(reflect(context).getField(#primarySequence).reflectee);
 
 int _registerMtmdContextForTesting(LlamaCppService service) {
   final handle = _invokePrivateForTesting<int>(service, '_getHandle', []);
