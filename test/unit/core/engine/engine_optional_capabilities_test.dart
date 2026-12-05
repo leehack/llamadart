@@ -159,11 +159,14 @@ void main() {
     await engine.setLora('/models/a.gguf', scale: 0.5);
     // ignore: deprecated_member_use
     await engine.removeLora('/models/a.gguf');
+    // ignore: deprecated_member_use
+    await engine.setLora('/models/b.gguf');
     await engine.clearLoras();
 
     expect(backend.calls, [
       'set /models/a.gguf 0.5',
       'remove /models/a.gguf',
+      'set /models/b.gguf 1.0',
       'clear',
     ]);
   });
