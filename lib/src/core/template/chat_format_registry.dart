@@ -22,6 +22,7 @@ import 'handlers/gpt_oss_handler.dart';
 import 'handlers/granite_handler.dart';
 import 'handlers/hermes_handler.dart';
 import 'handlers/hunyuan_v3_handler.dart';
+import 'handlers/inkling_handler.dart';
 import 'handlers/kimi_k2_handler.dart';
 import 'handlers/kimi_k3_handler.dart';
 import 'handlers/laguna_handler.dart';
@@ -754,6 +755,18 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       qualifiesJsonSchemaTools: false,
       rendersToolResultContent: true,
       mayEmbedToolEnvelopeAfterContent: true,
+    ),
+  ),
+  ChatFormatRegistration(
+    ChatFormat.inkling,
+    InklingHandler.new,
+    detect: (s) => _hasAll(s, const ['<|message_user|>', '<|content_image|>']),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      mayEmbedToolEnvelopeAfterContent: true,
+      handlerOwnsPartialToolContent: true,
+      retainsTextAroundToolCalls: true,
+      hasRepeatedContentChannels: true,
     ),
   ),
   ChatFormatRegistration(

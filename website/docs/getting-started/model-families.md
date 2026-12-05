@@ -98,6 +98,11 @@ Key format-specific behavior and exceptions:
   pinned 0.19.1 runtime. Use GGUF for Qwen3.5 thinking; Qwen3 and Gemma 4
   `.litertlm` bundles support thinking.
 
+Inkling 1 and 2 have template fixtures for text, thinking and tool calling.
+Inkling 2 user-image prompt layout also has upstream parity fixtures. See
+the [multimodal guide](../guides/multimodal#inkling-2) for projector pairing.
+Real-model and backend qualification is pending.
+
 ## Vision and audio
 
 GGUF vision and audio models require a matching projector (`mmproj`) file loaded

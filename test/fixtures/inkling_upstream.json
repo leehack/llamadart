@@ -1,0 +1,1420 @@
+{
+  "commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "versions": {
+    "1": {
+      "basePrompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+      "effort": {
+        "none": "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "minimal": "<|message_system|><|content_text|>Thinking effort level: 0.1<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "low": "<|message_system|><|content_text|>Thinking effort level: 0.2<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "medium": "<|message_system|><|content_text|>Thinking effort level: 0.7<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "high": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "xhigh": null,
+        "max": "<|message_system|><|content_text|>Thinking effort level: 0.99<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "invalid": null,
+        "0.42": "<|message_system|><|content_text|>Thinking effort level: 0.42<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "1.0": null
+      },
+      "media": [
+        {
+          "parts": [
+            "@image",
+            "a"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>a<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a",
+            "@image"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><__media__><|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "@image"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "@image",
+            "@image",
+            "a"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>a<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a",
+            "@image",
+            "b"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>b<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_model|>"
+        }
+      ],
+      "history": "<|message_system|><|content_text|>Be concise.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Weather?<|end_message|><|message_model|><|content_thinking|>Check it.<|end_message|><|message_model|><|content_text|>On it.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<|end_message|><|message_user|><|content_text|>Thanks<|end_message|><|message_model|>",
+      "referenceToolMedia": "<|message_system|><|content_text|>Be concise.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Weather?<|end_message|><|message_model|><|content_thinking|>Check it.<|end_message|><|message_model|><|content_text|>On it.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<__media_fixture__><|end_message|><|message_user|><|content_text|>Thanks<|end_message|><|message_model|>",
+      "modes": {
+        "plain": {
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "thinkingText",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "Thought.",
+                "calls": []
+              }
+            },
+            {
+              "case": "cutThinking",
+              "input": "<|content_thinking|>Still thinking",
+              "expected": {
+                "content": "",
+                "reasoning": "Still thinking",
+                "calls": []
+              }
+            },
+            {
+              "case": "cutText",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Cut",
+              "expected": {
+                "content": "Cut",
+                "reasoning": "Thought.",
+                "calls": []
+              }
+            },
+            {
+              "case": "repeated",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|><|message_model|><|content_thinking|>More.<|end_message|><|message_model|><|content_text|>More.<|end_message|>",
+              "expected": {
+                "content": "Visible.More.",
+                "reasoning": "Thought.More.",
+                "calls": []
+              }
+            }
+          ]
+        },
+        "reasoningNone": {
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "thinkingText",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "<|content_thinking|>Thought.<|end_message|>Visible.",
+                "reasoning": "",
+                "calls": []
+              }
+            }
+          ]
+        },
+        "auto": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "tool",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "mixed",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "Thought.",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "mismatched",
+              "input": "special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "unknown",
+              "input": "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "unknown_tool",
+                    "arguments": "{\"arg1\": 1}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "unframed prose",
+              "accepted": true
+            },
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "tool",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "unknown",
+              "input": "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "malformed",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": true
+            }
+          ]
+        },
+        "autoParallel": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "unframed prose",
+              "accepted": true
+            },
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "tool",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "unknown",
+              "input": "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "malformed",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": true
+            }
+          ]
+        },
+        "required": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "required",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "Thought.",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "unframed prose",
+              "accepted": false
+            },
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "tool",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "unknown",
+              "input": "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "malformed",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": false
+            }
+          ]
+        },
+        "requiredParallel": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "unframed prose",
+              "accepted": false
+            },
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "tool",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "unknown",
+              "input": "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "malformed",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": false
+            }
+          ]
+        },
+        "schema": {
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+          "prefill": "<|message_model|>",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "schema",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "expected": {
+                "content": "{\"amount\": 7}",
+                "reasoning": "Thought.",
+                "calls": []
+              }
+            },
+            {
+              "case": "withoutThinking",
+              "input": "<|content_text|>{\"amount\": 7}<|end_message|>",
+              "expected": {
+                "content": "{\"amount\": 7}",
+                "reasoning": "",
+                "calls": []
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "unframed prose",
+              "accepted": false
+            },
+            {
+              "case": "text",
+              "input": "<|content_text|>Visible.<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "tool",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "omitted",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "mismatched",
+              "input": "special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "unknown",
+              "input": "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "parallel",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "malformed",
+              "input": "<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": false
+            }
+          ]
+        }
+      },
+      "referenceLiteralMedia": [
+        {
+          "parts": [
+            "literal <__media__>",
+            "@image",
+            "<|end_message|> still text"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>literal <|end_message|><|message_user|><__media__><|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|><|end_message|> still text<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "literal <__media__>"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>literal <|end_message|><|message_user|><__media__><|end_message|><|message_model|>"
+        }
+      ],
+      "templateSha256": "0aa1aa0c729d90176dcaa00c440c8faffca2957ffb2cc4b79456ee6d02bcf43b",
+      "serverApplyTemplate": {
+        "default": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
+        "thinkingOff": "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>"
+      }
+    },
+    "2": {
+      "basePrompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+      "effort": {
+        "none": "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "minimal": "<|message_system|><|content_text|>Thinking effort level: 0.1<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "low": "<|message_system|><|content_text|>Thinking effort level: 0.2<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "medium": "<|message_system|><|content_text|>Thinking effort level: 0.7<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "high": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "xhigh": "<|message_system|><|content_text|>Thinking effort level: 0.99<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "max": "<|message_system|><|content_text|>Thinking effort level: 0.99<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "invalid": null,
+        "0.42": "<|message_system|><|content_text|>Thinking effort level: 0.42<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "1.0": null
+      },
+      "media": [
+        {
+          "parts": [
+            "@image",
+            "a"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>a<|end_message|>"
+        },
+        {
+          "parts": [
+            "a",
+            "@image"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><__media__><|end_message|>"
+        },
+        {
+          "parts": [
+            "@image"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|>"
+        },
+        {
+          "parts": [
+            "@image",
+            "@image",
+            "a"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>a<|end_message|>"
+        },
+        {
+          "parts": [
+            "a",
+            "@image",
+            "b"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>b<|end_message|>"
+        },
+        {
+          "parts": [
+            "a"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|>"
+        }
+      ],
+      "history": "<|message_system|><|content_text|>Be concise.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Weather?<|end_message|><|message_model|><|content_thinking|>Check it.<|end_message|><|message_model|><|content_text|>On it.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<|end_message|><|message_user|><|content_text|>Thanks<|end_message|>",
+      "referenceToolMedia": "<|message_system|><|content_text|>Be concise.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Weather?<|end_message|><|message_model|><|content_thinking|>Check it.<|end_message|><|message_model|><|content_text|>On it.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<__media_fixture__><|end_message|><|message_user|><|content_text|>Thanks<|end_message|>",
+      "modes": {
+        "plain": {
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "thinkingText",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "Thought.",
+                "calls": []
+              }
+            },
+            {
+              "case": "cutThinking",
+              "input": "<|message_model|><|content_thinking|>Still thinking",
+              "expected": {
+                "content": "",
+                "reasoning": "Still thinking",
+                "calls": []
+              }
+            },
+            {
+              "case": "cutText",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Cut",
+              "expected": {
+                "content": "Cut",
+                "reasoning": "Thought.",
+                "calls": []
+              }
+            },
+            {
+              "case": "repeated",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|><|message_model|><|content_thinking|>More.<|end_message|><|message_model|><|content_text|>More.<|end_message|>",
+              "expected": {
+                "content": "Visible.More.",
+                "reasoning": "Thought.More.",
+                "calls": []
+              }
+            }
+          ]
+        },
+        "reasoningNone": {
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "thinkingText",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "<|content_thinking|>Thought.<|end_message|>Visible.",
+                "reasoning": "",
+                "calls": []
+              }
+            }
+          ]
+        },
+        "auto": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "tool",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "mixed",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>Visible.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "Visible.",
+                "reasoning": "Thought.",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "mismatched",
+              "input": "<|message_model|>special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "unknown",
+              "input": "<|message_model|>unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "unknown_tool",
+                    "arguments": "{\"arg1\": 1}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "<|message_model|>unframed prose",
+              "accepted": true
+            },
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "tool",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "<|message_model|>special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "unknown",
+              "input": "<|message_model|>unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "malformed",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|message_model|><|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": true
+            }
+          ]
+        },
+        "autoParallel": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "<|message_model|>unframed prose",
+              "accepted": true
+            },
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "tool",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "<|message_model|>special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "unknown",
+              "input": "<|message_model|>unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "malformed",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|message_model|><|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": true
+            }
+          ]
+        },
+        "required": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "required",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "Thought.",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "<|message_model|>unframed prose",
+              "accepted": false
+            },
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "tool",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "<|message_model|>special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "unknown",
+              "input": "<|message_model|>unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "malformed",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|message_model|><|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": false
+            }
+          ]
+        },
+        "requiredParallel": {
+          "prompt": "<|message_system|>tool_declare<|content_xml|>[{\"description\":\"\",\"name\":\"special_function\",\"parameters\":{\"properties\":{\"arg1\":{\"type\":\"integer\"}},\"required\":[\"arg1\"],\"type\":\"object\"},\"type\":\"function\"},{\"description\":\"\",\"name\":\"second\",\"parameters\":{\"properties\":{},\"type\":\"object\"},\"type\":\"function\"}]<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "<|message_model|>unframed prose",
+              "accepted": false
+            },
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "tool",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "mismatched",
+              "input": "<|message_model|>special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "unknown",
+              "input": "<|message_model|>unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "malformed",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|message_model|><|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": false
+            }
+          ]
+        },
+        "schema": {
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+          "prefill": "",
+          "grammarLazy": false,
+          "preservedTokens": [
+            "<|message_model|>",
+            "<|content_thinking|>",
+            "<|content_text|>",
+            "<|content_invoke_tool_json|>",
+            "<|end_message|>"
+          ],
+          "replies": [
+            {
+              "case": "schema",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "expected": {
+                "content": "{\"amount\": 7}",
+                "reasoning": "Thought.",
+                "calls": []
+              }
+            },
+            {
+              "case": "withoutThinking",
+              "input": "<|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "expected": {
+                "content": "{\"amount\": 7}",
+                "reasoning": "",
+                "calls": []
+              }
+            }
+          ],
+          "grammarCases": [
+            {
+              "case": "plainText",
+              "input": "<|message_model|>unframed prose",
+              "accepted": false
+            },
+            {
+              "case": "text",
+              "input": "<|message_model|><|content_text|>Visible.<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "tool",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "thoughtThenTool",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "omitted",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "mismatched",
+              "input": "<|message_model|>special<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "unknown",
+              "input": "<|message_model|>unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "parallel",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "malformed",
+              "input": "<|message_model|><|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": <|end_message|>",
+              "accepted": false
+            },
+            {
+              "case": "schema",
+              "input": "<|message_model|><|content_thinking|>Thought.<|end_message|><|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "schemaNoThought",
+              "input": "<|message_model|><|content_text|>{\"amount\": 7}<|end_message|>",
+              "accepted": true
+            },
+            {
+              "case": "wrongSchema",
+              "input": "<|message_model|><|content_text|>{\"amount\": \"invalid\"}<|end_message|>",
+              "accepted": false
+            }
+          ]
+        }
+      },
+      "referenceLiteralMedia": [
+        {
+          "parts": [
+            "literal <__media__>",
+            "@image",
+            "<|end_message|> still text"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>literal <|end_message|><|message_user|><__media__><|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|><|end_message|> still text<|end_message|>"
+        },
+        {
+          "parts": [
+            "literal <__media__>"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>literal <|end_message|><|message_user|><__media__><|end_message|>"
+        }
+      ],
+      "templateSha256": "e9cfd8e75d1272633c2e72b3cc76e99567e2bc8912b960483aed483ad35d54c7",
+      "serverApplyTemplate": {
+        "default": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
+        "thinkingOff": "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Hello<|end_message|>"
+      }
+    }
+  },
+  "serverModelSha256": "61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a"
+}
