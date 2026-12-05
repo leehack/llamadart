@@ -75,6 +75,7 @@ part 'library_loading.dart';
 part 'multimodal_embedding.dart';
 part 'native_signatures.dart';
 part 'reranking.dart';
+part 'sequence_scheduler.dart';
 part 'startup_diagnostics.dart';
 
 const _llamadartWrapperAssetId = 'package:llamadart/llamadart_wrapper';
@@ -707,13 +708,16 @@ class LlamaCppService {
     int mmContextHandle,
     int cancelFlagAddress, {
     required void Function(String confirmedText, int acceptedSamples) onText,
-  }) => _startAsrStream(
-    sessionId,
-    contextHandle,
-    mmContextHandle,
-    cancelFlagAddress,
-    onText: onText,
-  );
+  }) async {
+    _contexts[contextHandle]?.requireSerial('Live speech recognition');
+    await _startAsrStream(
+      sessionId,
+      contextHandle,
+      mmContextHandle,
+      cancelFlagAddress,
+      onText: onText,
+    );
+  }
 
   /// Pushes a bounded PCM slice into the active ASR session and drains to
   /// `NEEDS_AUDIO`.
@@ -5052,6 +5056,25 @@ class LlamaCppService {
     int modelHandle,
     ModelParams params, {
     bool reranking = false,
+  }) => _createContext(modelHandle, params, reranking: reranking);
+
+  /// Provisions the internal parallel scheduler on an inference context.
+  int createParallelContext(int modelHandle, ModelParams params, int slots) {
+    if (slots < 2) {
+      throw LlamaArgumentException(
+        'A parallel context requires at least two generation slots.',
+        name: 'slots',
+        invalidValue: slots,
+      );
+    }
+    return _createContext(modelHandle, params, parallelGenerationSlots: slots);
+  }
+
+  int _createContext(
+    int modelHandle,
+    ModelParams params, {
+    bool reranking = false,
+    int parallelGenerationSlots = 1,
   }) {
     final model = _models[modelHandle];
     if (model == null) {
@@ -5151,6 +5174,37 @@ class LlamaCppService {
       );
     }
 
+    if (parallelGenerationSlots > 1) {
+      if (ctxParams.n_batch < parallelGenerationSlots) {
+        throw LlamaArgumentException(
+          'maxParallelGenerations=$parallelGenerationSlots requires '
+          'batchSize >= $parallelGenerationSlots; effective batchSize is '
+          '${ctxParams.n_batch}.',
+          name: 'batchSize',
+          invalidValue: params.batchSize,
+        );
+      }
+      if (params.kvUnified == true) {
+        throw LlamaArgumentException(
+          'maxParallelGenerations=$parallelGenerationSlots requires a '
+          'partitioned KV cache (kvUnified: false).',
+          name: 'kvUnified',
+          invalidValue: true,
+        );
+      }
+      if (parallelGenerationSlots > llama_max_parallel_sequences()) {
+        throw LlamaUnsupportedException(
+          'The llama.cpp runtime cannot allocate '
+          '$parallelGenerationSlots parallel generation slots.',
+        );
+      }
+      ctxParams.n_seq_max = math.max(
+        ctxParams.n_seq_max,
+        parallelGenerationSlots,
+      );
+      ctxParams.kv_unified = false;
+    }
+
     if (reranking) {
       ctxParams.pooling_type = llama_pooling_type.LLAMA_POOLING_TYPE_RANK;
       ctxParams.embeddings = true;
@@ -5173,11 +5227,24 @@ class LlamaCppService {
       throw Exception("Failed to create context");
     }
 
+    if (parallelGenerationSlots > 1 &&
+        (llama_n_seq_max(ctxPtr) < parallelGenerationSlots ||
+            _calls.contextSequenceCapacity(ctxPtr) >= llama_n_ctx(ctxPtr) ||
+            llama_n_batch(ctxPtr) < parallelGenerationSlots)) {
+      IsolateShutdownReleases.current.release(ctxPtr);
+      _calls.freeContext(ctxPtr);
+      throw LlamaUnsupportedException(
+        'The llama.cpp runtime did not allocate a partitioned KV cache and '
+        'batch capacity for $parallelGenerationSlots parallel generation slots.',
+      );
+    }
+
     final handle = _getHandle();
     _contexts[handle] = _LlamaContextWrapper(
       ctxPtr,
       model,
       _calls,
+      parallelGenerationSlots: parallelGenerationSlots,
       qwen35VulkanRestricted: qwen35VulkanRestricted,
       promptMicroBatchLimit:
           qwen35VulkanRestricted ||
@@ -6474,6 +6541,52 @@ class LlamaCppService {
     onTokenLogprobs: onTokenLogprobs,
   );
 
+  /// Whether this text request can join the context's shared decode batches.
+  bool canScheduleGeneration(GenerateRequest request) {
+    final ctx = _contexts[request.contextHandle];
+    return ctx != null &&
+        ctx._sequences.length > 1 &&
+        !request.params.isSpeculativeDecodingEnabled &&
+        !(request.parts?.any(
+              (part) =>
+                  part is LlamaImageContent ||
+                  part is LlamaAudioContent ||
+                  part is LlamaVideoContent,
+            ) ??
+            false);
+  }
+
+  /// Runs a worker request on an internally provisioned parallel context.
+  Stream<List<int>> generateParallel(
+    GenerateRequest request, {
+    required void Function(BackendGenerationLimit) onLimit,
+    required void Function(List<LlamaGeneratedTokenLogprobs>) onTokenLogprobs,
+    required void Function(
+      ({int promptTokens, int cachedPromptTokens, int completionTokens}),
+    )
+    onUsage,
+  }) => _generate(
+    request.contextHandle,
+    request.prompt,
+    request.params,
+    request.cancelTokenAddress,
+    parts: request.parts,
+    tokenIds: request.tokenIds,
+    infill: request.infill,
+    countPromptTokensInPenalties: request.countPromptTokensInPenalties,
+    chatMediaMarker: request.chatMediaMarker,
+    onLimit: onLimit,
+    onTokenLogprobs: onTokenLogprobs,
+    onParallelUsage: onUsage,
+  );
+
+  /// Stops queued and active parallel runs before the worker frees contexts.
+  void cancelParallelGenerations() {
+    for (final ctx in _contexts.values) {
+      ctx.scheduler?.cancel();
+    }
+  }
+
   Stream<List<int>> _generate(
     int contextHandle,
     String? prompt,
@@ -6486,7 +6599,12 @@ class LlamaCppService {
     String? chatMediaMarker,
     void Function(BackendGenerationLimit limit)? onLimit,
     void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
+    void Function(
+      ({int promptTokens, int cachedPromptTokens, int completionTokens}),
+    )?
+    onParallelUsage,
   }) async* {
+    final parallel = onParallelUsage != null;
     var ctx = _contexts[contextHandle];
     if (ctx == null) throw Exception("Invalid context handle");
     if (params.isSpeculativeDecodingEnabled &&
@@ -6496,8 +6614,9 @@ class LlamaCppService {
       );
     }
     _ensureNoActiveTts(contextHandle, 'generate text');
-    ctx.performanceAvailable = false;
+    if (!parallel) ctx.performanceAvailable = false;
     _ensureContextUsable(contextHandle, ctx);
+    if (parallel) _calls.synchronize(ctx.pointer);
     _generatingContexts.update(
       contextHandle,
       (count) => count + 1,
@@ -6513,6 +6632,15 @@ class LlamaCppService {
     Pointer<llama_dart_speculative> speculativeSession = nullptr;
     _SpeculativeApi? speculativeApi;
     TokenLogprobRecorder? logprobRecorder;
+
+    void releaseGrammarSetup() {
+      if (grammarPtr != nullptr) malloc.free(grammarPtr);
+      if (rootPtr != nullptr) malloc.free(rootPtr);
+      lazyGrammarConfig?.dispose();
+      grammarPtr = nullptr;
+      rootPtr = nullptr;
+      lazyGrammarConfig = null;
+    }
 
     try {
       final modelHandle = _contextToModel[contextHandle]!;
@@ -6733,16 +6861,21 @@ class LlamaCppService {
           : _resolveReasoningBudgetApi(
               requireMultiEnd: thinkingBudgetConfig.naturalEndTags != null,
             );
-      // 1. Reset Context
-      ctx = _resetContext(
-        contextHandle,
-        ctx,
-        clearMemory:
-            hasMediaParts ||
-            speculativeConfig != null ||
-            !params.reusePromptPrefix,
-      );
-      _resetRequestPerformance(contextHandle, ctx, resetSampler: !prefillOnly);
+      if (!parallel) {
+        ctx = _resetContext(
+          contextHandle,
+          ctx,
+          clearMemory:
+              hasMediaParts ||
+              speculativeConfig != null ||
+              !params.reusePromptPrefix,
+        );
+        _resetRequestPerformance(
+          contextHandle,
+          ctx,
+          resetSampler: !prefillOnly,
+        );
+      }
 
       // 2. Prepare Resources
       if (params.dryMultiplier != 0 && maskedCount != 0) {
@@ -6770,6 +6903,7 @@ class LlamaCppService {
           vocab: vocab,
           vocabSize: model.vocabSize,
           topK: topLogprobs,
+          pieceBuffer: parallel ? pieceBuf : null,
         );
       }
 
@@ -6831,6 +6965,87 @@ class LlamaCppService {
         }
       }
 
+      Pointer<llama_sampler> initSampler(int promptTokenCount) =>
+          _initializeSampler(
+            params,
+            vocab,
+            model.vocabSize,
+            nCtx,
+            suppressedTokens,
+            grammarPtr,
+            rootPtr,
+            lazyGrammarConfig,
+            thinkingBudgetConfig,
+            reasoningBudgetApi,
+            promptTokenCount,
+            tokensPtr,
+            countPromptTokensInPenalties,
+            useInfillSampler: infill != null,
+          );
+
+      if (parallel) {
+        final promptTokenCount =
+            effectiveTokenIds?.length ??
+            _tokenizeTextPrompt(vocab, prompt!, tokensPtr, nCtx);
+        if (promptTokenCount == 0) {
+          throw LlamaInferenceException(
+            'Prompt evaluation produced no tokens.',
+          );
+        }
+        final cancelToken = Pointer<Int8>.fromAddress(cancelTokenAddress);
+        if (cancelToken.value == 1) return;
+        if (!prefillOnly) sampler = initSampler(promptTokenCount);
+        releaseGrammarSetup();
+        final releases = IsolateShutdownReleases.current;
+        releases.hold(ShutdownStage.session, malloc.nativeFree, tokensPtr);
+        releases.hold(ShutdownStage.session, malloc.nativeFree, pieceBuf);
+        final run = _LlamaGenerationRun(
+          calls: _calls,
+          context: ctx.pointer,
+          vocab: vocab,
+          sampler: sampler,
+          currentPosition: 0,
+          capacity: nCtx,
+          maxTokens: params.maxTokens,
+          cancelToken: cancelToken,
+          pieceBuffer: pieceBuf,
+          preservedTokenIds: _resolvePreservedTokenIds(
+            vocab,
+            params.preservedTokens,
+          ),
+          stopBuffer: StopSequenceBuffer(
+            _effectiveStopSequences(
+              params.stopSequences,
+              params.preservedTokens,
+            ),
+          ),
+          logprobs: logprobRecorder,
+          onTokenLogprobs: onTokenLogprobs,
+        );
+        final scheduler = ctx.scheduler ??= _SequenceScheduler(
+          context: ctx,
+          batch: batch,
+          logicalBatchSize: modelParams.n_batch,
+          promptChunkSize: _promptDecodeCallSize(
+            ctx,
+            modelParams.n_batch,
+            false,
+          ),
+        );
+        yield* scheduler.add(
+          _ScheduledGeneration(
+            run: run,
+            tokens: tokensPtr,
+            promptLength: promptTokenCount,
+            prefillOnly: prefillOnly,
+            reusePrompt: params.reusePromptPrefix,
+            onLimit: onLimit,
+            onUsage: onParallelUsage,
+          ),
+        );
+        return;
+      }
+
       // 3. Ingest Prompt (Text or Multimodal)
       final promptEvalStopwatch = Stopwatch()..start();
       final (
@@ -6888,22 +7103,7 @@ class LlamaCppService {
       }
 
       // 4. Initialize and Run Sampler Loop
-      sampler = _initializeSampler(
-        params,
-        vocab,
-        model.vocabSize,
-        nCtx,
-        suppressedTokens,
-        grammarPtr,
-        rootPtr,
-        lazyGrammarConfig,
-        thinkingBudgetConfig,
-        reasoningBudgetApi,
-        promptTokenCount,
-        tokensPtr,
-        countPromptTokensInPenalties,
-        useInfillSampler: infill != null,
-      );
+      sampler = initSampler(promptTokenCount);
 
       final preservedTokenIds = _resolvePreservedTokenIds(
         vocab,
@@ -6965,11 +7165,14 @@ class LlamaCppService {
       } else {
         _generatingContexts[contextHandle] = remaining;
       }
+      if (parallel) {
+        final releases = IsolateShutdownReleases.current;
+        releases.release(tokensPtr);
+        releases.release(pieceBuf);
+      }
       if (tokensPtr != nullptr) malloc.free(tokensPtr);
       if (pieceBuf != nullptr) malloc.free(pieceBuf);
-      if (grammarPtr != nullptr) malloc.free(grammarPtr);
-      if (rootPtr != nullptr) malloc.free(rootPtr);
-      lazyGrammarConfig?.dispose();
+      releaseGrammarSetup();
     }
   }
 
@@ -8163,6 +8366,28 @@ class LlamaCppService {
     required _LlamaCppSpeculativeConfig? speculativeConfig,
     required bool Function() isCancelled,
   }) {
+    final nTokens = _tokenizeTextPrompt(vocab, prompt, tokensPtr, nCtx);
+    return _ingestTokenBuffer(
+      batch,
+      tokensPtr,
+      nTokens,
+      ctx,
+      sequence: sequence,
+      maxBatchTokens: maxBatchTokens,
+      allowPromptReuse: allowPromptReuse,
+      speculativeSession: speculativeSession,
+      speculativeApi: speculativeApi,
+      speculativeConfig: speculativeConfig,
+      isCancelled: isCancelled,
+    );
+  }
+
+  int _tokenizeTextPrompt(
+    Pointer<llama_vocab> vocab,
+    String prompt,
+    Pointer<Int32> tokensPtr,
+    int nCtx,
+  ) {
     final (promptPtr, promptLength) = _toNativeUtf8WithLength(prompt);
     final shouldAddSpecial = !_promptStartsWithBosToken(vocab, prompt);
     final int nTokens;
@@ -8184,19 +8409,7 @@ class LlamaCppService {
       throw Exception("Tokenization failed or prompt too long");
     }
 
-    return _ingestTokenBuffer(
-      batch,
-      tokensPtr,
-      nTokens,
-      ctx,
-      sequence: sequence,
-      maxBatchTokens: maxBatchTokens,
-      allowPromptReuse: allowPromptReuse,
-      speculativeSession: speculativeSession,
-      speculativeApi: speculativeApi,
-      speculativeConfig: speculativeConfig,
-      isCancelled: isCancelled,
-    );
+    return nTokens;
   }
 
   int _ingestTokenBuffer(
@@ -8421,13 +8634,11 @@ class LlamaCppService {
         : tokenCount;
     final hasSpeculativeSession =
         speculativeSession != null && speculativeSession != nullptr;
-    final microBatchLimit = ctx.promptMicroBatchLimit;
-    final uncappedCallTokens = hasSpeculativeSession
-        ? effectiveBatchTokens
-        : llama_n_ubatch(ctx.pointer);
-    final callTokens = microBatchLimit == null
-        ? uncappedCallTokens
-        : math.min(uncappedCallTokens, microBatchLimit);
+    final callTokens = _promptDecodeCallSize(
+      ctx,
+      effectiveBatchTokens,
+      hasSpeculativeSession,
+    );
     var decoded = 0;
 
     while (decoded < tokenCount) {
@@ -8470,6 +8681,18 @@ class LlamaCppService {
       decoded += chunkTokenCount;
     }
     return decoded;
+  }
+
+  int _promptDecodeCallSize(
+    _LlamaContextWrapper ctx,
+    int effectiveBatchTokens,
+    bool hasSpeculativeSession,
+  ) {
+    final uncapped = hasSpeculativeSession
+        ? effectiveBatchTokens
+        : llama_n_ubatch(ctx.pointer);
+    final limit = ctx.promptMicroBatchLimit;
+    return limit == null ? uncapped : math.min(uncapped, limit);
   }
 
   bool _processSpeculativeBatch(
@@ -9807,6 +10030,7 @@ class LlamaCppService {
     if (ctx == null) {
       throw LlamaStateException('Unknown context handle: $contextHandle');
     }
+    ctx.requireSerial('State persistence');
     _ensureContextUsable(contextHandle, ctx);
     _ensureContextNotReservedByAsr(contextHandle);
     if (_generatingContexts.containsKey(contextHandle)) {
@@ -9868,6 +10092,7 @@ class LlamaCppService {
     if (ctx == null) {
       throw LlamaStateException('Unknown context handle: $contextHandle');
     }
+    ctx.requireSerial('State persistence');
     _ensureContextUsable(contextHandle, ctx);
     _ensureContextNotReservedByAsr(contextHandle);
     if (_generatingContexts.containsKey(contextHandle)) {
@@ -12583,6 +12808,7 @@ class LlamaCppService {
     void Function(BackendTextToSpeechProgress progress)? onProgress,
   }) async {
     final context = _contexts[contextHandle];
+    context?.requireSerial('Text-to-speech');
     _ensureContextNotReservedByAsr(contextHandle);
     if (_activeTtsContextHandle != null) {
       throw LlamaStateException('Text-to-speech synthesis is already active.');
@@ -13224,13 +13450,16 @@ class _LlamaGenerationRun {
     return remaining;
   }
 
-  void reportLimit(void Function(BackendGenerationLimit)? onLimit) {
+  void reportLimit(
+    void Function(BackendGenerationLimit)? onLimit, {
+    int index = -1,
+  }) {
     final limit = _limit;
     if (limit != null &&
         (currentPosition == 0 ||
             !llama_vocab_is_eog(
               vocab,
-              calls.samplerSample(sampler, context, -1),
+              calls.samplerSample(sampler, context, index),
             ))) {
       onLimit?.call(limit);
     }
@@ -13265,9 +13494,20 @@ class _LlamaContextWrapper {
   // Keep a strong model reference while the context pointer is alive.
   // ignore: unused_field
   final _LlamaModelWrapper? _modelKeepAlive;
-  final _sequences = [_LlamaSequenceState(0)];
+  final List<_LlamaSequenceState> _sequences;
+  _SequenceScheduler? scheduler;
 
   _LlamaSequenceState get primarySequence => _sequences.first;
+
+  void requireSerial(String capability) {
+    if (_sequences.length > 1) {
+      throw LlamaUnsupportedException(
+        '$capability is unavailable on a llama.cpp context with '
+        'maxParallelGenerations=${_sequences.length}. Use a separate '
+        'context with maxParallelGenerations=1.',
+      );
+    }
+  }
 
   void invalidatePromptCaches() {
     for (final sequence in _sequences) {
@@ -13306,7 +13546,11 @@ class _LlamaContextWrapper {
     this._calls, {
     this.promptMicroBatchLimit,
     this.qwen35VulkanRestricted = false,
-  });
+    int parallelGenerationSlots = 1,
+  }) : _sequences = List.generate(
+         parallelGenerationSlots,
+         _LlamaSequenceState.new,
+       );
   void resetLastPerf() {
     lastPerfPromptEvalMs = 0;
     lastPerfEvalMs = 0;
