@@ -1742,14 +1742,79 @@ void main() {
       );
     }
 
-    test('whose history returns copies removes the turn', () async {
-      final viewing = _CopyingViewSession(engine);
+    final hi = _text(LlamaChatRole.user, 'Hi');
+    final hello = _text(LlamaChatRole.assistant, 'Hello');
+    final earlierTurn = [hi, hello];
+    const earlierContent = ['Hi', 'Hello'];
 
-      final result = await stopAtMaxRounds(viewing);
+    for (final (scenario, makeSession, initial, kept)
+        in <
+          (
+            String,
+            ChatSession Function(LlamaEngine),
+            List<LlamaChatMessage>,
+            List<String>,
+          )
+        >[
+          ('returns history copies', _CopyingViewSession.new, [], []),
+          (
+            'copies earlier messages',
+            _RewritingSession.new,
+            earlierTurn,
+            earlierContent,
+          ),
+          (
+            'drops the oldest message and appends a note',
+            _TrimmingSession.new,
+            earlierTurn,
+            ['Hello'],
+          ),
+          (
+            'drops the turn’s first messages and adds a note before the result',
+            (engine) =>
+                _AuditingSession(engine, keepsLength: true, noteFirst: true),
+            [],
+            [],
+          ),
+          (
+            'keeps the length and appends a note',
+            (engine) => _AuditingSession(engine, keepsLength: true),
+            earlierTurn,
+            [],
+          ),
+          ('copies a note', _RenotingSession.new, earlierTurn, earlierContent),
+          (
+            'copies earlier messages and adds an equal header',
+            (engine) => _CopyingHeaderSession(engine, keepsHeaders: true),
+            [_text(LlamaChatRole.system, 'Header'), ...earlierTurn],
+            ['Header', ...earlierContent],
+          ),
+          (
+            'copies earlier messages and moves system messages first',
+            (engine) => _CopyingHeaderSession(engine, systemFirst: true),
+            [hi, _text(LlamaChatRole.system, 'Rule'), hello],
+            ['Rule', ...earlierContent],
+          ),
+          (
+            'prepends a note',
+            _PrependingSession.new,
+            earlierTurn,
+            earlierContent,
+          ),
+          ('stores the result twice', _DoublingSession.new, [], []),
+          ('shrinks the history', _WindowSession.new, earlierTurn, []),
+        ]) {
+      test('rolls back when the subclass $scenario', () async {
+        final session = makeSession(engine);
+        initial.forEach(session.addMessage);
 
-      expect(result.rolledBack, isTrue);
-      expect(viewing.history, isEmpty);
-    });
+        final result = await stopAtMaxRounds(session);
+
+        expect(result.stopReason, LlamaToolLoopStopReason.maxRounds);
+        expect(result.rolledBack, isTrue);
+        expect([for (final message in session.history) message.content], kept);
+      });
+    }
 
     test('removes what its addMessage appended after a result', () async {
       final noting = _NotingSession(engine);
@@ -1782,22 +1847,6 @@ void main() {
         ['Hi', 'Hello', 'Pinned'],
       );
       expect(pinning.history.last, same(pinning.pinned));
-    });
-
-    test('whose addMessage copies earlier messages keeps them', () async {
-      final rewriting = _RewritingSession(engine);
-      [
-        _text(LlamaChatRole.user, 'Hi'),
-        _text(LlamaChatRole.assistant, 'Hello'),
-      ].forEach(rewriting.addMessage);
-
-      final result = await stopAtMaxRounds(rewriting);
-
-      expect(result.rolledBack, isTrue);
-      expect(
-        [for (final message in rewriting.history) message.content],
-        ['Hi', 'Hello'],
-      );
     });
 
     test('whose addMessage copies earlier messages keeps an earlier turn '
@@ -1911,23 +1960,6 @@ void main() {
       });
     }
 
-    test('whose addMessage drops the oldest message removes the note it '
-        'appended', () async {
-      final trimming = _TrimmingSession(engine);
-      [
-        _text(LlamaChatRole.user, 'Hi'),
-        _text(LlamaChatRole.assistant, 'Hello'),
-      ].forEach(trimming.addMessage);
-
-      final result = await stopAtMaxRounds(trimming);
-
-      expect(result.rolledBack, isTrue);
-      expect(
-        [for (final message in trimming.history) message.content],
-        ['Hello'],
-      );
-    });
-
     for (final (description, session) in [
       (
         'stores a copy of the result removes the copy and the note',
@@ -1967,55 +1999,6 @@ void main() {
         },
       );
     }
-
-    test('whose addMessage drops the turn\'s first messages and stores a note '
-        'before the result removes the note', () async {
-      final windowed = _AuditingSession(
-        engine,
-        keepsLength: true,
-        noteFirst: true,
-      );
-
-      final result = await stopAtMaxRounds(windowed);
-
-      expect(result.rolledBack, isTrue);
-      expect(windowed.history, isEmpty);
-    });
-
-    test(
-      'whose addMessage keeps the length removes the note it appended',
-      () async {
-        final windowed = _AuditingSession(engine, keepsLength: true);
-        [
-          _text(LlamaChatRole.user, 'Hi'),
-          _text(LlamaChatRole.assistant, 'Hello'),
-        ].forEach(windowed.addMessage);
-
-        final result = await stopAtMaxRounds(windowed);
-
-        expect(result.rolledBack, isTrue);
-        expect(windowed.history, isEmpty);
-      },
-    );
-
-    test(
-      'whose addMessage replaces a note with a copy removes the copy',
-      () async {
-        final renoting = _RenotingSession(engine);
-        [
-          _text(LlamaChatRole.user, 'Hi'),
-          _text(LlamaChatRole.assistant, 'Hello'),
-        ].forEach(renoting.addMessage);
-
-        final result = await stopAtMaxRounds(renoting);
-
-        expect(result.rolledBack, isTrue);
-        expect(
-          [for (final message in renoting.history) message.content],
-          ['Hi', 'Hello'],
-        );
-      },
-    );
 
     for (final (description, session, kept) in [
       (
@@ -2081,42 +2064,6 @@ void main() {
       );
     });
 
-    test('whose addMessage copies earlier messages and adds another equal '
-        'header removes the new one', () async {
-      final heading = _CopyingHeaderSession(engine, keepsHeaders: true);
-      [
-        _text(LlamaChatRole.system, 'Header'),
-        _text(LlamaChatRole.user, 'Hi'),
-        _text(LlamaChatRole.assistant, 'Hello'),
-      ].forEach(heading.addMessage);
-
-      final result = await stopAtMaxRounds(heading);
-
-      expect(result.rolledBack, isTrue);
-      expect(
-        [for (final message in heading.history) message.content],
-        ['Header', 'Hi', 'Hello'],
-      );
-    });
-
-    test('whose addMessage copies earlier messages, moves system messages '
-        'first and adds a header keeps the copies', () async {
-      final heading = _CopyingHeaderSession(engine, systemFirst: true);
-      [
-        _text(LlamaChatRole.user, 'Hi'),
-        _text(LlamaChatRole.system, 'Rule'),
-        _text(LlamaChatRole.assistant, 'Hello'),
-      ].forEach(heading.addMessage);
-
-      final result = await stopAtMaxRounds(heading);
-
-      expect(result.rolledBack, isTrue);
-      expect(
-        [for (final message in heading.history) message.content],
-        ['Rule', 'Hi', 'Hello'],
-      );
-    });
-
     for (final rounds in [1, 2]) {
       test('whose addMessage copies earlier messages and adds a header keeps '
           'the copies and removes the header after $rounds rounds', () async {
@@ -2162,22 +2109,6 @@ void main() {
       },
     );
 
-    test('whose addMessage puts a new note first removes the note', () async {
-      final prepending = _PrependingSession(engine);
-      [
-        _text(LlamaChatRole.user, 'Hi'),
-        _text(LlamaChatRole.assistant, 'Hello'),
-      ].forEach(prepending.addMessage);
-
-      final result = await stopAtMaxRounds(prepending);
-
-      expect(result.rolledBack, isTrue);
-      expect(
-        [for (final message in prepending.history) message.content],
-        ['Hi', 'Hello'],
-      );
-    });
-
     test('removes an instance its addMessage appended that an earlier turn '
         'holds, and keeps the earlier one', () async {
       final marking = _MarkingSession(engine);
@@ -2195,15 +2126,6 @@ void main() {
         ['Hi', 'Marker', 'Hello'],
       );
       expect(marking.history[1], same(_MarkingSession.marker));
-    });
-
-    test('whose addMessage stores a result twice removes both', () async {
-      final doubling = _DoublingSession(engine);
-
-      final result = await stopAtMaxRounds(doubling);
-
-      expect(result.rolledBack, isTrue);
-      expect(doubling.history, isEmpty);
     });
 
     test('whose history returns copies rolls back a continued turn', () async {
@@ -2238,20 +2160,6 @@ void main() {
         LlamaChatRole.tool,
         LlamaChatRole.assistant,
       ]);
-    });
-
-    test('whose addMessage shrinks the history removes the turn', () async {
-      final windowed = _WindowSession(engine);
-      [
-        _text(LlamaChatRole.user, 'Hi'),
-        _text(LlamaChatRole.assistant, 'Hello'),
-      ].forEach(windowed.addMessage);
-
-      final result = await stopAtMaxRounds(windowed);
-
-      expect(result.stopReason, LlamaToolLoopStopReason.maxRounds);
-      expect(result.rolledBack, isTrue);
-      expect(windowed.history, isEmpty);
     });
   });
 
