@@ -322,4 +322,190 @@ void main() {
       );
     }
   }
+
+  test('placement evidence uses terminal participation or requested abort', () {
+    for (final turn in [
+      'none',
+      'participated',
+      'cpuFallback',
+      'pending',
+      'aborted',
+      'released',
+      'unknown',
+    ]) {
+      for (final cancelled in [false, true]) {
+        final evidence = npuPlacementEvidence(
+          compatibility: 'compatible',
+          engine: 'admitted',
+          turn: turn,
+          cancelRequested: cancelled,
+        );
+        expect(
+          evidence['verified'],
+          turn == 'participated',
+          reason: '$turn/$cancelled',
+        );
+        expect(
+          evidence['consistent'],
+          turn == 'participated' || (turn == 'aborted' && cancelled),
+          reason: '$turn/$cancelled',
+        );
+      }
+    }
+  });
+
+  test(
+    'placement importer regrades every generation and device/kit identity',
+    () {
+      final (manifest, cases) = _placementFixture('npu-tensor-g6');
+      Map grade() => inspectPlacement(manifest, cases, null);
+      expect(grade()['verified'], isTrue);
+      expect(grade()['proven_generations'], 14);
+      final cancel = cases.singleWhere(
+        (record) => record['case_id'] == 'C08.cancel',
+      );
+      cancel['cancel_requested'] = true;
+      (cancel['npu_placement'] as Map)['turn'] = 'aborted';
+      expect(grade()['verified'], isTrue);
+      expect(grade()['proven_generations'], 13);
+
+      final hello = cases.singleWhere(
+        (record) => record['case_id'] == 'C04.hello',
+      );
+      final evidence = hello['npu_placement'] as Map;
+      final identity = manifest['preparation']['npu'] as Map;
+      for (final (record, key, value) in <(Map, String, Object?)>[
+        for (final turn in [
+          'cpuFallback',
+          'none',
+          'pending',
+          'released',
+          'aborted',
+          'unknown',
+        ])
+          (evidence, 'turn', turn),
+        (evidence, 'compatibility', 'incompatible'),
+        (evidence, 'engine', 'resolvedElsewhere'),
+        (evidence, 'abi', 2),
+        (hello, 'npu_placement', null),
+        (cancel, 'cancel_requested', false),
+        (identity['device'] as Map, 'android_api', 36),
+        (identity['device'] as Map, 'soc_model', 'Tensor G5'),
+        (identity['kit'] as Map, 'dispatch_source_sha256', '0' * 64),
+        (manifest['environment'] as Map, 'litert_tag', '0.17.0-6'),
+      ]) {
+        final previous = record[key];
+        record[key] = value;
+        expect(grade()['verified'], isFalse, reason: '$key=$value');
+        record[key] = previous;
+      }
+      hello['cancel_requested'] = true;
+      evidence['turn'] = 'aborted';
+      expect(
+        grade()['verified'],
+        isFalse,
+        reason: 'each case needs verified participation',
+      );
+    },
+  );
+
+  test('NPU evidence kinds cannot stand in for each other', () {
+    final (g6, placement) = _placementFixture('npu-tensor-g6');
+    final (g5, counters) = _placementFixture('npu-tensor-g5');
+    expect(inspectPlacement(g6, placement, null)['verified'], isTrue);
+    expect(inspectPlacement(g5, counters, null)['verified'], isTrue);
+    expect(inspectPlacement(g6, counters, null)['verified'], isFalse);
+    expect(inspectPlacement(g5, placement, null)['verified'], isFalse);
+  });
+}
+
+(Map<String, dynamic>, List<Map<String, dynamic>>) _placementFixture(
+  String id,
+) {
+  final data =
+      jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
+          as Map<String, dynamic>;
+  final target = data['npu_target'] as Map;
+  final usesPlacement = id == 'npu-tensor-g6';
+  final runtimeTag = usesPlacement ? '0.20.0-2' : '0.17.0-3';
+  final manifest = <String, dynamic>{
+    'schema_version': 1,
+    'profile': data,
+    'environment': {'litert_tag': runtimeTag},
+    'preparation': {
+      'npu': {
+        'device': {
+          'soc_model': usesPlacement ? 'Tensor G6' : 'Tensor G5',
+          'abi': 'arm64-v8a',
+          'verified': true,
+          'android_api': 37,
+        },
+        'kit': {
+          'schema_version': 1,
+          'target': target['soc'],
+          'runtime_tag': runtimeTag,
+          if (usesPlacement)
+            ...target['kit_lock'] as Map
+          else ...{
+            'litert_revision': '9fe5be45564c868408e6514c8aabb83e211a0911',
+            'dispatch_header_sha256':
+                '11dd4d98bd084157ac987b1ee1951f3f96e2b3ca6b51a27c10e645686bf0e3ee',
+          },
+          'libraries': {
+            for (final entry in (target['libraries'] as Map).entries)
+              entry.key: {'bytes': 1024, 'sha256': entry.value['sha256']},
+          },
+        },
+      },
+    },
+  };
+  var count = 0;
+  Map<String, dynamic> generation() {
+    final before = count++;
+    return {
+      'cancel_requested': false,
+      if (usesPlacement)
+        'npu_placement': <String, dynamic>{
+          'schema_version': 1,
+          'abi': 1,
+          'compatibility': 'compatible',
+          'engine': 'admitted',
+          'turn': 'participated',
+          'verified': true,
+          'consistent': true,
+        }
+      else
+        'npu_execution': {
+          'before': [1, before, before, 0, 0, 0, 0],
+          'after': [1, count, count, 0, 0, 0, 0],
+        },
+    };
+  }
+
+  return (
+    manifest,
+    [
+      for (final caseId in [
+        'C03.raw',
+        'C04.hello',
+        'C04.arithmetic',
+        'C06.history',
+        'C08.cancel',
+        'C09.reload',
+        'C10.limit',
+        'C12.recovery',
+        'B01.warmup',
+        'B01.1',
+        'B01.2',
+        'B01.3',
+      ])
+        {
+          'case_id': caseId,
+          'status': 'PASS',
+          if (caseId == 'C08.cancel') 'uncancelled_control': generation(),
+          ...generation(),
+          if (caseId == 'C08.cancel') 'recovery': generation(),
+        },
+    ],
+  );
 }

@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 
 import '../backend.dart';
@@ -5274,16 +5275,34 @@ class LlamaCppService {
     llama_context_params ctxParams,
     int modelHandle,
   ) {
-    if (!_androidVulkanAllowKqvOffload) {
-      final modelArchitecture = _modelArchitecture(modelHandle);
-      if (!shouldKeepAndroidVulkanKqvOffloadEnabled(modelArchitecture)) {
-        ctxParams.offload_kqv = false;
-      }
+    applyAndroidVulkanContextConfig(
+      ctxParams,
+      modelArchitecture: _androidVulkanAllowKqvOffload
+          ? null
+          : _modelArchitecture(modelHandle),
+      allowKqv: _androidVulkanAllowKqvOffload,
+      allowOpOffload: _androidVulkanAllowOpOffload,
+      allowFlashAttn: _androidVulkanAllowFlashAttn,
+    );
+  }
+
+  /// Applies the Android Vulkan defaults before caller context overrides.
+  @visibleForTesting
+  static void applyAndroidVulkanContextConfig(
+    llama_context_params ctxParams, {
+    required String? modelArchitecture,
+    required bool allowKqv,
+    required bool allowOpOffload,
+    required bool allowFlashAttn,
+  }) {
+    if (!allowKqv &&
+        !shouldKeepAndroidVulkanKqvOffloadEnabled(modelArchitecture)) {
+      ctxParams.offload_kqv = false;
     }
-    if (!_androidVulkanAllowOpOffload) {
+    if (!allowOpOffload) {
       ctxParams.op_offload = false;
     }
-    if (!_androidVulkanAllowFlashAttn) {
+    if (!allowFlashAttn) {
       ctxParams.flash_attn_typeAsInt =
           llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED.value;
     }

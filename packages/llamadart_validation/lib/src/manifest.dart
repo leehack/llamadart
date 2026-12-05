@@ -5,6 +5,7 @@ import 'package:llamadart/llamadart.dart';
 
 import 'case_catalog.dart';
 import 'decision_catalog.dart';
+import 'npu_profile_policy.dart' as npu_policy;
 
 /// Canonical encoding for stable experiment identity.
 String canonicalJson(Object? value) {
@@ -214,6 +215,7 @@ class ValidationProfile {
                         'sampler_variants',
                         'mirostat_v1_sampling',
                         'dry_breaker_discrimination',
+                        'sampler_control_discrimination',
                         'generated_token_logprobs',
                         'multimodal_chat',
                       }.contains(entry.key) &&
@@ -250,6 +252,15 @@ class ValidationProfile {
       throw const FormatException(
         'Native C API controls require an explicit NPU profile',
       );
+    }
+    if (backend == 'npu') {
+      npu_policy.npuModelDelivery(data['npu_target'] as Map? ?? const {});
+      if (npuEvidence == npu_policy.placementAbi1) {
+        npu_policy.npuLockedRuntimeTag(data['npu_target'] as Map);
+        if (nativeReference) {
+          throw const FormatException('placement_abi_1 requires public_api');
+        }
+      }
     }
     if (nativeReference && !enableThinking) {
       throw const FormatException(
@@ -361,6 +372,14 @@ class ValidationProfile {
         )
       : null;
 
+  /// Per-generation execution evidence required by this NPU profile.
+  String get npuEvidence =>
+      npu_policy.npuEvidenceKind(data['npu_target'] as Map? ?? const {});
+
+  /// How the Android host receives the locked NPU model.
+  String get npuModelDelivery =>
+      npu_policy.npuModelDelivery(data['npu_target'] as Map? ?? const {});
+
   /// Catalog selection; release includes explicit uncovered obligations.
   String get selection => data['selection'] as String? ?? 'quick';
 
@@ -467,6 +486,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 22) resolved.remove('sampler_control_discrimination');
     if (version < 21) resolved.remove('dry_breaker_discrimination');
     if (version < 20) resolved.remove('mirostat_v1_sampling');
     if (version < 19) resolved.remove('sampler_variants');
@@ -549,6 +569,12 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < 22 &&
+        overrides?.containsKey('sampler_control_discrimination') == true) {
+      throw const FormatException(
+        'Sampler control discrimination fixture requires catalog 22',
+      );
+    }
     if (version < 21 &&
         overrides?.containsKey('dry_breaker_discrimination') == true) {
       throw const FormatException(

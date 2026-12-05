@@ -492,3 +492,8 @@ Obtain the template from the accessor after every package upgrade. Web
 `@litert-lm/core@0.20.0` cannot apply this override and throws
 `LlamaUnsupportedException` at load; this example requires native LiteRT-LM
 with the conversation-template setter.
+
+For the GGUF still-image flow with Inkling 2, use a matching `inkling2v`
+BF16 projector and attach images to a user turn. See the
+[multimodal guide](https://llamadart.leehack.com/docs/guides/multimodal#inkling-2)
+for pairing and qualification status.

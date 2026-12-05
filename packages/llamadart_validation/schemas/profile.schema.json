@@ -436,6 +436,11 @@
           "additionalProperties": false,
           "properties": {}
         },
+        "sampler_control_discrimination": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
         "generated_token_logprobs": {
           "type": "object",
           "additionalProperties": false,
@@ -541,6 +546,44 @@
         },
         "firebase_model": {
           "type": "string"
+        },
+        "evidence": {
+          "enum": [
+            "dispatch_probe",
+            "placement_abi_1"
+          ]
+        },
+        "model_delivery": {
+          "enum": [
+            "apk_asset",
+            "app_private_stage"
+          ]
+        },
+        "kit_lock": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "runtime_tag",
+            "dispatch_source",
+            "dispatch_source_sha256",
+            "dispatch_source_bytes"
+          ],
+          "properties": {
+            "runtime_tag": {
+              "type": "string"
+            },
+            "dispatch_source": {
+              "type": "string"
+            },
+            "dispatch_source_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "dispatch_source_bytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },
@@ -732,6 +775,37 @@
           "required": [
             "embedding"
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "npu_target"
+        ],
+        "properties": {
+          "npu_target": {
+            "required": [
+              "evidence"
+            ],
+            "properties": {
+              "evidence": {
+                "const": "placement_abi_1"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "npu_target": {
+            "required": [
+              "kit_lock"
+            ]
+          },
+          "execution_path": {
+            "const": "public_api"
+          }
         }
       }
     }

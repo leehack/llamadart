@@ -140,7 +140,9 @@ extension _SamplerValidation on ValidationRunner {
     }
     evidence['model_sha256'] = profile.model['sha256'];
     evidence['config_hash'] = jsonHash(profile.effectiveConfig);
-    if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
+    if (isPenaltySamplerTokenCase(id) ||
+        isNativeSamplerTokenCase(id) ||
+        isExtendedSamplerCase(id)) {
       final tokenSampler = engine;
       if (tokenSampler is! SamplerTokenValidationEngine) {
         return {
@@ -180,15 +182,17 @@ extension _SamplerValidation on ValidationRunner {
           for (final seed in seeds)
             await run(prompt, sampled.copyWith(seed: seed)),
         ];
-      case 'G03.repeat_penalty' || 'G04.presence_penalty':
-        final penalized = id == 'G03.repeat_penalty'
-            ? base.copyWith(penalty: fixture['repeat_penalty'] as double)
-            : base.copyWith(
-                presencePenalty: fixture['presence_penalty'] as double,
-              );
-        evidence['baseline'] = await run(prompt, base);
-        evidence['penalized'] = await run(prompt, penalized);
-        evidence['repeat'] = await run(prompt, penalized);
+        final discrimination =
+            profile.fixtures['sampler_control_discrimination'] as Map;
+        final intermediate = sampled.copyWith(
+          minP: discrimination['intermediate_min_p'] as double,
+        );
+        for (final key in ['intermediate', 'intermediate_repeat']) {
+          evidence[key] = [
+            for (final seed in seeds)
+              await run(prompt, intermediate.copyWith(seed: seed)),
+          ];
+        }
       default:
         final budgeted = base.copyWith(
           maxTokens: fixture['budget_max_tokens'] as int,
@@ -294,7 +298,20 @@ extension _SamplerValidation on ValidationRunner {
     final frequency = greedy.copyWith(
       frequencyPenalty: fixture['frequency_penalty'] as double,
     );
+    final controls = profile.fixtures['sampler_controls'] as Map;
     final (control, baseline, variant) = switch (id) {
+      'G03.repeat_penalty' => (
+        null,
+        greedy,
+        greedy.copyWith(penalty: controls['repeat_penalty'] as double),
+      ),
+      'G04.presence_penalty' => (
+        null,
+        greedy,
+        greedy.copyWith(
+          presencePenalty: controls['presence_penalty'] as double,
+        ),
+      ),
       'G06.frequency_penalty' => (
         SamplerControl.frequencyPenalty,
         greedy,
@@ -442,13 +459,13 @@ extension _SamplerValidation on ValidationRunner {
   }
 
   bool _requireSamplerTokenCapability(
-    SamplerControl control,
+    SamplerControl? control,
     LlamaEngineCapabilities capabilities,
     Map<String, dynamic> evidence,
   ) {
     final supported =
         capabilities.supportsTokenLogprobs &&
-        capabilities.samplerControls.contains(control);
+        (control == null || capabilities.samplerControls.contains(control));
     evidence['capability_reported'] = supported;
     if (!supported) {
       evidence['reason'] = 'required_sampler_token_capability_missing';

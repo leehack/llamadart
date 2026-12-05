@@ -162,7 +162,7 @@ Pick targeted rows based on the touched surface:
 | Tool-result media (`LlamaToolResultContent.content`, `LlamaToolOutput`) | `root-vm`, `tool-result-image-smoke`, `tool-result-audio-smoke`, validation `qwen3vl-gguf-cpu` / `-metal` (`M01`) |
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
-| Web bridge bootstrap or interop | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
+| Web bridge bootstrap or interop | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-safari-cache-warm-reload`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
 | WebGPU multimodal | `webgpu-multimodal-regression`, `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
 | Web microphone recorder (`record` bump, permission or interruption handling) | `web-microphone-lifecycle`, `chat-app-web-microphone-device-smoke` for real hardware |
 | Large WebGPU GGUF / wasm64 selection | `gemma4-webgpu-mem64` |
@@ -887,6 +887,11 @@ When an agent creates or updates a PR:
 The executable quick suite and provider commands are documented in the
 [cross-platform validation runbook](cross_platform_validation.md). Discover the
 model-free `validation-harness` and opt-in `validation-model-core` matrix rows.
+The `android-litert-npu-tensor-g6` row prints the local APK pair, verified model
+sidecar, instrumentation, journal collection and cleanup commands with
+`--dry-run`. It uses the private chat-app harness. The device pass and
+staged-model integrity control are tracked in the [Tensor G6
+runbook](cross_platform_validation.md#tensor-g6-placement-validation).
 Use `validation-multimodal-chat` for the locked native CPU Gemma 4 image/audio
 pack. The [runbook](cross_platform_validation.md#catalog-17-multimodal-chat)
 records the scenario arguments and evidence scope.
@@ -1823,6 +1828,48 @@ default stays CPU Wasm. It requests 99 layers, but llamadart caps some models
 - The Dart web scenarios (`web-lazy-grammar`, `web-webgpu-generation` and the
   other `dart test -p chrome*` scenarios) reject `--browser safari|firefox`:
   `package:test` pages are never cross-origin isolated.
+
+## Safari model and projector cache reload
+
+`web-safari-cache-warm-reload` checks a matching pair of single-file GGUFs.
+The runner fetches and verifies the pinned bridge and serves both GGUFs
+from the probe origin. It counts GETs (including range requests) and disables
+the HTTP cache. The browser prefetches both files through the bridge, reloads
+the page and checks both cache entries before loading the pair through
+`LlamaEngine.setModel` in direct and worker modes.
+
+With an unlocked macOS session and **Safari > Develop > Allow Remote
+Automation** enabled, run:
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario web-safari-cache-warm-reload \
+  --model-path model.gguf --mmproj-path mmproj.gguf --backend cpu --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario web-safari-cache-warm-reload \
+  --model-path model.gguf --mmproj-path mmproj.gguf --backend cpu
+```
+
+Alternatively, pass public `--model-url` and `--mmproj-url`. The runner stages
+the files locally so that all browser GETs still reach its counting server.
+Run `--backend webgpu` separately on a device with a WebGPU adapter. This run
+requires active WebGPU in both modes and records the actual GPU layer count.
+
+For physical iOS Safari, bind the server to a LAN address. Use a certificate
+trusted by the device and valid for the address in the URL.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario web-safari-cache-warm-reload \
+  --model-path model.gguf --mmproj-path mmproj.gguf --backend cpu \
+  --serve-only --host 192.0.2.1 --tls-cert cert.pem --tls-key key.pem
+```
+
+Replace the example address with the host's LAN address. Open the printed
+probe URL in Safari on the device, enter the exact device model, iOS version
+and Safari version, and tap **Run cache reload**. The page reloads and runs
+both warm modes automatically. The runner prints and saves a JSON receipt
+under `build/web_safari_cache_warm_reload/`. A passing receipt records cold
+GETs for both files, zero warm GETs for each file in each mode, a loaded
+projector with vision or audio support, and the device, browser, backend,
+bridge manifest and model SHA-256s. CPU Wasm evidence qualifies the CPU path.
 
 ## Web WebGPU generation
 

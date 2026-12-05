@@ -20,14 +20,17 @@ Map<String, dynamic> readWorkflow(String name) =>
 Future<Map<String, dynamic>> selected(
   List<String> paths, {
   bool pullRequest = false,
+  bool deferMacos = false,
 }) async {
   final result = await Process.run(Platform.isWindows ? 'python' : 'python3', [
     '-c',
     'import json,runpy,sys; m=runpy.run_path("tool/ci/select_jobs.py"); '
         'print(json.dumps(m["select"](json.loads(sys.argv[1]), '
-        'pull_request=json.loads(sys.argv[2]))))',
+        'pull_request=json.loads(sys.argv[2]), '
+        'defer_macos=json.loads(sys.argv[3]))))',
     jsonEncode(paths),
     jsonEncode(pullRequest),
+    jsonEncode(deferMacos),
   ]);
   expect(result.exitCode, 0, reason: '${result.stderr}');
   return jsonDecode(result.stdout as String) as Map<String, dynamic>;
@@ -2076,6 +2079,65 @@ for event,flag,native,cancel,good,main in itertools.product(('push','pull_reques
     expect(jobs['studio-macos']['runs-on'], 'macos-15');
     expect(jobs['companion-packages']['runs-on'], 'macos-latest');
   });
+
+  test(
+    'PRs into main leave library-only macOS checks to Main macOS CI',
+    () async {
+      bool hostsMacos(Map<String, dynamic> plan) =>
+          plan['studio-macos'] == true ||
+          (plan['companions'] as List).isNotEmpty ||
+          plan['apple-cache'] == true ||
+          plan['macos-validation-memory'] == true;
+
+      final core = await selected(
+        ['lib/src/core/engine/engine.dart'],
+        pullRequest: true,
+        deferMacos: true,
+      );
+      expect(core['macos-native'], isTrue);
+      expect(hostsMacos(core), isFalse);
+      expect(core['windows-native'], isTrue);
+      expect(core['jobs']['test-linux-coverage'], isTrue);
+
+      final native = await selected(
+        ['lib/src/backends/llama_cpp/llama_cpp_service.dart'],
+        pullRequest: true,
+        deferMacos: true,
+      );
+      expect(native['macos-native'], isTrue);
+      expect(hostsMacos(native), isFalse);
+
+      for (final path in [
+        'lib/src/hook/native_release_pins.dart',
+        'hook/build.dart',
+        'pubspec.yaml',
+        '.github/workflows/ci.yml',
+        'tool/ci/select_jobs.py',
+        'new/unknown.file',
+      ]) {
+        final plan = await selected(
+          [path],
+          pullRequest: true,
+          deferMacos: true,
+        );
+        expect(plan['macos-native'], isTrue, reason: path);
+        expect(hostsMacos(plan), isTrue, reason: path);
+      }
+      final docs = await selected(
+        ['website/docs/guides/models.md'],
+        pullRequest: true,
+        deferMacos: true,
+      );
+      expect(docs['macos-native'], isFalse);
+      expect(hostsMacos(docs), isFalse);
+
+      final release = await selected([
+        'lib/src/core/engine/engine.dart',
+      ], pullRequest: true);
+      expect(release['macos-native'], isTrue);
+      expect(hostsMacos(release), isTrue);
+    },
+  );
 
   for (final workflow in ['ci', 'validation_bundles']) {
     test('main push fallback omits macOS checks in $workflow', () async {

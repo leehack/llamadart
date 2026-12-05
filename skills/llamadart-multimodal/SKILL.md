@@ -120,6 +120,11 @@ speculative strategies before offering them.
   `Qwen3AsrAdapter` or your own `SpeechToTextPromptAdapter` (llamadart-speech
   skill).
 
+- Inkling 2 has template-tested still-image input. Pair the text GGUF with
+  its matching `inkling2v` BF16 projector and send images in user messages.
+  Audio, video and typed tool-result content are unavailable for Inkling.
+  Real-model qualification is pending.
+
 ## Examples
 
 GGUF model plus projector, with capability checks before sending an image:

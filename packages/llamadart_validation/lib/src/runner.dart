@@ -13,6 +13,7 @@ import 'inflight_evidence.dart';
 import 'manifest.dart';
 import 'multimodal_chat_evidence.dart';
 import 'npu_evidence.dart';
+import 'npu_profile_policy.dart';
 import 'runtime_environment.dart';
 import 'sampler_evidence.dart';
 import 'scoring_evidence.dart';
@@ -100,7 +101,7 @@ class PublicValidationEngine
     this.decisionConfig,
     this.projector,
   }) : _engineFactory = engineFactory;
-  final NpuExecutionMonitor? npu;
+  final NpuDispatchHost? npu;
   @override
   final String? projector;
   @override
@@ -128,6 +129,11 @@ class PublicValidationEngine
     requireValidationRuntimeEnvironment();
     _recordStateUsage = profile.focusFeatures.contains('state_persistence');
     profile.requireRunnable(verifiedAndroidNpuHost: npu != null, web: isWeb);
+    if (profile.backend == 'npu' &&
+        profile.npuEvidence == dispatchProbe &&
+        npu is! NpuExecutionMonitor) {
+      throw StateError('dispatch_probe requires an NPU execution monitor');
+    }
     if (profile.chatProjector != null && projector == null) {
       throw LlamaUnsupportedException(
         'Profile ${profile.id} locks a media projector that this host did '
@@ -380,7 +386,13 @@ class PublicValidationEngine
       stopSequences: stopSequences,
       grammar: grammar,
     );
-    final npuBefore = npu?.snapshot();
+    final monitor = switch (npu) {
+      final NpuExecutionMonitor monitor
+          when profile.npuEvidence == dispatchProbe =>
+        monitor,
+      _ => null,
+    };
+    final npuBefore = monitor?.snapshot();
     final watch = Stopwatch()..start();
     void requestCancel() {
       if (cancelUs != null) return;
@@ -492,7 +504,12 @@ class PublicValidationEngine
       onStreamEnd?.call();
     }
     watch.stop();
-    final npuAfter = npu?.snapshot();
+    final npuAfter = monitor?.snapshot();
+    final usesPlacement =
+        profile.backend == 'npu' && profile.npuEvidence == placementAbi1;
+    final npuPlacement = usesPlacement
+        ? (await _engine.getLoadReport())?.liteRtLmNpuPlacement
+        : null;
     // Tokenization and diagnostic reads occur after the timed region.
     int? estimatedTokens;
     BackendPerfContextData? perf;
@@ -518,6 +535,13 @@ class PublicValidationEngine
       'tool_choice': toolChoice?.name,
       if (npuBefore != null && npuAfter != null)
         'npu_execution': npuGenerationEvidence(npuBefore, npuAfter),
+      if (usesPlacement)
+        'npu_placement': npuPlacementEvidence(
+          compatibility: npuPlacement?.compatibility.name ?? 'unknown',
+          engine: npuPlacement?.engine.name ?? 'unknown',
+          turn: npuPlacement?.turn.name ?? 'none',
+          cancelRequested: cancelUs != null,
+        ),
       'content': text.toString(),
       'thinking': thinking.toString(),
       'chunks': chunks,
