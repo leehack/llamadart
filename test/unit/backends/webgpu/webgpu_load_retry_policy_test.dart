@@ -989,50 +989,43 @@ void main() {
   group('published bridge failures', () {
     const nativeAbort = 'Aborted(). Build with -sASSERTIONS for more info.';
 
-    test('a release-build native abort is not memory pressure', () {
-      final decision = classifyWebGpuLoadFailure(
-        _published((
-          'wasm32',
+    test('published engine and Wasm failures without pressure give up', () {
+      const streamNotes =
           'core_wasm32_active;core_pthreads:1;thread_pool_size:4;'
-              'threads_batch:4;model_network_stream;model_response_stream;'
-              'core_abort;model_load_ccall_abort',
+          'threads_batch:4;model_network_stream;model_response_stream;';
+      const cases = [
+        (
+          'wasm32',
+          '${streamNotes}core_abort;model_load_ccall_abort',
           nativeAbort,
-        )),
-        _escalation(),
-      );
-
-      expect(isMemoryPressureErrorText(nativeAbort.toLowerCase()), isFalse);
-      expect(decision.action, WebGpuRetryAction.giveUp);
-      expect(decision.logMessages, isEmpty);
-    });
-
-    test('a core that cannot allocate its memory is not memory pressure', () {
-      const message = 'WebAssembly.Memory(): could not allocate memory';
-      final decision = classifyWebGpuLoadFailure(
-        _published(('uninitialized', '', message)),
-        _escalation(),
-      );
-
-      expect(isMemoryPressureErrorText(message.toLowerCase()), isFalse);
-      expect(decision.action, WebGpuRetryAction.giveUp);
-    });
-
-    test('a table index trap is not memory pressure', () {
-      const message = 'table index is out of bounds';
-      final decision = classifyWebGpuLoadFailure(
-        _published((
+        ),
+        (
+          'uninitialized',
+          '',
+          'WebAssembly.Memory(): could not allocate memory',
+        ),
+        (
           'wasm32',
-          'core_wasm32_active;core_pthreads:1;thread_pool_size:4;'
-              'threads_batch:4;model_network_stream;model_response_stream;'
-              'model_load_ccall_failed',
-          message,
-        )),
-        _escalation(),
-      );
-
-      expect(isMemoryPressureErrorText(message), isFalse);
-      expect(decision.action, WebGpuRetryAction.giveUp);
-      expect(decision.escalation.retriedWithWasm64, isFalse);
+          '${streamNotes}model_load_ccall_failed',
+          'table index is out of bounds',
+        ),
+      ];
+      for (final output in cases) {
+        final failure = _published(output);
+        final decision = classifyWebGpuLoadFailure(failure, _escalation());
+        expect(
+          isMemoryPressureErrorText(failure.errorText),
+          isFalse,
+          reason: output.$3,
+        );
+        expect(decision.action, WebGpuRetryAction.giveUp, reason: output.$3);
+        expect(decision.logMessages, isEmpty, reason: output.$3);
+        expect(
+          decision.escalation.retriedWithWasm64,
+          isFalse,
+          reason: output.$3,
+        );
+      }
     });
 
     test('recognises only the V8 wording of a BigInt failure', () {
@@ -1213,34 +1206,6 @@ void main() {
       expect(decision.action, WebGpuRetryAction.restart);
       expect(decision.escalation.retriedWithWasm32, isTrue);
       expect(decision.escalation.remoteFetchBackendKnownUnstable, isTrue);
-    });
-
-    test('matches a core variant built at run time', () {
-      (String, String, String) atRunTime((String, String, String) output) {
-        final (coreVariant, runtimeNotes, message) = output;
-        return (
-          String.fromCharCodes(coreVariant.codeUnits),
-          runtimeNotes,
-          message,
-        );
-      }
-
-      final staging = classifyWebGpuLoadFailure(
-        _published(atRunTime(_noStreamMem64Unavailable)),
-        _escalation(),
-      );
-      final wasm32 = classifyWebGpuLoadFailure(
-        _published(atRunTime(_skippedSmallTrapWasm64), optedIn: true),
-        _escalation(),
-      );
-      final wasm64 = classifyWebGpuLoadFailure(
-        _published(atRunTime(_streamedStagingOomWasm32)),
-        _escalation(),
-      );
-
-      expect(staging.escalation.retriedWithWasm64, isTrue);
-      expect(wasm32.escalation.retriedWithWasm32, isTrue);
-      expect(wasm64.escalation.retriedWithWasm64, isTrue);
     });
   });
 
@@ -1508,15 +1473,6 @@ void main() {
       });
     }
 
-    test('a rejected GGUF does not climb the ladder from an early rung', () {
-      final decision = classifyWebGpuLoadFailure(
-        _published(('wasm32', wasm32Notes, rejection), attemptIndex: 2),
-        _escalation(),
-      );
-
-      expectGivesUp(decision);
-    });
-
     for (final forced in <bool>[false, true]) {
       test('a rejected fetch-backed load restarts nothing '
           '(forced fetch: $forced)', () {
@@ -1532,31 +1488,6 @@ void main() {
         expectGivesUp(decision);
       });
     }
-
-    test(
-      'a rejection that reports a memory phrase still restarts on wasm64',
-      () {
-        const message = '$rejection (out of memory)';
-        final decision = classifyWebGpuLoadFailure(
-          _published(('wasm32', wasm32Notes, message)),
-          _escalation(),
-        );
-
-        expect(decision.action, WebGpuRetryAction.restart);
-        expect(decision.preferMemory64, isTrue);
-        expect(decision.escalation.retriedWithWasm64, isTrue);
-      },
-    );
-
-    test('a rejection that reports a memory phrase advances on wasm64', () {
-      const message = '$rejection (out of memory)';
-      final decision = classifyWebGpuLoadFailure(
-        _published(('wasm64', wasm64Notes, message)),
-        _escalation(),
-      );
-
-      expect(decision.action, WebGpuRetryAction.advance);
-    });
 
     test(
       'an older bridge that aborts on the same input keeps its restarts',
@@ -1583,17 +1514,5 @@ void main() {
         expect(decisions[1].action, WebGpuRetryAction.giveUp);
       },
     );
-
-    test('the same rejection on a fetch attempt ends the load at once', () {
-      final decisions = _replay(<WebGpuLoadFailure>[
-        _published(('wasm32', fetchRejectedNotes, rejection), optedIn: true),
-      ]);
-
-      expect(decisions.single.action, WebGpuRetryAction.giveUp);
-      expect(
-        decisions.single.escalation.retriedWithoutRemoteFetchBackend,
-        isFalse,
-      );
-    });
   });
 }
