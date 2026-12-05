@@ -7,6 +7,8 @@ import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/exaone_moe_handler.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
   test('parses EXAONE MoE tool calls', () {
     const output =
@@ -113,15 +115,11 @@ void main() {
   test('ExaoneMoeHandler returns a forced-open thought as reasoning', () {
     const call =
         '<tool_call>{"name":"weather","arguments":{"city":"Paris"}}</tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan it.\n', 'Plan it.\n', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = ExaoneMoeHandler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      ExaoneMoeHandler.new,
+      call: call,
+      endTag: '</think>',
+      thoughtOnly: 'Plan it.\n',
+    );
   });
 }

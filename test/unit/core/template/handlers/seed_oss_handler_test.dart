@@ -14,6 +14,8 @@ import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:llamadart/src/core/template/tool_call_grammar_utils.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 import '../../../../support/gbnf_recognizer.dart';
 
 void main() {
@@ -506,16 +508,11 @@ void main() {
     const call =
         '<seed:tool_call>\n<function=weather><parameter=city>Paris'
         '</parameter></function></seed:tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</seed:think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = SeedOssHandler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      SeedOssHandler.new,
+      call: call,
+      endTag: '</seed:think>',
+    );
   });
 
   // Same rule as the model-opened thought pinned against llama.cpp

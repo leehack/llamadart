@@ -9,6 +9,8 @@ import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/xiaomi_mimo_handler.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
   test('parses Xiaomi MiMo tool call blocks', () {
     const output =
@@ -110,19 +112,11 @@ void main() {
     const call =
         '<tool_call>\n{"name": "weather", '
         '"arguments": {"city": "Paris"}\n</tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = XiaomiMimoHandler().parse(
-        output,
-        thinkingForcedOpen: true,
-      );
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      XiaomiMimoHandler.new,
+      call: call,
+      endTag: '</think>',
+    );
   });
 }
 

@@ -7,6 +7,8 @@ import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
   test('parses Apriel 1.5 tool call arrays', () {
     const output =
@@ -91,16 +93,11 @@ void main() {
     const call =
         '<tool_calls>[{"name": "weather", '
         '"arguments": {"city": "Paris"}}]</tool_calls>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</thinking>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = Apriel15Handler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      Apriel15Handler.new,
+      call: call,
+      endTag: '</thinking>',
+    );
   });
 }
 

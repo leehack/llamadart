@@ -382,34 +382,22 @@ void main() {
     expect(enabled.prompt, 'thinking-on');
   });
 
-  test('parses tool call with space between tag and JSON', () {
-    final handler = HermesHandler();
-    final parsed = handler.parse(
-      '<tool_call> {"name":"get_current_weather","arguments":{"location":"Seoul"}}</tool_call>',
-    );
-    expect(parsed.toolCalls, hasLength(1));
-    expect(
-      parsed.toolCalls.first.function?.name,
-      equals('get_current_weather'),
-    );
-    expect(
-      jsonDecode(parsed.toolCalls.first.function!.arguments!),
-      containsPair('location', 'Seoul'),
-    );
-    expect(parsed.content, isEmpty);
-  });
-
-  test('parses tool call with newline between tag and JSON', () {
-    final handler = HermesHandler();
-    final parsed = handler.parse(
-      '<tool_call>\n{"name":"get_current_weather","arguments":{"location":"Seoul"}}\n</tool_call>',
-    );
-    expect(parsed.toolCalls, hasLength(1));
-    expect(
-      parsed.toolCalls.first.function?.name,
-      equals('get_current_weather'),
-    );
-    expect(parsed.content, isEmpty);
+  test('parses a tool call with whitespace around its JSON', () {
+    const payload =
+        '{"name":"get_current_weather","arguments":{"location":"Seoul"}}';
+    for (final (before, after) in [(' ', ''), ('\n', '\n'), ('  \n  ', '\n')]) {
+      final source = '<tool_call>$before$payload$after</tool_call>';
+      final parsed = HermesHandler().parse(source);
+      expect(parsed.toolCalls, hasLength(1), reason: source);
+      final function = parsed.toolCalls.single.function!;
+      expect(function.name, 'get_current_weather', reason: source);
+      expect(
+        jsonDecode(function.arguments!),
+        containsPair('location', 'Seoul'),
+        reason: source,
+      );
+      expect(parsed.content, isEmpty, reason: source);
+    }
   });
 
   test('keeps partial bare JSON tool calls out of content', () {
@@ -430,22 +418,6 @@ void main() {
     expect(parsed.toolCalls, isEmpty);
     expect(parsed.content, isEmpty);
   });
-
-  test(
-    'parses tool call with multiple whitespace chars between tag and JSON',
-    () {
-      final handler = HermesHandler();
-      final parsed = handler.parse(
-        '<tool_call>  \n  {"name":"get_current_weather","arguments":{"location":"Seoul"}}\n</tool_call>',
-      );
-      expect(parsed.toolCalls, hasLength(1));
-      expect(
-        parsed.toolCalls.first.function?.name,
-        equals('get_current_weather'),
-      );
-      expect(parsed.content, isEmpty);
-    },
-  );
 
   test('parses <function=name> JSON </function> tool call', () {
     final handler = HermesHandler();
