@@ -2,10 +2,39 @@ import 'dart:convert';
 
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/exaone_moe_handler.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('parses EXAONE MoE tool calls', () {
+    const output =
+        '<think>reasoning</think>'
+        '<tool_call>{"name":"weather","arguments":{"city":"Seoul"}}</tool_call>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.exaoneMoe.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
+  test('treats forced-open EXAONE output as reasoning when no end tag', () {
+    const output =
+        '<tool_call>{"name":"weather","arguments":{"city":"Seoul"}}</tool_call>';
+
+    final result = ChatTemplateEngine.parse(
+      ChatFormat.exaoneMoe.index,
+      output,
+      thinkingForcedOpen: true,
+    );
+
+    expect(result.content, isEmpty);
+    expect(result.reasoningContent, output);
+    expect(result.toolCalls, isEmpty);
+  });
+
   test('ExaoneMoeHandler.toolCallOpening finds a whole or partial opening', () {
     expect(ExaoneMoeHandler.toolCallOpening('Let me check. <tool_call...'), 14);
     expect(ExaoneMoeHandler.toolCallOpening('Let me check. <tool'), 14);
@@ -68,14 +97,6 @@ void main() {
 
     test('escapes tool names that need JSON escaping', () {
       expect(grammarFor('a"b'), contains(r'space "\"a\\\"b\"" space'));
-    });
-
-    test('parses a call body with a quoted name', () {
-      final parsed = ExaoneMoeHandler().parse(
-        '<tool_call>{"name":"weather","arguments":{"city":"Seoul"}}</tool_call>',
-      );
-
-      expect(parsed.toolCalls.single.function?.name, 'weather');
     });
   });
 

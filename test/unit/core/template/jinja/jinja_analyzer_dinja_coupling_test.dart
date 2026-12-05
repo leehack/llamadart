@@ -29,11 +29,6 @@ void main() {
 ''';
 
   group('dinja public AST coupling', () {
-    test('parseTemplate returns the Program the analyzer walks', () {
-      final Program program = parseTemplate(representativeTemplate);
-      expect(program.body, isNotEmpty);
-    });
-
     test('AST node types the analyzer matches on are still produced', () {
       final program = parseTemplate(representativeTemplate);
 

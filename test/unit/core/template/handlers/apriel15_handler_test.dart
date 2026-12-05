@@ -1,11 +1,25 @@
 import 'dart:convert';
 
+import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/apriel15_handler.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('parses Apriel 1.5 tool call arrays', () {
+    const output =
+        '<thinking>reasoning</thinking>'
+        '<tool_calls>[{"name": "weather", "arguments": {"city": "Seoul"}}]</tool_calls>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.apriel15.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
   test('Apriel15Handler emits xml-style grammar for tools', () {
     final handler = Apriel15Handler();
     final tools = [

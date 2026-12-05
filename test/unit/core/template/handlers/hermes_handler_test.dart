@@ -331,7 +331,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(
       rendered.grammar,

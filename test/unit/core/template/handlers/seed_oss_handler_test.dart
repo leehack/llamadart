@@ -17,6 +17,18 @@ import 'package:test/test.dart';
 import '../../../../support/gbnf_recognizer.dart';
 
 void main() {
+  test('parses Seed-OSS reasoning and XML tool call', () {
+    const output =
+        '<seed:think>reasoning</seed:think>'
+        '<seed:tool_call>\n<function=weather><parameter=city>"Seoul"</parameter></function></seed:tool_call>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.seedOss.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
   test('SeedOssHandler renders XML grammar and parses seed tool call', () {
     final handler = SeedOssHandler();
     final tools = [
@@ -37,7 +49,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(rendered.grammarLazy, isTrue);
     expect(rendered.preservedTokens, contains('<seed:tool_call>'));
