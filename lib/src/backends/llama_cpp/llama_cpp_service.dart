@@ -8641,7 +8641,6 @@ class LlamaCppService {
         grammarSampler,
         sampler,
         params,
-        vocabSize,
       );
     }
 
@@ -8856,10 +8855,8 @@ class LlamaCppService {
     Pointer<llama_sampler> grammarSampler,
     Pointer<llama_sampler> chain,
     GenerationParams params,
-    int vocabSize,
   ) {
     if (params.grammarLazy ||
-        vocabSize < 128 * 1024 ||
         params.dryMultiplier != 0 ||
         params.topNSigma > 0 ||
         params.mirostat != 0 ||

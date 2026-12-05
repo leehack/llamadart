@@ -799,7 +799,10 @@ byte length and a stable SHA-256 fixture ID, but not the fixture path or raw
 audio bytes.
 
 `gemma4-grammar-sampling` runs the local-only CPU benchmark with an existing
-Gemma 4 GGUF. It compares sampled tokens, including EOG, against raw grammar,
+GGUF. Use Gemma 4 for the full regression control. To run with a different
+model, pass its GGUF with `--model-path` and set
+`LLAMADART_GRAMMAR_BENCH_THINKING=0` to skip the case that needs Gemma 4 thinking
+tags. The benchmark compares sampled tokens, including EOG, against raw grammar,
 validates JSON, and requires faster median sampling after warmup and
 alternating full-first and fast-first pairs. Set
 `LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
