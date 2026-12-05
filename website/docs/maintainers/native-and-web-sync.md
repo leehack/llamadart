@@ -143,9 +143,9 @@ hashes must be lowercase 64-hex SHA-256 digests. The owner validates patch
 contents and applicability; sync validates the declared provenance shape.
 
 Schema-2 sync updates the runtime discovery table selected by the validated
-upstream compatibility tag: `v0.19.0` and `v0.19.1` update the admitted C API
-1.0 table; earlier versions update the legacy table. `v0.19.1` keeps C API
-1.0.0 with the same exports, so it shares the `v0.19.0` mapping. Library,
+upstream compatibility tag. `v0.19.0` and `v0.19.1` use C API 1.0, while
+`v0.20.0` and `v0.20.1` use C API 1.1. These versions share the admitted
+C API 1 inventory lane. Earlier versions update the legacy table. Library,
 macOS framework and native SwiftPM inventories stay separate, so repinning
 cannot relax discovery of an explicit older runtime. Unknown newer
 compatibility tags require a reviewed API mapping before generation. The sync
@@ -427,11 +427,11 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables public C API 1.0.x and 1.1.x dispatch.
-The hook and Apple companion source pin published native v0.20.0-2
-(owner `c30a2423` / upstream `95df4c2a`).
+The hook and Apple companion source pin published native v0.20.1
+(owner `11979985` / upstream `12e5b654`).
 It reports C API 1.1.0, preserves stable status/out-parameter signatures and
 links LiteRT and the GPU accelerators into the runtime. Windows uses
-`webgpu_dawn.dll`. The rebuild adds optional turn-progress ABI 1 exports to
+`webgpu_dawn.dll`. The runtime includes the optional turn-progress ABI 1 exports for
 [NPU placement ABI 1](https://github.com/leehack/litert-lm-native/blob/c30a2423/docs/android_npu_placement.md).
 Explicit NPU continues to admit v0.20.0-1 and holds its output until terminal
 verification. The Apple source pin targets the next core minor release.
@@ -494,7 +494,7 @@ blocks unload and dispose. On Linux ext4, releasing a freshly written CPU
 XNNPACK weight cache flushes it to disk, about 4 s for Qwen3 0.6B's 600 MB
 cache on CI disks ([#1814](https://github.com/leehack/llamadart/issues/1814)).
 
-Public ABI-aware selection and the v0.20.0-2 source pin are enabled. Remaining
+Public ABI-aware selection and the v0.20.1 source pin are enabled. Remaining
 consumer, feature and platform gates are recorded in
 `doc/litert_lm_v1_adoption.md`. This transport contract alone does not qualify a
 model or device. The owner proxy's

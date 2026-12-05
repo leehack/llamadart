@@ -260,13 +260,17 @@ void main() {
         expect(events.whereType<TextToSpeechFinalEvent>(), isEmpty);
       });
 
-      test(
-        'reports streaming unsupported when capabilities report no sample rate',
-        () async {
-          backend.capabilities = const BackendTextToSpeechCapabilities(
+      for (final (description, sampleRate, channels, reason) in const [
+        ('no sample rate', null, 1, 'sample rate'),
+        ('zero sample rate', 0, 1, 'sample rate'),
+        ('non-positive channels', 24000, 0, 'channel count'),
+      ]) {
+        test('reports streaming unsupported with $description', () async {
+          backend.capabilities = BackendTextToSpeechCapabilities(
             isSupported: true,
             model: BackendTextToSpeechModel.qwen3Tts,
-            channelCount: 1,
+            sampleRateHz: sampleRate,
+            channelCount: channels,
             supportsCancellation: true,
             supportsIncrementalAudio: true,
           );
@@ -276,7 +280,7 @@ void main() {
           expect(capabilities.supportsIncrementalAudio, isFalse);
           expect(
             capabilities.incrementalAudioUnsupportedReason,
-            contains('sample rate'),
+            contains(reason),
           );
 
           await expectLater(
@@ -287,7 +291,7 @@ void main() {
               isA<LlamaUnsupportedException>().having(
                 (error) => error.message,
                 'message',
-                contains('sample rate'),
+                contains(reason),
               ),
             ),
           );
@@ -301,98 +305,8 @@ void main() {
             (await task.done).state,
             TextToSpeechCompletionState.completed,
           );
-        },
-      );
-
-      test(
-        'reports streaming unsupported when capabilities report zero sample rate',
-        () async {
-          backend.capabilities = const BackendTextToSpeechCapabilities(
-            isSupported: true,
-            model: BackendTextToSpeechModel.qwen3Tts,
-            sampleRateHz: 0,
-            channelCount: 1,
-            supportsCancellation: true,
-            supportsIncrementalAudio: true,
-          );
-          await _loadTextToSpeechModel(llamaEngine);
-
-          final capabilities = await speechEngine.capabilities;
-          expect(capabilities.supportsIncrementalAudio, isFalse);
-          expect(
-            capabilities.incrementalAudioUnsupportedReason,
-            contains('sample rate'),
-          );
-
-          await expectLater(
-            speechEngine.synthesize(
-              const TextToSpeechRequest(text: 'Hello.', streamAudio: true),
-            ),
-            throwsA(
-              isA<LlamaUnsupportedException>().having(
-                (error) => error.message,
-                'message',
-                contains('sample rate'),
-              ),
-            ),
-          );
-          expect(backend.lastRequest, isNull);
-
-          backend.capabilities = streaming;
-          final task = await speechEngine.synthesize(
-            const TextToSpeechRequest(text: 'Hello.'),
-          );
-          expect(
-            (await task.done).state,
-            TextToSpeechCompletionState.completed,
-          );
-        },
-      );
-
-      test(
-        'reports streaming unsupported when capabilities report non-positive channels',
-        () async {
-          backend.capabilities = const BackendTextToSpeechCapabilities(
-            isSupported: true,
-            model: BackendTextToSpeechModel.qwen3Tts,
-            sampleRateHz: 24000,
-            channelCount: 0,
-            supportsCancellation: true,
-            supportsIncrementalAudio: true,
-          );
-          await _loadTextToSpeechModel(llamaEngine);
-
-          final capabilities = await speechEngine.capabilities;
-          expect(capabilities.supportsIncrementalAudio, isFalse);
-          expect(
-            capabilities.incrementalAudioUnsupportedReason,
-            contains('channel count'),
-          );
-
-          await expectLater(
-            speechEngine.synthesize(
-              const TextToSpeechRequest(text: 'Hello.', streamAudio: true),
-            ),
-            throwsA(
-              isA<LlamaUnsupportedException>().having(
-                (error) => error.message,
-                'message',
-                contains('channel count'),
-              ),
-            ),
-          );
-          expect(backend.lastRequest, isNull);
-
-          backend.capabilities = streaming;
-          final task = await speechEngine.synthesize(
-            const TextToSpeechRequest(text: 'Hello.'),
-          );
-          expect(
-            (await task.done).state,
-            TextToSpeechCompletionState.completed,
-          );
-        },
-      );
+        });
+      }
     });
 
     test('accepts a speaker reference file', () async {

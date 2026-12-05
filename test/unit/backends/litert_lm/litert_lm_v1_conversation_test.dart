@@ -48,6 +48,7 @@ void main() {
       'future-loss': ['-DALLOCATION_FAILURE_ABI=2'],
       'unknown-finish': ['-DFINISH_ABI=2'],
       'missing-finish': ['-DOMIT_FINISH_MARKER'],
+      'missing-usage': ['-DOMIT_USAGE_GETTER'],
     }.entries) {
       final path =
           '${directory.path}/${entry.key}.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -74,6 +75,7 @@ void main() {
   setUp(() {
     call('fail', 0);
     call('fail_copies', 0);
+    call('usage_mode', 0);
     expect(count('live'), 0);
     expect(count('copies'), 0);
     expect(count('proxies'), 0);
@@ -136,6 +138,11 @@ void main() {
         call('emit', 2);
         expect(await turn.done, LiteRtLmFinishReason.stop);
         expect(await chunks, ['borrowed UTF8 世界']);
+        expect(turn.usage, (
+          promptTokens: 27,
+          completionTokens: 3,
+          cachedPromptTokens: null,
+        ));
         expect(count('copies'), 0);
         expect(count('proxies'), 0);
       }
@@ -370,6 +377,7 @@ void main() {
       turn.cancel();
       call('emit', 3);
       expect(await turn.done, LiteRtLmFinishReason.cancelled);
+      expect(turn.usage?.completionTokens, 3);
       await turn.chunks.drain<void>();
       final fresh = runtime.openConversation();
       // Repeated close of the old object must not detach the new child.
@@ -379,6 +387,38 @@ void main() {
       runtime.dispose();
     },
   );
+  test('an older runtime still streams with missing usage', () async {
+    final runtime = loaded(incompatible['missing-usage']);
+    final conversation = runtime.openConversation();
+    final turn = conversation.sendText('older runtime');
+    final emit = incompatible['missing-usage']!
+        .lookupFunction<Void Function(Int), void Function(int)>('fixture_emit');
+    final chunks = turn.chunks.toList();
+    emit(0);
+    emit(2);
+    expect(await turn.done, LiteRtLmFinishReason.stop);
+    expect(await chunks, ['borrowed UTF8 世界']);
+    expect(turn.usage, isNull);
+    conversation.close();
+    runtime.dispose();
+  });
+
+  test(
+    'cancellation before measured prefill leaves usage unavailable',
+    () async {
+      final runtime = loaded();
+      final turn = runtime.openConversation().sendText('cancel before prefill');
+      final chunks = turn.chunks.toList();
+      call('usage_mode', 1);
+      turn.cancel();
+      call('emit', 3);
+      expect(await turn.done, LiteRtLmFinishReason.cancelled);
+      expect(await chunks, isEmpty);
+      expect(turn.usage, isNull);
+      runtime.dispose();
+    },
+  );
+
   test(
     'canonical-looking cancellation error without native cancellation remains a failure',
     () async {
@@ -475,6 +515,7 @@ void main() {
         final chunks = turn.chunks.toList();
         final reads = count('loss_reads');
         final failedCopies = count('failed_copies');
+        final usageReads = count('usage_reads');
         final reason = caseData.cancel
             ? LiteRtLmFinishReason.cancelled
             : caseData.kind == 4
@@ -525,6 +566,8 @@ void main() {
           call('emit', 2);
         }
         await failure;
+        expect(turn.usage, isNull);
+        expect(count('usage_reads'), usageReads);
         expect(
           await chunks,
           !caseData.cancel && caseData.mask == 2

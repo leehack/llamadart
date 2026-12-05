@@ -330,7 +330,7 @@ void main() {
   );
 
   test(
-    'awaits pending startStream during dispose and cancels before engine disposal',
+    'awaits pending startStream during dispose and cancels before engine disposal (M06)',
     () async {
       final backend = _FakeStreamingSpeechBackend();
       final startGate = Completer<void>();
@@ -344,6 +344,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       final disposeFuture = recognizer.dispose();
+      await pumpEventQueue();
       expect(backend.disposed, isFalse);
 
       startGate.complete();
@@ -500,30 +501,6 @@ void main() {
       expect(closedCompletion.error, isA<LlamaSpeechException>());
 
       await recognizer.dispose();
-    },
-  );
-
-  test(
-    'dispose does not free backend before pending startStream settles (M06)',
-    () async {
-      final backend = _FakeStreamingSpeechBackend();
-      final gate = Completer<void>();
-      backend.startGate = gate;
-      final recognizer = await SpeechToTextEngine.load(
-        makeModel(),
-        backend: backend,
-      );
-      final start = recognizer.startStream();
-      await Future<void>.delayed(Duration.zero);
-      final disposeFuture = recognizer.dispose();
-      for (var i = 0; i < 20; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      expect(backend.disposed, isFalse);
-      gate.complete();
-      await expectLater(start, throwsA(isA<LlamaStateException>()));
-      await disposeFuture;
-      expect(backend.disposed, isTrue);
     },
   );
 

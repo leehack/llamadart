@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'dart:mirrors';
 
 import 'package:llamadart/llamadart.dart' as api;
+import 'package:llamadart/llamadart.dart' show LlamaGenerationUsage;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
@@ -306,6 +307,11 @@ void main() {
             ),
           );
 
+          await expectLater(
+            // ignore: deprecated_member_use_from_same_package
+            engine.setLora('adapter.bin'),
+            unsupported('LoRA adapters'),
+          );
           await expectLater(engine.clearLoras(), unsupported('LoRA adapters'));
           await expectLater(
             // ignore: deprecated_member_use_from_same_package
@@ -640,8 +646,10 @@ void main() {
       }
     });
 
+    const usage = LlamaGenerationUsage(promptTokens: 27, completionTokens: 3);
+
     test(
-      'a generation cancelled through the backend records no limit',
+      'engine cancellation preserves usage after worker EOF without a limit',
       () async {
         final worker = _FakeLiteRtLmWorker(
           tokenizeResponse: const <int>[],
@@ -650,6 +658,7 @@ void main() {
           holdGeneration: true,
           reportsFinishReasons: true,
           generationLimit: BackendGenerationLimit.maxTokens,
+          generationUsage: usage,
         );
         final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
         try {
@@ -661,9 +670,11 @@ void main() {
             return chunk;
           }).drain<void>();
           await first.future;
+          expect(backend.generationUsageOf(stream), isNull);
           backend.cancelGeneration();
           worker.releaseGeneration();
           await done;
+          expect(backend.generationUsageOf(stream), same(usage));
           expect(
             generationLimitReporterOf(backend)!.generationLimitOf(stream),
             isNull,
@@ -675,7 +686,7 @@ void main() {
       },
     );
 
-    test('a cancelled generation records no limit', () async {
+    test('subscription cancellation suppresses limit and usage', () async {
       for (final cancel in [false, true]) {
         final worker = _FakeLiteRtLmWorker(
           tokenizeResponse: const <int>[],
@@ -684,6 +695,7 @@ void main() {
           holdGeneration: true,
           reportsFinishReasons: true,
           generationLimit: BackendGenerationLimit.maxTokens,
+          generationUsage: usage,
         );
         final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
         try {
@@ -695,6 +707,7 @@ void main() {
           });
           final done = subscription.asFuture<void>();
           await first.future;
+          expect(backend.generationUsageOf(stream), isNull);
           if (cancel) {
             await subscription.cancel();
           }
@@ -703,6 +716,10 @@ void main() {
             await done;
           }
           await pumpEventQueue();
+          expect(
+            backend.generationUsageOf(stream),
+            cancel ? isNull : same(usage),
+          );
           expect(
             generationLimitReporterOf(backend)!.generationLimitOf(stream),
             cancel ? isNull : BackendGenerationLimit.maxTokens,
@@ -1809,48 +1826,40 @@ void main() {
     }
   });
 
-  test('keeps typed unsupported worker errors across the isolate', () async {
-    final worker = _FakeLiteRtLmWorker(
-      tokenizeResponse: const <int>[],
-      detokenizeResponse: '',
-      generationErrorResponse: LiteRtLmErrorResponse(
-        'remote image URLs are unsupported',
-        kind: 'llamaUnsupported',
+  for (final (kind, argumentName, matcher) in [
+    ('llamaUnsupported', null, isA<LlamaUnsupportedException>()),
+    (
+      'llamaArgument',
+      null,
+      isA<LlamaArgumentException>().having(
+        (error) => error.name,
+        'name',
+        isNull,
       ),
-    );
-    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
-
-    try {
-      await expectLater(
-        backend.generate(7, 'prompt', const GenerationParams()).drain<void>(),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            'remote image URLs are unsupported',
-          ),
-        ),
-      );
-    } finally {
-      await backend.dispose();
-      worker.close();
-    }
-  });
-
-  for (final (kind, matcher) in [
-    ('llamaArgument', isA<LlamaArgumentException>()),
-    ('llamaModel', isA<LlamaModelException>()),
-    ('llamaContext', isA<LlamaContextException>()),
-    ('llamaInference', isA<LlamaInferenceException>()),
-    ('llamaState', isA<LlamaStateException>()),
+    ),
+    (
+      'llamaArgument',
+      'prompt',
+      isA<LlamaArgumentException>().having(
+        (error) => error.name,
+        'name',
+        'prompt',
+      ),
+    ),
+    ('llamaModel', null, isA<LlamaModelException>()),
+    ('llamaContext', null, isA<LlamaContextException>()),
+    ('llamaInference', null, isA<LlamaInferenceException>()),
+    ('llamaState', null, isA<LlamaStateException>()),
   ]) {
-    test('rebuilds a $kind worker error as its LlamaException', () async {
+    test('rebuilds a $kind worker error (argument: $argumentName)', () async {
+      final message = '$kind failed';
       final worker = _FakeLiteRtLmWorker(
         tokenizeResponse: const <int>[],
         detokenizeResponse: '',
         generationErrorResponse: LiteRtLmErrorResponse(
-          '$kind failed',
+          message,
           kind: kind,
+          argumentName: argumentName,
         ),
       );
       final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
@@ -1858,9 +1867,7 @@ void main() {
       try {
         await expectLater(
           backend.generate(7, 'prompt', const GenerationParams()).drain<void>(),
-          throwsA(
-            matcher.having((error) => error.message, 'message', '$kind failed'),
-          ),
+          throwsA(matcher.having((error) => error.message, 'message', message)),
         );
       } finally {
         await backend.dispose();
@@ -1868,63 +1875,6 @@ void main() {
       }
     });
   }
-
-  test('keeps the argument name of a worker llamaArgument error', () async {
-    final worker = _FakeLiteRtLmWorker(
-      tokenizeResponse: const <int>[],
-      detokenizeResponse: '',
-      generationErrorResponse: LiteRtLmErrorResponse(
-        'needs prompt text',
-        kind: 'llamaArgument',
-        argumentName: 'prompt',
-      ),
-    );
-    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
-
-    try {
-      await expectLater(
-        backend.generate(7, 'prompt', const GenerationParams()).drain<void>(),
-        throwsA(
-          isA<LlamaArgumentException>().having(
-            (error) => error.name,
-            'name',
-            'prompt',
-          ),
-        ),
-      );
-    } finally {
-      await backend.dispose();
-      worker.close();
-    }
-  });
-
-  test('keeps an unnamed worker llamaArgument error unnamed', () async {
-    final worker = _FakeLiteRtLmWorker(
-      tokenizeResponse: const <int>[],
-      detokenizeResponse: '',
-      generationErrorResponse: LiteRtLmErrorResponse(
-        'bad combination',
-        kind: 'llamaArgument',
-      ),
-    );
-    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
-
-    try {
-      await expectLater(
-        backend.generate(7, 'prompt', const GenerationParams()).drain<void>(),
-        throwsA(
-          isA<LlamaArgumentException>().having(
-            (error) => error.name,
-            'name',
-            isNull,
-          ),
-        ),
-      );
-    } finally {
-      await backend.dispose();
-      worker.close();
-    }
-  });
 
   test('maps unknown worker generation errors to generic exceptions', () async {
     final worker = _FakeLiteRtLmWorker(
@@ -2109,142 +2059,78 @@ void main() {
     }
   });
 
-  test('cancels active generation before context free', () async {
-    final worker = _FakeLiteRtLmWorker(
-      tokenizeResponse: const <int>[],
-      detokenizeResponse: '',
-      holdGeneration: true,
-    );
-    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
-
-    try {
-      final firstDone = Completer<void>();
-      final firstSubscription = backend
-          .generate(1, 'first', const GenerationParams())
-          .listen(
-            (_) {},
-            onError: firstDone.completeError,
-            onDone: firstDone.complete,
-          );
-      await worker.generateReceived.future;
-
-      await backend.contextFree(1);
-      await firstDone.future.timeout(const Duration(seconds: 1));
-
-      final cancelIndex = worker.requests.indexWhere(
-        (request) => request is LiteRtLmCancelGenerationRequest,
+  for (final (operation, action, requestType, isReady) in [
+    (
+      'context free',
+      (LiteRtLmBackend backend) => backend.contextFree(1),
+      LiteRtLmContextFreeRequest,
+      null,
+    ),
+    (
+      'model free',
+      (LiteRtLmBackend backend) => backend.modelFree(1),
+      LiteRtLmModelFreeRequest,
+      false,
+    ),
+    (
+      'direct model reload',
+      (LiteRtLmBackend backend) async {
+        expect(
+          await backend.modelLoad(
+            modelFile.path,
+            const ModelParams(preferredBackend: GpuBackend.cpu),
+          ),
+          1,
+        );
+      },
+      LiteRtLmModelLoadRequest,
+      true,
+    ),
+  ]) {
+    test('cancels active generation before $operation', () async {
+      final worker = _FakeLiteRtLmWorker(
+        tokenizeResponse: const <int>[],
+        detokenizeResponse: '',
+        holdGeneration: true,
       );
-      final contextFreeIndex = worker.requests.indexWhere(
-        (request) => request is LiteRtLmContextFreeRequest,
-      );
-      expect(cancelIndex, isNonNegative);
-      expect(contextFreeIndex, isNonNegative);
-      expect(cancelIndex, lessThan(contextFreeIndex));
-      expect(
-        worker.requests.whereType<LiteRtLmGenerateRequest>(),
-        hasLength(1),
-      );
+      final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
 
-      await firstSubscription.cancel();
-    } finally {
-      await backend.dispose();
-      worker.close();
-    }
-  });
+      try {
+        final firstDone = Completer<void>();
+        final firstSubscription = backend
+            .generate(1, 'first', const GenerationParams())
+            .listen(
+              (_) {},
+              onError: firstDone.completeError,
+              onDone: firstDone.complete,
+            );
+        await worker.generateReceived.future;
 
-  test('cancels active generation before model free', () async {
-    final worker = _FakeLiteRtLmWorker(
-      tokenizeResponse: const <int>[],
-      detokenizeResponse: '',
-      holdGeneration: true,
-    );
-    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        await action(backend);
+        await firstDone.future.timeout(const Duration(seconds: 1));
 
-    try {
-      final firstDone = Completer<void>();
-      final firstSubscription = backend
-          .generate(1, 'first', const GenerationParams())
-          .listen(
-            (_) {},
-            onError: firstDone.completeError,
-            onDone: firstDone.complete,
-          );
-      await worker.generateReceived.future;
+        final cancelIndex = worker.requests.indexWhere(
+          (request) => request is LiteRtLmCancelGenerationRequest,
+        );
+        final operationIndex = worker.requests.indexWhere(
+          (request) => request.runtimeType == requestType,
+        );
+        expect(cancelIndex, isNonNegative);
+        expect(operationIndex, isNonNegative);
+        expect(cancelIndex, lessThan(operationIndex));
+        if (isReady != null) expect(backend.isReady, isReady);
+        expect(
+          worker.requests.whereType<LiteRtLmGenerateRequest>(),
+          hasLength(1),
+        );
 
-      await backend.modelFree(1);
-      await firstDone.future.timeout(const Duration(seconds: 1));
-
-      final cancelIndex = worker.requests.indexWhere(
-        (request) => request is LiteRtLmCancelGenerationRequest,
-      );
-      final modelFreeIndex = worker.requests.indexWhere(
-        (request) => request is LiteRtLmModelFreeRequest,
-      );
-      expect(cancelIndex, isNonNegative);
-      expect(modelFreeIndex, isNonNegative);
-      expect(cancelIndex, lessThan(modelFreeIndex));
-      expect(backend.isReady, isFalse);
-      expect(
-        worker.requests.whereType<LiteRtLmGenerateRequest>(),
-        hasLength(1),
-      );
-
-      await firstSubscription.cancel();
-    } finally {
-      await backend.dispose();
-      worker.close();
-    }
-  });
-
-  test('cancels active generation before direct model reload', () async {
-    final worker = _FakeLiteRtLmWorker(
-      tokenizeResponse: const <int>[],
-      detokenizeResponse: '',
-      holdGeneration: true,
-    );
-    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
-
-    try {
-      final firstDone = Completer<void>();
-      final firstSubscription = backend
-          .generate(1, 'first', const GenerationParams())
-          .listen(
-            (_) {},
-            onError: firstDone.completeError,
-            onDone: firstDone.complete,
-          );
-      await worker.generateReceived.future;
-
-      expect(
-        await backend.modelLoad(
-          modelFile.path,
-          const ModelParams(preferredBackend: GpuBackend.cpu),
-        ),
-        1,
-      );
-      await firstDone.future.timeout(const Duration(seconds: 1));
-
-      final cancelIndex = worker.requests.indexWhere(
-        (request) => request is LiteRtLmCancelGenerationRequest,
-      );
-      final loadIndex = worker.requests.indexWhere(
-        (request) => request is LiteRtLmModelLoadRequest,
-      );
-      expect(cancelIndex, isNonNegative);
-      expect(loadIndex, isNonNegative);
-      expect(cancelIndex, lessThan(loadIndex));
-      expect(backend.isReady, isTrue);
-      expect(
-        worker.requests.whereType<LiteRtLmGenerateRequest>(),
-        hasLength(1),
-      );
-
-      await firstSubscription.cancel();
-    } finally {
-      await backend.dispose();
-      worker.close();
-    }
-  });
+        await firstSubscription.cancel();
+      } finally {
+        await backend.dispose();
+        worker.close();
+      }
+    });
+  }
 
   test(
     'routes chat template application through the LiteRT-LM worker',
@@ -2802,85 +2688,56 @@ void main() {
       ]);
     }, timeout: const Timeout(Duration(seconds: 10)));
 
-    test('waits for a run stopped by cancelGeneration, then starts', () async {
-      final first = _CollectedGeneration(backend.generate(1, 'first', params));
-      final firstRun = await service.started(0);
-      await first.firstChunk;
-
-      backend.cancelGeneration();
-      final second = _CollectedGeneration(
-        backend.generate(1, 'second', params),
-      );
-      await _settle();
-      expect(service.runs, hasLength(1));
-      expect(second.error, isNull);
-
-      firstRun.finish();
-      await first.done;
-      expect(first.error, isNull);
-      expect(first.text, 'first;');
-
-      final secondRun = await service.started(1);
-      expect(secondRun.prompt, 'second');
-      await second.firstChunk;
-      secondRun.finish();
-      await second.done;
-      expect(second.error, isNull);
-      expect(second.text, 'second;');
-    });
-
-    test(
-      'waits for a run stopped by a subscription cancel, then starts',
-      () async {
+    for (final (scenario, chat, cancelSubscription) in [
+      ('raw run stopped by cancelGeneration', false, false),
+      ('raw run stopped by subscription cancel', false, true),
+      ('native chat run stopped by cancelGeneration', true, false),
+    ]) {
+      test('waits for a $scenario before starting the next run', () async {
         final first = _CollectedGeneration(
-          backend.generate(1, 'first', params),
+          chat
+              ? backend.generateChat(1, [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'chat',
+                  ),
+                ], params)
+              : backend.generate(1, 'first', params),
         );
         final firstRun = await service.started(0);
         await first.firstChunk;
 
-        await first.subscription.cancel();
+        if (cancelSubscription) {
+          await first.subscription.cancel();
+        } else {
+          backend.cancelGeneration();
+        }
         final second = _CollectedGeneration(
           backend.generate(1, 'second', params),
         );
         await _settle();
         expect(service.runs, hasLength(1));
-        expect(service.cancelCount, greaterThanOrEqualTo(1));
         expect(second.error, isNull);
+        if (cancelSubscription) {
+          expect(service.cancelCount, greaterThanOrEqualTo(1));
+        }
 
         firstRun.finish();
+        if (!cancelSubscription) {
+          await first.done;
+          expect(first.error, isNull);
+          if (!chat) expect(first.text, 'first;');
+        }
+
         final secondRun = await service.started(1);
+        expect(secondRun.prompt, 'second');
+        await second.firstChunk;
         secondRun.finish();
         await second.done;
         expect(second.error, isNull);
         expect(second.text, 'second;');
-      },
-    );
-
-    test('waits for a native chat run stopped by cancelGeneration', () async {
-      final first = _CollectedGeneration(
-        backend.generateChat(1, [
-          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'chat'),
-        ], params),
-      );
-      final firstRun = await service.started(0);
-      await first.firstChunk;
-
-      backend.cancelGeneration();
-      final second = _CollectedGeneration(
-        backend.generate(1, 'second', params),
-      );
-      await _settle();
-      expect(service.runs, hasLength(1));
-
-      firstRun.finish();
-      await first.done;
-      expect(first.error, isNull);
-      final secondRun = await service.started(1);
-      secondRun.finish();
-      await second.done;
-      expect(second.error, isNull);
-      expect(second.text, 'second;');
-    });
+      });
+    }
 
     test('a cancel before the request reaches the worker ends the stream '
         'without running it', () async {
@@ -3539,6 +3396,7 @@ class _FakeLiteRtLmWorker {
     this.generationControlsResponse = (penalties: false, thinkingBudget: false),
     this.reportsFinishReasons = false,
     this.generationLimit,
+    this.generationUsage,
   }) {
     _receivePort.listen(_handleMessage);
   }
@@ -3561,6 +3419,7 @@ class _FakeLiteRtLmWorker {
   final ({bool penalties, bool thinkingBudget}) generationControlsResponse;
   final bool reportsFinishReasons;
   final BackendGenerationLimit? generationLimit;
+  final LlamaGenerationUsage? generationUsage;
   LiteRtLmErrorResponse? modelLoadErrorResponse;
   LiteRtLmErrorResponse? schemaAdmissionError;
   bool schemaAdmitsThinking = false;
@@ -3602,13 +3461,19 @@ class _FakeLiteRtLmWorker {
           unawaited(
             _releaseGeneration.future.then(
               (_) => message.sendPort.send(
-                LiteRtLmDoneResponse(generationLimit: generationLimit),
+                LiteRtLmDoneResponse(
+                  generationLimit: generationLimit,
+                  generationUsage: generationUsage,
+                ),
               ),
             ),
           );
         } else {
           message.sendPort.send(
-            LiteRtLmDoneResponse(generationLimit: generationLimit),
+            LiteRtLmDoneResponse(
+              generationLimit: generationLimit,
+              generationUsage: generationUsage,
+            ),
           );
         }
       case LiteRtLmGenerateChatRequest():
@@ -3623,13 +3488,19 @@ class _FakeLiteRtLmWorker {
           unawaited(
             _releaseGeneration.future.then(
               (_) => message.sendPort.send(
-                LiteRtLmDoneResponse(generationLimit: generationLimit),
+                LiteRtLmDoneResponse(
+                  generationLimit: generationLimit,
+                  generationUsage: generationUsage,
+                ),
               ),
             ),
           );
         } else {
           message.sendPort.send(
-            LiteRtLmDoneResponse(generationLimit: generationLimit),
+            LiteRtLmDoneResponse(
+              generationLimit: generationLimit,
+              generationUsage: generationUsage,
+            ),
           );
         }
       case LiteRtLmJsonSchemaPrepareRequest():
