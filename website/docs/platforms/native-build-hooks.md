@@ -255,7 +255,7 @@ another GPU backend, and `ComputeDevice.gpu` with `GpuBackend.opencl` throws.
 ggml-opencl admits only Adreno (and Intel) GPUs; Mali is dropped at
 registration. On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
 the experimental `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
-sidecar from the pinned `v1.1.0-6` release. The hook checks the pinned archive
+sidecar from the pinned `v1.1.1` release. The hook checks the pinned archive
 SHA-256 and verifies `hexagon-assets.json` against the DSP assets, the backend,
 and the core `libllamadart.so`. It emits `libggml-hexagon.so` as a native code
 asset and leaves the DSP skeletons for app-asset staging. Default builds skip
@@ -330,7 +330,9 @@ directory receives all eight payload files, including the original
 `plugins.xml`. Include the notices from the consumer workspace's
 `.dart_tool/llamadart/licenses/openvino/` when redistributing the sidecar.
 A local `llamadart_native_path` bundle must include the core, the manifest, all
-eight files and their notices. The sidecar requires glibc 2.38 or newer.
+eight files and their notices. The sidecar requires glibc 2.38 or newer. The
+pinned `v1.1.1` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
+core refuses an earlier sidecar.
 
 The hook rejects requests on other exact bundle keys before downloading.
 An OS-scoped `linux` entry ignores `openvino` with a warning on arm64. Windows
@@ -434,8 +436,8 @@ hooks:
   cores are written without leading zeros, and rebuild counters start at 1.
   List releases with
   `gh release list --repo leehack/llamadart-native --limit 20`.
-- This core loads only a runtime built from llama.cpp `v1.1.0`
-  (`171527522610996f5f0acf12334e185156ca8f44`), which it checks from the
+- This core loads only a runtime built from llama.cpp `v1.1.1`
+  (`1579b02545274244eb159d204218d8dfab37baf0`), which it checks from the
   runtime's `llama_dart_build_identity` before the first by-value call. Any
   other build, including a runtime without that export, is refused with
   `LlamaUnsupportedException`; there is no override.
@@ -477,7 +479,7 @@ hooks:
   release ships CUDA only when the `windows-x64-cuda12` archive is extracted
   into the same directory.
 
-The pinned `v1.1.0-6` runtime matches this core's FFI bindings. For a custom
+The pinned `v1.1.1` runtime matches this core's FFI bindings. For a custom
 bundle, use the required llama.cpp commit above and preserve the pinned
 runtime's struct layouts and symbols. The hook logs a warning when an
 override is active.

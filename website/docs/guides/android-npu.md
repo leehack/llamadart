@@ -334,7 +334,7 @@ CPU-compatible bundle as a fallback. [Tensor crash investigation][tensor-crash].
 
 ## Qualcomm Hexagon HTP for GGUF (Android arm64)
 
-The pinned `llamadart-native v1.1.0-6` release publishes an experimental
+The pinned `llamadart-native v1.1.1` release publishes an experimental
 Qualcomm Hexagon HTP (`HTP0`) sidecar for Android arm64. Both build-time
 `hexagon` and runtime `ComputeDevice.npu` are explicit opt-ins.
 `ComputeDevice.auto` excludes HTP. A contract 2 runtime override that lists no
@@ -380,7 +380,7 @@ android {
 ```
 
 4. The hook caches the verified sidecar under
-   `.dart_tool/llamadart/native_bundles_v2/v1.1.0-6/android-arm64-hexagon/extracted/`
+   `.dart_tool/llamadart/native_bundles_v2/v1.1.1/android-arm64-hexagon/extracted/`
    in the llamadart package directory. It emits `libggml-hexagon.so` as a native
    code asset. Stage `hexagon-assets.json`, `HEXAGON-NOTICES.txt` and the
    `assets/hexagon/libggml-htp-v*.so` skeletons as app assets. Preserve the
@@ -434,7 +434,7 @@ The first successful device run measured three generations per backend, with
 two CPU threads, a 58-token prompt, and prompt-prefix reuse disabled.
 Throughput is the median native prefill and decode rate in tokens per second.
 Load time is the first model load in each process and excludes the explicit
-model-free HTP probe.
+model-free HTP probe. The pinned `v1.1.1` sidecar has not run on a device yet.
 
 | Device | CPU / HTP0 prefill | CPU / HTP0 decode | CPU / HTP0 model load |
 | --- | ---: | ---: | ---: |
