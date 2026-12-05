@@ -1448,35 +1448,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
-      name: 'litert-lm-v1-asr-smoke',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify exact v1 ASR inputs through the injected public speech probe and worker with an owned process deadline.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: [
-            'run',
-            'test/fixtures/litert_lm_v1_asr_qualification.dart',
-            context.environment['LITERT_LM_V1_LIBRARY']!,
-            context.environment['LITERT_LM_V1_LIBRARY_SHA256']!.toLowerCase(),
-            context.modelPath!,
-            context.environment['LITERT_LM_V1_MODEL_SHA256']!.toLowerCase(),
-            context.tokenizerPath!,
-            context.environment['LITERT_LM_V1_TOKENIZER_SHA256']!.toLowerCase(),
-            context.audioPath!,
-            context.environment['LITERT_LM_V1_AUDIO_SHA256']!.toLowerCase(),
-            context.modelPreset,
-            context.expect,
-          ],
-          description:
-              'Bounded injected v1 CPU ASR stream/task/cancellation qualification',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
       name: 'text-to-speech-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -2959,80 +2930,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
       ],
     ),
-    LocalE2eScenario(
-      name: 'litert-lm-v1-service',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify exact v1 library/model bytes through injected CPU service chat, native cancellation and reload.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '--run-skipped',
-            '-p',
-            'vm',
-            '-j',
-            '1',
-            '-t',
-            'local-only',
-            'test/e2e/backends/litert_lm_v1_service_e2e_test.dart',
-          ],
-          environment: {
-            'LITERT_LM_V1_MODEL': context.modelPath!,
-            'LITERT_LM_V1_SCHEMA_QUALIFICATION': '0',
-            for (final name in const [
-              'LITERT_LM_V1_LIBRARY',
-              'LITERT_LM_V1_LIBRARY_SHA256',
-              'LITERT_LM_V1_MODEL_SHA256',
-            ])
-              name: context.environment[name] ?? '',
-            'LITERT_LM_V1_LOG_DIR':
-                ?context.environment['LITERT_LM_V1_LOG_DIR'],
-          },
-          description: 'Bounded actual LiteRT v1 CPU service qualification',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
-      name: 'litert-lm-v1-json-schema',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify internal v1 JSON Schema through the injected CPU service on the fixed published Qwen profile, with Unicode/types, thinking-disabled output, control/followup, cancellation and reload.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '--run-skipped',
-            '-p',
-            'vm',
-            '-j',
-            '1',
-            '-t',
-            'local-only',
-            'test/e2e/backends/litert_lm_v1_service_e2e_test.dart',
-          ],
-          environment: {
-            'LITERT_LM_V1_MODEL': context.modelPath!,
-            'LITERT_LM_V1_SCHEMA_QUALIFICATION': '1',
-            for (final name in const [
-              'LITERT_LM_V1_LIBRARY',
-              'LITERT_LM_V1_LIBRARY_SHA256',
-              'LITERT_LM_V1_MODEL_SHA256',
-            ])
-              name: context.environment[name] ?? '',
-            'LITERT_LM_V1_LOG_DIR':
-                ?context.environment['LITERT_LM_V1_LOG_DIR'],
-          },
-          description: 'Bounded actual LiteRT v1 CPU service qualification',
-        ),
-      ],
-    ),
     for (final route in const ['direct', 'service', 'speech'])
       LocalE2eScenario(
         name: 'litert-lm-v1-public-$route',
@@ -4375,7 +4272,6 @@ Future<LocalE2eResult> runLocalE2e(
     'speech-to-text-smoke',
     'litert-lm-asr-smoke',
     'litert-lm-asr-preservation',
-    'litert-lm-v1-asr-smoke',
     'litert-lm-chat-features-smoke',
     ..._webSpeechToTextScenarios,
     'chat-app-web-text-to-speech-smoke',
@@ -4437,8 +4333,7 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: 'litert-lm-asr-preservation requires --backend cpu.\n',
     );
   }
-  if ((scenario.name == 'litert-lm-asr-smoke' ||
-          scenario.name == 'litert-lm-v1-asr-smoke') &&
+  if (scenario.name == 'litert-lm-asr-smoke' &&
       (parsed.modelPath == null ||
           parsed.tokenizerPath == null ||
           parsed.audioPath == null ||
@@ -4604,8 +4499,6 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'litert-lm-media-preservation' ||
           scenario.name == 'litert-lm-utility-preservation' ||
           scenario.name == 'litert-lm-v1-thinking-budget' ||
-          scenario.name == 'litert-lm-v1-service' ||
-          scenario.name == 'litert-lm-v1-json-schema' ||
           scenario.name == 'litert-lm-json-schema' ||
           scenario.name == 'litert-lm-multimodal-embedding' ||
           scenario.name == 'litert-lm-web-text-history' ||
@@ -4662,10 +4555,7 @@ Future<LocalE2eResult> runLocalE2e(
     }
   }
 
-  if (scenario.name == 'litert-lm-v1-thinking-budget' ||
-      scenario.name == 'litert-lm-v1-service' ||
-      scenario.name == 'litert-lm-v1-json-schema' ||
-      scenario.name == 'litert-lm-v1-asr-smoke') {
+  if (scenario.name == 'litert-lm-v1-thinking-budget') {
     if (parsed.backend != 'cpu') {
       return LocalE2eResult(
         64,
@@ -4677,14 +4567,8 @@ Future<LocalE2eResult> runLocalE2e(
       'LITERT_LM_V1_LIBRARY',
       'LITERT_LM_V1_LIBRARY_SHA256',
       'LITERT_LM_V1_MODEL_SHA256',
-      if (scenario.name == 'litert-lm-v1-thinking-budget') ...[
-        'LITERT_LM_V1_RUNTIME_MANIFEST',
-        'LITERT_LM_V1_RUNTIME_MANIFEST_SHA256',
-      ],
-      if (scenario.name == 'litert-lm-v1-asr-smoke') ...[
-        'LITERT_LM_V1_TOKENIZER_SHA256',
-        'LITERT_LM_V1_AUDIO_SHA256',
-      ],
+      'LITERT_LM_V1_RUNTIME_MANIFEST',
+      'LITERT_LM_V1_RUNTIME_MANIFEST_SHA256',
     ]) {
       final value = env[name]?.trim() ?? '';
       if (value.isEmpty ||
@@ -4697,17 +4581,6 @@ Future<LocalE2eResult> runLocalE2e(
         );
       }
     }
-  }
-
-  if (scenario.name == 'litert-lm-v1-json-schema' &&
-      (environment ?? Platform.environment)['LITERT_LM_V1_MODEL_SHA256']
-              ?.toLowerCase() !=
-          'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108') {
-    return const LocalE2eResult(
-      64,
-      stderr:
-          'litert-lm-v1-json-schema requires the fixed published Qwen CPU profile model SHA256.\n',
-    );
   }
 
   if (scenario.name == 'litert-lm-v1-thinking-budget' &&

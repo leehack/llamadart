@@ -168,29 +168,6 @@ Consumer preparation is checked against upstream
 - Owner ASR ABI/layout admission is a separate contract from the core C API
   version. Its model and audio-quality qualification remains independent.
 
-## Actual service qualification
-
-The `litert-lm-v1-service` local-only scenario accepts an explicit library path,
-model path and both expected SHA256 digests. Run its `--dry-run` first, then the
-same command without that flag only when the model-job owner schedules it:
-
-```bash
-LITERT_LM_V1_LIBRARY=<qualified-libLiteRtLm> \
-LITERT_LM_V1_LIBRARY_SHA256=<64-hex-digest> \
-LITERT_LM_V1_MODEL_SHA256=<64-hex-digest> \
-dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-service \
-  --model-path <Qwen3-0.6B.litertlm> --backend cpu --dry-run
-```
-
-It compiles an owned child from a clean checkout, binds its executable and source
-revision/tree to the receipt, verifies input bytes, and requests CPU with two
-threads and an isolated cache. Chat must return exactly `4`; cancellation must
-begin after actual output and finish with the native cancelled cause; reloading
-the same service must return `4` again. A process deadline bounds unsafe retained
-work. Logs and the receipt go under `.dart_tool/litert_lm_v1_service/`, or the
-external `LITERT_LM_V1_LOG_DIR`. This is a qualification tool, not public v1
-selection, and does not claim the remaining feature families or other devices.
-
 ## Independent ASR dispatch
 
 `createLiteRtLmSpeechToTextDriverWithRuntime` in the IO implementation is an
@@ -210,15 +187,9 @@ creation engine is deleted; it can settle and dispose independently of a text
 client. Calls remain synchronous inside the existing worker and cancellation is
 cooperative between windows, as in the owner contract.
 
-For a scheduled real ASR check, use `litert-lm-v1-asr-smoke` from the local E2E
-runner with explicit library/model/tokenizer/audio SHA256 values. Its dry-run
-prints the exact command. The wrapper requires a clean committed checkout,
-compiles an owned AOT child, verifies all four input digests before native
-loading, requests CPU/two threads, and injects the v1 driver into the existing
-public streaming/task/cancellation smoke. It captures source/executable identity,
-stdout/native stderr and a receipt in a unique temporary evidence directory.
-Only its owned child is killed at the four-minute deadline. A successful fixture
-or owner C++ smoke does not replace this actual Dart worker/model qualification.
+For public-path worker qualification, use `litert-lm-v1-public-speech`.
+Use `litert-lm-asr-smoke` for the ordinary Dart ASR stream, task and
+cancellation smoke.
 
 ## Asynchronous engine ownership
 
@@ -357,19 +328,12 @@ libraries or weakened completeness. These historical checks do not grant final
 integration CI/audit or publication approval after the head changes. Other
 platform gates and supported-device execution remain independent.
 
-## Internal JSON Schema qualification
+## Public JSON Schema qualification
 
-The maintained `litert-lm-v1-json-schema` local-only scenario binds the published
-CPU Qwen profile, exact candidate library and source/child bytes. It checks a
-fixed conflicting plain control, Unicode/typed constrained output with thinking
-disabled, ordinary followup, real cancellation, reuse and reload. The later
-maintained default-public Qwen CPU test passed fourteen observations at
-`a47e6ff2`, covering conflicting controls, objects, enums, scalars, const, history,
-cancellation/reuse and length. This acceptance adds no new Unicode-key, reload,
-GPU or other-platform claim. Public v1 selection is already enabled; scenario
-source or compiled fixtures alone never qualify a model. See
-`doc/testing_matrix.md`.
-
+The default public Qwen CPU test passed fourteen observations at `a47e6ff2`,
+covering conflicting controls, objects, enums, scalars, const, history,
+cancellation, reuse and length. Use `litert-lm-json-schema` for this maintained
+local scenario.
 
 ## Actual image-chat qualification
 
