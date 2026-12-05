@@ -181,6 +181,24 @@ for that long between the two calls. The read is skipped when the request
 sets no `topLogprobs`, and the speculative loop never reads logits: a request
 that combines both throws `LlamaUnsupportedException`.
 
+### Parallel generation steps
+
+The worker uses one batch per parallel context and one sampler chain per
+request. Each step decodes either a prompt chunk for one sequence or one token
+per generating sequence. The step samples or reads log-probabilities by batch
+index before yielding, since the next decode replaces the logits.
+
+Slot admission calls guarded synchronize before reading or updating KV. The
+sequence removal is unguarded and runs in the same synchronous section,
+inside the settle window. A failed partial removal falls back to clearing the
+same sequence. A caught decode exception leaves the context free-only and the
+scheduler ends all its streams with the error.
+
+Disposal cancels the scheduler and waits for every active response before
+freeing the context. The sampler chains and batch remain held at the session
+stage for forced worker exit. The worker terminal response is the last point
+at which a generation's cancel flag must remain allocated.
+
 ## An exit during the last free
 
 `llama_dart_exit_free` takes an object out of the registry before it has
