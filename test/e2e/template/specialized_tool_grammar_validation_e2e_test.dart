@@ -3731,6 +3731,41 @@ void main() {
     }
   });
 
+  test('open objects consume escaped pairs in undeclared keys', () {
+    final schema = <String, dynamic>{
+      'type': 'object',
+      'properties': {
+        'ab': {'type': 'boolean'},
+        'q😀x': {'type': 'boolean'},
+      },
+      'additionalProperties': true,
+    };
+    for (final (grammar, output) in _openObjectGrammars(schema)) {
+      _expectGrammar(
+        validator,
+        grammar,
+        valid: [
+          output('{"😀":"v"}'),
+          output('{"a😀":"v"}'),
+          output(r'{"\ud83d\ude00":"v"}'),
+          output(r'{"a\ud83d\ude00":"v"}'),
+          output(r'{"q\uD800\uDC00":"v"}'),
+          output(r'{"q\uDBFF\uDFFF":"v"}'),
+          output(r'{"a\ud7ff":"v"}'),
+          output(r'{"a\ue000":"v"}'),
+          output('{"q😀x":true}'),
+        ],
+        invalid: [
+          output(r'{"\ud83d":"v"}'),
+          output(r'{"a\udc00x":"v"}'),
+          output(r'{"q\ud800\ud800":"v"}'),
+          output(r'{"q\ud800\ue000":"v"}'),
+          output(r'{"q\ud83d\ude00x":"v"}'),
+        ],
+      );
+    }
+  });
+
   test('open objects force required keys they leave undeclared', () {
     final tool = ToolDefinition.fromJsonSchema(
       name: 'spec',

@@ -50,6 +50,40 @@ void main() {
     expect(llamaCppRepetitionRejection(grammar), isNull);
   });
 
+  test('undeclared key divergence consumes whole escaped scalars', () {
+    final grammar = GbnfRecognizer(
+      JsonSchemaConverter.convert({
+        'type': 'object',
+        'properties': {
+          'ab': {'type': 'boolean'},
+          'q😀x': {'type': 'boolean'},
+        },
+        'additionalProperties': true,
+      }),
+    );
+    for (final key in [
+      '😀',
+      'a😀',
+      r'\ud83d\ude00',
+      r'a\ud83d\ude00',
+      r'q\uD800\uDC00',
+      r'q\uDBFF\uDFFF',
+      r'a\ud7ff',
+      r'a\ue000',
+    ]) {
+      expect(grammar.accepts('{"$key":"v"}'), isTrue, reason: key);
+    }
+    for (final key in [
+      r'\ud83d',
+      r'a\udc00x',
+      r'q\ud800\ud800',
+      r'q\ud800\ue000',
+      r'q\ud83d\ude00x',
+    ]) {
+      expect(grammar.accepts('{"$key":"v"}'), isFalse, reason: key);
+    }
+  });
+
   for (final bounds in <Map<String, dynamic>>[
     {'exclusiveMaximum': 0},
     {'maximum': -1},

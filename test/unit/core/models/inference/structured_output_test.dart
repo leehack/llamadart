@@ -212,6 +212,28 @@ void main() {
       });
     }
 
+    for (final keyword in ['enum', 'const']) {
+      test('accepts an exact $keyword string with an unpaired surrogate', () {
+        const literal = 'x\uDC00';
+        final schema = {
+          'type': 'string',
+          keyword: keyword == 'enum' ? [literal, 'ok'] : literal,
+        };
+        final output = LlamaStructuredOutput<Object?>.jsonValueSchema(
+          schema: schema,
+          decoder: (json) => json,
+        );
+        final grammar = GbnfRecognizer(JsonSchemaConverter.convert(schema));
+
+        expect(grammar.accepts(jsonEncode(literal)), isTrue);
+        expect(output.parse(r'"x\udc00"'), literal);
+        expect(
+          () => output.parse(r'"x\udc01"'),
+          throwsA(isA<LlamaInferenceException>()),
+        );
+      });
+    }
+
     test('builds responseFormat and decodes typed object output', () {
       final output = LlamaStructuredOutput<_Contact>.jsonSchema(
         name: 'contact',

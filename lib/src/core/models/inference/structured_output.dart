@@ -138,8 +138,8 @@ class LlamaStructuredOutput<T> {
   /// This method is intentionally a final-output step. Streaming callers can
   /// still display chunks as they arrive, then call [parse] once the content
   /// stream has completed. String length bounds count Unicode scalar values.
-  /// String values validated against a string schema must not contain unpaired
-  /// UTF-16 surrogates.
+  /// String schemas reject unpaired UTF-16 surrogates except in exact
+  /// enum or const matches.
   T parse(String output) {
     final Object? decoded;
     try {
@@ -688,9 +688,11 @@ class _JsonSchemaOutputValidator {
     if (format is String && !JsonSchemaConverter.matchesFormat(format, value)) {
       throw _JsonSchemaValidationFailure('$path must match format $format.');
     }
+    // _validate has already checked that the value matches any literal.
+    final isLiteral = schema.containsKey('const') || schema['enum'] is List;
     var length = 0;
     for (final rune in value.runes) {
-      if (rune >= 0xD800 && rune <= 0xDFFF) {
+      if (rune >= 0xD800 && rune <= 0xDFFF && !isLiteral) {
         throw _JsonSchemaValidationFailure(
           '$path must not contain unpaired UTF-16 surrogates.',
         );
