@@ -1061,6 +1061,22 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     useWhen: 'JS-backed staging, its capability gates or bridge assets change.',
   ),
   TestMatrixRow(
+    id: 'web-safari-cache-warm-reload',
+    tier: 'targeted',
+    mode: 'local-only, macOS or iOS Safari',
+    covers:
+        'Pinned-asset model and projector cache hits after a full page reload '
+        'with zero origin GETs in direct and worker modes. CPU Wasm and WebGPU '
+        'use separate runs.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-safari-cache-warm-reload --model-path <model.gguf> '
+        '--mmproj-path <mmproj.gguf>',
+    useWhen:
+        'Web model cache queries, cached projector loading or Safari bridge '
+        'storage behavior changes.',
+  ),
+  TestMatrixRow(
     id: 'web-webgpu-generation',
     tier: 'targeted',
     mode: 'local-only, WebGPU browser',

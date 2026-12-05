@@ -14,6 +14,35 @@ import 'package:web/web.dart' show Response, ResponseInit, window;
 @JS('Function')
 external JSFunction _jsFunction(String body);
 
+@JS('Object.defineProperty')
+external void _defineProperty(
+  JSObject target,
+  JSString key,
+  JSObject descriptor,
+);
+
+@JS('Object.getOwnPropertyDescriptor')
+external JSObject? _getOwnPropertyDescriptor(JSObject target, JSString key);
+
+void _hideCacheStorage() {
+  final key = 'caches'.toJS;
+  final original = _getOwnPropertyDescriptor(globalContext, key);
+  _defineProperty(
+    globalContext,
+    key,
+    JSObject()
+      ..setProperty('configurable'.toJS, true.toJS)
+      ..setProperty('value'.toJS, null),
+  );
+  addTearDown(() {
+    if (original == null) {
+      globalContext.delete(key);
+    } else {
+      _defineProperty(globalContext, key, original);
+    }
+  });
+}
+
 void main() {
   const name = 'llamadart-webgpu-model-cache-v1';
   const profile = DownloadableModel(
@@ -122,6 +151,31 @@ void main() {
       expect(await service.getDownloadedModels([profile]), {profile.filename});
     },
   );
+
+  test('queries committed assets without Cache Storage', () async {
+    _hideCacheStorage();
+    committed.addAll([profile.url, profile.mmprojUrl!]);
+
+    expect(await service.getDownloadedModels([profile]), {profile.filename});
+    expect(queries, [profile.url, profile.mmprojUrl]);
+    expect(creates, 1);
+    expect(disposals, 1);
+  });
+
+  test('a legacy bridge without Cache Storage preserves markers', () async {
+    _hideCacheStorage();
+    constructor.delete('supportsModelCacheQuery'.toJS);
+    final prefs = await SharedPreferences.getInstance();
+    final keys = [
+      profile.modelSourceFor(web: true).cacheKey,
+      profile.multimodalProjectorSourceFor(web: true)!.cacheKey,
+    ];
+    await prefs.setStringList(markersKey, keys);
+
+    expect(await service.getDownloadedModels([profile]), isEmpty);
+    expect(queries, isEmpty);
+    expect(prefs.getStringList(markersKey), unorderedEquals(keys));
+  });
 
   test(
     'an invalid query preserves markers and reports unknown assets as unavailable',
