@@ -1112,6 +1112,67 @@ void main() {
       expect(printTimingsIndex, greaterThan(deviceIndex));
     });
 
+    test('pinned runtime exports speculative init with draft biases', () {
+      const symbol = 'llama_dart_speculative_init_ext';
+      final bindingsSource = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      expect(
+        _nativeDeclaration(bindingsSource, symbol),
+        '@ffi.Native<ffi.Pointer<llama_dart_speculative>Function('
+        'ffi.Pointer<llama_model>,ffi.Pointer<llama_model>,'
+        'ffi.Pointer<llama_context>,llama_context_params,'
+        'ffi.Pointer<llama_dart_speculative_params>,'
+        'ffi.Pointer<llama_logit_bias>,ffi.Int32,ffi.Bool,)>()'
+        'externalffi.Pointer<llama_dart_speculative>llama_dart_speculative_init_ext('
+        'ffi.Pointer<llama_model>target_model,ffi.Pointer<llama_model>draft_model,'
+        'ffi.Pointer<llama_context>target_context,llama_context_paramscontext_params,'
+        'ffi.Pointer<llama_dart_speculative_params>params,'
+        'ffi.Pointer<llama_logit_bias>logit_bias,intn_logit_bias,boolignore_eos,);',
+      );
+
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull);
+      final contextParams = llama_context_default_params();
+      final library = ffi.DynamicLibrary.open(wrapper!.path);
+      final init = library
+          .lookupFunction<
+            ffi.Pointer<llama_dart_speculative> Function(
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_context>,
+              llama_context_params,
+              ffi.Pointer<llama_dart_speculative_params>,
+              ffi.Pointer<llama_logit_bias>,
+              ffi.Int32,
+              ffi.Bool,
+            ),
+            ffi.Pointer<llama_dart_speculative> Function(
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_context>,
+              llama_context_params,
+              ffi.Pointer<llama_dart_speculative_params>,
+              ffi.Pointer<llama_logit_bias>,
+              int,
+              bool,
+            )
+          >(symbol);
+      expect(
+        init(
+          ffi.nullptr,
+          ffi.nullptr,
+          ffi.nullptr,
+          contextParams,
+          ffi.nullptr,
+          ffi.nullptr,
+          0,
+          false,
+        ),
+        ffi.nullptr,
+      );
+    });
+
     test('Verify generic speculative symbols are resolvable when exported', () {
       final wrapper = _llamadartWrapperLibraryFileOrNull();
       if (wrapper == null) {

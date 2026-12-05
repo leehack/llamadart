@@ -12,6 +12,37 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('withSpeculativeDraftBiases', () {
+    test('appends in-range model suppressions after caller biases', () {
+      final entries = withSpeculativeDraftBiases(
+        {7: 1000.0, 3: double.negativeInfinity},
+        [-1, 5, 7, 8],
+        8,
+        (entries, count) => [
+          for (var i = 0; i < count; i++) (entries[i].token, entries[i].bias),
+        ],
+      );
+      expect(entries, [
+        (7, 1000.0),
+        (3, double.negativeInfinity),
+        (5, double.negativeInfinity),
+        (7, double.negativeInfinity),
+      ]);
+    });
+
+    test('passes a null array when no entries remain', () {
+      for (final suppressed in [
+        <int>[],
+        [-1, 8],
+      ]) {
+        withSpeculativeDraftBiases<void>({}, suppressed, 8, (entries, count) {
+          expect(entries, nullptr);
+          expect(count, 0);
+        });
+      }
+    });
+  });
+
   group('ggmlTypeFor', () {
     test('f16 → GGML_TYPE_F16', () {
       expect(ggmlTypeFor(KvCacheType.f16), ggml_type.GGML_TYPE_F16);
