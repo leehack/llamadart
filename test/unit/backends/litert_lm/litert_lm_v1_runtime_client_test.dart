@@ -559,6 +559,7 @@ void main() {
   test('a cancelled generation keeps its performance counters', () async {
     final adapter = client();
     await cancelFirstGeneration(adapter);
+    expect(adapter.lastTurnUsage?.completionTokens, 3);
     final metrics = adapter.readMetrics(wallMilliseconds: 123);
     expect(metrics.inputTokens, 21);
     expect(metrics.wallMilliseconds, 123);
@@ -587,6 +588,7 @@ void main() {
       emit(null, finalChunk: true, reason: 5);
       await cancellation;
       expect(adapter.lastFinishReason, LiteRtLmFinishReason.error);
+      expect(adapter.lastTurnUsage, isNull);
       expect(
         () => adapter.readMetrics(wallMilliseconds: 123),
         throwsA(isA<LlamaStateException>()),
@@ -892,28 +894,18 @@ void main() {
     });
   });
   test(
-    'real service injection reaches v1 text generation, limits and metrics',
+    'real service injection reports v1 text generation limits, metrics and usage',
     () async {
       final model = File('${directory.path}/service.litertlm')
         ..writeAsStringSync('fake model');
-      final clients = <LiteRtLmV1RuntimeClient>[];
       final service = LiteRtLmService(
-        runtimeClientFactory: () {
-          final result = LiteRtLmV1RuntimeClient(library);
-          clients.add(result);
-          return result;
-        },
+        runtimeLibraryPath: libraryPath,
         linkParentDirectory: directory,
         useTempCacheDir: false,
         readBundleChatTemplate: (_) => null,
         readBundleFirstChannel: (_) => null,
       );
-      addTearDown(() {
-        service.dispose();
-        for (final adapter in clients) {
-          adapter.dispose();
-        }
-      });
+      addTearDown(service.dispose);
       final params = ModelParams(
         liteRtLmBackend: LiteRtLmBackendPreference.cpu,
         numberOfThreads: 2,
@@ -942,6 +934,12 @@ void main() {
         'service answer',
       );
       expect(service.lastGenerationLimit, BackendGenerationLimit.maxTokens);
+      final usage = service.lastGenerationUsage!;
+      expect(usage.promptTokens, 27);
+      expect(usage.completionTokens, 3);
+      expect(usage.cachedPromptTokens, isNull);
+      expect(usage.timeToFirstToken, greaterThan(Duration.zero));
+      expect(usage.timeToFirstToken, lessThanOrEqualTo(usage.duration!));
       expect(service.nativeSettlement, LiteRtLmNativeSettlement.settled);
       final chatBefore = nativeInt('sends');
       final chat = service
@@ -984,6 +982,7 @@ void main() {
           )
           .toList();
       await waitForSend(chatBefore);
+      expect(service.lastGenerationUsage, isNull);
       expect(jsonDecode(nativeText('message'))['role'], 'user');
       emit(
         '{"role":"assistant","tool_calls":[{"type":"function","function":{"name":"lookup","arguments":{"query":"世界"}}}]}',
@@ -995,6 +994,41 @@ void main() {
       expect(toolResponse['tool_calls'][0]['function']['arguments'], {
         'query': '世界',
       });
+      expect(service.lastGenerationUsage?.promptTokens, 27);
+
+      final emptyBefore = nativeInt('sends');
+      final empty = service
+          .generate(context, 'empty', const GenerationParams())
+          .toList();
+      await waitForSend(emptyBefore);
+      emit(null, finalChunk: true);
+      expect(await empty, isEmpty);
+      expect(service.lastGenerationUsage?.completionTokens, 3);
+      expect(service.lastGenerationUsage?.timeToFirstToken, isNull);
+
+      final stoppedBefore = nativeInt('sends');
+      final stopped = service
+          .generate(
+            context,
+            'stop',
+            const GenerationParams(stopSequences: ['END']),
+          )
+          .toList();
+      await waitForSend(stoppedBefore);
+      emit(
+        '{"role":"assistant","content":[{"type":"text","text":"shownENDignored"}]}',
+        finalChunk: true,
+      );
+      expect(
+        utf8.decode((await stopped).expand((chunk) => chunk).toList()),
+        'shown',
+      );
+      expect(service.lastGenerationUsage?.completionTokens, 3);
+
+      await service
+          .generate(context, 'no work', const GenerationParams(maxTokens: 0))
+          .drain<void>();
+      expect(service.lastGenerationUsage, isNull);
       service.dispose();
       expect(nativeInt('live'), 0);
     },

@@ -347,6 +347,8 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
 
   @override
   LiteRtLmFinishReason? get lastFinishReason => null;
+  @override
+  LiteRtLmTurnUsage? get lastTurnUsage => null;
 
   @override
   LiteRtLmNativeSettlement get nativeSettlement =>
