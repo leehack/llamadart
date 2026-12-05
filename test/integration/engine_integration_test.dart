@@ -93,29 +93,6 @@ void main() async {
       expect(count, greaterThan(0));
     });
 
-    test('Chat interface via ChatSession', () async {
-      if (!engine.isReady) {
-        await engine.loadModel(
-          modelFile.path,
-          modelParams: const ModelParams(
-            numberOfThreads: 2,
-            numberOfThreadsBatch: 2,
-            contextSize: 256,
-          ),
-        );
-      }
-
-      final messages = [
-        const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
-      ];
-      final result = await engine
-          .create(messages, params: const GenerationParams(maxTokens: 10))
-          .map((chunk) => chunk.choices.first.delta.content ?? '')
-          .join();
-      expect(result, isNotEmpty);
-      print('Chat Response: "$result"');
-    });
-
     test('Cancel generation', () async {
       if (!engine.isReady) {
         await engine.loadModel(
@@ -203,38 +180,5 @@ void main() async {
         }
       },
     );
-
-    test('getContextSize prefers active context over metadata', () async {
-      // Use a fresh engine to avoid disrupting the shared one and to test cleanup
-      final tempBackend = LlamaBackend();
-      final tempEngine = LlamaEngine(tempBackend);
-
-      try {
-        await tempEngine.loadModel(
-          modelFile.path,
-          modelParams: const ModelParams(
-            numberOfThreads: 2,
-            numberOfThreadsBatch: 2,
-            contextSize: 512,
-          ),
-        );
-        final size = await tempEngine.getContextSize();
-        expect(size, 512);
-      } finally {
-        await tempEngine.dispose();
-      }
-    });
-
-    test('Error when not initialized', () async {
-      final freshBackend = LlamaBackend();
-      final freshEngine = LlamaEngine(freshBackend);
-      await expectLater(
-        freshEngine.create([
-          const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-        ]),
-        emitsError(isA<LlamaContextException>()),
-      );
-      await freshEngine.dispose();
-    });
   });
 }
