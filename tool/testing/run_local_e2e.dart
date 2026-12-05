@@ -2702,11 +2702,10 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             executable: 'dart',
             arguments: <String>[
               'run',
-              'tool/testing/native_embedding_sweep.dart',
+              'tool/testing/native_embedding_benchmark.dart',
               '--model',
               context.modelPath!,
-              '--max-seq-values',
-              '1,2,4,8',
+              '--max-seq-sweep',
               '--runs',
               context.benchmarkRuns,
               '--warmup',
