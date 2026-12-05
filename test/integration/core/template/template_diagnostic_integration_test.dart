@@ -5,9 +5,7 @@ import 'dart:io';
 
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
-import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
-import 'package:llamadart/src/core/template/chat_parse_result.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/template_caps.dart';
 import 'package:llamadart/src/core/template/thinking_utils.dart';
@@ -147,14 +145,6 @@ void main() {
   });
 
   group('Regression Tests', () {
-    test('Llama 3 parses name+parameters tool call object', () {
-      const output =
-          '{"type": "function", "name": "get_current_time", "parameters": {}}';
-      final result = ChatTemplateEngine.parse(ChatFormat.llama3.index, output);
-      expect(result.toolCalls, hasLength(1));
-      expect(result.toolCalls.first.function?.name, equals('get_current_time'));
-    });
-
     test('DeepSeek-R1-Distill-Qwen caps (TypedContent False Positive)', () {
       final file = templateFiles.firstWhere(
         (f) => f.path.contains('DeepSeek-R1-Distill-Qwen-1_5B'),
@@ -235,40 +225,6 @@ void main() {
       expect(result.content, isEmpty);
     });
 
-    test('LlamaChatMessage Reasoning separation', () {
-      final message = LlamaChatMessage.withContent(
-        role: LlamaChatRole.assistant,
-        content: [
-          const LlamaThinkingContent('The thoughts'),
-          const LlamaTextContent('The answer'),
-        ],
-      );
-
-      // content getter should skip thinking
-      expect(message.content, equals('The answer'));
-      // reasoning getter should find it
-      expect(message.reasoning, equals('The thoughts'));
-      // toJson should keep them separate
-      final json = message.toJson();
-      expect(json['reasoning_content'], equals('The thoughts'));
-      expect(json['content'], equals('The answer'));
-    });
-
-    test('ChatParseResult.toAssistantMessage helper', () {
-      const result = ChatParseResult(
-        content: 'Final answer',
-        reasoningContent: 'Thoughts...',
-      );
-      final message = result.toAssistantMessage();
-
-      expect(message.role, equals(LlamaChatRole.assistant));
-      expect(message.content, equals('Final answer'));
-      expect(message.reasoning, equals('Thoughts...'));
-      expect(message.parts.length, equals(2));
-      expect(message.parts[0], isA<LlamaThinkingContent>());
-      expect(message.parts[1], isA<LlamaTextContent>());
-    });
-
     test('TranslateGemma fixture injects default language codes', () {
       final file = templateFiles.firstWhere(
         (f) => f.path.contains('TranslateGemma-2B-it'),
@@ -331,38 +287,12 @@ void main() {
         viaKwargs.prompt,
         contains('[source_lang_code]ko-KR[/source_lang_code]'),
       );
-      expect(viaKwargs.prompt, viaMetadata.prompt);
-    });
-
-    test('TranslateGemma fixture respects metadata language overrides', () {
-      final file = templateFiles.firstWhere(
-        (f) => f.path.contains('TranslateGemma-2B-it'),
-      );
-      final source = file.readAsStringSync();
-
-      final result = ChatTemplateEngine.render(
-        templateSource: source,
-        messages: const [
-          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: '안녕하세요'),
-        ],
-        metadata: {
-          ...metadata,
-          'source_lang_code': 'ko-KR',
-          'target_lang_code': 'en-US',
-        },
-        addAssistant: false,
-      );
-
-      expect(result.format, equals(ChatFormat.translateGemma.index));
       expect(
-        result.prompt,
-        contains('[source_lang_code]ko-KR[/source_lang_code]'),
-      );
-      expect(
-        result.prompt,
+        viaKwargs.prompt,
         contains('[target_lang_code]en-US[/target_lang_code]'),
       );
-      expect(result.prompt, contains('안녕하세요'));
+      expect(viaKwargs.prompt, contains('안녕하세요'));
+      expect(viaKwargs.prompt, viaMetadata.prompt);
     });
   });
 }

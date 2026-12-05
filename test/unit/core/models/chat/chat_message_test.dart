@@ -112,6 +112,8 @@ void main() {
           LlamaTextContent('The answer is 42.'),
         ],
       );
+      expect(msg.content, 'The answer is 42.');
+      expect(msg.reasoning, 'Let me think...');
       expect(msg.toJson(), {
         'role': 'assistant',
         'reasoning_content': 'Let me think...',
