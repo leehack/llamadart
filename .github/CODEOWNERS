@@ -104,7 +104,8 @@ test/unit/tooling/hf_space_deploy_test.dart @leehack
 test/ci/test_deploy_guard.py @leehack
 tool/ci/select_jobs.py @leehack
 tool/ci/rerun_unacquired_jobs.py @leehack
-tool/ci/check_format.py @leehack
+tool/ci/check_format.dart @leehack
+/test/unit/tooling/check_format_test.dart @leehack
 tool/ci/native_test_timing.dart @leehack
 tool/ci/test_shards.dart @leehack
 tool/ci/test_shard_weights.json @leehack
@@ -155,9 +156,6 @@ lib/src/backends/litert_lm/litert_lm_embedding_bindings.dart @leehack
 /tool/litert_lm_tokenizer_fixture.dart @leehack
 /test/unit/tooling/litert_lm_tokenizer_fixture_test.dart @leehack
 
-# Windows registry model-backed qualification and its orchestration.
-/test/fixtures/windows_ggml_registry_qualification/ @leehack
-/test/integration/windows_ggml_registry_qualification_test.dart @leehack
 /tool/testing/run_local_e2e.dart @leehack
 
 # Private Android release-instrumentation class retention.

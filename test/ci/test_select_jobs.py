@@ -127,7 +127,7 @@ class SelectionTest(unittest.TestCase):
         hosts = vm | {'test-other-os'}
         # Pin membership independently of the selector without a second path list.
         cases = (
-            ('TOOLS_STATIC', '7b33930024a4ccd3215ede4481b78f96d25a577c9e830ba6dcf993d3d741d54e',
+            ('TOOLS_STATIC', '42806d2bebe08bbf8ab6e829d3b4f4700918f6609aecdd667c8e72fc40042edf',
              static, False, False),
             ('TOOLS_LINUX_VM', 'b8312397a94f5090403b51e8ce33884c96beb22700461da80097988c22117cd4',
              vm, False, False),
@@ -258,7 +258,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
         paths = [
-            'scripts/android_runtime_smoke.sh',
+            'tool/testing/native_inference_benchmark.dart',
             'tool/litert_lm_templates/qwen3.jinja',
             'tool/testing/without_app_nap.sh',
             'tool/testing/test_matrix.dart',

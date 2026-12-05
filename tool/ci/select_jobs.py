@@ -97,7 +97,6 @@ BASIC_APP_ROOT_HOST_VM = (
 
 # Use exact paths so new tools and fixtures default to full CI.
 TOOLS_STATIC = {
-    'scripts/android_runtime_smoke.sh',
     'tool/gen_litert_lm_templates.dart',
     'tool/gguf_chat_features_smoke.dart',
     'tool/git/pr_head_update_evidence.schema.json',
@@ -116,14 +115,10 @@ TOOLS_STATIC = {
     'tool/testing/native_embedding_benchmark.dart',
     'tool/testing/native_embedding_sweep.dart',
     'tool/testing/native_inference_benchmark.dart',
-    'tool/testing/playwright_bridge_smoke.py',
     'tool/testing/playwright_chat_app_benchmark.py',
-    'tool/testing/playwright_qwen_cpu_multimodal_smoke.py',
-    'tool/testing/playwright_qwen_harness.py',
     'tool/testing/playwright_web_single_thread_core.py',
     'tool/testing/prepare_llama_cpp_source.sh',
     'tool/testing/prompts/native_prompt_reuse_parity_prompts.txt',
-    'tool/testing/run_webgpu_multimodal_regression_gate.sh',
     'tool/web_fair_litert_vs_llamadart.sh',
 }
 TOOLS_LINUX_VM = {

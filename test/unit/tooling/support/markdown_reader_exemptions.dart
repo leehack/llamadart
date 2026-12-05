@@ -56,8 +56,7 @@ const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
 
 const Map<String, String> _ciToolFiles = {
   'tool/release/stage_companion_package.dart': _stagingToolEvidence,
-  'test/ci/test_check_format.py': '.md | README | website/ @90b67b6e',
-  'tool/ci/check_format.py': 'listdir @4d27b114',
+  'tool/ci/check_format.dart': 'listSync @feb48d85',
   'packages/genkit_llamadart/.github/check_docs.py':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
   'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
@@ -71,7 +70,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @52f21903',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @198838ff',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -81,7 +80,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @f86771b8',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @489e3078',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
   'tool/git/merge_only_proof.dart': 'git diff | git show @07b1e7ca',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
@@ -120,7 +119,7 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | website/ @c59cbcee',
   'tool/testing/run_local_e2e.dart': '.md @143dd73f',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbab5534',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbfe0498',
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
