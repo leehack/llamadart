@@ -207,6 +207,28 @@ void main() {
     }
   });
 
+  test('Tensor G6 requires its placement lock and public execution path', () {
+    final g6 = profiles['npu-tensor-g6.json']!;
+    expect(_violations(g6, schema), isEmpty);
+    expect(() => ValidationProfile.fromJson(g6), returnsNormally);
+    final target = g6['npu_target'] as Map;
+    for (final bad in [
+      patched('npu-tensor-g6.json', {
+        'npu_target': {...target, 'evidence': 'unknown'},
+      }),
+      patched('npu-tensor-g6.json', {
+        'npu_target': {...target, 'model_delivery': 'external_storage'},
+      }),
+      patched('npu-tensor-g6.json', {
+        'npu_target': {...target}..remove('kit_lock'),
+      }),
+      patched('npu-tensor-g6.json', {'execution_path': 'native_c_api'}),
+    ]) {
+      expect(_violations(bad, schema), isNotEmpty);
+      expect(() => ValidationProfile.fromJson(bad), throwsFormatException);
+    }
+  });
+
   test('engine create timeout is accepted on LiteRT CPU and GPU', () {
     for (final name in ['chat-litert-cpu.json', 'qwen35-litert-gpu.json']) {
       final profile = patched(name, {'engine_create_case_timeout_ms': 90000});
@@ -322,6 +344,7 @@ void main() {
                   'sampler_variants',
                   'mirostat_v1_sampling',
                   'dry_breaker_discrimination',
+                  'sampler_control_discrimination',
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',

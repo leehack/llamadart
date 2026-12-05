@@ -202,6 +202,13 @@ sequenceDiagram
   MoE `<|START_TEXT|>` or `<|START_ACTION|>` starts content in which thinking
   tags are text.
 
+Apertus v1.5 uses `ChatFormat.apertus15`. It normalizes every assistant turn to
+`content.blocks`, in thinking, response, then tool-call order. The parser takes
+a thought only at the start of the reply and accepts a complete tool-call
+array with or without the `<|tools_suffix|>` end-of-message token. Apertus v1
+continues to use `ChatFormat.apertus`. With `responseFormat`, the v1.5
+grammar permits an optional leading thought before the JSON.
+
 ## Tool-call parsing
 
 Qwen XML tool calls are validated against the tools supplied to `engine.create`.
@@ -373,6 +380,28 @@ Muse Glimmer, GLM 4.5, Laguna and Ling 3.0 output, and output of other formats n
 listed above that starts with a forced-open thought or a tool call. A partial
 parse taken before `</think>` arrives can stream leading whitespace of a
 forced-open thought that the final parse trims.
+
+### Inkling
+
+The `inkling` format matches templates with `<|message_user|>` and
+`<|content_image|>`. Inkling 1 prefills the first `<|message_model|>` in
+the generation prompt. Inkling 2 generates it. The parser collects successive
+thinking and text blocks in order, and takes a tool call's name from the
+JSON body. It withholds incomplete block markers while streaming.
+
+Each user image becomes a separate message block in the same order as in the
+input, following llama.cpp's `inkling_split_media`. Temporary placeholders
+mark only the image parts, so literal marker strings stay in text. The
+projector supplies the image opening token.
+
+Auto tool choice uses an eager grammar that scans for
+`<|content_invoke_tool_json|>`. Required choice expects a named call after
+any thinking or text blocks. A `responseFormat` schema applies to the JSON
+inside a text block after optional thinking. `enableThinking: false` defaults
+`reasoning_effort` to `none`. An explicit template kwarg takes precedence.
+
+The llama.cpp output mode `reasoning_format: none` is unavailable in Dart.
+The Dart parser extracts reasoning into its own channel.
 
 ## `dinja` integration
 

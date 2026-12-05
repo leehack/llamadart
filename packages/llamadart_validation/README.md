@@ -139,6 +139,14 @@ The default breakers, custom breakers, and DRY off must produce three
 distinct locked sequences. The custom sequence must repeat exactly. G17 in
 Catalogs 19–20 retains its original 12-token oracle.
 
+Catalog 22 upgrades G02–G05 to case version 2. G02 requires seeded Min-P 0.2
+to differ from both the greedy and unfiltered outputs for the same seed,
+with an exact repeat for each seed. G03 and G04 check separate locked token
+sequences for repeat and presence penalties. G05 checks the exact greedy
+prefix and the single space before the forced message at each budget.
+Catalogs 15–21 retain their original case contracts. See the
+[Catalog 22 case contract](../../doc/cross_platform_validation.md#catalog-22-sampler-control-discrimination).
+
 ## Running validation
 
 Start from the repository root:
@@ -197,14 +205,19 @@ run the chat app's image test (or, for `image-settings-*`, its image settings
 comparison) and are graded by its image evidence verifier
 ([image-generation profiles](../../doc/cross_platform_validation.md#image-generation-profiles)).
 
-The two `npu-*` profiles are locked candidates. Inspect their local prerequisites
-with `validation.dart npu-preflight`; the opt-in Android builder packages verified
-local model/vendor inputs and the installed app checks its SoC and captures
-per-generation execution proof. S24 NPU execution is verified but semantic
-qualification still fails; Pixel 10 hardware execution remains NOT_RUN.
+Inspect the locked NPU profiles with `validation.dart npu-preflight`.
+The G5 and SM8650 profiles package the model as an APK asset and record
+per-generation dispatch counters. S24 NPU execution is verified and semantic
+qualification still fails. Pixel 10 hardware execution is `NOT_RUN`.
+`npu-tensor-g6` uses local Android
+instrumentation to stage a verified model sidecar in app-private storage and
+records terminal placement ABI 1 through the public API. Generate its commands
+with `run_local_e2e.dart --scenario android-litert-npu-tensor-g6 --dry-run`.
+Tensor G6 harness execution is `NOT_RUN`. See the [NPU input
+runbook](../../doc/cross_platform_validation.md#npu-input-preparation).
 
 Exit 0 means this selected run qualified, 1 means failed/incomplete.
-Unknown/dirty source provenance, missing counters, unknown backend placement, skipped mandatory cases and missing
+Unknown/dirty source provenance, missing execution proof, unknown backend placement, skipped mandatory cases and missing
 records remain incomplete. Imported model preparation must prove the locked
 SHA256 and byte size. Desktop qualification additionally requires the portable
 CLI's verified runtime inventory and bundle manifest hash; JIT remains diagnostic.

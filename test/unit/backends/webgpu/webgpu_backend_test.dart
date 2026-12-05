@@ -18,6 +18,7 @@ import 'package:web/web.dart'
         AbortSignal,
         Blob,
         BlobPropertyBag,
+        Cache,
         DOMException,
         Event,
         HTMLBaseElement,
@@ -5233,6 +5234,113 @@ void main() {
         ]);
       },
     );
+
+    group('cache query version skew', () {
+      const cacheName = 'llamadart-webgpu-model-cache-v1';
+      const model = 'https://example.com/model.gguf';
+      const projector = 'https://example.com/mmproj.gguf';
+
+      Future<Cache> openLegacyCache() async {
+        final cache = await window.caches.open(cacheName).toDart;
+        addTearDown(() async {
+          await window.caches.delete(cacheName).toDart;
+        });
+        return cache;
+      }
+
+      for (final flag in <JSAny>['true'.toJS, 1.toJS]) {
+        test(
+          'a non-boolean capability uses legacy Cache Storage: $flag',
+          () async {
+            bridge['constructor'] = JSObject()
+              ..['supportsModelCacheQuery'] = flag;
+            var queried = false;
+            bridge['isModelCached'] = (() {
+              queried = true;
+              return Future<JSBoolean>.value(false.toJS).toJS;
+            }).toJS;
+            final cache = await openLegacyCache();
+            for (final url in [model, projector]) {
+              await cache.put(url.toJS, Response('cached bytes'.toJS)).toDart;
+            }
+
+            await backend.modelLoadFromUrl(model, const ModelParams());
+            await backend.multimodalContextCreate(1, projector);
+
+            expect(queried, isFalse);
+            expect(lastRequestedForceRemoteFetchBackend, isFalse);
+            expect(lastMmprojPath, startsWith('blob:'));
+          },
+        );
+      }
+
+      for (final result in ['false', 'null', 'yes', 'rejects', 'missing']) {
+        test(
+          'an advertised query that returns $result leaves the load policy unset',
+          () async {
+            bridge['constructor'] = JSObject()
+              ..['supportsModelCacheQuery'] = true.toJS;
+            if (result != 'missing') {
+              bridge['isModelCached'] = (() {
+                return switch (result) {
+                  'false' => Future<JSAny?>.value(false.toJS).toJS,
+                  'null' => Future<JSAny?>.value().toJS,
+                  'yes' => Future<JSAny?>.value('yes'.toJS).toJS,
+                  _ => _rejectPromise(_jsError('cache query failed')),
+                };
+              }).toJS;
+            }
+            final cache = await openLegacyCache();
+            await cache.put(model.toJS, Response('cached bytes'.toJS)).toDart;
+
+            await backend.modelLoadFromUrl(model, const ModelParams());
+
+            expect(requestedForceRemoteFetchBackends, [null]);
+          },
+        );
+      }
+
+      test(
+        'passes a blob projector URL with persistent caching disabled',
+        () async {
+          bridge['constructor'] = JSObject()
+            ..['supportsModelCacheQuery'] = true.toJS;
+          final projectors = <(String, bool, String)>[];
+          bridge['loadMultimodalProjector'] = ((String url, JSObject options) {
+            projectors.add((
+              url,
+              options.getProperty<JSBoolean>('useCache'.toJS).toDart,
+              options.getProperty<JSString>('cacheName'.toJS).toDart,
+            ));
+            return Future<JSNumber>.value(1.toJS).toJS;
+          }).toJS;
+
+          const blobProjector = 'blob:https://example.com/projector';
+          await backend.modelLoadFromUrl(model, const ModelParams());
+          await backend.multimodalContextCreate(1, blobProjector);
+
+          expect(projectors, [(blobProjector, false, cacheName)]);
+        },
+      );
+
+      test(
+        'legacy Cache Storage ignores 204 model and projector responses',
+        () async {
+          final cache = await openLegacyCache();
+          for (final url in [model, projector]) {
+            await cache
+                .put(url.toJS, Response(null, ResponseInit(status: 204)))
+                .toDart;
+          }
+
+          await backend.modelLoadFromUrl(model, const ModelParams());
+          await backend.multimodalContextCreate(1, projector);
+
+          expect(requestedForceRemoteFetchBackends, [null]);
+          expect(lastMmprojPath, projector);
+        },
+      );
+    });
 
     test('checks projector cache policy on the browser-resolved URL', () async {
       final base = document.createElement('base') as HTMLBaseElement

@@ -498,4 +498,256 @@ void main() {
     },
     skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
   );
+
+  group('Tensor G6', () {
+    const g6 = 'npu-tensor-g6';
+    const dispatchName = 'libLiteRtDispatch_GoogleTensor.so';
+    late Map<String, dynamic> g6Profile;
+    late File g6File;
+    late Map<String, dynamic> g6Kit;
+    late Map<String, dynamic> g5Kit;
+    late File pins;
+
+    void saveG6() {
+      g6File.writeAsStringSync(jsonEncode(g6Profile));
+      File(
+        p.join(kit.path, 'npu-kit.json'),
+      ).writeAsStringSync(jsonEncode(g6Kit));
+    }
+
+    Future<Map<String, dynamic>> inspectG6() => inspectNpuInputs(
+      root.path,
+      g6,
+      kitPath: kit.path,
+      modelPath: model.path,
+    );
+
+    setUp(() {
+      g6Profile =
+          jsonDecode(
+                File(
+                  'packages/llamadart_validation/assets/profiles/$g6.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>;
+      g6File = File(
+        p.join(
+          root.path,
+          'packages/llamadart_validation/assets/profiles/$g6.json',
+        ),
+      );
+      pins = File(p.join(root.path, 'lib/src/hook/native_release_pins.dart'));
+      pins.writeAsStringSync(
+        "const llamaCppTag = 'v0.0.0';\nconst liteRtLmVersion = '0.20.0-2';\n",
+      );
+      final target = g6Profile['npu_target'] as Map;
+      final modelLock = g6Profile['model'] as Map;
+      expect(
+        modelLock['sha256'],
+        'd6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58',
+      );
+      expect(
+        target['libraries'][dispatchName]['sha256'],
+        'c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b',
+      );
+      modelLock['bytes'] = model.lengthSync();
+      modelLock['sha256'] = sha256.convert(model.readAsBytesSync()).toString();
+      target['libraries'][dispatchName]['sha256'] = sha256
+          .convert(dispatch.readAsBytesSync())
+          .toString();
+      g5Kit = Map.of(manifest);
+      g6Kit = {
+        'schema_version': 1,
+        'target': target['soc'],
+        ...target['kit_lock'] as Map<String, dynamic>,
+        'libraries': manifest['libraries'],
+      };
+      saveG6();
+    });
+
+    test('preflight verifies the one-library kit and runtime pin', () async {
+      final report = await inspectG6();
+      expect(report['inputs_verified'], isTrue);
+      expect(report['runtime_tag'], '0.20.0-2');
+      expect(report['evidence'], 'placement_abi_1');
+      expect(report['model_delivery'], 'app_private_stage');
+      expect(report['libraries'], contains(dispatchName));
+      expect(report['dispatch_allowed'], isFalse);
+    });
+
+    test('G5 pin drift and swapped G5/G6 identities are rejected', () async {
+      expect(status(await inspect(), 'runtime_pin'), 'NOT_RUN');
+      expect(status(await inspect(), 'kit_identity'), 'NOT_RUN');
+      File(
+        p.join(kit.path, 'npu-kit.json'),
+      ).writeAsStringSync(jsonEncode(g5Kit));
+      expect(status(await inspectG6(), 'kit_identity'), 'NOT_RUN');
+    });
+
+    test('wrong or missing dispatch-source hash is rejected', () async {
+      g6Kit['dispatch_source_sha256'] = '0' * 64;
+      saveG6();
+      expect(status(await inspectG6(), 'kit_identity'), 'NOT_RUN');
+      g6Kit.remove('dispatch_source_sha256');
+      saveG6();
+      expect(status(await inspectG6(), 'kit_identity'), 'NOT_RUN');
+    });
+
+    test(
+      'G6 stages dispatcher only and legacy G5 still stages its asset',
+      () async {
+        const manifestPath =
+            'example/chat_app/android/app/src/main/AndroidManifest.xml';
+        File(p.join(root.path, manifestPath))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(File(manifestPath).readAsStringSync());
+        final destination = Directory(p.join(root.path, 'g6-stage'))
+          ..createSync();
+        final result = await stageNpuAndroid(
+          root.path,
+          g6,
+          model.path,
+          kit.path,
+          destination,
+        );
+        expect(result['model_delivery'], 'app_private_stage');
+        expect(
+          File(
+            p.join(destination.path, 'assets/llamadart_npu/model.litertlm'),
+          ).existsSync(),
+          isFalse,
+        );
+        expect(
+          File(
+            p.join(destination.path, 'jniLibs/arm64-v8a', dispatchName),
+          ).existsSync(),
+          isTrue,
+        );
+        final androidManifest = File(
+          p.join(destination.path, 'AndroidManifest.xml'),
+        ).readAsStringSync();
+        expect(androidManifest, contains('libedgetpu_litert.so'));
+        expect(androidManifest, contains('libedgetpu_util.so'));
+
+        pins.writeAsStringSync("const liteRtLmVersion = '$npuRuntimeTag';");
+        save();
+        final legacy = Directory(p.join(root.path, 'g5-stage'))..createSync();
+        await stageNpuAndroid(root.path, id, model.path, kit.path, legacy);
+        expect(
+          File(
+            p.join(legacy.path, 'assets/llamadart_npu/model.litertlm'),
+          ).readAsBytesSync(),
+          model.readAsBytesSync(),
+        );
+      },
+    );
+
+    test(
+      'G6 bundles stage a sidecar and refuse native C API before commands',
+      () async {
+        final out = p.join(root.path, 'g6-bundle');
+        var calls = 0;
+        await expectLater(
+          buildValidationBundle(
+            root.path,
+            'android',
+            out,
+            profile: g6,
+            npuKit: kit.path,
+            model: model.path,
+            executionPath: 'native_c_api',
+            execute: (_, _, {directory, timeout, environment}) async {
+              calls++;
+              throw StateError('must not execute');
+            },
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              contains('placement_abi_1'),
+            ),
+          ),
+        );
+        expect(calls, 0);
+
+        for (final path in [
+          '.flutter-version',
+          'hook/build.dart',
+          'scripts/fetch_webgpu_bridge_assets.sh',
+          'packages/llamadart_validation/pubspec.lock',
+          'example/chat_app/pubspec.lock',
+          'example/chat_app/android/app/src/main/AndroidManifest.xml',
+        ]) {
+          final target = File(p.join(root.path, path));
+          target.parent.createSync(recursive: true);
+          File(path).copySync(target.path);
+        }
+        final javaHome = p.join(root.path, 'jdk');
+        File(p.join(javaHome, 'bin', 'java')).createSync(recursive: true);
+        final appOutputs = p.join(
+          root.path,
+          'example/chat_app/build/app/outputs',
+        );
+        final bundle = await buildValidationBundle(
+          root.path,
+          'android',
+          out,
+          profile: g6,
+          npuKit: kit.path,
+          model: model.path,
+          environment: {'JAVA_HOME': javaHome},
+          execute: (binary, args, {directory, timeout, environment}) async {
+            if (binary == 'git') {
+              return CommandResult(
+                0,
+                args.first == 'rev-parse' ? 'a' * 40 : '',
+                '',
+              );
+            }
+            if (binary == 'flutter' && args.first == '--version') {
+              return CommandResult(
+                0,
+                jsonEncode({
+                  'frameworkVersion': File(
+                    '.flutter-version',
+                  ).readAsStringSync().trim(),
+                  'dartSdkVersion': Platform.version.split(' ').first,
+                }),
+                '',
+              );
+            }
+            if (binary == 'flutter' && args.first == 'config') {
+              return CommandResult(0, jsonEncode({'jdk-dir': javaHome}), '');
+            }
+            if (binary == 'flutter' && args.first == 'build') {
+              File(
+                p.join(appOutputs, 'flutter-apk/app-debug.apk'),
+              ).createSync(recursive: true);
+            }
+            if (binary.contains('gradlew')) {
+              File(
+                p.join(
+                  appOutputs,
+                  'apk/androidTest/debug/app-debug-androidTest.apk',
+                ),
+              ).createSync(recursive: true);
+            }
+            return const CommandResult(0, '', '');
+          },
+        );
+        expect(
+          File(p.join(bundle.path, 'staged-model.litertlm')).readAsBytesSync(),
+          model.readAsBytesSync(),
+        );
+        final result = await verifyBundle(bundle);
+        expect(result['android_staged_model'], isTrue);
+        expect(
+          result['npu'],
+          containsPair('model_delivery', 'app_private_stage'),
+        );
+      },
+      skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
+    );
+  });
 }

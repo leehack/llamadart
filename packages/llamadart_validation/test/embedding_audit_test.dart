@@ -15,6 +15,8 @@ const oldHashes = <String, String>{
       "a5df58f964d08e8c62dc87772c45595632d58206fffd351a7f5badfad8dbe2cd",
   "npu-tensor-g5.json":
       "e1745cd04909089b229667faeb6ed7a8016742940b26c51ad0aee729e9b2442c",
+  "npu-tensor-g6.json":
+      "fb1feb228850b11c93346da371aed66316d25264fc19073fe7a9de03a05a5073",
   "decision-gguf-metal.json":
       "2c6745d8aff4984b25056b01472c7162af0575f89ede3e9ab7a4526396c9536e",
   "decision-gguf-cpu.json":

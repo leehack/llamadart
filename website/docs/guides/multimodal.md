@@ -68,6 +68,15 @@ the projector with the model.
 `unloadMultimodalProjector()` releases only the projector and keeps the model
 loaded. Loading another projector replaces the active one.
 
+### Inkling 2
+
+For Inkling 2 still-image prompts, pair the text GGUF with the matching
+`inkling2v` BF16 projector for the same model variant. NVFP4 and MXFP8
+describe checkpoint or quantization variants of that family. Pass images as
+`LlamaImageContent` in a user message. Inkling rejects audio, video and typed
+tool-result content. The templates are tested against llama.cpp v1.1.1.
+Real-model CPU, Metal and Web qualification is pending.
+
 ## LiteRT-LM bundle flow
 
 ```dart

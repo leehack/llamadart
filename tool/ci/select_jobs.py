@@ -211,7 +211,8 @@ def builds_target(target, path):
     return False
 
 
-def select(paths, force_full=False, pull_request=False, host_suites=None):
+def select(paths, force_full=False, pull_request=False, host_suites=None,
+           defer_macos=False):
     # Every path runs the Markdown reader inventory unless Linux VM runs it.
     jobs, companions, desktops, apps = {'markdown-tests'}, set(), set(), set()
     reasons = []
@@ -221,18 +222,19 @@ def select(paths, force_full=False, pull_request=False, host_suites=None):
     macos_validation_memory = False
     apple_cache = False
 
-    def full(reason):
+    def full(reason, macos=True):
         nonlocal macos_native, windows_native, studio_macos, macos_validation_memory, apple_cache
         # Do not clear an artifact check selected by another changed path.
         jobs.update(job for job in CORE_JOBS if job != 'artifact-contract')
-        companions.update(COMPANIONS)
-        desktops.update(DESKTOPS)
+        desktops.update(d for d in DESKTOPS if macos or d != 'macos-15')
         apps.update(APPS)
-        macos_native = True
         windows_native = True
-        studio_macos = True
-        macos_validation_memory = True
-        apple_cache = True
+        if macos:
+            companions.update(COMPANIONS)
+            macos_native = True
+            studio_macos = True
+            macos_validation_memory = True
+            apple_cache = True
         reasons.append(reason)
 
     if force_full or not paths:
@@ -393,15 +395,25 @@ def select(paths, force_full=False, pull_request=False, host_suites=None):
             else:
                 # Studio core tests import and read root test support and fixtures.
                 jobs.add('studio')
-                studio_macos = True
                 macos_native = True
-                apple_cache = True
+                if not defer_macos:
+                    studio_macos = True
+                    apple_cache = True
         elif path.startswith(('lib/src/backends/web/', 'lib/src/backends/webgpu/')):
             jobs.update(job for job in CORE_JOBS
                         if job not in ('artifact-contract', 'companion-packages'))
             windows_native = True
             desktops.update(d for d in DESKTOPS if d != 'macos-15')
             apps.update(APPS)
+        elif (defer_macos and path.startswith('lib/')
+              and not path.startswith('lib/src/hook/')):
+            # Main macOS CI runs every macOS check after merge. Library code
+            # can behave differently on macOS, so the PR keeps the macOS native
+            # shards. Companions and the memory probe import no root library
+            # code, the Studio macOS tests reach it only through fakes, and the
+            # Apple cache check exercises the hook, which keeps full selection.
+            full('shared/runtime path, macOS deferred to Main macOS CI: ' + path, macos=False)
+            macos_native = True
         elif path.startswith(('lib/', 'example/')):
             full('shared/runtime or example path: ' + path)
         else:
@@ -656,15 +668,21 @@ def probe_candidates(paths):
     })
 
 
-def needs_dart_probe(paths, pull_request=False):
+def needs_dart_probe(paths, pull_request=False, defer_macos=False):
     if not pull_request or not paths:
         return False
     candidates = probe_candidates(paths)
     if not candidates:
         return False
-    hypothetical = select(paths, pull_request=True,
+    hypothetical = select(paths, pull_request=True, defer_macos=defer_macos,
                           host_suites={path: False for path in candidates})
     return not hypothetical['macos-native']
+
+
+def defers_macos(event_name, event):
+    """Whether Main macOS CI will check this pull request's changes after merge."""
+    return (event_name == 'pull_request'
+            and event['pull_request']['base'].get('ref') == 'main')
 
 
 def run_host_suite_probe(suites):
@@ -712,7 +730,8 @@ def main():
         try:
             event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
             paths = event_paths(os.environ['GITHUB_EVENT_NAME'], event)
-            needs_dart = needs_dart_probe(paths, pull_request=pull_request)
+            needs_dart = needs_dart_probe(paths, pull_request=pull_request,
+                                          defer_macos=defers_macos(event_name, event))
         except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError):
             needs_dart = False
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
@@ -724,11 +743,13 @@ def main():
         try:
             event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
             paths = event_paths(os.environ['GITHUB_EVENT_NAME'], event)
+            defer_macos = defers_macos(event_name, event)
             host_suites = None
             probe_reason = None
-            if needs_dart_probe(paths, pull_request=pull_request):
+            if needs_dart_probe(paths, pull_request=pull_request, defer_macos=defer_macos):
                 host_suites, probe_reason = run_host_suite_probe(probe_candidates(paths))
-            plan = select(paths, pull_request=pull_request, host_suites=host_suites)
+            plan = select(paths, pull_request=pull_request, host_suites=host_suites,
+                          defer_macos=defer_macos)
             if probe_reason:
                 plan['reasons'].append(probe_reason)
         except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as error:

@@ -41,6 +41,8 @@ class PegChatParser {
   ///
   /// [accumulateContent] joins native PEG content fragments without discarding
   /// whitespace. Formats without repeated channels retain their existing mapper.
+  /// [emptyPartialArguments] matches formats that report a prefix as soon as
+  /// a partial reply contains a complete tool key.
   ///
   /// Throws [LlamaInferenceException] when [output] does not match [parser].
   static ChatParseResult parse({
@@ -50,6 +52,7 @@ class PegChatParser {
     bool isPartial = false,
     bool parseToolCalls = true,
     bool accumulateContent = false,
+    String emptyPartialArguments = '',
   }) {
     if (parser.trim().isEmpty) {
       throw StateError('Missing PEG parser definition.');
@@ -92,7 +95,9 @@ class PegChatParser {
                   type: 'function',
                   function: LlamaCompletionChunkFunction(
                     name: entry.value.name,
-                    arguments: entry.value.arguments,
+                    arguments: isPartial && entry.value.arguments.isEmpty
+                        ? emptyPartialArguments
+                        : entry.value.arguments,
                   ),
                 ),
               )

@@ -11,6 +11,10 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  final pythonExecutable = Platform.pathSeparator == r'\'
+      ? 'python'
+      : 'python3';
+
   test('OpenVINO NPU row renders the three process controls', () async {
     final row = testMatrixRows.singleWhere(
       (item) => item.id == 'openvino-npu-smoke',
@@ -109,14 +113,11 @@ void main() {
         native['strategy']['matrix']['include'],
         r'${{ fromJSON(needs.changes.outputs.test-other-os-matrix) }}',
       );
-      final selectResult = Process.runSync(
-        Platform.pathSeparator == r'\' ? 'python' : 'python3',
-        [
-          '-c',
-          'import json,runpy; m=runpy.run_path("tool/ci/select_jobs.py"); '
-              'print(json.dumps(m["select"](["lib/llamadart.dart"])))',
-        ],
-      );
+      final selectResult = Process.runSync(pythonExecutable, [
+        '-c',
+        'import json,runpy; m=runpy.run_path("tool/ci/select_jobs.py"); '
+            'print(json.dumps(m["select"](["lib/llamadart.dart"])))',
+      ]);
       expect(selectResult.exitCode, 0, reason: '${selectResult.stderr}');
       final matrixInclude =
           ((jsonDecode(selectResult.stdout as String)
@@ -430,6 +431,165 @@ void main() {
       row.command,
       'dart run tool/testing/run_local_e2e.dart --scenario web-js-backed-model-staging',
     );
+  });
+
+  test(
+    'Safari cache reload lists the fixture and requires both assets',
+    () async {
+      const scenario = 'web-safari-cache-warm-reload';
+      final row = testMatrixRows.singleWhere((row) => row.id == scenario);
+      expect(row.mode, contains('local-only'));
+      expect(row.command, contains('--scenario $scenario'));
+      expect(
+        buildLocalE2eScenarios().map((entry) => entry.name),
+        contains(scenario),
+      );
+      expect(
+        File('doc/testing_matrix.md').readAsStringSync(),
+        contains(scenario),
+      );
+
+      final dryRun = await runLocalE2e([
+        '--scenario',
+        scenario,
+        '--model-path',
+        'm.gguf',
+        '--mmproj-path',
+        'p.gguf',
+        '--dry-run',
+      ], displayShell: LocalE2eDisplayShell.posix);
+      expect(dryRun.exitCode, 0, reason: dryRun.stderr);
+      expect(dryRun.stdout, contains('scripts/fetch_webgpu_bridge_assets.sh'));
+      expect(dryRun.stdout, contains('dart compile js'));
+      expect(dryRun.stdout, contains('safari_cache_warm_reload.dart'));
+      expect(dryRun.stdout, contains('safari_cache_warm_reload.py'));
+      expect(dryRun.stdout, contains('--backend cpu'));
+
+      final manual = await runLocalE2e([
+        '--scenario',
+        scenario,
+        '--model-url',
+        'https://example.com/m.gguf',
+        '--mmproj-url',
+        'https://example.com/p.gguf',
+        '--backend',
+        'webgpu',
+        '--serve-only',
+        '--host',
+        '192.0.2.1',
+        '--tls-cert',
+        'cert.pem',
+        '--tls-key',
+        'key.pem',
+        '--dry-run',
+      ], displayShell: LocalE2eDisplayShell.posix);
+      expect(manual.exitCode, 0, reason: manual.stderr);
+      expect(manual.stdout, contains('--backend webgpu'));
+      expect(manual.stdout, contains('--serve-only'));
+      expect(manual.stdout, contains('--host 192.0.2.1'));
+      expect(manual.stdout, contains('--tls-cert cert.pem'));
+      expect(manual.stdout, contains('--tls-key key.pem'));
+
+      final signed = await runLocalE2e([
+        '--scenario',
+        scenario,
+        '--model-url',
+        'https://example.com/m.gguf?token=synthetic',
+        '--mmproj-url',
+        'https://example.com/p.gguf',
+        '--dry-run',
+      ]);
+      expect(signed.exitCode, 64);
+      expect(signed.stderr, contains('without credentials'));
+      expect(signed.stderr, isNot(contains('synthetic')));
+
+      for (final input in [
+        <String>[],
+        ['--model-path', 'm.gguf'],
+        ['--mmproj-path', 'p.gguf'],
+      ]) {
+        final missing = await runLocalE2e([
+          '--scenario',
+          scenario,
+          ...input,
+          '--dry-run',
+        ]);
+        expect(missing.exitCode, 64);
+        expect(missing.stderr, contains('model'));
+        expect(missing.stderr, contains('mmproj'));
+      }
+    },
+  );
+
+  test('Safari cache ledger rejects a warm origin projector GET', () async {
+    final result = await Process.run(pythonExecutable, [
+      '-B',
+      '-c',
+      r'''
+from functools import partial
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from urllib.request import Request, urlopen
+
+sys.path.insert(0, "tool/testing")
+from safari_cache_warm_reload import ARTIFACTS, Handler, Probe, stage_artifact
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    artifacts = {}
+    for kind in ARTIFACTS:
+        path = root / f"{kind}.gguf"
+        path.write_bytes(b"GGUFfixture")
+        artifacts[kind] = stage_artifact(kind, path, None, root)
+    for projector_get in (False, True):
+        probe = Probe(False, {"tag": "fixture"}, artifacts)
+        with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, probe=probe)) as server:
+            thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+            thread.start()
+            base = f"http://127.0.0.1:{server.server_port}{probe.prefix}"
+            try:
+                probe.start("cold", "first-document")
+                for kind in ARTIFACTS:
+                    url = f"{base}files/{kind}/{kind}.gguf"
+                    with urlopen(Request(url, method="HEAD"), timeout=5):
+                        pass
+                    with urlopen(Request(url, headers={"Range": "bytes=0-3"}), timeout=5) as response:
+                        assert response.status == 206
+                        assert response.headers["Cache-Control"] == "no-store"
+                        assert response.read() == b"GGUF"
+                probe.start("warm-direct", "reloaded-document")
+                if projector_get:
+                    with urlopen(base + "files/mmproj/mmproj.gguf", timeout=5) as response:
+                        response.read()
+                probe.start("warm-worker", "reloaded-document")
+                cache = dict.fromkeys(ARTIFACTS, True)
+                load = dict(mmproj_loaded="1", supportsVision=True, tokenCount=1, isGpuActive=False)
+                report = dict(
+                    device="fixture", os="fixture", safari="27.2", userAgent="Safari",
+                    cold=cache, cached=cache, direct=dict(load, execution="main-thread"),
+                    worker=dict(load, execution="worker"),
+                )
+                request = Request(base + "receipt", data=json.dumps(report).encode())
+                with urlopen(request, timeout=5) as response:
+                    result = json.load(response)
+                assert probe.done.wait(timeout=5)
+                counts = probe.receipt["get_counts"]
+                assert counts["cold"] == dict.fromkeys(ARTIFACTS, 1)
+                assert counts["warm-direct"] == {"model": 0, "mmproj": int(projector_get)}
+                assert counts["warm-worker"] == dict.fromkeys(ARTIFACTS, 0)
+                assert result["result"] == ("FAIL" if projector_get else "PASS")
+                if projector_get:
+                    assert result["error"] == "warm-direct must make zero mmproj GETs (saw 1)"
+            finally:
+                server.shutdown()
+                thread.join()
+''',
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
   test('Web grammar matrix dispatches pinned-asset Wasm suites', () async {

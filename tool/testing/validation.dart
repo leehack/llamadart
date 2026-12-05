@@ -28,7 +28,7 @@ Future<void> main(List<String> arguments) async {
         '    Android NPU: --kit <directory> --model <file> [--execution-path public_api|native_c_api]\n'
         '  local --profile <id> [--model <path>] [--projector <path>] [--out <new-directory>]\n'
         '  report --out <run-directory>\n'
-        '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5 [--model <file>] [--kit <directory>] [--out <new-json>]\n'
+        '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5|$tensorG6NpuProfile [--model <file>] [--kit <directory>] [--out <new-json>]\n'
         '  plan --target <remote-target> --config <local-json> --bundle <directory> --out <plan.json>\n'
         '  run --plan <plan.json>\n'
         '  status|collect|cleanup --run-id <id>\n'
@@ -253,10 +253,20 @@ Future<void> main(List<String> arguments) async {
               as Map<String, dynamic>;
       final bundle = Directory(required('bundle')).absolute;
       final manifest = await verifyBundle(bundle);
+      final target = required('target');
+      if (target.startsWith('firebase-') && manifest['target'] == 'android') {
+        final profileFile = File(p.join(bundle.path, 'profile.json'));
+        if (profileFile.existsSync()) {
+          requireRemoteNpuDelivery(
+            jsonDecode(profileFile.readAsStringSync()) as Map,
+            target,
+          );
+        }
+      }
       final json = <String, dynamic>{
         'schema_version': 1,
         'run_id': 'qa-${DateTime.now().toUtc().microsecondsSinceEpoch}',
-        'target': required('target'),
+        'target': target,
         'profile': options['profile'] ?? manifest['profile'],
         'account': config['account'],
         'project': config['project'],
