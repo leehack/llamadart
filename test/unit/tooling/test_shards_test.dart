@@ -440,7 +440,7 @@ void main() => test('renders', () {});
       expect(tooling, everyElement(startsWith('test/unit/')));
       expect(
         tooling,
-        contains('test/unit/tooling/windows_registry_qualification_test.dart'),
+        contains('test/unit/tooling/prepare_workspace_test.dart'),
       );
       expect(
         runtime,

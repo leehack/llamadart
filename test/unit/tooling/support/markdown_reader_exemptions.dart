@@ -262,17 +262,6 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: 'local-only',
   ),
-  'test/integration/windows_ggml_registry_qualification_test.dart': (
-    reason:
-        'Its PowerShell scripts list the runtime and export roots of a qualification run, not the checkout Markdown.',
-    evidence: {
-      'test/fixtures/windows_ggml_registry_qualification/qualification.ps1':
-          'Get-ChildItem | cp -r @274425d8',
-      'test/fixtures/windows_ggml_registry_qualification/runtime.ps1':
-          'Get-ChildItem @4ee619a9',
-    },
-    gate: 'local-only',
-  ),
   'test/unit/backends/litert_lm/litert_lm_service_test.dart': (
     reason:
         'Lists model links, leases and NPU attempt markers it creates in temp directories.',
