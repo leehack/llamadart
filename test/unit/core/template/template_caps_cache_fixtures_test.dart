@@ -56,6 +56,8 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/HuggingFaceTB-SmolLM3-3B.jinja':
       '10001010',
   'test/fixtures/llama_cpp_templates/LFM2-8B-A1B.jinja': '10101000',
+  // LFM3 is pinned from Dart detection, without a server capability probe.
+  'test/fixtures/llama_cpp_templates/LFM3.jinja': '11111011',
   // MiniMax-M2, Command R7B, StepFun3.5-Flash, Qwen3-Coder and Seed-OSS are
   // pinned from `common_chat_templates_get_caps` at 620d2225c.
   'test/fixtures/llama_cpp_templates/MiniMax-M2.jinja': '11111111',
