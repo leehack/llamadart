@@ -308,7 +308,7 @@ class _CapableBackend extends _TextOnlyBackend
     int contextHandle,
     String path,
     double scale,
-  ) async => calls.add('set $path $scale');
+  ) async => calls.add('set $path ${scale.toStringAsFixed(1)}');
 
   @override
   Future<void> removeLoraAdapter(int contextHandle, String path) async =>
