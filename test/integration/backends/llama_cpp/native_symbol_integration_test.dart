@@ -1092,6 +1092,38 @@ void main() {
       }
     });
 
+    test('pinned runtime exports the guarded EOG read', () {
+      const symbol = 'llama_dart_model_get_eog_tokens';
+      final bindingsSource = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      expect(
+        _nativeDeclaration(bindingsSource, symbol),
+        '@ffi.Native<ffi.Int32Function(ffi.Pointer<llama_model>,'
+        'ffi.Pointer<ffi.Int32>,ffi.Pointer<llama_token>,ffi.Int32,)>()'
+        'externalintllama_dart_model_get_eog_tokens(ffi.Pointer<llama_model>model,'
+        'ffi.Pointer<ffi.Int32>out_vocab_size,ffi.Pointer<llama_token>out_tokens,'
+        'intout_capacity,);',
+      );
+
+      final barrier = NativeBarrierApi.tryResolve(
+        isWindows: Platform.isWindows,
+      );
+      final read = barrier?.modelEogTokens;
+      expect(read, isNotNull);
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull);
+      final library = ffi.DynamicLibrary.open(wrapper!.path);
+      expect(
+        NativeBarrierApi.symbolAddress(
+          symbol,
+          isWindows: Platform.isWindows,
+        ).address,
+        library.lookup<ffi.Void>(symbol).address,
+      );
+      expect(read!(ffi.nullptr, ffi.nullptr, ffi.nullptr, 0), -1);
+    });
+
     test('Verify pinned mtmd context parameter layout in bindings', () {
       final bindingsSource = File(
         'lib/src/backends/llama_cpp/bindings.dart',
