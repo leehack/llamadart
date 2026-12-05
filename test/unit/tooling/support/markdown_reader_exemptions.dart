@@ -446,13 +446,6 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
-  'test/unit/tooling/chrome_test_supervisor_test.dart': (
-    reason: 'Its Python tests glob .github/workflows/*.yml.',
-    evidence: {
-      'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
-    },
-    gate: null,
-  ),
   'test/unit/tooling/ci_workflow_selection_test.dart': (
     reason:
         'Passes Markdown paths to the selector and inspects YAML without running preview helpers.',
