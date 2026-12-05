@@ -2272,7 +2272,9 @@ void main() {
         server.supportRanges = true;
       });
 
-      test('resets after advancing the retained Range offset', () async {
+      test('retains batch tails on disconnect', () async {
+        const disconnectOffset = mebibyte + 17;
+        server.disconnectAfterBytes = disconnectOffset;
         final entry = await clock.run(
           () => manager.ensureModel(
             source,
@@ -2282,7 +2284,7 @@ void main() {
 
         expect(server.rangeHistory, [
           null,
-          for (var i = 1; i < 8; i++) 'bytes=${i * mebibyte}-',
+          for (var i = 1; i < 8; i++) 'bytes=${i * disconnectOffset}-',
         ]);
         expect(server.lastIfRange, server.etag);
         expect(server.requestCount, 8);
@@ -3010,6 +3012,7 @@ void main() {
       final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
       server.payload = List<int>.generate(64 * 1024, (index) => index % 251);
       final token = ModelDownloadCancelToken();
+      var retained = 0;
 
       await expectLater(
         manager.ensureModel(
@@ -3017,6 +3020,7 @@ void main() {
           options: ModelLoadOptions(cancelToken: token),
           onProgress: (event) {
             if (event.receivedBytes > 0) {
+              retained = event.receivedBytes;
               token.cancel();
             }
           },
@@ -3031,6 +3035,11 @@ void main() {
       expect(
         File(path.join(cacheDir.path, 'metadata.json')).existsSync(),
         isFalse,
+      );
+      expect(retained, greaterThan(0));
+      expect(
+        await File(path.join(cacheDir.path, 'tiny.gguf.part')).readAsBytes(),
+        server.payload.sublist(0, retained),
       );
     });
 
