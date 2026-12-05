@@ -61,6 +61,8 @@ All five engine types implement `LlamadartEngine<C extends EngineCapabilities>`
 for shared capability inspection and disposal. Keep loading and requests on the
 concrete engine; see [shared lifecycle ownership](https://llamadart.leehack.com/docs/guides/model-lifecycle#shared-engine-ownership).
 
+Apertus v1.5 chat templates have fixture coverage for text, reasoning, tool calls, and JSON responses. See [model compatibility](https://llamadart.leehack.com/docs/getting-started/model-families) for runtime qualification status.
+
 LFM2 Python-style tool calls use declared argument types and preserve copied string backslashes; see [tool calling](https://llamadart.leehack.com/docs/guides/tool-calling). The automatic grammar preserves copied singleton string spellings and can use an existing Python arguments wrapper for unambiguous JSON-escaped string values. Foreign XML closing tags remain raw diagnostics with no executable calls.
 Native llama.cpp applies schema-directed lazy grammar to LFM2 automatic Python tool calls. Web additionally requires bridge assets v0.1.82+ with a loaded-core prompt-penalty capability; older runtimes reject before inference.
 Inkling 1 and 2 have template parity fixtures for text, reasoning and tools.

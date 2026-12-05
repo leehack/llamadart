@@ -156,6 +156,9 @@ enum ChatFormat {
   /// `<arg_key>`/`<arg_value>` tool calls.
   ling3,
 
+  /// Apertus v1.5 with block-based assistant history and JSON tool calls.
+  apertus15,
+
   /// Inkling 1 and 2 — message blocks for text, thinking and JSON tool calls.
   inkling,
 }

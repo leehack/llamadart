@@ -736,6 +736,24 @@
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
     },
+    "apertus15": {
+      "toolCallOpening": null,
+      "keepsThoughtTagsAsContent": false,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": true,
+      "handlerOwnsPartialToolContent": true,
+      "retainsTextAroundToolCalls": true,
+      "endsThoughtAtToolCallOpening": false,
+      "hasRepeatedContentChannels": false,
+      "streamsWithoutToolsThroughParser": true,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "rendersDisabledToolDefinitions": true,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
+    },
     "inkling": {
       "toolCallOpening": null,
       "keepsThoughtTagsAsContent": false,
@@ -1295,6 +1313,18 @@
       "text <tool_call>": "calls=0"
     },
     "ling3": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "apertus15": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -1872,6 +1902,18 @@
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
     },
+    "apertus15": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
     "inkling": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
@@ -2135,6 +2177,16 @@
       "responseSchema": "nemotronV2 lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.nemotronV2. Use a supported JSON-envelope format or the legacy ToolParam API."
+    },
+    "apertus15": {
+      "noTools": "apertus15 lazy=false grammar=false",
+      "noToolsNone": "apertus15 lazy=false grammar=false",
+      "auto": "apertus15 lazy=true grammar=true",
+      "required": "apertus15 lazy=false grammar=true",
+      "none": "apertus15 lazy=false grammar=false",
+      "responseSchema": "apertus15 lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.apertus15. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "apertus": {
       "noTools": "apertus lazy=false grammar=false",

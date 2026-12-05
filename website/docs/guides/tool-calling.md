@@ -670,6 +670,15 @@ Inkling and throws `LlamaUnsupportedException`.
   forced-open thought), a reply that uses up `maxTokens` first ends with `length` and no
   call, as in llama-server.
 
+### Apertus v1.5
+
+Apertus v1.5 uses arrays of single-key JSON objects, where the key is the tool
+name. `ToolChoice.auto` triggers its lazy grammar on `<|tools_prefix|>`.
+`ToolChoice.required` applies grammar from the first token and permits an
+optional thought and text before the call. Both modes enforce
+`parallelToolCalls` in the grammar and accept the complete array when
+generation ends before `<|tools_suffix|>`.
+
 ### WebGPU
 
 On Web with WebGPU (llama.cpp), lazy tool-call grammars require the loaded

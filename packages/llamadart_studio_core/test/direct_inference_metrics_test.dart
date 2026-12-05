@@ -524,9 +524,104 @@ void main() {
   });
 
   test(
+    'completed turns retain the latest LiteRT placement through reload',
+    () async {
+      final backend = _LoadReportingBackend()
+        ..npuTurn = LiteRtLmNpuTurnPlacement.none;
+      final (port, assets) = await createPort(backend);
+      await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+
+      final metrics = <StudioTurnMetrics>[];
+      for (final turn in [
+        LiteRtLmNpuTurnPlacement.participated,
+        LiteRtLmNpuTurnPlacement.pending,
+        LiteRtLmNpuTurnPlacement.none,
+        LiteRtLmNpuTurnPlacement.cpuFallback,
+      ]) {
+        backend.npuTurn = turn;
+        final result = _metrics(await port.streamTurn(greeting('')).toList());
+        metrics.add(result);
+        expect(result.requestedComputeDevice, ComputeDevice.npu);
+        expect(result.appliedComputeDevice, ComputeDevice.npu);
+        expect(
+          result.npuPlacementSummary?.compatibility,
+          LiteRtLmNpuCompatibility.compatible,
+        );
+        expect(
+          result.npuPlacementSummary?.engine,
+          LiteRtLmNpuEnginePlacement.admitted,
+        );
+        expect(result.npuPlacementSummary?.turn, turn);
+      }
+
+      backend.npuTurn = LiteRtLmNpuTurnPlacement.participated;
+      final stopped = await port.streamTurn(greeting('')).map((event) {
+        if (event is StudioTextDeltaEvent) port.cancelGeneration();
+        return event;
+      }).toList();
+      expect(_metrics(stopped).npuPlacementSummary, isNull);
+
+      backend.npuTurn = null;
+      await port.loadModel(
+        assets: assets,
+        settings: _settings.copyWith(computeDevice: ComputeDevice.cpu),
+        isWeb: false,
+      );
+      final cpu = _metrics(await port.streamTurn(greeting('')).toList());
+      expect(cpu.requestedComputeDevice, ComputeDevice.cpu);
+      expect(cpu.appliedComputeDevice, ComputeDevice.cpu);
+      expect(cpu.npuPlacementSummary, isNull);
+      expect(backend.probes, 8);
+
+      final now = DateTime.utc(2026);
+      final conversation = StudioConversation.create(id: 'placement', now: now)
+          .appendChild(
+            parentId: null,
+            message: StudioMessage(
+              id: 'assistant',
+              role: StudioRole.assistant,
+              text: _answer.join(),
+              metrics: metrics.first,
+              createdAt: now,
+            ),
+          );
+      const codec = StudioConversationCodec();
+      final restored = codec
+          .decodeJson(codec.encodeJson(conversation))
+          .nodes
+          .single
+          .metrics!;
+      expect(restored.requestedComputeDevice, ComputeDevice.npu);
+      expect(restored.appliedComputeDevice, ComputeDevice.npu);
+      expect(
+        restored.npuPlacementSummary?.compatibility,
+        LiteRtLmNpuCompatibility.compatible,
+      );
+      expect(
+        restored.npuPlacementSummary?.engine,
+        LiteRtLmNpuEnginePlacement.admitted,
+      );
+      expect(
+        restored.npuPlacementSummary?.turn,
+        LiteRtLmNpuTurnPlacement.participated,
+      );
+
+      final legacy = StudioTurnMetrics.fromJson(const {
+        'generatedTokens': 2,
+        'elapsedMs': 100,
+        'decodeElapsedMs': 25,
+      });
+      expect(legacy.requestedComputeDevice, isNull);
+      expect(legacy.appliedComputeDevice, isNull);
+      expect(legacy.npuPlacementSummary, isNull);
+      expect(legacy.generatedTokens, 2);
+    },
+  );
+
+  test(
     'refreshes the provisional load report when the first turn settles',
     () async {
-      await runTurn(
+      final events = await runTurn(
         _LoadReportingBackend(),
         onLoaded: (snapshot) {
           expect(snapshot.loadReport?.isProvisional, isTrue);
@@ -541,6 +636,10 @@ void main() {
           );
         },
       );
+      final metrics = _metrics(events);
+      expect(metrics.requestedComputeDevice, ComputeDevice.auto);
+      expect(metrics.appliedComputeDevice, ComputeDevice.cpu);
+      expect(metrics.npuPlacementSummary, isNull);
     },
   );
 
@@ -829,17 +928,21 @@ class _RecoveryBackend extends _MetricsBackend
 
 class _LoadReportingBackend extends _MetricsBackend
     implements BackendLoadReporting {
-  _LoadReportingBackend({this.failProbe = false}) : super(evalMs: null);
+  _LoadReportingBackend({this.failProbe = false})
+    : super(evalMs: null, outputs: List.filled(6, _answer));
 
   final bool failProbe;
   int probes = 0;
   bool failLoad = false;
   bool failGeneration = false;
+  LiteRtLmNpuTurnPlacement? npuTurn;
+  ComputeDevice? _requestedDevice;
   void Function()? onPostTurnProbe;
 
   @override
   Future<int> modelLoad(String path, ModelParams params) {
     if (failLoad) throw StateError('Scripted model load failure');
+    _requestedDevice = params.device;
     return super.modelLoad(path, params);
   }
 
@@ -861,8 +964,30 @@ class _LoadReportingBackend extends _MetricsBackend
   Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
     probes++;
     if (failProbe) throw StateError('Load-report probe unavailable');
+    final requested = npuTurn != null
+        ? ComputeDevice.npu
+        : _requestedDevice ?? ComputeDevice.auto;
     final provisional = runs == 0;
     if (!provisional) onPostTurnProbe?.call();
+    if (requested != ComputeDevice.auto) {
+      return LlamaLoadReport(
+        runtime: runtime,
+        requestedDevice: requested,
+        device: requested,
+        backendName: requested == ComputeDevice.npu ? 'NPU' : 'CPU',
+        gpuLayers: 0,
+        contextSize: 4096,
+        threads: null,
+        threadsBatch: null,
+        liteRtLmNpuPlacement: npuTurn == null
+            ? null
+            : LiteRtLmNpuPlacementReport(
+                compatibility: LiteRtLmNpuCompatibility.compatible,
+                engine: LiteRtLmNpuEnginePlacement.admitted,
+                turn: npuTurn!,
+              ),
+      );
+    }
     return LlamaLoadReport(
       runtime: runtime,
       requestedDevice: ComputeDevice.auto,

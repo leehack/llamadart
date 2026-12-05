@@ -202,6 +202,13 @@ sequenceDiagram
   MoE `<|START_TEXT|>` or `<|START_ACTION|>` starts content in which thinking
   tags are text.
 
+Apertus v1.5 uses `ChatFormat.apertus15`. It normalizes every assistant turn to
+`content.blocks`, in thinking, response, then tool-call order. The parser takes
+a thought only at the start of the reply and accepts a complete tool-call
+array with or without the `<|tools_suffix|>` end-of-message token. Apertus v1
+continues to use `ChatFormat.apertus`. With `responseFormat`, the v1.5
+grammar permits an optional leading thought before the JSON.
+
 ## Tool-call parsing
 
 Qwen XML tool calls are validated against the tools supplied to `engine.create`.

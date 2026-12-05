@@ -1,6 +1,7 @@
 import 'chat_format.dart';
 import 'chat_parse_result.dart';
 import 'chat_template_handler.dart';
+import 'handlers/apertus15_handler.dart';
 import 'handlers/apertus_handler.dart';
 import 'handlers/apriel15_handler.dart';
 import 'handlers/cohere2_moe_handler.dart';
@@ -101,10 +102,12 @@ final class ChatFormatTraits {
     this.retainsTextAroundToolCalls = false,
     this.endsThoughtAtToolCallOpening = false,
     this.hasRepeatedContentChannels = false,
+    this.streamsWithoutToolsThroughParser = false,
     this.disabledByResponseSchema = false,
     this.requiredKeepsLazyGrammar = false,
     this.routesThroughGeneric = false,
     this.toolChoiceNoneRendersContentOnly = false,
+    this.rendersDisabledToolDefinitions = false,
     this.rendersToolResultContent = false,
     this.leavesIncompleteToolCall,
   });
@@ -180,6 +183,10 @@ final class ChatFormatTraits {
   /// be joined and whose framing must be parsed even without tool calling.
   final bool hasRepeatedContentChannels;
 
+  /// Whether text-only streaming uses the handler to preserve its framing
+  /// and whitespace rules.
+  final bool streamsWithoutToolsThroughParser;
+
   /// Whether a response schema disables the format's handler, as in
   /// llama.cpp: rendering falls back to generic with tool calls and to
   /// content-only without.
@@ -195,6 +202,9 @@ final class ChatFormatTraits {
   /// Whether tools with `ToolChoice.none` render content-only, as llama.cpp's
   /// Jinja dispatcher does unless a response schema forces generic routing.
   final bool toolChoiceNoneRendersContentOnly;
+
+  /// Whether the prompt lists declared tools even when tool calls are disabled.
+  final bool rendersDisabledToolDefinitions;
 
   /// Whether the format is qualified to render `LlamaToolResultContent`
   /// `content` in the tool turn, with a media marker at each media part.
@@ -534,6 +544,25 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       qualifiesJsonSchemaTools: false,
       toolCallOpening: NemotronV2Handler.toolCallOpening,
       requiredKeepsLazyGrammar: true,
+    ),
+  ),
+  ChatFormatRegistration(
+    ChatFormat.apertus15,
+    Apertus15Handler.new,
+    detect: (s) => _hasAll(s, const [
+      'You are Apertus 1.5 Omni',
+      '<|inner_prefix|>',
+      '<|tools_prefix|>',
+    ]),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      takesThoughtOnlyAtReplyStart: true,
+      thoughtStartsReplyExactly: true,
+      mayEmbedToolEnvelopeAfterContent: true,
+      handlerOwnsPartialToolContent: true,
+      retainsTextAroundToolCalls: true,
+      streamsWithoutToolsThroughParser: true,
+      rendersDisabledToolDefinitions: true,
     ),
   ),
   ChatFormatRegistration(

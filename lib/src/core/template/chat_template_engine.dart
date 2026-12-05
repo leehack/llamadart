@@ -17,6 +17,7 @@ import 'chat_parse_result.dart';
 import 'peg_chat_parser.dart';
 import 'chat_template_handler.dart';
 import 'media_placeholders.dart';
+import 'handlers/apertus15_handler.dart';
 import 'handlers/cohere2_moe_handler.dart';
 import 'handlers/generic_handler.dart';
 import 'handlers/deepseek_v3_handler.dart';
@@ -248,6 +249,13 @@ class ChatTemplateEngine {
     }
 
     final handler = handlerFor(effectiveFormat);
+    final templateTools =
+        toolChoice == ToolChoice.none &&
+            chatFormatRegistration(
+              effectiveFormat,
+            ).traits.rendersDisabledToolDefinitions
+        ? tools
+        : effectiveTools;
     final liteRtLmToolParts =
         plainTemplate &&
         metadata[internalLiteRtLmToolPartsMetadataKey] == 'true';
@@ -345,7 +353,7 @@ class ChatTemplateEngine {
           messages: effectiveMessages,
           metadata: handlerMetadata,
           addAssistant: addAssistant,
-          tools: effectiveTools,
+          tools: templateTools,
           enableThinking: enableThinking,
           mediaMarker: mediaMarker,
         ),
@@ -412,7 +420,7 @@ class ChatTemplateEngine {
         messages: effectiveMessages,
         metadata: handlerMetadata,
         addAssistant: addAssistant,
-        tools: effectiveTools,
+        tools: templateTools,
         enableThinking: enableThinking,
       ),
     );
@@ -537,7 +545,7 @@ class ChatTemplateEngine {
   /// Apply grammar constraints based on tool definitions and response format.
   ///
   /// After a forced-open thought, a grammar added here first takes the rest of
-  /// the thought and its end tag, as llama.cpp's reasoning parser does:
+  /// the thought and the handler's end tag, as llama.cpp's reasoning parser does:
   /// it applies from the first token, and unclosed output parses as
   /// reasoning.
   static LlamaChatTemplateResult _applyGrammar(
@@ -561,7 +569,7 @@ class ChatTemplateEngine {
           'Canonical schema tools cannot be combined with responseFormat: the response grammar would replace the tool grammar. Use separate requests.',
         );
       }
-      final formatGrammar = handler.buildResponseFormatGrammar(
+      final responseGrammar = handler.buildResponseFormatGrammar(
         responseSchema,
         enableThinking: enableThinking,
         thinkingForcedOpen: result.thinkingForcedOpen,
@@ -571,12 +579,12 @@ class ChatTemplateEngine {
         prompt: result.prompt,
         format: result.format,
         grammar:
-            formatGrammar ??
+            responseGrammar ??
             afterThought(responseFormatGrammar(responseSchema)),
-        grammarLazy: formatGrammar == null && result.grammarLazy,
+        grammarLazy: responseGrammar == null && result.grammarLazy,
         additionalStops: result.additionalStops,
         preservedTokens: result.preservedTokens,
-        grammarTriggers: formatGrammar == null
+        grammarTriggers: responseGrammar == null
             ? result.grammarTriggers
             : const [],
         thinkingForcedOpen: result.thinkingForcedOpen,
@@ -951,6 +959,14 @@ class ChatTemplateEngine {
         thoughtTagsAreText: thoughtTagsAreText,
         singleToolCall: singleToolCall,
         bareFirstCall: bareFirstCall,
+      );
+    } else if (handler is Apertus15Handler) {
+      result = handler.parseWithTools(
+        output,
+        tools: tools,
+        isPartial: isPartial,
+        parseToolCalls: parseToolCalls,
+        parser: parser,
       );
     } else if (handler is Ling3Handler) {
       result = handler.parseWithTools(

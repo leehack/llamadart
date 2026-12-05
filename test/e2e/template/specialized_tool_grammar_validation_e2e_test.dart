@@ -37,6 +37,7 @@ import 'package:llamadart/src/core/template/handlers/hunyuan_v3_handler.dart';
 import 'package:llamadart/src/core/template/handlers/llama_cpp_specialized_handlers.dart';
 import 'package:test/test.dart';
 
+import '../../support/apertus15_fixture.dart';
 import '../../support/forced_open_required_calls.dart';
 import '../../support/inkling_upstream.dart';
 import '../../support/litert_qwen_content_fixture.dart';
@@ -86,6 +87,29 @@ void main() {
       }
     }
   });
+
+  for (final MapEntry(key: label, value: request)
+      in apertus15Requests.entries) {
+    final cases = (request['grammar_cases'] as List?)
+        ?.cast<Map<String, dynamic>>();
+    if (cases == null) continue;
+    test('Apertus v1.5 $label compiles and matches upstream', () {
+      final result = renderApertus15(label);
+      expect(result.grammarLazy, request['grammar_lazy']);
+      _expectGrammar(
+        validator,
+        result.grammar!,
+        valid: [
+          for (final row in cases)
+            if (row['accepts'] == true) row['output'] as String,
+        ],
+        invalid: [
+          for (final row in cases)
+            if (row['accepts'] == false) row['output'] as String,
+        ],
+      );
+    });
+  }
 
   test('negative maximum grammars reject leading-zero JSON integers', () {
     for (final bounds in <Map<String, dynamic>>[

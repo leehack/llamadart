@@ -828,7 +828,13 @@ void main() {
               thoughtClosedForThinkingOff: false,
             );
         if (takesLeadingOnly) {
-          expect(public.reasoningContent, 'X', reason: name);
+          // Apertus v1.5's parser always requires a leading thought.
+          if (registration.format == ChatFormat.apertus15) {
+            expect(public.reasoningContent, isNull, reason: name);
+            expect(public.content, output, reason: name);
+          } else {
+            expect(public.reasoningContent, 'X', reason: name);
+          }
           expect(rendered().reasoningContent, isNull, reason: name);
           expect(rendered().content, output, reason: name);
         } else if (registration.format != ChatFormat.seedOss) {

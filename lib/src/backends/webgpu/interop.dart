@@ -31,7 +31,7 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   ]);
 
   /// Checks for a committed cache record for every shard of [url].
-  external JSPromise<JSBoolean> isModelCached(
+  external JSPromise<JSAny?>? isModelCached(
     String url, [
     WebGpuCacheQueryOptions? options,
   ]);

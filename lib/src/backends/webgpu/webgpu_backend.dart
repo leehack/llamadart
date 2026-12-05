@@ -4329,13 +4329,14 @@ class WebGpuLlamaBackend
 
     try {
       if (_supportsModelCacheQuery(bridge)) {
+        if (!_hasBridgeFunction(bridge, 'isModelCached')) return false;
         final hit = await bridge
             .isModelCached(
               sourceUrl,
               WebGpuCacheQueryOptions(cacheName: _defaultModelCacheName),
             )
-            .toDart;
-        return hit.toDart;
+            ?.toDart;
+        return hit.isA<JSBoolean>() && (hit as JSBoolean).toDart;
       }
       final caches = globalContext.getProperty<JSAny?>('caches'.toJS);
       if (caches == null || !caches.isA<JSObject>()) {
