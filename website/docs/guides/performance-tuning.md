@@ -421,6 +421,10 @@ repetition they can produce no drafts and run slower than baseline. A
 repeated-context prompt with small n-gram sizes was the clear speedup in
 local checks; short natural-language and code prompts were slower.
 
+Speculative output can differ from plain greedy decoding because batched
+verification can change the target logits, and the drafter applies no sampling
+penalties.
+
 ### LiteRT-LM Web MTP
 
 Use `@litert-lm/core` 0.20.0 or later and a drafter-bearing bundle, such as the
