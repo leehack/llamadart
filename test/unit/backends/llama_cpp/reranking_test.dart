@@ -46,6 +46,8 @@ void main() {
       rerankTemplate: template,
     );
     final params = ModelParams(
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
       gpuLayers: 0,
       contextSize: 128,
       batchSize: 128,
@@ -66,6 +68,23 @@ void main() {
     );
     expect(recorder.decodedTokens, isEmpty);
   });
+
+  test('reranking clears cached prompt state', () {
+    final context = load();
+    service.setAsrTestCachedPromptTokens(context, const [
+      10,
+      20,
+      30,
+    ], kvFromStateLoad: true);
+
+    final output = service.rerank(context, 'q', ['a']);
+
+    expect(output.scores.single, hasLength(2));
+    final cache = service.getAsrTestCachedPromptState(context);
+    expect(cache.cachedPromptTokens, isNull);
+    expect(cache.kvFromStateLoad, isFalse);
+  });
+
   test(
     'named placeholders parse special tokens and independent sequence IDs',
     () {

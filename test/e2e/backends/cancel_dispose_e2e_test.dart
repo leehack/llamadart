@@ -65,9 +65,7 @@ void main() {
       }
       final engine = await loadEngine();
       try {
-        // Start a generation and cancel it after the first emitted chunk. The
-        // cancel token must survive until the worker stops reading it; a UAF or
-        // double free would crash the VM here.
+        // The cancel token must survive until the worker stops reading it.
         final stream = engine.create([
           LlamaChatMessage.fromText(
             role: LlamaChatRole.user,
@@ -75,8 +73,7 @@ void main() {
           ),
         ], params: const GenerationParams(maxTokens: 256));
 
-        var received = 0;
-        final sub = stream.listen((_) => received += 1);
+        final sub = stream.listen((_) {});
         await Future<void>.delayed(const Duration(milliseconds: 300));
         engine.cancelGeneration();
         await sub.cancel();
@@ -94,7 +91,6 @@ void main() {
           }
         }
         expect(buffer.toString(), isNotEmpty);
-        expect(received, greaterThanOrEqualTo(0));
       } finally {
         await engine.dispose();
       }

@@ -1,5 +1,6 @@
 test/unit/hook/native_release_pins_test.dart
 test/unit/tooling/build_site_script_test.dart
+test/unit/tooling/carry_readiness_evidence_test.dart
 test/unit/tooling/check_genkit_prep_test.dart
 test/unit/tooling/check_released_changelog_sections_test.dart
 test/unit/tooling/check_webgpu_bridge_tag_test.dart
@@ -18,6 +19,7 @@ test/unit/tooling/high_risk_review_policy_test.dart
 test/unit/tooling/macos_litert_lm_prepare_app_script_test.dart
 test/unit/tooling/macos_swiftpm_bootstrap_docs_test.dart
 test/unit/tooling/markdown_test_suites_test.dart
+test/unit/tooling/merge_only_proof_test.dart
 test/unit/tooling/package_skills_test.dart
 test/unit/tooling/patch_branch_test.dart
 test/unit/tooling/pr_changelog_test.dart

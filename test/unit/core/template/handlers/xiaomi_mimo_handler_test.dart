@@ -5,10 +5,27 @@ import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/xiaomi_mimo_handler.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
+  test('parses Xiaomi MiMo tool call blocks', () {
+    const output =
+        'hello<tool_call>\n{"name": "weather", "arguments": {"city": "Seoul"}\n</tool_call>';
+
+    final result = ChatTemplateEngine.parse(
+      ChatFormat.xiaomiMimo.index,
+      output,
+    );
+
+    expect(result.content, equals('hello'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
   test('XiaomiMimoHandler keeps lazy trigger and parses tool_call blocks', () {
     final handler = XiaomiMimoHandler();
     final tools = [
@@ -29,7 +46,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(rendered.grammarLazy, isTrue);
     expect(
@@ -96,19 +112,11 @@ void main() {
     const call =
         '<tool_call>\n{"name": "weather", '
         '"arguments": {"city": "Paris"}\n</tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = XiaomiMimoHandler().parse(
-        output,
-        thinkingForcedOpen: true,
-      );
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      XiaomiMimoHandler.new,
+      call: call,
+      endTag: '</think>',
+    );
   });
 }
 

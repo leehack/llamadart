@@ -40,19 +40,64 @@ void main() {
       expect(result.stdout, contains('--draft-micro-batch-size <n>'));
     });
 
-    test('rejects a draft micro-batch size below one', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--disable-dart-dev',
-        benchmark,
-        '--model',
-        'missing.gguf',
-        '--draft-micro-batch-size',
-        '0',
-      ]);
+    for (final (label, arguments, expectedExit, diagnostics) in [
+      (
+        'draft micro-batch size below one',
+        ['--draft-micro-batch-size', '0'],
+        64,
+        ['--draft-micro-batch-size'],
+      ),
+      (
+        'unknown case',
+        ['--cases', 'not-a-case'],
+        isNot(0),
+        ['all, draftless, ngram'],
+      ),
+      (
+        'DSpark without an external draft model',
+        ['--cases', 'draft-dspark'],
+        isNot(0),
+        ['draft-dspark requires --draft-model <draft.gguf>.'],
+      ),
+      (
+        'non-positive ngram token max',
+        ['--ngram-token-max', '0'],
+        isNot(0),
+        ['--ngram-token-max must be greater than zero.'],
+      ),
+      (
+        'invalid flash attention',
+        ['--flash-attention', 'sometimes'],
+        isNot(0),
+        ['Invalid --flash-attention', 'auto, enabled, disabled'],
+      ),
+      (
+        'ngram cache build text without an output path',
+        [
+          '--cases',
+          'ngram-cache',
+          '--ngram-cache-build-text',
+          'alpha beta gamma',
+        ],
+        isNot(0),
+        ['--ngram-cache-build-text requires --ngram-cache-build-static-path'],
+      ),
+    ]) {
+      test('rejects $label', () async {
+        final result = await Process.run(Platform.resolvedExecutable, [
+          '--disable-dart-dev',
+          benchmark,
+          '--model',
+          'missing.gguf',
+          ...arguments,
+        ]);
 
-      expect(result.exitCode, 64);
-      expect(result.stderr, contains('--draft-micro-batch-size'));
-    });
+        expect(result.exitCode, expectedExit);
+        for (final diagnostic in diagnostics) {
+          expect(result.stderr, contains(diagnostic));
+        }
+      });
+    }
 
     test('builds llama.cpp static ngram cache bytes', () {
       final bytes = speculative_benchmark.buildLlamaCppStaticNgramCacheBytes(
@@ -97,20 +142,6 @@ void main() {
         40,
         1,
       ]);
-    });
-
-    test('lists all case aliases in invalid cases errors', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--disable-dart-dev',
-        benchmark,
-        '--model',
-        'missing.gguf',
-        '--cases',
-        'not-a-case',
-      ]);
-
-      expect(result.exitCode, isNot(0));
-      expect(result.stderr, contains('all, draftless, ngram'));
     });
 
     test('expands pure ngram cases by ngram size M', () {
@@ -264,77 +295,6 @@ void main() {
 
         expect(names, ['draft-dspark_draft_7'], reason: 'alias=$alias');
       }
-    });
-
-    test('requires an external draft model for DSpark', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--disable-dart-dev',
-        benchmark,
-        '--model',
-        'target.gguf',
-        '--cases',
-        'draft-dspark',
-      ]);
-
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.stderr,
-        contains('draft-dspark requires --draft-model <draft.gguf>.'),
-      );
-    });
-
-    test('rejects non-positive ngram token max', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--disable-dart-dev',
-        benchmark,
-        '--model',
-        'missing.gguf',
-        '--ngram-token-max',
-        '0',
-      ]);
-
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.stderr,
-        contains('--ngram-token-max must be greater than zero.'),
-      );
-    });
-
-    test('rejects invalid flash-attention values', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--disable-dart-dev',
-        benchmark,
-        '--model',
-        'missing.gguf',
-        '--flash-attention',
-        'sometimes',
-      ]);
-
-      expect(result.exitCode, isNot(0));
-      expect(result.stderr, contains('Invalid --flash-attention'));
-      expect(result.stderr, contains('auto, enabled, disabled'));
-    });
-
-    test('rejects ngram cache build text without output path', () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--disable-dart-dev',
-        benchmark,
-        '--model',
-        'missing.gguf',
-        '--cases',
-        'ngram-cache',
-        '--ngram-cache-build-text',
-        'alpha beta gamma',
-      ]);
-
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.stderr,
-        contains(
-          '--ngram-cache-build-text requires '
-          '--ngram-cache-build-static-path',
-        ),
-      );
     });
 
     test(

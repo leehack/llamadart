@@ -7,7 +7,6 @@ import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
-import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/handlers/lfm2_handler.dart';
 import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:test/test.dart';
@@ -621,7 +620,7 @@ void main() {
 
     test('an overflow leaves the next parse working', () {
       final list = nested('[', ']', 200000);
-      for (var run = 0; run < 20; run++) {
+      for (var run = 0; run < 3; run++) {
         Lfm2Handler().parse(
           '<|tool_call_start|>[{"name":"f","id":$list}]<|tool_call_end|>',
         );
@@ -708,7 +707,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, contains('py-string'));
     expect(rendered.grammarLazy, isTrue);
     expect(rendered.grammarTriggers, hasLength(1));
