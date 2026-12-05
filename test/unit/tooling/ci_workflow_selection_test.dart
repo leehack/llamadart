@@ -142,6 +142,29 @@ const String linuxVmRun =
 
 void main() {
   test(
+    'both package staging scripts select Genkit and their host suites',
+    () async {
+      for (final path in [
+        'tool/release/stage_companion_package.dart',
+        'tool/release/stage_genkit_package.dart',
+      ]) {
+        final plan = await selected([path], pullRequest: true);
+        final jobs = plan['jobs'] as Map;
+        expect(
+          jobs.keys.where((job) => jobs[job] == true),
+          unorderedEquals([
+            'analyze',
+            'genkit',
+            'test-linux-coverage',
+            'test-other-os',
+          ]),
+          reason: path,
+        );
+      }
+    },
+  );
+
+  test(
     'CI validates main and patch branches and keeps the release-prep label event',
     () {
       const branches = ['main', 'release/[0-9]+.[0-9]+.x'];

@@ -257,7 +257,7 @@ jobs:
       - name: Verify standalone adapter archive and score
         if: ${{ !cancelled() && matrix.part == 'lower bounds and published' }}
         run: |
-          python3 tool/release/stage_genkit_package.py "$RUNNER_TEMP/genkit-package"
+          dart tool/release/stage_genkit_package.dart "$RUNNER_TEMP/genkit-package"
           (cd "$RUNNER_TEMP/genkit-package" && dart pub get && dart pub publish --dry-run)
           dart pub global activate pana
           python3 tool/ci/check_genkit_package_score.py "$RUNNER_TEMP/genkit-package"

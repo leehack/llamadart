@@ -160,7 +160,7 @@ TOOLS_ALL_HOST_VM = {
     'tool/release/pub_content_limits.dart',
     'tool/release/pub_dev_api.dart',
     'tool/release/stage_companion_package.dart',
-    'tool/release/stage_genkit_package.py',
+    'tool/release/stage_genkit_package.dart',
     'tool/testing/litert_text_history_web_e2e.py',
     'tool/testing/llama_cpp_speculative_benchmark.dart',
     'tool/testing/playwright_chat_app_microphone_lifecycle.py',
@@ -287,7 +287,10 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
             jobs.update(('analyze', 'test-linux-coverage'))
             macos_native = True
             windows_native = True
-            if path == 'tool/release/stage_genkit_package.py':
+            if path in (
+                'tool/release/stage_companion_package.dart',
+                'tool/release/stage_genkit_package.dart',
+            ):
                 jobs.add('genkit')
         elif path in BRIDGE_PIN_INPUTS:
             jobs.update(('analyze', 'test-linux-coverage', 'test-web'))

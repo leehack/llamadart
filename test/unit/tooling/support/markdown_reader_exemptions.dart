@@ -69,8 +69,6 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
       '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @52f21903',
-  'test/ci/test_stage_genkit_package.py':
-      '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -101,8 +99,6 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @a2a62ce8',
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
-  'tool/release/stage_genkit_package.py':
-      '.md | CHANGELOG | README | glob @94b9f4a1',
   'tool/release/verify_release_candidate.sh': 'git show @207af554',
   'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
   'tool/testing/check_released_changelog_sections.dart':

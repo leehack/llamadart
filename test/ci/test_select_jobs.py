@@ -133,7 +133,7 @@ class SelectionTest(unittest.TestCase):
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
-            ('TOOLS_ALL_HOST_VM', '61398b618c912f2f5466e74470fded7b000efed4cd1d3643ba3df84a5ae68da9',
+            ('TOOLS_ALL_HOST_VM', 'cdb7d4ed19c31135b9a49d62b2b078a9e276f2e9e90025a8c0c1f841badd0a39',
              hosts, True, True),
         )
         for group, fingerprint, jobs, macos, windows in cases:
@@ -148,7 +148,8 @@ class SelectionTest(unittest.TestCase):
                     with self.subTest(path=path, pull_request=pull_request):
                         plan = ci.select([path], pull_request=pull_request)
                         selected_jobs = (jobs | {'genkit'}
-                                         if path == 'tool/release/stage_genkit_package.py'
+                                         if path in ('tool/release/stage_companion_package.dart',
+                                                     'tool/release/stage_genkit_package.dart')
                                          else jobs)
                         self.assert_narrow_plan(plan, selected_jobs, macos=macos, windows=windows)
                         self.assertEqual(plan['coverage'], not pull_request)
@@ -201,9 +202,10 @@ class SelectionTest(unittest.TestCase):
                 'check_core_archive.py', 'companion_package_contents.dart',
                 'companion_pub_preflight.dart', 'pr_changelog.dart',
                 'pub_content_limits.dart', 'pub_dev_api.dart',
-                'stage_companion_package.dart',
             )),
-            (hosts | {'genkit'}, True, True, ('stage_genkit_package.py',)),
+            (hosts | {'genkit'}, True, True, (
+                'stage_companion_package.dart', 'stage_genkit_package.dart',
+            )),
         )
         for jobs, macos, windows, files in cases:
             for file in files:
@@ -254,7 +256,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '12dc520ceceea2fd07bf6cbecf5c25ec30b57d198c9714b6f928ad7850bfac55',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '24b164035dc43e02778ecf906247e008f6bd54b564b165f7bfb9dc895b81e3ac',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
