@@ -162,9 +162,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   loads without a copy: `engine.setModelFromFileDescriptor(fd, size: length)`.
   The app keeps `fd` and closes it after the call; the file must not be
   truncated while the model is loaded. It throws `LlamaUnsupportedException` on
-  Windows, the Web, LiteRT-LM and a native runtime older than
-  `llamadart-native` v1.1.0-1 (including a `v1.1.0` override): catch
-  `LlamaException`, copy the file into the app cache and `setModel` that path.
+  Windows, the Web, LiteRT-LM and a native runtime without the descriptor
+  loader. Catch `LlamaException`, copy the file into the app cache and pass
+  that path to `setModel`.
   A pipe from a streaming provider throws `LlamaArgumentException`, a split
   GGUF or a GGUF at an offset `LlamaModelException`; projectors, LoRA adapters
   and `gpuMemoryFit` stay path-based. The Android Qwen3.5-0.8B CPU-projector

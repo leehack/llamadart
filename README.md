@@ -284,7 +284,7 @@ Current default runtime pins:
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.1` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0-2` |
-| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.96` |
+| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.97` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
 
 The Web backend reuses cached HTTP(S) projectors through the pinned bridge.
