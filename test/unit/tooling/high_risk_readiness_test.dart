@@ -4593,14 +4593,14 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         if ((evidence['surfaces'] as List).isEmpty) {
           state.changes.add(
             const RepositoryChange(
-              path: 'tool/ci/check_format.py',
+              path: 'tool/ci/check_format.dart',
               kind: RepositoryChangeKind.modified,
             ),
           );
-          state.existingPaths.add('tool/ci/check_format.py');
+          state.existingPaths.add('tool/ci/check_format.dart');
           evidence['surfaces'] = ['regressionPolicy'];
           evidence['test_evidence'][target]['production_refs'].addAll(
-            productionRefs('tool/ci/check_format.py'),
+            productionRefs('tool/ci/check_format.dart'),
           );
         }
         final evaluator = HighRiskReadinessEvaluator(repositoryState: state);
@@ -4676,47 +4676,43 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
       },
     );
 
-    test('formatter Python evidence binds its own script and suite', () async {
-      const source = 'tool/ci/check_format.py';
-      const suite = 'test/ci/test_check_format.py';
-      final evidence = backendEvidence()
-        ..['surfaces'] = ['regressionPolicy']
-        ..['affected_test_paths'] = [suite]
-        ..['test_evidence'] = {suite: testProof(source)};
-      final proof = evidence['test_evidence'][suite];
-      Future<HighRiskReadinessResult> evaluate() => evaluatorFor(
-        const [
-          RepositoryChange(path: source, kind: RepositoryChangeKind.modified),
-        ],
-        existingPaths: {source, suite, backendSource},
-      ).evaluate(evidence: evidence, context: context);
-      for (final command in [
-        'python3 -B -m unittest discover -s test/ci -p test_check_format.py',
-        'python3 -m unittest discover -s test/ci -p test_check_format.py',
-      ]) {
-        proof['command'] = command;
+    test(
+      'formatter readiness accepts Dart evidence and rejects the retired Python suite',
+      () async {
+        const source = 'tool/ci/check_format.dart';
+        const retiredSource = 'tool/ci/check_format.py';
+        const suite = 'test/unit/tooling/check_format_test.dart';
+        const retiredSuite = 'test/ci/test_check_format.py';
+        final evidence = backendEvidence()..['surfaces'] = ['regressionPolicy'];
+        Future<HighRiskReadinessResult> evaluate(
+          String test,
+          String tool,
+          String command,
+        ) {
+          final proof = testProof(tool)..['command'] = command;
+          evidence
+            ..['affected_test_paths'] = [test]
+            ..['test_evidence'] = {test: proof};
+          return evaluatorFor(
+            [RepositoryChange(path: tool, kind: RepositoryChangeKind.modified)],
+            existingPaths: {tool, test},
+          ).evaluate(evidence: evidence, context: context);
+        }
+
         expect(
-          (await evaluate()).decision,
+          (await evaluate(suite, source, 'dart test -p vm $suite')).decision,
           ReadinessDecision.unverifiedPrerequisites,
         );
-      }
-      for (final command in [
-        'python3 -B $suite',
-        'python3 -B -m unittest test.ci.test_check_format',
-      ]) {
-        proof['command'] = command;
-        expect((await evaluate()).decision, ReadinessDecision.rejected);
-      }
-      proof['command'] = 'python3 tool/ci/check_format.py';
-      expect((await evaluate()).decision, ReadinessDecision.rejected);
-      proof['command'] =
-          'python3 -B -m unittest discover -s test/ci -p test_check_format.py';
-      proof['production_refs'] = productionRefs(backendSource);
-      expect((await evaluate()).decision, ReadinessDecision.rejected);
-      proof['production_refs'] = productionRefs(source);
-      proof['control_result'] = 'pass';
-      expect((await evaluate()).decision, ReadinessDecision.rejected);
-    });
+        expect(
+          (await evaluate(
+            retiredSuite,
+            retiredSource,
+            'python3 -B -m unittest discover -s test/ci -p test_check_format.py',
+          )).decision,
+          ReadinessDecision.rejected,
+        );
+      },
+    );
 
     test(
       'Genkit test and production paths bind exact-head evidence without bypasses',
@@ -6198,7 +6194,6 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         'tool/native/test_sync_native_release_pins.py',
         'tool/native/test_sync_stable_diffusion_bindings.py',
         'test/ci/test_nonpublishing_auth_probe.py',
-        'test/ci/test_check_format.py',
         'packages/llamadart_studio_core/test/local_structured_output_qualification_test.dart',
         'packages/llamadart_studio/test/chat_test.dart',
         'packages/llamadart_studio/integration_test/local_workflows_acceptance_test.dart',
@@ -6211,6 +6206,7 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         'packages/llamadart_studio_core/test/../lib/reuse_test.dart',
         'packages/llamadart_studio/integration_test/../lib/reuse_test.dart',
         'packages/llamadart_studio_core/integration_test/reuse_test.dart',
+        'test/ci/test_check_format.py',
         'test/ci/test_check_format_extra.py',
         'packages/genkit_llamadart/test/../lib/reuse_test.dart',
         'packages/genkit_llamadart/test/unit/*_test.dart',

@@ -53,8 +53,7 @@ const Map<String, String> _studioSourceFiles = {
 };
 
 const Map<String, String> _ciToolFiles = {
-  'test/ci/test_check_format.py': '.md | README | website/ @90b67b6e',
-  'tool/ci/check_format.py': 'listdir @4d27b114',
+  'tool/ci/check_format.dart': 'listSync @feb48d85',
   'packages/genkit_llamadart/.github/check_docs.py':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
   'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
