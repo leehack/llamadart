@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -468,7 +469,27 @@ void main() {
                 'app-debug-androidTest.apk',
               ),
           ]) {
-            File(path).createSync(recursive: true);
+            final output = File(path)..createSync(recursive: true);
+            if (binary == 'flutter') {
+              final stage = environment!['LLAMADART_VALIDATION_NPU_STAGE']!;
+              final archive = Archive();
+              for (final (folder, zipPrefix) in [
+                ('assets/llamadart_npu', 'assets/llamadart_npu'),
+                ('jniLibs/arm64-v8a', 'lib/arm64-v8a'),
+              ]) {
+                for (final entry in Directory(
+                  p.join(stage, folder),
+                ).listSync().whereType<File>()) {
+                  archive.addFile(
+                    ArchiveFile.bytes(
+                      '$zipPrefix/${p.basename(entry.path)}',
+                      entry.readAsBytesSync(),
+                    ),
+                  );
+                }
+              }
+              output.writeAsBytesSync(ZipEncoder().encode(archive));
+            }
           }
           return const CommandResult(0, '', '');
         },

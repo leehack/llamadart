@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -7,7 +8,7 @@ import 'package:path/path.dart' as p;
 // ignore: avoid_relative_lib_imports
 import '../../../packages/llamadart_validation/lib/src/npu_profile_policy.dart';
 
-import 'process.dart';
+import 'check_npu_apk.dart';
 
 // ignore: avoid_relative_lib_imports
 export '../../../packages/llamadart_validation/lib/src/npu_profile_policy.dart';
@@ -142,25 +143,36 @@ Future<Map<String, dynamic>> stageNpuAndroid(
 }
 
 /// Rechecks final APK library hashes and model delivery, including before upload.
-Future<void> verifyNpuApks(
-  String root,
-  Directory bundle, {
-  CommandExecutor execute = executeCommand,
-}) async {
+Future<void> verifyNpuApks(Directory bundle) async {
   for (final apk in ['app.apk', 'qa-app.apk']) {
-    final result = await execute(Platform.isWindows ? 'python' : 'python3', [
-      p.join(root, 'tool/testing/validation/check_npu_apk.py'),
-      '--apk',
-      p.join(bundle.path, apk),
-      '--profile',
-      p.join(bundle.path, 'profile.json'),
-      '--kit',
-      p.join(bundle.path, 'npu-kit.json'),
-    ], timeout: const Duration(minutes: 5));
-    if (result.code != 0) {
+    final result = ReceivePort();
+    Isolate? verifier;
+    try {
+      final path = bundle.path;
+      verifier = await Isolate.spawn(
+        _verifyBundleApk,
+        (path, apk, result.sendPort),
+        onError: result.sendPort,
+        onExit: result.sendPort,
+      );
+      if (await result.first.timeout(const Duration(minutes: 5)) != true) {
+        throw StateError('NPU APK contents failed verification: $apk');
+      }
+    } on Exception {
       throw StateError('NPU APK contents failed verification: $apk');
+    } finally {
+      result.close();
+      verifier?.kill(priority: Isolate.immediate);
     }
   }
+}
+
+void _verifyBundleApk((String, String, SendPort) input) {
+  final (path, apk, reply) = input;
+  final profile = readJsonMap(File(p.join(path, 'profile.json')));
+  final kit = readJsonMap(File(p.join(path, 'npu-kit.json')));
+  verifyNpuApk(File(p.join(path, apk)), profile, kit);
+  Isolate.exit(reply, true);
 }
 
 /// Audits local inputs without network access, executing libraries or dispatching.

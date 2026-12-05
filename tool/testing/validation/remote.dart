@@ -432,16 +432,7 @@ class RemoteController {
       }
     }
     if (profile['backend'] == 'npu') {
-      var checkout = Directory.current.absolute;
-      while (!File(
-        p.join(checkout.path, 'tool/testing/validation/check_npu_apk.py'),
-      ).existsSync()) {
-        if (checkout.parent.path == checkout.path) {
-          throw StateError('Cannot locate NPU APK verifier');
-        }
-        checkout = checkout.parent;
-      }
-      await verifyNpuApks(checkout.path, bundle);
+      await verifyNpuApks(bundle);
     }
     if (profile['id'] != plan.profile ||
         (!plan.firebase &&

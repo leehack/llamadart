@@ -666,7 +666,7 @@ Future<Directory> buildValidationBundle(
       File(
         p.join(npuKit!, 'npu-kit.json'),
       ).copySync(p.join(destination.path, 'npu-kit.json'));
-      await verifyNpuApks(root, destination, execute: execute);
+      await verifyNpuApks(destination);
     }
     File(
       p.join(package, 'pubspec.lock'),
