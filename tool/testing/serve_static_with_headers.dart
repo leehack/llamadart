@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -198,20 +197,22 @@ bool _unmodified(HttpRequest request, DateTime modified) {
   if (separator < 0) return null;
   final startText = header.substring(6, separator);
   final endText = header.substring(separator + 1);
-  int? parse(String value) => RegExp(r'^[+-]?[0-9]+$').hasMatch(value.trim())
-      ? int.tryParse(value.trim())
+  BigInt? parse(String value) => RegExp(r'^[+-]?[0-9]+$').hasMatch(value.trim())
+      ? BigInt.tryParse(value.trim())
       : null;
+  final length = BigInt.from(size);
   if (startText.isEmpty) {
     final count = parse(endText);
     if (count == null) return null;
-    if (count <= 0 || size == 0) return (-1, -1);
-    return (max(0, size - count), size);
+    if (count <= BigInt.zero || size == 0) return (-1, -1);
+    return (count >= length ? 0 : (length - count).toInt(), size);
   }
   final start = parse(startText);
-  final end = endText.isEmpty ? size - 1 : parse(endText);
+  final last = BigInt.from(size - 1);
+  final end = endText.isEmpty ? last : parse(endText);
   if (start == null || end == null) return null;
-  if (start < 0 || start >= size || end < start) return (-1, -1);
-  return (start, min(end, size - 1) + 1);
+  if (start < BigInt.zero || start >= length || end < start) return (-1, -1);
+  return (start.toInt(), end >= last ? size : end.toInt() + 1);
 }
 
 String _contentType(String path) => switch (p.extension(path).toLowerCase()) {
