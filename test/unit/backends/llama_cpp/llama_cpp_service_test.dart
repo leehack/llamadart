@@ -6194,9 +6194,10 @@ void main() {
           [speculative],
           {#hasMediaParts: false},
         );
+        final targetModel = modelPointer();
         final session =
             reflect(api).invoke(#initSession, const [], {
-                  #targetModel: modelPointer(),
+                  #targetModel: targetModel,
                   #draftModel: null,
                   #targetContext: contextPointer(),
                   #contextParams:
@@ -6205,6 +6206,12 @@ void main() {
                         '_contextParams',
                       )[contextHandle]!,
                   #config: config,
+                  #logitBias: speculative.logitBias,
+                  #suppressedTokens: const <int>[],
+                  #vocabSize: llama_vocab_n_tokens(
+                    llama_model_get_vocab(targetModel),
+                  ),
+                  #ignoreEos: speculative.ignoreEos,
                 }).reflectee
                 as Pointer<llama_dart_speculative>;
         final promptTokens = service.tokenize(modelHandle, prompt, true);
