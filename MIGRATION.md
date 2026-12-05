@@ -8,7 +8,7 @@ This document covers the major breaking upgrade paths.
   `0.25.x` llama.cpp companion pins `llamadart-native` `v1.1.0-6`, which core
   `0.26.0` does not admit; if a dependency override forces the pairing, the
   build hook fails with `Incompatible Apple llama.cpp companion`.
-- The native runtime moves to `llamadart-native` `v1.1.1` (llama.cpp
+- The native runtime moves to `llamadart-native` `v1.1.1-1` (llama.cpp
   `v1.1.1`). A native runtime override must be built from llama.cpp `v1.1.1`;
   a `v1.1.0` build, including every `v1.1.0-N` rebuild, throws
   `LlamaUnsupportedException`.

@@ -543,7 +543,8 @@ This llamadart version pins bridge assets `v0.1.97`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.97` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1`.
+- The pinned `v0.1.97` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-1`.
+  The bridge asset tag differs from the native runtime tag.
 - The bridge releases temporary buffers during JS-backed staging and batches
   WebGPU weight uploads to reduce memory use while loading GGUF models.
 - Model metadata reports the vocabulary's BOS and EOS text and the effective
