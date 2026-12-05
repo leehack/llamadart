@@ -6,6 +6,17 @@ import 'package:path/path.dart' as p;
 
 import 'npu_evidence.dart';
 
+/// Installed dispatch inputs for placement profiles that have no probe symbol.
+class AndroidNpuDispatchHost implements NpuDispatchHost {
+  const AndroidNpuDispatchHost(this.dispatchDirectory, this.identity);
+
+  @override
+  final String dispatchDirectory;
+
+  @override
+  final Map<String, dynamic> identity;
+}
+
 /// Reads the probe already packaged and hash-checked by the Android host.
 class AndroidNpuMonitor implements NpuExecutionMonitor {
   AndroidNpuMonitor(this.dispatchDirectory, String library, this.identity) {

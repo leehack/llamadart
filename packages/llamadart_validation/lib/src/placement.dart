@@ -8,6 +8,7 @@ import 'decision_catalog.dart';
 import 'litert_gpu_failure_markers.dart';
 import 'manifest.dart';
 import 'npu_evidence.dart';
+import 'npu_profile_policy.dart';
 
 /// Conservative native-log evidence. A selector or device inventory alone is
 /// insufficient: every expected GGUF load needs positive offload and compute
@@ -572,14 +573,11 @@ Map<String, dynamic> _inspectNpu(
   final libraries = kit['libraries'] as Map? ?? {};
   final locks = target['libraries'] as Map? ?? {};
   final aliases = target['device_soc_models'] as List? ?? [];
+  final recordedTag = (manifest['environment'] as Map?)?['litert_tag'];
   final identitiesMatch =
       locks.isNotEmpty &&
-      kit['target'] == target['soc'] &&
-      kit['runtime_tag'] == (manifest['environment'] as Map?)?['litert_tag'] &&
       kit['schema_version'] == 1 &&
-      kit['litert_revision'] == '9fe5be45564c868408e6514c8aabb83e211a0911' &&
-      kit['dispatch_header_sha256'] ==
-          '11dd4d98bd084157ac987b1ee1951f3f96e2b3ca6b51a27c10e645686bf0e3ee' &&
+      npuKitIdentityMatches(target, kit, runtimeTag: recordedTag) &&
       device['verified'] == true &&
       device['abi'] == target['abi'] &&
       device['android_api'] is int &&
@@ -631,6 +629,7 @@ Map<String, dynamic> _inspectNpu(
       ],
     ].contains(id),
   );
+  final usesPlacement = npuEvidenceKind(target) == placementAbi1;
   final records = {for (final record in cases) record['case_id']: record};
   var valid = identitiesMatch;
   var proven = 0;
@@ -671,7 +670,29 @@ Map<String, dynamic> _inspectNpu(
       ],
       _ => [record],
     };
+    final provenBeforeCase = proven;
     for (final generation in generations) {
+      if (usesPlacement) {
+        final evidence = generation is Map ? generation['npu_placement'] : null;
+        if (evidence is! Map ||
+            evidence['schema_version'] != 1 ||
+            evidence['abi'] != 1 ||
+            evidence['compatibility'] is! String ||
+            evidence['engine'] is! String ||
+            evidence['turn'] is! String) {
+          valid = false;
+          continue;
+        }
+        final checked = npuPlacementEvidence(
+          compatibility: evidence['compatibility'] as String,
+          engine: evidence['engine'] as String,
+          turn: evidence['turn'] as String,
+          cancelRequested: (generation as Map)['cancel_requested'] == true,
+        );
+        if (checked['verified'] == true) proven++;
+        if (checked['consistent'] != true) valid = false;
+        continue;
+      }
       final evidence = generation is Map ? generation['npu_execution'] : null;
       final before = evidence is Map ? evidence['before'] : null;
       final after = evidence is Map ? evidence['after'] : null;
@@ -698,12 +719,15 @@ Map<String, dynamic> _inspectNpu(
       }
       if (end.length == 7) previous = end;
     }
+    if (usesPlacement && proven == provenBeforeCase) valid = false;
   }
   return {
     ...result,
     'verified': valid,
     'reason': valid
-        ? 'Per-generation completed vendor calls; CPU partitions remain unknown'
+        ? usesPlacement
+              ? 'Per-case terminal NPU participation; CPU partitions remain unknown'
+              : 'Per-generation completed vendor calls; CPU partitions remain unknown'
         : 'Missing, inconsistent or failed per-generation NPU evidence/device identity',
     'placement': valid
         ? 'npu_participation_cpu_partitions_unknown'

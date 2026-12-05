@@ -190,7 +190,7 @@ description: >-
   silently override that explicit request; the flag cannot add a protocol the
   format or backend does not implement.
 - Qwen3-Coder XML replies (Qwen3-Coder, Qwen3.5, StepFun3.5-Flash, Nemotron 3
-  Nano) parse as in llama-server: content ends at the first `<tool_call>`,
+  Nano, LFM3) parse as in llama-server: content ends at the first `<tool_call>`,
   only the first call counts without `parallelToolCalls`, and an invalid call
   or text after the calls is dropped, not returned as content. A call needs a
   line break after each tag and around each value, and its required
@@ -198,6 +198,14 @@ description: >-
   thought and text may precede the calls, so leave room in `maxTokens`, and
   the Qwen3-Coder template's first call may leave out `<tool_call>` and start
   at `<function=name>`. With `ToolChoice.auto` that tag is text.
+- LFM3 replays ordinary tool results inside `<tool_response>`. Dart does not
+  support its deferred tool definitions (`defer_loading`) or
+  references (`tool_reference`).
+- Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
+  Auto scans for the invoke token and required mode needs a declared function.
+  Return ordinary text or JSON results in `LlamaToolResultContent.result`.
+  Typed tool-result content and the upstream `reasoning_format: none` output
+  mode are unavailable in Dart.
 - Ling 3.0 (Bailing V3) replies parse as in llama-server: a `<tool_call>` ends
   a forced-open thought, a call is `<tool_call>name` with `<arg_key>` and
   `<arg_value>` pairs (a string value up to `</arg_value>`, any other JSON), and

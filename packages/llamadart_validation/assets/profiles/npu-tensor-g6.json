@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "npu-tensor-g6",
+  "runtime": "litert",
+  "backend": "npu",
+  "model": {
+    "id": "gemma-4-e2b-it-tensor-g6",
+    "revision": "2e12bfd869b2962984f97a1f2a26807316d534cc",
+    "filename": "gemma-4-E2B-it_Google_Tensor_G6.litertlm",
+    "sha256": "d6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58",
+    "bytes": 3453960202,
+    "kind": "chat",
+    "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/2e12bfd869b2962984f97a1f2a26807316d534cc/gemma-4-E2B-it_Google_Tensor_G6.litertlm"
+  },
+  "selection": "quick",
+  "context_size": 4096,
+  "threads": 4,
+  "max_tokens": 32,
+  "enable_thinking": false,
+  "npu_target": {
+    "soc": "Google_Tensor_G6",
+    "abi": "arm64-v8a",
+    "minimum_android_api": 37,
+    "qairt_version": null,
+    "device_soc_models": [
+      "Tensor G6"
+    ],
+    "evidence": "placement_abi_1",
+    "model_delivery": "app_private_stage",
+    "kit_lock": {
+      "runtime_tag": "0.20.0-2",
+      "dispatch_source": "com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1",
+      "dispatch_source_sha256": "944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7",
+      "dispatch_source_bytes": 689114
+    },
+    "libraries": {
+      "libLiteRtDispatch_GoogleTensor.so": {
+        "elf_machine": 183,
+        "elf_class": 2,
+        "sha256": "c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b"
+      }
+    }
+  },
+  "fixtures": {
+    "hello": {
+      "prompt": "Reply with one short sentence saying hello.",
+      "regex": "\\bhello\\b"
+    },
+    "arithmetic": {
+      "prompt": "What is 2 + 2? Reply with only the number.",
+      "regex": "^4[.!]?$"
+    }
+  }
+}

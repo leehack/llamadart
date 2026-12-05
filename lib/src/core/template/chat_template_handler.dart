@@ -211,6 +211,10 @@ abstract class ChatTemplateHandler {
     });
   }
 
+  /// Whether this handler needs the original media parts even for a
+  /// string-only template.
+  bool get handlesMultimodalRendering => false;
+
   /// Renders a request that carries media for a template that reads both
   /// string and typed content.
   ///

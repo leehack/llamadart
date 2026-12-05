@@ -39,6 +39,7 @@ import 'package:test/test.dart';
 
 import '../../support/apertus15_fixture.dart';
 import '../../support/forced_open_required_calls.dart';
+import '../../support/inkling_upstream.dart';
 import '../../support/litert_qwen_content_fixture.dart';
 import '../../support/llama_cpp_grammar_load.dart';
 import '../../support/pydantic_audit_schemas.dart';
@@ -59,6 +60,32 @@ void main() {
       reason: 'Set LLAMA_CPP_GBNF_VALIDATOR to llama.cpp test-gbnf-validator.',
     );
     expect(File(validator).existsSync(), isTrue);
+  });
+
+  test('compiled Inkling grammars match the v1.1.1 validator', () {
+    for (final MapEntry(key: version, value: oracle)
+        in inklingUpstreamVersions.entries) {
+      final source = inklingTemplate(version);
+      for (final MapEntry(key: mode, value: expected)
+          in (oracle['modes'] as Map<String, dynamic>).entries) {
+        final cases = expected['grammarCases'] as List<dynamic>?;
+        if (cases == null) continue;
+        final result = renderInkling(source, mode);
+        expect(result.grammarLazy, isFalse);
+        _expectGrammar(
+          validator,
+          result.grammar!,
+          valid: [
+            for (final row in cases)
+              if (row['accepted'] == true) row['input'] as String,
+          ],
+          invalid: [
+            for (final row in cases)
+              if (row['accepted'] == false) row['input'] as String,
+          ],
+        );
+      }
+    }
   });
 
   for (final MapEntry(key: label, value: request)
@@ -676,6 +703,47 @@ void main() {
           ).grammar!,
           valid: replies.valid,
           invalid: replies.invalid,
+        );
+      }
+    }
+  });
+
+  test('LFM3 auto and required grammars compile with XML tool calls', () {
+    final source = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+    const call =
+        '<tool_call>\n<function=special_function>\n'
+        '<parameter=arg1>\n1\n</parameter>\n</function>\n</tool_call>';
+    for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+      for (final thinking in [false, true]) {
+        final rendered = ChatTemplateEngine.render(
+          templateSource: source,
+          messages: const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+          ],
+          metadata: const {'tokenizer.ggml.bos_token': ''},
+          tools: [
+            ToolDefinition(
+              name: 'special_function',
+              description: 'A function',
+              parameters: [ToolParam.integer('arg1', required: true)],
+            ),
+          ],
+          toolChoice: choice,
+          enableThinking: thinking,
+        );
+        final prefix = choice == ToolChoice.required && thinking
+            ? 'I\'m\nthinking</think>'
+            : '';
+        _expectGrammar(
+          validator,
+          rendered.grammar!,
+          valid: ['$prefix$call'],
+          invalid: [
+            '$prefix<tool_call>{"name":"special_function","arguments":{"arg1":1}}</tool_call>',
+            '$prefix${call.replaceFirst('\n1\n', '\n"one"\n')}',
+          ],
         );
       }
     }

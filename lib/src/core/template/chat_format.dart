@@ -158,6 +158,9 @@ enum ChatFormat {
 
   /// Apertus v1.5 with block-based assistant history and JSON tool calls.
   apertus15,
+
+  /// Inkling 1 and 2 — message blocks for text, thinking and JSON tool calls.
+  inkling,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

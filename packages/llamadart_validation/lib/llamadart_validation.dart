@@ -5,5 +5,6 @@ export 'src/case_catalog.dart';
 export 'src/decision_catalog.dart';
 export 'src/manifest.dart';
 export 'src/npu_evidence.dart';
+export 'src/npu_profile_policy.dart';
 export 'src/runner.dart';
 export 'src/report.dart';
