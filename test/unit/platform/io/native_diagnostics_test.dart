@@ -9,6 +9,8 @@ import 'dart:isolate';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+
 String manifest(Map<String, Object> entries, {String abi = 'macos_arm64'}) =>
     jsonEncode({
       'format-version': [1, 0, 0],
@@ -17,6 +19,14 @@ String manifest(Map<String, Object> entries, {String abi = 'macos_arm64'}) =>
 
 void main() {
   const id = 'package:llamadart/llamadart';
+  late final String doctorSnapshot;
+  late final String packagesOption;
+  setUpAll(() async {
+    doctorSnapshot = await compileDartScript('bin/doctor_native.dart');
+    final config = (await Isolate.packageConfig)!;
+    packagesOption = '--packages=${config.toFilePath()}';
+  });
+
   test(
     'only the CLI source and its package snapshot are eligible helper hosts',
     () {
@@ -66,14 +76,10 @@ void main() {
   test(
     'native CLI help and invalid arguments retain narrow imports and fixed output',
     () async {
-      final config = (await Isolate.packageConfig)!;
-      Future<ProcessResult> cli(List<String> arguments) =>
-          Process.run(Platform.resolvedExecutable, [
-            '--disable-dart-dev',
-            '--packages=${config.toFilePath()}',
-            'bin/doctor_native.dart',
-            ...arguments,
-          ]);
+      Future<ProcessResult> cli(List<String> arguments) => Process.run(
+        Platform.resolvedExecutable,
+        ['--disable-dart-dev', packagesOption, doctorSnapshot, ...arguments],
+      );
       final help = await cli(['--help']);
       expect(help.exitCode, 0);
       expect(help.stdout, contains('The child runs no hooks/network'));
@@ -297,7 +303,20 @@ void main() {
   group('isolated child owner', () {
     late Directory dir;
     late Uri config;
-    late Uri childScript;
+    late final Uri childScript;
+    late final Uri realChild;
+    setUpAll(() async {
+      childScript = Uri.file(
+        await compileDartScript(
+          'test/fixtures/native_diagnostics_fake_child.dart',
+        ),
+      );
+      realChild = Uri.file(
+        await compileDartScript(
+          'lib/src/platform/io/native_diagnostics_child.dart',
+        ),
+      );
+    });
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('diagnostic_owner_');
       config = File('${dir.path}/package_config.json').uri;
@@ -307,9 +326,6 @@ void main() {
           id: ['absolute', File('DECLARED').absolute.path],
         }),
       );
-      childScript = File(
-        'test/fixtures/native_diagnostics_fake_child.dart',
-      ).absolute.uri;
     });
     tearDown(() => dir.delete(recursive: true));
     Future<Map<String, Object>> run(
@@ -317,7 +333,6 @@ void main() {
       String runtime = 'llama_cpp',
       Duration timeout = const Duration(seconds: 10),
     }) async {
-      final activeConfig = (await Isolate.packageConfig)!;
       return runNativeDiagnostic(
         runtime,
         packageConfig: config,
@@ -326,7 +341,7 @@ void main() {
         timeout: timeout,
         start: (executable, arguments) => Process.start(executable, [
           '--disable-dart-dev',
-          '--packages=${activeConfig.toFilePath()}',
+          packagesOption,
           childScript.toFilePath(),
           mode,
         ]),
@@ -404,10 +419,6 @@ void main() {
       'absence is metadata-only; regular declarations are parsed in the child',
       () async {
         var starts = 0;
-        final activeConfig = (await Isolate.packageConfig)!;
-        final realChild = File(
-          'lib/src/platform/io/native_diagnostics_child.dart',
-        ).absolute.uri;
         Future<Map<String, Object>> check() => runNativeDiagnostic(
           'llama_cpp',
           packageConfig: config,
@@ -417,7 +428,7 @@ void main() {
             starts++;
             return Process.start(executable, [
               '--disable-dart-dev',
-              '--packages=${activeConfig.toFilePath()}',
+              packagesOption,
               realChild.toFilePath(),
             ]);
           },
@@ -463,7 +474,6 @@ void main() {
     test(
       'a process arriving after the startup deadline is killed and reaped',
       () async {
-        final activeConfig = (await Isolate.packageConfig)!;
         final available = Completer<Process>();
         final result = await runNativeDiagnostic(
           'llama_cpp',
@@ -474,7 +484,7 @@ void main() {
           start: (executable, _) async {
             final process = await Process.start(executable, [
               '--disable-dart-dev',
-              '--packages=${activeConfig.toFilePath()}',
+              packagesOption,
               childScript.toFilePath(),
               'hang',
             ]);

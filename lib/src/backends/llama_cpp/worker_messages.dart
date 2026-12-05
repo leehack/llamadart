@@ -25,6 +25,9 @@ export '../worker_log_message.dart';
 
 /// Requests the load report for a context.
 final class LoadReportRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The context whose load configuration is requested.
   final int contextHandle;
 
@@ -48,6 +51,9 @@ abstract class WorkerRequest {
 
   /// Creates a new [WorkerRequest].
   WorkerRequest(this.sendPort);
+
+  /// Whether this request can run between steps of a parallel decode.
+  bool get runsDuringGeneration => false;
 }
 
 /// Request to load a model.
@@ -251,6 +257,9 @@ class EmbedBatchRequest extends WorkerRequest {
 
 /// Probe the loaded embedding model and its attached projector.
 class EmbeddingCapabilitiesRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Context to probe; unknown contexts report no capabilities.
   final int contextHandle;
 
@@ -357,6 +366,9 @@ class ScoreNextTokenRequest extends WorkerRequest {
 
 /// Request to tokenize text.
 class TokenizeRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the model.
   final int modelHandle;
 
@@ -396,6 +408,9 @@ class MultimodalPromptTokenCountRequest extends WorkerRequest {
 
 /// Request to detokenize tokens.
 class DetokenizeRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the model.
   final int modelHandle;
 
@@ -416,6 +431,9 @@ class DetokenizeRequest extends WorkerRequest {
 
 /// Request to get model metadata.
 class MetadataRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the model.
   final int modelHandle;
 
@@ -425,6 +443,9 @@ class MetadataRequest extends WorkerRequest {
 
 /// Request to get model file type metadata.
 class ModelFileTypeRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the model.
   final int modelHandle;
 
@@ -458,30 +479,45 @@ class LoraRequest extends WorkerRequest {
 
 /// Request for backend information.
 class BackendInfoRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Creates a new [BackendInfoRequest].
   BackendInfoRequest(super.sendPort);
 }
 
 /// Request for available backend options.
 class AvailableBackendsRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Creates a new [AvailableBackendsRequest].
   AvailableBackendsRequest(super.sendPort);
 }
 
 /// Request for resolved GPU layers of active model.
 class ResolvedGpuLayersRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Creates a new [ResolvedGpuLayersRequest].
   ResolvedGpuLayersRequest(super.sendPort);
 }
 
 /// Request for the GPU memory fit of the active model.
 class GpuMemoryFitReportRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Creates a new [GpuMemoryFitReportRequest].
   GpuMemoryFitReportRequest(super.sendPort);
 }
 
 /// Request for native llama.cpp perf timings of an active context.
 class PerformanceContextRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the context.
   final int contextHandle;
 
@@ -491,6 +527,9 @@ class PerformanceContextRequest extends WorkerRequest {
 
 /// Request to check for GPU support.
 class GpuSupportRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Creates a new [GpuSupportRequest].
   GpuSupportRequest(super.sendPort);
 }
@@ -503,6 +542,9 @@ class DisposeRequest extends WorkerRequest {
 
 /// Request to update log level.
 class LogLevelRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The target log level.
   final LlamaLogLevel logLevel;
 
@@ -515,6 +557,9 @@ class LogLevelRequest extends WorkerRequest {
 /// Ignored, but still answered with [DoneResponse], when the handshake
 /// carried no log port.
 class DartLogLevelRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The target log level.
   final LlamaLogLevel logLevel;
 
@@ -524,6 +569,9 @@ class DartLogLevelRequest extends WorkerRequest {
 
 /// Request to get the actual context size.
 class GetContextSizeRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the context.
   final int contextHandle;
 
@@ -558,6 +606,9 @@ class MultimodalContextFreeRequest extends WorkerRequest {
 
 /// Request to check for vision support.
 class SupportsVisionRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the multimodal context.
   final int mmContextHandle;
 
@@ -567,6 +618,9 @@ class SupportsVisionRequest extends WorkerRequest {
 
 /// Request to check for audio support.
 class SupportsAudioRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the multimodal context.
   final int mmContextHandle;
 
@@ -576,6 +630,9 @@ class SupportsAudioRequest extends WorkerRequest {
 
 /// Request to probe compiled native video support for a projector.
 class SupportsVideoRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the multimodal context.
   final int mmContextHandle;
 
@@ -585,6 +642,9 @@ class SupportsVideoRequest extends WorkerRequest {
 
 /// Request to discover dedicated native text-to-speech support.
 class TextToSpeechCapabilitiesRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Handle of the loaded llama context.
   final int contextHandle;
 
@@ -601,6 +661,9 @@ class TextToSpeechCapabilitiesRequest extends WorkerRequest {
 
 /// Request for why the runtime cannot drive a text-to-speech model.
 class TextToSpeechModelSupportRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The model family to check.
   final BackendTextToSpeechModel model;
 
@@ -650,6 +713,9 @@ class TextToSpeechCancelRequest {}
 
 /// Request for why the runtime cannot drive live ASR on a context/projector.
 class AsrStreamSupportRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Handle of the loaded llama context.
   final int contextHandle;
 
@@ -818,6 +884,9 @@ class AsrStreamTextResponse {
 
 /// Request for generation controls of a loaded model and runtime bundle.
 class GenerationCapabilitiesRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Handle of the loaded model.
   final int modelHandle;
 
@@ -827,6 +896,9 @@ class GenerationCapabilitiesRequest extends WorkerRequest {
 
 /// Request for decision-model support of a loaded model.
 class DecisionCapabilitiesRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Handle of the loaded model.
   final int modelHandle;
 
@@ -937,6 +1009,9 @@ class StateLoadFileRequest extends WorkerRequest {
 
 /// Request for the identity of the state [contextHandle] saves and loads.
 class StateIdentityRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// Context whose state identity to report.
   final int contextHandle;
 
@@ -946,6 +1021,9 @@ class StateIdentityRequest extends WorkerRequest {
 
 /// Request to apply a chat template.
 class ChatTemplateRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The handle of the model.
   final int modelHandle;
 

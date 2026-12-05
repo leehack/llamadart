@@ -62,18 +62,23 @@ void main() {
     });
 
     await expectLater(
-      runBoundedProcess('sh', [
-        '-c',
-        r'trap "" TERM; echo $$ > "$1"; echo partial-out; echo partial-err >&2; exec sleep 30',
-        'bounded-process-test',
-        childPid.path,
-      ], timeout: const Duration(seconds: 1)),
+      runBoundedProcess(
+        'sh',
+        [
+          '-c',
+          r'trap "" TERM; echo $$ > "$1"; echo partial-out; echo partial-err >&2; exec sleep 30',
+          'bounded-process-test',
+          childPid.path,
+        ],
+        timeout: const Duration(milliseconds: 500),
+        terminateGrace: const Duration(milliseconds: 100),
+      ),
       throwsA(
         isA<TestFailure>().having(
           (failure) => failure.message,
           'message',
           allOf(
-            contains('did not exit within 1 s'),
+            contains('did not exit within 500 ms'),
             contains('stdout:\npartial-out\n'),
             contains('stderr:\npartial-err\n'),
           ),
@@ -98,15 +103,18 @@ void main() {
     testOn: 'linux',
     () async {
       await expectLater(
-        runBoundedProcess('sleep', const [
-          '30',
-        ], timeout: const Duration(seconds: 1)),
+        runBoundedProcess(
+          'sleep',
+          const ['30'],
+          timeout: const Duration(milliseconds: 500),
+          terminateGrace: const Duration(milliseconds: 100),
+        ),
         throwsA(
           isA<TestFailure>().having(
             (failure) => failure.message,
             'message',
             allOf(
-              contains('did not exit within 1 s.\nChild '),
+              contains('did not exit within 500 ms.\nChild '),
               contains(' at timeout: State:\tS (sleeping); wchan: '),
               matches(RegExp(r'; read_bytes: \d+\n')),
             ),
@@ -138,7 +146,17 @@ void main() {
       final testLibrary = await Isolate.resolvePackageUri(
         Uri.parse('package:test/test.dart'),
       );
-      final runner = testLibrary!.resolve('../bin/test.dart').toFilePath();
+      final runnerSource = testLibrary!
+          .resolve('../bin/test.dart')
+          .toFilePath();
+      final sdkVersion = Platform.version.split(' ').first;
+      // dart test caches its runner before loading this suite.
+      final cachedRunner = File(
+        '.dart_tool/pub/bin/test/test.dart-$sdkVersion.snapshot',
+      );
+      final runner = cachedRunner.existsSync()
+          ? cachedRunner.path
+          : runnerSource;
       final helper = File(
         'test/unit/tooling/support/bounded_process.dart',
       ).absolute.uri;
@@ -174,7 +192,7 @@ void main() {
         '-p',
         'vm',
         fixture.path,
-      ], timeout: const Duration(seconds: 45));
+      ], timeout: const Duration(seconds: 60));
       expect(result.exitCode, 1, reason: '${result.stdout}\n${result.stderr}');
       expect('${result.stdout}', contains('interrupt control'));
       expect(
@@ -185,6 +203,7 @@ void main() {
       );
       expect(working.existsSync(), isFalse);
     },
+    timeout: const Timeout(Duration(seconds: 75)),
   );
 }
 

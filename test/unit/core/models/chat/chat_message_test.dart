@@ -8,12 +8,14 @@ import 'package:llamadart/src/core/models/chat/content_part.dart';
 void main() {
   group('LlamaChatMessage serialization', () {
     test('standard text message', () {
-      final msg = LlamaChatMessage.fromText(
-        role: LlamaChatRole.user,
-        text: 'Hello',
-      );
-      expect(msg.toJson(), {'role': 'user', 'content': 'Hello'});
-      expect(msg.continuesPreviousTurn, isFalse);
+      for (final (role, wireName) in [
+        (LlamaChatRole.user, 'user'),
+        (LlamaChatRole.system, 'system'),
+      ]) {
+        final msg = LlamaChatMessage.fromText(role: role, text: 'Hello');
+        expect(msg.toJson(), {'role': wireName, 'content': 'Hello'});
+        expect(msg.continuesPreviousTurn, isFalse);
+      }
     });
 
     test(

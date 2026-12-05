@@ -73,12 +73,18 @@ double logSumExp(Float32List logits) {
 /// decode replaces the logits.
 final class TokenLogprobRecorder {
   /// Creates a recorder that reports the [topK] most probable alternatives.
+  ///
+  /// A caller-provided [pieceBuffer] must hold at least 256 bytes and stays
+  /// owned by the caller.
   TokenLogprobRecorder({
     required LlamaCppObjectCalls calls,
     required Pointer<llama_vocab> vocab,
     required int vocabSize,
     required int topK,
-  }) : _calls = calls,
+    Pointer<Uint8>? pieceBuffer,
+  }) : _ownsPieces = pieceBuffer == null,
+       _pieces = pieceBuffer ?? malloc<Uint8>(_initialPieceCapacity),
+       _calls = calls,
        _vocab = vocab,
        _vocabSize = vocabSize,
        _topK = math.min(topK, vocabSize);
@@ -89,7 +95,8 @@ final class TokenLogprobRecorder {
   final Pointer<llama_vocab> _vocab;
   final int _vocabSize;
   final int _topK;
-  final Pointer<Uint8> _pieces = malloc<Uint8>(_initialPieceCapacity);
+  final bool _ownsPieces;
+  final Pointer<Uint8> _pieces;
 
   /// The queue that holds entries until their bytes are visible.
   final TokenLogprobQueue queue = TokenLogprobQueue();
@@ -158,5 +165,7 @@ final class TokenLogprobRecorder {
   }
 
   /// Frees the piece buffer.
-  void dispose() => malloc.free(_pieces);
+  void dispose() {
+    if (_ownsPieces) malloc.free(_pieces);
+  }
 }

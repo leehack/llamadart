@@ -2082,9 +2082,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// not report a token limit.
   ///
   /// The final chunk's `usage` holds the request's token counts and timings
-  /// on the native llama.cpp backend and on WebGPU with bridge assets
-  /// `v0.1.54+`. It is null on other backends and whenever the backend reports
-  /// none, as for a request cancelled before it reached the backend.
+  /// on native llama.cpp, native LiteRT-LM with usage ABI 1 (`v0.20.1`),
+  /// and WebGPU with bridge assets `v0.1.54+`. It is null when the backend
+  /// reports no usage, including a request cancelled before it reached the backend.
   Stream<LlamaCompletionChunk> create(
     List<LlamaChatMessage> messages, {
     GenerationParams? params,
@@ -3124,14 +3124,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                 templateNow: templateNow,
               );
 
+        var backendCompleted = false;
         await for (final token in _cancellableText(
           stream,
           request,
           'Native chat generation',
+          onBackendDone: () => backendCompleted = true,
         )) {
           yield token;
         }
-        _reportGenerationOutcome(stream, onLimit, onUsage);
+        _reportGenerationOutcome(
+          stream,
+          onLimit,
+          backendCompleted ? onUsage : null,
+        );
         final calls = runtimeToolCallReporterOf(
           backend,
         )?.runtimeToolCallsOf(stream);

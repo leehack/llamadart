@@ -22,7 +22,7 @@ void main() {
     temp = Directory.systemTemp.createTempSync('speculative-api-skew-');
     addTearDown(() => temp.deleteSync(recursive: true));
     final sdk = path.dirname(path.dirname(Platform.resolvedExecutable));
-    for (final variant in ['legacy', 'retired', 'missing']) {
+    for (final variant in ['legacy', 'retired', 'ext', 'missing']) {
       final library = path.join(
         temp.path,
         '$variant.${Platform.isWindows
@@ -37,6 +37,7 @@ void main() {
         if (!Platform.isWindows) '-fPIC',
         '-DCONTEXT_PARAMS_SIZE=${sizeOf<llama_context_params>()}',
         if (variant == 'legacy') '-DRETAIN_LEGACY_QUERIES',
+        if (variant == 'ext') '-DEXPORT_INIT_EXT',
         if (variant == 'missing') '-DOMIT_PROCESS_BATCH',
         'test/fixtures/speculative_api_runtime.c',
         '-o',
@@ -79,7 +80,7 @@ void main() {
   });
 
   for (final mode in ['direct', 'windows', 'dynamic']) {
-    for (final variant in ['legacy', 'retired', 'missing']) {
+    for (final variant in ['legacy', 'retired', 'ext', 'missing']) {
       test(
         '$mode binds $variant speculative runtime without legacy queries',
         () async {
@@ -87,7 +88,7 @@ void main() {
           await run(Platform.resolvedExecutable, [
             kernel.snapshot,
             mode,
-            variant == 'missing' ? 'missing' : 'complete',
+            variant,
             kernel.library,
           ]);
         },
