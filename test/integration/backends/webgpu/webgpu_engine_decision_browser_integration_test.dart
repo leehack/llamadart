@@ -140,25 +140,6 @@ void main() {
     );
   });
 
-  test('fetches the config in the page', () async {
-    const config = '{"max_len": 48, "head_max_len": 24}';
-    final url = URL.createObjectURL(
-      Blob(<JSAny>[config.toJS].toJS, BlobPropertyBag(type: 'text/plain')),
-    );
-    addTearDown(() => URL.revokeObjectURL(url));
-    await loadModel();
-
-    final decisions = await DecisionEngine.attach(
-      engine,
-      head: ModelSource.path('model.safetensors'),
-      config: ModelSource.path(url),
-    );
-
-    expect(bridges.single.loadedConfigs, [config]);
-    expect(decisions.info.maxTokens, 48);
-    expect(decisions.info.headMaxTokens, 24);
-  });
-
   test(
     'attach passes document-relative and blob sources to the bridge',
     () async {
@@ -183,6 +164,7 @@ void main() {
       );
       expect(fake.loadedConfigs, [config]);
       expect(decisions.info.maxTokens, 48);
+      expect(decisions.info.headMaxTokens, 24);
       expect(fake.disposeCalls, 0);
       expect(engine.isReady, isTrue);
     },

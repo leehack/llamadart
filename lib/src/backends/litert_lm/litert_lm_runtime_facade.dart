@@ -73,6 +73,7 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
     resolveVisualTokenBudget: (preferred) =>
         client._runtime.resolveDefaultVisualTokenBudget(preferred),
     probeTextLora: () => client._runtime.textLoraUnsupportedReason,
+    readLastTurnUsage: () => client._runtime.lastTurnUsage,
   );
 }
 

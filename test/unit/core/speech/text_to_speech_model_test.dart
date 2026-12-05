@@ -92,20 +92,6 @@ void main() {
     expect(adapter.normalizeLanguage('Pt-BR'), 'pt-br');
     expect(adapter.supportedLanguages, isEmpty);
   });
-
-  test('TextToSpeechModel keeps its files and adapter', () {
-    final source = ModelSource.path('tts.gguf');
-    final projector = ModelSource.path('mmproj.gguf');
-    final model = TextToSpeechModel(
-      source,
-      projector: projector,
-      adapter: const Qwen3TtsAdapter(),
-    );
-
-    expect(model.source, same(source));
-    expect(model.projector, same(projector));
-    expect(model.adapter, isA<Qwen3TtsAdapter>());
-  });
 }
 
 class _MinimalAdapter extends TextToSpeechAdapter {

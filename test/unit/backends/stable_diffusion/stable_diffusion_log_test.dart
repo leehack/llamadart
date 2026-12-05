@@ -137,7 +137,7 @@ void main() {
         'none, with a buffer that holds the longest message', () {
       final recorder = _Recorder([
         (2, utf8.encode('first')),
-        (0, utf8.encode('second')),
+        (0, [0x62, 0x61, 0x64, 0xff, 0x21]),
         (4, utf8.encode('third')),
       ]);
 
@@ -147,7 +147,7 @@ void main() {
       ));
 
       expect(drain.messages, [
-        (LlamaLogLevel.debug, 'second'),
+        (LlamaLogLevel.debug, 'bad\u{fffd}!'),
         (LlamaLogLevel.error, 'third'),
       ]);
       expect(drain.position, (after: 3, dropped: 0));

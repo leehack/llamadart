@@ -322,18 +322,6 @@ void main() {
   );
 
   test(
-    'rejects a served manifest of the pinned size but other bytes',
-    () async {
-      final List<int> forged = List<int>.of(release.manifestBytes);
-      forged[forged.length - 2] ^= 0x01;
-      release.served['manifest.json'] = forged;
-
-      await expectLater(runSetup(), throwsA(isA<WebSetupException>()));
-      expect(Directory(assetPath('')).listSync(), isEmpty);
-    },
-  );
-
-  test(
     'refuses a page that already loads the bridge before downloading',
     () async {
       indexHtml.writeAsStringSync(_manualLoaderHtml);

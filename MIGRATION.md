@@ -2,6 +2,24 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.25.x` -> `0.26.0`: llama.cpp v1.1.1 runtime and Apple companions
+
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.25.x` llama.cpp companion pins `llamadart-native` `v1.1.0-6`, which core
+  `0.26.0` does not admit; if a dependency override forces the pairing, the
+  build hook fails with `Incompatible Apple llama.cpp companion`.
+- The native runtime moves to `llamadart-native` `v1.1.1-1` (llama.cpp
+  `v1.1.1`). A native runtime override must be built from llama.cpp `v1.1.1`;
+  a `v1.1.0` build, including every `v1.1.0-N` rebuild, throws
+  `LlamaUnsupportedException`.
+- The opt-in Linux x64 OpenVINO sidecar moves to OpenVINO 2026.5
+  (`libopenvino.so.2650`). A local `llamadart_native_path` bundle with the
+  `v1.1.0-N` sidecar fails the build hook's sidecar check.
+- Optional llama.cpp RPC peers must speak protocol 11.0.0.
+- Vulkan prompt processing on an AMD Radeon 780M (RDNA3) is 10 to 19% slower
+  than with `v1.1.0`
+  ([known issue](https://llamadart.leehack.com/docs/platforms/known-platform-issues#vulkan-and-the-web)).
+
 ## `0.24.x` -> `0.25.0`: Apple companions and explicit NPU requests
 
 - Upgrade core and all installed Apple SwiftPM companions together. The

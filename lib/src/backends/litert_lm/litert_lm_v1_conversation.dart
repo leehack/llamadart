@@ -397,6 +397,10 @@ final class LiteRtLmV1Turn {
   LlamaModelException? _error;
   bool _errorIsCancellation = false;
   LiteRtLmFinishReason? _finishReason;
+  LiteRtLmTurnUsage? _usage;
+
+  /// Exact counts read after successful callback drain, if available.
+  LiteRtLmTurnUsage? get usage => _usage;
 
   /// Actual cause read after final and successful drain, including on copy loss.
   /// Failed drain leaves this null because the live proxy cannot be inspected.
@@ -587,6 +591,9 @@ final class LiteRtLmV1Turn {
       _error = LlamaModelException(
         'C API 1.0 stream ended with a native error.',
       );
+    }
+    if (_error == null) {
+      _usage = runtime._readUsage?.call(_proxy);
     }
     _cleanup();
     _conversation._turn = null;
