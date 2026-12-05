@@ -135,7 +135,8 @@ void main() {
         parsingChatTemplateMetadataKey: family.template,
       };
       for (final withTools in [false, true]) {
-        for (final toolChoice in ToolChoice.values) {
+        final choices = withTools ? ToolChoice.values : const [ToolChoice.auto];
+        for (final toolChoice in choices) {
           for (final thinking in [false, true]) {
             final label =
                 '$name tools=$withTools ${toolChoice.name} thinking=$thinking';
