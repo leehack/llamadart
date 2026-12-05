@@ -119,7 +119,7 @@ void main() {
       final (server, client) = await _serve(
         (request) => serveDirectory(request, root),
       );
-      for (final path in ['/..%2fsecret', '//example.invalid']) {
+      for (final path in ['/..%2fsecret', '//example.invalid', '/%FF']) {
         final reply = await _rawGet(server, path);
         expect(reply, startsWith('HTTP/1.1 404 '), reason: path);
         expect(reply.toLowerCase(), isNot(contains('\r\nlocation:')));
@@ -220,6 +220,7 @@ void main() {
         '/C:%5cWindows/example.bin',
         '/..%2fsecret',
         '//fixture.invalid',
+        '/%FF',
       ]) {
         expect(
           resolveStaticPath(Uri.parse(requestPath), root, paths),

@@ -104,7 +104,13 @@ String? resolveStaticPath(Uri uri, String root, p.Context paths) {
   if (uri.hasScheme || uri.hasAuthority || uri.path.startsWith('//')) {
     return null;
   }
-  final segments = uri.pathSegments.where((segment) => segment.isNotEmpty);
+  final List<String> decoded;
+  try {
+    decoded = uri.pathSegments;
+  } on FormatException {
+    return null;
+  }
+  final segments = decoded.where((segment) => segment.isNotEmpty);
   for (final segment in segments) {
     if (_unsafePathSegment.hasMatch(segment) ||
         segment == '.' ||
