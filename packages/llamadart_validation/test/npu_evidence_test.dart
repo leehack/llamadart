@@ -409,6 +409,39 @@ void main() {
     },
   );
 
+  test('Tensor G6 early cancellation requires the uncancelled retry', () {
+    final (manifest, cases) = _placementFixture('npu-tensor-g6');
+    manifest['schema_version'] = 2;
+    manifest['catalog'] = {'version': validationCatalogVersion};
+    // Trimmed from the Pixel 11 Pro DDP journal for #2451.
+    final earlyCancel =
+        jsonDecode(
+              File(
+                'test/fixtures/npu_tensor_g6_early_cancel.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    cases.add(earlyCancel);
+
+    Map<String, dynamic> grade() => inspectPlacement(manifest, cases, null);
+    expect(grade()['verified'], isTrue);
+    expect(grade()['proven_generations'], 15);
+
+    final control = earlyCancel.remove('uncancelled_control') as Map;
+    expect(grade()['verified'], isFalse);
+
+    earlyCancel['uncancelled_control'] = earlyCancel['cancelled'];
+    expect(grade()['verified'], isFalse);
+    expect(grade()['proven_generations'], 14);
+
+    earlyCancel.remove('uncancelled_control');
+    earlyCancel['recovery'] = control;
+    expect(grade()['verified'], isFalse);
+
+    earlyCancel['uncancelled_control'] = {...control, 'npu_placement': null};
+    expect(grade()['verified'], isFalse);
+  });
+
   test('NPU evidence kinds cannot stand in for each other', () {
     final (g6, placement) = _placementFixture('npu-tensor-g6');
     final (g5, counters) = _placementFixture('npu-tensor-g5');

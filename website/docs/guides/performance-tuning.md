@@ -255,8 +255,8 @@ const generationParams = GenerationParams(
 
 ## Strict grammar sampling
 
-Native llama.cpp can reduce grammar sampling work on models with at least
-131,072 vocabulary tokens. When the runtime exports
+Native llama.cpp can reduce grammar sampling work across vocabulary sizes.
+When the runtime exports
 `llama_dart_sampler_init_grammar_top_k_p` (`llamadart-native v1.1.0-5`),
 eligible strict grammar requests follow progressive candidate certification:
 
@@ -279,7 +279,7 @@ bit-exact greedy output and seeded sampling.
 Eligible strict grammars also use progressive certification with a thinking
 budget or `topLogprobs`. Reported logprobs still come from the raw decoder
 distribution before grammar and other sampler adjustments. Requests with
-lazy grammar, DRY, top-n-sigma, Mirostat, or speculative decoding use the
+lazy grammar, top-n-sigma, Mirostat, or speculative decoding use the
 full-vocabulary grammar path when a grammar is active.
 
 ## Speculative decoding

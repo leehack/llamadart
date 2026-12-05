@@ -2627,10 +2627,10 @@ class WebGpuLlamaBackend
     if (keepGrammarApplied && !capabilities.thinkingBudgetPauseGrammar) {
       throw LlamaUnsupportedException(
         'WebGPU thinking-budget control with an eager grammar rooted at '
-        'think-body or seed-thought needs bridge assets v0.1.84+ whose '
-        'getCompletionCapabilities() reports thinkingBudgetPauseGrammar; '
-        'the loaded core pauses every grammar while the model reasons, so '
-        'the reply would not be constrained.',
+        'think-body, seed-thought or apertus-thought needs bridge assets '
+        'v0.1.84+ whose getCompletionCapabilities() reports '
+        'thinkingBudgetPauseGrammar; the loaded core pauses every grammar '
+        'while the model reasons, so the reply would not be constrained.',
       );
     }
     final speculativeConfig = params.resolvedSpeculativeDecodingConfig;

@@ -1145,19 +1145,19 @@ class GenerationParams {
   ///
   /// The native llama.cpp backend keeps an eager grammar applied while budgeted
   /// reasoning is active only when its root takes the forced-open thought
-  /// (`think-body` or `seed-thought`), including Granite's required-call
-  /// grammar with a forced-open thought. Every lazy grammar, whatever its root,
-  /// and every other grammar, including the required tool-call grammars of
-  /// Qwen3-Coder XML, Ling 3, DeepSeek R1/V3.2/V4, Laguna, Kimi K3 and
-  /// MiniMax M3, waits and restarts after the thought. Native LiteRT-LM applies
-  /// it to chat generation on
-  /// bundles with a thinking channel, which it closes with the bundle's own
-  /// end marker; it rejects a zero budget and [ThinkingBudget.forcedMessage].
-  /// WebGPU bridges that report `thinkingBudget` support it and treat grammars
-  /// the same way as native llama.cpp; keeping a grammar applied through the
-  /// thought needs assets that report `thinkingBudgetPauseGrammar` (v0.1.84+),
-  /// and older assets reject that combination.
-  /// Other backends reject this setting rather than silently ignoring it.
+  /// (`think-body`, `seed-thought` or `apertus-thought`), including Granite's
+  /// required-call grammar with a forced-open thought. Every lazy grammar,
+  /// whatever its root, and every other grammar, including the required
+  /// tool-call grammars of Qwen3-Coder XML, Ling 3, DeepSeek R1/V3.2/V4,
+  /// Laguna, Kimi K3 and MiniMax M3, waits and restarts after the thought.
+  /// Native LiteRT-LM applies it to chat generation on bundles with a thinking
+  /// channel, which it closes with the bundle's own end marker; it rejects a
+  /// zero budget and [ThinkingBudget.forcedMessage]. WebGPU bridges that report
+  /// `thinkingBudget` support it and treat grammars the same way as native
+  /// llama.cpp; keeping a grammar applied through the thought needs assets that
+  /// report `thinkingBudgetPauseGrammar` (v0.1.84+), and older assets reject
+  /// that combination. Other backends reject this setting rather than silently
+  /// ignoring it.
   final ThinkingBudget? thinkingBudget;
 
   /// Lazy grammar activation triggers.

@@ -1,0 +1,32 @@
+{
+  "type": "case",
+  "case_id": "C08.cancel.early",
+  "case_version": 1,
+  "status": "PASS",
+  "cancelled": {
+    "cancel_requested": true,
+    "content": "",
+    "stream_completed": true,
+    "completion_order_valid": true,
+    "npu_placement": {
+      "schema_version": 1,
+      "abi": 1,
+      "compatibility": "compatible",
+      "engine": "admitted",
+      "turn": "participated"
+    }
+  },
+  "uncancelled_control": {
+    "cancel_requested": false,
+    "content": "Hello!",
+    "stream_completed": true,
+    "completion_order_valid": true,
+    "npu_placement": {
+      "schema_version": 1,
+      "abi": 1,
+      "compatibility": "compatible",
+      "engine": "admitted",
+      "turn": "participated"
+    }
+  }
+}

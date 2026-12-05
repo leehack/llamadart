@@ -18,7 +18,12 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_tensor_npu_guard.dart
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+import '../../../support/suite_system_temp.dart';
+
 void main() {
+  useSuiteSystemTemp();
+
   late Directory directory;
   late DynamicLibrary library;
   late String libraryPath;
@@ -534,18 +539,29 @@ void main() {
       expect(adapter.nativeSettlement, LiteRtLmNativeSettlement.settled);
     },
   );
-  for (final mode in ['failed-drain', 'missing-final']) {
-    test('$mode retains the native family in an isolated process', () async {
-      final result = await Process.run('dart', [
-        'run',
+  group('isolated native family retention', () {
+    late String retentionProbe;
+    setUpAll(() async {
+      retentionProbe = await compileDartScript(
         'test/fixtures/litert_lm_v1_client_retention.dart',
-        libraryPath,
-        mode,
-      ]);
-      expect(result.exitCode, 0, reason: '${result.stdout} ${result.stderr}');
-      expect(result.stdout, contains('$mode client lifetime controls passed'));
+      );
     });
-  }
+
+    for (final mode in ['failed-drain', 'missing-final']) {
+      test('$mode retains the native family in an isolated process', () async {
+        final result = await Process.run(Platform.resolvedExecutable, [
+          retentionProbe,
+          libraryPath,
+          mode,
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stdout} ${result.stderr}');
+        expect(
+          result.stdout,
+          contains('$mode client lifetime controls passed'),
+        );
+      });
+    }
+  });
   Future<void> cancelFirstGeneration(LiteRtLmV1RuntimeClient adapter) async {
     await initialize(adapter);
     adapter.createConversation();

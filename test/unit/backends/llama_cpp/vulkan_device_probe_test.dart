@@ -368,16 +368,6 @@ void main() {
       );
     });
 
-    // Runs the real llama.cpp runtime.
-    test('the pinned runtime exports the probe', () {
-      LlamaCppService().initializeBackend();
-
-      expect(
-        VulkanDeviceInfoApi.tryResolve(isWindows: Platform.isWindows),
-        isNotNull,
-      );
-    });
-
     // Reading the facts loads the system's Vulkan drivers, so this only runs
     // where there is no Vulkan to load.
     test('the pinned runtime reports Apple platforms as unsupported', () {

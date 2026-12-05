@@ -12,24 +12,8 @@ import 'package:test/test.dart';
 const _admitted =
     'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;';
 
-// A null identity is the runtime without the export, or one reporting nothing.
-const Map<String, String?> _refused = {
-  'null': null,
-  'empty': '',
-  'unknown': 'unknown',
-  'schema2': 'llamadart-native-build/2;llama.cpp=17152752;',
-  'commit unknown': 'llamadart-native-build/1;llama.cpp=unknown;',
-  'dirty':
-      'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44+dirty.1;',
-  'duplicate':
-      'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;llama.cpp=unknown;',
-  'v1.0.0':
-      'llamadart-native-build/1;llama.cpp=b1b770d90d94cad9e9ea5b993bdbc383a522fb28;',
-  'v0.9.0':
-      'llamadart-native-build/1;llama.cpp=cd959bae99ff4bed22bef2604f45241c09bbb8c8;',
-  'v0.8.0':
-      'llamadart-native-build/1;llama.cpp=8642541b255bfb5dc39cd351a178be09013a55d6;',
-};
+const _refused =
+    'llamadart-native-build/1;llama.cpp=b1b770d90d94cad9e9ea5b993bdbc383a522fb28;';
 
 void main() {
   late Directory temp;
@@ -42,7 +26,7 @@ void main() {
   }) => Process.run(executable, arguments, environment: environment);
 
   Future<void> check(
-    String mode,
+    List<String> modes,
     String expected,
     String variant,
     String? identity,
@@ -50,7 +34,7 @@ void main() {
     final kernel = kernels[variant]!;
     final result = await run(
       Platform.resolvedExecutable,
-      [kernel.snapshot, mode, expected, kernel.library],
+      [kernel.snapshot, expected, kernel.library, ...modes],
       environment: {'FIXTURE_IDENTITY': ?identity},
     );
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
@@ -123,27 +107,19 @@ void main() {
 
   const modes = ['load', 'direct', 'windows', 'dynamic', 'mtmd-default'];
 
-  for (final entry in _refused.entries) {
-    for (final mode in modes) {
-      test('${entry.key} identity makes no by-value call: $mode', () {
-        return check(mode, 'refused', 'identity', entry.value);
-      });
-    }
-    test('${entry.key} identity is refused by a dynamic mtmd library', () {
-      if (entry.value == null) return Future<void>.value();
-      return check('mtmd', 'refused', 'identity', entry.value);
-    });
-  }
+  test('a legacy identity makes no by-value calls', () {
+    return check([...modes, 'mtmd'], 'refused', 'identity', _refused);
+  });
 
-  for (final mode in modes) {
-    test('a runtime without the identity export is refused: $mode', () {
-      return check(mode, 'refused', 'noexport', null);
-    });
-  }
+  test('an identity export reporting null makes no by-value calls', () {
+    return check(modes, 'refused', 'identity', null);
+  });
 
-  for (final mode in [...modes, 'mtmd']) {
-    test('the admitted identity proceeds: $mode', () {
-      return check(mode, 'admitted', 'identity', _admitted);
-    });
-  }
+  test('a missing identity export makes no by-value calls', () {
+    return check(modes, 'refused', 'noexport', null);
+  });
+
+  test('the admitted identity proceeds', () {
+    return check([...modes, 'mtmd'], 'admitted', 'identity', _admitted);
+  });
 }

@@ -79,12 +79,15 @@ void main() {
   group('Gemma 4 grammar sampling scenario', () {
     const args = ['--scenario', 'gemma4-grammar-sampling'];
 
-    test('shows the benchmark and optional JSONL path in dry-run', () async {
+    test('shows the benchmark and optional settings in dry-run', () async {
       final result = await runLocalE2e(
         [...args, '--model-path', 'fixtures/gemma 4.gguf', '--dry-run'],
         projectRoot: '/repo',
         displayShell: LocalE2eDisplayShell.posix,
-        environment: {'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl'},
+        environment: {
+          'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl',
+          'LLAMADART_GRAMMAR_BENCH_THINKING': '0',
+        },
       );
       expect(result.exitCode, 0, reason: result.stderr);
       expect(
@@ -95,6 +98,7 @@ void main() {
         result.stdout,
         contains('LLAMADART_GRAMMAR_BENCH_JSON=reports/grammar.jsonl'),
       );
+      expect(result.stdout, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
       expect(
         result.stdout,
         contains(
@@ -129,7 +133,7 @@ void main() {
             fail('Started without an existing model'),
       );
       expect(missingFile.exitCode, 64);
-      expect(missingFile.stderr, contains('existing Gemma 4 GGUF'));
+      expect(missingFile.stderr, contains('existing GGUF'));
 
       File.fromUri(root.uri.resolve('model.gguf')).createSync();
       final present = await runLocalE2e(
@@ -4013,7 +4017,7 @@ dev_dependencies:
         expect(ready.exitCode, 0);
         expect(
           ready.stdout,
-          contains('split_local_checkpoint.py /full.safetensors'),
+          contains('split_local_checkpoint.dart /full.safetensors'),
         );
         expect(ready.stdout, contains('test/local_image_set_e2e_test.dart'));
         expect(ready.stdout, contains('/repo/build/local-image-set-fixture'));
