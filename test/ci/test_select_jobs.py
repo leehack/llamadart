@@ -1863,7 +1863,12 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
     """Main macOS CI checks every merged change, so PRs into main defer some."""
 
     CORE = 'lib/src/core/engine/engine.dart'
-    NATIVE_LIB = (
+    LIBRARY = (
+        CORE,
+        'lib/src/core/image/image_generation_engine.dart',
+        'lib/src/core/image/image_model_metal_preflight.dart',
+        'lib/src/core/image/image_generation_driver_io.dart',
+        'lib/src/core/speech/litert_lm_speech_to_text_driver_io.dart',
         'lib/src/backends/llama_cpp/llama_cpp_service.dart',
         'lib/src/backends/litert_lm/litert_lm_backend.dart',
         'lib/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart',
@@ -1912,11 +1917,12 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
         self.assertFalse(ci.companion_job_selected(plan))
         self.assertNotIn('macos-15', plan['desktops'])
 
-    def test_core_library_defers_every_macos_job_and_keeps_the_rest(self):
+    def test_core_library_keeps_native_shards_and_the_non_mac_graph(self):
         plan = self._deferred([self.CORE])
         self._assert_no_hosted_macos(plan)
-        self.assertFalse(plan['macos-native'])
-        self.assertEqual(plan['test-other-os-matrix'], list(ci.WINDOWS_SHARDS))
+        self.assertTrue(plan['macos-native'])
+        self.assertEqual(plan['test-other-os-matrix'],
+                         [*ci.MACOS_SHARDS, *ci.WINDOWS_SHARDS])
         full = ci.select([self.CORE], pull_request=True)
         for job, selected in full['jobs'].items():
             if job != 'companion-packages':
@@ -1925,8 +1931,8 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
         self.assertEqual(plan['apps'], full['apps'])
         self.assertTrue(plan['windows-native'])
 
-    def test_native_and_unlisted_library_keep_macos_native_shards_only(self):
-        for path in self.NATIVE_LIB:
+    def test_every_library_path_keeps_macos_native_shards_only(self):
+        for path in self.LIBRARY:
             with self.subTest(path=path):
                 plan = self._deferred([path])
                 self.assertTrue(plan['macos-native'])
@@ -1961,7 +1967,7 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
 
     def test_without_deferral_every_selection_is_unchanged(self):
         # Release-branch PRs, pushes and Main macOS CI keep full macOS work.
-        for paths in ([self.CORE], ['test/support/helper.dart'], list(self.NATIVE_LIB)):
+        for paths in ([self.CORE], ['test/support/helper.dart'], list(self.LIBRARY)):
             for pull_request in (True, False):
                 with self.subTest(paths=paths, pull_request=pull_request):
                     plan = ci.select(paths, pull_request=pull_request)
@@ -1986,15 +1992,15 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
                     self.assertIn(f'test-other-os: selected=True, result={result}',
                                   ci.aggregate(plan, broken))
 
-    def test_probe_still_decides_mac_admission_beside_deferred_core(self):
+    def test_library_change_keeps_mac_shards_without_a_probe(self):
         suite = 'test/unit/core/grammar/response_schema_validation_test.dart'
         paths = [self.CORE, suite]
-        self.assertTrue(ci.needs_dart_probe(paths, pull_request=True, defer_macos=True))
-        self.assertFalse(ci.needs_dart_probe(paths, pull_request=True))
+        self.assertFalse(ci.needs_dart_probe(paths, pull_request=True, defer_macos=True))
         neutral = self._deferred(paths, host_suites={suite: False})
-        self.assertFalse(neutral['macos-native'])
-        self.assertTrue(self._deferred(paths, host_suites={suite: True})['macos-native'])
-        self.assertTrue(self._deferred(paths)['macos-native'])
+        self.assertTrue(neutral['macos-native'])
+        self._assert_no_hosted_macos(neutral)
+        self.assertTrue(ci.needs_dart_probe(['README.md', suite], pull_request=True,
+                                            defer_macos=True))
 
     def test_cli_defers_only_for_pull_requests_into_main(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -2029,7 +2035,7 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
                                         cwd=scratch, env=env, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 plans[label] = json.loads(result.stdout)
-            self.assertFalse(plans['main']['macos-native'])
+            self.assertTrue(plans['main']['macos-native'])
             self._assert_no_hosted_macos(plans['main'])
             for label in ('release', 'missing'):
                 self.assertTrue(plans[label]['macos-native'], label)
@@ -2044,7 +2050,7 @@ class MainPullRequestMacosDeferralTest(unittest.TestCase):
                     + int('macos-15' in plan['desktops']))
 
         cases = (
-            ('#2684', ['lib/src/core/diagnostics/web_setup_report.dart', 'README.md'], 0),
+            ('#2684', ['lib/src/core/diagnostics/web_setup_report.dart', 'README.md'], 2),
             ('#2686', ['lib/src/backends/backend.dart',
                        'lib/src/core/engine/chat_session.dart'], 2),
             ('#2658', ['lib/src/backends/llama_cpp/llama_cpp_service.dart'], 2),

@@ -170,12 +170,6 @@ TOOLS_ALL_HOST_VM = {
     'tool/testing/verify_image_e2e_evidence.dart',
     'tool/testing/verify_speech_stream_qualification.dart',
 }
-# Library Dart a pull request into main may check without macOS: Main macOS CI
-# runs every macOS check for each merged change. Companions, the Studio macOS
-# tests and the Apple cache and memory checks import no root library code, and
-# lib/src/core/ has no host-specific code, so it also leaves out the macOS
-# native shards. lib/src/hook/ is a native build input and keeps everything.
-MACOS_NEUTRAL_LIBRARY = ('lib/src/core/',)
 BRIDGE_PIN_INPUTS = {
     'scripts/fetch_webgpu_bridge_assets.sh',
     'tool/testing/check_webgpu_bridge_tag.dart',
@@ -413,9 +407,13 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
             apps.update(APPS)
         elif (defer_macos and path.startswith('lib/')
               and not path.startswith('lib/src/hook/')):
+            # Main macOS CI runs every macOS check after merge. Library code
+            # can behave differently on macOS, so the PR keeps the macOS native
+            # shards. Companions and the memory probe import no root library
+            # code, the Studio macOS tests reach it only through fakes, and the
+            # Apple cache check exercises the hook, which keeps full selection.
             full('shared/runtime path, macOS deferred to Main macOS CI: ' + path, macos=False)
-            if not path.startswith(MACOS_NEUTRAL_LIBRARY):
-                macos_native = True
+            macos_native = True
         elif path.startswith(('lib/', 'example/')):
             full('shared/runtime or example path: ' + path)
         else:

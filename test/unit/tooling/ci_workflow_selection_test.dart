@@ -2094,7 +2094,7 @@ for event,flag,native,cancel,good,main in itertools.product(('push','pull_reques
         pullRequest: true,
         deferMacos: true,
       );
-      expect(core['macos-native'], isFalse);
+      expect(core['macos-native'], isTrue);
       expect(hostsMacos(core), isFalse);
       expect(core['windows-native'], isTrue);
       expect(core['jobs']['test-linux-coverage'], isTrue);
