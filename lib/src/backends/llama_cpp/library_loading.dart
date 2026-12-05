@@ -419,7 +419,10 @@ class _ReasoningBudgetApi {
 }
 
 class _SpeculativeApi {
+  static const _initExtSymbol = 'llama_dart_speculative_init_ext';
+
   final _LlamaDartSpeculativeInitDart init;
+  final _LlamaDartSpeculativeInitExtDart? initExt;
   final _LlamaDartSpeculativeFreeDart free;
   final Pointer<NativeFinalizerFunction> freeAddress;
   final _LlamaDartSpeculativeGetDraftContextDart getDraftContext;
@@ -431,6 +434,7 @@ class _SpeculativeApi {
 
   const _SpeculativeApi({
     required this.init,
+    required this.initExt,
     required this.free,
     required this.freeAddress,
     required this.getDraftContext,
@@ -448,6 +452,12 @@ class _SpeculativeApi {
     );
     final api = _SpeculativeApi(
       init: llama_dart_speculative_init,
+      initExt: _tryResolveInitExt(
+        () =>
+            Native.addressOf<
+              NativeFunction<_LlamaDartSpeculativeInitExtNative>
+            >(llama_dart_speculative_init_ext),
+      ),
       free: llama_dart_speculative_free,
       freeAddress:
           Native.addressOf<NativeFunction<_LlamaDartSpeculativeFreeNative>>(
@@ -471,6 +481,12 @@ class _SpeculativeApi {
     );
     final api = _SpeculativeApi(
       init: _llamadartWrapperSpeculativeInit,
+      initExt: _tryResolveInitExt(
+        () =>
+            Native.addressOf<
+              NativeFunction<_LlamaDartSpeculativeInitExtNative>
+            >(_llamadartWrapperSpeculativeInitExt),
+      ),
       free: _llamadartWrapperSpeculativeFree,
       freeAddress:
           Native.addressOf<NativeFunction<_LlamaDartSpeculativeFreeNative>>(
@@ -487,6 +503,20 @@ class _SpeculativeApi {
     return api;
   }
 
+  static _LlamaDartSpeculativeInitExtDart? _tryResolveInitExt(
+    Pointer<NativeFunction<_LlamaDartSpeculativeInitExtNative>> Function()
+    address,
+  ) {
+    try {
+      return address().asFunction();
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  String get initSymbol =>
+      initExt == null ? 'llama_dart_speculative_init' : _initExtSymbol;
+
   void probe() {
     final nullSpeculative = nullptr.cast<llama_dart_speculative>();
     final nullModel = nullptr.cast<llama_model>();
@@ -498,6 +528,16 @@ class _SpeculativeApi {
     final batch = llama_batch_init(1, 0, 1);
     try {
       init(nullModel, nullModel, nullContext, ctxParams, nullParams);
+      initExt?.call(
+        nullModel,
+        nullModel,
+        nullContext,
+        ctxParams,
+        nullParams,
+        nullptr,
+        0,
+        false,
+      );
       free(nullSpeculative);
       getDraftContext(nullSpeculative);
       begin(nullSpeculative, 0, nullTokenArray, 0);
@@ -528,6 +568,12 @@ class _SpeculativeApi {
               _LlamaDartSpeculativeInitNative,
               _LlamaDartSpeculativeInitDart
             >('llama_dart_speculative_init'),
+        initExt: library.providesSymbol(_initExtSymbol)
+            ? library.lookupFunction<
+                _LlamaDartSpeculativeInitExtNative,
+                _LlamaDartSpeculativeInitExtDart
+              >(_initExtSymbol)
+            : null,
         free: library
             .lookupFunction<
               _LlamaDartSpeculativeFreeNative,
@@ -576,6 +622,10 @@ class _SpeculativeApi {
     required Pointer<llama_context> targetContext,
     required llama_context_params contextParams,
     required _LlamaCppSpeculativeConfig config,
+    required Map<int, double> logitBias,
+    required Iterable<int> suppressedTokens,
+    required int vocabSize,
+    required bool ignoreEos,
   }) {
     final params = malloc<llama_dart_speculative_params>();
     final draftContextParams = malloc<llama_context_params>();
@@ -604,16 +654,30 @@ class _SpeculativeApi {
           ? nullptr
           : dynamicCachePathPtr.cast();
 
-      return init(
-        targetModel,
-        draftModel ?? nullptr.cast<llama_model>(),
-        targetContext,
-        speculativeDraftContextParams(
-          contextParams,
-          config.draftMicroBatchSize,
-          draftContextParams,
+      final draft = draftModel ?? nullptr;
+      final draftParams = speculativeDraftContextParams(
+        contextParams,
+        config.draftMicroBatchSize,
+        draftContextParams,
+      );
+      final extendedInit = initExt;
+      if (extendedInit == null) {
+        return init(targetModel, draft, targetContext, draftParams, params);
+      }
+      return withSpeculativeDraftBiases(
+        logitBias,
+        suppressedTokens,
+        vocabSize,
+        (entries, count) => extendedInit(
+          targetModel,
+          draft,
+          targetContext,
+          draftParams,
+          params,
+          entries,
+          count,
+          ignoreEos,
         ),
-        params,
       );
     } finally {
       malloc.free(params);
