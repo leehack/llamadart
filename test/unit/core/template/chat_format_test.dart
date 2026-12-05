@@ -18,6 +18,18 @@ void main() {
       expect(format, equals(ChatFormat.lfm2));
     });
 
+    test('requires the LFM3 marker and the full XML tool envelope', () {
+      expect(detectChatFormat('<additional_tools>'), ChatFormat.contentOnly);
+      expect(
+        detectChatFormat('<tool_call><additional_tools>'),
+        ChatFormat.hermes,
+      );
+      expect(
+        detectChatFormat('<tool_call><function=<parameter='),
+        ChatFormat.hermes,
+      );
+    });
+
     test('does not detect LFM2 from a plain tool list with an unclosed '
         'tool list marker', () {
       const source =

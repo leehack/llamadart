@@ -21,6 +21,19 @@ void main() {
 
   final messages = [const LlamaChatMessage(role: 'user', content: 'hello')];
 
+  test('LFM3 routes its XML envelope ahead of Hermes', () {
+    final rendered = ChatTemplateEngine.render(
+      templateSource:
+          '{# <additional_tools><tool_call><function=<parameter= #}'
+          '<|im_start|>assistant\n<think></think>',
+      messages: messages,
+      metadata: const {},
+      enableThinking: false,
+    );
+    expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+    expect(rendered.prompt, '<|im_start|>assistant\n<think></think>');
+  });
+
   group('generic tool instruction', () {
     const chatMl =
         "{% for message in messages %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>\n'}}{% endfor %}{% if add_generation_prompt %}{{'<|im_start|>assistant\n'}}{% endif %}";

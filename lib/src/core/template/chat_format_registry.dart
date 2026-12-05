@@ -452,7 +452,8 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     detect: (s) =>
         _hasAll(s, const ['<tool_call>', '<function=', '<parameter=']) &&
         (_hasAll(s, const ['<function>', '<parameters>']) ||
-            s.contains('Function calls MUST follow the specified format')),
+            s.contains('Function calls MUST follow the specified format') ||
+            s.contains('<additional_tools>')),
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       rendersToolResultContent: true,

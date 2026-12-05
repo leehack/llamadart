@@ -32,6 +32,10 @@ the release tarball the detection test downloads.
 llama.cpp `v0.9.0` (`cd959bae9`) too, for `closed_thought_upstream_test.dart`:
 both open the thought whatever the thinking flag.
 
+`LFM3.jinja` is copied from llama.cpp `v1.1.1` (`1579b025`), and is
+identical at the admitted native revision `17152752`. Its upstream MIT
+notice is in `LFM3.LICENSE`.
+
 `thinkingmachines-Inkling.jinja` and `thinkingmachines-Inkling-2-Small.jinja`
 are copied verbatim from [llama.cpp v1.1.1](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0/models/templates).
 Their [Inkling prompt and reply fixtures](../inkling_upstream.md) use that version.

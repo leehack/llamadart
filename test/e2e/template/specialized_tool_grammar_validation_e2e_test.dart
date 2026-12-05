@@ -708,6 +708,47 @@ void main() {
     }
   });
 
+  test('LFM3 auto and required grammars compile with XML tool calls', () {
+    final source = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+    const call =
+        '<tool_call>\n<function=special_function>\n'
+        '<parameter=arg1>\n1\n</parameter>\n</function>\n</tool_call>';
+    for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+      for (final thinking in [false, true]) {
+        final rendered = ChatTemplateEngine.render(
+          templateSource: source,
+          messages: const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+          ],
+          metadata: const {'tokenizer.ggml.bos_token': ''},
+          tools: [
+            ToolDefinition(
+              name: 'special_function',
+              description: 'A function',
+              parameters: [ToolParam.integer('arg1', required: true)],
+            ),
+          ],
+          toolChoice: choice,
+          enableThinking: thinking,
+        );
+        final prefix = choice == ToolChoice.required && thinking
+            ? 'I\'m\nthinking</think>'
+            : '';
+        _expectGrammar(
+          validator,
+          rendered.grammar!,
+          valid: ['$prefix$call'],
+          invalid: [
+            '$prefix<tool_call>{"name":"special_function","arguments":{"arg1":1}}</tool_call>',
+            '$prefix${call.replaceFirst('\n1\n', '\n"one"\n')}',
+          ],
+        );
+      }
+    }
+  });
+
   test('a Qwen3-Coder required grammar compiles for a tool name that holds '
       'class metacharacters', () {
     for (final name in ['get^weather', '^weather', 'get]-weather']) {
