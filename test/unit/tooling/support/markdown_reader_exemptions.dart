@@ -108,7 +108,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/carry_readiness_evidence.dart': 'git cat-file @92eec982',
   'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @8983b7b3',
+      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @9ac54eae',
   'tool/testing/check_webgpu_bridge_tag.dart':
       '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @552b4345',
   'tool/testing/classify_high_risk_changes.dart':
@@ -147,7 +147,7 @@ const Map<String, String> _releaseToolFiles = {
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @8983b7b3',
+      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @9ac54eae',
   'tool/testing/verify_release_docs_versions.dart':
       '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
 };
