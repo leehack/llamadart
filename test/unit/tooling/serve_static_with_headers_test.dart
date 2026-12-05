@@ -88,9 +88,17 @@ void main() {
     },
   );
 
-  test('serves JavaScript and Wasm with browser MIME types', () async {
+  test('serves files with the Python server MIME types', () async {
     final root = await _fixtureRoot();
-    for (final name in ['bridge.mjs', 'bridge.js', 'bridge.wasm']) {
+    for (final name in [
+      'bridge.mjs',
+      'bridge.js',
+      'bridge.wasm',
+      'bridge.js.map',
+      'favicon.ico',
+      'feed.xml',
+      'README.md',
+    ]) {
       await File.fromUri(root.uri.resolve(name)).writeAsString(name);
     }
     final (server, client) = await _serve(
@@ -100,6 +108,10 @@ void main() {
       ('bridge.mjs', 'text/javascript'),
       ('bridge.js', 'text/javascript'),
       ('bridge.wasm', 'application/wasm'),
+      ('bridge.js.map', 'application/octet-stream'),
+      ('favicon.ico', 'image/x-icon'),
+      ('feed.xml', 'application/xml'),
+      ('README.md', 'text/markdown'),
     ]) {
       final response = await _get(server, client, '/$name');
       expect(response.statusCode, 200, reason: name);
@@ -207,6 +219,111 @@ void main() {
     skip: Platform.isWindows ? 'POSIX mode bits' : false,
   );
 
+  test(
+    'unreadable parent directory returns 404 and leaves the server running',
+    () async {
+      final root = await _fixtureRoot();
+      final locked = await Directory.fromUri(
+        root.uri.resolve('locked/inner/'),
+      ).create(recursive: true);
+      await File(p.join(locked.path, 'x')).writeAsString('hidden');
+      final listOnly = await Directory.fromUri(
+        root.uri.resolve('list-only/'),
+      ).create();
+      await Directory(p.join(listOnly.path, 'child')).create();
+      await File.fromUri(root.uri.resolve('public.bin')).writeAsString('ok');
+      for (final (mode, directory) in [
+        ('000', locked.parent),
+        ('444', listOnly),
+      ]) {
+        final chmod = await Process.run('chmod', [mode, directory.path]);
+        expect(chmod.exitCode, 0, reason: '${chmod.stderr}');
+        addTearDown(() => Process.run('chmod', ['755', directory.path]));
+      }
+      if (await Process.run('id', ['-u']) case ProcessResult(stdout: '0\n')) {
+        markTestSkipped('chmod does not block a privileged test process');
+        return;
+      }
+      final (server, client) = await _serve(
+        (request) => serveDirectory(request, root),
+      );
+      for (final method in ['GET', 'HEAD']) {
+        final response = await _get(
+          server,
+          client,
+          '/locked/inner/x',
+          method: method,
+        );
+        expect(response.statusCode, 404, reason: method);
+        expect(
+          await utf8.decoder.bind(response).join(),
+          isNot(contains('hidden')),
+        );
+      }
+      final listing = await _get(server, client, '/list-only/');
+      expect(listing.statusCode, 200);
+      expect(
+        await utf8.decoder.bind(listing).join(),
+        contains('<a href="child">child</a>'),
+      );
+      final response = await _get(server, client, '/public.bin');
+      expect(response.statusCode, 200);
+      expect(await utf8.decoder.bind(response).join(), 'ok');
+    },
+    skip: Platform.isWindows ? 'POSIX mode bits' : false,
+  );
+
+  test('handler file-system failure before headers returns 500 and leaves '
+      'the server running', () async {
+    final (server, client) = await _serve((request) async {
+      if (request.uri.path == '/fail') {
+        throw const FileSystemException('injected', '/private/model.bin');
+      }
+      await sendWebBytes(request, utf8.encode('ok'), 'text/plain');
+    });
+    final failed = await _get(server, client, '/fail');
+    expect(failed.statusCode, 500);
+    expect(
+      await utf8.decoder.bind(failed).join(),
+      allOf(contains('Internal Server Error'), isNot(contains('/private'))),
+    );
+    final response = await _get(server, client, '/ok');
+    expect(response.statusCode, 200);
+    expect(await utf8.decoder.bind(response).join(), 'ok');
+  });
+
+  test('file whose length fails after open returns 404 and leaves the server '
+      'running', () async {
+    final root = await _fixtureRoot();
+    final file = await File.fromUri(
+      root.uri.resolve('model.bin'),
+    ).writeAsString('model');
+    final (server, client) = await _serve(
+      (request) => request.uri.path == '/model.bin'
+          ? serveStaticFile(request, _LengthFails(file))
+          : serveStaticFile(request, file),
+    );
+    final missing = await _get(server, client, '/model.bin');
+    expect(missing.statusCode, 404);
+    expect(await utf8.decoder.bind(missing).join(), contains('File not found'));
+    final response = await _get(server, client, '/good.bin');
+    expect(response.statusCode, 200);
+    expect(await utf8.decoder.bind(response).join(), 'model');
+  });
+
+  test('path that is no longer a regular file returns 404', () async {
+    final root = await _fixtureRoot();
+    final file = await File.fromUri(
+      root.uri.resolve('model.bin'),
+    ).writeAsString('model');
+    final (server, client) = await _serve(
+      (request) => serveStaticFile(request, _StatAsDirectory(file, root)),
+    );
+    final response = await _get(server, client, '/model.bin');
+    expect(response.statusCode, 404);
+    expect(await utf8.decoder.bind(response).join(), isNot(contains('model')));
+  });
+
   for (final (paths, root) in [
     (p.posix, '/local/www'),
     (p.windows, r'C:\local\www'),
@@ -217,6 +334,7 @@ void main() {
         '/safe/name%5cpart.bin',
         '/safe/name%2fpart.bin',
         '/safe/name%3apart.bin',
+        '/safe/name%00part.bin',
         '/C:%5cWindows/example.bin',
         '/..%2fsecret',
         '//fixture.invalid',
@@ -355,6 +473,64 @@ class _DeletedAfterStat implements File {
   @override
   Stream<List<int>> openRead([int? start, int? end]) =>
       file.openRead(start, end);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LengthFails implements File {
+  _LengthFails(this.file);
+
+  final File file;
+
+  @override
+  String get path => file.path;
+
+  @override
+  Future<FileStat> stat() => file.stat();
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async =>
+      _LengthFailsInput(await file.open(mode: mode));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LengthFailsInput implements RandomAccessFile {
+  _LengthFailsInput(this.input);
+
+  final RandomAccessFile input;
+
+  @override
+  String get path => input.path;
+
+  @override
+  Future<int> length() async =>
+      throw FileSystemException('injected', input.path);
+
+  @override
+  Future<void> close() => input.close();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StatAsDirectory implements File {
+  _StatAsDirectory(this.file, this.directory);
+
+  final File file;
+  final Directory directory;
+
+  @override
+  String get path => file.path;
+
+  @override
+  Future<FileStat> stat() => directory.stat();
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
+      file.open(mode: mode);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

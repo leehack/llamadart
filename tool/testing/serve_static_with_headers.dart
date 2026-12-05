@@ -81,6 +81,8 @@ Future<HttpServer> bindCoiServer({
             "Unsupported method ('${request.method}')",
           );
         }
+      } on FileSystemException {
+        await _sendErrorIfHeadersPending(request, 500, 'Internal Server Error');
       } finally {
         await response.close();
       }
@@ -88,8 +90,6 @@ Future<HttpServer> bindCoiServer({
       // A cancelled fetch or a truncated file can end the response early.
     } on SocketException {
       // A cancelled fetch can reset the socket.
-    } on FileSystemException {
-      // A read failure after sending headers can only end this response.
     } finally {
       log?.call('${request.method} ${request.uri} ${response.statusCode}');
     }
@@ -138,7 +138,7 @@ Future<void> serveDirectory(HttpRequest request, Directory root) async {
     await sendWebError(request, 404, 'File not found');
     return;
   }
-  if (await Directory(path).exists()) {
+  if (await _isDirectory(path)) {
     if (!uri.path.endsWith('/')) {
       final location = '${uri.path}/${uri.hasQuery ? '?${uri.query}' : ''}';
       request.response
@@ -149,7 +149,7 @@ Future<void> serveDirectory(HttpRequest request, Directory root) async {
     }
     for (final name in ['index.html', 'index.htm']) {
       final index = File(p.join(path, name));
-      if (await index.exists()) {
+      if (await _exists(index)) {
         await serveStaticFile(request, index, allowRange: false);
         return;
       }
@@ -163,6 +163,17 @@ Future<void> serveDirectory(HttpRequest request, Directory root) async {
   }
   await serveStaticFile(request, File(path));
 }
+
+// Python's os.path checks report an unreadable path as missing.
+Future<bool> _exists(FileSystemEntity entity) async {
+  try {
+    return await entity.exists();
+  } on FileSystemException {
+    return false;
+  }
+}
+
+Future<bool> _isDirectory(String path) => _exists(Directory(path));
 
 /// Streams a complete file or a single byte range with Python server semantics.
 Future<void> serveStaticFile(
@@ -314,14 +325,14 @@ String _contentType(String path) => switch (p.extension(path).toLowerCase()) {
   '.html' || '.htm' => 'text/html',
   '.js' || '.mjs' => 'text/javascript',
   '.css' => 'text/css',
-  '.json' || '.map' => 'application/json',
+  '.json' => 'application/json',
   '.wasm' => 'application/wasm',
   '.png' => 'image/png',
   '.svg' => 'image/svg+xml',
   '.jpg' || '.jpeg' => 'image/jpeg',
   '.gif' => 'image/gif',
   '.webp' => 'image/webp',
-  '.ico' => 'image/vnd.microsoft.icon',
+  '.ico' => 'image/x-icon',
   '.woff' => 'font/woff',
   '.woff2' => 'font/woff2',
   '.ttf' => 'font/ttf',
@@ -331,6 +342,8 @@ String _contentType(String path) => switch (p.extension(path).toLowerCase()) {
   '.ogg' => 'audio/ogg',
   '.mp4' => 'video/mp4',
   '.txt' => 'text/plain',
+  '.md' => 'text/markdown',
+  '.xml' => 'application/xml',
   '.gz' => 'application/gzip',
   '.zip' => 'application/zip',
   _ => 'application/octet-stream',
@@ -366,7 +379,7 @@ Future<void> _listDirectory(HttpRequest request, Directory directory) async {
   ];
   for (final entry in entries) {
     final name = p.basename(entry.path);
-    final suffix = await Directory(entry.path).exists() ? '/' : '';
+    final suffix = await _isDirectory(entry.path) ? '/' : '';
     final label = _htmlEscape.convert('$name${entry is Link ? '@' : suffix}');
     lines.add(
       '<li><a href="${Uri.encodeComponent(name)}$suffix">$label</a></li>',
@@ -378,6 +391,18 @@ Future<void> _listDirectory(HttpRequest request, Directory directory) async {
     utf8.encode(lines.join('\n')),
     'text/html; charset=utf-8',
   );
+}
+
+Future<void> _sendErrorIfHeadersPending(
+  HttpRequest request,
+  int code,
+  String message,
+) async {
+  try {
+    await sendWebError(request, code, message);
+  } on StateError {
+    // Headers already went out; closing the response ends it early.
+  }
 }
 
 /// Writes a fixed byte response, with HEAD semantics.
@@ -397,9 +422,11 @@ Future<void> sendWebError(HttpRequest request, int code, String message) async {
   request.response
     ..statusCode = code
     ..reasonPhrase = message;
-  final explanation = code == 404
-      ? 'Nothing matches the given URI'
-      : 'Server does not support this operation';
+  final explanation = switch (code) {
+    404 => 'Nothing matches the given URI',
+    500 => 'Server got itself in trouble',
+    _ => 'Server does not support this operation',
+  };
   await sendWebBytes(
     request,
     utf8.encode('''
