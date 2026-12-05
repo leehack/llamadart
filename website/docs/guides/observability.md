@@ -83,15 +83,15 @@ not a reliable per-request tokens-per-second measurement.
 | Native llama.cpp | Final `create` chunk, `rawGenerationUsage(stream)`, `TextGenerationCompletion.usage`, and `LlamaOperationResult.usage` when the backend reports it |
 | WebGPU bridge with `supportsCompletionUsage` | Same usage accessors for supported generation methods when the bridge reports it |
 | WebGPU bridges without the usage probe | Unavailable |
-| Native LiteRT-LM | Unavailable ([#2349](https://github.com/leehack/llamadart/issues/2349)) |
+| Native LiteRT-LM with usage ABI 1 (`v0.20.1`) | Same usage accessors for supported text and chat generation. Cached prompt count is unavailable. |
 | Web LiteRT-LM | Unavailable ([#725](https://github.com/leehack/llamadart/issues/725)) |
 | Embeddings and model load | No generation usage |
 
 Raw usage requires a clean backend end. An engine cancellation can preserve
 the backend's partial usage if it finishes cleanly. A raw subscription cancelled
 before backend EOF and a failed request have no usage. Missing counts or timings
-are omitted. Backend duration and time to first
-token exclude queueing and template rendering. Cached prompt tokens are
+are omitted. Backend duration and time to first token exclude worker queueing.
+Native LiteRT-LM includes its request setup and native prompt rendering. Cached prompt tokens are
 already part of input tokens; do not add them again. Native llama.cpp counts
 the media tokens of multimodal input, as llama-server does; WebGPU counts
 context positions, fewer than image tokens on M-RoPE models. WebGPU output counts

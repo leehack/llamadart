@@ -115,7 +115,7 @@ unchanged tensors into two shards; it refuses another input identity or an
 unrecognized existing output directory.
 
 ```bash
-python3 example/basic_app/test/fixtures/split_local_checkpoint.py \
+dart tool/testing/split_local_checkpoint.dart \
   "$complete_safe" build/local-image-set-fixture
 clang++ -std=c++17 \
   example/basic_app/test/fixtures/local_image_set_native_reference.cpp \

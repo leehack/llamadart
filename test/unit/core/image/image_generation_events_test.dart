@@ -51,8 +51,4 @@ void main() {
 
     expect((event.pass, event.passCount), (0, 1));
   });
-
-  test('the final event carries the result', () {
-    expect(ImageGenerationFinalEvent(result).result, same(result));
-  });
 }

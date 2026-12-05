@@ -137,7 +137,10 @@ class LlamaStructuredOutput<T> {
   ///
   /// This method is intentionally a final-output step. Streaming callers can
   /// still display chunks as they arrive, then call [parse] once the content
-  /// stream has completed.
+  /// stream has completed. String length bounds count Unicode scalar values.
+  /// String schemas reject unpaired UTF-16 surrogates except in exact
+  /// matches to an enum or const literal on the schema or required through
+  /// `allOf` or `$ref`.
   T parse(String output) {
     final Object? decoded;
     try {
@@ -686,18 +689,58 @@ class _JsonSchemaOutputValidator {
     if (format is String && !JsonSchemaConverter.matchesFormat(format, value)) {
       throw _JsonSchemaValidationFailure('$path must match format $format.');
     }
+    var length = 0;
+    bool? isLiteral;
+    for (final rune in value.runes) {
+      if (rune >= 0xD800 &&
+          rune <= 0xDFFF &&
+          !(isLiteral ??= _matchesRequiredLiteral(value, schema, path))) {
+        throw _JsonSchemaValidationFailure(
+          '$path must not contain unpaired UTF-16 surrogates.',
+        );
+      }
+      length++;
+    }
     final minLength = schema['minLength'];
-    if (minLength is int && value.length < minLength) {
+    if (minLength is int && length < minLength) {
       throw _JsonSchemaValidationFailure(
         '$path must contain at least $minLength characters.',
       );
     }
     final maxLength = schema['maxLength'];
-    if (maxLength is int && value.length > maxLength) {
+    if (maxLength is int && length > maxLength) {
       throw _JsonSchemaValidationFailure(
         '$path must contain at most $maxLength characters.',
       );
     }
+  }
+
+  /// Whether [value] equals a `const` or `enum` literal of [schema] or of a
+  /// schema it requires through `$ref` or `allOf`.
+  bool _matchesRequiredLiteral(
+    String value,
+    Map<String, dynamic> schema,
+    String path,
+  ) {
+    final ref = schema[r'$ref'];
+    if (ref != null) {
+      return _matchesRequiredLiteral(value, _resolveRef(ref, path), path);
+    }
+    if (schema.containsKey('const') && _jsonEquals(value, schema['const'])) {
+      return true;
+    }
+    final enumValues = schema['enum'];
+    if (enumValues is List &&
+        enumValues.any((enumValue) => _jsonEquals(value, enumValue))) {
+      return true;
+    }
+    final allOf = schema['allOf'];
+    if (allOf is! List) return false;
+    for (var i = 0; i < allOf.length; i++) {
+      final branch = _schemaMap(allOf[i], '$path.allOf[$i]');
+      if (_matchesRequiredLiteral(value, branch, path)) return true;
+    }
+    return false;
   }
 
   Map<String, dynamic> _resolveRef(Object? ref, String path) {

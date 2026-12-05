@@ -799,7 +799,10 @@ byte length and a stable SHA-256 fixture ID, but not the fixture path or raw
 audio bytes.
 
 `gemma4-grammar-sampling` runs the local-only CPU benchmark with an existing
-Gemma 4 GGUF. It compares sampled tokens, including EOG, against raw grammar,
+GGUF. Use Gemma 4 for the full regression control. To run with a different
+model, pass its GGUF with `--model-path` and set
+`LLAMADART_GRAMMAR_BENCH_THINKING=0` to skip the case that needs Gemma 4 thinking
+tags. The benchmark compares sampled tokens, including EOG, against raw grammar,
 validates JSON, and requires faster median sampling after warmup and
 alternating full-first and fast-first pairs. Set
 `LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
@@ -1336,7 +1339,7 @@ Q4_K_M separately with the exact local GGUF and a fresh, empty absolute cache
 directory. Set `LLAMADART_OPENVINO_CACHE` to that directory.
 
 Generate an independent greedy oracle with upstream llama.cpp
-`171527522610996f5f0acf12334e185156ca8f44` using the same GGUF, CPU, two threads,
+`1579b02545274244eb159d204218d8dfab37baf0` using the same GGUF, CPU, two threads,
 context size 512, seed 1, temperature zero and a completion budget of 16
 tokens. Use an exact token prompt and retain the generated IDs, for example
 from the raw completion endpoint of a pinned `llama-server`. Set
@@ -1630,7 +1633,7 @@ it produces no qualification result. Before real local execution set all four:
 - `LLAMADART_DEFAULT_AOT_EXPECTED_NATIVE_TAG` must match the source pin. The
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
-  `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5` and `v1.1.0-6`.
+  `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1` and `v1.1.1-1`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.
