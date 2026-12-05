@@ -52,7 +52,10 @@ const Map<String, String> _studioSourceFiles = {
       '.md | SKILL | skills/ @180688e9',
 };
 
+const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
+
 const Map<String, String> _ciToolFiles = {
+  'tool/release/stage_companion_package.dart': _stagingToolEvidence,
   'test/ci/test_check_format.py': '.md | README | website/ @90b67b6e',
   'tool/ci/check_format.py': 'listdir @4d27b114',
   'packages/genkit_llamadart/.github/check_docs.py':
@@ -479,8 +482,9 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'test/unit/tooling/companion_package_contents_test.dart':
-          '.md | CHANGELOG | README @d0593d3e',
+          '.md | CHANGELOG | README | SKILL | doc/ | skills/ @301b9236',
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
       'tool/testing/release_metadata_readiness.dart':
           '.md | CHANGELOG | README | website/ @c59cbcee',
@@ -492,6 +496,7 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
     },
     gate: null,
