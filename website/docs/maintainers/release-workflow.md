@@ -88,7 +88,7 @@ changes from a core backport and treat the backport as adapted.
 # Print release-tier rows for evidence planning; this does not run validation.
 dart run tool/testing/test_matrix.dart --tier release
 dart run tool/prepare_workspace.dart
-python3 tool/ci/check_format.py
+dart tool/ci/check_format.dart
 dart analyze
 dart run tool/testing/check_platform_boundaries.dart
 TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --exclude-tags local-only
@@ -99,7 +99,7 @@ python3 tool/release/check_core_archive.py
 ./tool/docs/build_site.sh # fails on broken internal links
 ```
 
-`python3 tool/ci/check_format.py` excludes `packages/llamadart_studio` and
+`dart tool/ci/check_format.dart` excludes `packages/llamadart_studio` and
 `packages/llamadart_studio_core`; check their formatting, analysis, and tests
 locally with the Flutter SDK pinned in
 `packages/llamadart_studio/.flutter-version` (`3.50.0`). On macOS, keep
