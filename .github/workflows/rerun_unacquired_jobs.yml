@@ -2,7 +2,7 @@ name: Rerun unacquired CI jobs
 
 on:
   workflow_run:
-    workflows: [CI, Main macOS CI]
+    workflows: [CI, Main macOS CI, Validation bundles]
     types: [completed]
   workflow_dispatch:
     inputs:

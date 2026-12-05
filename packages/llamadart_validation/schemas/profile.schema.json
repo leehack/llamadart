@@ -436,6 +436,11 @@
           "additionalProperties": false,
           "properties": {}
         },
+        "sampler_control_discrimination": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
         "generated_token_logprobs": {
           "type": "object",
           "additionalProperties": false,

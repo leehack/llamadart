@@ -299,7 +299,9 @@ class ChatCompletionStreamParser {
         parseToolCallsEnabled &&
         templateResult.format == ChatFormat.lfm2.index &&
         !traits.parsesCallsInsideThoughts;
-    var streamingMode = parsesLfmToolChannels
+    final parsesTextOnlyReplies =
+        !parseToolCallsEnabled && traits.streamsWithoutToolsThroughParser;
+    var streamingMode = parsesLfmToolChannels || parsesTextOnlyReplies
         ? _ToolStreamingMode.parsed
         : rawWithoutTools || toolCallOpening != null
         ? _ToolStreamingMode.raw

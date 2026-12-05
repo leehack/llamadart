@@ -344,6 +344,7 @@ void main() {
                   'sampler_variants',
                   'mirostat_v1_sampling',
                   'dry_breaker_discrimination',
+                  'sampler_control_discrimination',
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',

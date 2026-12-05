@@ -2745,6 +2745,25 @@ locked native CPU profile. Use the
 [Catalog 15 local command](#catalog-15-sampler-controls) to run all cases and
 reimport the resulting journal.
 
+## Catalog 22: sampler control discrimination
+
+Catalog 22 upgrades G02–G05 to case version 2 on the locked Stories15M CPU
+profile. Catalogs 15–21 retain their original case evidence and fixture hashes.
+
+| Case | Required proof |
+| --- | --- |
+| `G02.min_p` | At temperature 1.5, Min-P 0.2 repeats for seeds 1–4 and differs from both Min-P 1.0 (greedy) and unfiltered sampling for at least one of those same seeds. |
+| `G03.repeat_penalty` | Repeat penalty 1.5 produces the locked 12-token sequence twice. The unpenalized request matches the G06 greedy baseline. |
+| `G04.presence_penalty` | Presence penalty 2.0 produces a separate locked 12-token sequence twice. The unpenalized request matches the G06 greedy baseline, and the presence and frequency sequences differ at token 12. |
+| `G05.thinking_budget` | Budgets 0 and 4 preserve their locked greedy prefixes. Each prefix is followed immediately by one ASCII space and `Time is up.</think>`. |
+
+The G03 and G04 token IDs match upstream `llama-server` at
+`171527522610996f5f0acf12334e185156ca8f44` with the same raw prompt and sampler
+settings. Use the [local command](#catalog-15-sampler-controls) for Stories15M
+CPU and keep the journal with the report. Seeded comparisons apply within a
+single host. G05 covers explicit raw-prompt tags. Template-derived tags,
+accelerators and other models require separate evidence.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |

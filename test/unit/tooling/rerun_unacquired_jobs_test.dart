@@ -20,7 +20,11 @@ void main() {
       unorderedEquals(['workflow_run', 'workflow_dispatch']),
     );
     expect(triggers['workflow_run'], {
-      'workflows': [workflow('ci')['name'], workflow('main_macos')['name']],
+      'workflows': [
+        workflow('ci')['name'],
+        workflow('main_macos')['name'],
+        workflow('validation_bundles')['name'],
+      ],
       'types': ['completed'],
     });
     expect(triggers['workflow_dispatch']['inputs'], {
