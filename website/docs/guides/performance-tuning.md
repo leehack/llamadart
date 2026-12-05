@@ -252,8 +252,8 @@ const generationParams = GenerationParams(
 
 ## Strict grammar sampling
 
-Native llama.cpp can reduce grammar sampling work on models with at least
-131,072 vocabulary tokens. When the runtime exports
+Native llama.cpp can reduce grammar sampling work across vocabulary sizes.
+When the runtime exports
 `llama_dart_sampler_init_grammar_top_k_p` (`llamadart-native v1.1.0-5`),
 eligible strict grammar requests follow progressive candidate certification:
 

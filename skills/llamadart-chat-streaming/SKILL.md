@@ -242,8 +242,7 @@ modalities and speculative strategies before offering them.
   temperature. It throws `LlamaArgumentException` if no finite candidate is guaranteed.
   While `dryMultiplier` is 0 the other DRY fields are ignored.
 - Native llama.cpp checks candidates progressively for eligible strict grammars
-  with >= 131,072 vocab tokens (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw
-  grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
+  across vocabulary sizes (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
   it checks the highest-logit candidate at any `topK` before progressive
   fallback. Stochastic requests with `topK` `1..128` and/or `topP` in `(0, 1)`
   (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
