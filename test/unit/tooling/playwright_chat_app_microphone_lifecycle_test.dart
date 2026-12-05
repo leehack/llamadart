@@ -388,41 +388,23 @@ void main() {
     expect(failed.result.stderr, contains('Empty or unrelated'));
   });
 
-  test('fails without the interruption warning', () async {
-    final failed = await run(
-      withCase('track-ended', {
-        'body': {'before': 'Ready', 'after': 'Ready'},
-      }),
-      casesFlag: 'track-ended',
-    );
+  for (final (name, message) in [
+    ('track-ended', 'Microphone input was interrupted'),
+    ('too-short', 'recording was too short'),
+    ('denied', 'permission was denied'),
+  ]) {
+    test('$name fails without its message', () async {
+      final failed = await run(
+        withCase(name, {
+          'body': {'before': 'Ready', 'after': 'Ready'},
+        }),
+        casesFlag: name,
+      );
 
-    expect(failed.result.exitCode, isNot(0));
-    expect(failed.result.stderr, contains('Microphone input was interrupted'));
-  });
-
-  test('fails without the too-short message', () async {
-    final failed = await run(
-      withCase('too-short', {
-        'body': {'before': 'Ready', 'after': 'Ready'},
-      }),
-      casesFlag: 'too-short',
-    );
-
-    expect(failed.result.exitCode, isNot(0));
-    expect(failed.result.stderr, contains('recording was too short'));
-  });
-
-  test('fails without the denied message', () async {
-    final failed = await run(
-      withCase('denied', {
-        'body': {'before': 'Ready', 'after': 'Ready'},
-      }),
-      casesFlag: 'denied',
-    );
-
-    expect(failed.result.exitCode, isNot(0));
-    expect(failed.result.stderr, contains('permission was denied'));
-  });
+      expect(failed.result.exitCode, isNot(0));
+      expect(failed.result.stderr, contains(message));
+    });
+  }
 
   test('discard fails when it shows a failure message', () async {
     final failed = await run(

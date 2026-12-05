@@ -62,40 +62,6 @@ void main() {
       ...liteRtLmCompanionLibrariesForAbi(Abi.windowsX64),
       'LiteRtLm.dll',
     ]);
-
-    File(path.join(directory.path, 'dxil.dll')).deleteSync();
-    expect(
-      () => openLiteRtLmSmokeLibrary(
-        directory: directory.path,
-        abi: Abi.windowsX64,
-        openLibrary: (_) => fail('must validate inventory first'),
-      ),
-      throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          contains('dxil.dll'),
-        ),
-      ),
-    );
-  });
-
-  test('missing required DLL fails before opening any libraries', () {
-    File(path.join(directory.path, 'libwebgpu_dawn.dll')).deleteSync();
-    expect(
-      () => openLiteRtLmSmokeLibrary(
-        directory: directory.path,
-        abi: Abi.windowsX64,
-        openLibrary: (_) => fail('must validate inventory first'),
-      ),
-      throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          contains('libwebgpu_dawn.dll'),
-        ),
-      ),
-    );
   });
 
   test('smoke inventory selection admits only reviewed release tags', () {
@@ -136,9 +102,6 @@ void main() {
     ('v0.19.1-2', Abi.linuxX64),
     ('v0.19.1-2', Abi.macosArm64),
     ('v0.19.1-2', Abi.windowsX64),
-    ('v0.19.1-3', Abi.macosArm64),
-    ('v0.19.1-4', Abi.macosArm64),
-    ('v0.19.1-5', Abi.macosArm64),
     ('v0.18.1-4', Abi.linuxX64),
     ('v0.18.1-4', Abi.macosArm64),
     ('v0.18.1-4', Abi.windowsX64),

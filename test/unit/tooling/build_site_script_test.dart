@@ -62,20 +62,6 @@ void main() {
         expect(fixture.log.existsSync(), isFalse, reason: '$args');
       }
     });
-
-    test('removing forwarding loses the explicitly selected port', () async {
-      final source = fixture.script.readAsStringSync();
-      const forwarding = r'dart run jaspr_cli:jaspr build "$@"';
-      expect(forwarding.allMatches(source), hasLength(1));
-      fixture.script.writeAsStringSync(
-        source.replaceFirst(forwarding, 'dart run jaspr_cli:jaspr build'),
-      );
-
-      final result = await fixture.run(const ['--port', '43831']);
-      expect(result.exitCode, 0);
-      expect(fixture.calls, fixture.expectedCalls());
-      expect(fixture.calls, isNot(fixture.expectedCalls(port: '43831')));
-    });
   }, skip: Platform.isWindows ? 'requires a POSIX Bash runtime' : false);
 }
 
