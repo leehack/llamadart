@@ -526,7 +526,7 @@ jobs:
         run: git diff --exit-code
 
       - name: Verify formatting
-        run: python3 tool/ci/check_format.py
+        run: dart tool/ci/check_format.dart
 
       - name: Analyze project source
         run: dart analyze
