@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'dart:mirrors';
 
 import 'package:llamadart/llamadart.dart' as api;
+import 'package:llamadart/llamadart.dart' show LlamaGenerationUsage;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
@@ -640,8 +641,10 @@ void main() {
       }
     });
 
+    const usage = LlamaGenerationUsage(promptTokens: 27, completionTokens: 3);
+
     test(
-      'a generation cancelled through the backend records no limit',
+      'engine cancellation preserves usage after worker EOF without a limit',
       () async {
         final worker = _FakeLiteRtLmWorker(
           tokenizeResponse: const <int>[],
@@ -650,6 +653,7 @@ void main() {
           holdGeneration: true,
           reportsFinishReasons: true,
           generationLimit: BackendGenerationLimit.maxTokens,
+          generationUsage: usage,
         );
         final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
         try {
@@ -661,9 +665,11 @@ void main() {
             return chunk;
           }).drain<void>();
           await first.future;
+          expect(backend.generationUsageOf(stream), isNull);
           backend.cancelGeneration();
           worker.releaseGeneration();
           await done;
+          expect(backend.generationUsageOf(stream), same(usage));
           expect(
             generationLimitReporterOf(backend)!.generationLimitOf(stream),
             isNull,
@@ -675,7 +681,7 @@ void main() {
       },
     );
 
-    test('a cancelled generation records no limit', () async {
+    test('subscription cancellation suppresses limit and usage', () async {
       for (final cancel in [false, true]) {
         final worker = _FakeLiteRtLmWorker(
           tokenizeResponse: const <int>[],
@@ -684,6 +690,7 @@ void main() {
           holdGeneration: true,
           reportsFinishReasons: true,
           generationLimit: BackendGenerationLimit.maxTokens,
+          generationUsage: usage,
         );
         final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
         try {
@@ -695,6 +702,7 @@ void main() {
           });
           final done = subscription.asFuture<void>();
           await first.future;
+          expect(backend.generationUsageOf(stream), isNull);
           if (cancel) {
             await subscription.cancel();
           }
@@ -703,6 +711,10 @@ void main() {
             await done;
           }
           await pumpEventQueue();
+          expect(
+            backend.generationUsageOf(stream),
+            cancel ? isNull : same(usage),
+          );
           expect(
             generationLimitReporterOf(backend)!.generationLimitOf(stream),
             cancel ? isNull : BackendGenerationLimit.maxTokens,
@@ -3539,6 +3551,7 @@ class _FakeLiteRtLmWorker {
     this.generationControlsResponse = (penalties: false, thinkingBudget: false),
     this.reportsFinishReasons = false,
     this.generationLimit,
+    this.generationUsage,
   }) {
     _receivePort.listen(_handleMessage);
   }
@@ -3561,6 +3574,7 @@ class _FakeLiteRtLmWorker {
   final ({bool penalties, bool thinkingBudget}) generationControlsResponse;
   final bool reportsFinishReasons;
   final BackendGenerationLimit? generationLimit;
+  final LlamaGenerationUsage? generationUsage;
   LiteRtLmErrorResponse? modelLoadErrorResponse;
   LiteRtLmErrorResponse? schemaAdmissionError;
   bool schemaAdmitsThinking = false;
@@ -3602,13 +3616,19 @@ class _FakeLiteRtLmWorker {
           unawaited(
             _releaseGeneration.future.then(
               (_) => message.sendPort.send(
-                LiteRtLmDoneResponse(generationLimit: generationLimit),
+                LiteRtLmDoneResponse(
+                  generationLimit: generationLimit,
+                  generationUsage: generationUsage,
+                ),
               ),
             ),
           );
         } else {
           message.sendPort.send(
-            LiteRtLmDoneResponse(generationLimit: generationLimit),
+            LiteRtLmDoneResponse(
+              generationLimit: generationLimit,
+              generationUsage: generationUsage,
+            ),
           );
         }
       case LiteRtLmGenerateChatRequest():
@@ -3623,13 +3643,19 @@ class _FakeLiteRtLmWorker {
           unawaited(
             _releaseGeneration.future.then(
               (_) => message.sendPort.send(
-                LiteRtLmDoneResponse(generationLimit: generationLimit),
+                LiteRtLmDoneResponse(
+                  generationLimit: generationLimit,
+                  generationUsage: generationUsage,
+                ),
               ),
             ),
           );
         } else {
           message.sendPort.send(
-            LiteRtLmDoneResponse(generationLimit: generationLimit),
+            LiteRtLmDoneResponse(
+              generationLimit: generationLimit,
+              generationUsage: generationUsage,
+            ),
           );
         }
       case LiteRtLmJsonSchemaPrepareRequest():

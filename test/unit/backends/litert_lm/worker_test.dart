@@ -952,11 +952,17 @@ void main() {
 
               expect(
                 responses.last,
-                isA<LiteRtLmDoneResponse>().having(
-                  (response) => response.generationLimit,
-                  'generationLimit',
-                  limit,
-                ),
+                isA<LiteRtLmDoneResponse>()
+                    .having(
+                      (response) => response.generationLimit,
+                      'generationLimit',
+                      limit,
+                    )
+                    .having(
+                      (response) => response.generationUsage?.completionTokens,
+                      'generationUsage.completionTokens',
+                      3,
+                    ),
               );
             } finally {
               await _disposeWorker(worker);
@@ -1314,6 +1320,10 @@ class _FinishReasonLiteRtLmService extends LiteRtLmService {
 
   @override
   BackendGenerationLimit? get lastGenerationLimit => _last;
+
+  @override
+  LlamaGenerationUsage? get lastGenerationUsage =>
+      const LlamaGenerationUsage(promptTokens: 27, completionTokens: 3);
 
   @override
   Stream<List<int>> generate(
