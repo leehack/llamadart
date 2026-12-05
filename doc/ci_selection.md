@@ -232,21 +232,23 @@ On `main`, the dedicated macOS workflow selects from the cumulative range
 since its last successful run. The ordinary push workflows keep incremental
 selection for Linux, Windows, Web and app bundles.
 
-**Cancelled hosted jobs.** Rerun unacquired CI jobs evaluates failed `CI`
-and `Main macOS CI` attempts. It requests a failed-jobs rerun only when at
-least one cancelled job has no runner or steps and its check annotation
-confirms GitHub could not acquire a runner. The unsuccessful jobs must be
-confirmed acquisition failures or the failed aggregate for that workflow.
-Timeouts, test failures and manually dispatched CI are ineligible. Attempts
-1–3 can request a retry. The current attempt must belong to the newest
-CI run for an open PR's current head, or to the newest Main macOS CI
-run on `main`, where applicable.
+**Cancelled hosted jobs.** Rerun unacquired CI jobs evaluates failed `CI`,
+`Main macOS CI` and `Validation bundles` attempts. It requests a failed-jobs
+rerun only when at least one cancelled job has no runner or steps and its check
+annotation confirms GitHub could not acquire a runner. The unsuccessful jobs
+must be confirmed acquisition failures or the failed workflow aggregate.
+Timeouts, test failures and manual dispatches of target workflows are ineligible.
+Attempts 1–3 can request a retry. A PR attempt must belong to the newest run of
+its workflow for an open PR's current head. Main macOS CI requires the newest
+run on `main`. Validation bundles retries `pull_request` runs and `push` runs
+on `main` or `release/M.m.x`. Each eligible push is evaluated for its own commit.
 
 Dispatch the rerun workflow on `main` with `run_id`, `attempt` and
 `dry_run=true` to inspect its decision. For manual triage, check runner
 assignment, steps and `gh api repos/leehack/llamadart/check-runs/<job-id>/annotations`.
-If a confirmed acquisition failure is still current and automatic retries
-are exhausted, rerun failed jobs after capacity returns.
+For a historical run or one that exhausted its automatic retries, confirm runner
+acquisition was the only root failure, then run `gh run rerun <run-id> --failed`
+after capacity returns.
 
 Linux VM and Chrome run every root test file; macOS and Windows run only the
 host tests described under "Host OS lanes". `tool/ci/test_shards.dart` lists
