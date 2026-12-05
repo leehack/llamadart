@@ -269,6 +269,10 @@ modalities and speculative strategies before offering them.
   applies it (`supportsIgnoreEos`); a tool-call grammar (any `ToolChoice` but
   `none`), a `responseFormat` grammar or a non-empty `grammar` throws
   `LlamaUnsupportedException`.
+- Native LiteRT-LM reports request usage with the `v0.20.1` usage ABI.
+  Prompt counts include rendered history, completion counts exclude native end
+  sequences, and TTFT measures the first streamed text. Cached prompt counts
+  are unavailable. LiteRT-LM Web returns null usage.
 - Chat usage is optional and appears on the final chunk. For raw text, token
   prompts and infill, read `rawGenerationUsage(stream)` after the original stream
   ends, or `(await task.done).usage` for `generateTask`. A clean backend end

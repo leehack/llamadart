@@ -283,7 +283,7 @@ Current default runtime pins:
 | Runtime | Pin |
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.0-6` |
-| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.0-2` |
+| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.1` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.96` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
 
@@ -300,9 +300,12 @@ llamadart-native `v1.0.0-4` or a WebGPU bridge core reporting
 Native LiteRT-LM uses a lazy ABI-aware client for direct calls, services and
 speech. The public selector admits legacy runtimes and C API 1.0.x and 1.1.x.
 It refuses unknown or future versions before engine calls. The pin is published native
-[v0.20.0-2](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.0-2)
-(owner `c30a2423` / upstream `95df4c2a`). It uses C API 1.1.0
-and links LiteRT and the GPU accelerators into the runtime. The selected loader
+[v0.20.1](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.1)
+(owner `11979985` / upstream `12e5b654`). It uses C API 1.1.0
+and links LiteRT and the GPU accelerators into the runtime. Native LiteRT-LM
+reports per-request prompt and completion counts and time to first streamed
+text when the runtime supplies usage. Web LiteRT-LM usage is unavailable.
+The selected loader
 requires macOS 14+ before owned library loads, including legacy libraries and
 custom paths. Web LiteRT-LM uses `@litert-lm/core@0.20.0`; through
 `LlamaBackend.withTextHistory()` it forwards chat history, supports tool

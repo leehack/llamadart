@@ -52,7 +52,10 @@ void runLiteRtLmWorkerForTesting(
     if (service.nativeSettlement != LiteRtLmNativeSettlement.settled) {
       throw StateError('LiteRT-LM stream ended before native settlement.');
     }
-    return LiteRtLmDoneResponse(generationLimit: service.lastGenerationLimit);
+    return LiteRtLmDoneResponse(
+      generationLimit: service.lastGenerationLimit,
+      generationUsage: service.lastGenerationUsage,
+    );
   }
 
   receivePort.listen((message) async {
