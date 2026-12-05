@@ -435,6 +435,73 @@ void main() {
   );
 
   test(
+    'an exact-fit prompt reports context capacity using its final logits row',
+    () async {
+      final params = _cpu.copyWith(contextSize: 64);
+      final context = service.createParallelContext(model, params, 2);
+      final serialContext = service.createContext(model, params);
+      final worker = await _Worker.start(service);
+      final capacity = service.getContextSize(context);
+      final exact = [
+        1,
+        for (var i = 1; i < capacity; i++) 200 + (i * 37) % 900,
+      ];
+      final short = exact.take(20).toList();
+      final serialExact = worker.generate(serialContext, '', tokenIds: exact);
+      final serialLimit = await serialExact.done;
+      final serialShort = worker.generate(serialContext, '', tokenIds: short);
+      await serialShort.done;
+
+      final a = worker.generate(context, '', tokenIds: exact);
+      final b = worker.generate(context, '', tokenIds: short);
+      final done = await Future.wait([a.done, b.done]);
+      expect(serialLimit.generationLimit, BackendGenerationLimit.contextSize);
+      expect(done[0].generationLimit, serialLimit.generationLimit);
+      expect(done[0].generationUsage!.completionTokens, 0);
+      expect(a.bytes, isEmpty);
+      expect(b.bytes, serialShort.bytes);
+    },
+  );
+
+  test('embedding invalidates the prompt cache of every slot', () async {
+    final context = service.createParallelContext(model, _cpu, 2);
+    final serialContext = service.createContext(model, _cpu);
+    final worker = await _Worker.start(service);
+    final reuse = _greedy.copyWith(reusePromptPrefix: true);
+    final prompts = [
+      [1, for (var i = 1; i < 30; i++) 200 + (i * 37) % 900],
+      [1, for (var i = 1; i < 30; i++) 300 + (i * 53) % 700],
+    ];
+    await Future.wait([
+      for (final prompt in prompts)
+        worker.generate(context, '', tokenIds: prompt, params: reuse).done,
+    ]);
+    expect(
+      await worker.request((port) => EmbedRequest(context, 'x', true, port)),
+      isA<EmbedResponse>(),
+    );
+
+    // Probe slot 1 first so the other request cannot reuse its shared BOS.
+    final followUps = [
+      for (final prompt in prompts.reversed) [...prompt.take(25), 5, 6, 7],
+    ];
+    final parallel = [
+      for (final prompt in followUps)
+        worker.generate(context, '', tokenIds: prompt, params: reuse),
+    ];
+    final done = await Future.wait(parallel.map((reply) => reply.done));
+    expect(
+      done.map((result) => result.generationUsage!.cachedPromptTokens),
+      everyElement(0),
+    );
+    for (final (index, prompt) in followUps.indexed) {
+      final serial = worker.generate(serialContext, '', tokenIds: prompt);
+      await serial.done;
+      expect(parallel[index].bytes, serial.bytes);
+    }
+  });
+
+  test(
     'a sequence stops at its own capacity while its neighbor continues',
     () async {
       final context = service.createParallelContext(
