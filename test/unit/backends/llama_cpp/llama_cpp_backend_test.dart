@@ -2148,50 +2148,93 @@ void main() {
   });
 
   group('worker startup handshake', () {
-    test(
-      'init failure is typed, diagnostic, retryable, and cleaned up',
-      () async {
-        final backend = NativeLlamaBackend(
-          workerEntrypoint: _failingInitializationWorkerEntry,
-        );
+    TypeMatcher<LlamaBackendInitializationException> startupFailure(
+      Matcher message,
+    ) => isA<LlamaBackendInitializationException>().having(
+      (error) => error.message,
+      'message',
+      message,
+    );
 
+    test('startup failures are typed, diagnostic and cleaned up', () async {
+      const deadline = Duration(seconds: 2);
+      for (final (entrypoint, startupTimeout, attempts, diagnostic) in [
+        (
+          _failingInitializationWorkerEntry,
+          null,
+          2,
+          isA<LlamaBackendInitializationException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('synthetic native loader failure'),
+              contains('libllamadart.dylib was not loadable'),
+              isNot(contains('user:pass')),
+              isNot(contains('token=secret')),
+              isNot(contains('\u0000')),
+            ),
+          ),
+        ),
+        (
+          _exitingBeforeHandshakeReplyWorkerEntry,
+          null,
+          1,
+          startupFailure(contains('before acknowledging')),
+        ),
+        (
+          _crashingBeforeRequestPortWorkerEntry,
+          null,
+          1,
+          startupFailure(
+            allOf(
+              contains('before providing its request port'),
+              contains('synthetic pre-port crash'),
+            ),
+          ),
+        ),
+        (
+          _crashingDuringHandshakeWorkerEntry,
+          null,
+          1,
+          startupFailure(contains('synthetic handshake crash')).having(
+            (error) => error.details,
+            'stack trace',
+            contains('_crashingDuringHandshakeWorkerEntry'),
+          ),
+        ),
+        (
+          _wedgedInitializationWorkerEntry,
+          const Duration(milliseconds: 50),
+          1,
+          startupFailure(
+            allOf(
+              contains('Timed out after 50 ms'),
+              contains('native runtime may be unavailable or unresponsive'),
+            ),
+          ),
+        ),
+      ]) {
+        final backend = NativeLlamaBackend(
+          workerEntrypoint: entrypoint,
+          workerStartupTimeout: startupTimeout ?? deadline,
+        );
         try {
-          for (var attempt = 0; attempt < 2; attempt += 1) {
+          for (var attempt = 1; attempt <= attempts; attempt++) {
+            final reason = '$entrypoint attempt $attempt';
             await expectLater(
               backend
                   .modelLoad('never.gguf', const ModelParams())
-                  .timeout(const Duration(seconds: 2)),
-              throwsA(
-                isA<LlamaBackendInitializationException>()
-                    .having(
-                      (error) => error.message,
-                      'message',
-                      contains('synthetic native loader failure'),
-                    )
-                    .having(
-                      (error) => error.message,
-                      'startup diagnostics',
-                      contains('libllamadart.dylib was not loadable'),
-                    )
-                    .having(
-                      (error) => error.message,
-                      'sanitized diagnostics',
-                      allOf(
-                        isNot(contains('user:pass')),
-                        isNot(contains('token=secret')),
-                        isNot(contains('\u0000')),
-                      ),
-                    ),
-              ),
-              reason: 'attempt ${attempt + 1} must fail instead of hanging',
+                  .timeout(deadline),
+              throwsA(diagnostic),
+              reason: reason,
             );
-            expect(backend.isReady, isFalse);
+            expect(backend.isReady, isFalse, reason: reason);
           }
         } finally {
-          await backend.dispose().timeout(const Duration(seconds: 2));
+          await backend.dispose().timeout(deadline);
         }
-      },
-    );
+      }
+    });
 
     test('concurrent calls share the failing startup handshake', () async {
       final backend = NativeLlamaBackend(
@@ -2293,127 +2336,6 @@ void main() {
         }
       },
     );
-
-    test(
-      'worker exit before handshake acknowledgement fails promptly',
-      () async {
-        final backend = NativeLlamaBackend(
-          workerEntrypoint: _exitingBeforeHandshakeReplyWorkerEntry,
-        );
-
-        try {
-          await expectLater(
-            backend
-                .modelLoad('never.gguf', const ModelParams())
-                .timeout(const Duration(seconds: 2)),
-            throwsA(
-              isA<LlamaBackendInitializationException>().having(
-                (error) => error.message,
-                'message',
-                contains('before acknowledging'),
-              ),
-            ),
-          );
-          expect(backend.isReady, isFalse);
-        } finally {
-          await backend.dispose().timeout(const Duration(seconds: 2));
-        }
-      },
-    );
-
-    test(
-      'uncaught worker error before request port identifies stage',
-      () async {
-        final backend = NativeLlamaBackend(
-          workerEntrypoint: _crashingBeforeRequestPortWorkerEntry,
-        );
-
-        try {
-          await expectLater(
-            backend
-                .modelLoad('never.gguf', const ModelParams())
-                .timeout(const Duration(seconds: 2)),
-            throwsA(
-              isA<LlamaBackendInitializationException>()
-                  .having(
-                    (error) => error.message,
-                    'startup stage',
-                    contains('before providing its request port'),
-                  )
-                  .having(
-                    (error) => error.message,
-                    'message',
-                    contains('synthetic pre-port crash'),
-                  ),
-            ),
-          );
-          expect(backend.isReady, isFalse);
-        } finally {
-          await backend.dispose().timeout(const Duration(seconds: 2));
-        }
-      },
-    );
-
-    test('uncaught worker startup error preserves its stack trace', () async {
-      final backend = NativeLlamaBackend(
-        workerEntrypoint: _crashingDuringHandshakeWorkerEntry,
-      );
-
-      try {
-        await expectLater(
-          backend
-              .modelLoad('never.gguf', const ModelParams())
-              .timeout(const Duration(seconds: 2)),
-          throwsA(
-            isA<LlamaBackendInitializationException>()
-                .having(
-                  (error) => error.message,
-                  'message',
-                  contains('synthetic handshake crash'),
-                )
-                .having(
-                  (error) => error.details,
-                  'stack trace',
-                  contains('_crashingDuringHandshakeWorkerEntry'),
-                ),
-          ),
-        );
-        expect(backend.isReady, isFalse);
-      } finally {
-        await backend.dispose().timeout(const Duration(seconds: 2));
-      }
-    });
-
-    test('wedged worker initialization times out and is cleaned up', () async {
-      final backend = NativeLlamaBackend(
-        workerEntrypoint: _wedgedInitializationWorkerEntry,
-        workerStartupTimeout: const Duration(milliseconds: 50),
-      );
-
-      try {
-        await expectLater(
-          backend
-              .modelLoad('never.gguf', const ModelParams())
-              .timeout(const Duration(seconds: 2)),
-          throwsA(
-            isA<LlamaBackendInitializationException>()
-                .having(
-                  (error) => error.message,
-                  'timeout',
-                  contains('Timed out after 50 ms'),
-                )
-                .having(
-                  (error) => error.message,
-                  'diagnostic',
-                  contains('native runtime may be unavailable or unresponsive'),
-                ),
-          ),
-        );
-        expect(backend.isReady, isFalse);
-      } finally {
-        await backend.dispose().timeout(const Duration(seconds: 2));
-      }
-    });
 
     test('default startup timeout permits a slow native cold start', () {
       final mirror = reflect(NativeLlamaBackend());
