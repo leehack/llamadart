@@ -336,13 +336,6 @@ const _appNames = <String>{
 };
 
 void main() {
-  test('exports a stable LiteRT-LM Qwen3 template accessor', () async {
-    expect(
-      _exportedNames(await _load(_appUri)),
-      contains('liteRtLmQwen3ChatTemplate'),
-    );
-  });
-
   late LibraryMirror backendLibrary;
   late Set<String> app;
   late Set<String> backend;

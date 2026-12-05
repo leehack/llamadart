@@ -11,7 +11,7 @@
 struct llama_model;
 struct mtmd_context;
 
-// llama.cpp v1.1.0 mtmd-helper.h declares these nine bools in this order.
+// llama.cpp v1.1.1 mtmd-helper.h declares these nine bools in this order.
 struct mtmd_helper_cap {
     bool chat;
     bool vision;

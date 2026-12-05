@@ -1225,20 +1225,45 @@ void main() {
       changelogCutover: '{"tag":"v1.2.3","commit":"${legacy.base}"}\n',
     };
     final head = legacy.commit(expected);
-    expect(await legacy.check(head), isEmpty);
+    String tested(String target, String head) => legacy.git([
+      'commit-tree',
+      legacy.git(['merge-tree', '--write-tree', target, head]),
+      '-p',
+      target,
+      '-p',
+      head,
+      '-m',
+      'Tested merge',
+    ]);
+    final current = tested(legacy.base, head);
+    expect(await legacy.check(head, proposedMerge: current), isEmpty);
+    expect(await legacy.check(head), [contains('last legacy main')]);
     final wrongMarker = legacy.commit({
       changelogCutover: '{"tag":"v1.2.3","commit":"$head"}\n',
     });
-    expect(await legacy.check(wrongMarker), [contains('last legacy main')]);
+    expect(
+      await legacy.check(
+        wrongMarker,
+        proposedMerge: tested(legacy.base, wrongMarker),
+      ),
+      [contains('last legacy main')],
+    );
     legacy.git(['checkout', '--detach', legacy.base]);
     final movedMain = legacy.commit({'other.txt': 'A change on main\n'});
-    expect(await legacy.check(head, eventBase: movedMain), [
-      contains('last legacy main'),
-    ]);
+    expect(
+      await legacy.check(head, eventBase: movedMain, proposedMerge: current),
+      [contains('last legacy main')],
+    );
+    expect(
+      await legacy.check(head, proposedMerge: tested(movedMain, head)),
+      [contains('last legacy main')],
+      reason: 'The event base is stale: the tested merge sits on a newer main.',
+    );
     legacy.git(['checkout', '--detach', head]);
     final mutated = legacy.commit({_root: '${expected[_root]}\n'});
-    expect(await legacy.check(mutated), [
-      contains('prescribed pending wording'),
-    ]);
+    expect(
+      await legacy.check(mutated, proposedMerge: tested(legacy.base, mutated)),
+      [contains('prescribed pending wording')],
+    );
   });
 }

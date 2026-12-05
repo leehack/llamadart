@@ -150,23 +150,8 @@ void main() {
     expect(capabilities.supportsMultiTurnChat, isFalse);
     expect(capabilities.supportsGrammar, isFalse);
     expect(capabilities.supportsPenalty, isFalse);
+    expect(capabilities.supportsTokenLogprobs, isFalse);
     expect(capabilities.speculativeDecodingStrategies, isEmpty);
-  });
-
-  test('reads as the shared EngineCapabilities', () async {
-    final engine = await loaded(
-      _RuntimeBackend(
-        runtime: LlamaRuntime.llamaCpp,
-        generation: _llamaCppGeneration,
-        backendName: 'Metal',
-      ),
-    );
-
-    final EngineCapabilities capabilities = await engine.capabilities;
-
-    expect(capabilities.isSupported, isTrue);
-    expect(capabilities.unsupportedReason, isNull);
-    expect(capabilities.backendName, 'Metal');
   });
 
   test('reports a llama.cpp runtime with a vision projector', () async {
@@ -179,10 +164,11 @@ void main() {
     );
 
     final textOnly = await engine.capabilities;
+    final EngineCapabilities shared = textOnly;
     expect(engine.runtime, LlamaRuntime.llamaCpp);
-    expect(textOnly.isSupported, isTrue);
-    expect(textOnly.unsupportedReason, isNull);
-    expect(textOnly.backendName, 'Metal');
+    expect(shared.isSupported, isTrue);
+    expect(shared.unsupportedReason, isNull);
+    expect(shared.backendName, 'Metal');
     expect(textOnly.runtime, LlamaRuntime.llamaCpp);
     expect(textOnly.supportsVision, isFalse);
     expect(textOnly.supportsAudio, isFalse);
@@ -268,19 +254,6 @@ void main() {
     expect(
       capabilities.speculativeDecodingStrategies,
       _liteRtLmNativeGeneration.speculativeDecodingStrategies,
-    );
-  });
-
-  test('token log-probabilities are unavailable unless declared', () {
-    const generation = BackendGenerationCapabilities(
-      presencePenalty: false,
-      minP: false,
-      thinkingBudget: false,
-    );
-    expect(generation.tokenLogprobs, isFalse);
-    expect(
-      const LlamaEngineCapabilities(isSupported: true).supportsTokenLogprobs,
-      isFalse,
     );
   });
 

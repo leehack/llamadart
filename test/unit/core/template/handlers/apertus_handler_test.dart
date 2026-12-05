@@ -5,10 +5,27 @@ import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/apertus_handler.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('parses Apertus short-form tool call arrays', () {
+    const output =
+        '<|inner_prefix|>reasoning<|inner_suffix|>'
+        '<|tools_prefix|>[{"weather":{"city":"Seoul"}}]<|tools_suffix|>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.apertus.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+    expect(
+      jsonDecode(result.toolCalls.first.function!.arguments!),
+      equals({'city': 'Seoul'}),
+    );
+  });
+
   test('ApertusHandler.toolCallOpening finds a whole or partial opening', () {
     expect(
       ApertusHandler.toolCallOpening('Let me check. <|tools_prefix|>...'),
@@ -38,7 +55,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(rendered.grammar, contains('"<|tools_prefix|>"'));
     expect(rendered.grammar, contains('"<|tools_suffix|>"'));

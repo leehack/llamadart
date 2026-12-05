@@ -8,7 +8,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:test/test.dart';
 
-import '../../../integration/core/engine/tool_calling_integration_test.dart';
+import '../../../support/mock_llama_backend.dart';
 
 const _prose = 'The weather looks clear.';
 const _json = '{"name":"weather","arguments":{"city":"Seoul"}}';

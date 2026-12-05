@@ -35,6 +35,7 @@ final class LiteRtLmV1RuntimeClient
   ComputeDevice? _backend;
   bool _disposed = false;
   LiteRtLmFinishReason? _lastFinishReason;
+  LiteRtLmTurnUsage? _lastTurnUsage;
   LiteRtLmNpuTurnPlacement _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
   String _startTag = legacy.LiteRtLmChannelAssembler.gemma4ThinkingStartTag;
   String _endTag = legacy.LiteRtLmChannelAssembler.gemma4ThinkingEndTag;
@@ -137,6 +138,9 @@ final class LiteRtLmV1RuntimeClient
 
   @override
   LiteRtLmFinishReason? get lastFinishReason => _lastFinishReason;
+
+  @override
+  LiteRtLmTurnUsage? get lastTurnUsage => _lastTurnUsage;
 
   @override
   LiteRtLmNpuPlacementReport? get npuPlacement {
@@ -385,6 +389,7 @@ final class LiteRtLmV1RuntimeClient
     String? loraPath,
     bool jsonSchemaConstraints = false,
   }) {
+    _lastTurnUsage = null;
     _live();
     if (loraPath != null) {
       throw LlamaUnsupportedException(
@@ -512,6 +517,7 @@ final class LiteRtLmV1RuntimeClient
     int? thinkingTokenBudget,
     String? jsonSchema,
   }) {
+    _lastTurnUsage = null;
     final conversation = _current;
     Object? message;
     try {
@@ -602,7 +608,8 @@ final class LiteRtLmV1RuntimeClient
       }
       await completion;
       // Final-data listeners may already have started a different turn.
-      if (identical(_activeTurn, turn)) {
+      final isLatestTurn = identical(_activeTurn, turn);
+      if (isLatestTurn) {
         _lastFinishReason = supportsFinishReasons ? turn.finishReason : null;
         _activeTurn = null;
         if (npu != null) {
@@ -630,6 +637,9 @@ final class LiteRtLmV1RuntimeClient
           conversation.close();
           _conversation = null;
         }
+      }
+      if (isLatestTurn && failure == null) {
+        _lastTurnUsage = turn.usage;
       }
       if (failure case final error?) {
         controller.addError(error, failureStack);

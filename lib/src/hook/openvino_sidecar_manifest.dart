@@ -18,7 +18,7 @@ const openVinoPluginsXmlFileName = 'plugins.xml';
 /// The complete payload installed under these exact filenames.
 const openVinoRequiredFileNames = {
   openVinoModuleFileName,
-  'libopenvino.so.2641',
+  'libopenvino.so.2650',
   'libopenvino_intel_npu_plugin.so',
   'libopenvino_intel_npu_compiler_loader.so',
   'libopenvino_intel_npu_vm_runtime.so',

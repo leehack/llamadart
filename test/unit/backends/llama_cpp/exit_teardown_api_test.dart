@@ -266,6 +266,87 @@ void main() {
     expect(calls.endOfGenerationTokens(model), const <int>[2]);
   });
 
+  group('guarded EOG reads', () {
+    const symbol = 'llama_dart_model_get_eog_tokens';
+    late ExitTeardownApi exit;
+    late Pointer<llama_model> model;
+
+    setUp(() {
+      exit = ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!;
+      model = load(LlamaCppObjectCalls.upstream);
+      addTearDown(() => LlamaCppObjectCalls.upstream.freeModel(model));
+    });
+
+    for (final count in [2, 65]) {
+      test('reads $count ids with the wrapper and a bounded retry', () {
+        final barrier = FakeNativeBarrier(hasEogTokens: true);
+        addTearDown(barrier.dispose);
+        final ids = List.generate(count, (index) => 2 * index + 1);
+        barrier.eogTokens = ids;
+        final calls = LlamaCppObjectCalls.tracked(exit, barrier: barrier.api);
+
+        final tokens = calls.endOfGenerationTokens(model);
+        expect(tokens, ids);
+        expect(() => tokens.add(0), throwsUnsupportedError);
+        expect(barrier.eogCapacities, count > 64 ? [64, count] : [64]);
+      });
+    }
+
+    test('keeps the per-token read without the export', () {
+      final barrier = FakeNativeBarrier(hasEogTokens: false);
+      addTearDown(barrier.dispose);
+      final calls = LlamaCppObjectCalls.tracked(exit, barrier: barrier.api);
+
+      expect(calls.endOfGenerationTokens(model), [2]);
+      expect(barrier.calls, isEmpty);
+    });
+
+    for (final isWindows in [false, true]) {
+      test(
+        'reports a native exception and enforces the platform lifetime ($isWindows)',
+        () {
+          final barrier = FakeNativeBarrier(hasEogTokens: true)
+            ..throwing.add(symbol);
+          addTearDown(barrier.dispose);
+          final calls = LlamaCppObjectCalls.tracked(
+            exit,
+            barrier: barrier.api,
+            isWindows: isWindows,
+          );
+
+          expect(
+            () => calls.endOfGenerationTokens(model),
+            throwsA(
+              isA<LlamaInferenceException>().having(
+                (error) => error.details,
+                'details',
+                barrier.message,
+              ),
+            ),
+          );
+          void reuse() => calls.failures.ensureUsable(model, 'This model');
+          if (isWindows) {
+            expect(reuse, throwsA(isA<LlamaStateException>()));
+          } else {
+            expect(reuse, returnsNormally);
+          }
+        },
+      );
+    }
+
+    test('rejects a negative status without a caught exception', () {
+      final barrier = FakeNativeBarrier(hasEogTokens: true)
+        ..failing.add(symbol);
+      addTearDown(barrier.dispose);
+      final calls = LlamaCppObjectCalls.tracked(exit, barrier: barrier.api);
+
+      expect(
+        () => calls.endOfGenerationTokens(model),
+        throwsA(isA<LlamaInferenceException>()),
+      );
+    });
+  });
+
   test('tracked calls use the exit API for every call', () {
     final exports = _RecordingExports();
     addTearDown(exports.close);

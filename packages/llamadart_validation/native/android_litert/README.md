@@ -252,6 +252,14 @@ library digests. Its
 [S24 record](../../../../doc/cross_platform_validation.md#galaxy-s24-litert-lm-cpu-and-opencl-requalification)
 identifies the admitted CPU and OpenCL run.
 
+| Core default | Galaxy S24 qualification | S24 binding |
+| --- | --- | --- |
+| `v0.20.1` | NOT_RUN. A Galaxy S24 device run is pending. | `v0.20.0-2`, `libLiteRtLm.so` SHA-256 `6b51a9491cd3e67bff8a65cb41d84e45b78528cb2f9bcbdd72728508660a331e` |
+
+The December 4, 2026 maintainer decision advances the core default to
+`v0.20.1` and keeps S24 admission tied to qualified device artifacts. The
+S24 binding refuses `v0.20.1` pending device evidence.
+
 Use the decoded `assets/profiles/chat-litert-cpu.json` as `profiles.cpu` and
 `assets/fixtures/s24/chat-litert-gpu-legacy.json` as `profiles.gpu` in
 `binding.json`. The instrumentation checks these against the bundled assets.

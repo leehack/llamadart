@@ -5,47 +5,19 @@ import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
-import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/handlers/deepseek_r1_handler.dart';
 import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
   group('DeepseekR1Handler tool-call openings', () {
-    const openings = [
-      '<｜tool▁calls▁begin｜>',
-      '<｜tool_calls_begin｜>',
-      '<｜tool calls begin｜>',
-      r'<｜tool\_calls\_begin｜>',
-      '<｜tool▁calls｜>',
-    ];
-
-    test('toolCallOpening finds each whole or partial opening', () {
-      for (final opening in openings) {
-        expect(
-          DeepseekR1Handler.toolCallOpening('Hi $opening'),
-          3,
-          reason: opening,
-        );
-        expect(
-          DeepseekR1Handler.toolCallOpening('Hi ${opening.substring(0, 5)}'),
-          3,
-          reason: opening,
-        );
-      }
-      expect(DeepseekR1Handler.toolCallOpening('Use <x> or <｜y｜>.'), 17);
-    });
-
-    test('parse extracts a call after each opening', () {
-      for (final opening in openings) {
-        final parsed = DeepseekR1Handler().parse(
-          'Hi $opening<｜tool▁call▁begin｜>'
-          '${'function<｜tool▁sep｜>weather\n```json\n{"city": "Paris"}\n```'}<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
-        );
-        expect(parsed.content, 'Hi', reason: opening);
-        expect(parsed.toolCalls.single.function?.name, 'weather');
-      }
-    });
+    expectToolCallOpenings(
+      DeepseekR1Handler.toolCallOpening,
+      DeepseekR1Handler.new,
+      callBody: 'function<｜tool▁sep｜>weather\n```json\n{"city": "Paris"}\n```',
+    );
   });
 
   test('DeepseekR1Handler renders assistant content after think blocks', () {
@@ -109,7 +81,6 @@ void main() {
       enableThinking: false,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(rendered.grammar, contains('<｜tool▁calls▁begin｜>'));
     expect(rendered.grammar, contains('city'));

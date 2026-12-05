@@ -70,10 +70,8 @@ enum ModelFdStatus {
 /// as a path-loaded one. The wrapper duplicates the descriptor and closes
 /// only its duplicate, so the caller keeps its own.
 ///
-/// A runtime that exports none of them (llamadart-native before
-/// [minimumNativeRelease], including a `v1.1.0` runtime override that the
-/// build identity admits), exports only some, or reports a version below
-/// [minimumVersion] resolves to `null`.
+/// A runtime resolves to `null` if it lacks any required export or reports
+/// a version below [minimumVersion].
 final class ModelFdApi {
   /// Creates an API from resolved functions.
   const ModelFdApi({required this.load, required this.ownerLoad});
@@ -174,8 +172,7 @@ LlamaUnsupportedException modelFdUnsupported({
             'the loader builds on';
   return LlamaUnsupportedException(
     '$capability needs llamadart-native ${ModelFdApi.minimumNativeRelease} or '
-    'later, but $reason. A v1.1.0 runtime override lacks them: use the '
-    'package-pinned native runtime. $fallback',
+    'later, but $reason. Use the package-pinned native runtime. $fallback',
   );
 }
 

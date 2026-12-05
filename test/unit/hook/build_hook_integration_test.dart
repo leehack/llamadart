@@ -120,12 +120,26 @@ void main() {
     },
   );
 
-  test(
-    'build hook selects configured backend modules and all runtimes by default',
-    () async {
+  for (final (description, runtimeConfig, includesLiteRt) in const [
+    ('uses both default runtimes', null, true),
+    ('selects both runtimes explicitly', ['both'], true),
+    ('selects llama.cpp alone', ['llama_cpp'], false),
+    (
+      'selects llama.cpp through the OS override',
+      {
+        'runtimes': ['llama_cpp', 'litert_lm'],
+        'platforms': {
+          'windows': ['llama_cpp'],
+        },
+      },
+      false,
+    ),
+  ]) {
+    test('Windows x64 build hook $description', () async {
       final userDefines = PackageUserDefines(
         workspacePubspec: PackageUserDefinesSource(
           defines: {
+            'llamadart_native_runtimes': ?runtimeConfig,
             'llamadart_native_backends': {
               'platforms': {
                 'windows-x64': ['vulkan'],
@@ -146,169 +160,50 @@ void main() {
               .where((asset) => asset.isCodeAsset)
               .map((asset) => asset.asCodeAsset)
               .toList(growable: false);
-
           final codeAssetIds = codeAssets.map((asset) => asset.id).toSet();
-          expect(codeAssetIds, contains('package:llamadart/llamadart'));
-
           final emittedNames = codeAssets
               .map((asset) => path.basename(asset.file!.toFilePath()))
               .toSet();
 
-          expect(emittedNames, contains('ggml-vulkan-windows-x64.dll'));
-          expect(emittedNames, contains('ggml-cpu-windows-x64.dll'));
-          expect(emittedNames, contains('llamadart-windows-x64.dll'));
-          expect(emittedNames, contains('llama-windows-x64.dll'));
-          expect(emittedNames, contains('ggml-windows-x64.dll'));
-          expect(emittedNames, contains('ggml-base-windows-x64.dll'));
+          expect(codeAssetIds, contains('package:llamadart/llamadart'));
+          expect(
+            emittedNames,
+            containsAll(const [
+              'ggml-vulkan-windows-x64.dll',
+              'ggml-cpu-windows-x64.dll',
+              'llamadart-windows-x64.dll',
+              'llama-windows-x64.dll',
+              'ggml-windows-x64.dll',
+              'ggml-base-windows-x64.dll',
+            ]),
+          );
           for (final library in _windowsLiteRtLibraries) {
-            expect(emittedNames, contains(library));
+            expect(
+              emittedNames.contains(library),
+              includesLiteRt,
+              reason: library,
+            );
           }
           for (final assetName in _windowsLiteRtAssetNames) {
-            expect(codeAssetIds, contains('package:llamadart/$assetName'));
+            expect(
+              codeAssetIds.contains('package:llamadart/$assetName'),
+              includesLiteRt,
+              reason: assetName,
+            );
           }
-          expect(emittedNames, isNot(contains('libLiteRt.dll')));
-          expect(emittedNames, isNot(contains('ggml-cuda-windows-x64.dll')));
-          expect(emittedNames, isNot(contains('cudart64_12.dll')));
-          expect(emittedNames, isNot(contains('cublas64_12.dll')));
-          expect(emittedNames, isNot(contains('cublaslt64_12.dll')));
+          for (final library in const [
+            'libLiteRt.dll',
+            'ggml-cuda-windows-x64.dll',
+            'cudart64_12.dll',
+            'cublas64_12.dll',
+            'cublaslt64_12.dll',
+          ]) {
+            expect(emittedNames, isNot(contains(library)));
+          }
         },
       );
-    },
-  );
-
-  test('build hook can emit both runtime families when requested', () async {
-    final userDefines = PackageUserDefines(
-      workspacePubspec: PackageUserDefinesSource(
-        defines: {
-          'llamadart_native_runtimes': ['both'],
-          'llamadart_native_backends': {
-            'platforms': {
-              'windows-x64': ['vulkan'],
-            },
-          },
-        },
-        basePath: Directory.current.uri,
-      ),
-    );
-
-    await project.testCodeBuildHook(
-      mainMethod: build_hook.main,
-      targetOS: OS.windows,
-      targetArchitecture: Architecture.x64,
-      userDefines: userDefines,
-      check: (input, output) {
-        final codeAssets = output.assets.encodedAssets
-            .where((asset) => asset.isCodeAsset)
-            .map((asset) => asset.asCodeAsset)
-            .toList(growable: false);
-
-        final codeAssetIds = codeAssets.map((asset) => asset.id).toSet();
-        final emittedNames = codeAssets
-            .map((asset) => path.basename(asset.file!.toFilePath()))
-            .toSet();
-
-        expect(codeAssetIds, contains('package:llamadart/llamadart'));
-        expect(emittedNames, contains('ggml-vulkan-windows-x64.dll'));
-        for (final library in _windowsLiteRtLibraries) {
-          expect(emittedNames, contains(library));
-        }
-        for (final assetName in _windowsLiteRtAssetNames) {
-          expect(codeAssetIds, contains('package:llamadart/$assetName'));
-        }
-      },
-    );
-  });
-
-  test('build hook can emit llama.cpp runtime without LiteRT-LM', () async {
-    final userDefines = PackageUserDefines(
-      workspacePubspec: PackageUserDefinesSource(
-        defines: {
-          'llamadart_native_runtimes': ['llama_cpp'],
-          'llamadart_native_backends': {
-            'platforms': {
-              'windows-x64': ['vulkan'],
-            },
-          },
-        },
-        basePath: Directory.current.uri,
-      ),
-    );
-
-    await project.testCodeBuildHook(
-      mainMethod: build_hook.main,
-      targetOS: OS.windows,
-      targetArchitecture: Architecture.x64,
-      userDefines: userDefines,
-      check: (input, output) {
-        final codeAssets = output.assets.encodedAssets
-            .where((asset) => asset.isCodeAsset)
-            .map((asset) => asset.asCodeAsset)
-            .toList(growable: false);
-
-        final codeAssetIds = codeAssets.map((asset) => asset.id).toSet();
-        final emittedNames = codeAssets
-            .map((asset) => path.basename(asset.file!.toFilePath()))
-            .toSet();
-
-        expect(codeAssetIds, contains('package:llamadart/llamadart'));
-        expect(emittedNames, contains('ggml-vulkan-windows-x64.dll'));
-        for (final library in _windowsLiteRtLibraries) {
-          expect(emittedNames, isNot(contains(library)));
-        }
-        for (final assetName in _windowsLiteRtAssetNames) {
-          expect(codeAssetIds, isNot(contains('package:llamadart/$assetName')));
-        }
-      },
-    );
-  });
-
-  test('build hook supports OS-level runtime selection', () async {
-    final userDefines = PackageUserDefines(
-      workspacePubspec: PackageUserDefinesSource(
-        defines: {
-          'llamadart_native_runtimes': {
-            'runtimes': ['llama_cpp', 'litert_lm'],
-            'platforms': {
-              'windows': ['llama_cpp'],
-            },
-          },
-          'llamadart_native_backends': {
-            'platforms': {
-              'windows-x64': ['vulkan'],
-            },
-          },
-        },
-        basePath: Directory.current.uri,
-      ),
-    );
-
-    await project.testCodeBuildHook(
-      mainMethod: build_hook.main,
-      targetOS: OS.windows,
-      targetArchitecture: Architecture.x64,
-      userDefines: userDefines,
-      check: (input, output) {
-        final codeAssets = output.assets.encodedAssets
-            .where((asset) => asset.isCodeAsset)
-            .map((asset) => asset.asCodeAsset)
-            .toList(growable: false);
-
-        final codeAssetIds = codeAssets.map((asset) => asset.id).toSet();
-        final emittedNames = codeAssets
-            .map((asset) => path.basename(asset.file!.toFilePath()))
-            .toSet();
-
-        expect(codeAssetIds, contains('package:llamadart/llamadart'));
-        expect(emittedNames, contains('ggml-vulkan-windows-x64.dll'));
-        for (final library in _windowsLiteRtLibraries) {
-          expect(emittedNames, isNot(contains(library)));
-        }
-        for (final assetName in _windowsLiteRtAssetNames) {
-          expect(codeAssetIds, isNot(contains('package:llamadart/$assetName')));
-        }
-      },
-    );
-  });
+    });
+  }
 
   test(
     'build hook refreshes stale windows cache from a verified cached archive',
