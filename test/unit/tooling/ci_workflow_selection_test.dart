@@ -162,6 +162,22 @@ void main() {
     },
   );
 
+  test('every path in the selector tool groups exists', () async {
+    final result = await Process.run(
+      Platform.isWindows ? 'python' : 'python3',
+      [
+        '-c',
+        'import json,runpy; m=runpy.run_path("tool/ci/select_jobs.py"); '
+            'print(json.dumps(sorted(m["TOOLS_LINUX_VM"] | m["TOOLS_MACOS_VM"] '
+            '| m["TOOLS_ALL_HOST_VM"] | m["BRIDGE_PIN_INPUTS"])))',
+      ],
+    );
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    final paths = (jsonDecode(result.stdout as String) as List).cast<String>();
+    expect(paths, isNotEmpty);
+    expect(paths.where((path) => !File(path).existsSync()), isEmpty);
+  });
+
   for (final workflow in ['native_release_digests', 'litert_lm_smoke']) {
     test('$workflow adds patch branches only to PR checks', () {
       final trigger = readWorkflow(workflow)['on'] as Map;
