@@ -309,6 +309,7 @@ modalities and speculative strategies before offering them.
   are trivial and accepted. UUID aliases use the same lexical rule as uuid, with
   uppercase hex allowed. Bounded arrays do not require items; their elements can
   be any JSON value. Negative integer maxima reject leading-zero JSON.
+  Grammar and parse count Unicode scalar values for string `minLength` and `maxLength` and reject unpaired UTF-16 surrogates.
   Integer bounds, compatible fixed tuples (`items: [...]` or `prefixItems`),
   additive allOf object merges and enum intersections are supported. Object
   merges ignore annotation-only components. AllOf primitive/nested/union

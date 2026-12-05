@@ -59,8 +59,15 @@ final _primitiveRules = <String, _BuiltinRule>{
   'array': _BuiltinRule('"[" space ( value ("," space value)* )? "]" space', [
     'value',
   ]),
+  // Diverge from upstream llama.cpp's `"u" [0-9a-fA-F]{4}` so JSON Schema
+  // minLength/maxLength count Unicode scalar values: a valid surrogate pair
+  // is one repetition and unpaired surrogate escapes are rejected.
   'char': _BuiltinRule(
-    r'[^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4})',
+    r'[^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" ('
+    r'[0-9a-cA-Ce-fE-F] [0-9a-fA-F]{3} | '
+    r'[dD] ([0-7] [0-9a-fA-F]{2} | '
+    r'[89abAB] [0-9a-fA-F]{2} "\\u" [dD] [c-fC-F] [0-9a-fA-F]{2})'
+    r'))',
     [],
   ),
   'string': _BuiltinRule(r'"\"" char* "\"" space', ['char']),

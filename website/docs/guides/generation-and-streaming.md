@@ -661,8 +661,11 @@ primitive types, objects with `properties`, `required`, and
 `additionalProperties`, arrays with `items` or fixed tuples,
 `enum`/`const`, local `$ref`, `anyOf`, `oneOf`, supported `allOf`, compiled
 `pattern`, integer bounds, the string formats above, `minLength`,
-`maxLength`, `minItems`, and `maxItems`. Arrays with bounds but no `items`
-accept any JSON element. Unsupported schemas fail before
+`maxLength`, `minItems`, and `maxItems`. The grammar and final-output validation
+count Unicode scalar values for `minLength` and `maxLength`. A literal astral
+character or its escaped surrogate pair counts as one. Both reject unpaired
+UTF-16 surrogates in strings with these constraints. Arrays with bounds but no
+`items` accept any JSON element. Unsupported schemas fail before
 generation. Annotations (`discriminator`, content metadata, `example`/`examples`, `$anchor`,
 `$id`, `$schema`, `$comment`, `deprecated`, `readOnly`, `writeOnly`, `title`,
 `description`, `default`) and unknown vocabulary, including `x-*` extensions,

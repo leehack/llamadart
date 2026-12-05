@@ -12,6 +12,44 @@ const _maxGroupDepth = 32;
 String _nestedGroups(int depth) => '^${'(' * depth}a${')' * depth}\$';
 
 void main() {
+  test('char accepts one escaped Unicode scalar value', () {
+    final grammar = JsonSchemaConverter.convert({'type': 'string'});
+    final recognizer = GbnfRecognizer(grammar);
+
+    for (final value in [
+      r'\u0000',
+      r'\uD7FF',
+      r'\ud7ff',
+      r'\uE000',
+      r'\ue000',
+      r'\uFFFF',
+      r'\uD800\uDC00',
+      r'\ud83d\ude00',
+      r'\uD83D\ude00',
+      r'\uDBFF\uDFFF',
+    ]) {
+      expect(recognizer.accepts(value, rule: 'char'), isTrue, reason: value);
+    }
+    for (final value in [
+      r'\uD800',
+      r'\uDC00',
+      r'\uD800a',
+      r'\uD800\uD800',
+      r'\uDC00\uD800',
+    ]) {
+      expect(recognizer.accepts(value, rule: 'char'), isFalse, reason: value);
+    }
+  });
+
+  test('string length supports exactly 2000 repetitions of char', () {
+    final grammar = JsonSchemaConverter.convert({
+      'type': 'string',
+      'minLength': 2000,
+      'maxLength': 2000,
+    });
+    expect(llamaCppRepetitionRejection(grammar), isNull);
+  });
+
   for (final bounds in <Map<String, dynamic>>[
     {'exclusiveMaximum': 0},
     {'maximum': -1},

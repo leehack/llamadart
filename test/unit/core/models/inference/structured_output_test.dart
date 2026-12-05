@@ -1,8 +1,217 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
 import 'package:test/test.dart';
+
+import '../../../../support/gbnf_recognizer.dart';
+
+bool _parseAccepts(Map<String, dynamic> schema, String json) {
+  final output = LlamaStructuredOutput<Object?>.jsonValueSchema(
+    schema: schema,
+    decoder: (value) => value,
+  );
+  try {
+    output.parse(json);
+    return true;
+  } on LlamaInferenceException {
+    return false;
+  }
+}
 
 void main() {
   group('LlamaStructuredOutput', () {
+    test(
+      'string length property: grammar and parse agree across Unicode alphabets',
+      () {
+        const alphabets = <(String, List<String>, bool)>[
+          ('ASCII', ['a', ' ', r'\"', r'\n', r'\\', r'\t'], true),
+          (
+            'BMP',
+            [
+              'é',
+              '한',
+              r'\u00e9',
+              r'\u00E9',
+              r'\u0000',
+              r'\uA000',
+              r'\ua000',
+              r'\uCFFF',
+              r'\ucfff',
+              r'\uD000',
+              r'\ud000',
+              r'\uD7FF',
+              r'\ud7ff',
+              r'\uE000',
+              r'\ue000',
+              r'\uFFFF',
+              r'\uffff',
+            ],
+            true,
+          ),
+          ('literal astral', ['😀', '𐐷', '\u{10000}', '\u{10FFFF}'], true),
+          (
+            'escaped pairs',
+            [
+              r'\uD83D\uDE00',
+              r'\ud83d\ude00',
+              r'\uD83D\ude00',
+              r'\ud83d\uDE00',
+              r'\uD800\uDC00',
+              r'\ud800\udc00',
+              r'\uD900\uDD00',
+              r'\uDA00\uDE00',
+              r'\uDBFF\uDFFF',
+              r'\udbff\udfff',
+            ],
+            true,
+          ),
+          (
+            'mixed valid',
+            ['a', 'é', r'\uD7FF', '😀', r'\uD83D\uDE00', r'\ud800\udc00'],
+            true,
+          ),
+          // Keep high-only and low-only separate so concatenation cannot form a
+          // valid high+low surrogate pair.
+          (
+            'lone-surrogate escapes (high)',
+            [r'\uD800', r'\ud800', r'\uD83D', r'\uDBFF', r'\udbff'],
+            false,
+          ),
+          (
+            'lone-surrogate escapes (low)',
+            [r'\uDC00', r'\udc00', r'\uDE00', r'\uDFFF', r'\udfff'],
+            false,
+          ),
+        ];
+
+        final mismatches = <String>[];
+        final grammarParseMismatches = <String, int>{};
+        for (final (label, alphabet, validAlphabet) in alphabets) {
+          final random = Random(20261205);
+          for (var i = 0; i < 60; i++) {
+            final a = random.nextInt(4);
+            final b = a + random.nextInt(4);
+            final shape = i % 3;
+            final schema = <String, dynamic>{
+              'type': 'string',
+              if (shape != 2) 'minLength': a,
+              if (shape != 1) 'maxLength': b,
+            };
+            final min = shape == 2 ? 0 : a;
+            final max = shape == 1 ? null : b;
+            final grammar = GbnfRecognizer(JsonSchemaConverter.convert(schema));
+            final lengths = <int>{
+              0,
+              if (a > 0) a - 1,
+              a,
+              a + 1,
+              if (b > 0) b - 1,
+              b,
+              b + 1,
+            };
+            for (final n in lengths) {
+              final json =
+                  '"${[for (var k = 0; k < n; k++) alphabet[random.nextInt(alphabet.length)]].join()}"';
+              final gOk = grammar.accepts(json);
+              final pOk = _parseAccepts(schema, json);
+              final expected =
+                  (n == 0 || validAlphabet) &&
+                  n >= min &&
+                  (max == null || n <= max);
+              if (gOk != pOk) {
+                grammarParseMismatches.update(
+                  label,
+                  (count) => count + 1,
+                  ifAbsent: () => 1,
+                );
+              }
+              if (gOk != pOk || gOk != expected || pOk != expected) {
+                mismatches.add(
+                  '[$label] $schema n=$n $json: grammar=$gOk parse=$pOk expected=$expected',
+                );
+              }
+            }
+          }
+        }
+
+        const mixedInvalid = [
+          r'"\uDC00\uD800"',
+          r'"\uD800a"',
+          r'"\uD800\u0061"',
+          r'"\uD800\uD7FF"',
+          r'"\uD800\uE000"',
+          r'"\uD800\uD800"',
+          r'"\uD83D\uDE00\uD800"',
+          r'"\uDC00\uD83D\uDE00"',
+        ];
+        for (final schema in const <Map<String, dynamic>>[
+          {'type': 'string'},
+          {'type': 'string', 'minLength': 1, 'maxLength': 4},
+        ]) {
+          final grammar = GbnfRecognizer(JsonSchemaConverter.convert(schema));
+          for (final json in mixedInvalid) {
+            if (grammar.accepts(json) || _parseAccepts(schema, json)) {
+              mismatches.add('[mixed-invalid] $schema $json accepted');
+            }
+          }
+        }
+
+        expect(
+          mismatches.take(12).toList(),
+          isEmpty,
+          reason:
+              '${mismatches.length} failures, '
+              'grammar/parse mismatches by alphabet: $grammarParseMismatches',
+        );
+      },
+    );
+
+    for (final (schema, json, accepted) in [
+      (
+        {'type': 'string', 'minLength': 1, 'maxLength': 1},
+        r'"\uD83D\uDE00"',
+        true,
+      ),
+      ({'type': 'string', 'minLength': 2}, r'"\uD83D\uDE00"', false),
+      ({'type': 'string'}, r'"\uD800"', false),
+      ({'type': 'string'}, r'"\uDFFF"', false),
+    ]) {
+      test('escaped string $json with $schema is accepted = $accepted', () {
+        final grammar = GbnfRecognizer(JsonSchemaConverter.convert(schema));
+        expect(grammar.accepts(json), accepted);
+        expect(_parseAccepts(schema, json), accepted);
+      });
+    }
+
+    for (final (bound, value, accepted) in [
+      ('maxLength', '😀a', true),
+      ('maxLength', '😀ab', false),
+      ('minLength', '😀a', true),
+      ('minLength', '😀', false),
+    ]) {
+      test('astral string length: $bound accepts $value = $accepted', () {
+        final schema = {'type': 'string', bound: 2};
+        final output = LlamaStructuredOutput<Object?>.jsonValueSchema(
+          schema: schema,
+          decoder: (json) => json,
+        );
+        final grammar = GbnfRecognizer(JsonSchemaConverter.convert(schema));
+        final json = jsonEncode(value);
+
+        expect(grammar.accepts(json), accepted);
+        if (accepted) {
+          expect(output.parse(json), value);
+        } else {
+          expect(
+            () => output.parse(json),
+            throwsA(isA<LlamaInferenceException>()),
+          );
+        }
+      });
+    }
+
     test('builds responseFormat and decodes typed object output', () {
       final output = LlamaStructuredOutput<_Contact>.jsonSchema(
         name: 'contact',
