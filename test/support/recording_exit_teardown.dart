@@ -115,6 +115,9 @@ final class RecordingExitTeardown {
   /// Token count of the batch of each `llama_dart_decode` so far.
   final List<int> decodedTokens = <int>[];
 
+  /// The output index requested by each guarded sample.
+  final List<int> sampledIndices = <int>[];
+
   /// Whether to snapshot explicit token/sequence rows for reranking tests.
   final bool recordTokenRows;
 
@@ -160,6 +163,7 @@ final class RecordingExitTeardown {
   void clearCalls() {
     calls.clear();
     decodedTokens.clear();
+    sampledIndices.clear();
   }
 
   int _eval(
@@ -272,6 +276,7 @@ final class RecordingExitTeardown {
       if (_proceeds('llama_dart_synchronize')) real.synchronize(ctx);
     },
     samplerSample: (sampler, ctx, index) {
+      sampledIndices.add(index);
       if (!_proceeds('llama_dart_sampler_sample')) return LLAMA_TOKEN_NULL;
       return real.samplerSample(sampler, ctx, index);
     },

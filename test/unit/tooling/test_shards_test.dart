@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import '../../../tool/ci/test_shards.dart';
+import '../../support/dart_script_snapshot.dart';
 
 void main() {
   group('markdown-free lane', () {
@@ -501,11 +502,17 @@ void main() => test('renders', () {});
   });
 
   group('command line', () {
+    late String script;
+    setUpAll(
+      () async => script = await compileDartScript('tool/ci/test_shards.dart'),
+    );
+
     Future<ProcessResult> run(
       List<String> arguments, {
       Map<String, String> environment = const {},
     }) => Process.run(Platform.resolvedExecutable, [
-      'tool/ci/test_shards.dart',
+      '--disable-dart-dev',
+      script,
       ...arguments,
     ], environment: environment);
 
@@ -545,7 +552,8 @@ void main() => test('renders', () {});
 
     test('hosts-json evaluates real repo suites from stdin', () async {
       final process = await Process.start(Platform.resolvedExecutable, [
-        'tool/ci/test_shards.dart',
+        '--disable-dart-dev',
+        script,
         'hosts-json',
       ]);
       process.stdin.write(
@@ -578,7 +586,8 @@ void main() => test('renders', () {});
         'hosts-json rejects malformed or missing input: $badInput',
         () async {
           final process = await Process.start(Platform.resolvedExecutable, [
-            'tool/ci/test_shards.dart',
+            '--disable-dart-dev',
+            script,
             'hosts-json',
           ]);
           process.stdin.write(badInput);

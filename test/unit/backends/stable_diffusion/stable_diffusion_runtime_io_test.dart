@@ -14,6 +14,7 @@ import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/hook/native_bundle_config.dart';
 import 'package:llamadart/src/platform/io/ios_simulator.dart';
 
+import '../../../support/dart_script_snapshot.dart';
 import '../../../support/fake_stable_diffusion_runtime.dart';
 
 const _dotProductCpuInfo =
@@ -592,7 +593,7 @@ void main() {
       );
     });
 
-    test('reads FLUTTER_TEST from the process by default', () {
+    test('reads FLUTTER_TEST from the process by default', () async {
       final dir = Directory.systemTemp.createTempSync('sd_flutter_test_host_');
       addTearDown(() => dir.deleteSync(recursive: true));
       final script = File('${dir.path}/load_failure.dart')
@@ -606,12 +607,12 @@ void main() {
   ).message);
 }
 ''');
-      final packages = File('.dart_tool/package_config.json').absolute.path;
+      final snapshot = await compileDartScript(script.path);
 
-      String messageWith(String flutterTest) {
-        final result = Process.runSync(
+      Future<String> messageWith(String flutterTest) async {
+        final result = await Process.run(
           Platform.resolvedExecutable,
-          ['--packages=$packages', script.path],
+          [snapshot],
           environment: {'FLUTTER_TEST': flutterTest},
         );
         expect(result.exitCode, 0, reason: '${result.stderr}');
@@ -619,11 +620,11 @@ void main() {
       }
 
       expect(
-        messageWith('true'),
+        await messageWith('true'),
         contains('not linked into the flutter test host on ios-arm64'),
       );
       expect(
-        messageWith('false'),
+        await messageWith('false'),
         contains('not linked into the process on ios-arm64'),
       );
     });

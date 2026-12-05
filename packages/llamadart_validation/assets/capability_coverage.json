@@ -410,7 +410,7 @@
       ],
       "exemption": {
         "id": "configuration-and-diagnostics",
-        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Model-free VM and Chrome tests exercise rawGenerationUsage and TextGenerationCompletion.usage, including clean backend completion, cancellation and failure. Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
+        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Model-free VM and Chrome tests exercise rawGenerationUsage and TextGenerationCompletion.usage, including clean backend completion, cancellation and failure. Native LiteRT-LM usage ABI, worker transport and Web refusal are covered by compiled fixtures and VM/Chrome tests (https://github.com/leehack/llamadart/issues/2349). Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
         "issue": "https://github.com/leehack/llamadart/issues/1196"
       }
     },
@@ -499,7 +499,7 @@
       ],
       "exemption": {
         "id": "ignore-eos",
-        "reason": "Native llama.cpp ignoreEos has no sampler_controls case: Stories15M, the pack's model, does not reliably emit an end-of-generation token. The local-only Qwen3.5 test test/integration/core/engine/qwen35_ignore_eos_test.dart checks a reply that stops early without it and runs to maxTokens with it, under n-gram speculation too, and the rejection of response-format and tool grammars; a synthetic GGUF with EOS, EOT and EOM checks in CI that all three are biased, that sampling which ends early without the option runs to maxTokens with it, and that eager and lazy grammars are refused before any decode; Stories15M CI tests check the capability report and the grammar refusal, and VM/Chrome unit tests the WebGPU and LiteRT-LM refusals. No device or Web qualification is implied.",
+        "reason": "Native llama.cpp ignoreEos has no sampler_controls case: Stories15M, the pack's model, does not reliably emit an end-of-generation token. The local-only Qwen3.5 test test/integration/core/engine/qwen35_ignore_eos_test.dart checks a reply that stops early without it and runs to maxTokens with it, under n-gram speculation too, and the rejection of response-format and tool grammars. The local-only test/integration/core/engine/speculative_draft_bias_test.dart checks draft-side ignoreEos and logitBias; a synthetic GGUF with EOS, EOT and EOM checks in CI that all three are biased, that sampling which ends early without the option runs to maxTokens with it, and that eager and lazy grammars are refused before any decode; Stories15M CI tests check the capability report and the grammar refusal, and VM/Chrome unit tests the WebGPU and LiteRT-LM refusals. No device or Web qualification is implied.",
         "issue": "https://github.com/leehack/llamadart/issues/2199"
       }
     },
@@ -557,7 +557,7 @@
       "exemption": {
         "id": "native-large-vocab-strict-grammar-shortlist",
         "issue": "https://github.com/leehack/llamadart/issues/2444",
-        "reason": "Model-free native tests cover routing from llama_dart_sampler_init_grammar_top_k_p to llama_dart_sampler_init_grammar_top_k and raw grammar, including thinkingBudget and raw-distribution topLogprobs (#2580, #2658). The local CPU gemma4-grammar-sampling row checks Gemma 4 seeded parity against raw grammar and measures latency. Neither structured_output (S01–S08) nor sampler_controls (32k-vocabulary Stories15M) exercises this route. Physical Pixel 11 Pro XL 5-pair A/B qualification remains open on #2444."
+        "reason": "Model-free native tests cover routing from llama_dart_sampler_init_grammar_top_k_p to llama_dart_sampler_init_grammar_top_k and raw grammar, including thinkingBudget and raw-distribution topLogprobs (#2580, #2658). The local CPU gemma4-grammar-sampling row checks seeded parity against raw grammar and measures latency on Gemma 4 and below the former vocabulary floor. Neither structured_output (S01–S08) nor sampler_controls (32k-vocabulary Stories15M) compares the native fast path against raw grammar. Physical Pixel 11 Pro XL 5-pair A/B qualification remains open on #2444."
       }
     },
     {
@@ -978,7 +978,7 @@
       "exemption": {
         "id": "llama-cpp-hexagon-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2553",
-        "reason": "Host tests cover the published v1.1.0-6 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. The resolver verifies both extracted libraries' SHA-256 digests (libllamadart.so and libggml-hexagon.so) before loading the Hexagon sidecar (#2626). Locator tests cover the restored missingHostModule diagnostic (#2636) and a symlinked primary library (#2645). Release Flutter device runs observed CPU and HTP0 generation with Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75 and Galaxy S25 Ultra SM8750/v79, and typed refusal on Tensor G4. Forced C process exit can produce fatal signals. Broader model coverage, a versioned validation pack, and crash-free teardown remain open."
+        "reason": "Host tests cover the published v1.1.1-1 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. The resolver verifies both extracted libraries' SHA-256 digests (libllamadart.so and libggml-hexagon.so) before loading the Hexagon sidecar (#2626). Locator tests cover the restored missingHostModule diagnostic (#2636) and a symlinked primary library (#2645). Release Flutter device runs on the earlier v1.1.0-6 sidecar observed CPU and HTP0 generation with Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75 and Galaxy S25 Ultra SM8750/v79, and typed refusal on Tensor G4. Forced C process exit can produce fatal signals. Broader model coverage, a versioned validation pack, and crash-free teardown remain open."
       }
     },
     {

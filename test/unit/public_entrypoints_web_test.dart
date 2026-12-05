@@ -28,11 +28,6 @@ void main() {
     expect(backend.probeLinuxVulkanUnavailableReason(), isNull);
   });
 
-  test('the app and backend entrypoints import on Web', () {
-    expect(app.LlamaEngine, isNotNull);
-    expect(backend.LlamaBackend, isNotNull);
-  });
-
   test('the llama.cpp bindings entrypoint selects the throwing stubs', () {
     expect(bindings.llama_backend_init, throwsUnsupportedError);
     expect(bindings.llama_backend_free, throwsUnsupportedError);

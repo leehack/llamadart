@@ -600,7 +600,6 @@ class SelectionTest(unittest.TestCase):
             },
             # Operator steps are tested as rendered commands and help text.
             'tool/testing/run_local_e2e.dart': {
-                basic + 'test/fixtures/split_local_checkpoint.py',
                 basic + 'test/image_exit_teardown_e2e_test.dart',
             },
         }
