@@ -202,7 +202,7 @@ KV-cache tensors. Operator-level GPU placement was unmeasured.
 
 LiteRT-LM `ComputeDevice.auto` tries GPU first with automatic CPU fallback on
 Android. The policy is under review in
-[#2453](https://github.com/leehack/llamadart/issues/2453).
+[#2400](https://github.com/leehack/llamadart/issues/2400).
 
 - Keep `auto` when the first token after model load is the priority. Warm
   native TTFT was 34–59% lower on GPU, with reductions of 59% on Pixel 11,
