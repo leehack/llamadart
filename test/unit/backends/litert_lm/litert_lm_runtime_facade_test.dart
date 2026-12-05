@@ -13,6 +13,9 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/core/speech/litert_lm_speech_to_text_driver_io.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+import '../../../support/suite_system_temp.dart';
+
 LiteRtLmRuntimeClientContract _stagedSpeech(String? path) =>
     LiteRtLmLegacyServiceClient(
       createLiteRtLmSelectedRuntimeClient(
@@ -31,9 +34,15 @@ LiteRtLmRuntimeClientContract _stagedOldMacSpeech(String? path) =>
     );
 
 void main() {
+  useSuiteSystemTemp();
+
   late Directory directory;
+  late String validationProbe;
   final paths = <String, String>{};
   setUpAll(() async {
+    validationProbe = await compileDartScript(
+      'test/fixtures/litert_lm/facade_validation_probe.dart',
+    );
     directory = await Directory.systemTemp.createTemp('litert_selected_');
     for (final entry in {
       'legacy': 'c_api_legacy_service.c',
@@ -98,12 +107,7 @@ void main() {
         }
         final result = await Process.run(
           Platform.resolvedExecutable,
-          [
-            '--packages=.dart_tool/package_config.json',
-            'test/fixtures/litert_lm/facade_validation_probe.dart',
-            mode,
-            primary,
-          ],
+          [validationProbe, mode, primary],
           environment: {'LLAMADART_LITERT_LM_LIB_DIR': libraryDir.path},
         );
         final output = '${result.stderr}';
@@ -140,11 +144,7 @@ void main() {
       }
       final result = await Process.run(
         Platform.resolvedExecutable,
-        [
-          '--packages=.dart_tool/package_config.json',
-          'test/fixtures/litert_lm/facade_validation_probe.dart',
-          'npu-probe',
-        ],
+        [validationProbe, 'npu-probe'],
         environment: {'LLAMADART_LITERT_LM_LIB_DIR': libraryDir.path},
       );
       final output = '${result.stderr}';
