@@ -8,11 +8,11 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
-import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker.dart';
-import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
@@ -44,16 +44,25 @@ void main() {
   late List<String> calls;
   late int Function(Pointer<llama_context> ctx, llama_batch batch) decode;
 
-  setUp(() {
+  late bool simulateBackendDelay;
+
+  setUpAll(() {
     dir = Directory.systemTemp.createTempSync('llamadart_decode_timing_');
+    addTearDown(() => dir.deleteSync(recursive: true));
     writeSyntheticLlamaGguf('${dir.path}/model.gguf');
+  });
+
+  setUp(() {
+    simulateBackendDelay = true;
     calls = [];
     final clock = Stopwatch()..start();
     var busyUntil = 0;
     decode = (ctx, batch) {
       calls.add('decode');
       final status = llama_decode(ctx, batch);
-      busyUntil = clock.elapsedMicroseconds + _backendMicros;
+      if (simulateBackendDelay) {
+        busyUntil = clock.elapsedMicroseconds + _backendMicros;
+      }
       return status;
     };
     service = LlamaCppService(
@@ -72,14 +81,17 @@ void main() {
 
   tearDown(() {
     service.dispose();
-    dir.deleteSync(recursive: true);
   });
 
-  Future<void> generate(String prompt, {List<LlamaContentPart>? parts}) async {
+  Future<void> generate(
+    String prompt, {
+    List<LlamaContentPart>? parts,
+    GenerationParams params = _greedy,
+  }) async {
     final cancel = calloc<Int8>();
     try {
       await service
-          .generate(context, prompt, _greedy, cancel.address, parts: parts)
+          .generate(context, prompt, params, cancel.address, parts: parts)
           .drain<void>();
     } finally {
       calloc.free(cancel);
@@ -109,7 +121,9 @@ void main() {
     test(
       'validation failure clears previous llama.cpp counters ($name)',
       () async {
-        await generate('ab');
+        simulateBackendDelay = false;
+        final shortGeneration = _greedy.copyWith(maxTokens: 1);
+        await generate('ab', params: shortGeneration);
         expect(service.getPerformanceContext(context), isNotNull);
         final cancel = calloc<Int8>();
         try {
@@ -139,7 +153,7 @@ void main() {
         handshake.close();
         addTearDown(backend.dispose);
         expect(await backend.getPerformanceContext(context), isNull);
-        await generate('ab');
+        await generate('ab', params: shortGeneration);
         expect(service.getPerformanceContext(context), isNotNull);
         expect(await backend.getPerformanceContext(context), isNotNull);
       },
