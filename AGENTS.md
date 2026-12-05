@@ -7,7 +7,7 @@ leaves out.
 
 ```bash
 dart run tool/prepare_workspace.dart
-python3 tool/ci/check_format.py
+dart tool/ci/check_format.dart
 dart analyze   # CI's Pana step also fails on any info in lib/
 dart run tool/testing/check_platform_boundaries.dart
 dart test -p vm -j 1 --exclude-tags local-only

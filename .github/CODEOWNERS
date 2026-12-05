@@ -100,7 +100,8 @@ test/unit/tooling/hf_space_deploy_test.dart @leehack
 test/ci/test_deploy_guard.py @leehack
 tool/ci/select_jobs.py @leehack
 tool/ci/rerun_unacquired_jobs.py @leehack
-tool/ci/check_format.py @leehack
+tool/ci/check_format.dart @leehack
+/test/unit/tooling/check_format_test.dart @leehack
 tool/ci/native_test_timing.dart @leehack
 tool/ci/test_shards.dart @leehack
 tool/ci/test_shard_weights.json @leehack

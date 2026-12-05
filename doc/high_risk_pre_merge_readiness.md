@@ -155,15 +155,7 @@ directly, each only with its paired script in `production_refs` and a
 | `tool/native/test_sync_native_headers_and_bindings.py` | `tool/native/sync_native_headers_and_bindings.sh` |
 | `tool/native/test_sync_native_release_pins.py` | `tool/native/sync_native_release_pins.py` |
 | `tool/native/test_sync_stable_diffusion_bindings.py` | `tool/native/sync_stable_diffusion_bindings.py` |
-| `test/ci/test_check_format.py` | `tool/ci/check_format.py` |
 | `test/ci/test_nonpublishing_auth_probe.py` | `tool/release/nonpublishing_auth_probe.py` |
-
-The formatter suite has no script entrypoint, and `test/` is not a Python
-package. Its command must be exactly
-`python3 -B -m unittest discover -s test/ci -p test_check_format.py`
-(with `-B` optionally omitted). Running its file directly does not execute
-assertions; dotted module invocation may resolve Python's standard-library
-`test` package. Neither is formatter evidence.
 
 Every other path rule, case/snippet and causal-control obligation applies. Other
 Python files are rejected regardless of name or extension. Everything under
