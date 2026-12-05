@@ -1141,9 +1141,8 @@ when applicable credit cannot be verified.
   Without them `vulkaninfo` finds no NVIDIA device and llama.cpp silently runs
   on CPU.
 - Container link checks for the CUDA and HIP modules:
-  `docker/validation/Dockerfile.cuda-linkcheck`,
-  `docker/validation/Dockerfile.hip-linkcheck`, and
-  `scripts/check_native_link_deps.sh <native-lib-dir> <lib-name> [<lib-name> ...]`.
+  `docker/validation/Dockerfile.cuda-linkcheck` and
+  `docker/validation/Dockerfile.hip-linkcheck`.
 
 ## Recovery and evidence
 
