@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/core/cache_policy.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
+import 'package:path/path.dart' as p;
 
 /// Result returned by [runLocalE2e].
 class LocalE2eResult {
@@ -21,6 +22,7 @@ class LocalE2eResult {
 enum LocalE2eScenarioGroup {
   dartLocalOnly('Dart local-only'),
   flutterDevice('Flutter device'),
+  androidDevice('Android instrumentation'),
   webSmoke('Web smoke');
 
   const LocalE2eScenarioGroup(this.label);
@@ -136,6 +138,7 @@ class LocalE2eRunContext {
     required this.port,
     required this.python,
     required this.modelPath,
+    this.kitPath,
     required this.tokenizerPath,
     required this.modelPreset,
     required this.draftModelPath,
@@ -178,6 +181,7 @@ class LocalE2eRunContext {
   final int port;
   final String python;
   final String? modelPath;
+  final String? kitPath;
   final String? tokenizerPath;
   final String modelPreset;
   final String? draftModelPath;
@@ -270,6 +274,8 @@ class LocalE2eScenario {
   }
 }
 
+const _tensorG6NpuScenario = 'android-litert-npu-tensor-g6';
+const _tensorG6NpuProfile = 'npu-tensor-g6';
 const _safariCacheWarmReload = 'web-safari-cache-warm-reload';
 
 const String _chatAppMacOsBundleId = 'com.example.llamaDartChatExample';
@@ -300,6 +306,136 @@ LocalE2eCommandStep _prepareValidationPackage(LocalE2eRunContext context) =>
       arguments: const ['pub', 'get'],
       description: 'Prepare private suite',
     );
+
+List<LocalE2eCommandStep> _tensorG6NpuSteps(LocalE2eRunContext context) {
+  final profile =
+      jsonDecode(
+            File(
+              p.join(
+                context.projectRoot,
+                'packages/llamadart_validation/assets/profiles',
+                '$_tensorG6NpuProfile.json',
+              ),
+            ).readAsStringSync(),
+          )
+          as Map;
+  final model = profile['model'] as Map;
+  final modelPath = context.modelPath ?? '<local-${model['filename']}>';
+  final kitPath = context.kitPath ?? '<audited-tensor-g6-kit>';
+  final serial = context.device == 'macos' ? '<adb-serial>' : context.device;
+  const cli = 'tool/testing/validation.dart';
+  const bundle = '.dart_tool/validation/tensor-g6-bundle';
+  const packageId = 'com.example.llamadart_chat_example';
+  const deviceModel = '/data/local/tmp/llamadart-validation-model.litertlm';
+  LocalE2eCommandStep command(
+    String executable,
+    List<String> arguments,
+    String description,
+  ) => LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: executable,
+    arguments: arguments,
+    description: description,
+  );
+  LocalE2eCommandStep adb(List<String> arguments, String description) =>
+      command('adb', ['-s', serial, ...arguments], description);
+  return [
+    command(
+      'dart',
+      [
+        'run',
+        cli,
+        'npu-preflight',
+        '--profile',
+        _tensorG6NpuProfile,
+        '--model',
+        modelPath,
+        '--kit',
+        kitPath,
+      ],
+      'Verify locked inputs; continue only with inputs_verified: true (exit 1 is expected)',
+    ),
+    command(
+      'dart',
+      [
+        'run',
+        cli,
+        'build',
+        '--target',
+        'android',
+        '--profile',
+        _tensorG6NpuProfile,
+        '--model',
+        modelPath,
+        '--kit',
+        kitPath,
+        '--out',
+        bundle,
+      ],
+      'Build the matched APK pair and verified model sidecar in a new directory',
+    ),
+    adb(['install', '-r', '$bundle/app.apk'], 'Install the validation app'),
+    adb([
+      'install',
+      '-r',
+      '-t',
+      '$bundle/test.apk',
+    ], 'Install its instrumentation'),
+    adb([
+      'push',
+      '$bundle/staged-model.litertlm',
+      deviceModel,
+    ], 'Stage the verified sidecar for the instrumentation process'),
+    adb(
+      [
+        'shell',
+        'am',
+        'instrument',
+        '-w',
+        '-r',
+        '-e',
+        'class',
+        '$packageId.MainActivityTest',
+        '-e',
+        'validationStageModelName',
+        model['filename'] as String,
+        '-e',
+        'validationStageModelSha256',
+        model['sha256'] as String,
+        '-e',
+        'validationStageModelBytes',
+        '${model['bytes']}',
+        '$packageId.test/androidx.test.runner.AndroidJUnitRunner',
+      ],
+      'Run public API validation with an 18-minute test timeout and record the run ID',
+    ),
+    adb(
+      [
+        'pull',
+        '/sdcard/Android/data/$packageId/files/validation/runs/<run-id>',
+        '$bundle/journal',
+      ],
+      'Collect the exact run journal; replace <run-id> with the new device run ID',
+    ),
+    adb([
+      'shell',
+      'rm',
+      '-f',
+      deviceModel,
+    ], 'Remove the shell staging copy, including after a failed run'),
+    adb(
+      [
+        'shell',
+        'run-as',
+        packageId,
+        'rm',
+        '-rf',
+        "files/validation/models/${model['sha256']}",
+      ],
+      'Remove this profile’s private staged copies, including after a failed run',
+    ),
+  ];
+}
 
 List<LocalE2eCommandStep> _webRealModelSmokeSteps(
   LocalE2eRunContext context,
@@ -639,6 +775,14 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description: 'Embedded NPU model/library integrity checks',
         ),
       ],
+    ),
+    LocalE2eScenario(
+      name: _tensorG6NpuScenario,
+      group: LocalE2eScenarioGroup.androidDevice,
+      description:
+          'Print local Tensor G6 NPU instrumentation, sidecar and journal commands.',
+      requiresDevice: true,
+      stepsBuilder: _tensorG6NpuSteps,
     ),
     LocalE2eScenario(
       name: 'root-template-e2e',
@@ -3896,6 +4040,15 @@ Future<LocalE2eResult> runLocalE2e(
           'Unknown local E2E scenario: $scenarioName\nUse --list to inspect scenarios.\n',
     );
   }
+  if (scenario.name == _tensorG6NpuScenario && !parsed.dryRun) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          'Use --dry-run with --device <adb-serial>, --model-path <locked-model> '
+          'and --kit <audited-kit> to print the local Tensor G6 procedure. '
+          'Run the printed commands on an API 37+ Tensor G6 device.\n',
+    );
+  }
   if (scenario.name == 'openvino-npu-smoke' && !parsed.dryRun) {
     if (!Platform.isLinux || Abi.current() != Abi.linuxX64) {
       return const LocalE2eResult(
@@ -4704,6 +4857,7 @@ Future<LocalE2eResult> runLocalE2e(
     port: parsed.port,
     python: parsed.pythonProvided ? parsed.python : _defaultPython(root),
     modelPath: parsed.modelPath,
+    kitPath: parsed.kitPath,
     tokenizerPath: parsed.tokenizerPath,
     modelPreset: parsed.modelPreset,
     draftModelPath: parsed.draftModelPath,
@@ -4930,7 +5084,8 @@ Options:
   --device <device>              Flutter device id for device scenarios (default: macos).
   --port <port>                  Local web server port (default: 7358).
   --python <path>                Python executable for helper scripts (default: repo Playwright venv, then python3).
-  --model-path <path>            Local model path for Dart local-only model scenarios.
+  --model-path <path>            Local model path for local model scenarios.
+  --kit <directory>              Audited dispatcher kit for the Tensor G6 dry-run recipe.
   --tokenizer-path <path>        Local tokenizer JSON path for dedicated ASR scenarios.
   --model-preset <name>          Dedicated ASR preset (default: moonshine-tiny), or voxtral|lfm3|qwen for macos-mic-asr.
   --draft-model-path <path>      Optional draft GGUF model path for llama.cpp speculative benchmark.
@@ -5073,6 +5228,7 @@ class _ParsedArgs {
     this.tlsKey,
     this.scenario,
     this.modelPath,
+    this.kitPath,
     this.tokenizerPath,
     this.draftModelPath,
     this.mmprojPath,
@@ -5101,6 +5257,7 @@ class _ParsedArgs {
   final String python;
   final bool pythonProvided;
   final String? modelPath;
+  final String? kitPath;
   final String? tokenizerPath;
   final String modelPreset;
   final String? draftModelPath;
@@ -5164,6 +5321,7 @@ class _ParsedArgs {
     var modelPreset = 'moonshine-tiny';
     String? scenario;
     String? modelPath;
+    String? kitPath;
     String? tokenizerPath;
     String? draftModelPath;
     String? mmprojPath;
@@ -5214,6 +5372,8 @@ class _ParsedArgs {
           pythonProvided = true;
         case '--model-path':
           modelPath = _readValue(args, ++index, arg);
+        case '--kit':
+          kitPath = _readValue(args, ++index, arg);
         case '--tokenizer-path':
           tokenizerPath = _readValue(args, ++index, arg);
         case '--model-preset':
@@ -5283,6 +5443,7 @@ class _ParsedArgs {
       python: python,
       pythonProvided: pythonProvided,
       modelPath: modelPath,
+      kitPath: kitPath,
       tokenizerPath: tokenizerPath,
       modelPreset: modelPreset,
       draftModelPath: draftModelPath,

@@ -887,6 +887,11 @@ When an agent creates or updates a PR:
 The executable quick suite and provider commands are documented in the
 [cross-platform validation runbook](cross_platform_validation.md). Discover the
 model-free `validation-harness` and opt-in `validation-model-core` matrix rows.
+The `android-litert-npu-tensor-g6` row prints the local APK pair, verified model
+sidecar, instrumentation, journal collection and cleanup commands with
+`--dry-run`. It uses the private chat-app harness. The device pass and
+staged-model integrity control are tracked in the [Tensor G6
+runbook](cross_platform_validation.md#tensor-g6-placement-validation).
 Use `validation-multimodal-chat` for the locked native CPU Gemma 4 image/audio
 pack. The [runbook](cross_platform_validation.md#catalog-17-multimodal-chat)
 records the scenario arguments and evidence scope.
