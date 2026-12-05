@@ -283,6 +283,110 @@ void main() {
   );
 
   test(
+    'a sampler failure leaves the co-batched and queued requests running',
+    () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      final serialContext = service.createContext(
+        model,
+        _cpu.copyWith(maxParallelSequences: 2, kvUnified: false),
+      );
+      final worker = await _Worker.start(service);
+      final serial = <List<int>>[];
+      for (final prompt in _prompts.skip(1)) {
+        final reply = worker.generate(serialContext, prompt);
+        await reply.done;
+        serial.add(reply.bytes);
+      }
+
+      final a = worker.generate(context, _prompts[0]);
+      final b = worker.generate(context, _prompts[1]);
+      await Future.wait([a.firstToken, b.firstToken]);
+      final embedding = worker.request(
+        (port) => EmbedRequest(context, 'An embedding', true, port),
+        event: 'embedding',
+      );
+      final queued = worker.generate(context, _prompts[2]);
+      expect(
+        await worker.request(
+          (port) => TokenizeRequest(model, 'sync', true, port),
+        ),
+        isA<TokenizeResponse>(),
+      );
+
+      var failed = false;
+      recorder.fail = (call) {
+        if (failed ||
+            call != 'llama_dart_sampler_sample' ||
+            recorder.decodedSequenceIds.last.length != 2 ||
+            recorder.sampledIndices.last != 0) {
+          return false;
+        }
+        failed = true;
+        return true;
+      };
+      final error = await a.terminal;
+      expect(failed, isTrue);
+      expect(
+        error,
+        isA<ErrorResponse>()
+            .having((error) => error.kind, 'kind', WorkerErrorKind.inference)
+            .having(
+              (error) => error.message,
+              'message',
+              contains('LLAMA_TOKEN_NULL'),
+            ),
+      );
+      await Future.wait([b.done, queued.done]);
+      expect(await embedding, isA<EmbedResponse>());
+      expect(
+        worker.events,
+        containsAllInOrder(['d done', 'embedding', 'e token']),
+      );
+      expect([b.bytes, queued.bytes], serial);
+    },
+  );
+
+  test('a completion callback failure only fails its own generation', () async {
+    final context = service.createParallelContext(model, _cpu, 2);
+    final inbox = ReceivePort();
+    final cancel = calloc<Int8>(2);
+    addTearDown(() {
+      inbox.close();
+      calloc.free(cancel);
+    });
+    final failure = LlamaInferenceException('Completion failed.');
+    final a = service.generateParallel(
+      GenerateRequest(
+        context,
+        _prompts[0],
+        _greedy.copyWith(maxTokens: 2),
+        cancel.address,
+        inbox.sendPort,
+      ),
+      onLimit: (_) {},
+      onTokenLogprobs: (_) {},
+      onUsage: (_) => throw failure,
+    );
+    final b = service.generateParallel(
+      GenerateRequest(
+        context,
+        _prompts[1],
+        _greedy,
+        cancel.address + 1,
+        inbox.sendPort,
+      ),
+      onLimit: (_) {},
+      onTokenLogprobs: (_) {},
+      onUsage: (usage) => expect(usage.completionTokens, _greedy.maxTokens),
+    );
+    await Future.wait([
+      expectLater(a.toList(), throwsA(same(failure))),
+      expectLater(b.toList(), completion(isNotEmpty)),
+    ]);
+    expect(recorder.decodedSequenceIds, contains(orderedEquals([0, 1])));
+  });
+
+  test(
     'caught decode failure ends all streams and makes the context free-only',
     () async {
       final context = service.createParallelContext(model, _cpu, 2);
@@ -290,6 +394,10 @@ void main() {
       final a = worker.generate(context, 'Once upon a time');
       final b = worker.generate(context, 'In a forest');
       await Future.wait([a.firstToken, b.firstToken]);
+      final embedding = worker.request(
+        (port) => EmbedRequest(context, 'An embedding', true, port),
+      );
+      final queued = worker.generate(context, 'The next day');
       recorder.fail = (call) {
         if (call != 'llama_dart_decode') return false;
         barrier.catchException('co-batch decode failed');
@@ -309,14 +417,14 @@ void main() {
               ),
         ),
       );
+      final unusable = isA<ErrorResponse>()
+          .having((error) => error.kind, 'kind', WorkerErrorKind.state)
+          .having((error) => error.message, 'message', contains('unusable'));
+      expect(await embedding, unusable);
+      expect(await queued.terminal, unusable);
       final callsBefore = recorder.calls.length;
       final next = worker.generate(context, 'Another prompt');
-      expect(
-        await next.terminal,
-        isA<ErrorResponse>()
-            .having((error) => error.kind, 'kind', WorkerErrorKind.state)
-            .having((error) => error.message, 'message', contains('unusable')),
-      );
+      expect(await next.terminal, unusable);
       expect(recorder.calls.length, callsBefore);
 
       expect(
