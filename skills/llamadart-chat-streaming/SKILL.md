@@ -42,9 +42,9 @@ modalities and speculative strategies before offering them.
   none/parsing-disabled output stays literal.
 
 - Pick the entry point by who owns history:
-  - `ChatSession.create(parts)` for multi-turn chat. It applies the system
-    prompt, appends user and assistant turns, and trims the oldest turns to fit
-    `maxContextTokens` (default: the loaded context size).
+  - `ChatSession.create(parts)` applies the system prompt, appends both turns
+    and trims history to `maxContextTokens` (default: `engine.getContextSize()`).
+    With partitioned llama.cpp KV, the default is the native per-sequence size.
   - `engine.create(messages)` when the app owns the transcript (servers,
     one-shot tasks, edited or persisted histories). Pass the full message list
     every call and append the assistant reply yourself.

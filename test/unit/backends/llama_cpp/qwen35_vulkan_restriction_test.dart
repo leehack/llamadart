@@ -192,7 +192,10 @@ void main() {
         );
         final contexts = _private<Map>(h.service, '_contexts');
         final wrapper = contexts[context];
-        final before = reflect(wrapper).getField(#cachedPromptTokens).reflectee;
+        final sequence = reflect(
+          reflect(wrapper).getField(#primarySequence).reflectee,
+        );
+        final before = sequence.getField(#cachedPromptTokens).reflectee;
         final requests = <(GenerationParams, List<LlamaContentPart>?)>[
           (ordinary, [const LlamaImageContent(path: 'not-opened')]),
           (ordinary, [const LlamaAudioContent(path: 'not-opened')]),
@@ -214,7 +217,7 @@ void main() {
           expect(h.calls.calls, isEmpty);
           expect(h.barrier.calls, isEmpty);
           expect(
-            reflect(wrapper).getField(#cachedPromptTokens).reflectee,
+            sequence.getField(#cachedPromptTokens).reflectee,
             same(before),
           );
           expect(

@@ -345,8 +345,7 @@ extension LlamaCppServiceAsrStream on LlamaCppService {
       // ASR init clears sequence 0 in native KV memory, so any cached prompt
       // tokens or state-load marker on this context are invalidated before
       // calling native init, which can still fail after running seq_rm.
-      handles.context.cachedPromptTokens = null;
-      handles.context.kvFromStateLoad = false;
+      handles.context.invalidatePromptCaches();
 
       stream = _calls.asrStreamInit(
         context: handles.context.pointer,
