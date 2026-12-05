@@ -84,6 +84,43 @@ void main() {
     }
   });
 
+  test('undeclared key divergence excludes escaped D000-D7FF keys', () {
+    final grammar = GbnfRecognizer(
+      JsonSchemaConverter.convert({
+        'type': 'object',
+        'properties': {
+          '한글': {'type': 'boolean'},
+          'a한': {'type': 'boolean'},
+        },
+        'additionalProperties': true,
+      }),
+    );
+    for (final key in [
+      '한',
+      '한국',
+      r'\uD55D',
+      r'\ud7ff',
+      r'\uD800\uDC00',
+      r'a\uD55D',
+      r'a\ud83d\ude00',
+      'a한x',
+    ]) {
+      expect(grammar.accepts('{"$key":"v"}'), isTrue, reason: key);
+    }
+    for (final key in [
+      r'\uD55C글',
+      r'\ud55c글',
+      r'a\uD55C',
+      r'\ud800',
+      r'\udbffx',
+      r'\udc00',
+      r'a\ud800',
+      r'a\udfff',
+    ]) {
+      expect(grammar.accepts('{"$key":"v"}'), isFalse, reason: key);
+    }
+  });
+
   for (final bounds in <Map<String, dynamic>>[
     {'exclusiveMaximum': 0},
     {'maximum': -1},

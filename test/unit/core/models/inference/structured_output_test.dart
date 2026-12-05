@@ -234,6 +234,132 @@ void main() {
       });
     }
 
+    for (final (name, schema, document) in <(String, Object, String)>[
+      (
+        'allOf enum',
+        {
+          'type': 'string',
+          'allOf': [
+            {
+              'enum': ['x\uDC00', 'ok'],
+            },
+          ],
+        },
+        r'"x\udc00"',
+      ),
+      (
+        'typed allOf enum',
+        {
+          'type': 'string',
+          'allOf': [
+            {
+              'type': 'string',
+              'enum': ['x\uDC00'],
+            },
+          ],
+        },
+        r'"x\udc00"',
+      ),
+      (
+        'allOf enum intersection',
+        {
+          'type': 'string',
+          'allOf': [
+            {
+              'enum': ['x\uDC00', 'ok'],
+            },
+            {
+              'enum': ['x\uDC00'],
+            },
+          ],
+        },
+        r'"x\udc00"',
+      ),
+      (
+        r'allOf $ref enum',
+        {
+          'type': 'string',
+          'allOf': [
+            {r'$ref': r'#/$defs/literal'},
+          ],
+          r'$defs': {
+            'literal': {
+              'enum': ['x\uDC00', 'ok'],
+            },
+          },
+        },
+        r'"x\udc00"',
+      ),
+      (
+        'property allOf enum',
+        {
+          'type': 'object',
+          'properties': {
+            'a': {
+              'type': 'string',
+              'allOf': [
+                {
+                  'enum': ['x\uDC00'],
+                },
+              ],
+            },
+          },
+        },
+        r'{"a":"x\udc00"}',
+      ),
+    ]) {
+      test('accepts an exact $name literal with an unpaired surrogate', () {
+        final jsonSchema = Map<String, dynamic>.from(schema as Map);
+        final output = LlamaStructuredOutput<Object?>.jsonValueSchema(
+          schema: jsonSchema,
+          decoder: (json) => json,
+        );
+        final grammar = GbnfRecognizer(JsonSchemaConverter.convert(jsonSchema));
+
+        expect(grammar.accepts(document), isTrue);
+        expect(output.parse(document), jsonDecode(document));
+        final other = document.replaceFirst('udc00', 'udc01');
+        expect(grammar.accepts(other), isFalse);
+        expect(
+          () => output.parse(other),
+          throwsA(isA<LlamaInferenceException>()),
+        );
+      });
+    }
+
+    test(
+      'rejects an unpaired surrogate matching only another branch literal',
+      () {
+        final schema = <String, dynamic>{
+          'anyOf': [
+            {
+              'type': 'string',
+              'enum': ['ok'],
+            },
+            {
+              'type': 'string',
+              'allOf': [
+                {
+                  'enum': ['x\uDC00', 'ok'],
+                },
+              ],
+            },
+            {'type': 'string', 'maxLength': 3},
+          ],
+        };
+        final output = LlamaStructuredOutput<Object?>.jsonValueSchema(
+          schema: schema,
+          decoder: (json) => json,
+        );
+
+        expect(output.parse(r'"x\udc00"'), 'x\uDC00');
+        expect(
+          () => output.parse(r'"y\udc00"'),
+          throwsA(isA<LlamaInferenceException>()),
+        );
+      },
+    );
+
     test('builds responseFormat and decodes typed object output', () {
       final output = LlamaStructuredOutput<_Contact>.jsonSchema(
         name: 'contact',

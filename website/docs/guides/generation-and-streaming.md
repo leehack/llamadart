@@ -666,7 +666,8 @@ count Unicode scalar values for `minLength` and `maxLength`. A literal astral
 character or its escaped surrogate pair counts as one. The GBNF grammar rejects
 unpaired UTF-16 surrogates wherever it uses the `char` rule, including free-form
 object keys. The parser rejects them in string-schema values except exact
-matches to an `enum` or `const` literal. Arrays with bounds but no
+matches to an `enum` or `const` literal on that schema or one it requires
+through `allOf` or `$ref`. Arrays with bounds but no
 `items` accept any JSON element. Unsupported schemas fail before
 generation. Annotations (`discriminator`, content metadata, `example`/`examples`, `$anchor`,
 `$id`, `$schema`, `$comment`, `deprecated`, `readOnly`, `writeOnly`, `title`,
