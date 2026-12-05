@@ -11,6 +11,10 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  final pythonExecutable = Platform.pathSeparator == r'\'
+      ? 'python'
+      : 'python3';
+
   test('OpenVINO NPU row renders the three process controls', () async {
     final row = testMatrixRows.singleWhere(
       (item) => item.id == 'openvino-npu-smoke',
@@ -104,14 +108,11 @@ void main() {
         native['strategy']['matrix']['include'],
         r'${{ fromJSON(needs.changes.outputs.test-other-os-matrix) }}',
       );
-      final selectResult = Process.runSync(
-        Platform.pathSeparator == r'\' ? 'python' : 'python3',
-        [
-          '-c',
-          'import json,runpy; m=runpy.run_path("tool/ci/select_jobs.py"); '
-              'print(json.dumps(m["select"](["lib/llamadart.dart"])))',
-        ],
-      );
+      final selectResult = Process.runSync(pythonExecutable, [
+        '-c',
+        'import json,runpy; m=runpy.run_path("tool/ci/select_jobs.py"); '
+            'print(json.dumps(m["select"](["lib/llamadart.dart"])))',
+      ]);
       expect(selectResult.exitCode, 0, reason: '${selectResult.stderr}');
       final matrixInclude =
           ((jsonDecode(selectResult.stdout as String)
@@ -516,11 +517,10 @@ void main() {
   );
 
   test('Safari cache ledger rejects a warm origin projector GET', () async {
-    final result =
-        await Process.run(Platform.isWindows ? 'python' : 'python3', [
-          '-B',
-          '-c',
-          r'''
+    final result = await Process.run(pythonExecutable, [
+      '-B',
+      '-c',
+      r'''
 from functools import partial
 from http.server import ThreadingHTTPServer
 import json
@@ -583,7 +583,7 @@ with TemporaryDirectory() as directory:
                 server.shutdown()
                 thread.join()
 ''',
-        ]);
+    ]);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
