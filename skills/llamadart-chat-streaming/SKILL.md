@@ -262,10 +262,10 @@ modalities and speculative strategies before offering them.
   non-finite `temp`, `topP`, `minP`, `penalty` or `presencePenalty`, a `penalty`
   outside 0.001-100, a `presencePenalty` outside -100-100, or a positive `temp`
   outside 0.000001-1000000.
-- `GenerationParams(ignoreEos: true)` keeps generating past end-of-generation
-  tokens, until `maxTokens`, the context limit, a stop sequence (including the
-  chat template's own stop strings) or cancellation. Only native llama.cpp
-  applies it (`supportsIgnoreEos`); a tool-call grammar (any `ToolChoice` but
+- `GenerationParams(ignoreEos: true)` suppresses end-of-generation tokens until
+  `maxTokens`, the context limit, a stop sequence (including template stops)
+  or cancellation. On pinned native llama.cpp (`supportsIgnoreEos`), drafts
+  honor `ignoreEos` and `logitBias`. A tool-call grammar (any `ToolChoice` but
   `none`), a `responseFormat` grammar or a non-empty `grammar` throws
   `LlamaUnsupportedException`.
 - Read optional `usage` on the final chat chunk, `rawGenerationUsage(stream)` after raw text, token prompt or infill EOF,

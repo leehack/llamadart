@@ -318,6 +318,10 @@ session creation or prompt decoding. Dynamic resolution requires every symbol
 before returning an API. This checks available symbols, not struct-layout or
 behavior compatibility: custom overrides still need the ABI-compatible runtime
 described in [native build hooks](../platforms/native-build-hooks).
+From `v1.1.1-1`, the optional `llama_dart_speculative_init_ext` export carries
+draft-side biases. The `ext` skew fixture checks the null probe and bias
+forwarding in all three loading modes. Older admitted wrappers use
+`llama_dart_speculative_init`.
 
 [Native #51](https://github.com/leehack/llamadart-native/issues/51) coordinates
 retirement of the constant-false `need_embd` query. The published `v0.8.0-3`
@@ -938,6 +942,14 @@ commit, so no `v1.1.0-N` runtime or Apple companion is admitted and
 functions and change no by-value struct layout. The OpenVINO sidecar moves to
 OpenVINO 2026.5, so the hook and resolver expect `libopenvino.so.2650`.
 Release prep bumps the matching companion to a core floor of `0.26.0`.
+
+The `v1.1.1-1` wrapper rebuild keeps the same upstream commit and adds
+`llama_dart_speculative_init_ext`, `llama_dart_model_get_eog_tokens` and
+`llama_dart_tts_get_info_for_context`. The core probes the first two and
+falls back to the original speculative initializer and vocabulary walk on a
+wrapper without them. The TTS context probe remains deferred
+([#2776](https://github.com/leehack/llamadart/issues/2776)).
+The live ASR migration to extended batches is internal to the wrapper.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative

@@ -1092,6 +1092,38 @@ void main() {
       }
     });
 
+    test('pinned runtime exports the guarded EOG read', () {
+      const symbol = 'llama_dart_model_get_eog_tokens';
+      final bindingsSource = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      expect(
+        _nativeDeclaration(bindingsSource, symbol),
+        '@ffi.Native<ffi.Int32Function(ffi.Pointer<llama_model>,'
+        'ffi.Pointer<ffi.Int32>,ffi.Pointer<llama_token>,ffi.Int32,)>()'
+        'externalintllama_dart_model_get_eog_tokens(ffi.Pointer<llama_model>model,'
+        'ffi.Pointer<ffi.Int32>out_vocab_size,ffi.Pointer<llama_token>out_tokens,'
+        'intout_capacity,);',
+      );
+
+      final barrier = NativeBarrierApi.tryResolve(
+        isWindows: Platform.isWindows,
+      );
+      final read = barrier?.modelEogTokens;
+      expect(read, isNotNull);
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull);
+      final library = ffi.DynamicLibrary.open(wrapper!.path);
+      expect(
+        NativeBarrierApi.symbolAddress(
+          symbol,
+          isWindows: Platform.isWindows,
+        ).address,
+        library.lookup<ffi.Void>(symbol).address,
+      );
+      expect(read!(ffi.nullptr, ffi.nullptr, ffi.nullptr, 0), -1);
+    });
+
     test('Verify pinned mtmd context parameter layout in bindings', () {
       final bindingsSource = File(
         'lib/src/backends/llama_cpp/bindings.dart',
@@ -1110,6 +1142,67 @@ void main() {
       expect(useGpuIndex, isNot(-1));
       expect(deviceIndex, greaterThan(useGpuIndex));
       expect(printTimingsIndex, greaterThan(deviceIndex));
+    });
+
+    test('pinned runtime exports speculative init with draft biases', () {
+      const symbol = 'llama_dart_speculative_init_ext';
+      final bindingsSource = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      expect(
+        _nativeDeclaration(bindingsSource, symbol),
+        '@ffi.Native<ffi.Pointer<llama_dart_speculative>Function('
+        'ffi.Pointer<llama_model>,ffi.Pointer<llama_model>,'
+        'ffi.Pointer<llama_context>,llama_context_params,'
+        'ffi.Pointer<llama_dart_speculative_params>,'
+        'ffi.Pointer<llama_logit_bias>,ffi.Int32,ffi.Bool,)>()'
+        'externalffi.Pointer<llama_dart_speculative>llama_dart_speculative_init_ext('
+        'ffi.Pointer<llama_model>target_model,ffi.Pointer<llama_model>draft_model,'
+        'ffi.Pointer<llama_context>target_context,llama_context_paramscontext_params,'
+        'ffi.Pointer<llama_dart_speculative_params>params,'
+        'ffi.Pointer<llama_logit_bias>logit_bias,intn_logit_bias,boolignore_eos,);',
+      );
+
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull);
+      final contextParams = llama_context_default_params();
+      final library = ffi.DynamicLibrary.open(wrapper!.path);
+      final init = library
+          .lookupFunction<
+            ffi.Pointer<llama_dart_speculative> Function(
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_context>,
+              llama_context_params,
+              ffi.Pointer<llama_dart_speculative_params>,
+              ffi.Pointer<llama_logit_bias>,
+              ffi.Int32,
+              ffi.Bool,
+            ),
+            ffi.Pointer<llama_dart_speculative> Function(
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_model>,
+              ffi.Pointer<llama_context>,
+              llama_context_params,
+              ffi.Pointer<llama_dart_speculative_params>,
+              ffi.Pointer<llama_logit_bias>,
+              int,
+              bool,
+            )
+          >(symbol);
+      expect(
+        init(
+          ffi.nullptr,
+          ffi.nullptr,
+          ffi.nullptr,
+          contextParams,
+          ffi.nullptr,
+          ffi.nullptr,
+          0,
+          false,
+        ),
+        ffi.nullptr,
+      );
     });
 
     test('Verify generic speculative symbols are resolvable when exported', () {

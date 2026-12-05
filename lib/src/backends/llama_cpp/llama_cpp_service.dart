@@ -6935,6 +6935,10 @@ class LlamaCppService {
           targetContext: ctx.pointer,
           contextParams: modelParams,
           config: speculativeConfig,
+          logitBias: params.logitBias,
+          suppressedTokens: suppressedTokens,
+          vocabSize: model.vocabSize,
+          ignoreEos: params.ignoreEos,
         );
         IsolateShutdownReleases.current.hold(
           ShutdownStage.session,
@@ -6943,7 +6947,7 @@ class LlamaCppService {
         );
         if (speculativeSession == nullptr) {
           _calls.failures.throwIfCaught(
-            'llama_dart_speculative_init',
+            speculativeApi.initSymbol,
             LlamaInferenceException.new,
             windowsFreeOnly: [ctx.pointer],
           );

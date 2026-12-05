@@ -6607,6 +6607,21 @@ external int llama_dart_model_fd_api_version();
 
 @ffi.Native<
   ffi.Int32 Function(
+    ffi.Pointer<llama_model>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Pointer<llama_token>,
+    ffi.Int32,
+  )
+>()
+external int llama_dart_model_get_eog_tokens(
+  ffi.Pointer<llama_model> model,
+  ffi.Pointer<ffi.Int32> out_vocab_size,
+  ffi.Pointer<llama_token> out_tokens,
+  int out_capacity,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
     ffi.Int32,
     ffi.Int64,
     llama_model_params,
@@ -7183,6 +7198,29 @@ external ffi.Pointer<llama_dart_speculative> llama_dart_speculative_init(
   ffi.Pointer<llama_dart_speculative_params> params,
 );
 
+@ffi.Native<
+  ffi.Pointer<llama_dart_speculative> Function(
+    ffi.Pointer<llama_model>,
+    ffi.Pointer<llama_model>,
+    ffi.Pointer<llama_context>,
+    llama_context_params,
+    ffi.Pointer<llama_dart_speculative_params>,
+    ffi.Pointer<llama_logit_bias>,
+    ffi.Int32,
+    ffi.Bool,
+  )
+>()
+external ffi.Pointer<llama_dart_speculative> llama_dart_speculative_init_ext(
+  ffi.Pointer<llama_model> target_model,
+  ffi.Pointer<llama_model> draft_model,
+  ffi.Pointer<llama_context> target_context,
+  llama_context_params context_params,
+  ffi.Pointer<llama_dart_speculative_params> params,
+  ffi.Pointer<llama_logit_bias> logit_bias,
+  int n_logit_bias,
+  bool ignore_eos,
+);
+
 @ffi.Native<ffi.Bool Function(ffi.Pointer<llama_dart_speculative>)>()
 external bool llama_dart_speculative_need_embd_nextn(
   ffi.Pointer<llama_dart_speculative> speculative,
@@ -7372,6 +7410,37 @@ llama_dart_tts_status llama_dart_tts_get_info_ext(
 ) {
   return llama_dart_tts_status.fromValue(
     _llama_dart_tts_get_info_ext(mtmd, accepted_model_types, out_info),
+  );
+}
+
+@ffi.Native<
+  ffi.Int Function(
+    ffi.Pointer<llama_context>,
+    ffi.Pointer<mtmd_context>,
+    ffi.Uint32,
+    ffi.Pointer<llama_dart_tts_info>,
+  )
+>(symbol: 'llama_dart_tts_get_info_for_context')
+external int _llama_dart_tts_get_info_for_context(
+  ffi.Pointer<llama_context> llama,
+  ffi.Pointer<mtmd_context> mtmd,
+  int accepted_model_types,
+  ffi.Pointer<llama_dart_tts_info> out_info,
+);
+
+llama_dart_tts_status llama_dart_tts_get_info_for_context(
+  ffi.Pointer<llama_context> llama,
+  ffi.Pointer<mtmd_context> mtmd,
+  int accepted_model_types,
+  ffi.Pointer<llama_dart_tts_info> out_info,
+) {
+  return llama_dart_tts_status.fromValue(
+    _llama_dart_tts_get_info_for_context(
+      llama,
+      mtmd,
+      accepted_model_types,
+      out_info,
+    ),
   );
 }
 

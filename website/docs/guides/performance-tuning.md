@@ -294,6 +294,8 @@ in production.
   (a Pixel 9 Pro and an Apple M4 Max).
 - Native llama.cpp: pass `speculativeDecodingConfig`. The legacy
   `speculativeDecoding: true` flag without a config runs `ngram-mod`.
+  From llamadart-native `v1.1.1-1`, the drafter receives `logitBias`,
+  model-suppressed tokens and `ignoreEos`.
   When the native runtime cannot initialize a speculative session for the
   model and context, generation throws
   `LlamaSpeculativeDecodingUnsupportedException`. Its `strategies` field
@@ -422,6 +424,10 @@ repetition they can produce no drafts and run slower than baseline. A
 repeated-context prompt with small n-gram sizes was the clear speedup in
 local checks; short natural-language and code prompts were slower.
 
+Speculative output can differ from plain greedy decoding because batched
+verification can change the target logits, and the drafter applies no sampling
+penalties.
+
 ### LiteRT-LM Web MTP
 
 Use `@litert-lm/core` 0.20.0 or later and a drafter-bearing bundle, such as the
@@ -470,7 +476,7 @@ the same module's `Engine`, `Backend` and `SpeculativeDecodingMode` exports.
 
 DSpark (`SpeculativeDecodingConfig.draftDspark(draftModel: ...)`) is an
 experimental, opt-in llama.cpp external-draft strategy mapped to upstream
-`draft-dspark`. The default `v1.1.1` runtime supports it, including
+`draft-dspark`. The default `v1.1.1-1` runtime supports it, including
 speculators-format checkpoints. Native recurrent/hybrid target pairs such as
 LFM2 remain subject to the rollback restriction above. It is never
 selected automatically, and support still depends on the target, draft and

@@ -41,6 +41,13 @@ typedef _DrySamplerNative =
       Pointer<Pointer<Char>>,
       Size,
     );
+typedef _ModelEogTokensNative =
+    Int32 Function(
+      Pointer<llama_model>,
+      Pointer<Int32>,
+      Pointer<llama_token>,
+      Int32,
+    );
 typedef _TokenizeNative =
     Int32 Function(
       Pointer<llama_vocab>,
@@ -126,19 +133,20 @@ final class NativeBarrierApi {
     this.samplerInitGrammarTopK,
     this.samplerInitGrammarTopKP,
     this.samplerInitDry,
+    this.modelEogTokens,
   });
 
   /// The oldest `llamadart-native` release that exports these functions,
   /// except [samplerInitDry], [samplerInitGrammarTopK] and
-  /// [samplerInitGrammarTopKP].
+  /// [samplerInitGrammarTopKP], and [modelEogTokens].
   static const String minimumNativeRelease = 'v0.6.0-1';
 
   /// The oldest `llamadart-native` release that exports [samplerInitDry].
   static const String drySamplerNativeRelease = 'v1.1.0-1';
 
   /// Resolves every function from the loaded runtime, or returns `null` when
-  /// it does not export all required functions. Missing optional sampler
-  /// constructors stay `null`.
+  /// it does not export all required functions. Missing optional exports
+  /// stay `null`.
   ///
   /// [isWindows] selects the asset the functions are bound to. [symbol]
   /// replaces that lookup: it returns the address of the function exported
@@ -245,6 +253,9 @@ final class NativeBarrierApi {
       samplerInitDry: optionalFunction<_DrySamplerNative>(
         'llama_dart_sampler_init_dry',
       )?.asFunction(),
+      modelEogTokens: optionalFunction<_ModelEogTokensNative>(
+        'llama_dart_model_get_eog_tokens',
+      )?.asFunction(),
     );
   }
 
@@ -303,6 +314,16 @@ final class NativeBarrierApi {
     int sequenceBreakerCount,
   )?
   samplerInitDry;
+
+  /// The guarded EOG read, available from `llamadart-native v1.1.1-1`.
+  /// Returns the full count even when [outTokens] holds only [capacity] ids.
+  final int Function(
+    Pointer<llama_model> model,
+    Pointer<Int32> outVocabSize,
+    Pointer<llama_token> outTokens,
+    int capacity,
+  )?
+  modelEogTokens;
 
   /// `llama_dart_tokenize`; `LLAMA_DART_STATUS_EXCEPTION` after a caught
   /// exception.
@@ -490,6 +511,10 @@ Pointer<NativeType> _bindingsSymbol(String symbol) => switch (symbol) {
     Native.addressOf<NativeFunction<_GrammarLazyPatternsNative>>(
       llama_dart_sampler_init_grammar_lazy_patterns,
     ),
+  'llama_dart_model_get_eog_tokens' =>
+    Native.addressOf<NativeFunction<_ModelEogTokensNative>>(
+      llama_dart_model_get_eog_tokens,
+    ),
   'llama_dart_sampler_init_dry' =>
     Native.addressOf<NativeFunction<_DrySamplerNative>>(
       llama_dart_sampler_init_dry,
@@ -575,6 +600,10 @@ Pointer<NativeType> _wrapperAssetSymbol(String symbol) => switch (symbol) {
   'llama_dart_sampler_init_grammar_lazy_patterns' =>
     Native.addressOf<NativeFunction<_GrammarLazyPatternsNative>>(
       _wrapperGrammarLazyPatterns,
+    ),
+  'llama_dart_model_get_eog_tokens' =>
+    Native.addressOf<NativeFunction<_ModelEogTokensNative>>(
+      _wrapperModelEogTokens,
     ),
   'llama_dart_sampler_init_dry' =>
     Native.addressOf<NativeFunction<_DrySamplerNative>>(_wrapperSamplerInitDry),
@@ -691,6 +720,17 @@ external Pointer<llama_sampler> _wrapperSamplerInitDry(
   int penaltyLastN,
   Pointer<Pointer<Char>> sequenceBreakers,
   int sequenceBreakerCount,
+);
+
+@Native<_ModelEogTokensNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_model_get_eog_tokens',
+)
+external int _wrapperModelEogTokens(
+  Pointer<llama_model> model,
+  Pointer<Int32> outVocabSize,
+  Pointer<llama_token> outTokens,
+  int capacity,
 );
 
 @Native<_TokenizeNative>(assetId: _wrapperAsset, symbol: 'llama_dart_tokenize')

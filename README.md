@@ -228,7 +228,7 @@ turn's observed participation. The bundled runtime streams explicit NPU output
 once it observes participation and still verifies placement at completion.
 Runtimes without progress ABI 1 hold output until completion. For GGUF on Android
 arm64, experimental Qualcomm Hexagon HTP ships as an opt-in sidecar in
-`llamadart-native v1.1.1`. Select
+`llamadart-native v1.1.1-1`. Select
 `hexagon` in `llamadart_native_backends`, then use
 `ComputeDevice.npu` with extracted DSP skeletons and `hexagon-assets.json` passed
 via `ModelParams.hexagonAssetsDir`. `probeLlamaCppHexagon()` verifies the
@@ -287,7 +287,7 @@ Current default runtime pins:
 
 | Runtime | Pin |
 | --- | --- |
-| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.1` |
+| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.1-1` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.1` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.97` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
@@ -331,7 +331,7 @@ overrides select backend modules; use `llamadart_native_path` to replace the
 complete runtime. The full override rules are in [Native runtime configuration](https://llamadart.leehack.com/docs/platforms/native-build-hooks#override-the-llamacpp-release).
 
 Await engine disposal before host shutdown. Forced worker cleanup during
-native creation uses owner API v1 in the pinned `v1.1.1` runtime. Raw
+native creation uses owner API v1 in the pinned `v1.1.1-1` runtime. Raw
 allocation-to-registration gaps remain; see the
 [shutdown contract](https://github.com/leehack/llamadart/blob/main/doc/llama_cpp_exit_teardown.md#creation-time-owner-preparation).
 

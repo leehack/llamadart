@@ -76,8 +76,9 @@ each context it creates, owner-created or not, and before the first decode:
 the pools take the size of the thread counts the context was created with.
 The call is a guarded call in flight, and the wrapper frees the pools after
 the context in `llama_dart_exit_free`, owner release and teardown, so Dart
-never frees them. A draft context that `llama_dart_speculative_init` creates
-is handled by the wrapper; Dart attaches nothing to it. A runtime without the
+never frees them. The wrapper handles draft contexts created by
+`llama_dart_speculative_init` or `llama_dart_speculative_init_ext`. Dart
+attaches no threadpool to them. A runtime without the
 exports keeps ggml's per-compute pool, and a refusal (`-1`, or `0` when the
 CPU backend has no pool exports) is logged at debug level and does not fail
 the context.
@@ -91,7 +92,11 @@ for the upstream functions the service used to call directly and that throw
 memory clear, the three mtmd bitmap constructors, and the ggml device and
 backend calls of the decision head). They are calls in flight for teardown
 like the others, and are resolved all or nothing in the same way, except
-the optional sampler constructors. The DRY sampler constructor
+the optional sampler constructors and the guarded EOG read. When
+`llama_dart_model_get_eog_tokens` resolves, `LlamaCppObjectCalls` reads all
+end-of-generation ids through it, retrying with the reported capacity when
+needed. A runtime without the export keeps the unguarded per-token read.
+The DRY sampler constructor
 (`GenerationParams.dryMultiplier`) detokenizes the vocabulary and tokenizes
 every sequence breaker, so its setup goes through `llama_dart_sampler_init_dry`
 from `v1.1.0-1`. A caught exception is a `LlamaInferenceException`, and
@@ -496,7 +501,8 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   tracked object; `asrStreamInit` holds at `ShutdownStage.session`,
   `asrStreamFree` releases once and forgets, and `asrStreamStep` barrier
   exceptions mark `[stream, context, projector]` (plus the model on Windows)
-  free-only.
+  free-only. Guarded EOG tests check the native read, one capacity retry, the
+  older wrapper fallback, and model reuse after a caught exception.
 - `test/unit/backends/llama_cpp/asr_stream_service_test.dart`: all 14
   `llama_dart_asr_stream_*` exports resolved all-or-nothing, ABI version and
   mode bitmask admission, GGUF projector metadata and 2,048-position LFM3
@@ -519,7 +525,7 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   the check of a media chunk against the micro-batch calls.
 - `test/unit/backends/llama_cpp/native_barrier_api_test.dart`: the lookup
   requests all 18 names plus the optional DRY, `llama_dart_sampler_init_grammar_top_k`,
-  and `llama_dart_sampler_init_grammar_top_k_p` exports, resolves nothing when
+  `llama_dart_sampler_init_grammar_top_k_p` and guarded EOG exports, resolves nothing when
   any of the 18 is missing or from a library that has none, and keeps the
   barrier when optional sampler exports are absent; each member calls the
   function exported under its own name; on the real runtime, DRY setup through
