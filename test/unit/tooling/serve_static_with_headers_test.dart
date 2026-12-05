@@ -97,7 +97,6 @@ void main() {
       'bridge.js.map',
       'favicon.ico',
       'feed.xml',
-      'README.md',
     ]) {
       await File.fromUri(root.uri.resolve(name)).writeAsString(name);
     }
@@ -111,7 +110,6 @@ void main() {
       ('bridge.js.map', 'application/octet-stream'),
       ('favicon.ico', 'image/x-icon'),
       ('feed.xml', 'application/xml'),
-      ('README.md', 'text/markdown'),
     ]) {
       final response = await _get(server, client, '/$name');
       expect(response.statusCode, 200, reason: name);

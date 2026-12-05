@@ -342,7 +342,6 @@ String _contentType(String path) => switch (p.extension(path).toLowerCase()) {
   '.ogg' => 'audio/ogg',
   '.mp4' => 'video/mp4',
   '.txt' => 'text/plain',
-  '.md' => 'text/markdown',
   '.xml' => 'application/xml',
   '.gz' => 'application/gzip',
   '.zip' => 'application/zip',

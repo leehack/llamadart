@@ -29,6 +29,18 @@ void main() {
     }
   });
 
+  test('every tool or script a row command names exists', () {
+    final script = RegExp(
+      r'(?<![\w/.-])(?:tool|scripts)/[\w./-]*\w\.(?:dart|py|sh)\b',
+    );
+    final missing = [
+      for (final row in testMatrixRows)
+        for (final match in script.allMatches(row.command))
+          if (!File(match[0]!).existsSync()) '${row.id}: ${match[0]}',
+    ];
+    expect(missing, isEmpty);
+  });
+
   test('documents the Gemma 4 CPU strict grammar benchmark', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-grammar-sampling',
