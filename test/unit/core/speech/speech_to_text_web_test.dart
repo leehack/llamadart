@@ -34,6 +34,7 @@ void main() {
     final capabilities = await recognizer.capabilities;
 
     expect(capabilities.isSupported, isTrue);
+    expect(capabilities.inputMode, SpeechToTextInputMode.wholeInput);
     expect(
       capabilities.implementation,
       SpeechToTextImplementation.multimodalPromptAdapter,
@@ -473,22 +474,6 @@ void main() {
       expect(backend.modelUrl, isNull);
       expect(backend.projectorUrl, isNull);
       expect(backend.disposeCalls, 1);
-    },
-  );
-
-  test(
-    'SpeechToTextCapabilities.inputMode reports wholeInput on validated Web',
-    () async {
-      final engine = await _loadedEngine(promptSpeechToTextSupported: true);
-      final recognizer = SpeechToTextEngine.attach(
-        engine,
-        adapter: const Qwen3AsrAdapter(),
-      );
-
-      final capabilities = await recognizer.capabilities;
-
-      expect(capabilities.inputMode, SpeechToTextInputMode.wholeInput);
-      await engine.dispose();
     },
   );
 }

@@ -162,11 +162,14 @@ jobs:
           base="$(jq -r .pull_request.base.sha "$snapshot")"
           base_ref="$(jq -r .pull_request.base.ref "$snapshot")"
           head="$(jq -r .pull_request.head.sha "$snapshot")"
-          if [[ "$(git show -s --format=%P HEAD)" != "$base $head" ]]; then
-            echo "Tested merge must have the PR base and head as parents." >&2
+          parents="$(git show -s --format=%P HEAD)"
+          read -r tested_base tested_head extra_parent <<< "$parents"
+          if [[ -z "$tested_base" || "$tested_head" != "$head" || -n "$extra_parent" ]] ||
+            ! git merge-base --is-ancestor "$base" "$tested_base"; then
+            echo "Tested merge must have two parents, with the PR head second and the PR base an ancestor of the first." >&2
             exit 1
           fi
-          echo "Verifying PR head $head against $base_ref $base."
+          echo "Verifying PR head $head against $base_ref $base (tested base $tested_base)."
           if [[ -n "${PR_EVENT_PATH:-}" ]]; then
             body_check="$RUNNER_TEMP/pr_changelog.dart"
             git show "$base:tool/release/pr_changelog.dart" > "$body_check"
@@ -176,6 +179,10 @@ jobs:
             dart tool/testing/check_released_changelog_sections.dart > "$RUNNER_TEMP/changelog-policy.txt"
           cat "$RUNNER_TEMP/changelog-policy.txt"
           if grep -Fxq 'Core release prep: true' "$RUNNER_TEMP/changelog-policy.txt"; then
+            if [[ "$tested_base" != "$base" ]]; then
+              echo "Tested merge must have the PR base and head as parents." >&2
+              exit 1
+            fi
             # The final squash can preserve whitespace by appending attribution.
             message="$RUNNER_TEMP/release-prep-message.md"
             tree="$(git rev-parse 'HEAD^{tree}')"

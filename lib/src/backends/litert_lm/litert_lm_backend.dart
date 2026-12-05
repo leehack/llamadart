@@ -12,6 +12,7 @@ import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/inference/generation_params.dart';
+import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/tools/tool_definition.dart';
@@ -38,6 +39,7 @@ class LiteRtLmBackend
         BackendPerformanceDiagnostics,
         BackendGenerationCapabilitiesSupport,
         BackendGenerationLimitSupport,
+        BackendGenerationUsageReporting,
         BackendEmbeddingsSupport,
         BackendBatchEmbeddings,
         BackendMultimodalEmbeddings,
@@ -79,6 +81,7 @@ class LiteRtLmBackend
   bool _jsonSchemaAdmitted = false;
   bool _jsonSchemaThinking = false;
   int _jsonSchemaEpoch = 0;
+  final Expando<LlamaGenerationUsage> _generationUsages = Expando();
   final _LiteRtLmGenerationLimits _generationLimits =
       _LiteRtLmGenerationLimits();
   LlamaLogLevel _currentLogLevel = LlamaLogLevel.warn;
@@ -529,6 +532,10 @@ class LiteRtLmBackend
     );
   }
 
+  @override
+  LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) =>
+      _generationUsages[generation];
+
   /// Streams the worker generation that [buildRequest] describes.
   ///
   /// A generation listened to while a cancelled one is still running on the
@@ -584,6 +591,10 @@ class LiteRtLmBackend
           final limit = message.generationLimit;
           if (limit != null && !current.cancelRequested) {
             _generationLimits.limits[stream] = limit;
+          }
+          final usage = message.generationUsage;
+          if (usage != null && !closed) {
+            _generationUsages[stream] = usage;
           }
           close();
           _finishGeneration(current);

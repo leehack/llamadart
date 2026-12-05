@@ -330,6 +330,10 @@ void main() {
 
   group('selectNativeRuntimesForBundle', () {
     test('defaults to the two default runtime families', () {
+      expect(defaultNativeRuntimes, [
+        nativeRuntimeLlamaCpp,
+        nativeRuntimeLiteRtLm,
+      ]);
       for (final bundle in [
         'android-arm64',
         'ios-arm64',
@@ -365,6 +369,7 @@ void main() {
         'both',
         ' Both ',
         ['both'],
+        {'runtimes': 'both'},
       ]) {
         final selected = selectNativeRuntimesForBundle(
           bundle: 'linux-x64',
@@ -379,7 +384,7 @@ void main() {
       }
     });
 
-    test('parses empty runtime list as the two default families', () {
+    test('uses defaults for empty or unrelated runtime configuration', () {
       for (final rawUserConfig in const [
         <String>[],
         '',
@@ -387,6 +392,11 @@ void main() {
         {
           'runtimes': ['llama_cpp'],
           'platforms': {'linux-x64': <String>[]},
+        },
+        {
+          'platforms': {
+            'android': ['all'],
+          },
         },
       ]) {
         final selected = selectNativeRuntimesForBundle(
@@ -699,14 +709,18 @@ void main() {
     test('all-unrecognised list warns and stays the two default families', () {
       final warnings = <String>[];
 
-      expect(select(const ['tflite', 'onnx'], warnings), [
-        nativeRuntimeLlamaCpp,
-        nativeRuntimeLiteRtLm,
-      ]);
-      expect(warnings, hasLength(1));
-      expect(warnings.single, contains('tflite, onnx'));
+      for (final runtimes in const [
+        ['tflite'],
+        ['tflite', 'onnx'],
+      ]) {
+        expect(select(runtimes, warnings), [
+          nativeRuntimeLlamaCpp,
+          nativeRuntimeLiteRtLm,
+        ]);
+        expect(warnings.single, contains(runtimes.join(', ')));
+        warnings.clear();
+      }
 
-      warnings.clear();
       expect(select(const ['none', 'tflite'], warnings), isEmpty);
       expect(warnings, hasLength(1));
       expect(warnings.single, contains('tflite'));
@@ -1182,36 +1196,6 @@ void main() {
           rawUserConfig: rawUserConfig,
           warn: warnings.add,
         );
-
-    test('is never selected by default, an empty or unrecognised value, or '
-        'both', () {
-      for (final rawUserConfig in const <Object?>[
-        null,
-        '',
-        <String>[],
-        'both',
-        ['both'],
-        ['tflite'],
-        true,
-        {'runtimes': <String>[]},
-        {'runtimes': 'both'},
-        {
-          'platforms': {
-            'android': ['all'],
-          },
-        },
-      ]) {
-        final warnings = <String>[];
-        expect(select(rawUserConfig, warnings), [
-          nativeRuntimeLlamaCpp,
-          nativeRuntimeLiteRtLm,
-        ], reason: rawUserConfig.toString());
-      }
-      expect(defaultNativeRuntimes, [
-        nativeRuntimeLlamaCpp,
-        nativeRuntimeLiteRtLm,
-      ]);
-    });
 
     test('is selected by all, after the two default families', () {
       for (final rawUserConfig in const <Object?>[

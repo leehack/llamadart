@@ -783,6 +783,7 @@ void main() {
   );
 
   for (final symbol in [
+    'engine_compute_embedding',
     'response_get_values',
     'options_set_input_overflow_strategy',
     'engine_settings_set_num_threads',
@@ -792,7 +793,7 @@ void main() {
       () async {
         final source = File('${suite().path}/missing-$symbol.c');
         await source.writeAsString(
-          _source.replaceAll('litert_lm_embedding_$symbol', 'unused_$symbol'),
+          _source.replaceAll('litert_lm_embedding_$symbol(', 'unused_$symbol('),
         );
         final path =
             '${suite().path}/missing-$symbol${Platform.isMacOS ? '.dylib' : '.so'}';
@@ -822,85 +823,42 @@ void main() {
     );
   }
 
-  const batchOnly = [
-    'engine_compute_embedding_batch',
-    'responses_delete',
-    'responses_get_size',
-    'responses_get_at',
-  ];
-  for (final removed in [
-    ...batchOnly.map((symbol) => [symbol]),
-    batchOnly,
-  ]) {
-    test(
-      'embedding does not require batch-only exports: ${removed.join(', ')}',
-      () async {
-        var variant = _source;
-        for (final symbol in removed) {
-          variant = variant.replaceAll(
-            'litert_lm_embedding_$symbol',
-            'unused_$symbol',
-          );
-        }
-        final name = removed.length == 1 ? removed.single : 'all';
-        final source = File('${suite().path}/no-$name.c');
-        await source.writeAsString(variant);
-        final path =
-            '${suite().path}/no-$name${Platform.isMacOS ? '.dylib' : '.so'}';
-        final built = await Process.run('cc', [
-          Platform.isMacOS ? '-dynamiclib' : '-shared',
-          '-fPIC',
-          source.path,
-          '-o',
-          path,
-        ]);
-        expect(built.exitCode, 0, reason: '${built.stderr}');
-        final session = await create(libraryPath: path);
-        try {
-          expect(await session.compute(input(), normalize: false), [3, 4]);
-        } finally {
-          session.dispose();
-        }
-        final live = DynamicLibrary.open(
-          path,
-        ).lookupFunction<Int Function(), int Function()>('allocations');
-        expect(live(), 0);
-      },
-    );
-  }
-
-  test(
-    'unknown bundle and old runtime fail before allocating an engine',
-    () async {
-      final bad = File('${suite().path}/bad.litertlm');
-      await bad.writeAsBytes(Uint8List(32));
-      await expectLater(
-        create(modelPath: bad.path),
-        throwsA(isA<LlamaUnsupportedException>()),
+  test('embedding does not require batch-only exports', () async {
+    var variant = _source;
+    for (final symbol in [
+      'engine_compute_embedding_batch',
+      'responses_delete',
+      'responses_get_size',
+      'responses_get_at',
+    ]) {
+      variant = variant.replaceAll(
+        'litert_lm_embedding_$symbol(',
+        'unused_$symbol(',
       );
-      final source = File('${suite().path}/old.c');
-      await source.writeAsString(
-        _source.replaceAll(
-          'litert_lm_embedding_engine_compute_embedding',
-          'old_compute',
-        ),
-      );
-      final old = '${suite().path}/old${Platform.isMacOS ? '.dylib' : '.so'}';
-      final result = await Process.run('cc', [
-        Platform.isMacOS ? '-dynamiclib' : '-shared',
-        '-fPIC',
-        source.path,
-        '-o',
-        old,
-      ]);
-      expect(result.exitCode, 0);
-      await expectLater(
-        create(libraryPath: old),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-      expect(allocations(), 0);
-    },
-  );
+    }
+    final source = File('${suite().path}/no-batch.c');
+    await source.writeAsString(variant);
+    final path =
+        '${suite().path}/no-batch${Platform.isMacOS ? '.dylib' : '.so'}';
+    final built = await Process.run('cc', [
+      Platform.isMacOS ? '-dynamiclib' : '-shared',
+      '-fPIC',
+      source.path,
+      '-o',
+      path,
+    ]);
+    expect(built.exitCode, 0, reason: '${built.stderr}');
+    final session = await create(libraryPath: path);
+    try {
+      expect(await session.compute(input(), normalize: false), [3, 4]);
+    } finally {
+      session.dispose();
+    }
+    final live = DynamicLibrary.open(
+      path,
+    ).lookupFunction<Int Function(), int Function()>('allocations');
+    expect(live(), 0);
+  });
 }
 
 class _FakeAllocator implements Allocator {

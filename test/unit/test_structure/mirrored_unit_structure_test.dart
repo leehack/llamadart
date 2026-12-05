@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 /// Sources with no behavior of their own. The guard below requires each to
 /// exist under `lib/src` and to have no mirrored file under `test/unit`.
 const Set<String> behaviorlessSources = <String>{
+  'backends/linux_vulkan_probe_stub.dart',
   'backends/llama_cpp/llama_cpp_raw_bindings.dart',
   'backends/llama_cpp/native_signatures.dart',
   'backends/litert_lm/litert_lm_native_settlement.dart',
@@ -21,10 +22,12 @@ const Set<String> behaviorlessSources = <String>{
   'core/image/image_generation_model.dart',
   'core/image/image_model_params.dart',
   'core/image/image_model_placement.dart',
+  'core/models/chat/chat_role.dart',
   'core/models/config/compute_device.dart',
   'core/models/config/flash_attention.dart',
   'core/models/config/kv_cache_type.dart',
   'core/models/download/model_download_manager.dart',
+  'core/models/inference/tool_choice.dart',
   'core/models/tools/tool_output.dart',
   'core/speech/litert_lm_speech_to_text_driver.dart',
   'core/speech/speech_platform_stub.dart',

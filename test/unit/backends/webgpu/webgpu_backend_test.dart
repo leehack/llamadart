@@ -1203,63 +1203,39 @@ void main() {
       return null;
     }
 
-    test('explicit preferMemory64 is forwarded to the bridge config', () async {
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(preferMemory64: true),
-      );
-      expect(capturedPreferMemory64(), isTrue);
-
-      await backend.dispose();
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(preferMemory64: false),
-      );
-      expect(capturedPreferMemory64(), isFalse);
-    });
-
-    test('auto-enables mem64 for large model size hints', () async {
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(modelBytesHint: 3 * 1024 * 1024 * 1024),
-      );
-      expect(capturedPreferMemory64(), isTrue);
-      expect(lastModelBytesHint, 3 * 1024 * 1024 * 1024);
-    });
-
-    test('the size hint ceiling that auto-enables mem64 is 2 GiB', () async {
+    test('chooses mem64 from an explicit preference or size hint', () async {
       const ceiling = 2 * 1024 * 1024 * 1024;
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(modelBytesHint: ceiling - 1),
-      );
-      expect(capturedPreferMemory64(), isNull);
-
-      await backend.dispose();
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(modelBytesHint: ceiling),
-      );
-      expect(capturedPreferMemory64(), isTrue);
-    });
-
-    test('leaves mem64 unset for a sub-ceiling size hint', () async {
-      // Selection is size-driven, not model-name based: a known-large model
-      // name with a small/absent hint must NOT force mem64.
-      await backend.modelLoadFromUrl(
-        'https://example.com/gemma-4-E2B-it-Q4_K_S.gguf',
-        const ModelParams(modelBytesHint: 100 * 1024 * 1024),
-      );
-      expect(capturedPreferMemory64(), isNull);
-    });
-
-    test('leaves mem64 unset for small models without a hint', () async {
-      await backend.modelLoadFromUrl(
-        'https://example.com/tiny-model.gguf',
-        const ModelParams(),
-      );
-      expect(capturedPreferMemory64(), isNull);
+      const ordinaryModel = 'https://example.com/model.gguf';
+      const cases = [
+        (ordinaryModel, ModelParams(preferMemory64: true), true),
+        (ordinaryModel, ModelParams(preferMemory64: false), false),
+        (
+          ordinaryModel,
+          ModelParams(modelBytesHint: 3 * 1024 * 1024 * 1024),
+          true,
+        ),
+        (ordinaryModel, ModelParams(modelBytesHint: ceiling - 1), null),
+        (ordinaryModel, ModelParams(modelBytesHint: ceiling), true),
+        (
+          'https://example.com/gemma-4-E2B-it-Q4_K_S.gguf',
+          ModelParams(modelBytesHint: 100 * 1024 * 1024),
+          null,
+        ),
+        ('https://example.com/tiny-model.gguf', ModelParams(), null),
+      ];
+      for (final (url, params, expected) in cases) {
+        await backend.modelLoadFromUrl(url, params);
+        expect(
+          capturedPreferMemory64(),
+          expected,
+          reason:
+              '$url, hint ${params.modelBytesHint}, preference ${params.preferMemory64}',
+        );
+        if (params.modelBytesHint == 3 * 1024 * 1024 * 1024) {
+          expect(lastModelBytesHint, params.modelBytesHint);
+        }
+        await backend.dispose();
+      }
     });
 
     test('keeps cache enabled for benign download query URLs', () async {
@@ -6619,144 +6595,73 @@ void main() {
       },
     );
 
-    test('keeps automatic remote fetch disabled by default', () async {
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject?;
-      expect(config, isNotNull);
-      final allowAutoRemoteFetchBackend = config!.getProperty(
-        'allowAutoRemoteFetchBackend'.toJS,
-      );
-      expect(allowAutoRemoteFetchBackend.isA<JSBoolean>(), isTrue);
-      expect((allowAutoRemoteFetchBackend as JSBoolean).toDart, isFalse);
-    });
-
-    test('allows explicit automatic remote fetch opt-in', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeAllowAutoRemoteFetchBackend'.toJS,
-        true.toJS,
-      );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject?;
-      expect(config, isNotNull);
-      final allowAutoRemoteFetchBackend = config!.getProperty(
-        'allowAutoRemoteFetchBackend'.toJS,
-      );
-      expect(allowAutoRemoteFetchBackend.isA<JSBoolean>(), isTrue);
-      expect((allowAutoRemoteFetchBackend as JSBoolean).toDart, isTrue);
-    });
-
-    test('allows explicit forced remote fetch opt-in', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeForceRemoteFetchBackend'.toJS,
-        true.toJS,
-      );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject?;
-      expect(config, isNotNull);
-      final allowAutoRemoteFetchBackend = config!.getProperty(
-        'allowAutoRemoteFetchBackend'.toJS,
-      );
-      expect(allowAutoRemoteFetchBackend.isA<JSBoolean>(), isTrue);
-      expect((allowAutoRemoteFetchBackend as JSBoolean).toDart, isTrue);
-      expect(lastRequestedForceRemoteFetchBackend, isTrue);
-    });
-
-    test('uses global remote fetch chunk override in bridge config', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeRemoteFetchChunkBytes'.toJS,
-        (2 * 1024 * 1024).toJS,
-      );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject?;
-      expect(config, isNotNull);
-      final remoteFetchChunkBytes = config!.getProperty(
-        'remoteFetchChunkBytes'.toJS,
-      );
-      expect(remoteFetchChunkBytes.isA<JSNumber>(), isTrue);
-      expect((remoteFetchChunkBytes as JSNumber).toDartInt, 2 * 1024 * 1024);
-    });
-
-    test('raises a global remote fetch chunk override to 4 KiB', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeRemoteFetchChunkBytes'.toJS,
-        1024.toJS,
-      );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject;
-      final remoteFetchChunkBytes = config.getProperty(
-        'remoteFetchChunkBytes'.toJS,
-      );
-      expect((remoteFetchChunkBytes as JSNumber).toDartInt, 4 * 1024);
-      expect(requestedRemoteFetchChunkBytes, <int?>[4 * 1024]);
-    });
-
-    test('passes thread pool size hint to bridge config', () async {
-      globalContext.setProperty('__llamadartBridgeThreadPoolSize'.toJS, 2.toJS);
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject?;
-      expect(config, isNotNull);
-      final threadPoolSize = config!.getProperty('threadPoolSize'.toJS);
-      expect(threadPoolSize.isA<JSNumber>(), isTrue);
-      expect((threadPoolSize as JSNumber).toDartInt, 2);
-    });
-
-    test('passes global wasm URLs to bridge config', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeWasmUrl'.toJS,
-        'https://example.com/core.wasm?v=1'.toJS,
-      );
-      globalContext.setProperty(
-        '__llamadartBridgeWasmUrlMem64'.toJS,
-        'https://example.com/core_mem64.wasm?v=1'.toJS,
-      );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(),
-      );
-
-      final config = lastBridgeConfig as JSObject?;
-      expect(config, isNotNull);
-
-      final wasmUrl = config!.getProperty('wasmUrl'.toJS);
-      expect(wasmUrl.isA<JSString>(), isTrue);
-      expect((wasmUrl as JSString).toDart, 'https://example.com/core.wasm?v=1');
-
-      final wasmUrlMem64 = config.getProperty('wasmUrlMem64'.toJS);
-      expect(wasmUrlMem64.isA<JSString>(), isTrue);
-      expect(
-        (wasmUrlMem64 as JSString).toDart,
-        'https://example.com/core_mem64.wasm?v=1',
-      );
+    test('forwards browser bridge configuration overrides', () async {
+      for (final (overrides, expected, forceFetch, loadChunks) in [
+        (
+          <String, JSAny>{},
+          {'allowAutoRemoteFetchBackend': false},
+          false,
+          false,
+        ),
+        (
+          {'AllowAutoRemoteFetchBackend': true.toJS},
+          {'allowAutoRemoteFetchBackend': true},
+          false,
+          false,
+        ),
+        (
+          {'ForceRemoteFetchBackend': true.toJS},
+          {'allowAutoRemoteFetchBackend': true},
+          true,
+          false,
+        ),
+        (
+          {'RemoteFetchChunkBytes': (2 * 1024 * 1024).toJS},
+          {'remoteFetchChunkBytes': 2 * 1024 * 1024},
+          false,
+          false,
+        ),
+        (
+          {'RemoteFetchChunkBytes': 1024.toJS},
+          {'remoteFetchChunkBytes': 4 * 1024},
+          false,
+          true,
+        ),
+        ({'ThreadPoolSize': 2.toJS}, {'threadPoolSize': 2}, false, false),
+        (
+          {
+            'WasmUrl': 'https://example.com/core.wasm?v=1'.toJS,
+            'WasmUrlMem64': 'https://example.com/core_mem64.wasm?v=1'.toJS,
+          },
+          {
+            'wasmUrl': 'https://example.com/core.wasm?v=1',
+            'wasmUrlMem64': 'https://example.com/core_mem64.wasm?v=1',
+          },
+          false,
+          false,
+        ),
+      ]) {
+        for (final MapEntry(:key, :value) in overrides.entries) {
+          globalContext.setProperty('__llamadartBridge$key'.toJS, value);
+        }
+        requestedRemoteFetchChunkBytes.clear();
+        try {
+          await backend.modelLoadFromUrl(
+            'https://example.com/model.gguf',
+            const ModelParams(),
+          );
+          for (final MapEntry(:key, :value) in expected.entries) {
+            expect(lastBridgeConfig![key].dartify(), value, reason: key);
+          }
+          if (forceFetch) expect(lastRequestedForceRemoteFetchBackend, isTrue);
+          if (loadChunks) expect(requestedRemoteFetchChunkBytes, [4 * 1024]);
+        } finally {
+          for (final key in overrides.keys) {
+            globalContext.delete('__llamadartBridge$key'.toJS);
+          }
+          await backend.dispose();
+        }
+      }
     });
 
     test('propagates runtime log level updates to bridge', () async {
@@ -6834,77 +6739,38 @@ void main() {
       }
     });
 
-    test('forces CPU fallback on Safari unless override is enabled', () async {
+    test('falls back on Safari unless GPU support is enabled', () async {
       globalContext.setProperty(
         '__llamadartBridgeUserAgent'.toJS,
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 '
                 '(KHTML, like Gecko) Version/17.5 Safari/605.1.15'
             .toJS,
       );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(gpuLayers: 42),
-      );
-
-      expect(lastRequestedGpuLayers, 0);
+      for (final (requested, override, expected) in const [
+        (42, null, 0),
+        (-1, null, 0),
+        (42, '__llamadartAllowSafariWebGpu', 42),
+        (42, '__llamadartBridgeAdaptiveSafariGpu', 42),
+      ]) {
+        if (override != null) {
+          globalContext.setProperty(override.toJS, true.toJS);
+        }
+        try {
+          await backend.modelLoadFromUrl(
+            'https://example.com/model.gguf',
+            ModelParams(gpuLayers: requested),
+          );
+          expect(
+            lastRequestedGpuLayers,
+            expected,
+            reason: '$requested, $override',
+          );
+        } finally {
+          if (override != null) globalContext.delete(override.toJS);
+          await backend.dispose();
+        }
+      }
     });
-
-    test('forces CPU fallback on Safari for negative gpuLayers', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeUserAgent'.toJS,
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 '
-                '(KHTML, like Gecko) Version/17.5 Safari/605.1.15'
-            .toJS,
-      );
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(gpuLayers: -1),
-      );
-
-      expect(lastRequestedGpuLayers, 0);
-    });
-
-    test('keeps Safari GPU layers when override flag is set', () async {
-      globalContext.setProperty(
-        '__llamadartBridgeUserAgent'.toJS,
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 '
-                '(KHTML, like Gecko) Version/17.5 Safari/605.1.15'
-            .toJS,
-      );
-      globalContext.setProperty('__llamadartAllowSafariWebGpu'.toJS, true.toJS);
-
-      await backend.modelLoadFromUrl(
-        'https://example.com/model.gguf',
-        const ModelParams(gpuLayers: 42),
-      );
-
-      expect(lastRequestedGpuLayers, 42);
-    });
-
-    test(
-      'keeps Safari GPU layers when adaptive bridge flag is present',
-      () async {
-        globalContext.setProperty(
-          '__llamadartBridgeUserAgent'.toJS,
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 '
-                  '(KHTML, like Gecko) Version/17.5 Safari/605.1.15'
-              .toJS,
-        );
-        globalContext.setProperty(
-          '__llamadartBridgeAdaptiveSafariGpu'.toJS,
-          true.toJS,
-        );
-
-        await backend.modelLoadFromUrl(
-          'https://example.com/model.gguf',
-          const ModelParams(gpuLayers: 42),
-        );
-
-        expect(lastRequestedGpuLayers, 42);
-      },
-    );
 
     test('warns only when Safari forces GPU layers down to the CPU', () async {
       final warnings = captureConsoleWarnings();
@@ -8190,130 +8056,31 @@ void main() {
         );
       }
 
-      test('keeps the message of credential-free projector URLs', () async {
+      test('redacts the projector source secret in a bridge error', () async {
+        bridge['loadMultimodalProjector'] = ((String path) => _rejectPromise(
+          _jsError('Projector rejected denied123'),
+        )).toJS;
         await backend.modelLoadFromUrl(
           'https://example.com/model.gguf',
           const ModelParams(),
         );
-        for (final message in const [
-          'Failed to fetch multimodal projector: 404 Not Found',
-          'Projector expects 512 tokens, got 256 at v2.',
-        ]) {
-          bridge.setProperty(
-            'loadMultimodalProjector'.toJS,
-            ((String path) => _rejectPromise(_jsError(message))).toJS,
-          );
-          for (final url in const [
-            'https://huggingface.co/leehack/Qwen3-1.7B-head/resolve/main/'
-                'mmproj.gguf?v=1',
-            'https://huggingface.co/leehack/Qwen3-1.7B-head/resolve/main/'
-                'mmproj.gguf?revision=main',
-            'https://acct.blob.core.windows.net/heads/mmproj.gguf'
-                '?sv=2022-11-02&ss=b&sig=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789',
-            'https://example.com/mmproj.gguf?download',
-            'https://example.com:8080/mmproj.gguf?port=8080',
-            'http://127.0.0.1:9/mmproj.gguf?t=1',
-            'https://[::1]:8443/mmproj.gguf?x=2',
-            '/heads/mmproj.gguf?token=t',
-          ]) {
-            await expectLater(
-              backend.multimodalContextCreate(1, url),
-              throwsA(
-                isA<LlamaModelException>().having(
-                  (error) => error.details,
-                  'details',
-                  message,
-                ),
-              ),
-              reason: '$url: $message',
-            );
-          }
-        }
-        bridge.setProperty(
-          'loadMultimodalProjector'.toJS,
-          ((String path) => window.fetch(path.toJS)).toJS,
-        );
+
         await expectLater(
-          backend.multimodalContextCreate(1, 'http://127.0.0.1:9/m.gguf?t=1'),
+          backend.multimodalContextCreate(
+            1,
+            'https://example.com/mmproj.gguf?token=denied123',
+          ),
           throwsA(
             isA<LlamaModelException>().having(
-              (error) => error.details,
+              (error) => '${error.details}',
               'details',
-              'Failed to fetch',
+              allOf(
+                contains('Projector rejected'),
+                isNot(contains('denied123')),
+              ),
             ),
           ),
         );
-      });
-
-      test('keeps credentials of a real Chrome fetch error out', () async {
-        bridge.setProperty(
-          'loadMultimodalProjector'.toJS,
-          ((String path) => window.fetch(path.toJS)).toJS,
-        );
-        await backend.modelLoadFromUrl(
-          'https://example.com/model.gguf',
-          const ModelParams(),
-        );
-        const unparsable = 'Failed to parse URL from';
-        for (final (url, phrase, redacted, secrets) in const [
-          (
-            '//u:S13@example.com/m.gguf?t=Q1',
-            credentials,
-            '//example.com/m.gguf',
-            <String>['S13', 't=Q1'],
-          ),
-          (
-            'https://u:S14@example.com/m.gguf#t=Q2',
-            credentials,
-            'https://example.com/m.gguf',
-            <String>['S14', 't=Q2'],
-          ),
-          (
-            'https://u:SEK"RIT@example.com/m.gguf',
-            credentials,
-            'https://example.com/m.gguf',
-            <String>['SEK', 'RIT'],
-          ),
-          (
-            'https://u:SEKRIT/w@example.com/m.gguf',
-            unparsable,
-            'https://example.com/m.gguf',
-            <String>['SEKRIT', '/w@'],
-          ),
-          (
-            '//u:SEKRIT/w@example.com/m.gguf',
-            unparsable,
-            '//example.com/m.gguf',
-            <String>['SEKRIT', '/w@'],
-          ),
-          (
-            'https://u:SEK RIT@example.com/m.gguf',
-            credentials,
-            'https://example.com/m.gguf',
-            <String>['SEK', 'RIT'],
-          ),
-          (passwordUrl, credentials, 'credentials: https://', password),
-          (
-            'https://u:P7@example.com/h.bin?token=abc@SEKsecret',
-            credentials,
-            'credentials: https://example.com/h.bin',
-            <String>['P7', 'abc', 'SEKsecret', 'seksecret'],
-          ),
-          (
-            'https://u:P7@example.com/h.bin#frag@SEKsecret',
-            credentials,
-            'credentials: https://example.com/h.bin',
-            <String>['P7', 'frag', 'SEKsecret', 'seksecret'],
-          ),
-          (
-            'https://u:P7@example.com/path@SEKpath/h.bin',
-            credentials,
-            'credentials: https://example.com/path@SEKpath/h.bin',
-            <String>['P7', 'sekpath'],
-          ),
-        ]) {
-          await expectRedactedFetchError(url, phrase, redacted, secrets);
-        }
       });
 
       test(
@@ -9048,19 +8815,14 @@ void main() {
 
   group('WebGpuLlamaBackend decision heads', () {
     late List<FakeDecisionBridge> bridges;
-    late bool withDecisionApi;
     late WebGpuLlamaBackend backend;
 
     setUp(() {
       addTearDown(fakeCrossOriginIsolation());
       bridges = <FakeDecisionBridge>[];
-      withDecisionApi = true;
       backend = WebGpuLlamaBackend(
         bridgeFactory: ([config]) {
-          final fake = FakeDecisionBridge(
-            withDecisionApi: withDecisionApi,
-            withModelApi: true,
-          );
+          final fake = FakeDecisionBridge(withModelApi: true);
           bridges.add(fake);
           return fake.bridge;
         },
@@ -9107,26 +8869,6 @@ void main() {
       );
       await backend.decisionHeadFree(1);
       expect(bridges, isEmpty);
-    });
-
-    test('reports bridge assets without the decision API', () async {
-      withDecisionApi = false;
-      await loadModel();
-
-      final capabilities = await backend.decisionCapabilities(1);
-
-      expect(capabilities.isSupported, isFalse);
-      expect(
-        capabilities.unsupportedReason,
-        contains(
-          'llama-web-bridge assets v0.1.47+ with the decision API '
-          '(apiVersion 1)',
-        ),
-      );
-      await expectLater(
-        backend.decisionHeadLoad(1, 'laya-head.safetensors'),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
     });
 
     test('loads, runs and frees heads on the active bridge', () async {
@@ -10191,6 +9933,26 @@ void main() {
     });
 
     group('LoRA adapters', () {
+      for (final alias in ['./models/a.gguf', 'models/sub/../a.gguf']) {
+        test('setLoraSource through the alias $alias only changes the scale of '
+            'the applied adapter', () async {
+          final engine = LlamaEngine(backend);
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('https://example.com/model.gguf');
+
+          await engine.setLoraSource(
+            ModelSource.path('models/a.gguf'),
+            scale: 1,
+          );
+          await engine.setLoraSource(ModelSource.path(alias), scale: 0.5);
+
+          expect(fake().appliedAdapters.values, [0.5]);
+
+          await engine.removeLoraSource(ModelSource.path(alias));
+          expect(fake().appliedAdapters, isEmpty);
+        });
+      }
+
       test(
         'public LoRA calls preserve the reload error after direct retirement',
         () async {

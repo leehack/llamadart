@@ -13,12 +13,15 @@ final class LiteRtLmLegacyServiceClient
     this._client, {
     int? Function(int)? resolveVisualTokenBudget,
     String? Function()? probeTextLora,
+    LiteRtLmTurnUsage? Function()? readLastTurnUsage,
   }) : _resolveVisualTokenBudget = resolveVisualTokenBudget,
-       _probeTextLora = probeTextLora;
+       _probeTextLora = probeTextLora,
+       _readLastTurnUsage = readLastTurnUsage;
 
   final LiteRtLmRuntimeClient _client;
   final int? Function(int)? _resolveVisualTokenBudget;
   final String? Function()? _probeTextLora;
+  final LiteRtLmTurnUsage? Function()? _readLastTurnUsage;
 
   @override
   void configureResponseThinkingTags({
@@ -52,6 +55,8 @@ final class LiteRtLmLegacyServiceClient
       : _resolveVisualTokenBudget(preferredBudget);
   @override
   LiteRtLmFinishReason? get lastFinishReason => _client.lastFinishReason;
+  @override
+  LiteRtLmTurnUsage? get lastTurnUsage => _readLastTurnUsage?.call();
   @override
   LiteRtLmNpuPlacementReport? get npuPlacement => _client.npuPlacement;
   @override

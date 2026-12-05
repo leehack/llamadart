@@ -88,6 +88,27 @@ void main() {
     );
   }
 
+  test('native chat subscription cancellation does not query usage', () async {
+    final backend = _NativeChatUsageBackend()..hold = true;
+    final recorder = _Observer();
+    final engine = await load(backend, observers: [recorder]);
+    final first = Completer<void>();
+    final subscription = engine
+        .create(const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+        ])
+        .listen((_) => first.complete());
+    await first.future;
+    await backend.waiting.future;
+    final cancellation = subscription.cancel();
+    backend.release.complete();
+    await cancellation;
+
+    expect(backend.usageReads, 0);
+    expect(recorder.results.single.cancelled, isTrue);
+    expect(recorder.results.single.usage, isNull);
+  });
+
   for (final (mode, generate)
       in <(String, Stream<String> Function(LlamaEngine))>[
         ('token prompt', (engine) => engine.generateFromTokens([1])),
@@ -211,6 +232,27 @@ class _UsageBackend extends MockLlamaBackend
   @override
   BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation) =>
       limit;
+}
+
+final class _NativeChatUsageBackend extends _UsageBackend
+    implements BackendNativeChatGeneration {
+  @override
+  bool get supportsNativeChatGeneration => true;
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    String? sourceLangCode,
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) => _emit();
 }
 
 final class _Observer extends LlamaEngineObserver {

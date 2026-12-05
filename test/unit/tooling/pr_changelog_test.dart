@@ -324,7 +324,8 @@ esac
       final git = File('${temp.path}/git')
         ..writeAsStringSync(r'''#!/bin/bash
 case "$*" in
-  'show -s --format=%P HEAD') echo "$TESTED_BASE $TESTED_HEAD" ;;
+  'show -s --format=%P HEAD') echo "$TESTED_BASE $TESTED_HEAD${EXTRA_PARENT:+ $EXTRA_PARENT}" ;;
+  "merge-base --is-ancestor $BASE_SHA $TESTED_BASE") [[ "$TESTED_BASE" != "$UNRELATED_BASE" ]] ;;
   "show $BASE_SHA:tool/release/pr_changelog.dart") cat "$BODY_CHECK" ;;
   'rev-parse HEAD'|"rev-parse HEAD^{tree}") echo "$TESTED_MERGE" ;;
   *commit-tree*) cp "${!#}" "$RUNNER_TEMP/squash" && echo "$TESTED_MERGE" ;;
@@ -341,7 +342,7 @@ fi
 if [[ "$*" == 'pub get' ]]; then exit 0; fi
 [[ "$*" == 'tool/testing/check_released_changelog_sections.dart' &&
    "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_SHA" == "$TESTED_MERGE" &&
-   "$GITHUB_EVENT_PATH" == "$PR_EVENT_PATH" ]] || exit 64
+   "$GITHUB_EVENT_PATH" == "$EXPECTED_SNAPSHOT" ]] || exit 64
 echo "Core release prep: $CORE_PREP"
 ''');
       File('${temp.path}/tool/release/verify_release_candidate.sh')
@@ -369,32 +370,36 @@ echo "Core release prep: $CORE_PREP"
             },
           }),
         );
-      Future<ProcessResult> check(String testedBase, {bool corePrep = false}) =>
-          Process.run(
-            'bash',
-            ['-e', '-o', 'pipefail', '-c', verifyStep['run'] as String],
-            workingDirectory: temp.path,
-            environment: {
-              'PATH': '${temp.path}:${Platform.environment['PATH']}',
-              'RUNNER_TEMP': temp.path,
-              'GITHUB_EVENT_PATH': push.path,
-              'GITHUB_EVENT_NAME': 'push',
-              'GITHUB_SHA': baseTip,
-              'PR_EVENT_PATH': snapshot.path,
-              'BASE_SHA': baseTip,
-              'TESTED_BASE': testedBase,
-              'TESTED_HEAD': head,
-              'TESTED_MERGE': 'd' * 40,
-              'BODY_CHECK': File(
-                'tool/release/pr_changelog.dart',
-              ).absolute.path,
-              'DART': Platform.resolvedExecutable,
-              'CORE_PREP': '$corePrep',
-            },
-          );
-      final staleMerge = await check('c' * 40);
-      expect(staleMerge.exitCode, 1);
-      expect(staleMerge.stderr, contains('Tested merge must have the PR base'));
+      final unrelatedBase = 'c' * 40;
+      Future<ProcessResult> check(
+        String testedBase, {
+        String? testedHead,
+        String? extraParent,
+        bool corePrep = false,
+        bool fromPush = true,
+      }) => Process.run(
+        'bash',
+        ['-e', '-o', 'pipefail', '-c', verifyStep['run'] as String],
+        workingDirectory: temp.path,
+        environment: {
+          'PATH': '${temp.path}:${Platform.environment['PATH']}',
+          'RUNNER_TEMP': temp.path,
+          'GITHUB_EVENT_PATH': fromPush ? push.path : snapshot.path,
+          'GITHUB_EVENT_NAME': fromPush ? 'push' : 'pull_request',
+          'GITHUB_SHA': baseTip,
+          if (fromPush) 'PR_EVENT_PATH': snapshot.path,
+          'EXPECTED_SNAPSHOT': snapshot.path,
+          'BASE_SHA': baseTip,
+          'TESTED_BASE': testedBase,
+          'TESTED_HEAD': testedHead ?? head,
+          'EXTRA_PARENT': extraParent ?? '',
+          'UNRELATED_BASE': unrelatedBase,
+          'TESTED_MERGE': 'd' * 40,
+          'BODY_CHECK': File('tool/release/pr_changelog.dart').absolute.path,
+          'DART': Platform.resolvedExecutable,
+          'CORE_PREP': '$corePrep',
+        },
+      );
       final badBody = await check(baseTip);
       expect(badBody.exitCode, 1);
       expect(
@@ -411,6 +416,58 @@ echo "Core release prep: $CORE_PREP"
       final fresh = await check(baseTip);
       expect(fresh.exitCode, 0, reason: '${fresh.stderr}');
       expect(fresh.stdout, contains('Core release prep: false'));
+
+      final advancedBase = 'e' * 40;
+      final staleOrdinary = await check(advancedBase, fromPush: false);
+      expect(staleOrdinary.exitCode, 0, reason: '${staleOrdinary.stderr}');
+      expect(staleOrdinary.stdout, contains('Core release prep: false'));
+
+      const topologyError = 'Tested merge must have two parents';
+      const prepParentError =
+          'Tested merge must have the PR base and head as parents.';
+      final unrelatedMerge = await check(unrelatedBase, fromPush: false);
+      expect(
+        unrelatedMerge.exitCode,
+        1,
+        reason: 'The event base must be an ancestor.',
+      );
+      expect(unrelatedMerge.stderr, contains(topologyError));
+
+      final stalePrep = await check(
+        advancedBase,
+        corePrep: true,
+        fromPush: false,
+      );
+      expect(
+        stalePrep.exitCode,
+        1,
+        reason: 'Core prep must use the exact base.',
+      );
+      expect(stalePrep.stderr, contains(prepParentError));
+
+      final wrongHead = await check(
+        baseTip,
+        testedHead: 'f' * 40,
+        fromPush: false,
+      );
+      expect(
+        wrongHead.exitCode,
+        1,
+        reason: 'The second parent must be the PR head.',
+      );
+      expect(wrongHead.stderr, contains(topologyError));
+
+      final extraParent = await check(
+        baseTip,
+        extraParent: 'f' * 40,
+        fromPush: false,
+      );
+      expect(
+        extraParent.exitCode,
+        1,
+        reason: 'The tested merge must have two parents.',
+      );
+      expect(extraParent.stderr, contains(topologyError));
 
       final squash = await check(baseTip, corePrep: true);
       expect(squash.exitCode, 0, reason: '${squash.stderr}');

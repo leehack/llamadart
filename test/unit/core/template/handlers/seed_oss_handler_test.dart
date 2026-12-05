@@ -14,9 +14,23 @@ import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:llamadart/src/core/template/tool_call_grammar_utils.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 import '../../../../support/gbnf_recognizer.dart';
 
 void main() {
+  test('parses Seed-OSS reasoning and XML tool call', () {
+    const output =
+        '<seed:think>reasoning</seed:think>'
+        '<seed:tool_call>\n<function=weather><parameter=city>"Seoul"</parameter></function></seed:tool_call>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.seedOss.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
   test('SeedOssHandler renders XML grammar and parses seed tool call', () {
     final handler = SeedOssHandler();
     final tools = [
@@ -37,7 +51,6 @@ void main() {
       tools: tools,
     );
 
-    expect(handler.format, isA<ChatFormat>());
     expect(rendered.grammar, isNotNull);
     expect(rendered.grammarLazy, isTrue);
     expect(rendered.preservedTokens, contains('<seed:tool_call>'));
@@ -495,16 +508,11 @@ void main() {
     const call =
         '<seed:tool_call>\n<function=weather><parameter=city>Paris'
         '</parameter></function></seed:tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</seed:think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = SeedOssHandler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      SeedOssHandler.new,
+      call: call,
+      endTag: '</seed:think>',
+    );
   });
 
   // Same rule as the model-opened thought pinned against llama.cpp

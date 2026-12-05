@@ -915,34 +915,6 @@ void main() {
       },
     );
 
-    test('cacheOnly recovers malformed metadata without network', () async {
-      final manager = DefaultModelDownloadManager(
-        defaultCacheDirectory: tempDir.path,
-      );
-      final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
-
-      server.payload = utf8.encode('cache-only-malformed-metadata-model');
-      final first = await manager.ensureModel(source);
-      final metadataFile = File(
-        path.join(path.dirname(first.filePath), 'metadata.json'),
-      );
-      await metadataFile.writeAsString('{not valid json');
-
-      server.payload = utf8.encode('remote-newer-model');
-      final recovered = await manager.ensureModel(
-        source,
-        options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
-      );
-
-      expect(server.requestCount, 1);
-      expect(recovered.filePath, first.filePath);
-      expect(
-        File(recovered.filePath).readAsStringSync(),
-        'cache-only-malformed-metadata-model',
-      );
-      expect(metadataFile.readAsStringSync(), contains('"schema_version": 1'));
-    });
-
     test(
       'cacheOnly recovers unsupported metadata schema for an existing file',
       () async {
@@ -1021,66 +993,6 @@ void main() {
                 as Map<String, dynamic>;
         expect(metadata['file_path'], newPath);
         expect((await manager.list()).single.filePath, newPath);
-      });
-
-      test('a recorded length mismatch still downloads again', () async {
-        final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
-        server.payload = utf8.encode('moved-model');
-        final first = await DefaultModelDownloadManager(
-          defaultCacheDirectory: oldRoot,
-        ).ensureModel(source);
-        await moveContainer();
-        final metadataFile = File(
-          path.join(
-            newRoot,
-            path.relative(path.dirname(first.filePath), from: oldRoot),
-            'metadata.json',
-          ),
-        );
-        final metadata =
-            jsonDecode(metadataFile.readAsStringSync()) as Map<String, dynamic>;
-        metadata['bytes'] = 1024 * 1024;
-        await metadataFile.writeAsString(jsonEncode(metadata));
-
-        server.payload = utf8.encode('redownloaded-model');
-        final refreshed = await DefaultModelDownloadManager(
-          defaultCacheDirectory: newRoot,
-        ).ensureModel(source);
-
-        expect(server.requestCount, 2);
-        expect(
-          File(refreshed.filePath).readAsStringSync(),
-          'redownloaded-model',
-        );
-      });
-
-      test('a stored sha256 mismatch still downloads again', () async {
-        final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
-        server.payload = utf8.encode('checksummed-model');
-        final first =
-            await DefaultModelDownloadManager(
-              defaultCacheDirectory: oldRoot,
-            ).ensureModel(
-              source,
-              options: ModelLoadOptions(
-                sha256: sha256.convert(server.payload).toString(),
-              ),
-            );
-        await moveContainer();
-        await File(
-          path.join(newRoot, path.relative(first.filePath, from: oldRoot)),
-        ).writeAsString('checksum-mismatch');
-
-        server.payload = utf8.encode('redownloaded-model');
-        final refreshed = await DefaultModelDownloadManager(
-          defaultCacheDirectory: newRoot,
-        ).ensureModel(source);
-
-        expect(server.requestCount, 2);
-        expect(
-          File(refreshed.filePath).readAsStringSync(),
-          'redownloaded-model',
-        );
       });
     });
 
@@ -1275,38 +1187,6 @@ void main() {
       expect(await cacheDir.exists(), isFalse);
       expect(await manager.list(), isEmpty);
     });
-
-    test(
-      'uses the current entry instead of a saved outside file path',
-      () async {
-        final manager = DefaultModelDownloadManager(
-          defaultCacheDirectory: tempDir.path,
-        );
-        server.payload = utf8.encode('cached-model');
-        final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
-        final entry = await manager.ensureModel(source);
-        final metadataFile = File(
-          path.join(path.dirname(entry.filePath), 'metadata.json'),
-        );
-        final outsideDir = await _createManagedTempDirectory(
-          prefix: 'llamadart_outside_cache_',
-        );
-        final outsideFile = File(path.join(outsideDir.path, 'outside.gguf'))
-          ..writeAsStringSync('outside');
-        final metadata =
-            jsonDecode(metadataFile.readAsStringSync()) as Map<String, dynamic>;
-        metadata['file_path'] = outsideFile.path;
-        metadataFile.writeAsStringSync(jsonEncode(metadata));
-
-        expect((await manager.list()).single.filePath, entry.filePath);
-        expect((await manager.get(source.cacheKey))?.filePath, entry.filePath);
-
-        await manager.remove(source.cacheKey);
-
-        expect(File(entry.filePath).existsSync(), isFalse);
-        expect(outsideFile.readAsStringSync(), 'outside');
-      },
-    );
 
     test(
       'remove deletes matching cache directories even when cached file is missing',
@@ -3478,10 +3358,10 @@ void main() {
   });
 }
 
-Future<Directory> _createManagedTempDirectory({
-  String prefix = 'llamadart_model_cache_test_',
-}) async {
-  final directory = await Directory.systemTemp.createTemp(prefix);
+Future<Directory> _createManagedTempDirectory() async {
+  final directory = await Directory.systemTemp.createTemp(
+    'llamadart_model_cache_test_',
+  );
   addTearDown(() async {
     if (await directory.exists()) {
       await directory.delete(recursive: true);

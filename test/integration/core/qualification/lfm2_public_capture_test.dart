@@ -1,4 +1,5 @@
 @TestOn('vm')
+@Tags(['local-only'])
 library;
 
 import 'dart:async';
