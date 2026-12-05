@@ -12,6 +12,24 @@ import 'support/silent_wav.dart';
 
 const _script = 'tool/testing/playwright_chat_app_microphone_lifecycle.py';
 
+const _runner = r'''
+import os
+import sys
+from types import SimpleNamespace
+
+sys.argv.pop(0)
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+import playwright_chat_app_microphone_lifecycle as driver
+
+elapsed = 0.0
+def sleep(seconds):
+    global elapsed
+    elapsed += seconds
+
+driver.time = SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep)
+raise SystemExit(driver.main())
+''';
+
 const _processTimeout = Duration(seconds: 60);
 
 // Stands in for a browser. Each case's page changes from `before` to `after`
@@ -229,6 +247,9 @@ void main() {
     final result = await runBoundedProcess(
       python,
       [
+        '-B',
+        '-c',
+        _runner,
         _script,
         'http://127.0.0.1:1/',
         '--model-url',
@@ -307,6 +328,7 @@ void main() {
           ],
         ),
       }),
+      casesFlag: 'too-short',
     );
 
     expect(failed.result.exitCode, isNot(0));
@@ -319,6 +341,7 @@ void main() {
       withCase('discard', {
         'snapshot': _snapshot(contexts: ['running']),
       }),
+      casesFlag: 'discard',
     );
 
     expect(failed.result.exitCode, isNot(0));
@@ -330,6 +353,7 @@ void main() {
       withCase('too-short', {
         'snapshot': _snapshot(blobsRevoked: [false]),
       }),
+      casesFlag: 'too-short',
     );
 
     expect(failed.result.exitCode, isNot(0));
@@ -342,6 +366,7 @@ void main() {
   test('fails a case the app never opened a microphone for', () async {
     final failed = await run(
       withCase('discard', {'snapshot': _snapshot(tracks: const [])}),
+      casesFlag: 'discard',
     );
 
     expect(failed.result.exitCode, isNot(0));
@@ -351,6 +376,7 @@ void main() {
   test('denied needs the browser to reject getUserMedia', () async {
     final failed = await run(
       withCase('denied', {'snapshot': _snapshot(tracks: const [])}),
+      casesFlag: 'denied',
     );
 
     expect(failed.result.exitCode, isNot(0));
@@ -445,6 +471,9 @@ void main() {
     final result = await runBoundedProcess(
       Platform.isWindows ? 'python' : 'python3',
       [
+        '-B',
+        '-c',
+        _runner,
         _script,
         'http://127.0.0.1:1/',
         '--model-url',
