@@ -150,7 +150,7 @@ Pick targeted rows based on the touched surface:
 | Native sync tooling under `tool/native/`, `lib/src/hook/native_release_pins.dart`, `sync_native_bindings.yml`, an Apple companion `Package.swift`, or a runtime pin constant | `native-sync-python-suites`, `native-release-digests` |
 | Native-assets hook, runtime pin, bundle layout | `native-hook-bundles`, `litert-lm-engine-smoke`, and relevant `platform` rows such as `android-arm64-device-smoke` |
 | Ordinary default llama.cpp consumer and distributed AOT | `native-default-consumer-aot` (explicit local/manual macOS arm64 and Windows x64 with independent acceptance for each exact native pin) |
-| Windows llama.cpp registry or native-module override loading | `root-vm`, including `test/integration/windows_ggml_registry_test.dart`; fresh-process Windows model/context load with normal assets and the #1649 override matrix below |
+| Windows llama.cpp registry or native-module override loading | `root-vm`, including `test/integration/windows_ggml_registry_test.dart`; model-free regression for the registry fallback |
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
@@ -162,8 +162,8 @@ Pick targeted rows based on the touched surface:
 | Tool-result media (`LlamaToolResultContent.content`, `LlamaToolOutput`) | `root-vm`, `tool-result-image-smoke`, `tool-result-audio-smoke`, validation `qwen3vl-gguf-cpu` / `-metal` (`M01`) |
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
-| Web bridge bootstrap or interop | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-safari-cache-warm-reload`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
-| WebGPU multimodal | `webgpu-multimodal-regression`, `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
+| Web bridge bootstrap or interop | `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-safari-cache-warm-reload`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
+| WebGPU multimodal | `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
 | Web microphone recorder (`record` bump, permission or interruption handling) | `web-microphone-lifecycle`, `chat-app-web-microphone-device-smoke` for real hardware |
 | Large WebGPU GGUF / wasm64 selection | `gemma4-webgpu-mem64` |
 | LiteRT-LM web / Gemma 4 web bundle | `gemma4-litert-web` |
@@ -278,7 +278,7 @@ The matrix is designed to cover these essential axes:
 | Axis | Covered by |
 | --- | --- |
 | llama.cpp native GGUF | `root-vm`, `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `gguf-audio-chat-smoke`, `decision-model-smoke` |
-| llama.cpp WebGPU GGUF | `web-bridge-smoke`, `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `webgpu-multimodal-regression`, `web-speech-to-text-smoke`, `web-microphone-lifecycle`, `web-text-to-speech-smoke`, `web-speech-task-cancel`, `gemma4-webgpu-mem64`, `decision-model-web-smoke` |
+| llama.cpp WebGPU GGUF | `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-speech-to-text-smoke`, `web-microphone-lifecycle`, `web-text-to-speech-smoke`, `web-speech-task-cancel`, `gemma4-webgpu-mem64`, `decision-model-web-smoke` |
 | LiteRT-LM native `.litertlm` | `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `native-hook-bundles` |
 | LiteRT-LM web `.litertlm` | `gemma4-litert-web` |
 | Model families | Qwen 2.5 prompt reuse, Qwen 3/3.5 chat/multimodal, Gemma 4 tool/thinking/mem64/LiteRT-LM/audio, Laya ModernBERT decision encoder and head |
@@ -415,7 +415,7 @@ dart run tool/testing/test_matrix.dart --tier platform
 | macOS x64 | `macos-x64-runtime-smoke` | Local/device runtime row; LiteRT-LM is arm64-only and must fail with `LlamaUnsupportedException`. |
 | iOS arm64 device | `ios-arm64-device-smoke` | Manual/device runtime row. |
 | iOS arm64/x86_64 simulator | `ios-simulator-smoke` | Manual/simulator runtime row; LiteRT-LM is arm64-only. |
-| Android arm64 | `android-arm64-device-smoke` | Manual/device runtime row and release smoke plan. |
+| Android arm64 | `android-arm64-device-smoke` | Device CPU inference smoke and [full/compact release qualification](../packages/llamadart_validation/native/android_qualification/README.md#android-fullcompact-consumer-release-smoke). |
 | Android x64 | `android-x64-emulator-smoke` | Manual/emulator runtime row. |
 | Web browser | `web-chrome-runtime-smoke` | Chrome CI plus the required real-GGUF `Web Chat Contract`; large WebGPU/LiteRT-LM smokes remain targeted. |
 
@@ -1604,21 +1604,6 @@ registry DLLs to a separate module directory, resolves through the production
 fallback, checks the hook registry count, and passively checks that the alternate
 `ggml.dll` was not loaded. It requires no model or GPU.
 
-Model qualification uses fresh processes with the same published runtime, SDK,
-model and CPU settings. Vary these three switches independently: hook
-`llamadart_native_path`, `LLAMADART_NATIVE_LIB_DIR`, and a runtime directory
-prefixed to `PATH`. The eight combinations isolate the minimal trigger; retain
-the known triple-override failure as the pre-fix control. Also check
-`LLAMADART_BACKEND_MODULE_DIR` alone and with the hook override. Do not rerun
-the old release baseline merely to re-establish the already verified failure.
-
-For each fixed combination require successful model/context creation and unload,
-and retain actual loaded DLL paths/hashes plus the model loader's ggml import
-identity. Observe modules after the unmodified production outcome; registry
-getters can initialize state. Run normal published-assets JIT and a compiled
-`dart build cli` bundle outside the checkout as controls. Unit probes and a
-model-free DLL test do not replace these Windows model checks.
-
 ## Default native consumer and distributed AOT
 
 `native-default-consumer-aot` exercises the ordinary checkout consumer, default
@@ -1687,30 +1672,6 @@ acceptance. A `--help`, list, build or source-check pass supplies no inference o
 AOT evidence. Historical Windows 16-case evidence belongs to native
 `v0.8.0-1`; it does not qualify native2 or native3. No GPU/device-family or core
 publication claim follows from this bounded consumer campaign.
-
-## Windows registry qualification
-
-`windows-native-override-registry` is a manual Windows 2022 x64 CPU lane for
-[#1649](https://github.com/leehack/llamadart/issues/1649). In the existing CI
-workflow, enable only the optional `windows_registry_qualification` boolean;
-normal full CI still runs, the qualification result is separate, and production
-chat deployment is disabled for that run. It uses stock `windows-2022` only.
-
-The [fixture README](../test/fixtures/windows_ggml_registry_qualification/README.md)
-documents pinned inputs, source binding, disk preflight,
-local execution and evidence verification. The 18 fresh H/E/P and alias cases
-retain original failures as data, require all fixed cases, real model/context
-creation and unload, passive module/IAT identities, maintained integration and
-typed refusal controls, the actual declaration mutant with byte-exact restoration,
-and the complete copied AOT distribution run from an empty external directory.
-GPU artifacts do not qualify GPU operation. Setup failure, timeout, cancellation,
-missing evidence or a failed terminal never count as qualification.
-
-The one-day immutable artifact contains raw logs and manifests, never model
-weights, Pub cache or SDK/runtime copies. Download by artifact ID and retain a
-verified local copy before expiry; independently verify its outer digest and
-inner inventory using the fixture verifier. A passing normal aggregate does not
-establish a qualification result or replace independent interpretation.
 
 ## Web single-thread core
 
@@ -1991,45 +1952,3 @@ conflicts with `--allow-any-response`. Run it with Qwen3.5-0.8B.
 
 This is CPU Wasm on the staged weights: no GPU claim, and no accuracy claim
 beyond the fixed prompts.
-
-### Internal LiteRT C API1 JSON Schema candidate
-
-`litert-lm-v1-json-schema` uses the internal injected v1 service, with the public
-factory and runtime pins unchanged. It requires the existing CPU profile model
-at revision `e6687177e00897731e7716267eebd4eba0dde7c2`, SHA-256
-`c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108`,
-613722264 bytes. The separately repaired local #48 artifact is not this input.
-Supply the exact candidate library and both SHA256 environment variables shown
-by `test_matrix.dart`; run `--list` and `--dry-run` before execution.
-
-The fixed prompt first requests plain `BANANA`, independently of the target
-schema. The qualifier requires that unconstrained control before testing a
-Unicode-key/string, integer, boolean and null object with no additional fields.
-It requires complete raw JSON without thinking delimiters, then repeats the
-plain control to detect retained constraints. It cancels a longer fixed-schema
-response after content, checks the actual native cancelled cause and settlement,
-reuses schema generation, reloads the engine and repeats constrained/plain
-requests. Prompt/schema hashes, source/tree identity, compiled-child hash,
-runtime/model identity, events and native stderr are retained. The outer owner
-bounds the child to 240 seconds and kills only that child if native completion
-is uncertain. No automatic retry or accuracy-prompt tuning is performed.
-
-This is schema enforcement and lifecycle evidence. It does not establish general
-reasoning/geography accuracy, GPU/media support, public v1 activation or the
-native IDs of the earlier malformed-output generation.
-
-
-### Internal LiteRT v1 thinking budgets
-
-Use `litert-lm-v1-thinking-budget` only for the maintained Gemma4 CPU bundle and
-an explicitly admitted candidate runtime. It requires the core SHA256 and a
-hash-bound manifest of all adjacent dylib names, byte sizes and SHA256 values.
-It records actual loaded payload paths, native metrics/finish, exact output
-bytes, native rendered inputs and effective sampler values. One prospectively
-reviewed output cap of 1536 preserves both earlier 768-token failures; no automatic
-cap escalation is allowed. The fixed train prompt compares unbounded
-reasoning with budget 12, then checks no-budget isolation, cancellation, reload
-and a false-context refusal. Run `--dry-run` first; the model-job owner schedules
-the actual 600-second child. See [the adoption procedure](litert_lm_v1_adoption.md#actual-thinking-qualification)
-for the complete environment and unchanged model/oracle identity. Passing this
-scenario does not activate the public v1 factory or qualify GPU/media behavior.

@@ -186,66 +186,22 @@ void main() {
     });
   });
 
-  test(
-    'Windows registry matrix reaches the explicitly unskipped integration',
-    () async {
-      final row = testMatrixRows.singleWhere(
-        (r) => r.id == 'windows-native-override-registry',
-      );
-      expect(row.tier, 'platform');
-      expect(row.mode, contains('manual'));
-      final result = await runLocalE2e([
-        '--scenario',
-        row.id,
-        '--dry-run',
-      ], projectRoot: '/repo');
-      expect(result.exitCode, 0, reason: result.stderr);
-      expect(
-        result.stdout,
-        contains(
-          '--run-skipped -t local-only test/integration/windows_ggml_registry_qualification_test.dart',
-        ),
-      );
-    },
-  );
-
-  for (final entry in {
-    'litert-lm-v1-asr-smoke':
-        'test/fixtures/litert_lm_v1_asr_qualification.dart',
-    'litert-lm-v1-service':
-        'test/e2e/backends/litert_lm_v1_service_e2e_test.dart',
-  }.entries) {
-    test(
-      '${entry.key} matrix command reaches the hash-bound qualifier',
-      () async {
-        final row = testMatrixRows.singleWhere((row) => row.id == entry.key);
-        final command = row.command.split(' ');
-        final dartIndex = command.indexOf('dart');
-        expect(dartIndex, greaterThan(0));
-        final environment = <String, String>{
-          for (final assignment in command.take(dartIndex))
-            assignment.split('=').first: assignment.contains('SHA256=')
-                ? List.filled(64, 'a').join()
-                : '/local/runtime',
-        };
-        final arguments = command
-            .skip(dartIndex + 3)
-            .map((arg) => arg.startsWith('<') ? '/local/fixture' : arg)
-            .toList();
-        final result = await runLocalE2e(
-          [...arguments, '--dry-run'],
-          projectRoot: '/repo',
-          environment: environment,
-          displayShell: LocalE2eDisplayShell.posix,
-        );
-        expect(result.exitCode, 0, reason: result.stderr);
-        expect(result.stdout, contains(entry.value));
-        expect(result.stdout, contains('/local/runtime'));
-        expect(result.stdout, contains(List.filled(64, 'a').join()));
-        expect(result.stdout, contains('/local/fixture'));
-      },
+  test('obsolete qualification rows are absent from the maintained matrix', () {
+    final ids = testMatrixRows.map((row) => row.id).toSet();
+    expect(
+      ids.intersection({
+        'android-perfetto-capability',
+        'windows-native-override-registry',
+        'litert-lm-v1-asr-smoke',
+        'litert-lm-v1-service',
+        'litert-lm-v1-json-schema',
+        'litert-lm-v1-thinking-budget',
+        'web-bridge-smoke',
+        'webgpu-multimodal-regression',
+      }),
+      isEmpty,
     );
-  }
+  });
 
   for (final route in ['direct', 'service', 'speech']) {
     test(
@@ -1175,7 +1131,6 @@ with TemporaryDirectory() as directory:
       expect(ids, contains('web-mock-chat-smoke'));
       expect(ids, contains('web-real-model-smoke'));
       expect(ids, contains('web-tool-penalty-smoke'));
-      expect(ids, contains('webgpu-multimodal-regression'));
       expect(ids, contains('gemma4-webgpu-mem64'));
       expect(ids, contains('physical-ios-speech-e2e'));
       expect(ids, contains('decision-model-smoke'));
