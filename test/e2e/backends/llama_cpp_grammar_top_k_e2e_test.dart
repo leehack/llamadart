@@ -105,12 +105,14 @@ typedef _ProbeResult = ({
 
 void main() {
   final modelPath = Platform.environment['LLAMADART_GEMMA4_GRAMMAR_MODEL'];
+  final gemmaThinking =
+      Platform.environment['LLAMADART_GRAMMAR_BENCH_THINKING'] != '0';
 
   test(
-    'Gemma 4 token parity and sampling cost for greedy and stochastic JSON',
+    'strict grammar token parity and sampling cost for greedy and stochastic JSON',
     () async {
       if (modelPath == null || !File(modelPath).existsSync()) {
-        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to a Gemma 4 GGUF.');
+        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to an existing GGUF.');
       }
       final receiptPath = Platform.environment['LLAMADART_GRAMMAR_BENCH_JSON'];
       final receiptFile = receiptPath == null || receiptPath.isEmpty
@@ -332,11 +334,11 @@ void main() {
     timeout: const Timeout(Duration(minutes: 15)),
   );
 
-  for (final withBudget in [true, false]) {
-    final label = withBudget ? 'thinking budget' : 'top logprobs';
-    test('Gemma 4 strict grammar parity with $label', () async {
+  for (final withBudget in [if (gemmaThinking) true, false]) {
+    final label = withBudget ? 'Gemma 4 thinking budget' : 'top logprobs';
+    test('strict grammar parity with $label', () async {
       if (modelPath == null || !File(modelPath).existsSync()) {
-        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to a Gemma 4 GGUF.');
+        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to an existing GGUF.');
       }
       LlamaCppService().initializeBackend();
       final cancel = calloc<Int8>();
