@@ -14,10 +14,11 @@ import 'package:llamadart/src/backends/litert_lm/worker.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
 import '../../../support/suite_system_temp.dart';
 
 void main() {
-  useSuiteSystemTemp();
+  final suite = useSuiteSystemTemp();
 
   late Directory tempDir;
   late File modelFile;
@@ -36,41 +37,51 @@ void main() {
     }
   });
 
-  for (final mode in [
-    'pending',
-    'safe-error',
-    'quarantine',
-    'cancel-failure',
-    'dispose-cancel-failure',
-    'cleanup-failure',
-    'backend-quarantine',
-  ]) {
-    test('native fixture worker settlement: $mode', () async {
-      final path =
-          '${tempDir.path}/conversation.${Platform.isMacOS ? 'dylib' : 'so'}';
+  group('native fixture worker settlement:', () {
+    late String libraryPath;
+    late String settlementProbe;
+
+    setUpAll(() async {
+      libraryPath =
+          '${suite().path}/conversation.${Platform.isMacOS ? 'dylib' : 'so'}';
       final build = await Process.run('cc', [
         '-shared',
         '-fPIC',
         '-pthread',
         'test/fixtures/litert_lm/c_api_v1_conversation.c',
         '-o',
-        path,
+        libraryPath,
       ]);
       expect(build.exitCode, 0, reason: '${build.stderr}');
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        [
-          '--packages=.dart_tool/package_config.json',
-          'test/fixtures/litert_lm_worker_settlement.dart',
-          mode,
-          path,
-        ],
-        environment: {'LITERT_SETTLEMENT_LIBRARY': path},
-      ).timeout(const Duration(seconds: 20));
-      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
-      expect(result.stdout, contains('case $mode passed'));
-    }, testOn: 'mac-os || linux');
-  }
+      settlementProbe = await compileDartScript(
+        'test/fixtures/litert_lm_worker_settlement.dart',
+      );
+    });
+
+    for (final mode in [
+      'pending',
+      'safe-error',
+      'quarantine',
+      'cancel-failure',
+      'dispose-cancel-failure',
+      'cleanup-failure',
+      'backend-quarantine',
+    ]) {
+      test(mode, () async {
+        final result = await Process.run(
+          Platform.resolvedExecutable,
+          [settlementProbe, mode, libraryPath],
+          environment: {'LITERT_SETTLEMENT_LIBRARY': libraryPath},
+        ).timeout(const Duration(seconds: 20));
+        expect(
+          result.exitCode,
+          0,
+          reason: '${result.stdout}\n${result.stderr}',
+        );
+        expect(result.stdout, contains('case $mode passed'));
+      });
+    }
+  }, testOn: 'mac-os || linux');
 
   for (final operation in ['contextFree', 'modelFree', 'dispose']) {
     test('$operation announces native teardown only after earlier native '
