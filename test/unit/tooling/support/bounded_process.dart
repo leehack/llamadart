@@ -13,6 +13,7 @@ Future<ProcessResult> runBoundedProcess(
   String executable,
   List<String> arguments, {
   required Duration timeout,
+  Duration terminateGrace = const Duration(seconds: 5),
   String? workingDirectory,
   Map<String, String>? environment,
 }) async {
@@ -61,7 +62,7 @@ Future<ProcessResult> runBoundedProcess(
         process.kill();
         var cleanup = '';
         try {
-          await exit.timeout(const Duration(seconds: 5));
+          await exit.timeout(terminateGrace);
         } on TimeoutException {
           // Windows terminates directly; POSIX children can ignore SIGTERM.
           process.kill(ProcessSignal.sigkill);
@@ -82,9 +83,12 @@ Future<ProcessResult> runBoundedProcess(
             return const [];
           },
         );
+        final budget = timeout.inSeconds == 0
+            ? '${timeout.inMilliseconds} ms'
+            : '${timeout.inSeconds} s';
         fail(
           '`$executable ${arguments.join(' ')}` did not exit within '
-          '${timeout.inSeconds} s.$state$cleanup\nstdout:\n$stdout\nstderr:\n'
+          '$budget.$state$cleanup\nstdout:\n$stdout\nstderr:\n'
           '$stderr',
         );
       },

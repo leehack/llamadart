@@ -50,6 +50,39 @@ Pointer<llama_sampler> createLogitBiasSampler(
   }
 }
 
+/// Marshals caller biases and valid model suppressions for speculative init.
+T withSpeculativeDraftBiases<T>(
+  Map<int, double> logitBias,
+  Iterable<int> suppressedTokens,
+  int vocabSize,
+  T Function(Pointer<llama_logit_bias> entries, int count) body,
+) {
+  final suppressions = [
+    for (final token in suppressedTokens)
+      if (token >= 0 && token < vocabSize) token,
+  ];
+  final count = logitBias.length + suppressions.length;
+  if (count == 0) return body(nullptr, 0);
+
+  final biases = calloc<llama_logit_bias>(count);
+  try {
+    var index = 0;
+    for (final MapEntry(:key, :value) in logitBias.entries) {
+      biases[index++]
+        ..token = key
+        ..bias = value;
+    }
+    for (final token in suppressions) {
+      biases[index++]
+        ..token = token
+        ..bias = double.negativeInfinity;
+    }
+    return body(biases, count);
+  } finally {
+    calloc.free(biases);
+  }
+}
+
 /// Signature used to ask llama.cpp whether a token ends generation.
 typedef EndOfGenerationCheck = bool Function(Pointer<llama_vocab>, int);
 

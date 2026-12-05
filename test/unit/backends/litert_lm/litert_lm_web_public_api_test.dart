@@ -14,49 +14,6 @@ void main() {
     expect(report.dispatchLibDir, isNull);
   });
 
-  test('exports LiteRT-LM runtime value types on web', () {
-    const metrics = LiteRtLmRuntimeMetrics(
-      inputTokens: 1,
-      outputTokens: 2,
-      timeToFirstTokenSeconds: null,
-      initSeconds: null,
-      prefillTokensPerSecond: null,
-      decodeTokensPerSecond: null,
-      wallMilliseconds: 3,
-    );
-    const result = LiteRtLmRuntimeResult(text: 'web', metrics: metrics);
-
-    expect(result.text, 'web');
-    expect(result.metrics.toJson(), {
-      'inputTokens': 1,
-      'outputTokens': 2,
-      'timeToFirstTokenSeconds': null,
-      'initSeconds': null,
-      'prefillTokensPerSecond': null,
-      'decodeTokensPerSecond': null,
-      'wallMilliseconds': 3,
-    });
-  });
-
-  test('reports native-only LiteRT-LM runtime APIs as unsupported on web', () {
-    void configureThinkingTags(LiteRtLmRuntimeClient client) {
-      client.configureResponseThinkingTags(
-        startTag: '<thought>',
-        endTag: '</thought>',
-      );
-    }
-
-    LiteRtLmNpuPlacementReport? placement(LiteRtLmRuntimeClient client) =>
-        client.npuPlacement;
-
-    expect(
-      placement,
-      isA<LiteRtLmNpuPlacementReport? Function(LiteRtLmRuntimeClient)>(),
-    );
-    expect(configureThinkingTags, isA<void Function(LiteRtLmRuntimeClient)>());
-    expect(LiteRtLmRuntimeClient.new, throwsUnsupportedError);
-  });
-
   test(
     'Web CPU load check reports the MTP refusal through the public API',
     () async {

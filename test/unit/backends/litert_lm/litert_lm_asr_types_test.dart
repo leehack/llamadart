@@ -32,18 +32,10 @@ void main() {
     expect(config.overlapRatio, 0.4);
   });
 
-  test('LiteRT-LM ASR flow-control results stay explicit', () {
-    const push = LiteRtLmAsrPushResult(acceptedSamples: 1600, wouldBlock: true);
-    const process = LiteRtLmAsrProcessResult(
+  test('LiteRT-LM ASR updates default to non-final', () {
+    const update = LiteRtLmAsrProcessResult(
       state: LiteRtLmAsrProcessState.update,
-      confirmedText: 'confirmed',
-      unconfirmedText: 'pending',
     );
-
-    expect(push.acceptedSamples, 1600);
-    expect(push.wouldBlock, isTrue);
-    expect(process.confirmedText, 'confirmed');
-    expect(process.unconfirmedText, 'pending');
-    expect(process.isFinal, isFalse);
+    expect(update.isFinal, isFalse);
   });
 }

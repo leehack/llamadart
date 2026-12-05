@@ -50,62 +50,47 @@ void main() {
     expect(second.nativeLevels, [LlamaLogLevel.warn]);
   });
 
-  test('a backend that never answers does not block configure', () async {
-    final warnings = <LlamaLogRecord>[];
-    final gate = Completer<void>();
-    final stuck = _LogLevelBackend()..gate = gate;
-    final healthy = _LogLevelBackend();
-    final stuckEngine = LlamaEngine(stuck);
-    final healthyEngine = LlamaEngine(healthy);
-    addTearDown(() async {
-      if (!gate.isCompleted) gate.complete();
-      await stuckEngine.dispose();
-      await healthyEngine.dispose();
-    });
+  test(
+    'configure times out stalled backends together and delivers late levels',
+    () async {
+      final warnings = <LlamaLogRecord>[];
+      final gate = Completer<void>();
+      final stuck = List.generate(3, (_) => _LogLevelBackend()..gate = gate);
+      final healthy = _LogLevelBackend();
+      final engines = [...stuck, healthy].map(LlamaEngine.new).toList();
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        for (final engine in engines) {
+          await engine.dispose();
+        }
+      });
 
-    final stopwatch = Stopwatch()..start();
-    await LlamaLogging.configure(
-      level: LlamaLogLevel.warn,
-      handler: warnings.add,
-    ).timeout(const Duration(seconds: 5));
+      final stopwatch = Stopwatch()..start();
+      await LlamaLogging.configure(
+        level: LlamaLogLevel.warn,
+        handler: warnings.add,
+      ).timeout(const Duration(seconds: 5));
 
-    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 3)));
-    expect(healthy.dartLevels, [LlamaLogLevel.warn]);
-    expect(stuck.dartLevels, isEmpty);
-    expect(
-      warnings.single.message,
-      contains('did not take the new log levels'),
-    );
-
-    gate.complete();
-    await pumpEventQueue();
-    expect(stuck.dartLevels, [LlamaLogLevel.warn]);
-    expect(stuck.nativeLevels, [LlamaLogLevel.warn]);
-  });
-
-  test('backends that never answer are waited for together', () async {
-    final warnings = <LlamaLogRecord>[];
-    final gate = Completer<void>();
-    final stuckEngines = [
-      for (var i = 0; i < 3; i++) LlamaEngine(_LogLevelBackend()..gate = gate),
-    ];
-    addTearDown(() async {
-      if (!gate.isCompleted) gate.complete();
-      for (final engine in stuckEngines) {
-        await engine.dispose();
+      // Each timeout is one second, so three sequential waits would fail.
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(healthy.dartLevels, [LlamaLogLevel.warn]);
+      expect(healthy.nativeLevels, [LlamaLogLevel.warn]);
+      expect(warnings, hasLength(3));
+      for (final warning in warnings) {
+        expect(warning.message, contains('did not take the new log levels'));
       }
-    });
+      for (final backend in stuck) {
+        expect(backend.dartLevels, isEmpty);
+      }
 
-    final stopwatch = Stopwatch()..start();
-    await LlamaLogging.configure(
-      level: LlamaLogLevel.warn,
-      handler: warnings.add,
-    ).timeout(const Duration(seconds: 10));
-
-    // One second for all of them; one after another would take three.
-    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
-    expect(warnings, hasLength(3));
-  });
+      gate.complete();
+      await pumpEventQueue();
+      for (final backend in stuck) {
+        expect(backend.dartLevels, [LlamaLogLevel.warn]);
+        expect(backend.nativeLevels, [LlamaLogLevel.warn]);
+      }
+    },
+  );
 
   test('a failing backend warns and does not stop the others', () async {
     final warnings = <LlamaLogRecord>[];

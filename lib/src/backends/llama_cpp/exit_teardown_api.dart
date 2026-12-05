@@ -738,11 +738,49 @@ final class LlamaCppObjectCalls {
     );
   }
 
-  /// Walks the vocabulary of [model] for every end-of-generation token.
+  /// Reads every end-of-generation token, guarded when the wrapper exports it.
   List<int> endOfGenerationTokens(Pointer<llama_model> model) {
     failures.ensureUsable(model, 'This model');
-    final vocab = llama_model_get_vocab(model);
-    return readModelEndOfGenerationTokens(vocab, llama_vocab_n_tokens(vocab));
+    final readTokens = failures.barrier?.modelEogTokens;
+    if (readTokens == null) {
+      final vocab = llama_model_get_vocab(model);
+      return readModelEndOfGenerationTokens(vocab, llama_vocab_n_tokens(vocab));
+    }
+
+    return using((arena) {
+      var capacity = 64;
+      var tokens = arena<llama_token>(capacity);
+
+      int readCount() {
+        final count = readTokens(model, nullptr, tokens, capacity);
+        if (count == _statusException) {
+          failures.throwIfCaught(
+            'llama_dart_model_get_eog_tokens',
+            LlamaInferenceException.new,
+            windowsFreeOnly: [model],
+          );
+        }
+        if (count < 0) {
+          throw LlamaInferenceException(
+            'llama_dart_model_get_eog_tokens failed with status $count.',
+          );
+        }
+        return count;
+      }
+
+      var count = readCount();
+      if (count > capacity) {
+        capacity = count;
+        tokens = arena<llama_token>(capacity);
+        count = readCount();
+      }
+      if (count > capacity) {
+        throw LlamaInferenceException(
+          'The native end-of-generation token count changed during the read.',
+        );
+      }
+      return List<int>.unmodifiable(tokens.asTypedList(count));
+    });
   }
 
   /// Reads model shape and pooling support without mutating inference state.

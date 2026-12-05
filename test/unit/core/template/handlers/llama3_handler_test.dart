@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/llama3_handler.dart';
 import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
@@ -9,6 +10,21 @@ import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('parses builtin tool calls from <|python_tag|> syntax', () {
+    const output =
+        '<|python_tag|>web_search.call(query="weather in seoul", limit=3)';
+
+    final parsed = ChatTemplateEngine.parse(ChatFormat.llama3.index, output);
+
+    expect(parsed.content, isEmpty);
+    expect(parsed.toolCalls, hasLength(1));
+    expect(parsed.toolCalls.first.function?.name, equals('web_search'));
+    expect(
+      jsonDecode(parsed.toolCalls.first.function!.arguments!),
+      equals({'query': 'weather in seoul', 'limit': 3}),
+    );
+  });
+
   final messages = [const LlamaChatMessage(role: 'user', content: 'hello')];
 
   test('returns content-only format when no tools are provided', () {

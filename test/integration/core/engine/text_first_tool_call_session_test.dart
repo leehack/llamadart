@@ -7,7 +7,7 @@ import 'dart:math';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
-import 'tool_calling_integration_test.dart';
+import '../../../support/mock_llama_backend.dart';
 
 class _TemplateBackend extends MockLlamaBackend {
   _TemplateBackend(this.template);

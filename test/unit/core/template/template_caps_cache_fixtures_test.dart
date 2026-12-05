@@ -167,53 +167,35 @@ void main() {
   setUp(TemplateCapsCache.shared.clear);
   tearDown(TemplateCapsCache.shared.clear);
 
-  test('matches uncached analysis for every fixture template', () {
+  test('pins and caches detected capabilities for every fixture template', () {
     final fixtures = _fixtureTemplates();
     expect(fixtures, isNotEmpty);
 
-    for (final file in fixtures) {
-      final source = file.readAsStringSync();
-      final expected = JinjaAnalyzer.analyze(source).toMap();
-
-      expect(TemplateCaps.detect(source).toMap(), expected, reason: file.path);
-      expect(TemplateCaps.detect(source).toMap(), expected, reason: file.path);
-    }
-  });
-
-  test('pins detected capabilities for every fixture template', () {
+    final cache = TemplateCapsCache.shared;
     final detected = <String, String>{};
     final failed = <String>[];
-    for (final file in _fixtureTemplates()) {
+    final rejecting = <String>{};
+    for (final file in fixtures) {
       final path = file.path.replaceAll(r'\', '/');
-      final outcome = JinjaAnalyzer.analyzeWithOutcome(file.readAsStringSync());
+      final source = file.readAsStringSync();
+      final outcome = JinjaAnalyzer.analyzeWithOutcome(source);
       detected[path] = _capsBits(outcome.caps);
       if (outcome.failed) {
         failed.add(path);
       }
+      if (!outcome.caps.supportsToolResponses) {
+        rejecting.add(path);
+      }
+
+      cache.clear();
+      final cached = TemplateCaps.detect(source);
+      expect(cached.toMap(), outcome.caps.toMap(), reason: path);
+      expect(cache.length, 1, reason: path);
+      expect(TemplateCaps.detect(source), same(cached), reason: path);
     }
 
     expect(detected, _pinnedCaps);
     expect(failed, isEmpty);
-  });
-
-  test('pins the fixture templates that reject the tool role', () {
-    final rejecting = <String>{
-      for (final file in _fixtureTemplates())
-        if (!JinjaAnalyzer.analyze(
-          file.readAsStringSync(),
-        ).supportsToolResponses)
-          file.path.replaceAll(r'\', '/'),
-    };
-
     expect(rejecting, _rejectsToolRole);
-  });
-
-  test('caches every fixture template', () {
-    for (final file in _fixtureTemplates()) {
-      TemplateCapsCache.shared.clear();
-      TemplateCaps.detect(file.readAsStringSync());
-
-      expect(TemplateCapsCache.shared.length, 1, reason: file.path);
-    }
   });
 }

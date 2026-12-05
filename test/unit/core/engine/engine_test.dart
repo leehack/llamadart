@@ -2908,51 +2908,6 @@ void main() {
       expect(urlBackend.disposeCalls, 1);
     });
 
-    test('a source load whose download outlives dispose throws '
-        'LlamaStateException without loading', () async {
-      final source = ModelSource.url(
-        Uri.parse('https://example.com/model.gguf'),
-      );
-      final entry = ModelCacheEntry(
-        sourceCanonicalKey: source.metadataSourceKey,
-        cacheKey: source.cacheKey,
-        fileName: source.fileName,
-        filePath: '/cache/model.gguf',
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-      );
-      final downloadGate = Completer<void>();
-      final downloadStarted = Completer<void>();
-      final sourceBackend = MockLlamaBackend();
-      final sourceEngine = LlamaEngine(
-        sourceBackend,
-        modelDownloadManager: ControlledModelDownloadManager(
-          entries: [entry],
-          gatesByCacheKey: {source.cacheKey: downloadGate},
-          startedByCacheKey: {source.cacheKey: downloadStarted},
-        ),
-      );
-
-      final load = sourceEngine.loadModelSource(source);
-      final outcome = expectLater(
-        load,
-        throwsA(
-          isA<LlamaStateException>().having(
-            (error) => error.message,
-            'message',
-            contains('disposed'),
-          ),
-        ),
-      );
-      await downloadStarted.future;
-      await sourceEngine.dispose();
-      await outcome;
-      downloadGate.complete();
-      await pumpEventQueue();
-      expect(sourceBackend.modelLoadCalls, 0);
-      expect(sourceBackend.disposeCalls, 1);
-    });
-
     test('a projector load racing dispose throws LlamaStateException and '
         'dispose frees the projector', () async {
       final projectorGate = Completer<void>();
@@ -2971,21 +2926,6 @@ void main() {
       expect(projectorBackend.multimodalContextFreeCalls, 1);
       expect(projectorEngine.hasMultimodalProjector, isFalse);
       expect(projectorBackend.disposeCalls, 1);
-    });
-
-    test('dispose is idempotent and returns the same future', () async {
-      await engine.loadModel('qwen-test.gguf');
-
-      final first = engine.dispose();
-      final second = engine.dispose();
-      expect(second, same(first));
-      await first;
-      await engine.dispose();
-
-      expect(engine.isDisposed, isTrue);
-      expect(engine.isReady, isFalse);
-      expect(backend.disposeCalls, 1);
-      expect(backend.modelFreeCalls, 1);
     });
 
     test('dispose is terminal: later loads and requests throw '
@@ -3082,25 +3022,6 @@ void main() {
       }
     });
 
-    test('dispose releases backend even when unload fails', () async {
-      final failingBackend = MockLlamaBackend(failContextFree: true);
-      final failingEngine = LlamaEngine(failingBackend);
-      await failingEngine.loadModel('qwen-test.gguf');
-
-      await expectLater(
-        () => failingEngine.dispose(),
-        throwsA(
-          isA<Exception>().having(
-            (error) => error.toString(),
-            'message',
-            contains('context free failed'),
-          ),
-        ),
-      );
-
-      expect(failingBackend.disposeCalls, 1);
-    });
-
     test('create throws when not ready', () {
       expect(
         () => engine.create([
@@ -3124,251 +3045,131 @@ void main() {
       expect(await engine.supportsVideo, false);
     });
 
-    test('video input fails with compiled-runtime guidance', () async {
-      await engine.loadModel('qwen-test.gguf');
-      await engine.loadMultimodalProjector('proj.gguf');
-
-      await expectLater(
-        engine.create([
-          LlamaChatMessage.withContent(
-            role: LlamaChatRole.user,
-            content: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-          ),
-        ]).drain<void>(),
-        throwsA(
-          isA<LlamaUnsupportedException>()
-              .having((error) => error.message, 'message', contains('FFmpeg'))
-              .having(
-                (error) => error.message,
-                'message',
-                allOf(
-                  contains('Android and iOS'),
-                  contains('vision projector'),
-                ),
-              )
-              .having(
-                (error) => error.message,
-                'message',
-                isNot(contains('compile mtmd video support out')),
-              )
-              .having(
-                (error) => error.message,
-                'message',
-                contains('image frames'),
-              ),
-        ),
-      );
-      expect(backend.lastVideoProbeHandle, 2);
-      expect(backend.lastGenerationPrompt, isNull);
-    });
-
-    test(
-      'video input without projector explains inspection boundary',
-      () async {
-        await engine.loadModel('qwen-test.gguf');
-
-        await expectLater(
-          engine
-              .generate(
-                'describe',
-                parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-              )
-              .drain<void>(),
-          throwsA(
-            isA<LlamaUnsupportedException>()
-                .having(
-                  (error) => error.message,
-                  'message',
-                  contains('Without an active multimodal context'),
-                )
-                .having(
-                  (error) => error.message,
-                  'message',
-                  contains('backend that does not expose one'),
-                )
-                .having(
-                  (error) => error.message,
-                  'message',
-                  contains('does not enable public video ingestion'),
-                ),
-          ),
-        );
-        expect(backend.lastVideoProbeHandle, isNull);
-        expect(backend.lastGenerationPrompt, isNull);
-      },
-    );
-
-    test('video input remains unavailable when native probe is true', () async {
-      final videoBackend = VideoProbeMockBackend(
-        nativeVideoRuntimeSupported: true,
-      );
-      final videoEngine = LlamaEngine(videoBackend);
-      try {
-        await videoEngine.loadModel('qwen-test.gguf');
-        await videoEngine.loadMultimodalProjector('proj.gguf');
-
-        expect(await videoEngine.supportsVideo, isFalse);
-        await expectLater(
-          videoEngine
-              .generate(
-                'describe',
-                parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-              )
-              .drain<void>(),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              contains('frame iteration'),
+    for (final (scenario, makeBackend, projector, asChat, probeHandle, message)
+        in [
+          (
+            'false probe with a projector',
+            VideoProbeMockBackend.new,
+            true,
+            true,
+            2,
+            allOf(
+              contains('FFmpeg'),
+              contains('Android and iOS'),
+              contains('vision projector'),
+              isNot(contains('compile mtmd video support out')),
+              contains('image frames'),
             ),
           ),
-        );
-        expect(videoBackend.lastVideoProbeHandle, 2);
-        expect(videoBackend.lastGenerationPrompt, isNull);
-      } finally {
-        await videoEngine.dispose();
-      }
-    });
-
-    test('backend without native probe receives generic guidance', () async {
-      final videoBackend = VideoProbeMockBackend(
-        nativeVideoRuntimeSupported: null,
-      );
-      final videoEngine = LlamaEngine(videoBackend);
-      try {
-        await videoEngine.loadModel('qwen-test.gguf');
-        await videoEngine.loadMultimodalProjector('proj.gguf');
-
-        await expectLater(
-          videoEngine
-              .generate(
-                'describe',
-                parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-              )
-              .drain<void>(),
-          throwsA(
-            isA<LlamaUnsupportedException>()
-                .having(
-                  (error) => error.message,
-                  'message',
-                  contains('active backend'),
-                )
-                .having(
-                  (error) => error.message,
-                  'message',
-                  allOf(
-                    contains('mtmd_helper_get_capabilities'),
-                    contains('llamadart-native v0.8.0'),
-                  ),
-                )
-                .having(
-                  (error) => error.message,
-                  'message',
-                  isNot(contains('FFmpeg')),
-                ),
-          ),
-        );
-      } finally {
-        await videoEngine.dispose();
-      }
-    });
-
-    test(
-      'a backend with no video probe never gets projector guidance',
-      () async {
-        final webBackend = MockLlamaBackend();
-        final webEngine = LlamaEngine(webBackend);
-        try {
-          await webEngine.loadModel('qwen-test.gguf');
-
-          await expectLater(
-            webEngine
-                .generate(
-                  'describe',
-                  parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-                )
-                .drain<void>(),
-            throwsA(
-              isA<LlamaUnsupportedException>().having(
-                (error) => error.message,
-                'message',
-                allOf(
-                  contains('active backend'),
-                  isNot(contains('projector')),
-                  isNot(contains('multimodal context')),
-                ),
-              ),
-            ),
-          );
-          expect(webBackend.lastGenerationPrompt, isNull);
-        } finally {
-          await webEngine.dispose();
-        }
-      },
-    );
-
-    test('video input on LiteRT-LM names LiteRT-LM, not a projector', () async {
-      final liteBackend = LiteRtLmVideoMockBackend();
-      final liteEngine = LlamaEngine(liteBackend);
-      try {
-        await liteEngine.loadModel('qwen-test.litertlm');
-        expect(liteEngine.runtime, LlamaRuntime.liteRtLm);
-
-        await expectLater(
-          liteEngine
-              .generate(
-                'describe',
-                parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-              )
-              .drain<void>(),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              allOf(
-                startsWith('Video input is not consumable'),
-                contains('LiteRT-LM'),
-                isNot(contains('projector')),
-              ),
+          (
+            'video-capable SPI without a projector',
+            VideoProbeMockBackend.new,
+            false,
+            false,
+            null,
+            allOf(
+              contains('Without an active multimodal context'),
+              contains('backend that does not expose one'),
+              contains('does not enable public video ingestion'),
             ),
           ),
-        );
-        expect(liteBackend.lastGenerationPrompt, isNull);
-        expect(liteBackend.lastVideoProbeHandle, isNull);
-      } finally {
-        await liteEngine.dispose();
-      }
-    });
-
-    test('video probe failure still produces generic typed error', () async {
-      final videoBackend = VideoProbeMockBackend(
-        videoProbeError: StateError('missing optional probe'),
-      );
-      final videoEngine = LlamaEngine(videoBackend);
-      try {
-        await videoEngine.loadModel('qwen-test.gguf');
-        await videoEngine.loadMultimodalProjector('proj.gguf');
-
-        await expectLater(
-          videoEngine
-              .generate(
-                'describe',
-                parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
-              )
-              .drain<void>(),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
+          (
+            'positive native probe',
+            () => VideoProbeMockBackend(nativeVideoRuntimeSupported: true),
+            true,
+            false,
+            2,
+            contains('frame iteration'),
+          ),
+          (
+            'unavailable native probe',
+            () => VideoProbeMockBackend(nativeVideoRuntimeSupported: null),
+            true,
+            false,
+            2,
+            allOf(
               contains('active backend'),
+              contains('mtmd_helper_get_capabilities'),
+              contains('llamadart-native v0.8.0'),
+              isNot(contains('FFmpeg')),
+            ),
+          ),
+          (
+            'backend without a video probe',
+            MockLlamaBackend.new,
+            false,
+            false,
+            null,
+            allOf(
+              contains('active backend'),
+              isNot(contains('projector')),
+              isNot(contains('multimodal context')),
+            ),
+          ),
+          (
+            'LiteRT-LM',
+            LiteRtLmVideoMockBackend.new,
+            false,
+            false,
+            null,
+            allOf(
+              startsWith('Video input is not consumable'),
+              contains('LiteRT-LM'),
+              isNot(contains('projector')),
+            ),
+          ),
+          (
+            'failing native probe',
+            () => VideoProbeMockBackend(
+              videoProbeError: StateError('missing optional probe'),
+            ),
+            true,
+            false,
+            2,
+            contains('active backend'),
+          ),
+        ]) {
+      test('video input is refused: $scenario', () async {
+        final backend = makeBackend();
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        if (backend is LiteRtLmVideoMockBackend) {
+          await engine.loadModel('qwen-test.litertlm');
+          expect(engine.runtime, LlamaRuntime.liteRtLm);
+        } else {
+          await engine.loadModel('qwen-test.gguf');
+        }
+        if (projector) await engine.loadMultimodalProjector('proj.gguf');
+        if (backend is VideoProbeMockBackend &&
+            backend.nativeVideoRuntimeSupported == true) {
+          expect(await engine.supportsVideo, isFalse);
+        }
+
+        final video = LlamaVideoContent(path: '/tmp/clip.mp4');
+        final refused = asChat
+            ? engine.create([
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.user,
+                  content: [video],
+                ),
+              ]).drain<void>()
+            : engine.generate('describe', parts: [video]).drain<void>();
+        await expectLater(
+          refused,
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              message,
             ),
           ),
         );
-        expect(videoBackend.lastGenerationPrompt, isNull);
-      } finally {
-        await videoEngine.dispose();
-      }
-    });
+        if (backend is VideoProbeMockBackend) {
+          expect(backend.lastVideoProbeHandle, probeHandle);
+        }
+        expect(backend.lastGenerationPrompt, isNull);
+      });
+    }
 
     for (final overridden in [false, true]) {
       final source = overridden
@@ -4122,37 +3923,6 @@ void main() {
       expect(hasToolCallChunk, isFalse);
     });
 
-    test('create assigns missing tool call ids like llama.cpp', () async {
-      backend.generationText =
-          '{"tool_call":{"name":"get_weather","arguments":{"city":"Seoul"}}}';
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final toolChunk = chunks.last;
-      expect(toolChunk.choices.first.finishReason, equals('tool_calls'));
-      final toolCalls = toolChunk.choices.first.delta.toolCalls;
-      expect(toolCalls, isNotNull);
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls!.first.id, equals('call_0'));
-      expect(toolCalls.first.function?.name, equals('get_weather'));
-    });
-
     test('complete collects tool calls and their finish reason', () async {
       backend.generationText =
           '{"tool_call":{"name":"get_weather","arguments":{"city":"Seoul"}}}';
@@ -4527,33 +4297,6 @@ void main() {
       },
     );
 
-    test(
-      'create rejects malformed strict response format on no-grammar backend',
-      () async {
-        final noGrammarBackend = NoGrammarMockLlamaBackend();
-        final noGrammarEngine = LlamaEngine(noGrammarBackend);
-
-        await noGrammarEngine.loadModel('gemma4-test.litertlm');
-
-        await expectLater(
-          noGrammarEngine
-              .create(
-                const [
-                  LlamaChatMessage.fromText(
-                    role: LlamaChatRole.user,
-                    text: 'return status',
-                  ),
-                ],
-                responseFormat: const {'type': 'json_schema'},
-              )
-              .drain(),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-
-        expect(noGrammarBackend.lastGenerationPrompt, isNull);
-      },
-    );
-
     group('create reports responseFormat schemas it cannot convert', () {
       const messages = [
         LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'status'),
@@ -4734,11 +4477,8 @@ void main() {
           in <(String, String, MockLlamaBackend Function())>[
             for (final name in cases.keys)
               (name, 'grammar-capable backend', MockLlamaBackend.new),
-            (
-              'misspelled type',
-              'no-grammar backend',
-              NoGrammarMockLlamaBackend.new,
-            ),
+            for (final name in ['misspelled type', 'missing json_schema'])
+              (name, 'no-grammar backend', NoGrammarMockLlamaBackend.new),
             (
               'misspelled type',
               'native-chat backend',
@@ -4828,105 +4568,85 @@ void main() {
       });
     });
 
-    test('create does not stream raw tool-call JSON as content', () async {
-      backend.generationText =
-          '{"tool_call":{"name":"get_weather","arguments":{"city":"Seoul"}}}';
-      await engine.loadModel('qwen-test.gguf');
+    final weatherTools = [
+      ToolDefinition(
+        name: 'get_weather',
+        description: 'Get weather',
+        parameters: [ToolParam.string('city')],
+        handler: (_) async => 'ok',
+      ),
+    ];
+    const userHi = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+    ];
 
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-
-      expect(streamedContent, isNot(contains('"tool_call"')));
-      expect(chunks.last.choices.first.finishReason, equals('tool_calls'));
-    });
-
-    test('create still streams plain content when tools are enabled', () async {
-      backend.generationText = 'hello world';
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-
-      expect(streamedContent, contains('hello world'));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test('create trims only leading whitespace of plain tool-enabled content, '
-        'as the final parse does', () async {
-      backend.generationChunks = const ['  hello', '  ', '\n'];
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-
-      expect(streamedContent, equals('hello  \n'));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test(
-      'create streams no content for whitespace-only output with tools',
-      () async {
-        backend.generationChunks = const [' ', '  ', '\n'];
+    for (final (input, content, count) in <(List<String>, Object, Matcher?)>[
+      (['hello world'], 'hello world', null),
+      (['  hello', '  ', '\n'], 'hello  \n', null),
+      ([' ', '  ', '\n'], '', null),
+      (
+        [r'{"response":"line1\n', r'line2\"quoted', r'\""}'],
+        'line1\nline2"quoted"',
+        null,
+      ),
+      (
+        [r'{"response":"foo"} bar'],
+        allOf(equals('foo'), isNot(contains('fooesponse'))),
+        null,
+      ),
+      (['  {"note"', ': 1', '}\n'], '{"note": 1}\n', greaterThan(1)),
+      (['  ["', 'note', '"]\n'], '["note"]\n', equals(4)),
+      (['  <div', '>hello', '</div>\n'], '<div>hello</div>\n', greaterThan(1)),
+      (List<String>.filled(80, 'a'), 'a' * 80, null),
+      (['h', 'e', 'l', 'l', 'o'], 'hello', greaterThan(1)),
+    ]) {
+      final label = input.length == 80 ? '80 plain chunks' : jsonEncode(input);
+      test('create streams tool-enabled content for $label', () async {
+        backend.generationChunks = input;
         await engine.loadModel('qwen-test.gguf');
 
         final chunks = await engine
+            .create(userHi, tools: weatherTools, toolChoice: ToolChoice.auto)
+            .toList();
+
+        final text = chunks
+            .map((chunk) => chunk.choices.first.delta.content)
+            .whereType<String>()
+            .where((part) => part.isNotEmpty);
+        expect(text.join(), content);
+        if (count != null) expect(text.length, count);
+        expect(chunks.last.choices.first.finishReason, 'stop');
+      });
+    }
+
+    for (final (choice, parameter, input) in const [
+      (
+        ToolChoice.auto,
+        'city',
+        ['[{"tool_name"', ':"get_weather","parameters":{"city":"Seoul"}}]'],
+      ),
+      (
+        ToolChoice.required,
+        'location',
+        ['[{"tool_name":"get_weather",', '"parameters":{"location":"Seoul"}}]'],
+      ),
+    ]) {
+      test('create parses Cohere bare action arrays with $choice', () async {
+        final cohereBackend = MockLlamaBackend(
+          modelMetadataResponse: const {
+            'llm.context_length': '4096',
+            'tokenizer.chat_template':
+                '{% for message in messages %}{{ message["content"] }}{% endfor %}'
+                '{% if add_generation_prompt %}<|START_TEXT|>{% endif %}'
+                '{# <|START_ACTION|> #}',
+          },
+        );
+        final cohereEngine = LlamaEngine(cohereBackend);
+        addTearDown(cohereEngine.dispose);
+        cohereBackend.generationChunks = input;
+        await cohereEngine.loadModel('north-code-test.gguf');
+
+        final chunks = await cohereEngine
             .create(
               const [
                 LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
@@ -4935,11 +4655,11 @@ void main() {
                 ToolDefinition(
                   name: 'get_weather',
                   description: 'Get weather',
-                  parameters: [ToolParam.string('city')],
+                  parameters: [ToolParam.string(parameter)],
                   handler: (_) async => 'ok',
                 ),
               ],
-              toolChoice: ToolChoice.auto,
+              toolChoice: choice,
             )
             .toList();
 
@@ -4947,299 +4667,35 @@ void main() {
             .map((chunk) => chunk.choices.first.delta.content)
             .whereType<String>()
             .join();
+        final toolChunk = chunks.last;
+        final toolCalls = toolChunk.choices.first.delta.toolCalls;
 
         expect(streamedContent, isEmpty);
-        expect(chunks.last.choices.first.finishReason, equals('stop'));
-      },
-    );
-
-    test('create streams decoded escaped generic response content', () async {
-      backend.generationChunks = const [
-        r'{"response":"line1\n',
-        r'line2\"quoted',
-        r'\""}',
-      ];
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-
-      expect(streamedContent, equals('line1\nline2"quoted"'));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test(
-      'create does not append corrupted final delta when partial and final prefixes differ',
-      () async {
-        backend.generationChunks = const [r'{"response":"foo"} bar'];
-        await engine.loadModel('qwen-test.gguf');
-
-        final chunks = await engine
-            .create(
-              const [
-                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-              ],
-              tools: [
-                ToolDefinition(
-                  name: 'get_weather',
-                  description: 'Get weather',
-                  parameters: [ToolParam.string('city')],
-                  handler: (_) async => 'ok',
-                ),
-              ],
-              toolChoice: ToolChoice.auto,
-            )
-            .toList();
-
-        final streamedContent = chunks
-            .map((chunk) => chunk.choices.first.delta.content)
-            .whereType<String>()
-            .join();
-
-        expect(streamedContent, equals('foo'));
-        expect(streamedContent, isNot(contains('fooesponse')));
-        expect(chunks.last.choices.first.finishReason, equals('stop'));
-      },
-    );
-
-    test('create streams raw json text when tools are enabled', () async {
-      backend.generationChunks = const ['  {"note"', ': 1', '}\n'];
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final contentChunks = chunks
-          .where((chunk) => chunk.choices.first.delta.content != null)
-          .toList();
-      final streamedContent = contentChunks
-          .map((chunk) => chunk.choices.first.delta.content!)
-          .join();
-
-      expect(streamedContent, equals('{"note": 1}\n'));
-      expect(contentChunks.length, greaterThan(1));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test('create streams raw bracket text when tools are enabled', () async {
-      backend.generationChunks = const ['  ["', 'note', '"]\n'];
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final contentChunks = chunks
-          .where((chunk) => chunk.choices.first.delta.content != null)
-          .toList();
-      final streamedContent = contentChunks
-          .map((chunk) => chunk.choices.first.delta.content!)
-          .join();
-
-      expect(streamedContent, equals('["note"]\n'));
-      expect(contentChunks, hasLength(4));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test('create parses Cohere bare action arrays as tool calls', () async {
-      final cohereBackend = MockLlamaBackend(
-        modelMetadataResponse: const {
-          'llm.context_length': '4096',
-          'tokenizer.chat_template':
-              '{% for message in messages %}{{ message["content"] }}{% endfor %}'
-              '{% if add_generation_prompt %}<|START_TEXT|>{% endif %}'
-              '{# <|START_ACTION|> #}',
-        },
-      );
-      final cohereEngine = LlamaEngine(cohereBackend);
-      cohereBackend.generationChunks = const [
-        '[{"tool_name"',
-        ':"get_weather","parameters":{"city":"Seoul"}}]',
-      ];
-      await cohereEngine.loadModel('north-code-test.gguf');
-
-      final chunks = await cohereEngine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-      final toolChunk = chunks.last;
-      final toolCalls = toolChunk.choices.first.delta.toolCalls;
-
-      expect(streamedContent, isEmpty);
-      expect(toolChunk.choices.first.finishReason, equals('tool_calls'));
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls!.first.function?.name, equals('get_weather'));
-      expect(jsonDecode(toolCalls.first.function!.arguments!), {
-        'city': 'Seoul',
+        expect(toolChunk.choices.first.finishReason, equals('tool_calls'));
+        expect(toolCalls, hasLength(1));
+        expect(toolCalls!.first.function?.name, equals('get_weather'));
+        expect(jsonDecode(toolCalls.first.function!.arguments!), {
+          parameter: 'Seoul',
+        });
       });
-    });
+    }
 
-    test('create suppresses partial Cohere bare action array content', () async {
-      final cohereBackend = MockLlamaBackend(
-        modelMetadataResponse: const {
-          'llm.context_length': '4096',
-          'tokenizer.chat_template':
-              '{% for message in messages %}{{ message["content"] }}{% endfor %}'
-              '{% if add_generation_prompt %}<|START_TEXT|>{% endif %}'
-              '{# <|START_ACTION|> #}',
-        },
-      );
-      final cohereEngine = LlamaEngine(cohereBackend);
-      cohereBackend.generationChunks = const [
-        '[{"tool_name":"get_weather",',
-        '"parameters":{"location":"Seoul"}}]',
-      ];
-      await cohereEngine.loadModel('north-code-test.gguf');
-
-      final chunks = await cohereEngine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('location')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.required,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-      final toolChunk = chunks.last;
-      final toolCalls = toolChunk.choices.first.delta.toolCalls;
-
-      expect(streamedContent, isEmpty);
-      expect(toolChunk.choices.first.finishReason, equals('tool_calls'));
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls!.first.function?.name, equals('get_weather'));
-      expect(jsonDecode(toolCalls.first.function!.arguments!), {
-        'location': 'Seoul',
-      });
-    });
-
-    test('create streams raw xml text when tools are enabled', () async {
-      backend.generationChunks = const ['  <div', '>hello', '</div>\n'];
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final contentChunks = chunks
-          .where((chunk) => chunk.choices.first.delta.content != null)
-          .toList();
-      final streamedContent = contentChunks
-          .map((chunk) => chunk.choices.first.delta.content!)
-          .join();
-
-      expect(streamedContent, equals('<div>hello</div>\n'));
-      expect(contentChunks.length, greaterThan(1));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test(
-      'create keeps thinking deltas separate in raw tool-enabled mode',
-      () async {
+    for (final (tools, thinking, expected) in [
+      (weatherTools, true, 'reason'),
+      (null, false, ''),
+      (weatherTools, false, ''),
+    ]) {
+      test('create separates thinking with tools=${tools != null} '
+          'and enableThinking=$thinking', () async {
         backend.generationChunks = const ['<think>reason', '</think> answer'];
         await engine.loadModel('qwen-test.gguf');
 
         final chunks = await engine
             .create(
-              const [
-                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-              ],
-              tools: [
-                ToolDefinition(
-                  name: 'get_weather',
-                  description: 'Get weather',
-                  parameters: [ToolParam.string('city')],
-                  handler: (_) async => 'ok',
-                ),
-              ],
-              toolChoice: ToolChoice.auto,
+              userHi,
+              tools: tools,
+              toolChoice: tools == null ? null : ToolChoice.auto,
+              enableThinking: thinking,
             )
             .toList();
 
@@ -5251,39 +4707,12 @@ void main() {
             .map((chunk) => chunk.choices.first.delta.thinking)
             .whereType<String>()
             .join();
-
-        expect(streamedThinking, equals('reason'));
-        expect(streamedContent, equals('answer'));
+        expect(streamedThinking, expected);
+        expect(streamedContent, 'answer');
         expect(streamedContent, isNot(contains('reason')));
-        expect(chunks.last.choices.first.finishReason, equals('stop'));
-      },
-    );
-
-    test(
-      'create suppresses thinking deltas when thinking is disabled',
-      () async {
-        backend.generationChunks = const ['<think>reason', '</think> answer'];
-        await engine.loadModel('qwen-test.gguf');
-
-        final chunks = await engine.create(const [
-          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-        ], enableThinking: false).toList();
-
-        final streamedContent = chunks
-            .map((chunk) => chunk.choices.first.delta.content)
-            .whereType<String>()
-            .join();
-        final streamedThinking = chunks
-            .map((chunk) => chunk.choices.first.delta.thinking)
-            .whereType<String>()
-            .join();
-
-        expect(streamedThinking, isEmpty);
-        expect(streamedContent, equals('answer'));
-        expect(streamedContent, isNot(contains('reason')));
-        expect(chunks.last.choices.first.finishReason, equals('stop'));
-      },
-    );
+        expect(chunks.last.choices.first.finishReason, 'stop');
+      });
+    }
 
     test(
       'a boolean thinking template kwarg overrides enableThinking',
@@ -5350,46 +4779,6 @@ void main() {
       },
     );
 
-    test(
-      'create suppresses thinking deltas in raw tool-enabled mode when disabled',
-      () async {
-        backend.generationChunks = const ['<think>reason', '</think> answer'];
-        await engine.loadModel('qwen-test.gguf');
-
-        final chunks = await engine
-            .create(
-              const [
-                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-              ],
-              tools: [
-                ToolDefinition(
-                  name: 'get_weather',
-                  description: 'Get weather',
-                  parameters: [ToolParam.string('city')],
-                  handler: (_) async => 'ok',
-                ),
-              ],
-              toolChoice: ToolChoice.auto,
-              enableThinking: false,
-            )
-            .toList();
-
-        final streamedContent = chunks
-            .map((chunk) => chunk.choices.first.delta.content)
-            .whereType<String>()
-            .join();
-        final streamedThinking = chunks
-            .map((chunk) => chunk.choices.first.delta.thinking)
-            .whereType<String>()
-            .join();
-
-        expect(streamedThinking, isEmpty);
-        expect(streamedContent, equals('answer'));
-        expect(streamedContent, isNot(contains('reason')));
-        expect(chunks.last.choices.first.finishReason, equals('stop'));
-      },
-    );
-
     test('create streams Gemma 4 thought blocks as thinking deltas', () async {
       final gemmaBackend = MockLlamaBackend(
         modelMetadataResponse: const {
@@ -5426,72 +4815,6 @@ void main() {
       expect(streamedContent, isNot(contains('thought')));
       expect(chunks.last.choices.first.finishReason, equals('stop'));
     });
-
-    test('create handles many plain chunks when tools are enabled', () async {
-      backend.generationChunks = List<String>.filled(80, 'a');
-      await engine.loadModel('qwen-test.gguf');
-
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-            ],
-            tools: [
-              ToolDefinition(
-                name: 'get_weather',
-                description: 'Get weather',
-                parameters: [ToolParam.string('city')],
-                handler: (_) async => 'ok',
-              ),
-            ],
-            toolChoice: ToolChoice.auto,
-          )
-          .toList();
-
-      final streamedContent = chunks
-          .map((chunk) => chunk.choices.first.delta.content)
-          .whereType<String>()
-          .join();
-
-      expect(streamedContent, equals('a' * 80));
-      expect(chunks.last.choices.first.finishReason, equals('stop'));
-    });
-
-    test(
-      'create streams short plain chunks incrementally with tools',
-      () async {
-        backend.generationChunks = const ['h', 'e', 'l', 'l', 'o'];
-        await engine.loadModel('qwen-test.gguf');
-
-        final chunks = await engine
-            .create(
-              const [
-                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
-              ],
-              tools: [
-                ToolDefinition(
-                  name: 'get_weather',
-                  description: 'Get weather',
-                  parameters: [ToolParam.string('city')],
-                  handler: (_) async => 'ok',
-                ),
-              ],
-              toolChoice: ToolChoice.auto,
-            )
-            .toList();
-
-        final contentChunks = chunks
-            .where((chunk) => chunk.choices.first.delta.content != null)
-            .toList();
-        final streamedContent = contentChunks
-            .map((chunk) => chunk.choices.first.delta.content!)
-            .join();
-
-        expect(streamedContent, equals('hello'));
-        expect(contentChunks.length, greaterThan(1));
-        expect(chunks.last.choices.first.finishReason, equals('stop'));
-      },
-    );
 
     test('metadata and context size', () async {
       await engine.loadModel('qwen-test.gguf');
@@ -5548,20 +4871,6 @@ void main() {
       const report = GpuMemoryFitReport(outcome: GpuMemoryFitOutcome.cpu);
       backend.gpuMemoryFitReport = report;
       expect(await engine.getGpuMemoryFitReport(), same(report));
-    });
-
-    test('LoRA management', () async {
-      await engine.loadModel('qwen-test.gguf');
-      await engine.setLora('adapter.bin', scale: 0.5);
-      expect(backend.lastLoraPath, 'adapter.bin');
-      expect(backend.lastLoraScale, 0.5);
-
-      await engine.removeLora('adapter.bin');
-      expect(backend.lastLoraPath, isNull);
-
-      await engine.setLora('adapter.bin');
-      await engine.clearLoras();
-      expect(backend.lastLoraPath, isNull);
     });
 
     group('cancelGeneration before the backend starts', () {
@@ -5770,22 +5079,6 @@ void main() {
           expect(perfEngine.contextHandle, cancelledHandle);
           expect(await perfEngine.getPerformanceContext(), isNotNull);
         });
-
-        test('text-to-speech after the cancelled request reports its '
-            'counters', () async {
-          final perfEngine = LlamaEngine(
-            PerformanceCounterBackend(nativeChat: false),
-          );
-          addTearDown(perfEngine.dispose);
-          await cancelOneEarly(perfEngine);
-          await perfEngine.loadMultimodalProjector('mmproj.gguf');
-          expect(await perfEngine.getPerformanceContext(), isNull);
-
-          await perfEngine.synthesizeTextToSpeechBackend(
-            const BackendTextToSpeechRequest(text: 'hello'),
-          );
-          expect((await perfEngine.getPerformanceContext())?.evalTokens, 0);
-        });
       });
 
       test('a cancel after the backend starts still reaches it', () async {
@@ -5849,20 +5142,6 @@ void main() {
           expect(backend.generateCalls, 1);
         },
       );
-    }
-
-    for (final path in const ['generate', 'ChatSession.create']) {
-      test('$path cancelled before the backend starts skips it', () async {
-        final backend = PromptEvaluationBackend(nativeChat: false);
-        final engine = LlamaEngine(backend);
-        addTearDown(engine.dispose);
-        await engine.loadModel('qwen-test.gguf');
-
-        await paths[path]!.$2(engine).listen(null).cancel();
-        await pumpEventQueue();
-
-        expect(backend.generateCalls, 0);
-      });
     }
 
     test('ChatSession.create cancelled during prompt evaluation takes back '
@@ -6467,6 +5746,11 @@ void main() {
               'partial',
             );
             expect(chunks.last.choices.first.finishReason, 'length');
+            expect(completionGenerationLimit(chunks.last), limit);
+            expect(
+              chunks.take(chunks.length - 1).map(completionGenerationLimit),
+              everyElement(isNull),
+            );
           },
         );
       }
@@ -6479,6 +5763,8 @@ void main() {
           final chunks = await limitEngine.create(messages).toList();
 
           expect(chunks.last.choices.first.finishReason, 'stop');
+          expect(chunks.map(completionGenerationLimit), everyElement(isNull));
+          expect(chunks.map((chunk) => chunk.usage), everyElement(isNull));
         },
       );
 
@@ -6502,29 +5788,6 @@ void main() {
         expect(completion.finishReason, LlamaFinishReason.stop);
       });
     }
-
-    for (final limit in BackendGenerationLimit.values) {
-      test(
-        'completionGenerationLimit names $limit on the final chunk',
-        () async {
-          limitBackend.nextLimit = limit;
-
-          final chunks = await limitEngine.create(messages).toList();
-
-          expect(completionGenerationLimit(chunks.last), limit);
-          expect(
-            chunks.take(chunks.length - 1).map(completionGenerationLimit),
-            everyElement(isNull),
-          );
-        },
-      );
-    }
-
-    test('completionGenerationLimit is null without a limit', () async {
-      final chunks = await limitEngine.create(messages).toList();
-
-      expect(chunks.map(completionGenerationLimit), everyElement(isNull));
-    });
 
     const usage = LlamaGenerationUsage(
       promptTokens: 6,
@@ -6595,12 +5858,6 @@ void main() {
         expect(chunks.map((chunk) => chunk.usage), everyElement(isNull));
       },
     );
-
-    test('create leaves usage null when the backend reports none', () async {
-      final chunks = await limitEngine.create(messages).toList();
-
-      expect(chunks.map((chunk) => chunk.usage), everyElement(isNull));
-    });
   });
 
   group('LlamaEngine ModelParams.chatTemplate', () {

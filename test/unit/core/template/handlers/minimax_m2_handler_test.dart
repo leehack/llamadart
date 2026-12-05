@@ -7,6 +7,8 @@ import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/handlers/minimax_m2_handler.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
   test('MinimaxM2Handler parses minimax XML tool calls', () {
     final handler = MinimaxM2Handler();
@@ -54,16 +56,11 @@ void main() {
         '<minimax:tool_call>\n<invoke name="weather">\n'
         '<parameter name="city">Paris</parameter>\n</invoke>\n'
         '</minimax:tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan.', 'Plan.', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = MinimaxM2Handler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      MinimaxM2Handler.new,
+      call: call,
+      endTag: '</think>',
+    );
   });
 }
 
