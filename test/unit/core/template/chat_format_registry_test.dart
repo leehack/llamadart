@@ -68,6 +68,14 @@ void main() {
     expect(declared.difference(registered), isEmpty);
   });
 
+  test('Inkling detection requires both upstream template markers', () {
+    const user = '<|message_user|>';
+    const image = '<|content_image|>';
+    expect(detectChatFormat('$user$image'), ChatFormat.inkling);
+    expect(detectChatFormat(user), ChatFormat.contentOnly);
+    expect(detectChatFormat(image), ChatFormat.contentOnly);
+  });
+
   test('handlerFor caches the registered handler', () {
     for (final format in ChatFormat.values) {
       final handler = ChatTemplateEngine.handlerFor(format);

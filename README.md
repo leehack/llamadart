@@ -61,8 +61,13 @@ All five engine types implement `LlamadartEngine<C extends EngineCapabilities>`
 for shared capability inspection and disposal. Keep loading and requests on the
 concrete engine; see [shared lifecycle ownership](https://llamadart.leehack.com/docs/guides/model-lifecycle#shared-engine-ownership).
 
+Apertus v1.5 chat templates have fixture coverage for text, reasoning, tool calls, and JSON responses. See [model compatibility](https://llamadart.leehack.com/docs/getting-started/model-families) for runtime qualification status.
+
 LFM2 Python-style tool calls use declared argument types and preserve copied string backslashes; see [tool calling](https://llamadart.leehack.com/docs/guides/tool-calling). The automatic grammar preserves copied singleton string spellings and can use an existing Python arguments wrapper for unambiguous JSON-escaped string values. Foreign XML closing tags remain raw diagnostics with no executable calls.
 Native llama.cpp applies schema-directed lazy grammar to LFM2 automatic Python tool calls. Web additionally requires bridge assets v0.1.82+ with a loaded-core prompt-penalty capability; older runtimes reject before inference.
+Inkling 1 and 2 have template parity fixtures for text, reasoning and tools.
+Inkling 2 also has still-image prompt fixtures. See the [model families guide](https://llamadart.leehack.com/docs/getting-started/model-families) for qualification status.
+
 Tools can return images with a compatible chat template and vision projector, or audio on native llama.cpp with an audio projector. Web image results require non-empty bytes and bridge assets v0.1.75+ reporting `lazyGrammar`. See [tool-result media](https://llamadart.leehack.com/docs/guides/tool-calling#tool-result-media).
 Native LiteRT-LM enforces strict JSON Schema output for Qwen3 and Gemma 4 on the macOS arm64 CPU and GPU, the iOS arm64 CPU, the Android arm64 CPU and GPU, the Linux x64 and Windows x64 GPU and CPU, and the Linux arm64 CPU, and for Qwen3 on the iOS arm64 GPU (Gemma 4 cannot create a GPU engine there; per-host model evidence in the structured-output guide), for the schemas llama.cpp's GBNF converter also enforces; see [structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output) and the [support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix).
 LFM2 replies cut off at a reported length limit expose raw `partialToolCalls` diagnostics separately from executable calls and history. LFM2 tool markers inside reasoning stay in reasoning and produce no executable calls. Explicit parallel-tool requests reach supported Dart tool grammars even when template probes do not recognize parallel history.

@@ -134,7 +134,7 @@ extension NativeReranking on LlamaCppService {
       final batch = _batchInit(count, 0, 1);
       try {
         _clearContextMemory(context.pointer, strict: false);
-        context.cachedPromptTokens = null;
+        context.invalidatePromptCaches();
         _calls.setRerankingOutput(context.pointer, true);
         batch.n_tokens = count;
         var row = 0;

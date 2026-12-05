@@ -2627,10 +2627,10 @@ class WebGpuLlamaBackend
     if (keepGrammarApplied && !capabilities.thinkingBudgetPauseGrammar) {
       throw LlamaUnsupportedException(
         'WebGPU thinking-budget control with an eager grammar rooted at '
-        'think-body or seed-thought needs bridge assets v0.1.84+ whose '
-        'getCompletionCapabilities() reports thinkingBudgetPauseGrammar; '
-        'the loaded core pauses every grammar while the model reasons, so '
-        'the reply would not be constrained.',
+        'think-body, seed-thought or apertus-thought needs bridge assets '
+        'v0.1.84+ whose getCompletionCapabilities() reports '
+        'thinkingBudgetPauseGrammar; the loaded core pauses every grammar '
+        'while the model reasons, so the reply would not be constrained.',
       );
     }
     final speculativeConfig = params.resolvedSpeculativeDecodingConfig;
@@ -4329,13 +4329,14 @@ class WebGpuLlamaBackend
 
     try {
       if (_supportsModelCacheQuery(bridge)) {
+        if (!_hasBridgeFunction(bridge, 'isModelCached')) return false;
         final hit = await bridge
             .isModelCached(
               sourceUrl,
               WebGpuCacheQueryOptions(cacheName: _defaultModelCacheName),
             )
-            .toDart;
-        return hit.toDart;
+            ?.toDart;
+        return hit.isA<JSBoolean>() && (hit as JSBoolean).toDart;
       }
       final caches = globalContext.getProperty<JSAny?>('caches'.toJS);
       if (caches == null || !caches.isA<JSObject>()) {

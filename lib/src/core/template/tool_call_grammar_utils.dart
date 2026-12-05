@@ -241,13 +241,13 @@ class ToolCallGrammarUtils {
 
   /// Whether a thinking budget must leave [grammar] applied while the model
   /// reasons: it takes a forced-open thought ([takesForcedOpenThought]) or
-  /// models the thought it opens itself, as Seed-OSS's `seed-thought` does.
+  /// models an optional leading thought.
   /// Paused, such a grammar would resume inside the thought and no longer
   /// constrain the reply after the budget closes it.
   static bool keepsAppliedThroughThought(String grammar) =>
       takesForcedOpenThought(grammar) ||
       grammar.contains(
-        RegExp(r'^root ::= seed-thought\??[ \n]', multiLine: true),
+        RegExp(r'^root ::= (?:seed|apertus)-thought\??[ \n]', multiLine: true),
       );
 
   /// Rules for [name] matching text without any of [delimiters], as

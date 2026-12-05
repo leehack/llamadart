@@ -12,6 +12,8 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contra
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+
 void main() {
   late Directory directory;
   late DynamicLibrary library;
@@ -355,9 +357,11 @@ void main() {
   test(
     'failed drain quarantines callback child and parent in isolated process',
     () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+      final probe = await compileDartScript(
         'test/fixtures/litert_lm_v1_quarantine.dart',
+      );
+      final result = await Process.run(Platform.resolvedExecutable, [
+        probe,
         libraryPath,
       ]).timeout(const Duration(seconds: 20));
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');

@@ -45,7 +45,7 @@ const seededExtendedCaseIds = {
 };
 const catalog19CaseIds = ['G16.mirostat_v1', 'G17.dry_sequence_breakers'];
 const greedy = ' Lily saw a ball. Lily saw a dog. Lily saw a cat.';
-const free = ' and she was very happy about it today';
+const free = ', and she was very happy about it today';
 
 ValidationProfile profile([String id = 'sampler-gguf-cpu']) =>
     ValidationProfile.fromJson(
@@ -80,10 +80,31 @@ class SamplerEngine extends harness.FakeEngine
     final fixture = profile().fixtures['native_sampler_tokens'] as Map;
     expect(prompt, fixture['prompt']);
     expect(params.reusePromptPrefix, false);
-    expect(
-      [params.topK, params.topP, params.minP, params.penalty],
-      [0, 1, 0, 1],
-    );
+    expect([params.topK, params.topP, params.minP], [0, 1, 0]);
+    final discrimination =
+        profile().fixtures['sampler_control_discrimination'] as Map;
+    if (params.penalty != 1 || params.presencePenalty != 0) {
+      expect([params.temp, params.maxTokens, params.topLogprobs], [0, 12, 0]);
+      if (params.penalty != 1) {
+        expect([params.penalty, params.presencePenalty], [1.5, 0]);
+        penalizedRuns++;
+        if (fault == 'penalty_ignored' ||
+            fault == 'repeat_as_presence' ||
+            (fault == 'penalty_unstable' && penalizedRuns.isEven)) {
+          return tokenRecords((fixture['greedy'] as List).cast<int>());
+        }
+        return tokenRecords(
+          (discrimination['repeat_tokens'] as List).cast<int>(),
+        );
+      }
+      expect(params.presencePenalty, 2);
+      final tokens = switch (fault) {
+        'presence_repeats' => fixture['greedy'],
+        'presence_as_frequency' => fixture['frequency'],
+        _ => discrimination['presence_tokens'],
+      };
+      return tokenRecords((tokens as List).cast<int>());
+    }
     if (params.topLogprobs == 3) {
       expect(params.temp, 0);
       expect(params.maxTokens, 3);
@@ -255,8 +276,8 @@ class SamplerEngine extends harness.FakeEngine
     reject('min_p', params.minP != 0);
     reject('thinking_budget', budget != null);
     if (prompt.endsWith('<think>')) {
-      final words = free.split(' ').skip(1).toList();
-      String take(int n) => n == 0 ? '' : ' ${words.take(n).join(' ')}';
+      final words = free.split(' ');
+      String take(int n) => words.take(n).join(' ');
       if (budget == null) {
         return fault == 'free_closes' && params.maxTokens > 4
             ? '$free</think>'
@@ -270,24 +291,18 @@ class SamplerEngine extends harness.FakeEngine
       final prefix = fault == 'budget_late'
           ? take(budget.maxTokens + 1)
           : take(budget.maxTokens);
-      return '$prefix ${budget.forcedMessage}${budget.endTag}. More text.';
+      final separator = fault == 'budget_extra_space' ? '  ' : ' ';
+      return '$prefix$separator${budget.forcedMessage}${budget.endTag}. More text.';
     }
     if (params.temp > 0) {
       if (params.minP >= 1 && fault != 'min_p_ignored') return greedy;
+      if (params.minP == 0.2) {
+        if (fault == 'intermediate_min_p_greedy') return greedy;
+        return ' intermediate seed ${params.seed} story.';
+      }
       return fault == 'control_greedy' ? greedy : ' seed ${params.seed} story.';
     }
-    if (params.penalty > 1 && fault != 'penalty_ignored') {
-      penalizedRuns++;
-      return fault == 'penalty_unstable' && penalizedRuns.isEven
-          ? ' Lily saw a ball. Then rain came.'
-          : ' Lily saw a ball. Then a dog ran.';
-    }
-    if (params.presencePenalty > 0) {
-      return fault == 'presence_repeats'
-          ? '$greedy Lily saw a ball. Lily saw a dog.'
-          : ' Lily saw a ball. A dog ran away.';
-    }
-    return fault == 'baseline_unique' ? ' Lily saw one ball.' : greedy;
+    return greedy;
   }
 }
 
@@ -334,6 +349,33 @@ List<Map<String, dynamic>> copy(List<Map<String, dynamic>> events) =>
     (jsonDecode(jsonEncode(events)) as List).cast<Map<String, dynamic>>();
 ValidationReport report(List<Map<String, dynamic>> events) =>
     ValidationReport.parse(events.map(jsonEncode).join('\n'));
+
+List<Map<String, dynamic>> historicalSampler(
+  List<Map<String, dynamic>> events,
+  int version,
+) {
+  final selected = profile();
+  final historical = copy(events);
+  harness.dropUndeclared(historical, selected, version);
+  record(historical, 'G02.min_p')
+    ..remove('intermediate')
+    ..remove('intermediate_repeat');
+  for (final (id, applied) in [
+    ('G03.repeat_penalty', ' Lily saw a ball. Then a dog ran.'),
+    ('G04.presence_penalty', ' Lily saw a ball. A dog ran away.'),
+  ]) {
+    record(historical, id)
+      ..remove('capability_reported')
+      ..remove('control_tokens')
+      ..remove('applied_tokens')
+      ..remove('repeat_tokens')
+      ..addAll({'baseline': greedy, 'penalized': applied, 'repeat': applied});
+  }
+  final catalog = selected.catalogForVersion(version);
+  historical.first['catalog'] = catalog;
+  historical.first['catalog_hash'] = jsonHash(catalog);
+  return historical;
+}
 
 const liteRtFlags = {
   'penalty': true,
@@ -565,7 +607,7 @@ void main() {
   });
 
   test(
-    'catalogs 15 through 20 preserve their sampler inventories and hashes',
+    'catalogs 15 through 21 preserve their sampler inventories and hashes',
     () async {
       const hashes = {
         15: 'a5d9f4367ecd93dda96016e9edb98f783676a54cc17105d038b519dea4c16b10',
@@ -574,6 +616,7 @@ void main() {
         18: '79008d2ee7fdb456c0a4aeb8f1438e59575b56dcbf1ff9e33fb0fee7803c2e4d',
         19: '702c3553ce4e5e42ce1e27b9ef9c50f250b2993b5044c974fc67c1201c806bb0',
         20: 'dd2a2d98e2873a8a35ffd0a3b7c30fe35900d7ced1f98ba8b82297bf9e100ba5',
+        21: 'c192f5fc117c046625dd15b5d76e024c2216757594ba4d9c4ab2ddf1c6544849',
       };
       final selected = profile();
       final events = await runSampler();
@@ -583,8 +626,14 @@ void main() {
         expect(jsonHash(catalog), entry.value);
         expect(
           catalog['fixtures'],
-          isNot(contains('dry_breaker_discrimination')),
+          isNot(contains('sampler_control_discrimination')),
         );
+        if (version < 21) {
+          expect(
+            catalog['fixtures'],
+            isNot(contains('dry_breaker_discrimination')),
+          );
+        }
         if (version < 20) {
           expect(catalog['fixtures'], isNot(contains('mirostat_v1_sampling')));
         }
@@ -603,8 +652,10 @@ void main() {
             version >= 19 || (version == 18 && !catalog19CaseIds.contains(id)),
           );
         }
-        final historical = copy(events);
-        harness.dropUndeclared(historical, selected, version);
+        final historical = historicalSampler(events, version);
+        for (final id in caseIds) {
+          expect(record(historical, id)['case_version'], 1);
+        }
         if (version == 19) {
           final mirostat = record(historical, 'G16.mirostat_v1')
             ..remove('greedy_tokens');
@@ -614,7 +665,7 @@ void main() {
             trial['applied_tokens'] = trial['repeat_tokens'] = greedy;
           }
         }
-        if (version >= 19) {
+        if (version >= 19 && version < 21) {
           final dry = record(historical, 'G17.dry_sequence_breakers')
             ..remove('dry_off_tokens');
           final native = selected.fixtures['native_sampler_tokens'] as Map;
@@ -623,8 +674,6 @@ void main() {
           dry['control_tokens'] = extended['G15.dry'];
           dry['applied_tokens'] = dry['repeat_tokens'] = native['greedy'];
         }
-        historical.first['catalog'] = catalog;
-        historical.first['catalog_hash'] = entry.value;
         expect(
           report(historical).problems,
           isEmpty,
@@ -680,6 +729,7 @@ void main() {
       'sampler_variants',
       'mirostat_v1_sampling',
       'dry_breaker_discrimination',
+      'sampler_control_discrimination',
     ]) {
       (data['fixtures'] as Map)[key] = {'prompt': 'other'};
       expect(() => ValidationProfile.fromJson(data), throwsFormatException);
@@ -816,7 +866,6 @@ void main() {
       'penalty_ignored': 'G03.repeat_penalty',
       'penalty_unstable': 'G03.repeat_penalty',
       'presence_repeats': 'G04.presence_penalty',
-      'baseline_unique': 'G03.repeat_penalty',
       'budget_ignored': 'G05.thinking_budget',
       'budget_late': 'G05.thinking_budget',
       'free_closes': 'G05.thinking_budget',
@@ -832,6 +881,19 @@ void main() {
       expect(report(events).qualified, false, reason: entry.key);
     }
   });
+
+  for (final (fault, id) in [
+    ('budget_extra_space', 'G05.thinking_budget'),
+    ('intermediate_min_p_greedy', 'G02.min_p'),
+    ('repeat_as_presence', 'G03.repeat_penalty'),
+    ('presence_as_frequency', 'G04.presence_penalty'),
+  ]) {
+    test('catalog 22 rejects $fault in $id', () async {
+      final evidence = record(await runSampler(fault: fault), id);
+      expect(evidence['case_version'], 2);
+      expect(evidence['status'], 'FAIL');
+    });
+  }
 
   test(
     'token baselines fail when a native sampler option has no effect',
@@ -881,6 +943,15 @@ void main() {
     expect(capability['rejections'], {'min_p': 'LlamaUnsupportedException'});
     expect((capability['recovery'] as Map)['content'], isNotEmpty);
     expect(report(events).problems, isEmpty);
+    for (final (key, value) in [('stream_completed', false), ('content', '')]) {
+      final forged = copy(events);
+      record(forged, 'G01.capability')['recovery'][key] = value;
+      expect(
+        report(forged).problems,
+        contains('Invalid sampler-control case evidence: G01.capability'),
+        reason: key,
+      );
+    }
     for (final fault in [
       'accepts_unsupported',
       'unsupported_wrong_type',
@@ -938,13 +1009,28 @@ void main() {
       'other config': ('G02.min_p', (e) => e['config_hash'] = 'f' * 64),
       'filtered drift': ('G02.min_p', (e) => e['filtered'][1] = ' other'),
       'missing seed': ('G02.min_p', (e) => (e['seeds'] as List).removeLast()),
+      'intermediate always greedy': (
+        'G02.min_p',
+        (e) => e['intermediate'] = e['intermediate_repeat'] = List.filled(
+          (e['seeds'] as List).length,
+          e['greedy'],
+        ),
+      ),
+      'intermediate always unfiltered': (
+        'G02.min_p',
+        (e) => e['intermediate'] = e['intermediate_repeat'] = e['control'],
+      ),
+      'intermediate drifts between trials': (
+        'G02.min_p',
+        (e) => e['intermediate_repeat'][0] = ' other',
+      ),
       'unchanged penalty': (
         'G03.repeat_penalty',
-        (e) => e['penalized'] = e['repeat'] = e['baseline'],
+        (e) => e['applied_tokens'] = e['repeat_tokens'] = e['control_tokens'],
       ),
       'unstable presence': (
         'G04.presence_penalty',
-        (e) => e['repeat'] = ' other',
+        (e) => e['repeat_tokens'] = e['control_tokens'],
       ),
       'missing budget trial': (
         'G05.thinking_budget',
@@ -953,6 +1039,25 @@ void main() {
       'forced text missing': (
         'G05.thinking_budget',
         (e) => e['trials'][1]['output'] = free,
+      ),
+      'extra whitespace before forced text': (
+        'G05.thinking_budget',
+        (e) => e['trials'][0]['output'] = ' ${e['trials'][0]['output']}',
+      ),
+      'prefix does not match free generation': (
+        'G05.thinking_budget',
+        (e) => e['free'] = ' independent continuation',
+      ),
+      'shortened budget prefix': (
+        'G05.thinking_budget',
+        (e) {
+          final trial = e['trials'][1] as Map;
+          final output = trial['output'] as String;
+          const shortened = ', and she';
+          trial['output'] = e['recovery'] =
+              '$shortened${output.substring((trial['prefix'] as String).length)}';
+          trial['prefix'] = shortened;
+        },
       ),
       'recovery drift': ('G05.thinking_budget', (e) => e['recovery'] = free),
       'untagged accepted': (
@@ -1012,25 +1117,52 @@ void main() {
     }
   });
 
-  test('a fabricated greedy baseline is caught across cases', () async {
+  test('importer binds sampler diagnostics to the passing load', () async {
     final forged = copy(await runSampler());
-    final g04 = record(forged, 'G04.presence_penalty');
-    g04['baseline'] = '${g04['baseline']} Lily saw a ball.';
-    expect(
-      validSamplerCaseEvidence(
-        'G04.presence_penalty',
-        g04,
-        profile(),
-        web: false,
-        diagnostics: cpuDiagnostics,
-      ),
-      true,
-    );
-    expect(
-      report(forged).problems,
-      contains('Sampler-control cases disagree on the greedy baseline'),
-    );
+    record(forged, 'C01.load')['diagnostics']['reported_gpu_layers'] = 1;
+    final problems = report(forged).problems;
+    for (final id in caseIds) {
+      expect(problems, contains('Invalid sampler-control case evidence: $id'));
+    }
   });
+
+  test('importer rejects interchanged repeat and presence baselines', () async {
+    final forged = copy(await runSampler());
+    final repeat = record(forged, 'G03.repeat_penalty');
+    final presence = record(forged, 'G04.presence_penalty');
+    final repeatTokens = repeat['applied_tokens'];
+    repeat['applied_tokens'] = repeat['repeat_tokens'] =
+        presence['applied_tokens'];
+    presence['applied_tokens'] = presence['repeat_tokens'] = repeatTokens;
+    final problems = report(forged).problems;
+    for (final id in ['G03.repeat_penalty', 'G04.presence_penalty']) {
+      expect(problems, contains('Invalid sampler-control case evidence: $id'));
+    }
+  });
+
+  test(
+    'a fabricated historical greedy baseline is caught across cases',
+    () async {
+      final forged = historicalSampler(await runSampler(), 21);
+      final g04 = record(forged, 'G04.presence_penalty');
+      g04['baseline'] = '${g04['baseline']} Lily saw a ball.';
+      expect(
+        validSamplerCaseEvidence(
+          'G04.presence_penalty',
+          g04,
+          profile(),
+          web: false,
+          diagnostics: cpuDiagnostics,
+          catalogVersion: 21,
+        ),
+        true,
+      );
+      expect(
+        report(forged).problems,
+        contains('Sampler-control cases disagree on the greedy baseline'),
+      );
+    },
+  );
 
   test(
     'the public adapter reports and forwards every sampler control',

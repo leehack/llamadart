@@ -515,7 +515,7 @@ When a Hermes template forces reasoning open (such as QwQ), the
 calls, for schema and `ToolParam` tools.
 
 With Qwen3-Coder XML templates (Qwen3-Coder, Qwen3.5, StepFun3.5-Flash,
-Nemotron 3 Nano), a call counts, as in llama-server, only with a line break
+Nemotron 3 Nano, LFM3), a call counts, as in llama-server, only with a line break
 after each tag and around each value, and with its required arguments before
 its optional ones; a string value is kept as generated, up to the first
 `\n</parameter>\n`. The tool-call grammar enforces the same shape. The
@@ -527,6 +527,10 @@ out `<tool_call>` and start at `<function=name>` for a declared tool. Only a
 required call does: with `ToolChoice.auto`, a declared `<function=name>` is
 text, and the reply keeps it and everything after it. llama-server instead
 starts its grammar there and ends the content at it.
+
+LFM3 replays ordinary tool results inside `<tool_response>`. The Dart API
+does not support LFM3 deferred tool definitions (`defer_loading`) or
+references (`tool_reference`).
 
 `required` may name a property that `properties` does not declare: the
 grammar requires that key, with a value matching `additionalProperties` (any
@@ -648,6 +652,19 @@ this format.
 A later assistant turn still separates tool rounds, and unrelated consecutive
 user messages retain the template's usual validation.
 
+### Inkling tool calls
+
+Inkling 1 and 2 use JSON blocks with `name` and `args` after
+`<|content_invoke_tool_json|>`. Use legacy `ToolParam` definitions.
+`ToolChoice.auto` allows a plain answer and validates the call body when the
+tool token appears. `ToolChoice.required` requires a declared function name.
+Enable `parallelToolCalls` to permit multiple call blocks. Use a separate
+request for `responseFormat` when you also need Inkling tool calls.
+
+Return text or JSON as `LlamaToolResultContent.result`. Structured
+`LlamaToolResultContent.content`, including images, is unavailable for
+Inkling and throws `LlamaUnsupportedException`.
+
 ## Tool choice semantics
 
 - `ToolChoice.none`: disable tool calls for that request.
@@ -656,6 +673,15 @@ user messages retain the template's usual validation.
   thought or text precede them (Qwen3-Coder XML, Ling 3.0, Hermes after a
   forced-open thought), a reply that uses up `maxTokens` first ends with `length` and no
   call, as in llama-server.
+
+### Apertus v1.5
+
+Apertus v1.5 uses arrays of single-key JSON objects, where the key is the tool
+name. `ToolChoice.auto` triggers its lazy grammar on `<|tools_prefix|>`.
+`ToolChoice.required` applies grammar from the first token and permits an
+optional thought and text before the call. Both modes enforce
+`parallelToolCalls` in the grammar and accept the complete array when
+generation ends before `<|tools_suffix|>`.
 
 ### WebGPU
 

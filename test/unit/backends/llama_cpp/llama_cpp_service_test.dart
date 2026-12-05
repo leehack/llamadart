@@ -25,6 +25,7 @@ import 'package:llamadart/src/backends/llama_cpp/openvino_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
+import 'package:llamadart/src/backends/llama_cpp/load_param_helpers.dart';
 import 'package:llamadart/src/backends/llama_cpp/safetensors.dart';
 import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker.dart';
@@ -37,8 +38,10 @@ import 'package:llamadart/src/core/engine/load_report.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/config/compute_device.dart';
+import 'package:llamadart/src/core/models/config/flash_attention.dart';
 import 'package:llamadart/src/core/models/config/gpu_backend.dart';
 import 'package:llamadart/src/core/models/config/gpu_device_info.dart';
+import 'package:llamadart/src/core/models/config/kv_cache_type.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
@@ -6099,7 +6102,7 @@ void main() {
     )[contextHandle]!;
 
     List<int>? cachedPromptTokens() =>
-        reflect(context()).getField(#cachedPromptTokens).reflectee
+        _primarySequence(context()).getField(#cachedPromptTokens).reflectee
             as List<int>?;
 
     Pointer<llama_context> contextPointer() =>
@@ -6136,6 +6139,7 @@ void main() {
           '_ingestTextPrompt',
           [batch(), vocab, text, tokens, params.contextSize, context()],
           {
+            #sequence: _primarySequence(context()).reflectee,
             #maxBatchTokens: params.batchSize,
             #allowPromptReuse: true,
             #speculativeSession: nullptr,
@@ -6217,6 +6221,7 @@ void main() {
             '_decodePromptSegment',
             [batch(), tokens, context()],
             {
+              #sequenceId: 0,
               #startTokenIndex: 0,
               #tokenCount: promptTokens.length,
               #maxBatchTokens: params.batchSize,
@@ -6413,10 +6418,10 @@ void main() {
         service,
         '_contexts',
       )[contextHandle]!;
-      expect(reflect(context).getField(#cachedPromptTokens).reflectee, [
-        1,
-        ...textIds,
-      ]);
+      expect(
+        _primarySequence(context).getField(#cachedPromptTokens).reflectee,
+        [1, ...textIds],
+      );
       expect(
         service.lastGenerationTokenCounts(contextHandle)?.promptTokens,
         textIds.length + 1,
@@ -6741,18 +6746,15 @@ void main() {
           service,
           '_contexts',
         )[handle]!;
-        reflect(context).setField(#cachedPromptTokens, [7, 8, 9]);
+        final sequence = _primarySequence(context);
+        sequence.setField(#cachedPromptTokens, [7, 8, 9]);
         final fits = textOfTokens(64);
         final exceeds = textOfTokens(65);
         expect(
           () => service.embedBatch(handle, [fits, exceeds]),
           throwsA(isA<LlamaInferenceException>()),
         );
-        expect(reflect(context).getField(#cachedPromptTokens).reflectee, [
-          7,
-          8,
-          9,
-        ]);
+        expect(sequence.getField(#cachedPromptTokens).reflectee, [7, 8, 9]);
         expect(service.embed(handle, fits), hasLength(16));
       },
     );
@@ -6810,16 +6812,13 @@ void main() {
           service,
           '_contexts',
         )[handle]!;
-        reflect(context).setField(#cachedPromptTokens, [7, 8, 9]);
+        final sequence = _primarySequence(context);
+        sequence.setField(#cachedPromptTokens, [7, 8, 9]);
         expect(
           () => service.embedBatch(handle, ['short', textOfTokens(65)]),
           throwsA(isA<LlamaInferenceException>()),
         );
-        expect(reflect(context).getField(#cachedPromptTokens).reflectee, [
-          7,
-          8,
-          9,
-        ]);
+        expect(sequence.getField(#cachedPromptTokens).reflectee, [7, 8, 9]);
         expect(service.embed(handle, 'short'), hasLength(16));
       });
     }
@@ -8045,6 +8044,94 @@ void main() {
     });
   });
 
+  group('Android embedding placement and batching', () {
+    late LlamaCppService service;
+    late RecordingExitTeardown recorder;
+    late String encoderPath;
+    const params = ModelParams(
+      contextSize: 1024,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+    );
+
+    setUpAll(() => LlamaCppService().initializeBackend());
+
+    setUp(() {
+      final directory = Directory.systemTemp.createTempSync('android_encoder_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      encoderPath = path.join(directory.path, 'encoder.gguf');
+      writeSyntheticT5EncoderGguf(
+        encoderPath,
+        poolingType: llama_pooling_type.LLAMA_POOLING_TYPE_MEAN.value,
+      );
+      recorder = RecordingExitTeardown(
+        ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+      );
+      recorder.modelLoad = (loadPath, loadParams) {
+        loadParams.devices = nullptr;
+        loadParams.n_gpu_layers = 0;
+        return recorder.real.modelLoadFromFile(loadPath, loadParams);
+      };
+      service = LlamaCppService(
+        isAndroid: true,
+        objectCalls: LlamaCppObjectCalls.tracked(recorder.api),
+        registeredDevices: () => [
+          GgmlDeviceEntry(
+            name: 'Vulkan0',
+            type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+            registry: 'Vulkan',
+          ),
+        ],
+        vulkanDeviceProbe: () => const VulkanDeviceProbe.unavailable('test'),
+      );
+      addTearDown(service.dispose);
+    });
+
+    test('auto loads embeddings on CPU with Vulkan registered', () {
+      final model = service.loadModel(encoderPath, params);
+      final context = service.createContext(model, params);
+      final report = service.getLoadReport(context)!;
+
+      expect(recorder.loadGpuLayers, [0]);
+      expect(report.requestedDevice, ComputeDevice.auto);
+      expect(report.device, ComputeDevice.cpu);
+      expect(report.gpuLayers, 0);
+      expect(report.adjustments.map((adjustment) => adjustment.kind), [
+        LlamaLoadAdjustmentKind.platformDefaultCpu,
+      ]);
+      expect(service.embed(context, 'coffee'), hasLength(16));
+    });
+
+    test('Vulkan prompt cap preserves the encoder native micro-batch', () {
+      final model = service.loadModel(
+        encoderPath,
+        params.copyWith(device: ComputeDevice.cpu),
+      );
+      // Simulate an offloaded model while letting the native fixture use CPU.
+      _readPrivateForTesting<Map<int, int>>(
+        service,
+        '_modelResolvedGpuLayers',
+      )[model] = 1;
+      final context = service.createContext(
+        model,
+        params.copyWith(preferredBackend: GpuBackend.vulkan),
+      );
+
+      expect(
+        reflect(
+          _readPrivateForTesting<Map<int, Object>>(
+            service,
+            '_contexts',
+          )[context],
+        ).getField(#promptMicroBatchLimit).reflectee,
+        LlamaCppService.androidVulkanPromptMicroBatchSize,
+      );
+      expect(recorder.contextConfigs.single.nBatch, 1024);
+      expect(recorder.contextConfigs.single.nUbatch, 1024);
+      expect(service.embed(context, 'coffee coffee coffee'), hasLength(16));
+    });
+  });
+
   group('Android Vulkan prompt micro-batch', () {
     const vulkan = ModelParams(
       numberOfThreads: 2,
@@ -9144,6 +9231,10 @@ void main() {
 
     test('keeps conservative KQV policy for other architectures', () {
       expect(
+        LlamaCppService.shouldKeepAndroidVulkanKqvOffloadEnabled('gemma4'),
+        isFalse,
+      );
+      expect(
         LlamaCppService.shouldKeepAndroidVulkanKqvOffloadEnabled('llama'),
         isFalse,
       );
@@ -9152,6 +9243,86 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  group('Android Vulkan context flags', () {
+    final flashAuto = llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_AUTO.value;
+    final flashDisabled =
+        llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED.value;
+    final flashEnabled =
+        llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED.value;
+    late llama_context_params context;
+
+    setUp(() {
+      final pointer = calloc<llama_context_params>();
+      addTearDown(() => calloc.free(pointer));
+      context = pointer.ref
+        ..offload_kqv = true
+        ..op_offload = true
+        ..flash_attn_typeAsInt = flashAuto;
+    });
+
+    for (final architecture in ['gemma4', 'qwen35']) {
+      for (final (name, allowKqv, allowOpOffload, allowFlashAttn) in [
+        ('defaults', false, false, false),
+        ('KQV only', true, false, false),
+        ('op offload only', false, true, false),
+        ('flash attention only', false, false, true),
+      ]) {
+        test('$architecture with $name keeps the settings independent', () {
+          LlamaCppService.applyAndroidVulkanContextConfig(
+            context,
+            modelArchitecture: architecture,
+            allowKqv: allowKqv,
+            allowOpOffload: allowOpOffload,
+            allowFlashAttn: allowFlashAttn,
+          );
+
+          expect(context.offload_kqv, architecture == 'qwen35' || allowKqv);
+          expect(context.op_offload, allowOpOffload);
+          expect(
+            context.flash_attn_typeAsInt,
+            allowFlashAttn ? flashAuto : flashDisabled,
+          );
+        });
+      }
+    }
+
+    for (final (name, params, enable) in [
+      ('auto with F16 KV', const ModelParams(), false),
+      (
+        'explicit flash attention',
+        const ModelParams(flashAttention: FlashAttention.enabled),
+        true,
+      ),
+      (
+        'quantized K cache',
+        const ModelParams(cacheTypeK: KvCacheType.q8_0),
+        true,
+      ),
+      (
+        'quantized V cache',
+        const ModelParams(cacheTypeV: KvCacheType.q8_0),
+        true,
+      ),
+    ]) {
+      test('$name applied after the conservative context policy', () {
+        LlamaCppService.applyAndroidVulkanContextConfig(
+          context,
+          modelArchitecture: 'gemma4',
+          allowKqv: false,
+          allowOpOffload: false,
+          allowFlashAttn: false,
+        );
+
+        applyContextParams(context, params);
+
+        expect(
+          context.flash_attn_typeAsInt,
+          enable ? flashEnabled : flashDisabled,
+        );
+      });
+    }
   });
 
   group('resolveMtmdUseGpuForLoad', () {
@@ -10069,6 +10240,9 @@ int _registerNullModelForTesting(LlamaCppService service) {
       model;
   return handle;
 }
+
+InstanceMirror _primarySequence(Object context) =>
+    reflect(reflect(context).getField(#primarySequence).reflectee);
 
 int _registerMtmdContextForTesting(LlamaCppService service) {
   final handle = _invokePrivateForTesting<int>(service, '_getHandle', []);

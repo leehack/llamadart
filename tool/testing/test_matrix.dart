@@ -115,6 +115,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Validation harness, report, bundle or cloud orchestration changes.',
   ),
   TestMatrixRow(
+    id: 'android-litert-npu-tensor-g6',
+    tier: 'platform',
+    mode: 'dry-run recipe; physical execution separately authorized',
+    covers:
+        'Tensor G6 APK pair, app-private model staging and terminal LiteRT-LM NPU placement',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario android-litert-npu-tensor-g6 --dry-run',
+    useWhen:
+        'Tensor G6 kit, Android validation model delivery or NPU placement evidence changes.',
+  ),
+  TestMatrixRow(
     id: 'validation-model-core',
     tier: 'platform',
     mode: 'opt-in; owned hardware or explicit remote run',
@@ -581,10 +592,10 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only; native CPU',
     covers:
         'Seeded token and EOG parity against raw strict grammar, valid JSON, '
-        'and paired sampling latency on Gemma 4',
+        'and paired CPU sampling latency on Gemma 4 and smaller vocabularies',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
-        'gemma4-grammar-sampling --model-path <gemma-4-E2B-it.gguf>',
+        'gemma4-grammar-sampling --model-path <model.gguf>',
     useWhen:
         'Strict grammar wrapper routing, grammar interactions with thinking '
         'budgets or token logprobs, or native grammar sampler pin changes.',
@@ -1059,6 +1070,22 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario web-js-backed-model-staging',
     useWhen: 'JS-backed staging, its capability gates or bridge assets change.',
+  ),
+  TestMatrixRow(
+    id: 'web-safari-cache-warm-reload',
+    tier: 'targeted',
+    mode: 'local-only, macOS or iOS Safari',
+    covers:
+        'Pinned-asset model and projector cache hits after a full page reload '
+        'with zero origin GETs in direct and worker modes. CPU Wasm and WebGPU '
+        'use separate runs.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-safari-cache-warm-reload --model-path <model.gguf> '
+        '--mmproj-path <mmproj.gguf>',
+    useWhen:
+        'Web model cache queries, cached projector loading or Safari bridge '
+        'storage behavior changes.',
   ),
   TestMatrixRow(
     id: 'web-webgpu-generation',

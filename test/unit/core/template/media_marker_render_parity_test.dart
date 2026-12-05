@@ -180,6 +180,7 @@ void main() {
         'StepFun3.5-Flash.jinja',
         'google-gemma-4-31B-it-interleaved.jinja',
         'moonshotai-Kimi-K2.jinja',
+        'swiss-ai-Apertus-v1.5.jinja',
         'tencent-Hy3.jinja',
         'unsloth-mistral-Devstral-Small-2507.jinja',
         'GLM-OCR.jinja',

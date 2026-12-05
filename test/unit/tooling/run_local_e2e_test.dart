@@ -79,12 +79,15 @@ void main() {
   group('Gemma 4 grammar sampling scenario', () {
     const args = ['--scenario', 'gemma4-grammar-sampling'];
 
-    test('shows the benchmark and optional JSONL path in dry-run', () async {
+    test('shows the benchmark and optional settings in dry-run', () async {
       final result = await runLocalE2e(
         [...args, '--model-path', 'fixtures/gemma 4.gguf', '--dry-run'],
         projectRoot: '/repo',
         displayShell: LocalE2eDisplayShell.posix,
-        environment: {'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl'},
+        environment: {
+          'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl',
+          'LLAMADART_GRAMMAR_BENCH_THINKING': '0',
+        },
       );
       expect(result.exitCode, 0, reason: result.stderr);
       expect(
@@ -95,6 +98,7 @@ void main() {
         result.stdout,
         contains('LLAMADART_GRAMMAR_BENCH_JSON=reports/grammar.jsonl'),
       );
+      expect(result.stdout, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
       expect(
         result.stdout,
         contains(
@@ -129,7 +133,7 @@ void main() {
             fail('Started without an existing model'),
       );
       expect(missingFile.exitCode, 64);
-      expect(missingFile.stderr, contains('existing Gemma 4 GGUF'));
+      expect(missingFile.stderr, contains('existing GGUF'));
 
       File.fromUri(root.uri.resolve('model.gguf')).createSync();
       final present = await runLocalE2e(
@@ -4013,7 +4017,7 @@ dev_dependencies:
         expect(ready.exitCode, 0);
         expect(
           ready.stdout,
-          contains('split_local_checkpoint.py /full.safetensors'),
+          contains('split_local_checkpoint.dart /full.safetensors'),
         );
         expect(ready.stdout, contains('test/local_image_set_e2e_test.dart'));
         expect(ready.stdout, contains('/repo/build/local-image-set-fixture'));
@@ -4712,6 +4716,77 @@ dev_dependencies:
         );
       });
     }
+
+    test(
+      'Tensor G6 dry-run renders the staged-model recipe without device calls',
+      () async {
+        var calls = 0;
+        final result = await runLocalE2e(
+          const [
+            '--scenario',
+            'android-litert-npu-tensor-g6',
+            '--dry-run',
+            '--device',
+            'tensor-test-serial',
+            '--model-path',
+            '/local/model.litertlm',
+            '--kit',
+            '/local/kit',
+          ],
+          displayShell: LocalE2eDisplayShell.posix,
+          foregroundStepRun: (_) async {
+            calls++;
+            throw StateError('Dry-run must not execute a command');
+          },
+        );
+        expect(result.exitCode, 0);
+        var previous = -1;
+        for (final fragment in [
+          'npu-preflight --profile npu-tensor-g6 --model /local/model.litertlm --kit /local/kit',
+          'build --target android --profile npu-tensor-g6',
+          'adb -s tensor-test-serial install -r .dart_tool/validation/tensor-g6-bundle/app.apk',
+          'install -r -t .dart_tool/validation/tensor-g6-bundle/test.apk',
+          'push .dart_tool/validation/tensor-g6-bundle/staged-model.litertlm /data/local/tmp/llamadart-validation-model.litertlm',
+          'shell am instrument',
+          'validationStageModelName gemma-4-E2B-it_Google_Tensor_G6.litertlm',
+          'validationStageModelSha256 d6cbe8d625f4965a8c32565f65ae774d19598d0d967a4c2101a7e04988daaf58',
+          'validationStageModelBytes 3453960202',
+          'pull ',
+          'rm -f /data/local/tmp/llamadart-validation-model.litertlm',
+          'rm -rf files/validation/models/',
+        ]) {
+          final offset = result.stdout.indexOf(fragment, previous + 1);
+          expect(offset, greaterThan(previous), reason: fragment);
+          previous = offset;
+        }
+
+        final preview = await runLocalE2e(const [
+          '--scenario',
+          'android-litert-npu-tensor-g6',
+          '--dry-run',
+        ]);
+        expect(preview.exitCode, 0);
+        expect(preview.stdout, contains('<adb-serial>'));
+        expect(preview.stdout, contains('<audited-tensor-g6-kit>'));
+        final direct = await runLocalE2e(
+          const ['--scenario', 'android-litert-npu-tensor-g6'],
+          foregroundStepRun: (_) async {
+            calls++;
+            throw StateError('Local recipe must not start device commands');
+          },
+        );
+        expect(direct.exitCode, 64);
+        expect(
+          direct.stderr,
+          allOf(
+            contains('--device'),
+            contains('--model-path'),
+            contains('--kit'),
+          ),
+        );
+        expect(calls, 0);
+      },
+    );
 
     for (final scenario in [
       'validation-harness',

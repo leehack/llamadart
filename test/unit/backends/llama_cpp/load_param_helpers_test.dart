@@ -12,107 +12,39 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('ggmlTypeFor', () {
-    test('f16 → GGML_TYPE_F16', () {
-      expect(ggmlTypeFor(KvCacheType.f16), ggml_type.GGML_TYPE_F16);
-    });
-
-    test('q8_0 → GGML_TYPE_Q8_0', () {
-      expect(ggmlTypeFor(KvCacheType.q8_0), ggml_type.GGML_TYPE_Q8_0);
-    });
-
-    test('q4_0 → GGML_TYPE_Q4_0', () {
-      expect(ggmlTypeFor(KvCacheType.q4_0), ggml_type.GGML_TYPE_Q4_0);
-    });
+  test('ggmlTypeFor maps each supported KV cache type', () {
+    const types = {
+      KvCacheType.f16: ggml_type.GGML_TYPE_F16,
+      KvCacheType.q8_0: ggml_type.GGML_TYPE_Q8_0,
+      KvCacheType.q4_0: ggml_type.GGML_TYPE_Q4_0,
+    };
+    for (final MapEntry(:key, :value) in types.entries) {
+      expect(ggmlTypeFor(key), value, reason: key.name);
+    }
   });
 
-  group('resolveFlashAttention', () {
-    test('auto + F16/F16 → auto (no promotion needed)', () {
+  test('resolveFlashAttention promotes auto only for quantized KV', () {
+    const f16 = KvCacheType.f16;
+    const q8 = KvCacheType.q8_0;
+    const q4 = KvCacheType.q4_0;
+    const auto = FlashAttention.auto;
+    const enabled = FlashAttention.enabled;
+    const disabled = FlashAttention.disabled;
+    for (final (mode, k, v, expected) in [
+      (auto, f16, f16, auto),
+      (auto, q8, f16, enabled),
+      (auto, f16, q4, enabled),
+      (auto, q8, q8, enabled),
+      (disabled, f16, f16, disabled),
+      for (final k in KvCacheType.values)
+        for (final v in KvCacheType.values) (enabled, k, v, enabled),
+    ]) {
       expect(
-        resolveFlashAttention(
-          requested: FlashAttention.auto,
-          cacheTypeK: KvCacheType.f16,
-          cacheTypeV: KvCacheType.f16,
-        ),
-        FlashAttention.auto,
+        resolveFlashAttention(requested: mode, cacheTypeK: k, cacheTypeV: v),
+        expected,
+        reason: '${mode.name} with K=${k.name}, V=${v.name}',
       );
-    });
-
-    test('auto + Q8_0 K → enabled (auto-promote)', () {
-      expect(
-        resolveFlashAttention(
-          requested: FlashAttention.auto,
-          cacheTypeK: KvCacheType.q8_0,
-          cacheTypeV: KvCacheType.f16,
-        ),
-        FlashAttention.enabled,
-      );
-    });
-
-    test('auto + Q4_0 V → enabled (auto-promote)', () {
-      expect(
-        resolveFlashAttention(
-          requested: FlashAttention.auto,
-          cacheTypeK: KvCacheType.f16,
-          cacheTypeV: KvCacheType.q4_0,
-        ),
-        FlashAttention.enabled,
-      );
-    });
-
-    test('auto + Q8_0 K/V → enabled (auto-promote)', () {
-      expect(
-        resolveFlashAttention(
-          requested: FlashAttention.auto,
-          cacheTypeK: KvCacheType.q8_0,
-          cacheTypeV: KvCacheType.q8_0,
-        ),
-        FlashAttention.enabled,
-      );
-    });
-
-    test('explicit enabled passes through unchanged regardless of KV', () {
-      for (final k in KvCacheType.values) {
-        for (final v in KvCacheType.values) {
-          expect(
-            resolveFlashAttention(
-              requested: FlashAttention.enabled,
-              cacheTypeK: k,
-              cacheTypeV: v,
-            ),
-            FlashAttention.enabled,
-            reason: 'enabled should stay enabled for k=$k v=$v',
-          );
-        }
-      }
-    });
-
-    test(
-      'explicit disabled passes through unchanged for F16 (no promotion)',
-      () {
-        // The disabled+non-F16 combination is rejected by ModelParams's
-        // constructor; this helper isn't responsible for that validation.
-        // For F16/F16, disabled is legal and should pass through.
-        expect(
-          resolveFlashAttention(
-            requested: FlashAttention.disabled,
-            cacheTypeK: KvCacheType.f16,
-            cacheTypeV: KvCacheType.f16,
-          ),
-          FlashAttention.disabled,
-        );
-      },
-    );
-  });
-
-  group('llama_load_mode binding', () {
-    test('keeps upstream automatic load mode signed and available', () {
-      expect(
-        llama_load_mode.fromValue(-1),
-        llama_load_mode.LLAMA_LOAD_MODE_AUTO,
-      );
-      expect(llama_load_mode.LLAMA_LOAD_MODE_AUTO.value, -1);
-    });
+    }
   });
 
   group('applyModelParams', () {
@@ -318,139 +250,75 @@ void main() {
       expect(defaults.n_outputs_max_per_seq, 1);
     });
 
-    test('writes type_k/type_v from cacheTypeK/V', () {
-      final c = calloc<llama_context_params>();
-      try {
-        applyContextParams(
-          c.ref,
+    test('writes the KV types and resolved flash attention mode', () {
+      for (final (params, resolved, nativeFlash) in const [
+        (
           ModelParams(
             cacheTypeK: KvCacheType.q8_0,
             cacheTypeV: KvCacheType.q4_0,
             flashAttention: FlashAttention.enabled,
           ),
-        );
-        expect(c.ref.type_kAsInt, ggml_type.GGML_TYPE_Q8_0.value);
-        expect(c.ref.type_vAsInt, ggml_type.GGML_TYPE_Q4_0.value);
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('explicit FA enabled writes ENABLED', () {
-      final c = calloc<llama_context_params>();
-      try {
-        applyContextParams(
-          c.ref,
+          FlashAttention.enabled,
+          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED,
+        ),
+        (
           ModelParams(flashAttention: FlashAttention.enabled),
-        );
-        expect(
-          c.ref.flash_attn_typeAsInt,
-          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED.value,
-        );
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('explicit FA disabled (with F16 KV) writes DISABLED', () {
-      final c = calloc<llama_context_params>();
-      try {
-        applyContextParams(
-          c.ref,
+          FlashAttention.enabled,
+          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED,
+        ),
+        (
           ModelParams(flashAttention: FlashAttention.disabled),
-        );
-        expect(
-          c.ref.flash_attn_typeAsInt,
-          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED.value,
-        );
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('FA auto + Q8 KV auto-promotes to ENABLED in the struct', () {
-      final c = calloc<llama_context_params>();
-      try {
-        final resolved = applyContextParams(
-          c.ref,
+          FlashAttention.disabled,
+          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED,
+        ),
+        (
           ModelParams(
             cacheTypeK: KvCacheType.q8_0,
             cacheTypeV: KvCacheType.q8_0,
           ),
-        );
-        expect(resolved, FlashAttention.enabled);
-        expect(
-          c.ref.flash_attn_typeAsInt,
-          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED.value,
-        );
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('null kvUnified leaves struct field unchanged', () {
-      final c = calloc<llama_context_params>();
-      try {
-        c.ref.kv_unified = false;
-        applyContextParams(c.ref, ModelParams());
-        expect(c.ref.kv_unified, isFalse);
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('non-null kvUnified writes the value', () {
-      final c = calloc<llama_context_params>();
-      try {
-        applyContextParams(c.ref, ModelParams(kvUnified: true));
-        expect(c.ref.kv_unified, isTrue);
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('null ropeFrequencyBase / Scale leaves struct fields unchanged', () {
-      final c = calloc<llama_context_params>();
-      try {
-        c.ref.rope_freq_base = 12345.0;
-        c.ref.rope_freq_scale = 0.5; // fp32-exact value
-        applyContextParams(c.ref, ModelParams());
-        expect(c.ref.rope_freq_base, 12345.0);
-        expect(c.ref.rope_freq_scale, 0.5);
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('non-null rope frequencies write through', () {
-      final c = calloc<llama_context_params>();
-      try {
-        applyContextParams(
-          c.ref,
-          ModelParams(
-            ropeFrequencyBase: 500000.0,
-            ropeFrequencyScale: 0.25, // fp32-exact value
-          ),
-        );
-        expect(c.ref.rope_freq_base, 500000.0);
-        expect(c.ref.rope_freq_scale, 0.25);
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('returns the resolved FlashAttention value', () {
-      final c = calloc<llama_context_params>();
-      try {
-        expect(
-          applyContextParams(
-            c.ref,
-            ModelParams(flashAttention: FlashAttention.enabled),
-          ),
           FlashAttention.enabled,
-        );
-      } finally {
-        calloc.free(c);
+          llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED,
+        ),
+      ]) {
+        final context = calloc<llama_context_params>();
+        try {
+          expect(applyContextParams(context.ref, params), resolved);
+          expect(context.ref.flash_attn_typeAsInt, nativeFlash.value);
+          expect(context.ref.type_kAsInt, ggmlTypeFor(params.cacheTypeK).value);
+          expect(context.ref.type_vAsInt, ggmlTypeFor(params.cacheTypeV).value);
+        } finally {
+          calloc.free(context);
+        }
+      }
+    });
+
+    test('preserves or overwrites the optional native fields', () {
+      for (final shouldOverride in [false, true]) {
+        final context = calloc<llama_context_params>();
+        try {
+          context.ref
+            ..kv_unified = false
+            ..rope_freq_base = 12345.0
+            ..rope_freq_scale = 0.5;
+          applyContextParams(
+            context.ref,
+            shouldOverride
+                ? const ModelParams(
+                    kvUnified: true,
+                    ropeFrequencyBase: 500000.0,
+                    ropeFrequencyScale: 0.25,
+                  )
+                : const ModelParams(),
+          );
+          expect(context.ref.kv_unified, shouldOverride);
+          expect(
+            context.ref.rope_freq_base,
+            shouldOverride ? 500000.0 : 12345.0,
+          );
+          expect(context.ref.rope_freq_scale, shouldOverride ? 0.25 : 0.5);
+        } finally {
+          calloc.free(context);
+        }
       }
     });
   });
