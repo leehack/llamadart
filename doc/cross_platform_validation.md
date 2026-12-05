@@ -777,7 +777,7 @@ Building the iOS bundle does not submit a test; use the explicit Firebase
 headers, for example:
 
 ```sh
-python3 tool/testing/serve_static_with_headers.py --directory .dart_tool/validation/bundles/web --port 7367
+dart tool/testing/serve_static_with_headers.dart --directory .dart_tool/validation/bundles/web --port 7367
 ```
 
 The Web host hashes each model and decision file as it streams, so a file

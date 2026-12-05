@@ -678,7 +678,7 @@ Future<void> main(List<String> args) async {
         expect(
           result.stdout,
           contains(
-            'python3 tool/testing/litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend $backend',
+            'dart tool/testing/litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend $backend',
           ),
         );
         expect(result.stdout, isNot(contains('build web')));
@@ -725,7 +725,7 @@ Future<void> main(List<String> args) async {
     expect(
       result.stdout,
       contains(
-        'python3 tool/testing/litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend cpu --suite tool-calling',
+        'dart tool/testing/litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend cpu --suite tool-calling',
       ),
     );
     expect(result.stdout, isNot(contains('download')));
@@ -769,7 +769,7 @@ Future<void> main(List<String> args) async {
     expect(
       result.stdout,
       contains(
-        'python3 tool/testing/litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend cpu --suite truncation',
+        'dart tool/testing/litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend cpu --suite truncation',
       ),
     );
     expect(result.stdout, isNot(contains('download')));
@@ -800,7 +800,7 @@ Future<void> main(List<String> args) async {
     expect(
       result.stdout,
       contains(
-        'tool/testing/litert_text_history_web_e2e.py --model-path model.litertlm '
+        'tool/testing/litert_text_history_web_e2e.dart --model-path model.litertlm '
         "--backend gpu --suite speculative --expect-unsupported 'speculative round'",
       ),
     );
@@ -836,7 +836,7 @@ Future<void> main(List<String> args) async {
         displayShell: LocalE2eDisplayShell.posix,
       );
       expect(history.exitCode, 0);
-      expect(history.stdout, contains('litert_text_history_web_e2e.py'));
+      expect(history.stdout, contains('litert_text_history_web_e2e.dart'));
       expect(history.stdout, isNot(contains('--browser')));
     },
   );
@@ -860,7 +860,7 @@ Future<void> main(List<String> args) async {
     expect(
       safari.stdout,
       contains(
-        'litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend gpu --browser safari',
+        'litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend gpu --browser safari',
       ),
     );
     final chatApp = await runLocalE2e(
@@ -2794,7 +2794,7 @@ Future<void> main(List<String> args) async {
             'bash scripts/build_chat_app_web.sh',
           ),
         );
-        expect(result.stdout, contains('serve_static_with_headers.py'));
+        expect(result.stdout, contains('serve_static_with_headers.dart'));
         expect(
           result.stdout,
           contains('playwright_chat_app_real_model_smoke.py'),
@@ -2892,7 +2892,7 @@ Future<void> main(List<String> args) async {
 
         expect(result.exitCode, 0);
         expect(result.stdout, contains('scripts/build_chat_app_web.sh'));
-        expect(result.stdout, contains('serve_static_with_headers.py'));
+        expect(result.stdout, contains('serve_static_with_headers.dart'));
         expect(result.stdout, contains('playwright_chat_app_mock_smoke.py'));
         expect(
           result.stdout,
@@ -2934,7 +2934,7 @@ Future<void> main(List<String> args) async {
           'bash scripts/build_chat_app_web.sh',
         ),
       );
-      expect(result.stdout, contains('serve_static_with_headers.py'));
+      expect(result.stdout, contains('serve_static_with_headers.dart'));
       expect(
         result.stdout,
         contains(

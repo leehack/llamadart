@@ -161,7 +161,7 @@ TOOLS_ALL_HOST_VM = {
     'tool/release/pub_dev_api.dart',
     'tool/release/stage_companion_package.dart',
     'tool/release/stage_genkit_package.py',
-    'tool/testing/litert_text_history_web_e2e.py',
+    'tool/testing/litert_text_history_web_e2e.dart',
     'tool/testing/llama_cpp_speculative_benchmark.dart',
     'tool/testing/playwright_chat_app_microphone_lifecycle.py',
     'tool/testing/playwright_chat_app_text_to_speech_smoke.py',

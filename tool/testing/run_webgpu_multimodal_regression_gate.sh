@@ -29,8 +29,8 @@ if [[ ! -f "${WEB_BUILD_DIR}/index.html" ]]; then
 fi
 
 SERVER_LOG="$(mktemp -t llamadart-mm-gate-server.XXXXXX.log)"
-"${PYTHON_BIN}" \
-  "${ROOT_DIR}/tool/testing/serve_static_with_headers.py" \
+dart \
+  "${ROOT_DIR}/tool/testing/serve_static_with_headers.dart" \
   --port "${PORT}" \
   --directory "${WEB_BUILD_DIR}" >"${SERVER_LOG}" 2>&1 &
 SERVER_PID=$!

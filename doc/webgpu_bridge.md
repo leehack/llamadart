@@ -509,7 +509,7 @@ dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-real-model-smok
 
 The runner builds the chat app with `scripts/build_chat_app_web.sh` (matching
 `--base-href`, pinned bridge assets), serves the repo root with COOP/COEP
-headers through `tool/testing/serve_static_with_headers.py`, and runs the
+headers through `tool/testing/serve_static_with_headers.dart`, and runs the
 Playwright helper. When running helpers by hand, keep `--base-href` aligned
 with the URL path.
 

@@ -448,9 +448,9 @@ List<LocalE2eCommandStep> _webRealModelSmokeSteps(
     _prepareChatAppWebBuild(context),
     LocalE2eCommandStep(
       workingDirectory: context.projectRoot,
-      executable: context.python,
+      executable: 'dart',
       arguments: [
-        'tool/testing/serve_static_with_headers.py',
+        'tool/testing/serve_static_with_headers.dart',
         '--directory',
         '.',
         '--port',
@@ -493,9 +493,9 @@ List<LocalE2eCommandStep> _webRealModelSmokeSteps(
 LocalE2eCommandStep _serveRepoRoot(LocalE2eRunContext context) =>
     LocalE2eCommandStep(
       workingDirectory: context.projectRoot,
-      executable: context.python,
+      executable: 'dart',
       arguments: [
-        'tool/testing/serve_static_with_headers.py',
+        'tool/testing/serve_static_with_headers.dart',
         '--directory',
         '.',
         '--port',
@@ -1997,9 +1997,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--port',
             '${context.port}',
             '--directory',
@@ -2056,9 +2056,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--port',
             '${context.port}',
             '--directory',
@@ -2759,9 +2759,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2782,9 +2782,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2806,9 +2806,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2831,9 +2831,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -3519,9 +3519,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--directory',
             'example/chat_app/build/web',
             '--port',
@@ -3535,9 +3535,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--directory',
             '.',
             '--port',
@@ -3729,9 +3729,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3780,9 +3780,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3812,9 +3812,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3872,9 +3872,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3928,9 +3928,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         _prepareChatAppWebBuild(context),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--directory',
             '.',
             '--port',

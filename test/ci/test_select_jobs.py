@@ -133,7 +133,7 @@ class SelectionTest(unittest.TestCase):
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
-            ('TOOLS_ALL_HOST_VM', '61398b618c912f2f5466e74470fded7b000efed4cd1d3643ba3df84a5ae68da9',
+            ('TOOLS_ALL_HOST_VM', '20ca114b51451d5ec9bff9dbd8f1b469fec997d0b60292452a7e354261e8e3a7',
              hosts, True, True),
         )
         for group, fingerprint, jobs, macos, windows in cases:
@@ -160,7 +160,7 @@ class SelectionTest(unittest.TestCase):
             'tool/testing/run_local_e2e.dart',
             'tool/testing/llama_cpp_templates.ref',
             'tool/testing/playwright_chat_app_utils.py',
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             'tool/native/sync_native_release_pins.py',
             'tool/native/fixtures/legacy_release_allowlist.json',
             'tool/native/fixtures/native_release_tag_grammar.json',
