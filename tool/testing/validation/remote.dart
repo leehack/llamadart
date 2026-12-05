@@ -411,12 +411,15 @@ class RemoteController {
       ),
     );
     final profile = jsonDecode(profileFile.readAsStringSync()) as Map;
+    requireRemoteNpuDelivery(profile, plan.target);
     final npu = manifest['npu'];
     final validNpu =
         plan.target == 'firebase-android' &&
         npu is Map &&
         npu['schema_version'] == 1 &&
-        npu['runtime_tag'] == npuRuntimeTag &&
+        profile['backend'] == 'npu' &&
+        npu['runtime_tag'] ==
+            npuLockedRuntimeTag(profile['npu_target'] as Map) &&
         npu['model_sha256'] == (profile['model'] as Map?)?['sha256'] &&
         npu['device_model'] == plan.settings['device_model'] &&
         manifest['execution_path'] == profile['execution_path'];
@@ -635,8 +638,9 @@ class RemoteController {
       state['collection'] = 'COMPLETE';
     } catch (error) {
       state['failure'] = _safeFailure(error, state['phase'] as String);
-      state['error'] =
-          'Remote operation failed (${error.runtimeType}); inspect journal failure diagnostics';
+      state['error'] = error is LocalNpuDeliveryRequired
+          ? error.message
+          : 'Remote operation failed (${error.runtimeType}); inspect journal failure diagnostics';
       state['phase'] = started ? 'INTERRUPTED' : 'PREFLIGHT_FAILED';
       _save(plan.runId, state);
     } finally {

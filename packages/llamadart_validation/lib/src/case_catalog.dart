@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 21;
+const int validationCatalogVersion = 22;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -111,6 +111,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'sampler_variants': samplerVariantsFixture,
   'mirostat_v1_sampling': mirostatV1SamplingFixture,
   'dry_breaker_discrimination': dryBreakerDiscriminationFixture,
+  'sampler_control_discrimination': samplerControlDiscriminationFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -326,6 +327,16 @@ ValidationCaseDefinition validationCase(
   }
   if (!catalogDeclaresCase(id, catalogVersion)) {
     throw FormatException('Catalog $catalogVersion does not declare $id');
+  }
+  if (catalogVersion < 22 &&
+      samplerControlValidationCases.any(
+        (definition) => definition.id == id && definition.version == 2,
+      )) {
+    return ValidationCaseDefinition(
+      id,
+      ['sampler_controls'],
+      ['sampler_controls'],
+    );
   }
   if (catalogVersion == 19 && id == 'G16.mirostat_v1') {
     return const ValidationCaseDefinition('G16.mirostat_v1', [
@@ -900,6 +911,43 @@ const samplerControlsFixture = <String, Object>{
   'unsupported_min_p': 0.05,
 };
 
+const samplerControlDiscriminationFixture = <String, Object>{
+  'intermediate_min_p': 0.2,
+  'repeat_tokens': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    5377,
+    322,
+    4446,
+    278,
+    6575,
+    528,
+    2827,
+  ],
+  'presence_tokens': [
+    3118,
+    2462,
+    29892,
+    1183,
+    3512,
+    5377,
+    304,
+    1708,
+    411,
+    902,
+    8287,
+    29889,
+  ],
+  'budget_prefixes': ['', ', and she was'],
+  'forced_separator': ' ',
+};
+
+bool isPenaltySamplerTokenCase(String id) =>
+    id == 'G03.repeat_penalty' || id == 'G04.presence_penalty';
+
 /// Public sampler-control obligations introduced together in catalog 15.
 const samplerControlValidationCases = [
   ValidationCaseDefinition(
@@ -910,22 +958,34 @@ const samplerControlValidationCases = [
   ValidationCaseDefinition(
     'G02.min_p',
     ['sampler_controls'],
-    ['sampler_controls'],
+    ['sampler_controls', 'sampler_control_discrimination'],
+    version: 2,
   ),
   ValidationCaseDefinition(
     'G03.repeat_penalty',
     ['sampler_controls'],
-    ['sampler_controls'],
+    [
+      'sampler_controls',
+      'native_sampler_tokens',
+      'sampler_control_discrimination',
+    ],
+    version: 2,
   ),
   ValidationCaseDefinition(
     'G04.presence_penalty',
     ['sampler_controls'],
-    ['sampler_controls'],
+    [
+      'sampler_controls',
+      'native_sampler_tokens',
+      'sampler_control_discrimination',
+    ],
+    version: 2,
   ),
   ValidationCaseDefinition(
     'G05.thinking_budget',
     ['sampler_controls'],
-    ['sampler_controls'],
+    ['sampler_controls', 'sampler_control_discrimination'],
+    version: 2,
   ),
 ];
 

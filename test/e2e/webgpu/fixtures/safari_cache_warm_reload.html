@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safari model cache reload</title>
+</head>
+<body>
+  <h1>Safari model cache reload</h1>
+  <form id="probe">
+    <p><label>Device model <input name="device" required maxlength="120"></label></p>
+    <p><label>OS version <input name="os" required maxlength="120"></label></p>
+    <p><label>Safari version <input name="safari" required maxlength="120"></label></p>
+    <button disabled>Run cache reload</button>
+  </form>
+  <output id="status" aria-live="polite">Preparing fixture…</output>
+  <script src="safari_cache_warm_reload.js"></script>
+  <script type="module">
+    const form = document.querySelector('#probe');
+    const button = form.querySelector('button');
+    const status = document.querySelector('#status');
+    const key = location.pathname;
+    const safari = navigator.userAgent.match(/Version\/([\d.]+).*Safari\//)?.[1];
+
+    async function post(endpoint, payload) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    }
+
+    async function reportFailure(error, evidence = {}) {
+      status.textContent = String(error);
+      button.disabled = true;
+      await post('receipt', {...evidence, error: String(error)});
+    }
+
+    try {
+      if (!isSecureContext || !crossOriginIsolated) {
+        throw new Error('Use a trusted HTTPS origin or loopback with COOP and COEP.');
+      }
+      if (!safari || /Chrome|Chromium|CriOS|FxiOS|Edg|OPiOS/.test(navigator.userAgent)) {
+        throw new Error('This qualification requires Safari.');
+      }
+      const page = crypto.randomUUID();
+      const config = await (await fetch('config.json')).json();
+      const asset = (file) => new URL(`webgpu_bridge/${file}`, location.href).href;
+      const {LlamaWebGpuBridge} = await import(asset('llama_webgpu_bridge.js'));
+      if (LlamaWebGpuBridge.supportsModelCacheQuery !== true) {
+        throw new Error('The pinned bridge must advertise supportsModelCacheQuery.');
+      }
+      window.LlamaWebGpuBridge = LlamaWebGpuBridge;
+      window.__llamadartBridgeWorkerUrl = asset('llama_webgpu_bridge_worker.js');
+      for (const [key, suffix] of [['', ''], ['Mem64', '_mem64']]) {
+        window[`__llamadartBridgeCoreModuleUrl${key}`] = asset(`llama_webgpu_core${suffix}.js`);
+        window[`__llamadartBridgeWasmUrl${key}`] = asset(`llama_webgpu_core${suffix}.wasm`);
+      }
+      window.__llamadartBridgeAdaptiveSafariGpu = LlamaWebGpuBridge.supportsSafariAdaptiveGpu === true;
+
+      async function run(phase) {
+        status.textContent = `Running ${phase}…`;
+        const result = JSON.parse(await window.runSafariCacheWarmReload({
+          gpu: config.gpu,
+          modelUrl: new URL(config.model, location.href).href,
+          projectorUrl: new URL(config.mmproj, location.href).href,
+          phase,
+        }));
+        if (result.error) throw new Error(result.error);
+        return result;
+      }
+
+      function requireCache(result, phase) {
+        if (result.model !== true || result.mmproj !== true) {
+          throw new Error(`${phase} cache query must find both GGUF files.`);
+        }
+      }
+
+      async function cold(identity) {
+        button.disabled = true;
+        const evidence = {...identity, userAgent: navigator.userAgent};
+        try {
+          await post('phase', {phase: 'cold', page});
+          evidence.cold = await run('cold');
+          requireCache(evidence.cold, 'Cold');
+          sessionStorage.setItem(key, JSON.stringify(evidence));
+          location.reload();
+        } catch (error) {
+          await reportFailure(error, evidence);
+        }
+      }
+
+      const previous = sessionStorage.getItem(key);
+      if (previous === null) {
+        form.elements.safari.value = safari;
+        button.disabled = false;
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          void cold(Object.fromEntries(new FormData(form)));
+        });
+        window.startSafariCacheProbe = (identity) => { void cold(identity); };
+      } else {
+        sessionStorage.removeItem(key);
+        form.hidden = true;
+        const evidence = JSON.parse(previous);
+        try {
+          await post('phase', {phase: 'warm-direct', page});
+          evidence.cached = await run('cached');
+          requireCache(evidence.cached, 'Warm');
+          evidence.direct = await run('direct');
+          await post('phase', {phase: 'warm-worker', page});
+          evidence.worker = await run('worker');
+          const result = await post('receipt', evidence);
+          status.textContent = result.result === 'PASS'
+            ? 'Passed. The server recorded the receipt.'
+            : result.error;
+        } catch (error) {
+          await reportFailure(error, evidence);
+        }
+      }
+    } catch (error) {
+      await reportFailure(error);
+    }
+  </script>
+</body>
+</html>

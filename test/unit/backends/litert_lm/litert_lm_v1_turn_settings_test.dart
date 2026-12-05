@@ -12,6 +12,8 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_native_settlement.dar
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+
 void main() {
   late Directory directory;
   late DynamicLibrary library;
@@ -496,9 +498,11 @@ void main() {
   test(
     'failed drain retains callback family after option temporaries were copied',
     () async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+      final probe = await compileDartScript(
         'test/fixtures/litert_lm_v1_quarantine.dart',
+      );
+      final result = await Process.run(Platform.resolvedExecutable, [
+        probe,
         libraryPath,
         'turn-options',
       ]).timeout(const Duration(seconds: 20));

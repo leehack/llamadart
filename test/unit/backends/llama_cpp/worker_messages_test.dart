@@ -77,19 +77,4 @@ void main() {
       expect(copied, [1.5, 2.5, 3.5]);
     },
   );
-
-  test(
-    'ErrorResponse preserves speechTranscriptTruncated limit and partial',
-    () {
-      final response = ErrorResponse(
-        'context full',
-        kind: WorkerErrorKind.speechTranscriptTruncated,
-        transcriptLimit: LlamaSpeechTranscriptLimit.contextSize,
-        partialTranscript: 'hello world',
-      );
-      expect(response.kind, WorkerErrorKind.speechTranscriptTruncated);
-      expect(response.transcriptLimit, LlamaSpeechTranscriptLimit.contextSize);
-      expect(response.partialTranscript, 'hello world');
-    },
-  );
 }

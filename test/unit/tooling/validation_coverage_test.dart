@@ -293,6 +293,7 @@ void main() {
         contains(row.id),
         contains('thinkingBudget'),
         contains('topLogprobs'),
+        contains('below the former vocabulary floor'),
         contains('Pixel 11 Pro XL 5-pair A/B qualification remains open'),
       ),
     );

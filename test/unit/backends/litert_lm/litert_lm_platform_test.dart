@@ -142,6 +142,26 @@ void main() {
     expect(liteRtLmNativeGpuSupportedOnCurrentPlatform(), isFalse);
   });
 
+  test('Android defaults to GPU and also offers CPU and NPU', () {
+    debugLiteRtLmIsAndroidOverride = true;
+    debugLiteRtLmAbiOverride = Abi.androidArm64;
+    addTearDown(() {
+      debugLiteRtLmIsAndroidOverride = null;
+      debugLiteRtLmAbiOverride = null;
+    });
+
+    expect(
+      liteRtLmDefaultNativeBackendForCurrentPlatform(),
+      liteRtLmGpuBackend,
+    );
+    expect(liteRtLmNativeGpuSupportedOnCurrentPlatform(), isTrue);
+    expect(liteRtLmAvailableNativeBackendsForCurrentPlatform(), const [
+      liteRtLmCpuBackend,
+      liteRtLmGpuBackend,
+      liteRtLmNpuBackend,
+    ]);
+  });
+
   group('macOS ABI backend defaults', () {
     void runOn(Abi abi) {
       debugLiteRtLmAbiOverride = abi;

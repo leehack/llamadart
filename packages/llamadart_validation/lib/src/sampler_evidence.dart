@@ -135,7 +135,9 @@ bool _valid(
       record['config_hash'] != jsonHash(profile.effectiveConfig)) {
     return false;
   }
-  if (isNativeSamplerTokenCase(id) || isExtendedSamplerCase(id)) {
+  if ((catalogVersion >= 22 && isPenaltySamplerTokenCase(id)) ||
+      isNativeSamplerTokenCase(id) ||
+      isExtendedSamplerCase(id)) {
     return _validSamplerTokenEvidence(id, record, profile, catalogVersion);
   }
   if (!const [
@@ -147,21 +149,36 @@ bool _valid(
     return false;
   }
   final fixture = profile.fixtures['sampler_controls'] as Map;
+  final discrimination = catalogVersion >= 22
+      ? profile.fixtures['sampler_control_discrimination'] as Map
+      : null;
   switch (id) {
     case 'G02.min_p':
       final greedy = record['greedy'];
       final filtered = record['filtered'];
       final control = record['control'];
       final seeds = fixture['seeds'] as List;
-      return _text(greedy) &&
-          canonicalJson(record['seeds']) == canonicalJson(seeds) &&
-          filtered is List &&
-          control is List &&
-          filtered.length == seeds.length &&
-          control.length == seeds.length &&
-          filtered.every((output) => output == greedy) &&
-          control.every(_text) &&
-          control.any((output) => output != greedy);
+      if (!_text(greedy) ||
+          canonicalJson(record['seeds']) != canonicalJson(seeds) ||
+          filtered is! List ||
+          control is! List ||
+          filtered.length != seeds.length ||
+          control.length != seeds.length ||
+          !filtered.every((output) => output == greedy) ||
+          !control.every(_text) ||
+          !control.any((output) => output != greedy)) {
+        return false;
+      }
+      if (discrimination == null) return true;
+      final intermediate = record['intermediate'];
+      return intermediate is List &&
+          intermediate.length == seeds.length &&
+          intermediate.every(_text) &&
+          canonicalJson(record['intermediate_repeat']) ==
+              canonicalJson(intermediate) &&
+          intermediate.indexed.any(
+            (sample) => sample.$2 != greedy && sample.$2 != control[sample.$1],
+          );
     case 'G03.repeat_penalty' || 'G04.presence_penalty':
       final baseline = record['baseline'];
       final penalized = record['penalized'];
@@ -174,10 +191,12 @@ bool _valid(
               repeatedWordNgrams(baseline as String, n);
     default:
       final endTag = fixture['end_tag'] as String;
-      final forced = '${(fixture['forced_message'] as String).trim()}$endTag';
+      final separator = discrimination?['forced_separator'] ?? '';
+      final forced = '$separator${fixture['forced_message']}$endTag';
       final free = record['free'];
       final trials = record['trials'];
       final budgets = fixture['budgets'] as List;
+      final expectedPrefixes = discrimination?['budget_prefixes'] as List?;
       if (!_text(free) ||
           (free as String).contains(endTag) ||
           trials is! List ||
@@ -191,10 +210,16 @@ bool _valid(
         final output = trial['output'];
         if (prefix is! String ||
             (budgets[i] == 0) != prefix.isEmpty ||
+            (expectedPrefixes != null && prefix != expectedPrefixes[i]) ||
             !free.startsWith(prefix) ||
             output is! String ||
-            !output.startsWith(prefix) ||
-            !output.substring(prefix.length).trimLeft().startsWith(forced)) {
+            !output.startsWith(prefix)) {
+          return false;
+        }
+        final suffix = output.substring(prefix.length);
+        if (!(discrimination == null ? suffix.trimLeft() : suffix).startsWith(
+          forced,
+        )) {
           return false;
         }
       }
@@ -211,7 +236,7 @@ bool _validSamplerTokenEvidence(
   ValidationProfile profile,
   int catalogVersion,
 ) {
-  if (profile.id != 'sampler-gguf-cpu' ||
+  if ((!isPenaltySamplerTokenCase(id) && profile.id != 'sampler-gguf-cpu') ||
       record['capability_reported'] != true) {
     return false;
   }
@@ -229,12 +254,17 @@ bool _validSamplerTokenEvidence(
     );
   }
   final (control, applied) = switch (id) {
+    'G03.repeat_penalty' => ('greedy', 'repeat_tokens'),
+    'G04.presence_penalty' => ('greedy', 'presence_tokens'),
     'G06.frequency_penalty' => ('greedy', 'frequency'),
     'G07.penalty_last_n' => ('frequency', 'short_history'),
     'G08.logit_bias' => ('greedy', 'biased'),
     _ => throw StateError('Unknown native sampler case: $id'),
   };
-  final expected = canonicalJson(fixture[applied]);
+  final appliedFixture = isPenaltySamplerTokenCase(id)
+      ? profile.fixtures['sampler_control_discrimination'] as Map
+      : fixture;
+  final expected = canonicalJson(appliedFixture[applied]);
   return canonicalJson(record['control_tokens']) ==
           canonicalJson(fixture[control]) &&
       canonicalJson(record['applied_tokens']) == expected &&
@@ -379,6 +409,9 @@ bool samplerBaselinesAgree(Iterable<Map<String, dynamic>> passedRecords) {
   final tokenBaselines = <String>{};
   for (final record in passedRecords) {
     final tokens = switch (record['case_id']) {
+      'G03.repeat_penalty' || 'G04.presence_penalty'
+          when record['case_version'] == 2 =>
+        record['control_tokens'],
       'G06.frequency_penalty' ||
       'G08.logit_bias' ||
       'G10.typical_p' ||

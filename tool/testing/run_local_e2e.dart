@@ -6,7 +6,9 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:llamadart/src/core/cache_policy.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
+import 'package:path/path.dart' as p;
 
 /// Result returned by [runLocalE2e].
 class LocalE2eResult {
@@ -20,6 +22,7 @@ class LocalE2eResult {
 enum LocalE2eScenarioGroup {
   dartLocalOnly('Dart local-only'),
   flutterDevice('Flutter device'),
+  androidDevice('Android instrumentation'),
   webSmoke('Web smoke');
 
   const LocalE2eScenarioGroup(this.label);
@@ -135,6 +138,7 @@ class LocalE2eRunContext {
     required this.port,
     required this.python,
     required this.modelPath,
+    this.kitPath,
     required this.tokenizerPath,
     required this.modelPreset,
     required this.draftModelPath,
@@ -165,6 +169,10 @@ class LocalE2eRunContext {
     required this.expectProvided,
     required this.allowAnyResponse,
     required this.skipBuild,
+    this.serveOnly = false,
+    this.host,
+    this.tlsCert,
+    this.tlsKey,
     Map<String, String>? environment,
   }) : _environment = environment;
 
@@ -173,6 +181,7 @@ class LocalE2eRunContext {
   final int port;
   final String python;
   final String? modelPath;
+  final String? kitPath;
   final String? tokenizerPath;
   final String modelPreset;
   final String? draftModelPath;
@@ -203,6 +212,10 @@ class LocalE2eRunContext {
   final bool expectProvided;
   final bool allowAnyResponse;
   final bool skipBuild;
+  final bool serveOnly;
+  final String? host;
+  final String? tlsCert;
+  final String? tlsKey;
   final Map<String, String>? _environment;
 
   /// Whether `--backend webgpu` asked the Web smoke for the WebGPU backend with
@@ -261,6 +274,10 @@ class LocalE2eScenario {
   }
 }
 
+const _tensorG6NpuScenario = 'android-litert-npu-tensor-g6';
+const _tensorG6NpuProfile = 'npu-tensor-g6';
+const _safariCacheWarmReload = 'web-safari-cache-warm-reload';
+
 const String _chatAppMacOsBundleId = 'com.example.llamaDartChatExample';
 
 /// Runs [step] with App Nap disabled for the chat app: the test app is often
@@ -289,6 +306,136 @@ LocalE2eCommandStep _prepareValidationPackage(LocalE2eRunContext context) =>
       arguments: const ['pub', 'get'],
       description: 'Prepare private suite',
     );
+
+List<LocalE2eCommandStep> _tensorG6NpuSteps(LocalE2eRunContext context) {
+  final profile =
+      jsonDecode(
+            File(
+              p.join(
+                context.projectRoot,
+                'packages/llamadart_validation/assets/profiles',
+                '$_tensorG6NpuProfile.json',
+              ),
+            ).readAsStringSync(),
+          )
+          as Map;
+  final model = profile['model'] as Map;
+  final modelPath = context.modelPath ?? '<local-${model['filename']}>';
+  final kitPath = context.kitPath ?? '<audited-tensor-g6-kit>';
+  final serial = context.device == 'macos' ? '<adb-serial>' : context.device;
+  const cli = 'tool/testing/validation.dart';
+  const bundle = '.dart_tool/validation/tensor-g6-bundle';
+  const packageId = 'com.example.llamadart_chat_example';
+  const deviceModel = '/data/local/tmp/llamadart-validation-model.litertlm';
+  LocalE2eCommandStep command(
+    String executable,
+    List<String> arguments,
+    String description,
+  ) => LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: executable,
+    arguments: arguments,
+    description: description,
+  );
+  LocalE2eCommandStep adb(List<String> arguments, String description) =>
+      command('adb', ['-s', serial, ...arguments], description);
+  return [
+    command(
+      'dart',
+      [
+        'run',
+        cli,
+        'npu-preflight',
+        '--profile',
+        _tensorG6NpuProfile,
+        '--model',
+        modelPath,
+        '--kit',
+        kitPath,
+      ],
+      'Verify locked inputs; continue only with inputs_verified: true (exit 1 is expected)',
+    ),
+    command(
+      'dart',
+      [
+        'run',
+        cli,
+        'build',
+        '--target',
+        'android',
+        '--profile',
+        _tensorG6NpuProfile,
+        '--model',
+        modelPath,
+        '--kit',
+        kitPath,
+        '--out',
+        bundle,
+      ],
+      'Build the matched APK pair and verified model sidecar in a new directory',
+    ),
+    adb(['install', '-r', '$bundle/app.apk'], 'Install the validation app'),
+    adb([
+      'install',
+      '-r',
+      '-t',
+      '$bundle/test.apk',
+    ], 'Install its instrumentation'),
+    adb([
+      'push',
+      '$bundle/staged-model.litertlm',
+      deviceModel,
+    ], 'Stage the verified sidecar for the instrumentation process'),
+    adb(
+      [
+        'shell',
+        'am',
+        'instrument',
+        '-w',
+        '-r',
+        '-e',
+        'class',
+        '$packageId.MainActivityTest',
+        '-e',
+        'validationStageModelName',
+        model['filename'] as String,
+        '-e',
+        'validationStageModelSha256',
+        model['sha256'] as String,
+        '-e',
+        'validationStageModelBytes',
+        '${model['bytes']}',
+        '$packageId.test/androidx.test.runner.AndroidJUnitRunner',
+      ],
+      'Run public API validation with an 18-minute test timeout and record the run ID',
+    ),
+    adb(
+      [
+        'pull',
+        '/sdcard/Android/data/$packageId/files/validation/runs/<run-id>',
+        '$bundle/journal',
+      ],
+      'Collect the exact run journal; replace <run-id> with the new device run ID',
+    ),
+    adb([
+      'shell',
+      'rm',
+      '-f',
+      deviceModel,
+    ], 'Remove the shell staging copy, including after a failed run'),
+    adb(
+      [
+        'shell',
+        'run-as',
+        packageId,
+        'rm',
+        '-rf',
+        "files/validation/models/${model['sha256']}",
+      ],
+      'Remove this profile’s private staged copies, including after a failed run',
+    ),
+  ];
+}
 
 List<LocalE2eCommandStep> _webRealModelSmokeSteps(
   LocalE2eRunContext context,
@@ -628,6 +775,14 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description: 'Embedded NPU model/library integrity checks',
         ),
       ],
+    ),
+    LocalE2eScenario(
+      name: _tensorG6NpuScenario,
+      group: LocalE2eScenarioGroup.androidDevice,
+      description:
+          'Print local Tensor G6 NPU instrumentation, sidecar and journal commands.',
+      requiresDevice: true,
+      stepsBuilder: _tensorG6NpuSteps,
     ),
     LocalE2eScenario(
       name: 'root-template-e2e',
@@ -1510,9 +1665,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'example/basic_app/test/fixtures/split_local_checkpoint.py',
+            'tool/testing/split_local_checkpoint.dart',
             context.modelPath!,
             '${context.projectRoot}/build/local-image-set-fixture',
           ],
@@ -1930,6 +2085,84 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: _safariCacheWarmReload,
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Verify a warm model and projector cache after a full Safari reload, '
+          'with separate direct and worker origin GET counts.',
+      requiresDevice: false,
+      stepsBuilder: (context) {
+        const build = 'build/web_safari_cache_warm_reload';
+        return [
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+            environment: {
+              'WEBGPU_BRIDGE_OUT_DIR':
+                  '${context.projectRoot}/$build/webgpu_bridge',
+              'WEBGPU_BRIDGE_ASSETS_REPO': webBridgeAssetsRepository,
+              'WEBGPU_BRIDGE_ASSETS_TAG': webBridgeAssetsTag,
+            },
+            description: 'Fetch pinned WebGPU bridge assets',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'run',
+              'llamadart:web_setup',
+              '--check',
+              '--no-index-html',
+              '--web-dir',
+              build,
+            ],
+            description: 'Verify the pinned manifest and bridge bytes',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'compile',
+              'js',
+              'test/e2e/webgpu/fixtures/safari_cache_warm_reload.dart',
+              '-o',
+              '$build/safari_cache_warm_reload.js',
+            ],
+            description: 'Compile the public Dart cache fixture',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: context.python,
+            arguments: [
+              'tool/testing/safari_cache_warm_reload.py',
+              '--port',
+              '${context.port}',
+              '--backend',
+              context.webgpuRequested ? 'webgpu' : 'cpu',
+              '--bridge-tag',
+              webBridgeAssetsTag,
+              '--manifest-sha256',
+              webBridgeManifestSha256,
+              if (context.modelPath case final path?) ...['--model-path', path],
+              if (context.mmprojPath case final path?) ...[
+                '--mmproj-path',
+                path,
+              ],
+              if (context.modelUrl case final url?) ...['--model-url', url],
+              if (context.mmprojUrl case final url?) ...['--mmproj-url', url],
+              if (context.serveOnly) '--serve-only',
+              if (context.host case final host?) ...['--host', host],
+              if (context.tlsCert case final cert?) ...['--tls-cert', cert],
+              if (context.tlsKey case final key?) ...['--tls-key', key],
+            ],
+            description: 'Count origin GETs during cold and warm Safari loads',
+            inheritStdio: context.serveOnly,
+          ),
+        ];
+      },
+    ),
+    LocalE2eScenario(
       name: 'web-webgpu-generation',
       group: LocalE2eScenarioGroup.webSmoke,
       description:
@@ -2204,7 +2437,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Compare raw and progressive strict grammar sampling on a local '
-          'Gemma 4 GGUF on CPU, with exact sampled-token parity.',
+          'GGUF on CPU, with exact sampled-token parity.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2221,12 +2454,14 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           environment: {
             'LLAMADART_GEMMA4_GRAMMAR_MODEL': context.modelPath!,
+            'LLAMADART_GRAMMAR_BENCH_THINKING':
+                ?context.environment['LLAMADART_GRAMMAR_BENCH_THINKING'],
             if (context.environment['LLAMADART_GRAMMAR_BENCH_JSON']
                 case final path? when path.isNotEmpty)
               'LLAMADART_GRAMMAR_BENCH_JSON': path,
           },
           isolateSystemTemp: true,
-          description: 'Gemma 4 strict grammar benchmark',
+          description: 'Native CPU strict grammar benchmark',
         ),
       ],
     ),
@@ -3807,6 +4042,15 @@ Future<LocalE2eResult> runLocalE2e(
           'Unknown local E2E scenario: $scenarioName\nUse --list to inspect scenarios.\n',
     );
   }
+  if (scenario.name == _tensorG6NpuScenario && !parsed.dryRun) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          'Use --dry-run with --device <adb-serial>, --model-path <locked-model> '
+          'and --kit <audited-kit> to print the local Tensor G6 procedure. '
+          'Run the printed commands on an API 37+ Tensor G6 device.\n',
+    );
+  }
   if (scenario.name == 'openvino-npu-smoke' && !parsed.dryRun) {
     if (!Platform.isLinux || Abi.current() != Abi.linuxX64) {
       return const LocalE2eResult(
@@ -3902,6 +4146,7 @@ Future<LocalE2eResult> runLocalE2e(
     'chat-app-web-real-model-smoke',
     'web-single-thread-core',
     'web-js-backed-model-staging',
+    _safariCacheWarmReload,
   };
   if (webGpuSmokeScenarios.contains(scenario.name) &&
       parsed.backendProvided &&
@@ -3917,7 +4162,8 @@ Future<LocalE2eResult> runLocalE2e(
       64,
       stderr:
           '--backend webgpu applies only to chat-app-web-real-model-smoke, '
-          'web-single-thread-core and web-js-backed-model-staging; '
+          'web-single-thread-core, web-js-backed-model-staging and '
+          '$_safariCacheWarmReload; '
           '${scenario.name} does not accept it.\n',
     );
   }
@@ -3936,6 +4182,62 @@ Future<LocalE2eResult> runLocalE2e(
     return const LocalE2eResult(
       64,
       stderr: '--backend gpu is required for litert-lm-web-speculative.\n',
+    );
+  }
+  final hasSafariServerOptions =
+      parsed.serveOnly ||
+      parsed.host != null ||
+      parsed.tlsCert != null ||
+      parsed.tlsKey != null;
+  if (scenario.name == _safariCacheWarmReload) {
+    final paths = [parsed.modelPath, parsed.mmprojPath];
+    final urls = [parsed.modelUrl, parsed.mmprojUrl];
+    final bothPaths =
+        paths.every((path) => path?.isNotEmpty == true) &&
+        urls.every((url) => url == null);
+    final bothUrls =
+        urls.every((url) => url?.isNotEmpty == true) &&
+        paths.every((path) => path == null);
+    if (!bothPaths && !bothUrls) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'Provide --model-path and --mmproj-path, or '
+            '--model-url and --mmproj-url.\n',
+      );
+    }
+    if (bothUrls) {
+      for (final value in urls) {
+        final url = Uri.tryParse(value!);
+        if (url == null ||
+            (url.scheme != 'http' && url.scheme != 'https') ||
+            url.host.isEmpty ||
+            url.userInfo.isNotEmpty ||
+            hasPersistentCacheSensitiveUrlParts(value)) {
+          return const LocalE2eResult(
+            64,
+            stderr:
+                'Safari cache probe URLs must be public HTTP(S) URLs '
+                'without credentials.\n',
+          );
+        }
+      }
+    }
+    if (hasSafariServerOptions && !parsed.serveOnly ||
+        (parsed.tlsCert == null) != (parsed.tlsKey == null)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--host, --tls-cert and --tls-key require --serve-only. '
+            'Pass both TLS options together.\n',
+      );
+    }
+  } else if (hasSafariServerOptions) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--serve-only, --host, --tls-cert and --tls-key apply only to '
+          '$_safariCacheWarmReload.\n',
     );
   }
   if (parsed.mmprojPath != null && parsed.modelPath == null) {
@@ -4547,7 +4849,7 @@ Future<LocalE2eResult> runLocalE2e(
     if (!File.fromUri(model).existsSync()) {
       return const LocalE2eResult(
         64,
-        stderr: '--model-path must name an existing Gemma 4 GGUF file.\n',
+        stderr: '--model-path must name an existing GGUF file.\n',
       );
     }
   }
@@ -4558,6 +4860,7 @@ Future<LocalE2eResult> runLocalE2e(
     port: parsed.port,
     python: parsed.pythonProvided ? parsed.python : _defaultPython(root),
     modelPath: parsed.modelPath,
+    kitPath: parsed.kitPath,
     tokenizerPath: parsed.tokenizerPath,
     modelPreset: parsed.modelPreset,
     draftModelPath: parsed.draftModelPath,
@@ -4588,6 +4891,10 @@ Future<LocalE2eResult> runLocalE2e(
     expectProvided: parsed.expectProvided,
     allowAnyResponse: parsed.allowAnyResponse,
     skipBuild: parsed.skipBuild,
+    serveOnly: parsed.serveOnly,
+    host: parsed.host,
+    tlsCert: parsed.tlsCert,
+    tlsKey: parsed.tlsKey,
     environment: environment,
   );
   final steps = scenario.steps(context);
@@ -4780,7 +5087,8 @@ Options:
   --device <device>              Flutter device id for device scenarios (default: macos).
   --port <port>                  Local web server port (default: 7358).
   --python <path>                Python executable for helper scripts (default: repo Playwright venv, then python3).
-  --model-path <path>            Local model path for Dart local-only model scenarios.
+  --model-path <path>            Local model path for local model scenarios.
+  --kit <directory>              Audited dispatcher kit for the Tensor G6 dry-run recipe.
   --tokenizer-path <path>        Local tokenizer JSON path for dedicated ASR scenarios.
   --model-preset <name>          Dedicated ASR preset (default: moonshine-tiny), or voxtral|lfm3|qwen for macos-mic-asr.
   --draft-model-path <path>      Optional draft GGUF model path for llama.cpp speculative benchmark.
@@ -4812,6 +5120,10 @@ Options:
                                  (defaults to the resolved benchmark prompt).
   --expect <text>                Expected transcript, Web response, or MTP load refusal substring.
   --allow-any-response           Accept any non-empty real-model Web response.
+  --serve-only                   Serve the Safari cache probe for a manual browser run.
+  --host <bind-ip>                Bind address for the manual Safari cache probe (default: 127.0.0.1).
+  --tls-cert <path>              Certificate for the manual Safari cache probe.
+  --tls-key <path>               Private key for the manual Safari cache probe.
   --skip-build                   Reuse an existing Flutter web build where supported.
   -h, --help                     Show this help.
 
@@ -4913,8 +5225,13 @@ class _ParsedArgs {
     required this.expectProvided,
     required this.allowAnyResponse,
     required this.skipBuild,
+    this.serveOnly = false,
+    this.host,
+    this.tlsCert,
+    this.tlsKey,
     this.scenario,
     this.modelPath,
+    this.kitPath,
     this.tokenizerPath,
     this.draftModelPath,
     this.mmprojPath,
@@ -4943,6 +5260,7 @@ class _ParsedArgs {
   final String python;
   final bool pythonProvided;
   final String? modelPath;
+  final String? kitPath;
   final String? tokenizerPath;
   final String modelPreset;
   final String? draftModelPath;
@@ -4973,6 +5291,10 @@ class _ParsedArgs {
   final bool expectProvided;
   final bool allowAnyResponse;
   final bool skipBuild;
+  final bool serveOnly;
+  final String? host;
+  final String? tlsCert;
+  final String? tlsKey;
 
   factory _ParsedArgs.parse(List<String> args) {
     var list = false;
@@ -4995,9 +5317,14 @@ class _ParsedArgs {
     var expectProvided = false;
     var allowAnyResponse = false;
     var skipBuild = false;
+    var serveOnly = false;
+    String? host;
+    String? tlsCert;
+    String? tlsKey;
     var modelPreset = 'moonshine-tiny';
     String? scenario;
     String? modelPath;
+    String? kitPath;
     String? tokenizerPath;
     String? draftModelPath;
     String? mmprojPath;
@@ -5027,6 +5354,14 @@ class _ParsedArgs {
           dryRun = true;
         case '--skip-build':
           skipBuild = true;
+        case '--serve-only':
+          serveOnly = true;
+        case '--host':
+          host = _readValue(args, ++index, arg);
+        case '--tls-cert':
+          tlsCert = _readValue(args, ++index, arg);
+        case '--tls-key':
+          tlsKey = _readValue(args, ++index, arg);
         case '--allow-any-response':
           allowAnyResponse = true;
         case '--scenario':
@@ -5040,6 +5375,8 @@ class _ParsedArgs {
           pythonProvided = true;
         case '--model-path':
           modelPath = _readValue(args, ++index, arg);
+        case '--kit':
+          kitPath = _readValue(args, ++index, arg);
         case '--tokenizer-path':
           tokenizerPath = _readValue(args, ++index, arg);
         case '--model-preset':
@@ -5109,6 +5446,7 @@ class _ParsedArgs {
       python: python,
       pythonProvided: pythonProvided,
       modelPath: modelPath,
+      kitPath: kitPath,
       tokenizerPath: tokenizerPath,
       modelPreset: modelPreset,
       draftModelPath: draftModelPath,
@@ -5139,6 +5477,10 @@ class _ParsedArgs {
       expectProvided: expectProvided,
       allowAnyResponse: allowAnyResponse,
       skipBuild: skipBuild,
+      serveOnly: serveOnly,
+      host: host,
+      tlsCert: tlsCert,
+      tlsKey: tlsKey,
     );
   }
 

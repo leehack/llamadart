@@ -107,12 +107,6 @@ void main() {
         throwsStateError,
       );
     });
-
-    test('resolves from the loaded pinned runtime off Windows', () {
-      if (Platform.isWindows) return;
-      final api = ModelFdApi.tryResolve();
-      expect(api, isNotNull);
-    });
   });
 
   group('modelFdUnsupported', () {

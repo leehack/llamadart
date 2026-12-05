@@ -26,14 +26,14 @@ class _NativeHost implements ValidationHost {
 
   static const _npuChannel = MethodChannel('llamadart_validation/npu');
   final bool _androidStagedModel;
-  AndroidNpuMonitor? _npu;
+  NpuDispatchHost? _npu;
   String? _embeddingProjector;
   String? _probeLibrary;
   ({String head, String? config, Map<String, dynamic> evidence})? _decision;
   @override
   ValidationEngine createEngine(ValidationProfile profile) =>
       profile.nativeReference
-      ? NativeNpuReferenceEngine(_npu!, _probeLibrary!)
+      ? NativeNpuReferenceEngine(_npu! as NpuExecutionMonitor, _probeLibrary!)
       : profile.isEmbedding
       ? PublicEmbeddingValidationEngine(projector: _embeddingProjector!)
       : PublicValidationEngine(
@@ -72,6 +72,7 @@ class _NativeHost implements ValidationHost {
         (await _npuChannel
             .invokeMapMethod<String, dynamic>('prepare', {
               'profile': profile.id,
+              'filename': profile.filename,
             })
             .timeout(
               const Duration(minutes: 10),
@@ -89,22 +90,27 @@ class _NativeHost implements ValidationHost {
       validateNpuDevice(profile, value);
       if (value['verified'] != true ||
           value['sha256'] != profile.modelHash ||
-          kit['target'] != target['soc'] ||
-          kit['runtime_tag'] !=
-              const String.fromEnvironment('VALIDATION_LITERT_TAG') ||
-          kit['litert_revision'] !=
-              '9fe5be45564c868408e6514c8aabb83e211a0911' ||
-          kit['dispatch_header_sha256'] !=
-              '11dd4d98bd084157ac987b1ee1951f3f96e2b3ca6b51a27c10e645686bf0e3ee') {
+          !npuKitIdentityMatches(
+            target,
+            kit,
+            runtimeTag: const String.fromEnvironment('VALIDATION_LITERT_TAG'),
+          )) {
         throw StateError(
           'Installed NPU host identity does not match the profile/runtime',
         );
       }
-      _probeLibrary = (target['libraries'] as Map).keys
-          .cast<String>()
-          .singleWhere((name) => name.startsWith('libLiteRtDispatch_'));
+      if (profile.npuModelDelivery == appPrivateStage) {
+        value['source'] = 'android_staged';
+      }
       final identity = {'device': value, 'kit': kit};
-      _npu = AndroidNpuMonitor(directory, _probeLibrary!, identity);
+      if (profile.npuEvidence == dispatchProbe) {
+        _probeLibrary = (target['libraries'] as Map).keys
+            .cast<String>()
+            .singleWhere((name) => name.startsWith('libLiteRtDispatch_'));
+        _npu = AndroidNpuMonitor(directory, _probeLibrary!, identity);
+      } else {
+        _npu = AndroidNpuDispatchHost(directory, identity);
+      }
       return (path: path, evidence: {...value, 'npu': identity});
     }
     final cache = Directory(

@@ -84,6 +84,34 @@ void main() {
     },
   );
 
+  test('generic LiteRT-LM loads forward the automatic device', () async {
+    final model = CuratedModelCatalog.byId('gemma-4-e2b-litertlm')!;
+    final directory = await Directory.systemTemp.createTemp('studio_auto_');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File(
+      '${directory.path}/${model.filename}',
+    ).writeAsString('Test fixture');
+    final backend = _RecordingBackend();
+    final port = DirectLlamaInferencePort(
+      backend: backend,
+      androidNpu: const StudioAndroidNpu.available('/app/lib/arm64'),
+    );
+    addTearDown(port.dispose);
+
+    await port.loadModel(
+      assets: ResolvedModelAssets(
+        descriptor: model,
+        primarySource: ModelSource.path(file.path),
+      ),
+      settings: const StudioSettings(computeDevice: ComputeDevice.auto),
+      isWeb: false,
+    );
+
+    final params = backend.modelParams! as LiteRtLmModelParams;
+    expect(params.device, ComputeDevice.auto);
+    expect(params.dispatchLibDir, isNull);
+  });
+
   test('custom loads must use the catalog entry for the G6 filename', () async {
     final directory = await Directory.systemTemp.createTemp(
       'studio_g6_custom_',

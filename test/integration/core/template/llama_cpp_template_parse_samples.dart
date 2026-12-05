@@ -22,6 +22,8 @@ const Map<ChatFormat, String> _sampleOutputsByFormat = <ChatFormat, String>{
       '<|tool_call_argument_begin|>{"location":"Seoul"}'
       '<|tool_call_end|>'
       '<|tool_calls_section_end|>',
+  ChatFormat.apertus15:
+      '<|tools_prefix|>[{"get_weather":{"location":"Seoul"}}]',
   ChatFormat.apertus:
       '<|tools_prefix|>[{"get_weather":{"location":"Seoul"}}]<|tools_suffix|>',
   ChatFormat.solarOpen:
@@ -84,6 +86,9 @@ const Map<ChatFormat, String> _sampleOutputsByFormat = <ChatFormat, String>{
       '<arg_key>location</arg_key>\n'
       '<arg_value>Seoul</arg_value>\n'
       '</tool_call>',
+  ChatFormat.inkling:
+      '<|message_model|>get_weather<|content_invoke_tool_json|>'
+      '{"name":"get_weather","args":{"location":"Seoul"}}<|end_message|>',
   ChatFormat.ling3:
       '</think><tool_call>get_weather\n'
       '<arg_key>location</arg_key>\n'

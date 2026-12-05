@@ -126,9 +126,13 @@ Map<String, Object?> _traitsOf(ChatFormat format) {
     'retainsTextAroundToolCalls': traits.retainsTextAroundToolCalls,
     'endsThoughtAtToolCallOpening': traits.endsThoughtAtToolCallOpening,
     'hasRepeatedContentChannels': traits.hasRepeatedContentChannels,
+    if (traits.streamsWithoutToolsThroughParser)
+      'streamsWithoutToolsThroughParser': true,
     'disabledByResponseSchema': traits.disabledByResponseSchema,
     'requiredKeepsLazyGrammar': traits.requiredKeepsLazyGrammar,
     'routesThroughGeneric': traits.routesThroughGeneric,
+    if (traits.rendersDisabledToolDefinitions)
+      'rendersDisabledToolDefinitions': true,
     'toolChoiceNoneRendersContentOnly': traits.toolChoiceNoneRendersContentOnly,
     'qualifiesJsonSchemaTools': traits.qualifiesJsonSchemaTools,
     'hasIncompleteToolCallCheck': traits.leavesIncompleteToolCall != null,

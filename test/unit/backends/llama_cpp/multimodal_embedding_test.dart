@@ -1087,6 +1087,22 @@ void main() {
     },
   );
 
+  test('mixed embedding clears cached prompt state', () {
+    final h = _MixedEmbeddingHarness();
+    h.service.setAsrTestCachedPromptTokens(h.context, const [
+      10,
+      20,
+      30,
+    ], kvFromStateLoad: true);
+
+    final vectors = h.service.embedContentBatch(h.context, [h.input('a')]);
+
+    expect(vectors.single, hasLength(16));
+    final cache = h.service.getAsrTestCachedPromptState(h.context);
+    expect(cache.cachedPromptTokens, isNull);
+    expect(cache.kvFromStateLoad, isFalse);
+  });
+
   test('mixed cleanup honors an explicit batch releaser', () {
     final h = _MixedEmbeddingHarness(overrideBatchFree: true);
     h.service.embedContentBatch(h.context, [h.input('a')]);
