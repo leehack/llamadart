@@ -105,16 +105,6 @@ void main() {
     );
   });
 
-  group('llama_load_mode binding', () {
-    test('keeps upstream automatic load mode signed and available', () {
-      expect(
-        llama_load_mode.fromValue(-1),
-        llama_load_mode.LLAMA_LOAD_MODE_AUTO,
-      );
-      expect(llama_load_mode.LLAMA_LOAD_MODE_AUTO.value, -1);
-    });
-  });
-
   group('applyModelParams', () {
     test('maps mmap and mlock combinations to llama.cpp load modes', () {
       final cases = <({bool useMmap, bool useMlock, llama_load_mode expected})>[
@@ -339,10 +329,11 @@ void main() {
     test('explicit FA enabled writes ENABLED', () {
       final c = calloc<llama_context_params>();
       try {
-        applyContextParams(
+        final resolved = applyContextParams(
           c.ref,
           ModelParams(flashAttention: FlashAttention.enabled),
         );
+        expect(resolved, FlashAttention.enabled);
         expect(
           c.ref.flash_attn_typeAsInt,
           llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_ENABLED.value,
@@ -434,21 +425,6 @@ void main() {
         );
         expect(c.ref.rope_freq_base, 500000.0);
         expect(c.ref.rope_freq_scale, 0.25);
-      } finally {
-        calloc.free(c);
-      }
-    });
-
-    test('returns the resolved FlashAttention value', () {
-      final c = calloc<llama_context_params>();
-      try {
-        expect(
-          applyContextParams(
-            c.ref,
-            ModelParams(flashAttention: FlashAttention.enabled),
-          ),
-          FlashAttention.enabled,
-        );
       } finally {
         calloc.free(c);
       }

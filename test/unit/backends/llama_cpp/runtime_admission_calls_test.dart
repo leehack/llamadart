@@ -129,10 +129,12 @@ void main() {
         return check(mode, 'refused', 'identity', entry.value);
       });
     }
-    test('${entry.key} identity is refused by a dynamic mtmd library', () {
-      if (entry.value == null) return Future<void>.value();
-      return check('mtmd', 'refused', 'identity', entry.value);
-    });
+    final identity = entry.value;
+    if (identity != null) {
+      test('${entry.key} identity is refused by a dynamic mtmd library', () {
+        return check('mtmd', 'refused', 'identity', identity);
+      });
+    }
   }
 
   for (final mode in modes) {
