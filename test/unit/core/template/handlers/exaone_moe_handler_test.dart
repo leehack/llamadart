@@ -2,10 +2,41 @@ import 'dart:convert';
 
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/exaone_moe_handler.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
+  test('parses EXAONE MoE tool calls', () {
+    const output =
+        '<think>reasoning</think>'
+        '<tool_call>{"name":"weather","arguments":{"city":"Seoul"}}</tool_call>';
+
+    final result = ChatTemplateEngine.parse(ChatFormat.exaoneMoe.index, output);
+
+    expect(result.reasoningContent, equals('reasoning'));
+    expect(result.toolCalls, hasLength(1));
+    expect(result.toolCalls.first.function?.name, equals('weather'));
+  });
+
+  test('treats forced-open EXAONE output as reasoning when no end tag', () {
+    const output =
+        '<tool_call>{"name":"weather","arguments":{"city":"Seoul"}}</tool_call>';
+
+    final result = ChatTemplateEngine.parse(
+      ChatFormat.exaoneMoe.index,
+      output,
+      thinkingForcedOpen: true,
+    );
+
+    expect(result.content, isEmpty);
+    expect(result.reasoningContent, output);
+    expect(result.toolCalls, isEmpty);
+  });
+
   test('ExaoneMoeHandler.toolCallOpening finds a whole or partial opening', () {
     expect(ExaoneMoeHandler.toolCallOpening('Let me check. <tool_call...'), 14);
     expect(ExaoneMoeHandler.toolCallOpening('Let me check. <tool'), 14);
@@ -69,14 +100,6 @@ void main() {
     test('escapes tool names that need JSON escaping', () {
       expect(grammarFor('a"b'), contains(r'space "\"a\\\"b\"" space'));
     });
-
-    test('parses a call body with a quoted name', () {
-      final parsed = ExaoneMoeHandler().parse(
-        '<tool_call>{"name":"weather","arguments":{"city":"Seoul"}}</tool_call>',
-      );
-
-      expect(parsed.toolCalls.single.function?.name, 'weather');
-    });
   });
 
   test('ExaoneMoeHandler keeps malformed tool blocks as content', () {
@@ -92,15 +115,11 @@ void main() {
   test('ExaoneMoeHandler returns a forced-open thought as reasoning', () {
     const call =
         '<tool_call>{"name":"weather","arguments":{"city":"Paris"}}</tool_call>';
-    for (final (output, reasoning, calls) in [
-      ('Plan it.\n', 'Plan it.\n', 0),
-      ('Plan. $call', 'Plan. $call', 0),
-      ('Plan.</think>\n$call', 'Plan.', 1),
-    ]) {
-      final parsed = ExaoneMoeHandler().parse(output, thinkingForcedOpen: true);
-      expect(parsed.content, isEmpty, reason: output);
-      expect(parsed.reasoningContent, reasoning, reason: output);
-      expect(parsed.toolCalls, hasLength(calls), reason: output);
-    }
+    expectForcedOpenThoughtParse(
+      ExaoneMoeHandler.new,
+      call: call,
+      endTag: '</think>',
+      thoughtOnly: 'Plan it.\n',
+    );
   });
 }

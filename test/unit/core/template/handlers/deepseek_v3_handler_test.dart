@@ -7,42 +7,15 @@ import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/handlers/deepseek_v3_handler.dart';
 import 'package:test/test.dart';
 
+import 'specialized_handler_test_fixtures.dart';
+
 void main() {
   group('DeepseekV3Handler tool-call openings', () {
-    const openings = [
-      '<｜tool▁calls▁begin｜>',
-      '<｜tool_calls_begin｜>',
-      '<｜tool calls begin｜>',
-      r'<｜tool\_calls\_begin｜>',
-      '<｜tool▁calls｜>',
-    ];
-
-    test('toolCallOpening finds each whole or partial opening', () {
-      for (final opening in openings) {
-        expect(
-          DeepseekV3Handler.toolCallOpening('Hi $opening'),
-          3,
-          reason: opening,
-        );
-        expect(
-          DeepseekV3Handler.toolCallOpening('Hi ${opening.substring(0, 5)}'),
-          3,
-          reason: opening,
-        );
-      }
-      expect(DeepseekV3Handler.toolCallOpening('Use <x> or <｜y｜>.'), 17);
-    });
-
-    test('parse extracts a call after each opening', () {
-      for (final opening in openings) {
-        final parsed = DeepseekV3Handler().parse(
-          'Hi $opening<｜tool▁call▁begin｜>'
-          '${'weather<｜tool▁sep｜>{"city": "Paris"}'}<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
-        );
-        expect(parsed.content, 'Hi', reason: opening);
-        expect(parsed.toolCalls.single.function?.name, 'weather');
-      }
-    });
+    expectToolCallOpenings(
+      DeepseekV3Handler.toolCallOpening,
+      DeepseekV3Handler.new,
+      callBody: 'weather<｜tool▁sep｜>{"city": "Paris"}',
+    );
   });
 
   test('DeepseekV3Handler renders the system message without a BOS prepend', () {

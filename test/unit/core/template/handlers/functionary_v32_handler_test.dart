@@ -1,10 +1,30 @@
+import 'dart:convert';
+
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/functionary_v32_handler.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('FunctionaryV32Handler', () {
+    test('parses raw python body as code argument', () {
+      const output = '>>>python\nprint("hello")';
+
+      final parsed = ChatTemplateEngine.parse(
+        ChatFormat.functionaryV32.index,
+        output,
+      );
+
+      expect(parsed.toolCalls, hasLength(1));
+      expect(parsed.toolCalls.first.function?.name, equals('python'));
+      expect(
+        jsonDecode(parsed.toolCalls.first.function!.arguments!),
+        equals({'code': 'print("hello")'}),
+      );
+    });
+
     test('grammar ends the function name with a GBNF newline', () {
       final grammar = FunctionaryV32Handler().buildGrammar([
         ToolDefinition(
