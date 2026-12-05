@@ -250,30 +250,7 @@ To retain native vectors and exact synthetic input bytes for a C reference:
 LITERT_LM_EMBEDDING_MODEL=/path/model.litertlm LITERT_LM_EMBEDDING_OUTPUT="$TMPDIR/qualification" dart test -p vm --run-skipped test/e2e/backends/multimodal_embedding_litert_e2e_test.dart
 ```
 
-The historical v0.18.1-2 C-reference comparison used the command below
-(macOS arm64). A new runtime comparison needs its matching runtime directory;
-the v0.19 preservation campaign did not rerun this reference:
-
-
-```bash
-python3 test/e2e/backends/multimodal_embedding_litert_reference.py --model-path /path/model.litertlm --runtime-dir .dart_tool/llamadart/litert_lm/0.18.1-2/macos/arm64 --output "$TMPDIR/qualification"
-```
-
-Serve the existing weights with Range and CORS on a free port other than 8080:
-
-```bash
-python3 test/e2e/backends/multimodal_embedding_litert_server.py --model-path /path/model.litertlm --output "$TMPDIR/qualification" --port 5197
-```
-
-In another terminal use a task-local `CHROME_EXECUTABLE` wrapper which removes
-`--disable-gpu` and `--disable-software-rasterizer` and adds
-`--enable-unsafe-webgpu --use-angle=metal`. Then:
-
-```bash
-dart test -p chrome --run-skipped test/e2e/backends/multimodal_embedding_litert_web_e2e_test.dart
-```
-
-The local-only diagnostic runs Web CPU and WebGPU separately and writes
-`web-cpu.json` and `web-gpu.json` before asserting parity. Both routes are
-expected to fail the gate on the pinned package. Use a `native-cpu.json` with
-all seven inputs from the native reference you intend to compare.
+The historical v0.18.1-2 macOS arm64 run compared these inputs against a
+direct C reference. The v0.19 preservation campaign used the retained
+reference. The historical Web CPU and WebGPU comparison did not meet the
+native CPU parity gate.

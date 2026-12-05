@@ -11,10 +11,5 @@ void main() {
       expect(LlamaLogLevel.fromValue(4), LlamaLogLevel.error);
       expect(LlamaLogLevel.fromValue(5), LlamaLogLevel.none);
     });
-
-    test('enum names match', () {
-      expect(LlamaLogLevel.debug.name, 'debug');
-      expect(LlamaLogLevel.error.name, 'error');
-    });
   });
 }

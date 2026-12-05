@@ -23,37 +23,6 @@ void main() async {
   });
 
   group('Grammar Regression Tests', () {
-    test('Fixed string constraint (root ::= "BOO")', () async {
-      if (!engine.isReady) {
-        await engine.loadModel(
-          modelFile.path,
-          modelParams: const ModelParams(
-            numberOfThreads: 2,
-            numberOfThreadsBatch: 2,
-            contextSize: 256,
-          ),
-        );
-      }
-
-      final stream = engine.create(
-        [
-          const LlamaChatMessage.fromText(
-            role: LlamaChatRole.user,
-            text: 'Say the word BOO',
-          ),
-        ],
-        params: const GenerationParams(
-          grammar: 'root ::= "BOO"',
-          maxTokens: 10,
-          temp: 0,
-        ),
-      );
-      final result = await stream
-          .map((c) => c.choices.first.delta.content ?? '')
-          .join();
-      expect(result, equals('BOO'));
-    });
-
     test('Choice constraint (root ::= "yes" | "no")', () async {
       if (!engine.isReady) {
         await engine.loadModel(

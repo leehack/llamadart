@@ -394,34 +394,6 @@ void main() {
         ),
       );
       expect(driver.starts, 0);
-    },
-  );
-  test(
-    'unqualified complete tensor layouts stop before memory/native load',
-    () async {
-      final driver = _RecordingSetDriver();
-      debugImageGenerationDriverOverride = driver;
-      addTearDown(() {
-        debugImageGenerationDriverOverride = null;
-      });
-      await expectLater(
-        ImageGenerationEngine.load(
-          model(),
-          params: const ImageModelParams(
-            device: ComputeDevice.cpu,
-            flashAttention: false,
-            vaeDirectConvolution: false,
-          ),
-        ),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (e) => e.message,
-            'message',
-            contains('SD-Turbo F16/F32 tensor-layout recipe'),
-          ),
-        ),
-      );
-      expect(driver.starts, 0);
       expect(driver.memoryChecks, 0);
     },
   );

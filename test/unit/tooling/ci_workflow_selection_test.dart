@@ -2095,6 +2095,21 @@ for event,flag,native,cancel,good,main in itertools.product(('push','pull_reques
     expect(jobs['companion-packages']['runs-on'], 'macos-latest');
   });
 
+  test('merge-only audit tools select the Linux VM suite', () async {
+    for (final path in [
+      'tool/git/merge_only_proof.dart',
+      'tool/testing/carry_readiness_evidence.dart',
+    ]) {
+      final plan = await selected([path], pullRequest: true);
+      final jobs = plan['jobs'] as Map;
+      expect(jobs['analyze'], isTrue, reason: path);
+      expect(jobs['test-linux-coverage'], isTrue, reason: path);
+      expect(jobs['test-web'], isFalse, reason: path);
+      expect(plan['macos-native'], isFalse, reason: path);
+      expect(plan['windows-native'], isFalse, reason: path);
+    }
+  });
+
   test(
     'PRs into main leave library-only macOS checks to Main macOS CI',
     () async {

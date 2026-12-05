@@ -369,6 +369,19 @@ void main() {
       );
     });
 
+    test('merge-only audit tools and suites are regression policy', () {
+      for (final path in [
+        'tool/git/merge_only_proof.dart',
+        'tool/testing/carry_readiness_evidence.dart',
+        'test/unit/tooling/merge_only_proof_test.dart',
+        'test/unit/tooling/carry_readiness_evidence_test.dart',
+      ]) {
+        expect(assessHighRiskFiles([path]).surfaces, {
+          HighRiskSurface.regressionPolicy,
+        }, reason: path);
+      }
+    });
+
     test('classifies CI selection and hosted-demo deploy scripts', () {
       for (final path in [
         'tool/ci/deploy_guard.py',
