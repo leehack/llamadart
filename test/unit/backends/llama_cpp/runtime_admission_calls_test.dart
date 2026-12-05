@@ -10,7 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 const _admitted =
-    'llamadart-native-build/1;llama.cpp=171527522610996f5f0acf12334e185156ca8f44;';
+    'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;';
 
 const _refused =
     'llamadart-native-build/1;llama.cpp=b1b770d90d94cad9e9ea5b993bdbc383a522fb28;';

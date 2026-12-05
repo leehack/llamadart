@@ -59,7 +59,7 @@ void main(List<String> arguments) {
 
     if (expected == 'refused') {
       if (error is! LlamaUnsupportedException ||
-          !error.message.contains('llama.cpp v1.1.0')) {
+          !error.message.contains('llama.cpp v1.1.1')) {
         throw StateError('$mode was not refused: $error');
       }
       if (calls != 0) {
@@ -69,7 +69,7 @@ void main(List<String> arguments) {
       }
     } else {
       if (error is LlamaUnsupportedException &&
-          error.message.contains('llama.cpp v1.1.0')) {
+          error.message.contains('llama.cpp v1.1.1')) {
         throw StateError('$mode refused an admitted runtime: $error');
       }
       // Load stops at the first missing backend symbol. The mtmd dynamic

@@ -8,10 +8,10 @@ import 'build_identity.dart';
 /// other runtime is: a mismatched runtime reads and writes by-value structs at
 /// the wrong offsets, so there is deliberately no override.
 const String admittedLlamaCppCommit =
-    '171527522610996f5f0acf12334e185156ca8f44';
+    '1579b02545274244eb159d204218d8dfab37baf0';
 
 /// The llama.cpp release [admittedLlamaCppCommit] is tagged as.
-const String admittedLlamaCppRelease = 'v1.1.0';
+const String admittedLlamaCppRelease = 'v1.1.1';
 
 const String _identityPrefix = 'llamadart-native-build/1;';
 const String _commitKey = ';llama.cpp=';
