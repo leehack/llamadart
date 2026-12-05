@@ -68,7 +68,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @52f21903',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @198838ff',
   'test/ci/test_stage_genkit_package.py':
       '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
@@ -80,7 +80,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @2253b1c3',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @767ea083',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
   'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
@@ -115,7 +115,7 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | website/ @c59cbcee',
   'tool/testing/run_local_e2e.dart': '.md @143dd73f',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbab5534',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbfe0498',
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
