@@ -276,7 +276,7 @@ bit-exact greedy output and seeded sampling.
 Eligible strict grammars also use progressive certification with a thinking
 budget or `topLogprobs`. Reported logprobs still come from the raw decoder
 distribution before grammar and other sampler adjustments. Requests with
-lazy grammar, DRY, top-n-sigma, Mirostat, or speculative decoding use the
+lazy grammar, top-n-sigma, Mirostat, or speculative decoding use the
 full-vocabulary grammar path when a grammar is active.
 
 ## Speculative decoding
