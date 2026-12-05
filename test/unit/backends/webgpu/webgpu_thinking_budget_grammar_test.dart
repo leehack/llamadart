@@ -309,6 +309,7 @@ void main() {
                 contains('v0.1.84+'),
                 contains('think-body'),
                 contains('seed-thought'),
+                contains('apertus-thought'),
               ),
             ),
           ),
