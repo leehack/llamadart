@@ -23,6 +23,9 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.TaskProvider;
 
 public abstract class StageNpuDispatch extends DefaultTask {
+    private static final String LICENSE_SHA256 =
+        "71c6915d04265772a0339bed47276942c678b45cc01534210ebe6984fd1aec65";
+
     public enum Kit {
         GOOGLE_TENSOR("google-tensor", "GoogleTensor", "google_tensor", 689114,
             "944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7",
@@ -54,6 +57,10 @@ public abstract class StageNpuDispatch extends DefaultTask {
 
         public String getRelativeLibraryPath() {
             return "arm64-v8a/" + dispatchName;
+        }
+
+        private String noticePath() {
+            return "llamadart_notices/" + noticeDir;
         }
     }
 
@@ -88,25 +95,39 @@ public abstract class StageNpuDispatch extends DefaultTask {
         try (var zip = new ZipFile(aar)) {
             String library = kit.getRelativeLibraryPath();
             copyEntry(zip, "jni/" + library, getLibraries().file(library).get().getAsFile(), kit.dispatchSha256);
-            var notices = getAssets().dir("llamadart_notices/" + kit.noticeDir).get();
-            copyEntry(zip, "LICENSE", notices.file("LICENSE").getAsFile(),
-                "71c6915d04265772a0339bed47276942c678b45cc01534210ebe6984fd1aec65");
+            var notices = getAssets().dir(kit.noticePath()).get();
+            copyEntry(zip, "LICENSE", notices.file("LICENSE").getAsFile(), LICENSE_SHA256);
             copyEntry(zip, "THIRD_PARTY_NOTICE.txt",
                 notices.file("THIRD_PARTY_NOTICE.txt").getAsFile(), kit.noticeSha256);
         }
     }
 
+    static void verifyTensorNotices(ZipFile zip, String modulePrefix)
+            throws IOException, NoSuchAlgorithmException {
+        Kit kit = Kit.GOOGLE_TENSOR;
+        String path = modulePrefix + "assets/" + kit.noticePath() + "/";
+        readVerifiedEntry(zip, path + "LICENSE", LICENSE_SHA256);
+        readVerifiedEntry(zip, path + "THIRD_PARTY_NOTICE.txt", kit.noticeSha256);
+    }
+
     private static void copyEntry(ZipFile zip, String name, File destination, String digest)
             throws IOException, NoSuchAlgorithmException {
+        byte[] content = readVerifiedEntry(zip, name, digest);
+        Files.createDirectories(destination.toPath().getParent());
+        Files.write(destination.toPath(), content);
+    }
+
+    private static byte[] readVerifiedEntry(ZipFile zip, String name, String digest)
+            throws IOException, NoSuchAlgorithmException {
         var entry = zip.getEntry(name);
-        if (entry == null) throw new GradleException("Missing " + name + " in the LiteRT runtime AAR.");
+        String archive = new File(zip.getName()).getName();
+        if (entry == null) throw new GradleException("Missing " + name + " in " + archive + ".");
         try (var input = zip.getInputStream(entry)) {
             byte[] content = input.readAllBytes();
             if (!sha256(content).equals(digest)) {
-                throw new GradleException("LiteRT runtime AAR entry " + name + " failed integrity verification.");
+                throw new GradleException("Entry " + name + " in " + archive + " failed integrity verification.");
             }
-            Files.createDirectories(destination.toPath().getParent());
-            Files.write(destination.toPath(), content);
+            return content;
         }
     }
 

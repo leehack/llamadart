@@ -86,29 +86,32 @@ class DirectLlamaInferencePort
       await _cancelChatPrefix();
       return await action(_engine);
     } finally {
-      await _finishEngineOperation();
+      await _finishEngineOperation(_refreshLoadReport());
     }
   }
 
-  Future<void> _finishEngineOperation() async {
+  Future<void> _finishEngineOperation(
+    Future<LlamaLoadReport?> loadReport,
+  ) async {
     try {
-      await _refreshLoadReport();
+      await loadReport;
     } finally {
       _releaseBusySlot();
     }
   }
 
-  Future<void> _refreshLoadReport() async {
-    if (!isEngineReady || !_runtimeStore.state.isReady) return;
+  Future<LlamaLoadReport?> _refreshLoadReport() async {
+    if (!isEngineReady || !_runtimeStore.state.isReady) return null;
 
     // LiteRT-LM can settle on a different device during its first generation.
     final loadReport = await _safeLoadReport();
-    if (loadReport != null) {
-      _runtimeStore.update(
-        (StudioRuntimeSnapshot s) =>
-            s.isReady ? s.copyWith(loadReport: loadReport) : s,
-      );
+    if (loadReport == null || !isEngineReady || !_runtimeStore.state.isReady) {
+      return null;
     }
+    _runtimeStore.update(
+      (StudioRuntimeSnapshot s) => s.copyWith(loadReport: loadReport),
+    );
+    return loadReport;
   }
 
   void _acquireBusySlot(String label) {
@@ -507,16 +510,21 @@ class DirectLlamaInferencePort
 
     _acquireBusySlot('Chat / Agent generation');
     _cancelRequested = false;
+    // Share the report between the completion event and cleanup on every exit.
+    late final loadReport = _refreshLoadReport();
     try {
       await _cancelChatPrefix();
       if (_cancelRequested) return;
-      yield* _streamTurnBody(request);
+      yield* _streamTurnBody(request, () => loadReport);
     } finally {
-      await _finishEngineOperation();
+      await _finishEngineOperation(loadReport);
     }
   }
 
-  Stream<StudioTurnEvent> _streamTurnBody(StudioTurnRequest request) async* {
+  Stream<StudioTurnEvent> _streamTurnBody(
+    StudioTurnRequest request,
+    Future<LlamaLoadReport?> Function() captureLoadReport,
+  ) async* {
     final snapshot = _runtimeStore.state;
     final requiredToolName = request.requiredToolName;
     final toolChoice = requiredToolName == null
@@ -1231,6 +1239,7 @@ class DirectLlamaInferencePort
         ? (thinkingEndMs - thinkingStartMs).clamp(0, totalMs)
         : null;
 
+    final loadReport = await captureLoadReport();
     yield StudioTurnCompletedEvent(
       StudioTurnResult(
         text: finalText,
@@ -1252,6 +1261,11 @@ class DirectLlamaInferencePort
           reachedTokenLimit: reachedTokenLimit,
           modelName: snapshot.activeModelLabel,
           backendLabel: snapshot.backendName,
+          requestedComputeDevice: loadReport?.requestedDevice,
+          appliedComputeDevice: loadReport?.device,
+          npuPlacementSummary: _cancelRequested
+              ? null
+              : loadReport?.liteRtLmNpuPlacement,
         ),
       ),
     );
