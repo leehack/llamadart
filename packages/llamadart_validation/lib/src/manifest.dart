@@ -5,6 +5,7 @@ import 'package:llamadart/llamadart.dart';
 
 import 'case_catalog.dart';
 import 'decision_catalog.dart';
+import 'npu_profile_policy.dart' as npu_policy;
 
 /// Canonical encoding for stable experiment identity.
 String canonicalJson(Object? value) {
@@ -252,6 +253,15 @@ class ValidationProfile {
         'Native C API controls require an explicit NPU profile',
       );
     }
+    if (backend == 'npu') {
+      npu_policy.npuModelDelivery(data['npu_target'] as Map? ?? const {});
+      if (npuEvidence == npu_policy.placementAbi1) {
+        npu_policy.npuLockedRuntimeTag(data['npu_target'] as Map);
+        if (nativeReference) {
+          throw const FormatException('placement_abi_1 requires public_api');
+        }
+      }
+    }
     if (nativeReference && !enableThinking) {
       throw const FormatException(
         'Native C API controls currently require thinking enabled',
@@ -361,6 +371,14 @@ class ValidationProfile {
           milliseconds: (data['embedding'] as Map)['case_timeout_ms'] as int,
         )
       : null;
+
+  /// Per-generation execution evidence required by this NPU profile.
+  String get npuEvidence =>
+      npu_policy.npuEvidenceKind(data['npu_target'] as Map? ?? const {});
+
+  /// How the Android host receives the locked NPU model.
+  String get npuModelDelivery =>
+      npu_policy.npuModelDelivery(data['npu_target'] as Map? ?? const {});
 
   /// Catalog selection; release includes explicit uncovered obligations.
   String get selection => data['selection'] as String? ?? 'quick';
