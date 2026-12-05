@@ -1,6 +1,8 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:meta/meta.dart';
+
 import '../../core/engine/litert_lm_npu_dispatch_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/config/compute_device.dart';
@@ -14,6 +16,12 @@ const String liteRtLmGpuBackend = 'gpu';
 
 /// Android NPU backend selector accepted by the native LiteRT-LM runtime.
 const String liteRtLmNpuBackend = 'npu';
+
+/// Overrides the Android backend policy inputs without changing the host OS.
+@visibleForTesting
+bool? debugLiteRtLmIsAndroidOverride;
+
+bool get _isAndroid => debugLiteRtLmIsAndroidOverride ?? Platform.isAndroid;
 
 /// Returns the LiteRT-LM native backend names available on this platform.
 List<String> liteRtLmAvailableNativeBackendsForCurrentPlatform() {
@@ -36,9 +44,7 @@ List<String> liteRtLmAvailableNativeBackendsForCurrentPlatform() {
 /// Linux and Windows default to CPU; GPU execution there requires explicit
 /// selection. macOS x86_64 reports CPU, but LiteRT-LM has no runtime there.
 String liteRtLmDefaultNativeBackendForCurrentPlatform() {
-  if (Platform.isAndroid ||
-      Platform.isIOS ||
-      liteRtLmGateAbi() == Abi.macosArm64) {
+  if (_isAndroid || Platform.isIOS || liteRtLmGateAbi() == Abi.macosArm64) {
     return liteRtLmGpuBackend;
   }
   return liteRtLmCpuBackend;
@@ -47,7 +53,7 @@ String liteRtLmDefaultNativeBackendForCurrentPlatform() {
 /// Returns whether the current native LiteRT-LM target exposes a GPU backend.
 bool liteRtLmNativeGpuSupportedOnCurrentPlatform() {
   final abi = liteRtLmGateAbi();
-  return Platform.isAndroid ||
+  return _isAndroid ||
       Platform.isIOS ||
       abi == Abi.macosArm64 ||
       liteRtLmDesktopGpuSupportedForAbi(abi);

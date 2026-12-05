@@ -1,5 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
 import dev.llamadart.studio.gradle.StageHexagonAssets
 import dev.llamadart.studio.gradle.StageNpuDispatch
+import dev.llamadart.studio.gradle.VerifyTensorNotices
 import java.util.Properties
 
 plugins {
@@ -57,6 +59,24 @@ androidComponents.onVariants { variant ->
         }
     }
     variant.sources.assets?.addGeneratedSourceDirectory(hexagon, StageHexagonAssets::getAssets)
+}
+
+if (npuStage == null) {
+    androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+        val verifyNotices = tasks.register<VerifyTensorNotices>("verifyReleaseTensorNotices") {
+            group = "verification"
+            description = "Checks the pinned Tensor license and notice in the release archive."
+            if (playFeatureDelivery) {
+                archives.from(variant.artifacts.get(SingleArtifact.BUNDLE))
+            } else {
+                archives.from(variant.artifacts.get(SingleArtifact.APK).map { dir ->
+                    dir.asFileTree.matching { include("*.apk") }
+                })
+            }
+        }
+        val releaseTask = if (playFeatureDelivery) "bundleRelease" else "assembleRelease"
+        tasks.matching { it.name == releaseTask }.configureEach { dependsOn(verifyNotices) }
+    }
 }
 
 val keystoreProperties = Properties()
