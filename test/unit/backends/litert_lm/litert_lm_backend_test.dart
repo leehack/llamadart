@@ -306,6 +306,11 @@ void main() {
             ),
           );
 
+          await expectLater(
+            // ignore: deprecated_member_use_from_same_package
+            engine.setLora('adapter.bin'),
+            unsupported('LoRA adapters'),
+          );
           await expectLater(engine.clearLoras(), unsupported('LoRA adapters'));
           await expectLater(
             // ignore: deprecated_member_use_from_same_package
