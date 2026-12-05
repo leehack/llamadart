@@ -34,7 +34,7 @@ void main() {
   late LlamaCppService service;
   late int model;
 
-  setUp(() async {
+  Future<void> setUpService({bool? windowsRule}) async {
     recorder = RecordingExitTeardown(
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
       recordTokenRows: true,
@@ -47,12 +47,22 @@ void main() {
       objectCalls: LlamaCppObjectCalls.tracked(
         recorder.api,
         barrier: barrier.api,
-        isWindows: Platform.isWindows,
+        isWindows: windowsRule ?? Platform.isWindows,
       ),
     )..initializeBackend();
     addTearDown(service.dispose);
     model = service.loadModel((await TestHelper.getTestModel()).path, _cpu);
-  });
+  }
+
+  setUp(setUpService);
+
+  Matcher samplerError() => isA<ErrorResponse>()
+      .having((error) => error.kind, 'kind', WorkerErrorKind.inference)
+      .having(
+        (error) => error.message,
+        'message',
+        contains('LLAMA_TOKEN_NULL'),
+      );
 
   test('rejects two slots when effective batch size is one', () {
     expect(
@@ -326,16 +336,7 @@ void main() {
       };
       final error = await a.terminal;
       expect(failed, isTrue);
-      expect(
-        error,
-        isA<ErrorResponse>()
-            .having((error) => error.kind, 'kind', WorkerErrorKind.inference)
-            .having(
-              (error) => error.message,
-              'message',
-              contains('LLAMA_TOKEN_NULL'),
-            ),
-      );
+      expect(error, samplerError());
       await Future.wait([b.done, queued.done]);
       expect(await embedding, isA<EmbedResponse>());
       expect(
@@ -385,6 +386,191 @@ void main() {
     ]);
     expect(recorder.decodedSequenceIds, contains(orderedEquals([0, 1])));
   });
+
+  test(
+    'a final prompt chunk sampler failure only fails its own generation',
+    () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      final serialContext = service.createContext(
+        model,
+        _cpu.copyWith(maxParallelSequences: 2, kvUnified: false),
+      );
+      final worker = await _Worker.start(service);
+      final serial = <List<int>>[];
+      for (final prompt in [_prompts[0], _prompts[2]]) {
+        final reply = worker.generate(serialContext, prompt);
+        await reply.done;
+        serial.add(reply.bytes);
+      }
+      final a = worker.generate(context, _prompts[0]);
+      await a.firstToken;
+      var failed = false;
+      recorder.fail = (call) {
+        if (failed || call != 'llama_dart_sampler_sample') return false;
+        final rows = recorder.decodedSequenceIds.last;
+        if (rows.length < 2 || rows.toSet().length != 1 || rows.first != 1) {
+          return false;
+        }
+        failed = true;
+        return true;
+      };
+      final b = worker.generate(context, _prompts[1]);
+      expect(await b.terminal, samplerError());
+      expect(failed, isTrue);
+      final queued = worker.generate(context, _prompts[2]);
+      await Future.wait([a.done, queued.done]);
+      expect([a.bytes, queued.bytes], serial);
+    },
+  );
+
+  test('a failed slot discards its reusable prompt cache', () async {
+    final context = service.createParallelContext(model, _cpu, 2);
+    final serialContext = service.createContext(model, _cpu);
+    final worker = await _Worker.start(service);
+    final reuse = _greedy.copyWith(reusePromptPrefix: true);
+    final p = [1, for (var i = 1; i < 30; i++) 200 + (i * 37) % 900];
+    final q = [2, for (var i = 1; i < 30; i++) 300 + (i * 53) % 700];
+    final a = worker.generate(context, '', tokenIds: p, params: reuse);
+    final b = worker.generate(context, '', tokenIds: q, params: reuse);
+    await Future.wait([a.firstToken, b.firstToken]);
+    var failed = false;
+    recorder.fail = (call) {
+      if (failed ||
+          call != 'llama_dart_sampler_sample' ||
+          recorder.decodedSequenceIds.last.length != 2 ||
+          recorder.sampledIndices.last != 0) {
+        return false;
+      }
+      failed = true;
+      return true;
+    };
+    expect(await a.terminal, samplerError());
+    await b.done;
+    recorder.fail = null;
+    final followUp = [...p, 5, 6, 7];
+    final next = worker.generate(
+      context,
+      '',
+      tokenIds: followUp,
+      params: reuse,
+    );
+    final result = await next.done;
+    final serial = worker.generate(serialContext, '', tokenIds: followUp);
+    await serial.done;
+    expect(result.generationUsage!.cachedPromptTokens, 0);
+    expect(next.bytes, serial.bytes);
+  });
+
+  test(
+    'a cancellation callback failure only fails its own generation',
+    () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      final inbox = ReceivePort();
+      final cancel = calloc<Int8>(2);
+      addTearDown(() {
+        inbox.close();
+        calloc.free(cancel);
+      });
+      final failure = LlamaInferenceException('Usage failed.');
+      final a = service.generateParallel(
+        GenerateRequest(
+          context,
+          _prompts[0],
+          _greedy,
+          cancel.address,
+          inbox.sendPort,
+        ),
+        onLimit: (_) {},
+        onTokenLogprobs: (_) {},
+        onUsage: (_) => throw failure,
+      );
+      final b = service.generateParallel(
+        GenerateRequest(
+          context,
+          _prompts[1],
+          _greedy,
+          cancel.address + 1,
+          inbox.sendPort,
+        ),
+        onLimit: (_) {},
+        onTokenLogprobs: (_) {},
+        onUsage: (usage) => expect(usage.completionTokens, _greedy.maxTokens),
+      );
+      final aErrors = <Object>[];
+      final aDone = Completer<void>();
+      a.listen(
+        (_) => cancel[0] = 1,
+        onError: aErrors.add,
+        onDone: aDone.complete,
+      );
+      final bBytes = await b.toList();
+      await aDone.future.timeout(const Duration(seconds: 10));
+      expect(aErrors, [same(failure)]);
+      expect(bBytes, isNotEmpty);
+    },
+  );
+
+  test(
+    'a sampler exception making the context free-only fails every slot',
+    () async {
+      await setUpService(windowsRule: true);
+      final context = service.createParallelContext(model, _cpu, 2);
+      final worker = await _Worker.start(service);
+      final a = worker.generate(context, _prompts[0]);
+      final b = worker.generate(context, _prompts[1]);
+      await Future.wait([a.firstToken, b.firstToken]);
+      final queued = worker.generate(context, _prompts[2]);
+      var failedAt = -1;
+      recorder.fail = (call) {
+        if (failedAt >= 0 ||
+            call != 'llama_dart_sampler_sample' ||
+            recorder.decodedSequenceIds.last.length != 2 ||
+            recorder.sampledIndices.last != 0) {
+          return false;
+        }
+        failedAt = recorder.calls.length;
+        barrier.catchException('sampler threw');
+        return true;
+      };
+      final caught = isA<ErrorResponse>().having(
+        (e) => e.message,
+        'message',
+        contains('llama_sampler_sample'),
+      );
+      expect(await a.terminal, caught);
+      expect(await b.terminal, caught);
+      expect(await queued.terminal, isA<ErrorResponse>());
+      expect(
+        recorder.calls.skip(failedAt),
+        isNot(contains('llama_dart_synchronize')),
+      );
+    },
+  );
+
+  test(
+    'a token conversion exception making the model free-only fails every slot',
+    () async {
+      await setUpService(windowsRule: true);
+      final context = service.createParallelContext(model, _cpu, 2);
+      final worker = await _Worker.start(service);
+      final a = worker.generate(context, _prompts[0]);
+      final b = worker.generate(context, _prompts[1]);
+      await Future.wait([a.firstToken, b.firstToken]);
+      final callsBefore = recorder.calls.length;
+      barrier.throwing.add('llama_dart_token_to_piece');
+      final caught = isA<ErrorResponse>().having(
+        (e) => e.message,
+        'message',
+        contains('llama_token_to_piece'),
+      );
+      expect(await a.terminal, caught);
+      expect(await b.terminal, caught);
+      expect(
+        recorder.calls.skip(callsBefore),
+        isNot(contains('llama_dart_synchronize')),
+      );
+    },
+  );
 
   test(
     'caught decode failure ends all streams and makes the context free-only',
