@@ -41,22 +41,28 @@ void main() {
       expect(matrix, contains('compiled production-path coverage'));
     });
 
-    test('batch integration PR rule keeps its audit and merge boundaries', () {
-      final agentGuidance = read('AGENTS.md');
-      final runbook = read('doc/high_risk_pre_merge_readiness.md');
-      const auditBoundary =
-          'only together with a passing integration audit of the integration '
-          'head';
+    test(
+      'merge-only audit carry-over preserves the independent audit gate',
+      () {
+        final agentGuidance = read('AGENTS.md');
+        final runbook = read('doc/high_risk_pre_merge_readiness.md');
 
-      for (final document in [agentGuidance, runbook]) {
-        expect(document, contains('rebase merge, never squash'));
-        expect(document, contains(auditBoundary));
-      }
-      expect(agentGuidance, contains('a new integration branch and PR'));
-      expect(runbook, contains('listed per hunk, not per file'));
-      expect(runbook, contains('new integration branch and PR cut from'));
-      expect(runbook, contains('reviewed as a change in its own right'));
-    });
+        for (final document in [agentGuidance, runbook]) {
+          expect(
+            document.toLowerCase(),
+            contains('merge-only audit carry-over'),
+          );
+          expect(document, contains('carry_readiness_evidence.dart'));
+        }
+        expect(agentGuidance, contains('CI still reruns at the new head'));
+        expect(
+          runbook,
+          contains('Keep the independent audit at the head and base'),
+        );
+        expect(runbook, contains('independent delta audit'));
+        expect(runbook, contains('The proof reports overlapping paths'));
+      },
+    );
 
     test(
       'the runbook states the evaluator uses no package-local Studio pairing',
@@ -101,6 +107,10 @@ void main() {
             'specialized_tool_grammar_validation_e2e_test.dart',
         'test/unit/tooling/high_risk_review_policy_test.dart',
         'test/unit/tooling/high_risk_readiness_test.dart',
+        'tool/git/merge_only_proof.dart',
+        'tool/testing/carry_readiness_evidence.dart',
+        'test/unit/tooling/merge_only_proof_test.dart',
+        'test/unit/tooling/carry_readiness_evidence_test.dart',
         'tool/git/safe_pr_head_update.dart',
         'tool/git/pr_head_update_evidence.schema.json',
         'test/unit/tooling/safe_pr_head_update_test.dart',

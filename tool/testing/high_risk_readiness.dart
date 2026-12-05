@@ -8,6 +8,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:crypto/crypto.dart';
 
+import '../git/merge_only_proof.dart';
 import 'classify_high_risk_changes.dart';
 import 'release_metadata_readiness.dart';
 
@@ -35,6 +36,7 @@ enum ReadinessFailureClassification {
   knownP1Regressions,
   missingAudit,
   auditRejected,
+  auditCarryOverRejected,
   missingRequiredMatrixRow,
   matrixRowFailed,
   missingStructuredOutputEvidence,
@@ -647,10 +649,12 @@ class HighRiskReadinessResult {
     required this.decision,
     required this.failureClassification,
     required this.message,
+    this.auditCarryOver,
   });
 
   static const schema = 'llamadart.high-risk-readiness-evidence';
   static const schemaVersion = '2.0.0';
+  static const carryOverSchemaVersion = '2.1.0';
 
   final Map<String, Object?> evidence;
   final DateTime evaluatedAt;
@@ -658,6 +662,14 @@ class HighRiskReadinessResult {
   final ReadinessDecision decision;
   final ReadinessFailureClassification failureClassification;
   final String message;
+
+  final MergeOnlyProofResult? auditCarryOver;
+
+  int get exitStatus => switch (decision) {
+    ReadinessDecision.standardRiskDiagnostic => 0,
+    ReadinessDecision.rejected => 1,
+    ReadinessDecision.unverifiedPrerequisites => 2,
+  };
 
   /// Repository-local evaluation never represents operational merge readiness.
   bool get isReady => false;
@@ -670,6 +682,8 @@ class HighRiskReadinessResult {
       'decision': decision.name,
       'failure_classification': failureClassification.name,
       'message': message,
+      if (evidence['schema_version'] == carryOverSchemaVersion)
+        'audit_carry_over': auditCarryOver?.carryOverJson(),
       'external_prerequisites': const <String, Object?>{
         'app_installed': false,
         'protected_environment_configured': false,
@@ -690,10 +704,39 @@ class HighRiskReadinessEvaluator {
   const HighRiskReadinessEvaluator({
     this.repositoryState = const GitRepositoryStateReader(),
     this.clock = _defaultClock,
+    this.mergeOnlyProver = _proveMergeOnly,
   });
 
   final RepositoryStateReader repositoryState;
   final DateTime Function() clock;
+  final MergeOnlyProver mergeOnlyProver;
+
+  static Future<MergeOnlyProofResult> _proveMergeOnly({
+    required String auditedHead,
+    required String auditedBase,
+    required String head,
+    required String base,
+    String? workingDirectory,
+  }) => const MergeOnlyProof().verify(
+    auditedHead: auditedHead,
+    auditedBase: auditedBase,
+    head: head,
+    base: base,
+    workingDirectory: workingDirectory,
+  );
+
+  static Future<ProcessResult> _carryOverStateGit(
+    List<String> args, {
+    String? workingDirectory,
+  }) async {
+    final result = await runProofGit(args, workingDirectory: workingDirectory);
+    return ProcessResult(
+      result.pid,
+      result.exitCode,
+      utf8.decode(latin1.encode(result.stdout as String)),
+      utf8.decode(latin1.encode(result.stderr as String), allowMalformed: true),
+    );
+  }
 
   static DateTime _defaultClock() => DateTime.now();
   static const _zeroSha = '0000000000000000000000000000000000000000';
@@ -784,8 +827,29 @@ class HighRiskReadinessEvaluator {
     required Map<String, dynamic> evidence,
     required PullRequestContext context,
     String? workingDirectory,
-  }) async {
+  }) {
+    if (evidence['schema_version'] ==
+            HighRiskReadinessResult.carryOverSchemaVersion &&
+        evidence['audit_carry_over'] != null &&
+        identical(repositoryState, const GitRepositoryStateReader())) {
+      return HighRiskReadinessEvaluator(
+        repositoryState: const GitRepositoryStateReader(
+          gitRunner: _carryOverStateGit,
+        ),
+        clock: clock,
+        mergeOnlyProver: mergeOnlyProver,
+      )._evaluate(evidence, context, workingDirectory);
+    }
+    return _evaluate(evidence, context, workingDirectory);
+  }
+
+  Future<HighRiskReadinessResult> _evaluate(
+    Map<String, dynamic> evidence,
+    PullRequestContext context,
+    String? workingDirectory,
+  ) async {
     final evaluatedAt = clock().toUtc();
+    MergeOnlyProofResult? auditCarryOver;
     final shapeError = _validateShape(evidence);
     final contextError = _validateContext(context);
     final outputEvidence = _safeOutputEvidence(
@@ -803,6 +867,7 @@ class HighRiskReadinessEvaluator {
       evidence: outputEvidence,
       evaluatedAt: evaluatedAt,
       changedFiles: changedFiles,
+      auditCarryOver: auditCarryOver,
       decision: ReadinessDecision.rejected,
       failureClassification: failure,
       message: message,
@@ -1023,17 +1088,29 @@ class HighRiskReadinessEvaluator {
         changedFiles: changedFiles,
       );
     }
-    if (audit['audit_head_sha'] != context.headSha) {
+    final carry = evidence['audit_carry_over'] != null;
+    final auditedHead = audit['audit_head_sha'] as String;
+    final auditedBase = audit['audit_base_sha'] as String;
+    if (!carry) {
+      if (auditedHead != context.headSha) {
+        return reject(
+          ReadinessFailureClassification.headMismatch,
+          'The audit is not bound to the exact PR head.',
+          changedFiles: changedFiles,
+        );
+      }
+      if (auditedBase != context.baseSha) {
+        return reject(
+          ReadinessFailureClassification.baseMismatch,
+          'The audit is not bound to the exact PR base.',
+          changedFiles: changedFiles,
+        );
+      }
+    } else if (auditedHead == context.headSha &&
+        auditedBase == context.baseSha) {
       return reject(
-        ReadinessFailureClassification.headMismatch,
-        'The audit is not bound to the exact PR head.',
-        changedFiles: changedFiles,
-      );
-    }
-    if (audit['audit_base_sha'] != context.baseSha) {
-      return reject(
-        ReadinessFailureClassification.baseMismatch,
-        'The audit is not bound to the exact PR base.',
+        ReadinessFailureClassification.schemaViolation,
+        'An audit already at the exact PR pair must use null audit_carry_over.',
         changedFiles: changedFiles,
       );
     }
@@ -1057,6 +1134,33 @@ class HighRiskReadinessEvaluator {
         'Known PR-caused P1 regressions remain.',
         changedFiles: changedFiles,
       );
+    }
+
+    if (carry) {
+      final MergeOnlyProofResult proof;
+      try {
+        proof = await mergeOnlyProver(
+          auditedHead: auditedHead,
+          auditedBase: auditedBase,
+          head: context.headSha,
+          base: context.baseSha,
+          workingDirectory: workingDirectory,
+        );
+      } on Object {
+        return reject(
+          ReadinessFailureClassification.auditCarryOverRejected,
+          'gitExecutionError: Git could not verify the audit carry-over.',
+          changedFiles: changedFiles,
+        );
+      }
+      if (!proof.accepted) {
+        return reject(
+          ReadinessFailureClassification.auditCarryOverRejected,
+          proof.message ?? 'Audit carry-over failed at ${proof.failure?.id}.',
+          changedFiles: changedFiles,
+        );
+      }
+      auditCarryOver = proof;
     }
 
     final changedByPath = <String, RepositoryChange>{
@@ -1286,6 +1390,7 @@ class HighRiskReadinessEvaluator {
       evidence: outputEvidence,
       evaluatedAt: evaluatedAt,
       changedFiles: changedFiles,
+      auditCarryOver: auditCarryOver,
       decision: ReadinessDecision.unverifiedPrerequisites,
       failureClassification:
           ReadinessFailureClassification.externalPrerequisitesUnavailable,
@@ -2199,12 +2304,27 @@ class HighRiskReadinessEvaluator {
   }
 
   static String? _validateShape(Map<String, dynamic> evidence) {
+    final version = evidence['schema_version'];
+    final supportsCarryOver =
+        version == HighRiskReadinessResult.carryOverSchemaVersion;
     if (evidence['schema'] != HighRiskReadinessResult.schema ||
-        evidence['schema_version'] != HighRiskReadinessResult.schemaVersion) {
+        (version != HighRiskReadinessResult.schemaVersion &&
+            !supportsCarryOver)) {
       return 'Unsupported evidence schema or schema_version; historical v1 evidence must be reviewed and reissued as v2.';
     }
-    final rootError = _exactKeys(evidence, _rootKeys, 'evidence');
+    final rootError = _exactKeys(
+      evidence,
+      supportsCarryOver ? {..._rootKeys, 'audit_carry_over'} : _rootKeys,
+      'evidence',
+    );
     if (rootError != null) return rootError;
+    final carry = evidence['audit_carry_over'];
+    if (carry != null &&
+        (carry is! Map<String, dynamic> ||
+            carry.length != 1 ||
+            carry['kind'] != 'merge-only')) {
+      return 'audit_carry_over must be null or an object containing only kind: merge-only.';
+    }
     if (!_isUtcTimestamp(evidence['timestamp'])) {
       return 'timestamp must be a valid RFC 3339 UTC string.';
     }
@@ -2367,6 +2487,7 @@ class HighRiskReadinessEvaluator {
         (evidence['required_matrix_row_ids'] as List<dynamic>).isNotEmpty ||
         (evidence['matrix_row_evidence'] as Map<String, dynamic>).isNotEmpty ||
         evidence['independent_audit'] != null ||
+        evidence['audit_carry_over'] != null ||
         evidence['structured_output_evidence'] != null ||
         (evidence['affected_test_paths'] as List<dynamic>).isNotEmpty ||
         (evidence['test_evidence'] is Map &&
@@ -2402,7 +2523,10 @@ class HighRiskReadinessEvaluator {
     Object? safe(String key, Object? fallback) => evidence[key] ?? fallback;
     return <String, Object?>{
       'schema': HighRiskReadinessResult.schema,
-      'schema_version': HighRiskReadinessResult.schemaVersion,
+      'schema_version': evidence['schema_version'],
+      if (evidence['schema_version'] ==
+          HighRiskReadinessResult.carryOverSchemaVersion)
+        'audit_carry_over': evidence['audit_carry_over'],
       'test_evidence': evidence['test_evidence'],
       'timestamp': _isUtcTimestamp(evidence['timestamp'])
           ? evidence['timestamp']
@@ -2692,9 +2816,5 @@ Future<void> main(List<String> args) async {
     ),
   );
   stdout.writeln(result.toFormattedJson());
-  exitCode = switch (result.decision) {
-    ReadinessDecision.standardRiskDiagnostic => 0,
-    ReadinessDecision.rejected => 1,
-    ReadinessDecision.unverifiedPrerequisites => 2,
-  };
+  exitCode = result.exitStatus;
 }
