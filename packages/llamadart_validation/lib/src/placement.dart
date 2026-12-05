@@ -647,6 +647,13 @@ Map<String, dynamic> _inspectNpu(
         record['recovery'],
       ],
       'C10.stop' => [record['control'], record['stopped'], record['recovery']],
+      // Early cancellation can leave the previous turn's placement visible.
+      'C08.cancel.early' when usesPlacement => [
+        switch (record['uncancelled_control']) {
+          final Map control && {'cancel_requested': false} => control,
+          _ => null,
+        },
+      ],
       'C12.guards' || 'C08.cancel.early' => [record['recovery']],
       'C05.thinking' => [
         for (var i = 0; i < 2; i++)
