@@ -11,6 +11,10 @@ description: >-
 
 ## Guidelines
 
+- For the Apertus v1.5 template use `ToolChoice.required` when a call is
+  mandatory, and set `parallelToolCalls: true` to permit multiple calls in
+  one reply. A complete tool array can end before its `<|tools_suffix|>` token.
+
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected
   `reply.partialToolCalls` hold raw named-call diagnostics from an unfinished
   envelope, in order. `function.arguments` preserves exact Python/JSON text,
@@ -197,6 +201,11 @@ description: >-
 - LFM3 replays ordinary tool results inside `<tool_response>`. Dart does not
   support its deferred tool definitions (`defer_loading`) or
   references (`tool_reference`).
+- Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
+  Auto scans for the invoke token and required mode needs a declared function.
+  Return ordinary text or JSON results in `LlamaToolResultContent.result`.
+  Typed tool-result content and the upstream `reasoning_format: none` output
+  mode are unavailable in Dart.
 - Ling 3.0 (Bailing V3) replies parse as in llama-server: a `<tool_call>` ends
   a forced-open thought, a call is `<tool_call>name` with `<arg_key>` and
   `<arg_value>` pairs (a string value up to `</arg_value>`, any other JSON), and

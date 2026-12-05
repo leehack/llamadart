@@ -223,6 +223,10 @@ and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
 `libedgetpu_litert.so`. A guard against known-bad pairings is tracked in
 [#2555](https://github.com/leehack/llamadart/issues/2555).
 
+Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. Native CPU, Metal
+and Web real-model results are pending. See the
+[model families guide](../getting-started/model-families).
+
 ## Features by runtime
 
 | Feature | Native llama.cpp | WebGPU | Native LiteRT-LM | LiteRT-LM Web |

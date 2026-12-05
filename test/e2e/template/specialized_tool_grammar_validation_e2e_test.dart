@@ -37,7 +37,9 @@ import 'package:llamadart/src/core/template/handlers/hunyuan_v3_handler.dart';
 import 'package:llamadart/src/core/template/handlers/llama_cpp_specialized_handlers.dart';
 import 'package:test/test.dart';
 
+import '../../support/apertus15_fixture.dart';
 import '../../support/forced_open_required_calls.dart';
+import '../../support/inkling_upstream.dart';
 import '../../support/litert_qwen_content_fixture.dart';
 import '../../support/llama_cpp_grammar_load.dart';
 import '../../support/pydantic_audit_schemas.dart';
@@ -59,6 +61,55 @@ void main() {
     );
     expect(File(validator).existsSync(), isTrue);
   });
+
+  test('compiled Inkling grammars match the v1.1.1 validator', () {
+    for (final MapEntry(key: version, value: oracle)
+        in inklingUpstreamVersions.entries) {
+      final source = inklingTemplate(version);
+      for (final MapEntry(key: mode, value: expected)
+          in (oracle['modes'] as Map<String, dynamic>).entries) {
+        final cases = expected['grammarCases'] as List<dynamic>?;
+        if (cases == null) continue;
+        final result = renderInkling(source, mode);
+        expect(result.grammarLazy, isFalse);
+        _expectGrammar(
+          validator,
+          result.grammar!,
+          valid: [
+            for (final row in cases)
+              if (row['accepted'] == true) row['input'] as String,
+          ],
+          invalid: [
+            for (final row in cases)
+              if (row['accepted'] == false) row['input'] as String,
+          ],
+        );
+      }
+    }
+  });
+
+  for (final MapEntry(key: label, value: request)
+      in apertus15Requests.entries) {
+    final cases = (request['grammar_cases'] as List?)
+        ?.cast<Map<String, dynamic>>();
+    if (cases == null) continue;
+    test('Apertus v1.5 $label compiles and matches upstream', () {
+      final result = renderApertus15(label);
+      expect(result.grammarLazy, request['grammar_lazy']);
+      _expectGrammar(
+        validator,
+        result.grammar!,
+        valid: [
+          for (final row in cases)
+            if (row['accepts'] == true) row['output'] as String,
+        ],
+        invalid: [
+          for (final row in cases)
+            if (row['accepts'] == false) row['output'] as String,
+        ],
+      );
+    });
+  }
 
   test('negative maximum grammars reject leading-zero JSON integers', () {
     for (final bounds in <Map<String, dynamic>>[

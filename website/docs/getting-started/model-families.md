@@ -82,6 +82,11 @@ Key format-specific behavior and exceptions:
   `<think>`, Gemma 4's thought channel, or Mistral's `[THINK]`, the parser
   returns reasoning separately from the reply. See
   [Text generation and streaming](../guides/generation-and-streaming).
+- **Apertus v1.5:** The `apertus15` format is template-tested against llama.cpp
+  v1.1.1 for text, reasoning, tool calls, and JSON responses. Text GGUF
+  conversion and device execution are tracked in
+  [#2581](https://github.com/leehack/llamadart/issues/2581). Image, audio,
+  and Web execution have separate qualification requirements.
 - **Qwen3.5 `.litertlm` bundles:** These bundles render their own embedded chat
   template ([#1134](https://github.com/leehack/llamadart/issues/1134)), so
   `ModelParams.chatTemplate` is ignored for them. The `Qwen3.5-0.8B_int8`,
@@ -92,6 +97,11 @@ Key format-specific behavior and exceptions:
   `enable_thinking` but needs LiteRT-LM 0.20.0 or later, so it fails on the
   pinned 0.19.1 runtime. Use GGUF for Qwen3.5 thinking; Qwen3 and Gemma 4
   `.litertlm` bundles support thinking.
+
+Inkling 1 and 2 have template fixtures for text, thinking and tool calling.
+Inkling 2 user-image prompt layout also has upstream parity fixtures. See
+the [multimodal guide](../guides/multimodal#inkling-2) for projector pairing.
+Real-model and backend qualification is pending.
 
 ## Vision and audio
 

@@ -20,6 +20,10 @@ that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/integration/core/engine/xml_parallel_tool_calls_upstream_test.dart` read live
 here, so those tests run on a clean checkout with no network.
 
+`swiss-ai-Apertus-v1.5.jinja` is copied verbatim from llama.cpp v1.1.1
+(`1579b02545274244eb159d204218d8dfab37baf0`). Its prompt, parser, and grammar
+fixtures are documented in [Apertus v1.5 upstream evidence](../apertus15_upstream.md).
+
 `inclusionai-ling-3.0-flash.jinja` is copied from llama.cpp `v0.9.0`
 (`cd959bae9`), the native pin, because the ref above predates it; it is not in
 the release tarball the detection test downloads.
@@ -31,6 +35,10 @@ both open the thought whatever the thinking flag.
 `LFM3.jinja` is copied from llama.cpp `v1.1.1` (`1579b025`), and is
 identical at the admitted native revision `17152752`. Its upstream MIT
 notice is in `LFM3.LICENSE`.
+
+`thinkingmachines-Inkling.jinja` and `thinkingmachines-Inkling-2-Small.jinja`
+are copied verbatim from [llama.cpp v1.1.1](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0/models/templates).
+Their [Inkling prompt and reply fixtures](../inkling_upstream.md) use that version.
 
 `test/integration/core/template/llama_cpp_template_detection_integration_test.dart`
 needs the full set and only reads it from `LLAMA_CPP_TEMPLATES_DIR`, defaulting to

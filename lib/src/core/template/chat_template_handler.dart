@@ -165,6 +165,15 @@ abstract class ChatTemplateHandler {
   /// for Hermes, `[TOOL_CALLS]` prefix for Mistral).
   String? buildGrammar(List<ToolDefinition>? tools);
 
+  /// Builds a format-specific eager response grammar, or uses the engine's
+  /// default JSON Schema grammar when this returns null.
+  String? buildResponseFormatGrammar(
+    Map<String, dynamic> responseSchema, {
+    required bool enableThinking,
+    required bool thinkingForcedOpen,
+    required String prompt,
+  }) => null;
+
   /// Returns [grammar], or for a [ToolChoice.required] request in [metadata]
   /// after a forced-open thought, [grammar] preceded by that thought and its
   /// [thinkingEndTag], so the parse finds the calls outside it.
@@ -201,6 +210,10 @@ abstract class ChatTemplateHandler {
       if (templateNow != null) 'strftime_now': strftimeNow(templateNow),
     });
   }
+
+  /// Whether this handler needs the original media parts even for a
+  /// string-only template.
+  bool get handlesMultimodalRendering => false;
 
   /// Renders a request that carries media for a template that reads both
   /// string and typed content.

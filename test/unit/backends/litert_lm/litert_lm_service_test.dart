@@ -4616,6 +4616,85 @@ void main() {
       expect(records.single.error, same(gpuError));
     }
 
+    group('Android platform default', () {
+      setUp(() {
+        debugLiteRtLmIsAndroidOverride = true;
+        debugLiteRtLmAbiOverride = Abi.androidArm64;
+      });
+
+      tearDown(() {
+        debugLiteRtLmIsAndroidOverride = null;
+        debugLiteRtLmAbiOverride = null;
+      });
+
+      test('auto retries a failed GPU engine on CPU and reports it', () async {
+        const params = LiteRtLmModelParams(
+          device: ComputeDevice.auto,
+          numberOfThreads: 4,
+          prefillChunkSize: 128,
+        );
+        final error = LiteRtLmEngineCreateError('delegate init failed');
+        final gpu = _FakeLiteRtLmRuntimeClient(initializeError: error);
+        final cpu = _FakeLiteRtLmRuntimeClient();
+        final clients = [gpu, cpu];
+        var attempts = 0;
+        final service = LiteRtLmService(
+          clientFactory: () => clients[attempts++],
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        expect(service.getLoadReport(context)!.device, ComputeDevice.gpu);
+        await service.tokenize(model, 'hi', true);
+
+        expect(attempts, 2);
+        expect(gpu.lastBackend, liteRtLmGpuBackend);
+        expect(gpu.lastNumberOfThreads, isNull);
+        expect(gpu.lastPrefillChunkSize, isNull);
+        expect(cpu.lastBackend, liteRtLmCpuBackend);
+        expect(cpu.lastNumberOfThreads, 4);
+        expect(cpu.lastPrefillChunkSize, 128);
+        final report = service.getLoadReport(context)!;
+        expect(report.requestedDevice, ComputeDevice.auto);
+        expect(report.device, ComputeDevice.cpu);
+        expect(report.isProvisional, isFalse);
+        expect(report.adjustments.map((adjustment) => adjustment.kind), [
+          api.LlamaLoadAdjustmentKind.gpuEngineFallback,
+        ]);
+        expectOneFallbackWarning(error);
+      });
+
+      test('explicit CPU skips GPU and forwards CPU tuning', () async {
+        const params = LiteRtLmModelParams(
+          device: ComputeDevice.cpu,
+          numberOfThreads: 4,
+          prefillChunkSize: 128,
+        );
+        final client = _FakeLiteRtLmRuntimeClient();
+        final service = LiteRtLmService(
+          clientFactory: () => client,
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        await service.tokenize(model, 'hi', true);
+
+        expect(client.lastBackend, liteRtLmCpuBackend);
+        expect(client.lastNumberOfThreads, 4);
+        expect(client.lastPrefillChunkSize, 128);
+        final report = service.getLoadReport(context)!;
+        expect(report.requestedDevice, ComputeDevice.cpu);
+        expect(report.device, ComputeDevice.cpu);
+        expect(report.threads, 4);
+        expect(report.adjustments, isEmpty);
+        expect(records, isEmpty);
+      });
+    });
+
     test('explicit GPU ignores the LiteRT-LM thread count', () async {
       if (skipWithoutGpu()) return;
       const params = ModelParams(device: ComputeDevice.gpu, numberOfThreads: 4);

@@ -191,6 +191,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Android emits one update per rounded download percentage', (
+    tester,
+  ) async {
+    const channel = MethodChannel('llamadart_studio/model_downloads');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <Object?>[];
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'setActive');
+      calls.add(call.arguments);
+      return null;
+    });
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    void emit(ControllableDownloadStoragePort storage, int bytes) {
+      storage.emitProgress(
+        StudioModelDownloadProgress(
+          modelId: 'active-model',
+          stage: ModelDownloadTaskStage.downloading,
+          receivedBytes: bytes,
+          totalBytes: 10000,
+          userInitiated: true,
+        ),
+      );
+    }
+
+    final storage = ControllableDownloadStoragePort();
+    final deps = await buildTestDeps(isMobile: true, storagePort: storage);
+    addTearDown(deps.dispose);
+    await _mountShell(tester, deps);
+    for (final bytes in [2490, 2500, 2549]) {
+      emit(storage, bytes);
+      await tester.pump();
+    }
+
+    final replacement = ControllableDownloadStoragePort();
+    final replacementDeps = await buildTestDeps(
+      isMobile: true,
+      storagePort: replacement,
+    );
+    addTearDown(replacementDeps.dispose);
+    emit(replacement, 2549);
+    await tester.pump();
+    await _mountShell(tester, replacementDeps);
+
+    for (final bytes in [2550, 2599]) {
+      emit(replacement, bytes);
+      await tester.pump();
+    }
+    expect(calls, [
+      _activity(true, 1, percent: 25, hasDownloadingTransfer: true),
+      _activity(true, 1, percent: 26, hasDownloadingTransfer: true),
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('non-Android Studio sends no download channel calls', (
     tester,
   ) async {

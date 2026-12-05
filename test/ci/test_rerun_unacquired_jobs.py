@@ -13,6 +13,8 @@ spec.loader.exec_module(rerun)
 
 PR_RUN = 47073124809
 MAIN_MACOS_RUN = 47121629281
+BUNDLE_RUN_ID = 47305830451
+BUNDLE_WORKFLOW = 'validation_bundles.yml'
 PR_HEAD = '97d487df974bcbaa1e0a83d72226c109de3462a8'
 PR_AGGREGATE = 'Test Linux & Web (with Coverage)'
 MAC_AGGREGATE = 'Main macOS result'
@@ -56,6 +58,131 @@ MAC_STARVED = [
 ]
 MAC_JOBS = [*MAC_STARVED, aggregate(144323433876, MAC_AGGREGATE)]
 MAC_ANNOTATIONS = {entry['id']: [ACQUISITION] for entry in MAC_STARVED}
+
+BUNDLE_RUN = run(
+    BUNDLE_RUN_ID, BUNDLE_WORKFLOW, 'push', head_branch='release/0.25.x',
+    head_sha='2342b9553a1ad1da00ae7ab1fbdb217f33000b93', pull_requests=[],
+)
+BUNDLE_STARVED = job(144948607809, 'Desktop macos-15')
+BUNDLE_ANDROID = job(144948607701, 'App android', 'success')
+BUNDLE_JOBS = [
+    job(144948459920, 'Select affected bundle targets', 'success'),
+    BUNDLE_ANDROID,
+    job(144948607758, 'Desktop windows-2022', 'success'),
+    job(144948607796, 'App web', 'success'),
+    BUNDLE_STARVED,
+    job(144948607852, 'Desktop ubuntu-24.04', 'success'),
+    job(144948607861, 'App ios-inputs', 'success'),
+    aggregate(144956792362, 'Validation bundle result'),
+]
+
+
+class ValidationBundleApiTest(unittest.TestCase):
+    def setUp(self):
+        self.run_path = f'/actions/runs/{BUNDLE_RUN_ID}'
+        self.jobs_path = f'{self.run_path}/attempts/1/jobs?per_page=100&page=1'
+        self.annotations_path = (
+            f"/check-runs/{BUNDLE_STARVED['id']}/annotations?per_page=100&page=1"
+        )
+        self.responses = {
+            self.run_path: BUNDLE_RUN,
+            self.jobs_path: {'total_count': len(BUNDLE_JOBS), 'jobs': BUNDLE_JOBS},
+            self.annotations_path: [{'message': ACQUISITION}],
+        }
+        self.api = Mock(side_effect=lambda path: self.responses[path])
+        self.post = Mock()
+
+    def evaluate(self, *, dry_run=False):
+        return rerun.evaluate(self.api, self.post, BUNDLE_RUN_ID, 1, dry_run=dry_run)
+
+    def use_pr_run(self):
+        self.responses[self.run_path] = run(BUNDLE_RUN_ID, BUNDLE_WORKFLOW)
+        self.responses['/pulls/2619'] = PR_OPEN
+        self.newest_path = (
+            f'/actions/workflows/{BUNDLE_WORKFLOW}/runs?head_sha={PR_HEAD}'
+            '&event=pull_request&per_page=1'
+        )
+        self.responses[self.newest_path] = {'workflow_runs': [{'id': BUNDLE_RUN_ID}]}
+
+    def test_historical_release_starvation_retries_only_failed_jobs(self):
+        self.assertEqual(self.evaluate(dry_run=True), 'RERUN')
+        self.post.assert_not_called()
+        self.assertEqual(self.evaluate(), 'RERUN')
+        self.post.assert_called_once_with(f'{self.run_path}/rerun-failed-jobs')
+
+    def test_main_push_can_retry(self):
+        self.responses[self.run_path] = {**BUNDLE_RUN, 'head_branch': 'main'}
+        self.assertEqual(self.evaluate(), 'RERUN')
+        self.post.assert_called_once_with(f'{self.run_path}/rerun-failed-jobs')
+
+    def test_dispatch_and_schedule_are_ineligible(self):
+        for event in ('workflow_dispatch', 'schedule'):
+            with self.subTest(event=event):
+                self.responses[self.run_path] = {**BUNDLE_RUN, 'event': event}
+                self.assertEqual(self.evaluate(), 'SKIP: workflow or event is ineligible')
+        self.post.assert_not_called()
+
+    def test_pushes_outside_main_and_patch_branches_are_ineligible(self):
+        branches = ('topic', 'release/0.25', 'release/0.25.1', 'release/0.25.x/topic', None)
+        for branch in branches:
+            with self.subTest(branch=branch):
+                self.responses[self.run_path] = {**BUNDLE_RUN, 'head_branch': branch}
+                self.assertEqual(
+                    self.evaluate(),
+                    'SKIP: Validation bundles push is outside main or a patch release branch',
+                )
+        self.post.assert_not_called()
+
+    def test_real_desktop_or_mixed_android_failure_blocks_rerun(self):
+        for failing_job in (BUNDLE_STARVED, BUNDLE_ANDROID):
+            with self.subTest(job=failing_job['name']):
+                failure = {
+                    **failing_job, 'conclusion': 'failure', 'steps': [{}],
+                    'runner_id': 1000178386, 'runner_name': 'hosted',
+                }
+                jobs = [failure if entry == failing_job else entry for entry in BUNDLE_JOBS]
+                self.responses[self.jobs_path] = {'total_count': len(jobs), 'jobs': jobs}
+                self.assertEqual(self.evaluate(), 'SKIP: unrelated unsuccessful job')
+        self.post.assert_not_called()
+
+    def test_cancelled_bundle_job_requires_acquisition_annotation(self):
+        self.responses[self.annotations_path] = [{'message': 'Cancelled by concurrency'}]
+        self.assertEqual(self.evaluate(), 'SKIP: unrelated unsuccessful job')
+        self.post.assert_not_called()
+
+    def test_acquisition_annotation_cannot_override_steps_or_runner(self):
+        for fields in ({'steps': [{}]}, {'runner_id': 1000178386}):
+            with self.subTest(fields=fields):
+                changed = {**BUNDLE_STARVED, **fields}
+                jobs = [changed if entry == BUNDLE_STARVED else entry for entry in BUNDLE_JOBS]
+                self.responses[self.jobs_path] = {'total_count': len(jobs), 'jobs': jobs}
+                self.assertEqual(self.evaluate(), 'SKIP: unrelated unsuccessful job')
+        self.post.assert_not_called()
+
+    def test_current_open_pr_can_retry(self):
+        self.use_pr_run()
+        self.assertEqual(self.evaluate(), 'RERUN')
+        self.post.assert_called_once_with(f'{self.run_path}/rerun-failed-jobs')
+
+    def test_pr_eligibility_is_checked_before_and_after_initial_decision(self):
+        self.use_pr_run()
+        wrong_head = {**PR_OPEN, 'head': {'sha': 'b' * 40}}
+        newer_run = {'workflow_runs': [{'id': BUNDLE_RUN_ID + 1}]}
+        cases = (
+            ('/pulls/2619', {**PR_OPEN, 'state': 'closed'}, 'PR is not open on the run head'),
+            ('/pulls/2619', wrong_head, 'PR is not open on the run head'),
+            (self.newest_path, newer_run, 'CI run is superseded'),
+        )
+        for path, ineligible, reason in cases:
+            for recheck in (False, True):
+                with self.subTest(reason=reason, recheck=recheck, response=ineligible):
+                    responses = iter([self.responses[path], ineligible] if recheck else [ineligible])
+                    def get(key):
+                        return next(responses) if key == path else self.responses[key]
+
+                    self.api.side_effect = get
+                    self.assertEqual(self.evaluate(), f'SKIP: {reason}')
+        self.post.assert_not_called()
 
 
 class DecisionTest(unittest.TestCase):

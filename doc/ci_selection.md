@@ -39,9 +39,10 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | DartPad GGUF example (non-Markdown files under `example/dartpad_gguf/`) | Root static checks, Example Package Tests (VM and Chrome), and Markdown Tests | None |
 | Basic App, Laya Command Bar, Laya Tetris, llamadart CLI, llamadart Server, TUI Coding Agent | Root static checks, Example Package Tests and Markdown Tests. Basic App files imported or read by root suites also select Linux VM and those suites' Chrome or native lanes, including the smoke YAML and native C++ reference | None |
 | Training notebook (`example/training_notebook/`) | Root static checks including the package archive, and Markdown Tests | None |
-| Root `test/**` (extant Linux-only leaf suite on PR vs host-sensitive suite, helper/fixture, deleted/unknown, or push) | Static, all Linux VM tests, Chrome and Windows host tests; Mac native shards only when `test_shards.dart hosts-json` reports host-relevant or on helper/fixture/push/probe-failure; shared fixtures/helpers also run Studio, `studio-macos` and Apple cache | None |
+| Root `test/**` (extant Linux-only leaf suite on PR vs host-sensitive suite, helper/fixture, deleted/unknown, or push) | Static, all Linux VM tests, Chrome and Windows host tests; Mac native shards only when `test_shards.dart hosts-json` reports host-relevant or on helper/fixture/push/probe-failure; shared fixtures/helpers also run Studio, plus `studio-macos` and Apple cache except on a PR into `main` | None |
 | Browser backend trees (`lib/src/backends/web/**`, `lib/src/backends/webgpu/**`) | Non-Mac full graph (Linux, Chrome, Windows native, Ubuntu Studio, Web Chat, Genkit, Model Store, examples) with zero Mac allocations | Linux desktop, Web and iOS inputs on PRs. Windows desktop and Android also run on pushes. |
 | Root runtime/hooks/dependencies, unclassified example inputs, conditional backend entrypoints | Full behavioral graph | All targets; a PR defers Windows and macOS desktops and Android unless it changes their build inputs (`.flutter-version` included for both desktops) |
+| `lib/**` other than `lib/src/hook/` on a PR into `main` | Full behavioral graph including Mac native shards, without Companion Packages (macOS) or `studio-macos`. [Main macOS CI](#main-macos-ci) runs those after merge | As above |
 | Workflow/selector or unclassified paths | Full graph including synthetic artifact transport (workflows/selector) | All targets; a PR defers `windows-2022`, `macos-15` and `android` unless it changes their build inputs (`validation_bundles.yml`, `select_jobs.py`, `hook/`, `lib/src/hook/`, `pubspec.*`, `.flutter-version` for `windows-2022` and `macos-15`, `tool/testing/validation*`, or compiled `packages/llamadart_validation/`) |
 | Missing, empty or invalid diff; explicit manual bundle run | Full fallback | All targets |
 
@@ -231,21 +232,23 @@ On `main`, the dedicated macOS workflow selects from the cumulative range
 since its last successful run. The ordinary push workflows keep incremental
 selection for Linux, Windows, Web and app bundles.
 
-**Cancelled hosted jobs.** Rerun unacquired CI jobs evaluates failed `CI`
-and `Main macOS CI` attempts. It requests a failed-jobs rerun only when at
-least one cancelled job has no runner or steps and its check annotation
-confirms GitHub could not acquire a runner. The unsuccessful jobs must be
-confirmed acquisition failures or the failed aggregate for that workflow.
-Timeouts, test failures and manually dispatched CI are ineligible. Attempts
-1–3 can request a retry. The current attempt must belong to the newest
-CI run for an open PR's current head, or to the newest Main macOS CI
-run on `main`, where applicable.
+**Cancelled hosted jobs.** Rerun unacquired CI jobs evaluates failed `CI`,
+`Main macOS CI` and `Validation bundles` attempts. It requests a failed-jobs
+rerun only when at least one cancelled job has no runner or steps and its check
+annotation confirms GitHub could not acquire a runner. The unsuccessful jobs
+must be confirmed acquisition failures or the failed workflow aggregate.
+Timeouts, test failures and manual dispatches of target workflows are ineligible.
+Attempts 1–3 can request a retry. A PR attempt must belong to the newest run of
+its workflow for an open PR's current head. Main macOS CI requires the newest
+run on `main`. Validation bundles retries `pull_request` runs and `push` runs
+on `main` or `release/M.m.x`. Each eligible push is evaluated for its own commit.
 
 Dispatch the rerun workflow on `main` with `run_id`, `attempt` and
 `dry_run=true` to inspect its decision. For manual triage, check runner
 assignment, steps and `gh api repos/leehack/llamadart/check-runs/<job-id>/annotations`.
-If a confirmed acquisition failure is still current and automatic retries
-are exhausted, rerun failed jobs after capacity returns.
+For a historical run or one that exhausted its automatic retries, confirm runner
+acquisition was the only root failure, then run `gh run rerun <run-id> --failed`
+after capacity returns.
 
 Linux VM and Chrome run every root test file; macOS and Windows run only the
 host tests described under "Host OS lanes". `tool/ci/test_shards.dart` lists
@@ -314,7 +317,8 @@ The lane runs model-free VM tests with isolated temporary directories. The dedic
 `studio-macos` job runs on `macos-15` and checks native lifecycle and accessibility
 regressions against the SPM Flutter framework when `studio-macos` is true (all
 non-packaging Studio inputs, companions, root fixtures/helpers, and shared/full
-changes; exempting `packages/llamadart_studio/{web,windows,linux}/`).
+changes; exempting `packages/llamadart_studio/{web,windows,linux}/`, and root
+library and test helper changes on a PR into `main`).
 
 Full CI uses four macOS jobs: two native shards, Companion Packages, and
 the Studio macOS job. Validation bundles have their own target selection.
@@ -378,7 +382,19 @@ including pushes that GitHub does not turn into workflow runs.
 The ordinary `main` push workflows use their own push diff for the remaining
 jobs. Chat deployment waits for the core non-macOS result and its Web Chat
 artifact. PRs, ordinary manual runs, and release-branch pushes still use
-their existing macOS selection and check names.
+their existing macOS selection and check names, except that a PR into `main`
+leaves to this lane the macOS checks that root library and root test helper
+changes cannot reach before merge. Companions and the process memory probe
+import no root library code, the Studio macOS tests reach it only through
+Studio with fake engines, and the Apple cache check exercises the hook, not
+library behavior. Library code can behave differently on macOS, so every
+`lib/` change keeps the Mac native shards. `lib/src/hook/`, root `hook/`,
+`pubspec.*`, workflows, the selector, Apple, companion, Studio, chat app and
+unclassified paths keep their full PR selection. A PR into a release branch
+keeps the full selection, and the release-branch push runs it again. CI does
+not rerun when a PR is retargeted (`edited` is not a trigger), so a PR moved
+from `main` to a release branch keeps its deferred selection until a push,
+reopen or label change reselects.
 
 ## Host OS lanes
 

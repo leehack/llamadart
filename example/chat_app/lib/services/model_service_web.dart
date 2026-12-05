@@ -301,11 +301,11 @@ class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
     List<RemoteModelAssetSource> sources,
     Future<T> Function(_CacheLookup lookup) scan,
   ) async {
-    final cache =
-        sources.any((source) => _persistentCacheUrl(source.url) != null)
-        ? await _openModelCache()
-        : null;
-    final bridge = cache != null && await _awaitBridgeReady()
+    final hasCacheableSource = sources.any(
+      (source) => _persistentCacheUrl(source.url) != null,
+    );
+    final cache = hasCacheableSource ? await _openModelCache() : null;
+    final bridge = hasCacheableSource && await _awaitBridgeReady()
         ? _tryCreateBridge()
         : null;
     try {
@@ -387,7 +387,7 @@ class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
     required _BrowserCache? cache,
   }) async {
     if (url == null) return false;
-    if (bridge == null || cache == null) return null;
+    if (bridge == null) return null;
 
     try {
       final capability = _WebModelCacheBridge.supportsModelCacheQuery;
@@ -401,6 +401,7 @@ class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
         return hit.isA<JSBoolean>() ? (hit as JSBoolean).toDart : null;
       }
 
+      if (cache == null) return null;
       final response = await cache.match(url).toDart;
       return response != null && response.ok && response.status != 204;
     } catch (_) {
