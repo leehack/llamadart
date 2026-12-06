@@ -335,6 +335,12 @@ class ChatTemplateEngine {
               message.parts.any((part) => part is LlamaToolResultContent),
         );
 
+    // Unless the handler renders media itself, no template gets a media part:
+    // each becomes the media marker in the message text, as llama.cpp renders
+    // it. Templates that also read string content take it through
+    // renderWithMultimodalContent. Templates that read only typed parts (e.g.
+    // SmolVLM's `message['content'][0]['type']`) get it in a text part.
+    // Tool-result media are already marker text in their result.
     final handlesMultimodalRendering = handler.handlesMultimodalRendering;
     final hasMediaParts = effectiveMessages.any(
       (message) => message.parts.any(
@@ -347,6 +353,12 @@ class ChatTemplateEngine {
     if (hasMediaParts &&
         (handlesMultimodalRendering ||
             (caps.supportsTypedContent && caps.supportsStringContent))) {
+      LlamaLogger.instance.debug(
+        handlesMultimodalRendering
+            ? 'ChatTemplateEngine: Using the handler multimodal rendering'
+            : 'ChatTemplateEngine: Using multimodal content format '
+                  'for template that accesses content as list',
+      );
       var rendered = _renderTemplate(
         templateName,
         retryWithToolResultsAsUser: retryWithToolResultsAsUser,
