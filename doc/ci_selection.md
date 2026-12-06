@@ -23,6 +23,8 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Listed tooling inputs read by Linux VM suites, including most LiteRT-LM template sources and the release changelog collector | Root static checks and Linux VM tests | None |
 | Listed shell scripts exercised by POSIX root suites, including the release candidate verifier and Genkit release helpers | Root static checks, Linux VM tests and macOS native shards | None |
 | Listed tooling inputs read by host VM suites, including `tool/litert_lm_templates/gemma4.jinja` and the core and companion release checks | Root static checks, Linux VM tests and macOS and Windows native shards. The shared package stager also runs Genkit. | None |
+| Local E2E runner (`tool/testing/run_local_e2e.dart`) | Root static checks, Linux VM tests, macOS and Windows native shards, and Web Chat Contract | None |
+| Markdown suite inventory (`tool/ci/markdown_test_suites.txt`) | Root static checks, Linux VM tests, macOS and Windows native shards, and Markdown-Free Tests | None |
 | Bridge tag checker | Root static checks, Linux VM tests, Chrome and macOS and Windows native shards | None |
 | Bridge asset fetch script | Bridge tag checker lanes, Web Chat Contract and Example Package Tests | All targets. The existing PR deferrals still apply. |
 | Genkit or Model Store package | Affected package checks and root Linux VM tests | None |
@@ -43,8 +45,8 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Browser backend trees (`lib/src/backends/web/**`, `lib/src/backends/webgpu/**`) | Non-Mac full graph (Linux, Chrome, Windows native, Ubuntu Studio, Web Chat, Genkit, Model Store, examples) with zero Mac allocations | Linux desktop, Web and iOS inputs on PRs. Windows desktop and Android also run on pushes. |
 | Root runtime/hooks/dependencies, unclassified example inputs, conditional backend entrypoints | Full behavioral graph | All targets; a PR defers Windows and macOS desktops and Android unless it changes their build inputs (`.flutter-version` included for both desktops) |
 | `lib/**` other than `lib/src/hook/` on a PR into `main` | Full behavioral graph including Mac native shards, without Companion Packages (macOS) or `studio-macos`. [Main macOS CI](#main-macos-ci) runs those after merge | As above |
-| Workflow/selector or unclassified paths | Full graph including synthetic artifact transport (workflows/selector) | All targets; a PR defers `windows-2022`, `macos-15` and `android` unless it changes their build inputs (`validation_bundles.yml`, `select_jobs.py`, `hook/`, `lib/src/hook/`, `pubspec.*`, `.flutter-version` for `windows-2022` and `macos-15`, `tool/testing/validation*`, or compiled `packages/llamadart_validation/`) |
-| Missing, empty or invalid diff; explicit manual bundle run | Full fallback | All targets |
+| Workflow/selector or unclassified paths | Full behavioral graph. Workflow and action changes also run the synthetic artifact roundtrip. | All targets; a PR defers `windows-2022`, `macos-15` and `android` unless it changes their build inputs (`validation_bundles.yml`, `select_jobs.py`, `hook/`, `lib/src/hook/`, `pubspec.*`, `.flutter-version` for `windows-2022` and `macos-15`, `tool/testing/validation*`, or compiled `packages/llamadart_validation/`) |
+| Missing, empty or invalid diff; explicit manual run | Full fallback including the synthetic artifact roundtrip | All targets |
 
 Selections combine for mixed changes. Version checks already executed by the
 root static job are not duplicated in the docs-only job. Root suites import,
@@ -70,6 +72,13 @@ Web build runs it. Check
 indirect imports, script calls, fixture readers and host shard membership
 before adding a path. Markdown Tests already runs the PR head-update schema
 test, and Analyze runs the Python native-sync suites that read their fixtures.
+The local E2E runner's readers are the Web Chat production smoke, the
+LiteRT-LM smoke workflow (with its own path filter), the test matrix tool,
+and the root suites `run_local_e2e_test.dart`, `test_matrix_test.dart`,
+`litert_lm_tokenizer_fixture_test.dart` and `markdown_test_suites_test.dart`.
+The Markdown inventory guard reads the runner through its evidence digest.
+The chat app LiteRT-LM integration test and the decision-engine Web test cite
+the runner in comments.
 The Jinja source-reading cases run on the VM. Changes to the generated Dart
 templates under `lib/` select the full runtime graph.
 
@@ -96,7 +105,7 @@ both source and destination; deleted paths remain inputs. Git's NUL-delimited
 output preserves whitespace and avoids API file-count limits. Missing history,
 invalid event metadata and malformed inventory fall back to full work. Paths and
 revision inputs are never interpolated into shell code. Changes to the selector
-itself select every lane.
+itself select the full behavioral graph.
 
 The existing `Test Linux & Web (with Coverage)` status now aggregates **all**
 selected core jobs. It runs with `always()` and rejects failed, cancelled,
@@ -468,9 +477,10 @@ cache-transition test, Chrome, Web Chat and prompt-reuse parity. Isolated compan
 consumers, not just package-local tests. No model oracle or coverage threshold
 changed. Build success does not qualify real GPU/NPU/device/model execution.
 
-The synthetic Actions upload/download roundtrip now runs on workflow/selector
-changes; ordinary runtime work retains real failure-diagnostic upload behavior.
-The new workflow contract tests validate the actual selection/aggregate wiring.
+The synthetic Actions upload/download roundtrip runs for workflow or action
+changes and when the change inventory is unavailable or manually overridden.
+Web Chat retains its real failure-diagnostic upload behavior. Workflow contract
+tests validate the selection and aggregate wiring.
 
 Coverage tooling is pinned to **1.16.2**, with the **70%** threshold retained
 and enforced post-merge.

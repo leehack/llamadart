@@ -153,11 +153,29 @@ class SelectionTest(unittest.TestCase):
                         self.assert_narrow_plan(plan, selected_jobs, macos=macos, windows=windows)
                         self.assertEqual(plan['coverage'], not pull_request)
 
+    def test_local_e2e_runner_selects_its_consumers(self):
+        path = 'tool/testing/run_local_e2e.dart'
+        jobs = {'analyze', 'test-linux-coverage', 'test-other-os', 'web-chat-contract'}
+        for pull_request in (True, False):
+            with self.subTest(pull_request=pull_request):
+                plan = ci.select([path], pull_request=pull_request)
+                self.assert_narrow_plan(plan, jobs, macos=True, windows=True)
+                # The root Linux VM shards run markdown_test_suites_test.dart.
+                self.assertTrue(ci.expected_jobs(plan)['test-linux-vm'])
+
+    def test_markdown_suite_inventory_selects_its_consumers(self):
+        path = 'tool/ci/markdown_test_suites.txt'
+        jobs = {'analyze', 'test-linux-coverage', 'test-other-os'}
+        for pull_request in (True, False):
+            with self.subTest(pull_request=pull_request):
+                plan = ci.select([path], pull_request=pull_request)
+                self.assert_narrow_plan(plan, jobs, macos=True, windows=True)
+                self.assertTrue(ci.expected_jobs(plan)['markdown-free-tests'])
+
     def test_tool_workflow_inputs_and_unknown_paths_stay_full(self):
         paths = (
             'tool/prepare_workspace.dart',
             'tool/litert_lm_tokenizer_fixture.dart',
-            'tool/testing/run_local_e2e.dart',
             'tool/testing/llama_cpp_templates.ref',
             'tool/testing/playwright_chat_app_utils.py',
             'tool/testing/serve_static_with_headers.dart',
@@ -233,6 +251,7 @@ class SelectionTest(unittest.TestCase):
         tools = ci.TOOLS_LINUX_VM | ci.TOOLS_MACOS_VM | ci.TOOLS_ALL_HOST_VM
         inputs = {Path(path).name for path in tools if path.startswith('tool/release/')}
         inputs |= {Path(path).name for path in ci.BRIDGE_PIN_INPUTS}
+        inputs.add('run_local_e2e.dart')
         pattern = re.compile(
             rb'(?<![\w.-])(?:' + '|'.join(re.escape(name) for name in sorted(inputs)).encode()
             + rb')(?![\w./+-])',
@@ -253,7 +272,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '02a57ea32415f9ee8193612b2caf057c6285f841732447450113c86420eb7d03',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '5988e2f133693e4607bc059ce2f263d6ee6ecc3be55b2d5ebe99c4c04a07e687',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
@@ -1085,16 +1104,34 @@ class SelectionTest(unittest.TestCase):
         self.assertFalse(expected['test-linux-coverage'])
 
     def test_workflows_select_real_artifact_roundtrip(self):
-        for path in ('.github/workflows/ci.yml', '.github/workflows/validation_bundles.yml',
-                     'tool/ci/select_jobs.py', 'test/ci/test_select_jobs.py'):
-            self.assertTrue(ci.select([path])['jobs']['artifact-contract'])
-        self.assertFalse(ci.select(['lib/llamadart.dart'])['jobs']['artifact-contract'])
+        workflow_paths = (
+            '.github/workflows/ci.yml',
+            '.github/workflows/validation_bundles.yml',
+            '.github/actions/prepare-llama-cpp-templates/action.yml',
+        )
+        selector_paths = (
+            'tool/ci/select_jobs.py',
+            'test/ci/test_select_jobs.py',
+            'tool/ci/test_shard_weights.json',
+        )
+        for pull_request in (True, False):
+            for path in workflow_paths + selector_paths:
+                with self.subTest(path=path, pull_request=pull_request):
+                    plan = ci.select([path], pull_request=pull_request)
+                    self.assertEqual(plan['reasons'], ['workflow or selector change'])
+                    self.assertEqual(plan['jobs']['artifact-contract'], path in workflow_paths)
+            self.assertFalse(
+                ci.select(['lib/llamadart.dart'], pull_request=pull_request)
+                ['jobs']['artifact-contract'],
+            )
 
     def test_workflow_artifact_selection_survives_later_shared_paths(self):
         for paths in (
             ['.github/workflows/ci.yml', 'tool/testing/test_matrix.dart'],
             ['tool/testing/test_matrix.dart', '.github/workflows/ci.yml'],
             ['.github/workflows/ci.yml', 'lib/llamadart.dart', 'README.md'],
+            ['tool/ci/select_jobs.py', '.github/workflows/ci.yml'],
+            ['.github/workflows/ci.yml', 'test/ci/test_select_jobs.py'],
         ):
             with self.subTest(paths=paths):
                 self.assertTrue(ci.select(paths)['jobs']['artifact-contract'])

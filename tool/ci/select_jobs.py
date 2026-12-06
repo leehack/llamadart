@@ -31,8 +31,9 @@ CORE_JOBS = (
 # merges their coverage, which runs after merge (push and manual runs).
 SHARD_JOBS = {'test-linux-vm': 'test-linux-coverage'}
 MARKDOWN_FREE_JOB = 'markdown-free-tests'
+MARKDOWN_TEST_INVENTORY = 'tool/ci/markdown_test_suites.txt'
 MARKDOWN_FREE_INPUTS = (
-    'tool/ci/markdown_test_suites.txt',
+    MARKDOWN_TEST_INVENTORY,
     'tool/ci/test_shards.dart',
     'test/unit/tooling/markdown_test_suites_test.dart',
     'test/unit/tooling/support/markdown_readers.dart',
@@ -175,6 +176,9 @@ TOOLS_ALL_HOST_VM = {
     'tool/testing/verify_image_e2e_evidence.dart',
     'tool/testing/verify_speech_stream_qualification.dart',
 }
+ARTIFACT_CONTRACT_INPUT_PREFIXES = ('.github/workflows/', '.github/actions/')
+CI_SELECTOR_PREFIXES = ('tool/ci/', 'test/ci/')
+LOCAL_E2E_RUNNER = 'tool/testing/run_local_e2e.dart'
 BRIDGE_PIN_INPUTS = {
     'scripts/fetch_webgpu_bridge_assets.sh',
     'tool/testing/check_webgpu_bridge_tag.dart',
@@ -246,9 +250,16 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
         full('manual, missing or unavailable change inventory')
         jobs.add('artifact-contract')
     for path in paths:
-        if path.startswith(('.github/workflows/', '.github/actions/', 'tool/ci/', 'test/ci/')):
+        if path in (LOCAL_E2E_RUNNER, MARKDOWN_TEST_INVENTORY):
+            jobs.update(('analyze', 'test-linux-coverage'))
+            macos_native = True
+            windows_native = True
+            if path == LOCAL_E2E_RUNNER:
+                jobs.add('web-chat-contract')
+        elif path.startswith(ARTIFACT_CONTRACT_INPUT_PREFIXES + CI_SELECTOR_PREFIXES):
             full('workflow or selector change')
-            jobs.add('artifact-contract')
+            if path.startswith(ARTIFACT_CONTRACT_INPUT_PREFIXES):
+                jobs.add('artifact-contract')
         elif path == 'website/docs/integrations/genkit.md':
             jobs.update(('docs-check', 'docs-versions', 'genkit'))
         elif path.startswith('packages/genkit_llamadart/'):
