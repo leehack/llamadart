@@ -38,15 +38,33 @@ class ClockSession implements ValidationClockSession {
   }
 
   @override
-  Future<String> send(
+  Future<({String text, List<Map<String, Object?>> renders})> send(
     String question, {
     required int maxTokens,
+    void Function()? beforeListen,
     void Function()? onContextPreparation,
   }) async {
-    final snapshot = templateNow ?? DateTime.now();
+    final early = templateNow;
+    beforeListen?.call();
+    final captured = fault == 'early_capture' ? early : templateNow;
+    final wall = DateTime.now();
     if (fault != 'no_change') onContextPreparation?.call();
+    DateTime? render(String leak) => fault == leak ? templateNow : captured;
+    final budget = render('budget_live');
+    final generation = render('leak');
     turns++;
-    return _date(fault == 'leak' ? templateNow ?? snapshot : snapshot);
+    return (
+      text: _date(generation ?? wall),
+      renders: [
+        {
+          'kind': 'budget',
+          'template_now': budget?.toIso8601String(),
+          'prompt':
+              "<|im_start|>system\nToday's date is ${_date(budget ?? wall)}.",
+        },
+        {'kind': 'generation', 'template_now': generation?.toIso8601String()},
+      ],
+    );
   }
 }
 
@@ -76,15 +94,6 @@ class ClockEngine extends harness.FakeEngine
 
   @override
   Future<void> closeClockEngine() async => closed++;
-
-  @override
-  Future<String> renderClockPrompt(
-    String question,
-    DateTime templateNow,
-  ) async =>
-      "<|im_start|>system\nToday's date is "
-      '${fault == 'render' ? '2000-01-01' : _date(templateNow)}.<|im_end|>\n'
-      '<|im_start|>user\n$question<|im_end|>\n';
 
   @override
   ValidationClockSession clockSession(DateTime? templateNow) =>
@@ -172,7 +181,8 @@ void main() {
       'no_change',
       'history_retained',
       'reset_clears_clock',
-      'render',
+      'budget_live',
+      'early_capture',
     ]) {
       final events = await runClock(fault: fault);
       expect(record(events)['status'], 'FAIL', reason: fault);

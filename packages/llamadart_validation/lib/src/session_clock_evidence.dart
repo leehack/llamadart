@@ -25,6 +25,32 @@ bool expectedSessionClockProfile(
 bool _date(Object? value) =>
     value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
 
+/// Every render of one request used [now]: at least one budget render, whose
+/// prompt shows [date] and not [other] when given, and one generation render.
+bool _rendersAt(Object? renders, String? now, {String? date, String? other}) {
+  if (renders is! List) return false;
+  var budget = 0;
+  var generation = 0;
+  for (final render in renders) {
+    if (render is! Map || render['template_now'] != now) return false;
+    switch (render['kind']) {
+      case 'budget':
+        final prompt = render['prompt'];
+        if (prompt is! String ||
+            (date != null && !prompt.contains(date)) ||
+            (other != null && prompt.contains(other))) {
+          return false;
+        }
+        budget++;
+      case 'generation':
+        generation++;
+      default:
+        return false;
+    }
+  }
+  return budget > 0 && generation == 1;
+}
+
 /// Reconstructs the template-clock proof from raw observations. This detects
 /// inconsistent journals; it is not attestation of a producer or native binary.
 bool validSessionClockCaseEvidence(
@@ -47,14 +73,11 @@ bool validSessionClockCaseEvidence(
   final fixture = profile.fixtures['session_clock'] as Map;
   final first = fixture['first_expected'] as String;
   final second = fixture['second_expected'] as String;
+  final firstNow = fixture['first_now'] as String;
   final secondNow = fixture['second_now'] as String;
-  final renderedFirst = record['rendered_first'];
-  final renderedSecond = record['rendered_second'];
   final wall = record['wall'];
   final candidates = record['wall_candidates'];
-  if (renderedFirst is! String ||
-      renderedSecond is! String ||
-      wall is! String ||
+  if (wall is! String ||
       candidates is! List ||
       candidates.isEmpty ||
       !candidates.every(_date)) {
@@ -62,14 +85,24 @@ bool validSessionClockCaseEvidence(
   }
   final firstAnswer = record['first'];
   final secondAnswer = record['second'];
-  return renderedFirst.contains(first) &&
-      !renderedFirst.contains(second) &&
-      renderedSecond.contains(second) &&
-      !renderedSecond.contains(first) &&
+  return _rendersAt(
+        record['first_renders'],
+        firstNow,
+        date: first,
+        other: second,
+      ) &&
+      _rendersAt(
+        record['second_renders'],
+        secondNow,
+        date: second,
+        other: first,
+      ) &&
+      _rendersAt(record['wall_renders'], null, date: wall.trim()) &&
       firstAnswer is String &&
       secondAnswer is String &&
       firstAnswer.trim() == first &&
       secondAnswer.trim() == second &&
+      record['changed_before_listen'] == true &&
       record['changed_before_generation'] == true &&
       record['template_now_after_first'] == secondNow &&
       record['template_now_after_reset'] == secondNow &&

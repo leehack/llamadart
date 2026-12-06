@@ -11,9 +11,6 @@ abstract interface class SessionClockValidationEngine {
     String template,
   );
 
-  /// Renders [question] with the clock engine's template at [templateNow].
-  Future<String> renderClockPrompt(String question, DateTime templateNow);
-
   /// Opens a `TemplateTimeChatSession` on the clock engine.
   ValidationClockSession clockSession(DateTime? templateNow);
 
@@ -28,22 +25,27 @@ abstract interface class ValidationClockSession {
   int get historyLength;
   void reset();
 
-  /// Sends [question] and returns the reply; [onContextPreparation] runs
-  /// once, when the request reads the context size to budget its prompt:
-  /// after it captured its clock and before any template render.
-  Future<String> send(
+  /// Sends [question] and returns the reply with every template render the
+  /// request made: `budget` renders size its prompt and the one `generation`
+  /// render is the prompt it decodes. Each holds its `template_now`, and a
+  /// budget render its `prompt`. [beforeListen] runs after the request is
+  /// created and before its stream is listened to; [onContextPreparation]
+  /// runs once, when the request reads the context size to budget its prompt.
+  Future<({String text, List<Map<String, Object?>> renders})> send(
     String question, {
     required int maxTokens,
+    void Function()? beforeListen,
     void Function()? onContextPreparation,
   });
 }
 
-/// Runs a one-shot hook at the context-size read that starts a chat
-/// session's context preparation.
+/// Records the template renders of a chat session's requests and runs a
+/// one-shot hook at the context-size read that starts context preparation.
 final class _ClockLlamaEngine extends LlamaEngine {
   _ClockLlamaEngine() : super(LlamaBackend());
 
   void Function()? beforeContextSize;
+  List<Map<String, Object?>>? renders;
 
   @override
   Future<int> getContextSize() {
@@ -51,6 +53,83 @@ final class _ClockLlamaEngine extends LlamaEngine {
     beforeContextSize = null;
     hook?.call();
     return super.getContextSize();
+  }
+
+  @override
+  Future<LlamaChatTemplateResult> chatTemplate(
+    List<LlamaChatMessage> messages, {
+    bool addAssistant = true,
+    Map<String, dynamic>? jsonSchema,
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? customTemplate,
+    String? sourceLangCode,
+    String? targetLangCode,
+    bool includeTokenCount = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) async {
+    if (jsonSchema != null ||
+        sourceLangCode != null ||
+        targetLangCode != null) {
+      throw ArgumentError('The clock engine takes no deprecated arguments');
+    }
+    final result = await super.chatTemplate(
+      messages,
+      addAssistant: addAssistant,
+      tools: tools,
+      toolChoice: toolChoice,
+      parallelToolCalls: parallelToolCalls,
+      enableThinking: enableThinking,
+      responseFormat: responseFormat,
+      customTemplate: customTemplate,
+      includeTokenCount: includeTokenCount,
+      chatTemplateKwargs: chatTemplateKwargs,
+      templateNow: templateNow,
+    );
+    renders?.add({
+      'kind': 'budget',
+      'template_now': templateNow?.toIso8601String(),
+      'prompt': result.prompt,
+    });
+    return result;
+  }
+
+  @override
+  Stream<LlamaCompletionChunk> create(
+    List<LlamaChatMessage> messages, {
+    GenerationParams? params,
+    List<ToolDefinition>? tools,
+    ToolChoice? toolChoice,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? sourceLangCode,
+    String? targetLangCode,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) {
+    if (sourceLangCode != null || targetLangCode != null) {
+      throw ArgumentError('The clock engine takes no deprecated arguments');
+    }
+    renders?.add({
+      'kind': 'generation',
+      'template_now': templateNow?.toIso8601String(),
+    });
+    return super.create(
+      messages,
+      params: params,
+      tools: tools,
+      toolChoice: toolChoice,
+      parallelToolCalls: parallelToolCalls,
+      enableThinking: enableThinking,
+      responseFormat: responseFormat,
+      chatTemplateKwargs: chatTemplateKwargs,
+      templateNow: templateNow,
+    );
   }
 }
 
@@ -69,29 +148,31 @@ final class _PublicClockSession implements ValidationClockSession {
   void reset() => _session.reset();
 
   @override
-  Future<String> send(
+  Future<({String text, List<Map<String, Object?>> renders})> send(
     String question, {
     required int maxTokens,
+    void Function()? beforeListen,
     void Function()? onContextPreparation,
   }) async {
+    final renders = _engine.renders = [];
     _engine.beforeContextSize = onContextPreparation;
     try {
-      return (await _session
-              .create(
-                [LlamaTextContent(question)],
-                params: GenerationParams(
-                  maxTokens: maxTokens,
-                  temp: 0,
-                  seed: 1,
-                  topK: 1,
-                  penalty: 1,
-                ),
-                enableThinking: false,
-              )
-              .collect())
-          .text;
+      final reply = _session.create(
+        [LlamaTextContent(question)],
+        params: GenerationParams(
+          maxTokens: maxTokens,
+          temp: 0,
+          seed: 1,
+          topK: 1,
+          penalty: 1,
+        ),
+        enableThinking: false,
+      );
+      beforeListen?.call();
+      return (text: (await reply.collect()).text, renders: renders);
     } finally {
       _engine.beforeContextSize = null;
+      _engine.renders = null;
     }
   }
 }
@@ -115,14 +196,6 @@ mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
       params: profile.loadParams.copyWith(chatTemplate: template),
     );
   }
-
-  @override
-  Future<String> renderClockPrompt(
-    String question,
-    DateTime templateNow,
-  ) async => (await _openClockEngine.chatTemplate([
-    LlamaChatMessage.fromText(role: LlamaChatRole.user, text: question),
-  ], templateNow: templateNow)).prompt;
 
   @override
   ValidationClockSession clockSession(DateTime? templateNow) =>
@@ -205,26 +278,27 @@ extension _SessionClockValidation on ValidationRunner {
     final maxTokens = fixture['max_tokens'] as int;
     final first = DateTime.parse(fixture['first_now'] as String);
     final second = DateTime.parse(fixture['second_now'] as String);
-    _operationPhase = 'session_clock.render';
-    evidence['rendered_first'] = await _checked(
-      () => adapter.renderClockPrompt(question, first),
-    );
-    evidence['rendered_second'] = await _checked(
-      () => adapter.renderClockPrompt(question, second),
-    );
     _operationPhase = 'session_clock.turns';
-    final session = adapter.clockSession(first);
+    final session = adapter.clockSession(second);
+    var listened = false;
     var changed = false;
-    evidence['first'] = await _checked(
+    final firstReply = await _checked(
       () => session.send(
         question,
         maxTokens: maxTokens,
+        beforeListen: () {
+          session.templateNow = first;
+          listened = true;
+        },
         onContextPreparation: () {
           session.templateNow = second;
           changed = true;
         },
       ),
     );
+    evidence['first'] = firstReply.text;
+    evidence['first_renders'] = firstReply.renders;
+    evidence['changed_before_listen'] = listened;
     evidence['changed_before_generation'] = changed;
     evidence['template_now_after_first'] = session.templateNow
         ?.toIso8601String();
@@ -232,16 +306,19 @@ extension _SessionClockValidation on ValidationRunner {
     evidence['template_now_after_reset'] = session.templateNow
         ?.toIso8601String();
     evidence['history_after_reset'] = session.historyLength;
-    evidence['second'] = await _checked(
+    final secondReply = await _checked(
       () => session.send(question, maxTokens: maxTokens),
     );
+    evidence['second'] = secondReply.text;
+    evidence['second_renders'] = secondReply.renders;
     _operationPhase = 'session_clock.wall';
     final before = DateTime.now();
     final wall = await _checked(
       () => adapter.clockSession(null).send(question, maxTokens: maxTokens),
     );
     final after = DateTime.now();
-    evidence['wall'] = wall;
+    evidence['wall'] = wall.text;
+    evidence['wall_renders'] = wall.renders;
     evidence['wall_candidates'] = {
       for (final time in [before, after]) ...[
         _calendarDate(time),
