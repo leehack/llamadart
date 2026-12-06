@@ -2757,6 +2757,15 @@ CPU and keep the journal with the report. Seeded comparisons apply within a
 single host. G05 covers explicit raw-prompt tags. Template-derived tags,
 accelerators and other models require separate evidence.
 
+## Catalog 23: Min-P threshold discrimination
+
+Catalog 23 upgrades `G02.min_p` to case version 3
+([#2714](https://github.com/leehack/llamadart/issues/2714)). In addition to the
+Catalog 22 proof, the runner samples seeds 1–4 at Min-P 0.4, and the Min-P 0.2
+output must differ from it for at least one seed. A runtime that applies the
+requested 0.2 as 0.4 therefore fails G02. Catalog 22 receipts import under
+their version 2 contract. G03–G05 are unchanged.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |

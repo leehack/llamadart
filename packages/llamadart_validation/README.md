@@ -147,6 +147,10 @@ prefix and the single space before the forced message at each budget.
 Catalogs 15–21 retain their original case contracts. See the
 [Catalog 22 case contract](../../doc/cross_platform_validation.md#catalog-22-sampler-control-discrimination).
 
+Catalog 23 upgrades G02 to case version 3. Min-P 0.2 must also differ from
+Min-P 0.4 for at least one seed, so a request applied at the higher threshold
+fails. Catalog 22 receipts keep their version 2 contract.
+
 ## Running validation
 
 Start from the repository root:
