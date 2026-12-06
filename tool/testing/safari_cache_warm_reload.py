@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import platform
 import re
 import secrets
@@ -15,13 +16,12 @@ import threading
 import time
 from datetime import datetime, timezone
 from functools import partial
-from http.server import ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
 from safari_webdriver import SafariSession
-from serve_static_with_headers import CoiStaticHandler
 
 BUILD = Path("build/web_safari_cache_warm_reload")
 FIXTURE = Path("test/e2e/webgpu/fixtures/safari_cache_warm_reload.html")
@@ -161,8 +161,8 @@ class Probe:
             return receipt
 
 
-class Handler(CoiStaticHandler):
-    coep = "require-corp"
+class Handler(SimpleHTTPRequestHandler):
+    _range = None
 
     def __init__(self, *args, probe):
         self.probe = probe
@@ -171,6 +171,9 @@ class Handler(CoiStaticHandler):
     def end_headers(self):
         # An HTTP-cache hit would hide a bridge-cache miss from the GET ledger.
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
         super().end_headers()
 
     def log_message(self, *_):
@@ -214,10 +217,95 @@ class Handler(CoiStaticHandler):
         if self.file_path is None:
             self.send_error(404)
             return None
-        return super().send_head()
+        self._range = None
+        path = str(self.file_path)
+        content_type = self.guess_type(path)
+        try:
+            file = open(path, "rb")
+        except OSError:
+            self.send_error(404, "File not found")
+            return None
 
-    def translate_path(self, _):
-        return str(self.file_path)
+        file_stat = os.fstat(file.fileno())
+        file_size = file_stat.st_size
+        range_header = self.headers.get("Range")
+        byte_range = self._parse_single_byte_range(range_header, file_size)
+
+        if byte_range == "invalid":
+            file.close()
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{file_size}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+
+        if byte_range is not None:
+            start, end = byte_range
+            self._range = (start, end)
+            self.send_response(206)
+            self.send_header("Content-type", content_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Last-Modified", self.date_time_string(file_stat.st_mtime))
+            self.end_headers()
+            return file
+
+        self.send_response(200)
+        self.send_header("Content-type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(file_size))
+        self.send_header("Last-Modified", self.date_time_string(file_stat.st_mtime))
+        self.end_headers()
+        return file
+
+    def copyfile(self, source, outputfile):
+        if self._range is None:
+            return super().copyfile(source, outputfile)
+
+        start, end = self._range
+        source.seek(start)
+        remaining = end - start + 1
+        while remaining > 0:
+            chunk = source.read(min(1024 * 1024, remaining))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            remaining -= len(chunk)
+
+    def _parse_single_byte_range(
+        self,
+        range_header: str | None,
+        file_size: int,
+    ) -> tuple[int, int] | str | None:
+        if not range_header:
+            return None
+        if not range_header.startswith("bytes=") or "," in range_header:
+            return None
+
+        start_text, separator, end_text = range_header[6:].partition("-")
+        if separator != "-":
+            return None
+
+        try:
+            if start_text == "":
+                suffix_length = int(end_text)
+                if suffix_length <= 0:
+                    return "invalid"
+                start = max(0, file_size - suffix_length)
+                end = file_size - 1
+            else:
+                start = int(start_text)
+                end = int(end_text) if end_text else file_size - 1
+        except ValueError:
+            return None
+
+        if start < 0 or start >= file_size or end < start:
+            return "invalid"
+
+        return (start, min(end, file_size - 1))
+
 
     def do_POST(self):
         path = self._relative_path()

@@ -450,6 +450,24 @@ void main() {
     expect(inspectPlacement(g6, counters, null)['verified'], isFalse);
     expect(inspectPlacement(g5, placement, null)['verified'], isFalse);
   });
+
+  test('a bad NPU profile field grades unverified and names the field', () {
+    for (final (field, value) in <(String, Object?)>[
+      ('evidence', 'unknown'),
+      ('kit_lock', {'runtime_tag': 1}),
+      ('kit_lock', null),
+    ]) {
+      final (manifest, cases) = _placementFixture('npu-tensor-g6');
+      (manifest['profile']['npu_target'] as Map)[field] = value;
+      final grade = inspectPlacement(manifest, cases, null);
+      expect(grade['verified'], isFalse, reason: '$field=$value');
+      expect(
+        grade['reason'],
+        contains('npu_target.$field'),
+        reason: '$field=$value',
+      );
+    }
+  });
 }
 
 (Map<String, dynamic>, List<Map<String, dynamic>>) _placementFixture(
