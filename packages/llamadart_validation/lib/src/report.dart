@@ -4,10 +4,12 @@ import 'dart:math' as math;
 import 'case_catalog.dart';
 import 'diagnostics_evidence.dart';
 import 'inflight_evidence.dart';
+import 'lora_evidence.dart';
 import 'manifest.dart';
 import 'multimodal_chat_evidence.dart';
 import 'placement.dart';
 import 'structured_output_evidence.dart';
+import 'text_embedding_evidence.dart';
 import 'tokenization_evidence.dart';
 import 'tool_result_media_evidence.dart';
 import 'sampler_evidence.dart';
@@ -318,16 +320,18 @@ class ValidationReport {
           )) {
         problems.add('Invalid state case evidence: $id');
       }
-      final catalogTwentyFourValidator = switch (id[0]) {
+      final packValidator = switch (id[0]) {
         'O' => validDiagnosticsCaseEvidence,
         'K' => validSessionClockCaseEvidence,
         'F' => validSpeculativeCaseEvidence,
+        'L' => validLoraCaseEvidence,
+        'X' => validTextEmbeddingCaseEvidence,
         _ => null,
       };
       if (profile != null &&
-          catalogTwentyFourValidator != null &&
+          packValidator != null &&
           event['status'] == 'PASS' &&
-          !catalogTwentyFourValidator(
+          !packValidator(
             id,
             event,
             profile,
@@ -344,7 +348,11 @@ class ValidationReport {
                     .firstOrNull ??
                 const {},
           )) {
-        problems.add('Invalid catalog 24 case evidence: $id');
+        problems.add(
+          id.startsWith('L') || id.startsWith('X')
+              ? 'Invalid LoRA or text embedding case evidence: $id'
+              : 'Invalid catalog 24 case evidence: $id',
+        );
       }
       if (profile?.isEmbedding == true &&
           (manifest['environment'] as Map?)?['web'] == true &&
@@ -470,6 +478,7 @@ class ValidationReport {
     final projector =
         ((manifest['profile'] as Map?)?['embedding'] as Map?)?['projector']
             as Map?;
+    final lora = (manifest['profile'] as Map?)?['lora'] as Map?;
     final mediaProjector = (manifest['profile'] as Map?)?['projector'] as Map?;
     final preparation = manifest['preparation'] is Map
         ? manifest['preparation'] as Map
@@ -484,6 +493,8 @@ class ValidationReport {
           preparation['sha256'] != model['sha256'] ||
           preparation['bytes'] != model['bytes'])
         'Verified model hash and byte size do not match the profile lock',
+      if (lora != null && !validLoraPreparation(lora, preparation['lora']))
+        'Verified LoRA adapter hash and byte size do not match the profile lock',
       if (projector != null &&
           (preparation['embedding_projector'] is! Map ||
               (preparation['embedding_projector'] as Map)['verified'] != true ||

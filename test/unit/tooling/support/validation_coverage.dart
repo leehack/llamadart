@@ -253,7 +253,7 @@ List<String> coverageErrors(
         } else {
           final kind = data['model']['kind'];
           final validKind = switch (id) {
-            'embeddings' => kind == 'embedding',
+            'embeddings' || 'text_embedding_profiles' => kind == 'embedding',
             'decision' => kind == 'decision',
             _ => kind == 'chat' || kind == 'raw',
           };

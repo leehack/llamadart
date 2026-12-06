@@ -2017,7 +2017,8 @@ void main() {
       for (final id in selected.caseIds) {
         expect(
           runner.caseDeadline(id),
-          selected.isEmbedding
+          selected.isEmbedding ||
+                  (selected.isTextEmbedding && id == 'X02.matryoshka')
               ? const Duration(seconds: 300)
               : selected.isMultimodalChat && id.startsWith('V')
               ? const Duration(minutes: 3)

@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 24;
+const int validationCatalogVersion = 25;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -25,6 +25,8 @@ const validationFeatures = {
   'diagnostics': 1,
   'session_clock': 1,
   'speculative_decoding': 1,
+  'lora': 1,
+  'text_embedding_profiles': 1,
 };
 
 /// Feature selectors that catalogs before 24 do not declare.
@@ -33,6 +35,12 @@ const catalogTwentyFourFeatures = {
   'session_clock',
   'speculative_decoding',
 };
+
+/// Catalog version that introduced the LoRA and text embedding profiles.
+const loraAndTextEmbeddingCatalogVersion = 25;
+
+/// Feature selectors introduced by the LoRA and text embedding catalog.
+const loraAndTextEmbeddingFeatures = {'lora', 'text_embedding_profiles'};
 
 /// Feature selectors that catalogs before 8 do not declare.
 const catalogEightFeatures = {'structured_output'};
@@ -126,6 +134,8 @@ const validationFixtures = <String, Map<String, Object>>{
   'diagnostics': diagnosticsFixture,
   'session_clock': sessionClockFixture,
   'speculative_decoding': speculativeDecodingFixture,
+  'lora': loraValidationFixture,
+  'text_embedding_profiles': textEmbeddingValidationFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -283,6 +293,7 @@ const extendedValidationCases = [
   ...extendedSamplerValidationCases,
   ...samplerVariantValidationCases,
   ...catalogTwentyFourValidationCases,
+  ...loraAndTextEmbeddingCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -303,7 +314,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    catalogTwentyFourValidationCases.any((definition) => definition.id == id)
+    loraAndTextEmbeddingCases.any((definition) => definition.id == id)
+    ? catalogVersion >= loraAndTextEmbeddingCatalogVersion
+    : catalogTwentyFourValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 24
     : samplerVariantValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 19
@@ -1470,5 +1483,81 @@ const catalogTwentyFourValidationCases = [
     'F04.guards',
     ['speculative_decoding'],
     ['speculative_decoding'],
+  ),
+];
+
+/// Greedy Stories15M control and the LiteRT-LM refusal recovery request.
+const loraValidationFixture = <String, Object>{
+  'prompt': 'Once upon a time',
+  'litert_prompt': 'Reply with only the word hello.',
+  'litert_answer': 'hello',
+  'max_tokens': 24,
+  'seed': 1,
+  'temperature': 0.0,
+  'top_k': 8,
+};
+
+/// EmbeddingGemma-2 retrieval corpus and comparison tolerances.
+const textEmbeddingValidationFixture = <String, Object>{
+  'widths': [768, 512, 256, 128],
+  'vector_tolerance': 1e-6,
+  'norm_tolerance': 1e-5,
+  'matryoshka_timeout_ms': 300000,
+  'queries': [
+    {
+      'text': "What makes colorful lights appear in the polar sky?",
+      'document': 0,
+    },
+    {
+      'text':
+          "How do I maintain the living culture used for naturally leavened bread?",
+      'document': 1,
+    },
+    {'text': "Why does the fourth planet look rusty?", 'document': 2},
+    {'text': "How can a car run without a gasoline engine?", 'document': 3},
+  ],
+  'documents': [
+    {
+      'title': "Aurora",
+      'text':
+          "The northern lights occur when charged particles from the Sun interact with gases in Earth's upper atmosphere.",
+    },
+    {
+      'title': "Baking",
+      'text':
+          "A sourdough starter is a mixture of flour and water that cultures wild yeast and bacteria. Feed it regularly to bake bread.",
+    },
+    {
+      'title': null,
+      'text':
+          "Mars appears red because iron minerals in its soil oxidize. The planet has a thin atmosphere and two small moons.",
+    },
+    {
+      'title': "Electric cars",
+      'text':
+          "Battery electric vehicles store energy in rechargeable batteries and use electric motors instead of burning petrol.",
+    },
+  ],
+};
+
+/// Cases added by the two focused packs.
+const loraAndTextEmbeddingCases = [
+  ValidationCaseDefinition('L01.apply_and_scale', ['lora'], ['lora']),
+  ValidationCaseDefinition('L02.remove_and_clear', ['lora'], ['lora']),
+  ValidationCaseDefinition('L03.guards', ['lora'], ['lora']),
+  ValidationCaseDefinition(
+    'X01.raw_and_profile',
+    ['text_embedding_profiles'],
+    ['text_embedding_profiles'],
+  ),
+  ValidationCaseDefinition(
+    'X02.matryoshka',
+    ['text_embedding_profiles'],
+    ['text_embedding_profiles'],
+  ),
+  ValidationCaseDefinition(
+    'X03.guards',
+    ['text_embedding_profiles'],
+    ['text_embedding_profiles'],
   ),
 ];

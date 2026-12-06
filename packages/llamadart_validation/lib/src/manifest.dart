@@ -121,6 +121,22 @@ class ValidationProfile {
         );
       }
     }
+    if (isTextEmbedding &&
+        (model['kind'] != 'embedding' ||
+            runtime != 'gguf' ||
+            backend != 'cpu' ||
+            selection != 'focused' ||
+            focusFeatures.length != 1 ||
+            data.containsKey('fixtures') ||
+            data['history_controls'] == true ||
+            nativeReference ||
+            contextSize != 2048 ||
+            threads != 2)) {
+      throw const ValidationProfileException(
+        'Text embeddings require a focused native CPU GGUF embedding model, '
+        'context 2048, two threads and no overrides',
+      );
+    }
     if (isEmbedding != data.containsKey('embedding') ||
         (isEmbedding &&
             (runtime != 'gguf' ||
@@ -186,6 +202,19 @@ class ValidationProfile {
         'of catalog feature IDs',
       );
     }
+    final lora = focusFeatures.contains('lora');
+    if (data.containsKey('lora') != (lora && runtime == 'gguf') ||
+        (data.containsKey('lora') && !_isArtifact(data['lora'], '.gguf')) ||
+        (lora &&
+            (focusFeatures.length != 1 ||
+                nativeReference ||
+                backend != 'cpu' ||
+                (runtime == 'litert' ? !isChat : model['kind'] != 'raw')))) {
+      throw const ValidationProfileException(
+        'LoRA requires a dedicated public CPU profile with a GGUF adapter '
+        'lock for raw GGUF or a chat LiteRT-LM model',
+      );
+    }
     if (data.containsKey('projector') !=
             (focusFeatures.contains('tool_result_media') || isMultimodalChat) ||
         (data.containsKey('projector') &&
@@ -235,6 +264,7 @@ class ValidationProfile {
                         'generated_token_logprobs',
                         'multimodal_chat',
                         ...catalogTwentyFourFeatures,
+                        ...loraAndTextEmbeddingFeatures,
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
                   (entry.value as Map).entries.any(
@@ -316,7 +346,16 @@ class ValidationProfile {
   bool get isDecision => model['kind'] == 'decision';
 
   /// Whether this is a multimodal embedding-only pack.
-  bool get isEmbedding => model['kind'] == 'embedding';
+  bool get isEmbedding => model['kind'] == 'embedding' && !isTextEmbedding;
+
+  /// Whether the profile selects projector-free text embedding cases.
+  bool get isTextEmbedding =>
+      data['focus_features'] is List &&
+      (data['focus_features'] as List).contains('text_embedding_profiles');
+
+  /// Immutable GGUF LoRA adapter definition, present only for GGUF LoRA runs.
+  Map<String, dynamic>? get loraAdapter =>
+      data['lora'] as Map<String, dynamic>?;
 
   /// Immutable matching projector definition.
   Map<String, dynamic> get embeddingProjector =>
@@ -422,7 +461,7 @@ class ValidationProfile {
           'C01.load',
           for (final definition in embeddingValidationCases) definition.id,
         ]
-      : isMultimodalChat
+      : isMultimodalChat || isTextEmbedding || focusFeatures.contains('lora')
       ? ['C01.load']
       : isDecision
       ? [
@@ -487,6 +526,8 @@ class ValidationProfile {
           _samplerOmission(definition.id) == null &&
           _multimodalChatOmission(definition.id) == null &&
           _catalogTwentyFourOmission(definition.id) == null &&
+          _loraOmission(definition.id) == null &&
+          _textEmbeddingOmission(definition.id) == null &&
           (selection == 'release' ||
               (selection == 'focused' &&
                   definition.features.any(focusFeatures.contains))))
@@ -506,6 +547,9 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < loraAndTextEmbeddingCatalogVersion) {
+      loraAndTextEmbeddingFeatures.forEach(resolved.remove);
+    }
     if (version < 24) catalogTwentyFourFeatures.forEach(resolved.remove);
     if (version < 23) resolved.remove('min_p_threshold_discrimination');
     if (version < 22) resolved.remove('sampler_control_discrimination');
@@ -591,6 +635,15 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < loraAndTextEmbeddingCatalogVersion &&
+        (focusFeatures.any(loraAndTextEmbeddingFeatures.contains) ||
+            loraAndTextEmbeddingFeatures.any(
+              (key) => overrides?.containsKey(key) == true,
+            ))) {
+      throw const ValidationProfileException(
+        'LoRA and text embedding selections require catalog 25 or newer',
+      );
+    }
     if (version < 24 &&
         (focusFeatures.any(catalogTwentyFourFeatures.contains) ||
             catalogTwentyFourFeatures.any(
@@ -719,7 +772,10 @@ class ValidationProfile {
               (version >= 13 || entry.key != 'next_token_scoring') &&
               (version >= 15 || entry.key != 'sampler_controls') &&
               (version >= 17 || entry.key != 'multimodal_chat') &&
-              (version >= 24 || !catalogTwentyFourFeatures.contains(entry.key)))
+              (version >= 24 ||
+                  !catalogTwentyFourFeatures.contains(entry.key)) &&
+              (version >= loraAndTextEmbeddingCatalogVersion ||
+                  !loraAndTextEmbeddingFeatures.contains(entry.key)))
             entry.key: entry.value,
         if (isDecision) 'decision': 1,
         if (isEmbedding) 'embeddings': 1,
@@ -837,9 +893,26 @@ class ValidationProfile {
     return null;
   }
 
+  String? _loraOmission(String id) {
+    if (!id.startsWith('L')) return null;
+    if (!focusFeatures.contains('lora')) return 'outside_locked_lora_profile';
+    if (runtime == 'litert' && id != 'L03.guards') {
+      return 'litert_lora_unsupported';
+    }
+    return null;
+  }
+
+  String? _textEmbeddingOmission(String id) =>
+      id.startsWith('X') && !isTextEmbedding
+      ? 'outside_locked_text_embedding_profile'
+      : null;
+
   String _omissionReason(String id) {
     if (isDecision) return 'decision_model_has_no_text_generation';
     if (isEmbedding) return 'embedding_model_has_no_text_generation';
+    final packOmission = _loraOmission(id) ?? _textEmbeddingOmission(id);
+    if (packOmission != null) return packOmission;
+    if (isTextEmbedding) return 'text_embedding_model_has_no_text_generation';
     final catalogTwentyFour = _catalogTwentyFourOmission(id);
     if (catalogTwentyFour != null) return catalogTwentyFour;
     final multimodalChat = _multimodalChatOmission(id);
@@ -917,6 +990,12 @@ class ValidationProfile {
         'does not prepare the locked vision projector.',
       );
     }
+    if (web && (isTextEmbedding || focusFeatures.contains('lora'))) {
+      throw LlamaUnsupportedException(
+        'LoRA and text embedding profiles require the native validation CLI. '
+        'Use validation.dart local.',
+      );
+    }
     if (isEmbedding && web) {
       throw LlamaUnsupportedException(
         'Embedding pack Web artifact/reference adapter is unqualified; keep Web NOT_RUN.',
@@ -961,12 +1040,12 @@ class ValidationProfile {
       preferredBackend: backend == 'webgpu'
           ? GpuBackend.auto
           : GpuBackend.values.byName(backend),
-      batchSize: isEmbedding
+      batchSize: isEmbedding || isTextEmbedding
           ? 2048
           : focusFeatures.contains('state_persistence')
           ? 8
           : 0,
-      microBatchSize: isEmbedding
+      microBatchSize: isEmbedding || isTextEmbedding
           ? 2048
           : focusFeatures.contains('state_persistence')
           ? 8
@@ -991,6 +1070,11 @@ class ValidationProfile {
 
   /// Expanded options and explicit defaults for replay and cohort matching.
   Map<String, Object?> get effectiveConfig => {
+    if (isTextEmbedding)
+      'matryoshka_case_timeout_ms':
+          textEmbeddingValidationFixture['matryoshka_timeout_ms'],
+    if (focusFeatures.contains('lora'))
+      'lora_adapter_sha256': loraAdapter?['sha256'],
     if (isEmbedding)
       'embedding_case_timeout_ms': embeddingCaseTimeout!.inMilliseconds,
     if (focusFeatures.contains('state_persistence')) ...{
@@ -1026,8 +1110,8 @@ class ValidationProfile {
     'activation_type': null,
     'prefill_chunk_size': null,
     'dispatch_dir': backend == 'npu' ? 'android.nativeLibraryDir' : null,
-    'batch_size': isEmbedding ? 2048 : 0,
-    'micro_batch_size': isEmbedding ? 2048 : 0,
+    'batch_size': isEmbedding || isTextEmbedding ? 2048 : 0,
+    'micro_batch_size': isEmbedding || isTextEmbedding ? 2048 : 0,
     'flash_attention': 'auto',
     'cache_type_k': 'f16',
     'cache_type_v': 'f16',

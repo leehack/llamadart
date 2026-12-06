@@ -217,7 +217,9 @@
           "multimodal_chat",
           "diagnostics",
           "session_clock",
-          "speculative_decoding"
+          "speculative_decoding",
+          "lora",
+          "text_embedding_profiles"
         ]
       }
     },
@@ -473,6 +475,16 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {}
+        },
+        "lora": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "text_embedding_profiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
         }
       }
     },
@@ -656,6 +668,39 @@
           "const": 300000
         }
       }
+    },
+    "lora": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filename",
+        "revision",
+        "sha256",
+        "bytes",
+        "url"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.-]+\\.gguf$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      }
     }
   },
   "allOf": [
@@ -766,6 +811,18 @@
               }
             }
           }
+        },
+        "not": {
+          "required": [
+            "focus_features"
+          ],
+          "properties": {
+            "focus_features": {
+              "contains": {
+                "const": "text_embedding_profiles"
+              }
+            }
+          }
         }
       },
       "then": {
@@ -797,6 +854,159 @@
         "not": {
           "required": [
             "embedding"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "focus_features"
+        ],
+        "properties": {
+          "focus_features": {
+            "contains": {
+              "const": "text_embedding_profiles"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "context_size",
+          "threads"
+        ],
+        "properties": {
+          "model": {
+            "properties": {
+              "kind": {
+                "const": "embedding"
+              }
+            }
+          },
+          "focus_features": {
+            "const": [
+              "text_embedding_profiles"
+            ]
+          },
+          "selection": {
+            "const": "focused"
+          },
+          "runtime": {
+            "const": "gguf"
+          },
+          "backend": {
+            "const": "cpu"
+          },
+          "context_size": {
+            "const": 2048
+          },
+          "threads": {
+            "const": 2
+          },
+          "history_controls": {
+            "const": false
+          }
+        },
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "fixtures"
+              ]
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "execution_path"
+              ],
+              "properties": {
+                "execution_path": {
+                  "const": "native_c_api"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "focus_features"
+        ],
+        "properties": {
+          "focus_features": {
+            "contains": {
+              "const": "lora"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "backend": {
+            "const": "cpu"
+          },
+          "focus_features": {
+            "const": [
+              "lora"
+            ]
+          }
+        },
+        "not": {
+          "required": [
+            "execution_path"
+          ],
+          "properties": {
+            "execution_path": {
+              "const": "native_c_api"
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "runtime": {
+              "const": "gguf"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "lora"
+          ],
+          "properties": {
+            "model": {
+              "properties": {
+                "kind": {
+                  "const": "raw"
+                }
+              }
+            }
+          }
+        },
+        "else": {
+          "not": {
+            "required": [
+              "lora"
+            ]
+          },
+          "properties": {
+            "model": {
+              "properties": {
+                "kind": {
+                  "const": "chat"
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "lora"
           ]
         }
       }

@@ -18,7 +18,7 @@ dart test -p vm test/unit/tooling/validation_coverage_test.dart
 CI rejects missing/stale/duplicate mappings, invented cases, missing profiles
 and cases that no declared profile selects. Exemptions need a concrete reason
 and a GitHub issue. The test prints the current gap inventory; do not maintain
-a second copied list. LoRA still needs dedicated pack work.
+a second copied list.
 Speech/image profiles exist, while their individual reported capability
 contracts remain explicitly exempt pending case-ID bindings.
 
@@ -157,6 +157,18 @@ profile that runs only the F01 refusal, and `session_clock` (K01) on
 Qwen3.5 0.8B CPU with a locked `strftime_now` template. Each runs only on the
 profile that focuses it. See the
 [Catalog 24 case contracts](../../doc/cross_platform_validation.md#catalog-24-diagnostics-template-clock-and-speculative-decoding).
+
+## LoRA and text embedding profiles
+
+Catalog 25 adds focused CPU profiles for LoRA and projector-free text
+embeddings. The Stories15M MoE profile verifies the locked adapter before use
+and checks output and next-token scores across scale changes, removal and
+clearing. The LiteRT-LM CPU profile checks that runtime refusal preserves the
+loaded model and load-time refusal requires a plain reload. The EmbeddingGemma-2
+BF16 profile checks task formatting, raw and batch parity, normalization,
+retrieval at four Matryoshka widths and typed guards. All three use two CPU
+threads. See the
+[Catalog 25 runbook](../../doc/cross_platform_validation.md#catalog-25-lora-and-text-embedding-profiles).
 
 ## Running validation
 
