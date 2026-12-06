@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
@@ -22,9 +23,8 @@ import '../../../support/gbnf_recognizer.dart';
 typedef ParsedReply = (String content, String reasoning);
 
 void main() {
-  final source = File(
-    'test/fixtures/llama_cpp_templates/LFM3.jinja',
-  ).readAsStringSync();
+  final source = File('test/fixtures/llama_cpp_templates/LFM3.jinja')
+      .readAsStringSync();
   final tools = [
     ToolDefinition(
       name: 'special_function',
@@ -285,9 +285,9 @@ void main() {
   });
 
   group('JSON Schema tools', () {
-    final fixture =
-        jsonDecode(File('test/fixtures/lfm3_upstream.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final fixture = jsonDecode(
+      File('test/fixtures/lfm3_upstream.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
     final rows = (fixture['schema_tools'] as List).cast<Map<String, dynamic>>();
 
     // The factory subset excludes these keywords on every format.
@@ -319,11 +319,48 @@ void main() {
     // refuses every Qwen XML JSON Schema tool before generation on purpose:
     // canonical tools fail the turn on a malformed or schema-violating call,
     // which llama.cpp's Qwen XML parser accepts.
-    test('the fixture records 15 shapes in auto and required', () {
-      expect(rows, hasLength(30));
+    // Pins the exact matrix, so dropping a row, relabelling a tool choice or
+    // swapping one shape's schema for another's fails here.
+    const expectedShapes = {
+      's01-closed-scalars': 'ce9bbc7dd2f7a5b9',
+      's02-nested': 'caf7c090ee8f9c98',
+      's03-enums': '89f1c4e5ecf2a528',
+      's04-anyof': '8f941d4ea4dbd0d8',
+      's05-open-object': '6ea341b59747aeb0',
+      's06-open-default': '83f1e0cce01cbac9',
+      's07-bounds': '66ffab37d5c18186',
+      's08-ref': '45589d48dd505daf',
+      's09-pattern': 'd0a18d15606f9743',
+      's10-numeric-bounds': '880f3f3513c32584',
+      's11-oneof': '65f4970cd782d7d9',
+      's12-allof': 'bf7a83f7d90ac832',
+      's13-required-undeclared': '4ce922d2c333a4bb',
+      's14-no-properties': '32062bdb9024160d',
+      's15-empty-open': 'a2c799262a3ce3c1',
+    };
+
+    test('the fixture records each of 15 shapes in auto and required', () {
+      expect(rows.map((row) => row['name']).toList(), [
+        for (final shape in expectedShapes.keys) ...[
+          '$shape-auto',
+          '$shape-required',
+        ],
+      ]);
       for (final row in rows) {
-        expect(row['has_grammar'], isTrue, reason: row['name'] as String);
-        expect(row['grammar_lazy'], isFalse, reason: row['name'] as String);
+        final name = row['name'] as String;
+        expect(
+          row['tool_choice'],
+          name.endsWith('-required') ? 'required' : 'auto',
+          reason: name,
+        );
+        final shape = name.substring(0, name.lastIndexOf('-'));
+        final digest = sha256
+            .convert(utf8.encode(jsonEncode(function(row)['parameters'])))
+            .toString()
+            .substring(0, 16);
+        expect(digest, expectedShapes[shape], reason: name);
+        expect(row['has_grammar'], isTrue, reason: name);
+        expect(row['grammar_lazy'], isFalse, reason: name);
       }
     });
 
@@ -358,17 +395,37 @@ void main() {
       });
     }
 
-    test('ToolChoice.none renders a schema tool without a grammar', () {
-      final rendered = ChatTemplateEngine.render(
+    final factoryValidAutoRows = rows.where(
+      (row) =>
+          (row['name'] as String).endsWith('-auto') &&
+          !factoryKeywords.keys.any(
+            (key) => (row['name'] as String).startsWith(key),
+          ),
+    );
+
+    test('ToolChoice.none renders every factory-valid shape', () {
+      expect(factoryValidAutoRows, hasLength(10));
+      final withoutTools = ChatTemplateEngine.render(
         templateSource: source,
         messages: const [user],
         metadata: metadata,
-        tools: [schemaTool(rows.first)],
         toolChoice: ToolChoice.none,
         enableThinking: false,
       );
-      expect(rendered.grammar, isNull);
-      expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+      for (final row in factoryValidAutoRows) {
+        final name = row['name'] as String;
+        final rendered = ChatTemplateEngine.render(
+          templateSource: source,
+          messages: const [user],
+          metadata: metadata,
+          tools: [schemaTool(row)],
+          toolChoice: ToolChoice.none,
+          enableThinking: false,
+        );
+        expect(rendered.grammar, isNull, reason: name);
+        expect(rendered.format, ChatFormat.qwen3CoderXml.index, reason: name);
+        expect(rendered.prompt, withoutTools.prompt, reason: name);
+      }
     });
 
     for (final row in rows.where(

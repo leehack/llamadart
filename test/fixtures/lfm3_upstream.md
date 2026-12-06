@@ -45,8 +45,18 @@ For acceptance rows, save the emitted grammar, prepend the recorded generation
 prompt to each reply, then run the same build's
 `test-gbnf-validator grammar.gbnf reply.txt` and read its verdict.
 
-Dart refuses every `ToolDefinition.fromJsonSchema` tool on LFM3 before
-generation: the Qwen XML format does not qualify canonical JSON Schema tools.
-The refusal is intentional and tested in `lfm3_template_upstream_test.dart`.
+llama-server does not admit every valid schema. On the pinned build, a required
+tool with an array property using `prefixItems` for an integer and a boolean,
+then `items: false`, returned HTTP 500 (`JSON schema error at
+#/properties/x/items: false schema is not supported`). The matrix above is the
+tested set, not a general guarantee.
+
+Dart refuses a `ToolDefinition.fromJsonSchema` tool on LFM3 at render under
+`ToolChoice.auto` and `required`: the Qwen XML format does not qualify canonical
+JSON Schema tools. Under `ToolChoice.none` a tool the factory accepts renders
+with its declaration left out of the prompt and no grammar. The factory
+rejects five shapes (`$defs`, `pattern`, numeric bounds, `oneOf`, `allOf`)
+under every choice. The refusal is intentional and tested in
+`lfm3_template_upstream_test.dart`.
 The same closed-scalar tool declared with `ToolParam` is admitted, and its
 grammar and parse give the recorded results.
