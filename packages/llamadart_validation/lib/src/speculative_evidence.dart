@@ -2,11 +2,13 @@ import 'manifest.dart';
 
 const _speculativeModel =
     '61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a';
+const _litertRefusalModel =
+    'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108';
 
-/// Independent backend oracle: LiteRT-LM bundles without a drafter report no
-/// strategy and refuse llama.cpp strategies; only the sealed native CPU
-/// Stories15M profile is expected to draft. Provider capability is never an
-/// input.
+/// Independent backend oracle: only the sealed LiteRT-LM CPU Qwen3-0.6B bundle,
+/// which has no drafter, is expected to report no strategy and refuse
+/// llama.cpp strategies; only the sealed native CPU Stories15M profile is
+/// expected to draft. Provider capability is never an input.
 bool? expectedSpeculativeCapability(
   ValidationProfile profile, {
   required bool web,
@@ -14,11 +16,14 @@ bool? expectedSpeculativeCapability(
 }) {
   if (web) return null;
   if (profile.runtime == 'litert') {
-    final name = diagnostics['backend_name'];
     return profile.backend == 'cpu' &&
+            profile.model['sha256'] == _litertRefusalModel &&
+            profile.model['bytes'] == 613722264 &&
+            profile.contextSize == 1024 &&
             profile.focusFeatures.contains('speculative_decoding') &&
-            name is String &&
-            name.startsWith('LiteRT-LM ')
+            diagnostics['backend_name'] == 'LiteRT-LM cpu' &&
+            diagnostics['context_size'] == 1024 &&
+            diagnostics['reported_gpu_layers'] == 0
         ? false
         : null;
   }
@@ -97,9 +102,8 @@ bool validSpeculativeCaseEvidence(
     final rejection = record['ngram_rejection'];
     return id == 'F01.capability' &&
         strategies.isEmpty &&
-        rejection is Map &&
-        rejection['content'] == null &&
-        rejection['unsupported'] == true &&
+        _rejected(rejection, 'LlamaUnsupportedException') &&
+        (rejection as Map)['unsupported'] == true &&
         _content(record['recovery']);
   }
   if (!strategies.contains('ngramSimple') ||

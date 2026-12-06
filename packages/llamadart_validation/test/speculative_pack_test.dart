@@ -12,6 +12,11 @@ const cpuDiagnostics = {
   'context_size': 256,
   'reported_gpu_layers': 0,
 };
+const litertDiagnostics = {
+  'backend_name': 'LiteRT-LM cpu',
+  'context_size': 1024,
+  'reported_gpu_layers': 0,
+};
 const caseIds = [
   'F01.capability',
   'F02.ngram',
@@ -39,7 +44,7 @@ class SpeculativeEngine extends harness.FakeEngine
 
   @override
   Future<Map<String, dynamic>> diagnostics() async =>
-      litert ? {'backend_name': 'LiteRT-LM cpu'} : {...cpuDiagnostics};
+      litert ? {...litertDiagnostics} : {...cpuDiagnostics};
 
   @override
   Future<List<String>> speculativeStrategies() async => litert
@@ -240,6 +245,46 @@ void main() {
     );
   });
 
+  test('importer rejects forged LiteRT refusal receipts', () async {
+    final (events, _) = await runSpeculative(litert: true);
+    expect(report(events).problems, isEmpty);
+    List<Map<String, dynamic>> copy() =>
+        (jsonDecode(jsonEncode(events)) as List).cast<Map<String, dynamic>>();
+
+    final gpu = copy();
+    for (final event in gpu.where((e) => e['diagnostics'] is Map)) {
+      (event['diagnostics'] as Map)['backend_name'] = 'LiteRT-LM gpu';
+    }
+    final untyped = copy();
+    (record(untyped, 'F01.capability')['ngram_rejection'] as Map)
+      ..['error_type'] = 'LlamaStateException'
+      ..['llama_exception'] = false;
+    final otherModel = copy();
+    final manifest = otherModel.first;
+    final data = profile('speculative-litert-cpu').toJson()
+      ..['model'] = profile('gemma4-litert-cpu').model;
+    final gemma = ValidationProfile.fromJson(data);
+    manifest
+      ..['profile'] = gemma.toJson()
+      ..['profile_hash'] = jsonHash(gemma.toJson())
+      ..['effective_config'] = gemma.effectiveConfig
+      ..['config_hash'] = jsonHash(gemma.effectiveConfig)
+      ..['catalog'] = gemma.catalog
+      ..['catalog_hash'] = jsonHash(gemma.catalog);
+
+    for (final (name, forged) in [
+      ('GPU diagnostics on a CPU receipt', gpu),
+      ('untyped refusal', untyped),
+      ('unlocked LiteRT bundle', otherModel),
+    ]) {
+      final parsed = report(forged);
+      expect(parsed.problems, [
+        'Invalid catalog 24 case evidence: F01.capability',
+      ], reason: name);
+      expect(parsed.assertionsPassed, isFalse, reason: name);
+    }
+  });
+
   test('oracle separates native, LiteRT and unqualified hosts', () {
     expect(
       expectedSpeculativeCapability(
@@ -253,10 +298,29 @@ void main() {
       expectedSpeculativeCapability(
         profile('speculative-litert-cpu'),
         web: false,
-        diagnostics: {'backend_name': 'LiteRT-LM cpu'},
+        diagnostics: litertDiagnostics,
       ),
       isFalse,
     );
+    final gemma = profile('gemma4-litert-cpu').toJson()
+      ..['selection'] = 'focused'
+      ..['focus_features'] = ['speculative_decoding'];
+    for (final (litert, diagnostics) in [
+      (ValidationProfile.fromJson(gemma), litertDiagnostics),
+      (
+        profile('speculative-litert-cpu'),
+        {...litertDiagnostics, 'backend_name': 'LiteRT-LM gpu'},
+      ),
+    ]) {
+      expect(
+        expectedSpeculativeCapability(
+          litert,
+          web: false,
+          diagnostics: diagnostics,
+        ),
+        isNull,
+      );
+    }
     expect(
       expectedSpeculativeCapability(
         profile(),
