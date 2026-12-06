@@ -15,6 +15,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart'
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_templates.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_gpu_adapter.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_legacy_service_client.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_tensor_npu_guard.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_platform.dart';
@@ -443,13 +444,17 @@ void main() {
       ModelParams modelParams = params,
       bool reasoningChannel = true,
       int? modelType,
+      bool reportsUsage = false,
     }) async {
       client = _FakeLiteRtLmRuntimeClient()
         ..jsonSchemaSupport = true
         ..jsonSchemaThinking = true
         ..finishReason = LiteRtLmFinishReason.stop;
       service = LiteRtLmService(
-        clientFactory: () => client,
+        clientFactory: reportsUsage ? null : () => client,
+        runtimeClientFactory: reportsUsage
+            ? () => _usageReporting(client)
+            : null,
         jsonSchemaQualifiedBackends: () => {'cpu', 'gpu'},
         readBundleFirstChannel: (_) =>
             reasoningChannel ? (name: 'thought', isReasoning: true) : null,
@@ -698,8 +703,10 @@ void main() {
       null,
     ]) {
       test('an unclassified $reason finish is never success', () async {
-        final context = await load('Qwen3-0.6B.litertlm');
-        client.finishReason = reason;
+        final context = await load('Qwen3-0.6B.litertlm', reportsUsage: true);
+        client
+          ..finishReason = reason
+          ..turnUsage = _turnUsage;
         await expectLater(
           generate(context, whileRunning: () => client.generated.add('{')),
           throwsA(
@@ -710,8 +717,53 @@ void main() {
             ),
           ),
         );
+        expect(service.lastGenerationUsage, isNull);
       });
     }
+
+    test('a stop finish records the turn usage', () async {
+      final context = await load('Qwen3-0.6B.litertlm', reportsUsage: true);
+      client.turnUsage = _turnUsage;
+      await generate(context, whileRunning: () => client.generated.add('{}'));
+      expect(service.lastGenerationUsage?.promptTokens, 12);
+      expect(service.lastGenerationUsage?.completionTokens, 4);
+    });
+
+    test('cancelling while the runtime starts generates nothing', () async {
+      client = _FakeLiteRtLmRuntimeClient(blockInitialize: true)
+        ..jsonSchemaSupport = true
+        ..finishReason = LiteRtLmFinishReason.stop
+        ..turnUsage = _turnUsage;
+      service = LiteRtLmService(
+        runtimeClientFactory: () => _usageReporting(client),
+        jsonSchemaQualifiedBackends: () => {'cpu', 'gpu'},
+      );
+      await service.loadModel(
+        (await modelFile.copy('${tempDir.path}/Qwen3-0.6B.litertlm')).path,
+        params,
+      );
+      final context = service.createContext(1, params);
+      // A generation that wrongly continues past the cancel ends at once.
+      client.generated
+        ..add('{}')
+        ..close().ignore();
+
+      final chunks = service
+          .generateJsonSchemaChat(
+            context,
+            user,
+            const GenerationParams(),
+            jsonSchema: '{"type":"object"}',
+          )
+          .toList();
+      await client.initializeStarted.future;
+      service.cancelGeneration();
+      client.completeInitialize();
+
+      expect(await chunks, isEmpty);
+      expect(client.generateCount, 0);
+      expect(service.lastGenerationUsage, isNull);
+    });
 
     for (final (status, expected) in [
       ('INTERNAL (13)', isA<LlamaUnsupportedException>()),
@@ -10843,6 +10895,19 @@ class _NpuLoadReportService extends LiteRtLmService {
   List<String> getAvailableBackendInfo() => [liteRtLmNpuBackend];
 }
 
+const LiteRtLmTurnUsage _turnUsage = (
+  promptTokens: 12,
+  completionTokens: 4,
+  cachedPromptTokens: null,
+);
+
+LiteRtLmRuntimeClientContract _usageReporting(
+  _FakeLiteRtLmRuntimeClient client,
+) => LiteRtLmLegacyServiceClient(
+  client,
+  readLastTurnUsage: () => client.turnUsage,
+);
+
 class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   LiteRtLmNativeSettlement settlement = LiteRtLmNativeSettlement.settled;
 
@@ -10913,6 +10978,7 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   bool samplingPenalties = true;
   bool thinkingBudget = true;
   LiteRtLmFinishReason? finishReason;
+  LiteRtLmTurnUsage? turnUsage;
   List<int> tokenizeResult = const <int>[];
   List<int>? Function(String text, bool addSpecial)? onTokenize;
   String? Function(List<int> tokens)? onDetokenize;
