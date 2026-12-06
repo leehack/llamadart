@@ -1,6 +1,7 @@
 # Catalog SHA256 locks require exact bytes; -text retains JSON text diffs.
 packages/llamadart_validation/assets/embeddings/v1/** -text
 packages/llamadart_validation/assets/decision/laya_0_3_5_reference.json -text
+packages/llamadart_validation/test/fixtures/litert_gemma4_bundle_template.jinja -text
 
 # The SD consumer verifies the SHA-256 of the published manifest bytes.
 test/fixtures/native/stable_diffusion_v0_4_0_manifest.json -text
