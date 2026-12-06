@@ -1,8 +1,13 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
+import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/jinja/jinja_analyzer.dart';
 import 'package:llamadart/src/core/template/template_caps.dart';
 import 'package:llamadart/src/core/template/template_caps_cache.dart';
@@ -57,7 +62,10 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/HuggingFaceTB-SmolLM3-3B.jinja':
       '10001010',
   'test/fixtures/llama_cpp_templates/LFM2-8B-A1B.jinja': '10101000',
-  // LFM3 is pinned from Dart detection, without a server capability probe.
+  // LFM3 matches llama.cpp 1579b025 `common_chat_templates_get_caps` except
+  // `supports_typed_content`, which `JinjaAnalyzer` still probes with an empty
+  // part list (https://github.com/leehack/llamadart/issues/2846). Pinned in
+  // test/fixtures/lfm3_upstream.json.
   'test/fixtures/llama_cpp_templates/LFM3.jinja': '11111011',
   // MiniMax-M2, Command R7B, StepFun3.5-Flash, Qwen3-Coder and Seed-OSS are
   // pinned from `common_chat_templates_get_caps` at 620d2225c.
@@ -197,5 +205,29 @@ void main() {
     expect(detected, _pinnedCaps);
     expect(failed, isEmpty);
     expect(rejecting, _rejectsToolRole);
+  });
+
+  test('LFM3 capabilities equal llama.cpp except supports_typed_content', () {
+    final fixture =
+        jsonDecode(File('test/fixtures/lfm3_upstream.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final templateFile = File(fixture['template'] as String);
+    expect(
+      sha256.convert(templateFile.readAsBytesSync()).toString(),
+      fixture['template_sha256'],
+    );
+
+    final source = templateFile.readAsStringSync();
+    final upstream = (fixture['chat_template_caps'] as Map<String, dynamic>)
+        .cast<String, bool>();
+    final detected = TemplateCaps.detect(source).toMap();
+    final shared = upstream.keys.where(detected.containsKey);
+    expect(shared, hasLength(7));
+    expect(shared.where((key) => detected[key] != upstream[key]).toSet(), {
+      'supports_typed_content',
+    });
+    expect(upstream['supports_typed_content'], isTrue);
+    expect(detected['supports_typed_content'], isFalse);
+    expect(ChatTemplateEngine.detectFormat(source), ChatFormat.qwen3CoderXml);
   });
 }

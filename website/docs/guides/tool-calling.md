@@ -576,6 +576,16 @@ rendering a probe request; LFM3's template passes. Other templates (the
 LFM3-Audio GGUF template included), requests without a template, and
 LiteRT-LM throw `LlamaUnsupportedException`.
 
+On every Qwen XML template, LFM3 included, a `ToolDefinition.fromJsonSchema`
+tool throws `LlamaUnsupportedException` at render under `ToolChoice.auto` and
+`required`. Under `ToolChoice.none` it renders with its declaration left out of
+the prompt and no grammar. The factory already rejects schemas using `$defs`,
+`pattern`, numeric bounds, `oneOf` or `allOf`. llama-server built a grammar for
+all 15 schema shapes tested in `auto` and `required`, but not for every valid
+schema: it returned HTTP 500 for a tuple using `prefixItems` with `items:
+false`. Declare LFM3 tools with `ToolParam`, which the grammar and parser handle
+as llama-server does.
+
 `required` may name a property that `properties` does not declare: the
 grammar requires that key, with a value matching `additionalProperties` (any
 JSON value when it is `true`). In a closed object (`additionalProperties:

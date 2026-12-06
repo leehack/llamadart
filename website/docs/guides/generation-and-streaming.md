@@ -346,7 +346,9 @@ is null for a turn that emits no text. The runtime leaves cached prompt tokens
 unavailable. Older runtimes without usage ABI 1 and
 [LiteRT-LM Web](https://github.com/leehack/llamadart/issues/725) return null usage.
 On WebGPU, `completionTokens` can include tokens generated while a stop signal
-was in flight.
+was in flight. Native LiteRT-LM takes the count from the runtime, so a Dart-side
+stop sequence truncates the returned text but not tokens the runtime had already
+produced; `completionTokens` can exceed the tokens in that text.
 
 ```dart
 final usage = (await engine.complete(messages)).usage;
