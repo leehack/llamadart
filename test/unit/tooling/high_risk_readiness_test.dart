@@ -685,6 +685,120 @@ void main() {
       }
     });
 
+    test('28 a prover that throws rejects the carried audit', () async {
+      final result = await HighRiskReadinessEvaluator(
+        repositoryState: FakeRepositoryState(changes: backendChanges),
+        mergeOnlyProver:
+            ({
+              required auditedHead,
+              required auditedBase,
+              required head,
+              required base,
+              workingDirectory,
+            }) async => throw ProcessException('git', const []),
+      ).evaluate(evidence: carried(), context: context);
+      expectFailure(
+        result,
+        ReadinessFailureClassification.auditCarryOverRejected,
+      );
+      expect(result.message, contains('gitExecutionError'));
+    });
+
+    test('29 the carry-over kind must be merge-only', () async {
+      final evidence = carried()..['audit_carry_over'] = {'kind': 'squash'};
+      final result = await evaluateCarried(evidence);
+      expectFailure(result, ReadinessFailureClassification.schemaViolation);
+      expect(result.message, contains('kind: merge-only'));
+    });
+
+    test('30 standard-risk evidence cannot declare a carry-over', () async {
+      final evidence = standardEvidence()
+        ..['schema_version'] = '2.1.0'
+        ..['audit_carry_over'] = {'kind': 'merge-only'};
+      final result = await evaluatorFor(const [
+        RepositoryChange(
+          path: 'website/docs/guides/example.md',
+          kind: RepositoryChangeKind.modified,
+        ),
+      ]).evaluate(evidence: evidence, context: context);
+      expectFailure(result, ReadinessFailureClassification.schemaViolation);
+      expect(result.message, contains('Standard-risk evidence'));
+    });
+
+    test('31 default carry-over evaluation ignores replace refs', () async {
+      final repo = Directory.systemTemp.createTempSync('w2786-carry-state-');
+      addTearDown(() => repo.deleteSync(recursive: true));
+      String git(List<String> args) {
+        final result = Process.runSync(
+          'git',
+          args,
+          workingDirectory: repo.path,
+        );
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        return (result.stdout as String).trim();
+      }
+
+      void write(String path, String contents) => File('${repo.path}/$path')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(contents);
+
+      git(['init', '--quiet']);
+      git(['config', 'user.name', 'Carry state test']);
+      git(['config', 'user.email', 'carry@example.invalid']);
+      write(backendSource, 'void original() {}\n');
+      git(['add', '.']);
+      git(['commit', '--quiet', '-m', 'base']);
+      final base = git(['rev-parse', 'HEAD']);
+      write(backendSource, 'productionCall();\n');
+      write(
+        backendTest,
+        "void main() { test('regression case', () { productionCall(); }); }\n",
+      );
+      git(['add', '.']);
+      git(['commit', '--quiet', '-m', 'head']);
+      final head = git(['rev-parse', 'HEAD']);
+      git(['checkout', '--quiet', base]);
+      write('unrelated.txt', 'decoy\n');
+      git(['add', '.']);
+      git(['commit', '--quiet', '-m', 'decoy']);
+      git([
+        'replace',
+        head,
+        git(['rev-parse', 'HEAD']),
+      ]);
+
+      final evidence = carried()
+        ..['expected_pr_head_sha'] = head
+        ..['current_base_sha'] = base;
+      evidence['independent_audit']['audit_base_sha'] = base;
+      final result =
+          await HighRiskReadinessEvaluator(
+            clock: () => DateTime.utc(2026, 12, 6),
+            mergeOnlyProver:
+                ({
+                  required auditedHead,
+                  required auditedBase,
+                  required head,
+                  required base,
+                  workingDirectory,
+                }) async => MergeOnlyProofResult(
+                  auditedHead: auditedHead,
+                  auditedBase: auditedBase,
+                ),
+          ).evaluate(
+            evidence: evidence,
+            context: PullRequestContext(
+              repository: context.repository,
+              prNumber: context.prNumber,
+              headSha: head,
+              baseSha: base,
+              author: context.author,
+            ),
+            workingDirectory: repo.path,
+          );
+      expect(result.exitStatus, 2, reason: result.message);
+    });
+
     test('2.0.0 rejects the carry-over key', () async {
       final evidence = backendEvidence()..['audit_carry_over'] = null;
       final result = await evaluatorFor(

@@ -159,6 +159,73 @@ void main() {
     rejected(await prove(repo.git(['rev-parse', 'HEAD']), repo.m), 'S1');
   });
 
+  test('08b a local graft cannot turn a rebased head into a merge', () async {
+    repo.git(['checkout', '--detach', repo.a]);
+    repo.git(['rebase', repo.m]);
+    final rebased = repo.git(['rev-parse', 'HEAD']);
+    File('${repo.directory.path}/.git/info/grafts')
+      ..parent.createSync()
+      ..writeAsStringSync('$rebased ${repo.a} ${repo.m}\n');
+    expect(repo.git(['show', '-s', '--format=%P', rebased]), contains(repo.a));
+    rejected(await prove(rebased, repo.m), 'S1');
+  });
+
+  group('inherited Git environment', () {
+    late Directory scratch;
+    late File probe;
+
+    setUp(() {
+      scratch = Directory.systemTemp.createTempSync('w2786-probe-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      probe = File('${scratch.path}/probe.dart')
+        ..writeAsStringSync("""
+import 'dart:io';
+import '${File('tool/git/merge_only_proof.dart').absolute.uri}';
+
+Future<void> main(List<String> args) async {
+  final result = await runProofGit(args);
+  stdout.write(result.stdout);
+  exitCode = result.exitCode;
+}
+""");
+    });
+
+    Future<ProcessResult> probeGit(
+      Map<String, String> environment,
+      List<String> args,
+    ) => Process.run(
+      Platform.resolvedExecutable,
+      [probe.path, ...args],
+      workingDirectory: repo.directory.path,
+      environment: environment,
+    );
+
+    test('GIT_GRAFT_FILE cannot rewrite the parents it proves', () async {
+      repo.git(['checkout', '--detach', repo.a]);
+      repo.git(['rebase', repo.m]);
+      final rebased = repo.git(['rev-parse', 'HEAD']);
+      final grafts = File('${scratch.path}/grafts')
+        ..writeAsStringSync('$rebased ${repo.a} ${repo.m}\n');
+      final result = await probeGit(
+        {'GIT_GRAFT_FILE': grafts.path},
+        ['show', '-s', '--format=%P', rebased],
+      );
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect((result.stdout as String).trim(), repo.m);
+    });
+
+    test('GIT_CONFIG_GLOBAL cannot supply configuration', () async {
+      final config = File('${scratch.path}/gitconfig')
+        ..writeAsStringSync('[probe]\n\tvalue = leaked\n');
+      final result = await probeGit(
+        {'GIT_CONFIG_GLOBAL': config.path},
+        ['config', '--get', 'probe.value'],
+      );
+      expect(result.stdout, isEmpty);
+      expect(result.exitCode, 1, reason: '${result.stderr}');
+    });
+  });
+
   test('09 squash as PR head', () async {
     final tree = repo.mergeTree(repo.a, repo.m);
     rejected(await prove(repo.commitTree(tree, [repo.m]), repo.m), 'S1');
@@ -392,6 +459,61 @@ void main() {
     );
     rejected(result, 'gitExecutionError');
   });
+
+  test('19d an audit already at the PR head has no refresh to prove', () async {
+    rejected(await prove(repo.a, repo.m), 'S1');
+  });
+
+  test('19e every diff disables renames and external drivers', () async {
+    final n = repo.merge(repo.a, repo.m);
+    final diffs = <List<String>>[];
+    final result = await prove(
+      n,
+      repo.m,
+      runner: (args, {workingDirectory, input}) {
+        if (args.first == 'diff') diffs.add(args);
+        return runProofGit(
+          args,
+          workingDirectory: workingDirectory,
+          input: input,
+        );
+      },
+    );
+    expect(result.accepted, isTrue, reason: result.message);
+    final paths = diffs.where((args) => args.contains('--raw'));
+    final patches = diffs.where((args) => !args.contains('--raw'));
+    expect(paths, isNotEmpty);
+    expect(patches, isNotEmpty);
+    for (final args in [...paths, ...patches]) {
+      expect(args, containsAll(['--no-renames', '--no-ext-diff']));
+    }
+    for (final args in patches) {
+      expect(args, containsAll(['--no-textconv', '--full-index']));
+    }
+  });
+
+  for (final (name, configure) in <(String, void Function(_Repo))>[
+    (
+      'an external diff driver',
+      (repo) => repo.git(['config', 'diff.external', 'true']),
+    ),
+    (
+      'a textconv filter',
+      (repo) {
+        repo.git(['config', 'diff.hide.textconv', 'true']);
+        File('${repo.directory.path}/.git/info/attributes')
+          ..parent.createSync()
+          ..writeAsStringSync('f.txt diff=hide\n');
+      },
+    ),
+  ]) {
+    test('19f repository-local $name cannot hide patch changes', () async {
+      final a = repo.edit(repo.b, 'f.txt', 'line', 10, 'pr');
+      final m = repo.edit(repo.b, 'f.txt', 'line', 12, 'main');
+      configure(repo);
+      rejected(await prove(repo.merge(a, m), m, audit: a), 'S7-pr');
+    });
+  }
 
   bool isParentBatch(List<String> args) =>
       args.first == 'rev-list' && args.contains('--parents');
