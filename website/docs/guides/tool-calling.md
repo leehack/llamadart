@@ -683,6 +683,12 @@ optional thought and text before the call. Both modes enforce
 `parallelToolCalls` in the grammar and accept the complete array when
 generation ends before `<|tools_suffix|>`.
 
+The parser extracts only the first `<|tools_prefix|>` envelope and the leading
+thought block in each assistant turn. Additional envelopes and thought blocks
+remain literal text in `content`. With `parallelToolCalls` enabled, the first
+envelope can contain multiple calls. This matches the single-envelope and
+leading-thought behavior in [llama.cpp at `1579b025`](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/common/parsers/apertus.cpp#L100-L140).
+
 ### WebGPU
 
 On Web with WebGPU (llama.cpp), lazy tool-call grammars require the loaded

@@ -777,7 +777,7 @@ Building the iOS bundle does not submit a test; use the explicit Firebase
 headers, for example:
 
 ```sh
-python3 tool/testing/serve_static_with_headers.py --directory .dart_tool/validation/bundles/web --port 7367
+dart tool/testing/serve_static_with_headers.dart --directory .dart_tool/validation/bundles/web --port 7367
 ```
 
 The Web host hashes each model and decision file as it streams, so a file
@@ -2756,6 +2756,24 @@ settings. Use the [local command](#catalog-15-sampler-controls) for Stories15M
 CPU and keep the journal with the report. Seeded comparisons apply within a
 single host. G05 covers explicit raw-prompt tags. Template-derived tags,
 accelerators and other models require separate evidence.
+
+The locked sequences still hold on native `v1.1.1-1`
+([#2754](https://github.com/leehack/llamadart/issues/2754)), so nothing was
+re-locked. On macOS arm64, an unsealed Catalog 22 local run at `1702e157fd`
+passed all 32 assertions. A sealed Catalog 23 desktop bundle built from
+`a45c4c9173` qualified 32/32 with the same G03/G04 token sequences and G05
+prefixes (catalog hash
+`b128f46d873dac14283f693257e1bd1a56243c7d6080b610a8f482bde742e70c`, journal
+SHA-256 `0fcca8cc72e84115e278730db7d4d1806acd66b9a85624bf4aa1ad9fc571a0c6`).
+
+## Catalog 23: Min-P threshold discrimination
+
+Catalog 23 upgrades `G02.min_p` to case version 3
+([#2714](https://github.com/leehack/llamadart/issues/2714)). In addition to the
+Catalog 22 proof, the runner samples seeds 1–4 at Min-P 0.4, and the Min-P 0.2
+output must differ from it for at least one seed. A runtime that applies the
+requested 0.2 as 0.4 therefore fails G02. Catalog 22 receipts import under
+their version 2 contract. G03–G05 are unchanged.
 
 ## Android Vulkan embedding performance (#1304)
 

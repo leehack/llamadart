@@ -38,7 +38,7 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
 - **Chat app on Web.** `chat-app-web-mock-smoke` runs the chat app against a
   mock bridge with no model download:
   `dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-mock-smoke`.
-  `tool/testing/serve_static_with_headers.py` serves a built app with the
+  `dart tool/testing/serve_static_with_headers.dart` serves a built app with the
   cross-origin isolation headers.
 - **Command-line example.** The real-model parity gates in
   `example/llamadart_cli` are tagged `local-only` and need local llama.cpp
