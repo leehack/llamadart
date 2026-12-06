@@ -61,6 +61,8 @@ def validate_remote_url(kind, remote_url):
         raise ValueError(error)
     host, port = authority.groups()
     if host.startswith("["):
+        if re.search(r"[0-9A-Fa-f]{5,}", host):
+            raise ValueError(error)
         if "." in host and re.search(r"[:.]0[0-9]+(?=\.|\])", host):
             raise ValueError(error)
         try:

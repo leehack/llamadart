@@ -3749,6 +3749,7 @@ final _safariProbeAuthority = RegExp(
   caseSensitive: false,
 );
 final _forbiddenSafariProbeUrlCharacter = RegExp(r'[^!-~]|[@#\\]');
+final _overlongSafariProbeIpv6Group = RegExp(r'[0-9A-Fa-f]{5,}');
 final _paddedSafariProbeIpv4Octet = RegExp(r'[:.]0[0-9]+(?=\.|\])');
 
 bool _isAllowedSafariCacheProbeUrl(String value) {
@@ -3758,12 +3759,17 @@ bool _isAllowedSafariCacheProbeUrl(String value) {
   final authority = _safariProbeAuthority.firstMatch(value);
   if (authority == null) return false;
   final host = authority[1]!;
-  // urllib requires a real IPv6 literal with unpadded IPv4 octets.
-  if (host.startsWith('[') &&
-      ((host.contains('.') && _paddedSafariProbeIpv4Octet.hasMatch(host)) ||
-          InternetAddress.tryParse(host.substring(1, host.length - 1))?.type !=
-              InternetAddressType.IPv6)) {
-    return false;
+  if (host.startsWith('[')) {
+    if (_overlongSafariProbeIpv6Group.hasMatch(host) ||
+        (host.contains('.') && _paddedSafariProbeIpv4Octet.hasMatch(host))) {
+      return false;
+    }
+    // The Dart parser keeps the decision independent of the host OS.
+    try {
+      Uri.parseIPv6Address(host.substring(1, host.length - 1));
+    } on FormatException {
+      return false;
+    }
   }
   if (authority[2] case final port?) {
     final number = int.parse(port);
