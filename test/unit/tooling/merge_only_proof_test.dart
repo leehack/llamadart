@@ -501,6 +501,48 @@ void main() {
     await expectGitFailure(a, n, m, 'git patch-id exited 128.');
   });
 
+  test('20f a signed refresh head with log.showSignature fails S1', () async {
+    const fakeGpg = 'w2839-fake-gpg';
+    repo.write(fakeGpg, '''#!/bin/sh
+echo '[GNUPG:] GOODSIG 0 Fixture'
+echo 'fixture signature output' >&2
+''');
+    final gpgPath = '${repo.directory.path}/$fakeGpg';
+    if (!Platform.isWindows) {
+      final chmod = Process.runSync('chmod', ['+x', gpgPath]);
+      expect(chmod.exitCode, 0, reason: '${chmod.stderr}');
+    }
+    final unsigned = repo.merge(repo.a, repo.m);
+    final commit = repo.git(['cat-file', 'commit', unsigned]);
+    final signed = commit.replaceFirst(
+      '\n\n',
+      '\n'
+          'gpgsig -----BEGIN PGP SIGNATURE-----\n'
+          ' \n'
+          ' fixture\n'
+          ' -----END PGP SIGNATURE-----\n\n',
+    );
+    final stored = await runProofGit(
+      ['hash-object', '-t', 'commit', '-w', '--stdin'],
+      workingDirectory: repo.directory.path,
+      input: utf8.encode('$signed\n'),
+    );
+    expect(stored.exitCode, 0, reason: '${stored.stderr}');
+    final head = (stored.stdout as String).trim();
+    repo.git(['config', 'gpg.program', gpgPath]);
+    repo.git(['config', 'log.showSignature', 'true']);
+    expect(
+      repo.git(['show', '-s', '--format=%P', head]),
+      contains('fixture signature output'),
+    );
+    final result = await prove(head, repo.m);
+    rejected(result, 'S1');
+    expect(
+      result.message,
+      'S1: $head must have exactly two parents in PR, main order.',
+    );
+  });
+
   test('21 carries the previous main-to-refresh paths and patch', () async {
     final a = repo.edit(repo.b, 'f.txt', 'line', 5, 'pr');
     final first = repo.merge(a, repo.m);
@@ -646,6 +688,28 @@ void main() {
     expect(readAfterWrite, isTrue);
     expect(result.accepted, isTrue, reason: result.message);
     expect(result.steps.single.mergeTree, tree);
+  });
+
+  test('22d S7-pr precedes a missing main-only blob error', () async {
+    final a = repo.edit(repo.b, 'f.txt', 'line', 10, 'pr');
+    final m = repo.commit(repo.b, {
+      'f.txt': _lines('line', line: 12, value: 'main'),
+      'main-only.txt': 'main only\n',
+    });
+    final n = repo.merge(a, m);
+    final blob = repo.git(['rev-parse', '$m:main-only.txt']);
+    File(
+      '${repo.directory.path}/.git/objects/${blob.substring(0, 2)}/${blob.substring(2)}',
+    ).deleteSync();
+    final mainDiff = repo.run([
+      'diff',
+      '--no-renames',
+      '--full-index',
+      repo.b,
+      m,
+    ]);
+    expect(mainDiff.exitCode, 128, reason: '${mainDiff.stderr}');
+    rejected(await prove(n, m, audit: a), 'S7-pr');
   });
 }
 
