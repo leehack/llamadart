@@ -12,6 +12,38 @@ import '../../../tool/audio_chat_smoke_support.dart';
 import '../../../tool/testing/run_local_e2e.dart';
 
 void main() {
+  test('retired local E2E scenarios and scripts stay removed', () {
+    final scenarioNames = buildLocalE2eScenarios().map(
+      (scenario) => scenario.name,
+    );
+    for (final name in const [
+      'bridge-smoke',
+      'litert-lm-v1-asr-smoke',
+      'litert-lm-v1-service',
+      'litert-lm-v1-json-schema',
+      'litert-lm-v1-thinking-budget',
+      'webgpu-multimodal-regression',
+    ]) {
+      expect(scenarioNames, isNot(contains(name)), reason: name);
+    }
+
+    // Step builders can require real inputs before exposing their commands.
+    final runner = File('tool/testing/run_local_e2e.dart').readAsStringSync();
+    for (final script in const [
+      'playwright_bridge_smoke.py',
+      'playwright_qwen_cpu_multimodal_smoke.py',
+      'playwright_qwen_harness.py',
+      'run_webgpu_multimodal_regression_gate.sh',
+    ]) {
+      expect(
+        File('tool/testing/$script').existsSync(),
+        isFalse,
+        reason: script,
+      );
+      expect(runner.contains(script), isFalse, reason: script);
+    }
+  });
+
   const macosMicArgs = [
     '--scenario',
     'macos-mic-asr',
@@ -684,7 +716,7 @@ Future<void> main(List<String> args) async {
         expect(
           result.stdout,
           contains(
-            'python3 tool/testing/litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend $backend',
+            'dart tool/testing/litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend $backend',
           ),
         );
         expect(result.stdout, isNot(contains('build web')));
@@ -731,7 +763,7 @@ Future<void> main(List<String> args) async {
     expect(
       result.stdout,
       contains(
-        'python3 tool/testing/litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend cpu --suite tool-calling',
+        'dart tool/testing/litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend cpu --suite tool-calling',
       ),
     );
     expect(result.stdout, isNot(contains('download')));
@@ -775,7 +807,7 @@ Future<void> main(List<String> args) async {
     expect(
       result.stdout,
       contains(
-        'python3 tool/testing/litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend cpu --suite truncation',
+        'dart tool/testing/litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend cpu --suite truncation',
       ),
     );
     expect(result.stdout, isNot(contains('download')));
@@ -806,7 +838,7 @@ Future<void> main(List<String> args) async {
     expect(
       result.stdout,
       contains(
-        'tool/testing/litert_text_history_web_e2e.py --model-path model.litertlm '
+        'tool/testing/litert_text_history_web_e2e.dart --model-path model.litertlm '
         "--backend gpu --suite speculative --expect-unsupported 'speculative round'",
       ),
     );
@@ -842,7 +874,7 @@ Future<void> main(List<String> args) async {
         displayShell: LocalE2eDisplayShell.posix,
       );
       expect(history.exitCode, 0);
-      expect(history.stdout, contains('litert_text_history_web_e2e.py'));
+      expect(history.stdout, contains('litert_text_history_web_e2e.dart'));
       expect(history.stdout, isNot(contains('--browser')));
     },
   );
@@ -866,7 +898,7 @@ Future<void> main(List<String> args) async {
     expect(
       safari.stdout,
       contains(
-        'litert_text_history_web_e2e.py --model-path models/existing.litertlm --backend gpu --browser safari',
+        'litert_text_history_web_e2e.dart --model-path models/existing.litertlm --backend gpu --browser safari',
       ),
     );
     final chatApp = await runLocalE2e(
@@ -1457,269 +1489,6 @@ Future<void> main(List<String> args) async {
   }
 
   group('run_local_e2e', () {
-    test(
-      'v1 ASR requires full inputs and digests and wires bounded wrapper',
-      () async {
-        const args = [
-          '--scenario',
-          'litert-lm-v1-asr-smoke',
-          '--model-path',
-          '/speech',
-          '--tokenizer-path',
-          '/tokenizer',
-          '--audio-path',
-          '/audio.wav',
-          '--model-preset',
-          'moonshine-tiny',
-          '--expect',
-          'country',
-          '--backend',
-          'cpu',
-          '--dry-run',
-        ];
-        final identity = {
-          'LITERT_LM_V1_LIBRARY': '/candidate/libLiteRtLm.dylib',
-          for (final name in ['LIBRARY', 'MODEL', 'TOKENIZER', 'AUDIO'])
-            'LITERT_LM_V1_${name}_SHA256': 'a' * 64,
-        };
-        final valid = await runLocalE2e(
-          args,
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(valid.exitCode, 0);
-        expect(
-          valid.stdout,
-          contains('test/fixtures/litert_lm_v1_asr_qualification.dart'),
-        );
-        expect(valid.stdout, contains('/tokenizer'));
-        for (final name in [
-          'LITERT_LM_V1_TOKENIZER_SHA256',
-          'LITERT_LM_V1_AUDIO_SHA256',
-        ]) {
-          final invalid = await runLocalE2e(
-            args,
-            projectRoot: '/repo',
-            environment: {...identity, name: 'bad'},
-          );
-          expect(invalid.exitCode, 64);
-          expect(invalid.stderr, contains(name));
-        }
-        final gpu = await runLocalE2e(
-          [for (final value in args) value == 'cpu' ? 'gpu' : value],
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(gpu.exitCode, 64);
-        expect(
-          gpu.stderr,
-          contains('--backend cpu is required for litert-lm-v1-asr-smoke'),
-        );
-        final missing = await runLocalE2e(
-          const ['--scenario', 'litert-lm-v1-asr-smoke', '--dry-run'],
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(missing.exitCode, 64);
-      },
-    );
-    test(
-      'v1 service qualification requires model, CPU and exact input digests',
-      () async {
-        final identity = <String, String>{
-          'LITERT_LM_V1_LIBRARY': '/candidate/libLiteRtLm.dylib',
-          'LITERT_LM_V1_LIBRARY_SHA256': 'a' * 64,
-          'LITERT_LM_V1_MODEL_SHA256': 'b' * 64,
-        };
-        final missingModel = await runLocalE2e(
-          const [
-            '--scenario',
-            'litert-lm-v1-service',
-            '--backend',
-            'cpu',
-            '--dry-run',
-          ],
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(missingModel.exitCode, 64);
-        expect(missingModel.stderr, contains('--model-path is required'));
-        final gpu = await runLocalE2e(
-          const [
-            '--scenario',
-            'litert-lm-v1-service',
-            '--model-path',
-            '/Qwen3-0.6B.litertlm',
-            '--backend',
-            'gpu',
-            '--dry-run',
-          ],
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(gpu.exitCode, 64);
-        expect(gpu.stderr, contains('--backend cpu'));
-        for (final name in identity.keys) {
-          final missing = await runLocalE2e(
-            const [
-              '--scenario',
-              'litert-lm-v1-service',
-              '--model-path',
-              '/Qwen3-0.6B.litertlm',
-              '--backend',
-              'cpu',
-              '--dry-run',
-            ],
-            projectRoot: '/repo',
-            environment: {...identity}..remove(name),
-          );
-          expect(missing.exitCode, 64);
-          expect(missing.stderr, contains(name));
-        }
-        final malformed = await runLocalE2e(
-          const [
-            '--scenario',
-            'litert-lm-v1-service',
-            '--model-path',
-            '/Qwen3-0.6B.litertlm',
-            '--backend',
-            'cpu',
-            '--dry-run',
-          ],
-          projectRoot: '/repo',
-          environment: {...identity, 'LITERT_LM_V1_MODEL_SHA256': '555579'},
-        );
-        expect(malformed.exitCode, 64);
-        expect(malformed.stderr, contains('64 hexadecimal digits'));
-      },
-    );
-
-    test(
-      'v1 service dry-run wires the bounded local-only exact-byte harness',
-      () async {
-        final result = await runLocalE2e(
-          const [
-            '--scenario',
-            'litert-lm-v1-service',
-            '--model-path',
-            '/Qwen3-0.6B.litertlm',
-            '--backend',
-            'cpu',
-            '--dry-run',
-          ],
-          projectRoot: '/repo',
-          displayShell: LocalE2eDisplayShell.posix,
-          environment: {
-            'LITERT_LM_V1_LIBRARY': '/candidate/libLiteRtLm.dylib',
-            'LITERT_LM_V1_LIBRARY_SHA256': 'a' * 64,
-            'LITERT_LM_V1_MODEL_SHA256': 'b' * 64,
-            'LITERT_LM_V1_LOG_DIR': '/evidence',
-          },
-        );
-        expect(result.exitCode, 0);
-        expect(
-          result.stdout,
-          contains('LITERT_LM_V1_MODEL=/Qwen3-0.6B.litertlm'),
-        );
-        expect(
-          result.stdout,
-          contains('LITERT_LM_V1_LIBRARY=/candidate/libLiteRtLm.dylib'),
-        );
-        expect(result.stdout, contains('LITERT_LM_V1_LOG_DIR=/evidence'));
-        expect(result.stdout, contains('--run-skipped'));
-        expect(
-          result.stdout,
-          contains('test/e2e/backends/litert_lm_v1_service_e2e_test.dart'),
-        );
-      },
-    );
-
-    test(
-      'thinking qualifier enforces fixed model, CPU and complete payload identity',
-      () async {
-        final identity = {
-          'LITERT_LM_V1_LIBRARY': '/candidate/libLiteRtLm.dylib',
-          'LITERT_LM_V1_LIBRARY_SHA256': 'a' * 64,
-          'LITERT_LM_V1_MODEL_SHA256':
-              '181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c',
-          'LITERT_LM_V1_RUNTIME_MANIFEST': '/candidate/payloads.json',
-          'LITERT_LM_V1_RUNTIME_MANIFEST_SHA256': 'c' * 64,
-        };
-        const arguments = [
-          '--scenario',
-          'litert-lm-v1-thinking-budget',
-          '--model-path',
-          '/Gemma.litertlm',
-          '--backend',
-          'cpu',
-          '--dry-run',
-        ];
-        for (final name in identity.keys) {
-          final result = await runLocalE2e(
-            arguments,
-            projectRoot: '/repo',
-            environment: {...identity}..remove(name),
-          );
-          expect(result.exitCode, 64);
-          expect(result.stderr, contains(name));
-        }
-        final wrongModel = await runLocalE2e(
-          arguments,
-          projectRoot: '/repo',
-          environment: {...identity, 'LITERT_LM_V1_MODEL_SHA256': 'b' * 64},
-        );
-        expect(wrongModel.exitCode, 64);
-        expect(wrongModel.stderr, contains('fixed maintained Gemma'));
-        final malformedManifest = await runLocalE2e(
-          arguments,
-          projectRoot: '/repo',
-          environment: {
-            ...identity,
-            'LITERT_LM_V1_RUNTIME_MANIFEST_SHA256': 'bad',
-          },
-        );
-        expect(malformedManifest.exitCode, 64);
-        final gpu = await runLocalE2e(
-          arguments.map((arg) => arg == 'cpu' ? 'gpu' : arg).toList(),
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(gpu.exitCode, 64);
-        final missingModel = await runLocalE2e(
-          const [
-            '--scenario',
-            'litert-lm-v1-thinking-budget',
-            '--backend',
-            'cpu',
-            '--dry-run',
-          ],
-          projectRoot: '/repo',
-          environment: identity,
-        );
-        expect(missingModel.exitCode, 64);
-        final valid = await runLocalE2e(
-          arguments,
-          projectRoot: '/repo',
-          environment: {...identity, 'LITERT_LM_V1_LOG_DIR': '/evidence'},
-          displayShell: LocalE2eDisplayShell.posix,
-        );
-        expect(valid.exitCode, 0);
-        expect(
-          valid.stdout,
-          contains('test/e2e/backends/litert_lm_v1_thinking_e2e_test.dart'),
-        );
-        expect(
-          valid.stdout,
-          contains('LITERT_LM_V1_RUNTIME_MANIFEST=/candidate/payloads.json'),
-        );
-        expect(
-          valid.stdout,
-          contains('LITERT_LM_V1_RUNTIME_MANIFEST_SHA256=${'c' * 64}'),
-        );
-        expect(valid.stdout, contains('LITERT_LM_V1_LOG_DIR=/evidence'));
-      },
-    );
-
     test('documents shared runner options and defaults', () async {
       final result = await runLocalE2e(const ['--help'], projectRoot: '/repo');
 
@@ -1857,7 +1626,6 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('llama-cpp-speculative-benchmark'));
       expect(result.stdout, contains('llama-cpp-chat-template-smoke'));
       expect(result.stdout, contains('litert-lm-chat-features-smoke'));
-      expect(result.stdout, contains('webgpu-multimodal-regression'));
       expect(result.stdout, contains('chat-app-model-cache'));
       expect(result.stdout, contains('chat-app-web-real-model-smoke'));
       expect(result.stdout, contains('chat-app-web-tool-penalty-smoke'));
@@ -1867,7 +1635,6 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('chat-app-web-text-to-speech-smoke'));
       expect(result.stdout, contains('chat-app-web-mock-smoke'));
       expect(result.stdout, contains('chat-app-web-litert-gemma4-smoke'));
-      expect(result.stdout, contains('bridge-smoke'));
       expect(result.stdout, contains('Dart local-only'));
       expect(result.stdout, contains('Flutter device'));
       expect(result.stdout, contains('Web smoke'));
@@ -2789,7 +2556,7 @@ Future<void> main(List<String> args) async {
             'bash scripts/build_chat_app_web.sh',
           ),
         );
-        expect(result.stdout, contains('serve_static_with_headers.py'));
+        expect(result.stdout, contains('serve_static_with_headers.dart'));
         expect(
           result.stdout,
           contains('playwright_chat_app_real_model_smoke.py'),
@@ -2887,7 +2654,7 @@ Future<void> main(List<String> args) async {
 
         expect(result.exitCode, 0);
         expect(result.stdout, contains('scripts/build_chat_app_web.sh'));
-        expect(result.stdout, contains('serve_static_with_headers.py'));
+        expect(result.stdout, contains('serve_static_with_headers.dart'));
         expect(result.stdout, contains('playwright_chat_app_mock_smoke.py'));
         expect(
           result.stdout,
@@ -2908,40 +2675,14 @@ Future<void> main(List<String> args) async {
       },
     );
 
-    test('dry-runs packaged bridge smoke with build and serve steps', () async {
+    test('validates an existing chat web build when skipped', () async {
       final result = await runLocalE2e(
         const [
           '--scenario',
-          'bridge-smoke',
-          '--python',
-          '/custom/python',
+          'chat-app-web-mock-smoke',
+          '--skip-build',
           '--dry-run',
         ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 0);
-      expect(
-        result.stdout,
-        contains(
-          'CHAT_APP_BASE_HREF=/example/chat_app/build/web/ '
-          'bash scripts/build_chat_app_web.sh',
-        ),
-      );
-      expect(result.stdout, contains('serve_static_with_headers.py'));
-      expect(
-        result.stdout,
-        contains(
-          '/custom/python tool/testing/playwright_bridge_smoke.py '
-          'http://127.0.0.1:7358/example/chat_app/build/web/',
-        ),
-      );
-    });
-
-    test('validates an existing packaged bridge build when skipped', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'bridge-smoke', '--skip-build', '--dry-run'],
         projectRoot: '/repo',
         displayShell: LocalE2eDisplayShell.posix,
       );
@@ -4795,32 +4536,6 @@ dev_dependencies:
       },
     );
 
-    test('dry-runs WebGPU regression with forwarded runner options', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'webgpu-multimodal-regression',
-          '--port',
-          '9123',
-          '--python',
-          '/custom/python',
-          '--skip-build',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 0);
-      expect(result.stdout, contains('PLAYWRIGHT_GATE_PORT=9123'));
-      expect(result.stdout, contains('PLAYWRIGHT_PYTHON=/custom/python'));
-      expect(result.stdout, contains('LLAMADART_SKIP_WEB_BUILD=1'));
-      expect(
-        result.stdout,
-        contains('bash tool/testing/run_webgpu_multimodal_regression_gate.sh'),
-      );
-    });
-
     test('reports unknown scenarios without executing anything', () async {
       final result = await runLocalE2e(
         const ['--scenario', 'does-not-exist', '--dry-run'],
@@ -4837,12 +4552,18 @@ dev_dependencies:
     });
 
     test('reports port conflicts before starting Web smoke servers', () async {
-      final tempDir = await _createBridgeSmokeFixture();
+      final tempDir = await _createWebSmokeFixture();
       addTearDown(() => tempDir.delete(recursive: true));
       const port = 9123;
 
       final result = await runLocalE2e(
-        ['--scenario', 'bridge-smoke', '--skip-build', '--port', '$port'],
+        [
+          '--scenario',
+          'chat-app-web-mock-smoke',
+          '--skip-build',
+          '--port',
+          '$port',
+        ],
         projectRoot: tempDir.path,
         displayShell: LocalE2eDisplayShell.posix,
         foregroundStepRun: _successfulForegroundStep,
@@ -4857,7 +4578,7 @@ dev_dependencies:
       expect(result.exitCode, isNot(0));
       expect(
         result.stdout,
-        contains('Running local E2E scenario: bridge-smoke'),
+        contains('Running local E2E scenario: chat-app-web-mock-smoke'),
       );
       expect(result.stderr, contains('Port $port is already in use'));
     });
@@ -4872,7 +4593,7 @@ dev_dependencies:
       final result = await runLocalE2e(
         [
           '--scenario',
-          'bridge-smoke',
+          'chat-app-web-mock-smoke',
           '--skip-build',
           '--python',
           Platform.resolvedExecutable,
@@ -4932,8 +4653,8 @@ dev_dependencies:
   });
 }
 
-Future<Directory> _createBridgeSmokeFixture() async {
-  return Directory.systemTemp.createTemp('run_local_e2e_bridge_test_');
+Future<Directory> _createWebSmokeFixture() async {
+  return Directory.systemTemp.createTemp('run_local_e2e_web_test_');
 }
 
 Future<ProcessResult> _successfulForegroundStep(LocalE2eCommandStep _) async =>

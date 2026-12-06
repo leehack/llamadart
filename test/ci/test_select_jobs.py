@@ -133,7 +133,7 @@ class SelectionTest(unittest.TestCase):
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
-            ('TOOLS_ALL_HOST_VM', '123a1ce90c5a389f25c99bb7f2f2fdb26d9e0e9a9a3b8048e666f858f4420ec7',
+            ('TOOLS_ALL_HOST_VM', 'd798c9f3fd79d7e471442c5f1b5109030e295cd243fc8dd9462b3a33222442b4',
              hosts, True, True),
         )
         for group, fingerprint, jobs, macos, windows in cases:
@@ -160,7 +160,7 @@ class SelectionTest(unittest.TestCase):
             'tool/testing/run_local_e2e.dart',
             'tool/testing/llama_cpp_templates.ref',
             'tool/testing/playwright_chat_app_utils.py',
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             'tool/native/sync_native_release_pins.py',
             'tool/native/fixtures/legacy_release_allowlist.json',
             'tool/native/fixtures/native_release_tag_grammar.json',
@@ -253,7 +253,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), 'd72381e1acdda53b9f55aee2eba8778cf436106cbf7e1763866d25b752e146d2',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '02a57ea32415f9ee8193612b2caf057c6285f841732447450113c86420eb7d03',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):

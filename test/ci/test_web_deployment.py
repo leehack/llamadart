@@ -1,10 +1,6 @@
 """Behavioral checks for the production artifact boundary and preview policy."""
 import copy
 import hashlib
-import importlib.util
-import functools
-import threading
-import urllib.request
 import json
 import os
 from pathlib import Path
@@ -246,33 +242,6 @@ class PreviewTest(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((root/'output').exists())
-
-
-class ProductionServerTest(unittest.TestCase):
-    def test_cross_origin_model_range_has_cors_and_app_matches_hf_isolation(self):
-        spec = importlib.util.spec_from_file_location('static', ROOT/'tool/testing/serve_static_with_headers.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        with tempfile.TemporaryDirectory() as temp:
-            Path(temp, 'model.gguf').write_bytes(b'0123456789')
-            module.CoiStaticHandler.cors_origin = 'http://127.0.0.1:7358'
-            module.CoiStaticHandler.coep = 'require-corp'
-            handler = functools.partial(module.CoiStaticHandler, directory=temp)
-            with module.ThreadingTcpServer(('127.0.0.1', 0), handler) as server:
-                thread = threading.Thread(target=server.serve_forever)
-                thread.start()
-                try:
-                    request = urllib.request.Request(f'http://127.0.0.1:{server.server_address[1]}/model.gguf',
-                                                     headers={'Range': 'bytes=2-4', 'Origin': 'http://127.0.0.1:7358'})
-                    with urllib.request.urlopen(request) as response:
-                        self.assertEqual(response.status, 206)
-                        self.assertEqual(response.read(), b'234')
-                        self.assertEqual(response.headers['Access-Control-Allow-Origin'], 'http://127.0.0.1:7358')
-                        self.assertEqual(response.headers['Cross-Origin-Embedder-Policy'], 'require-corp')
-                        self.assertEqual(response.headers['Cross-Origin-Resource-Policy'], 'cross-origin')
-                finally:
-                    server.shutdown()
-                    thread.join()
 
 
 if __name__ == '__main__':

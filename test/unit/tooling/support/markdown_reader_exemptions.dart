@@ -70,7 +70,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @198838ff',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @2878a6e9',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -519,12 +519,6 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {..._studioSourceFiles, ..._ciToolFiles},
     gate: null,
   ),
-  'test/unit/tooling/litert_lm_v1_schema_qualification_test.dart': (
-    reason:
-        'Only reads the JSON CPU profile and renders dry-run plans; it does not execute validation or read Markdown.',
-    evidence: {..._studioSourceFiles, ..._ciToolFiles},
-    gate: null,
-  ),
   'test/unit/tooling/native_default_consumer_qualification_test.dart': (
     reason:
         'Runs the qualification driver against a fixture core in a temp directory with git faked.',
@@ -588,6 +582,11 @@ const Map<String, Exemption> suiteExemptions = {
       'tool/native/test_sync_stable_diffusion_bindings.py':
           'glob | listdir @91842abd',
     },
+    gate: null,
+  ),
+  'test/unit/tooling/test_shards_test.dart': (
+    reason: 'Lists tracked paths under test/ to validate shard weight keys.',
+    evidence: {'test/unit/tooling/test_shards_test.dart': 'ls-files @7f8d7c7b'},
     gate: null,
   ),
   'test/unit/tooling/validation_android_java_home_test.dart': (

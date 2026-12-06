@@ -448,9 +448,9 @@ List<LocalE2eCommandStep> _webRealModelSmokeSteps(
     _prepareChatAppWebBuild(context),
     LocalE2eCommandStep(
       workingDirectory: context.projectRoot,
-      executable: context.python,
+      executable: 'dart',
       arguments: [
-        'tool/testing/serve_static_with_headers.py',
+        'tool/testing/serve_static_with_headers.dart',
         '--directory',
         '.',
         '--port',
@@ -493,9 +493,9 @@ List<LocalE2eCommandStep> _webRealModelSmokeSteps(
 LocalE2eCommandStep _serveRepoRoot(LocalE2eRunContext context) =>
     LocalE2eCommandStep(
       workingDirectory: context.projectRoot,
-      executable: context.python,
+      executable: 'dart',
       arguments: [
-        'tool/testing/serve_static_with_headers.py',
+        'tool/testing/serve_static_with_headers.dart',
         '--directory',
         '.',
         '--port',
@@ -1385,35 +1385,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
-      name: 'litert-lm-v1-asr-smoke',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify exact v1 ASR inputs through the injected public speech probe and worker with an owned process deadline.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: [
-            'run',
-            'test/fixtures/litert_lm_v1_asr_qualification.dart',
-            context.environment['LITERT_LM_V1_LIBRARY']!,
-            context.environment['LITERT_LM_V1_LIBRARY_SHA256']!.toLowerCase(),
-            context.modelPath!,
-            context.environment['LITERT_LM_V1_MODEL_SHA256']!.toLowerCase(),
-            context.tokenizerPath!,
-            context.environment['LITERT_LM_V1_TOKENIZER_SHA256']!.toLowerCase(),
-            context.audioPath!,
-            context.environment['LITERT_LM_V1_AUDIO_SHA256']!.toLowerCase(),
-            context.modelPreset,
-            context.expect,
-          ],
-          description:
-              'Bounded injected v1 CPU ASR stream/task/cancellation qualification',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
       name: 'text-to-speech-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -1934,9 +1905,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--port',
             '${context.port}',
             '--directory',
@@ -1993,9 +1964,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--port',
             '${context.port}',
             '--directory',
@@ -2697,9 +2668,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2720,9 +2691,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2744,9 +2715,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2769,9 +2740,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/litert_text_history_web_e2e.py',
+            'tool/testing/litert_text_history_web_e2e.dart',
             '--model-path',
             context.modelPath!,
             '--backend',
@@ -2897,80 +2868,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
       ],
     ),
-    LocalE2eScenario(
-      name: 'litert-lm-v1-service',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify exact v1 library/model bytes through injected CPU service chat, native cancellation and reload.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '--run-skipped',
-            '-p',
-            'vm',
-            '-j',
-            '1',
-            '-t',
-            'local-only',
-            'test/e2e/backends/litert_lm_v1_service_e2e_test.dart',
-          ],
-          environment: {
-            'LITERT_LM_V1_MODEL': context.modelPath!,
-            'LITERT_LM_V1_SCHEMA_QUALIFICATION': '0',
-            for (final name in const [
-              'LITERT_LM_V1_LIBRARY',
-              'LITERT_LM_V1_LIBRARY_SHA256',
-              'LITERT_LM_V1_MODEL_SHA256',
-            ])
-              name: context.environment[name] ?? '',
-            'LITERT_LM_V1_LOG_DIR':
-                ?context.environment['LITERT_LM_V1_LOG_DIR'],
-          },
-          description: 'Bounded actual LiteRT v1 CPU service qualification',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
-      name: 'litert-lm-v1-json-schema',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify internal v1 JSON Schema through the injected CPU service on the fixed published Qwen profile, with Unicode/types, thinking-disabled output, control/followup, cancellation and reload.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '--run-skipped',
-            '-p',
-            'vm',
-            '-j',
-            '1',
-            '-t',
-            'local-only',
-            'test/e2e/backends/litert_lm_v1_service_e2e_test.dart',
-          ],
-          environment: {
-            'LITERT_LM_V1_MODEL': context.modelPath!,
-            'LITERT_LM_V1_SCHEMA_QUALIFICATION': '1',
-            for (final name in const [
-              'LITERT_LM_V1_LIBRARY',
-              'LITERT_LM_V1_LIBRARY_SHA256',
-              'LITERT_LM_V1_MODEL_SHA256',
-            ])
-              name: context.environment[name] ?? '',
-            'LITERT_LM_V1_LOG_DIR':
-                ?context.environment['LITERT_LM_V1_LOG_DIR'],
-          },
-          description: 'Bounded actual LiteRT v1 CPU service qualification',
-        ),
-      ],
-    ),
     for (final route in const ['direct', 'service', 'speech'])
       LocalE2eScenario(
         name: 'litert-lm-v1-public-$route',
@@ -3002,44 +2899,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ),
         ],
       ),
-    LocalE2eScenario(
-      name: 'litert-lm-v1-thinking-budget',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify exact Gemma CPU native thinking bounds, cancellation, no-budget isolation and reload with complete runtime payload identity.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '--run-skipped',
-            '-p',
-            'vm',
-            '-j',
-            '1',
-            '-t',
-            'local-only',
-            'test/e2e/backends/litert_lm_v1_thinking_e2e_test.dart',
-          ],
-          environment: {
-            'LITERT_LM_V1_MODEL': context.modelPath!,
-            for (final name in const [
-              'LITERT_LM_V1_LIBRARY',
-              'LITERT_LM_V1_LIBRARY_SHA256',
-              'LITERT_LM_V1_MODEL_SHA256',
-              'LITERT_LM_V1_RUNTIME_MANIFEST',
-              'LITERT_LM_V1_RUNTIME_MANIFEST_SHA256',
-            ])
-              name: context.environment[name] ?? '',
-            'LITERT_LM_V1_LOG_DIR':
-                ?context.environment['LITERT_LM_V1_LOG_DIR'],
-          },
-          description: 'Bounded actual v1 Gemma CPU thinking qualification',
-        ),
-      ],
-    ),
     LocalE2eScenario(
       name: 'qwen3-litert-cpu-unicode',
       group: LocalE2eScenarioGroup.dartLocalOnly,
@@ -3161,27 +3020,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ),
         ];
       },
-    ),
-    LocalE2eScenario(
-      name: 'webgpu-multimodal-regression',
-      group: LocalE2eScenarioGroup.webSmoke,
-      description: 'Run CPU and WebGPU Qwen multimodal regression gate.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'bash',
-          arguments: const [
-            'tool/testing/run_webgpu_multimodal_regression_gate.sh',
-          ],
-          environment: {
-            'PLAYWRIGHT_GATE_PORT': '${context.port}',
-            'PLAYWRIGHT_PYTHON': context.python,
-            'LLAMADART_SKIP_WEB_BUILD': context.skipBuild ? '1' : '0',
-          },
-          description: 'WebGPU multimodal regression E2E',
-        ),
-      ],
     ),
     LocalE2eScenario(
       name: 'chat-app-model-cache',
@@ -3457,9 +3295,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--directory',
             'example/chat_app/build/web',
             '--port',
@@ -3473,9 +3311,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
         LocalE2eCommandStep(
           workingDirectory: context.projectRoot,
-          executable: context.python,
+          executable: 'dart',
           arguments: [
-            'tool/testing/serve_static_with_headers.py',
+            'tool/testing/serve_static_with_headers.dart',
             '--directory',
             '.',
             '--port',
@@ -3667,9 +3505,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3718,9 +3556,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3750,9 +3588,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3810,9 +3648,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         steps.addAll([
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
-            executable: context.python,
+            executable: 'dart',
             arguments: [
-              'tool/testing/serve_static_with_headers.py',
+              'tool/testing/serve_static_with_headers.dart',
               '--directory',
               '.',
               '--port',
@@ -3856,38 +3694,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ]);
         return steps;
       },
-    ),
-    LocalE2eScenario(
-      name: 'bridge-smoke',
-      group: LocalE2eScenarioGroup.webSmoke,
-      description: 'Run the packaged WebGPU bridge bootstrap smoke.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        _prepareChatAppWebBuild(context),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: context.python,
-          arguments: [
-            'tool/testing/serve_static_with_headers.py',
-            '--directory',
-            '.',
-            '--port',
-            '${context.port}',
-          ],
-          description: 'Serve repo root with COOP/COEP headers',
-          background: true,
-          waitForPort: context.port,
-        ),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: context.python,
-          arguments: [
-            'tool/testing/playwright_bridge_smoke.py',
-            context.webBuildUrl,
-          ],
-          description: 'Run packaged bridge smoke',
-        ),
-      ],
     ),
   ];
 }
@@ -4315,7 +4121,6 @@ Future<LocalE2eResult> runLocalE2e(
     'speech-to-text-smoke',
     'litert-lm-asr-smoke',
     'litert-lm-asr-preservation',
-    'litert-lm-v1-asr-smoke',
     'litert-lm-chat-features-smoke',
     ..._webSpeechToTextScenarios,
     'chat-app-web-text-to-speech-smoke',
@@ -4377,8 +4182,7 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: 'litert-lm-asr-preservation requires --backend cpu.\n',
     );
   }
-  if ((scenario.name == 'litert-lm-asr-smoke' ||
-          scenario.name == 'litert-lm-v1-asr-smoke') &&
+  if (scenario.name == 'litert-lm-asr-smoke' &&
       (parsed.modelPath == null ||
           parsed.tokenizerPath == null ||
           parsed.audioPath == null ||
@@ -4543,9 +4347,6 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'litert-lm-lifecycle' ||
           scenario.name == 'litert-lm-media-preservation' ||
           scenario.name == 'litert-lm-utility-preservation' ||
-          scenario.name == 'litert-lm-v1-thinking-budget' ||
-          scenario.name == 'litert-lm-v1-service' ||
-          scenario.name == 'litert-lm-v1-json-schema' ||
           scenario.name == 'litert-lm-json-schema' ||
           scenario.name == 'litert-lm-multimodal-embedding' ||
           scenario.name == 'litert-lm-web-text-history' ||
@@ -4600,64 +4401,6 @@ Future<LocalE2eResult> runLocalE2e(
         );
       }
     }
-  }
-
-  if (scenario.name == 'litert-lm-v1-thinking-budget' ||
-      scenario.name == 'litert-lm-v1-service' ||
-      scenario.name == 'litert-lm-v1-json-schema' ||
-      scenario.name == 'litert-lm-v1-asr-smoke') {
-    if (parsed.backend != 'cpu') {
-      return LocalE2eResult(
-        64,
-        stderr: '--backend cpu is required for ${scenario.name}.\n',
-      );
-    }
-    final env = environment ?? Platform.environment;
-    for (final name in [
-      'LITERT_LM_V1_LIBRARY',
-      'LITERT_LM_V1_LIBRARY_SHA256',
-      'LITERT_LM_V1_MODEL_SHA256',
-      if (scenario.name == 'litert-lm-v1-thinking-budget') ...[
-        'LITERT_LM_V1_RUNTIME_MANIFEST',
-        'LITERT_LM_V1_RUNTIME_MANIFEST_SHA256',
-      ],
-      if (scenario.name == 'litert-lm-v1-asr-smoke') ...[
-        'LITERT_LM_V1_TOKENIZER_SHA256',
-        'LITERT_LM_V1_AUDIO_SHA256',
-      ],
-    ]) {
-      final value = env[name]?.trim() ?? '';
-      if (value.isEmpty ||
-          (name.endsWith('SHA256') &&
-              !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(value))) {
-        return LocalE2eResult(
-          64,
-          stderr:
-              '$name is required for ${scenario.name} (SHA256 inputs require 64 hexadecimal digits).\n',
-        );
-      }
-    }
-  }
-
-  if (scenario.name == 'litert-lm-v1-json-schema' &&
-      (environment ?? Platform.environment)['LITERT_LM_V1_MODEL_SHA256']
-              ?.toLowerCase() !=
-          'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108') {
-    return const LocalE2eResult(
-      64,
-      stderr:
-          'litert-lm-v1-json-schema requires the fixed published Qwen CPU profile model SHA256.\n',
-    );
-  }
-
-  if (scenario.name == 'litert-lm-v1-thinking-budget' &&
-      (environment ?? Platform.environment)['LITERT_LM_V1_MODEL_SHA256']
-              ?.toLowerCase() !=
-          '181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c') {
-    return const LocalE2eResult(
-      64,
-      stderr: 'The fixed maintained Gemma thinking model SHA256 is required.\n',
-    );
   }
 
   if (scenario.name == 'text-embedding-retrieval') {

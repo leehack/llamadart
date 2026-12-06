@@ -1888,7 +1888,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'permission, and microphone release in the browser tab indicator',
     command:
         'Serve a built example/chat_app with '
-        'tool/testing/serve_static_with_headers.py, load Qwen3-ASR with its '
+        'tool/testing/serve_static_with_headers.dart, load Qwen3-ASR with its '
         'projector in Chrome, then: (1) Record, read a full sentence aloud, '
         'Stop & transcribe, and compare the transcript; (2) Record, unplug '
         'or disconnect the microphone after a few seconds, expect the '

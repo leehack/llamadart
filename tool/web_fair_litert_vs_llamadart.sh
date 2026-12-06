@@ -108,7 +108,7 @@ else
 fi
 
 SERVER_LOG="$(mktemp -t llamadart_web_benchmark_server.XXXXXX.log)"
-"$PYTHON_BIN" "$ROOT_DIR/tool/testing/serve_static_with_headers.py" \
+dart "$ROOT_DIR/tool/testing/serve_static_with_headers.dart" \
   --directory "$ROOT_DIR" \
   --port "$PORT" >"$SERVER_LOG" 2>&1 &
 SERVER_PID="$!"

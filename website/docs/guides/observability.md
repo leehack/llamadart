@@ -5,8 +5,8 @@ description: Observe local inference with optional OpenTelemetry instrumentation
 
 `llamadart` exposes operation observers and per-request usage. Your app can use
 these hooks for logging, tracing or metrics without installing OpenTelemetry.
-This guide uses an application-owned adapter. The optional OpenTelemetry
-companion is on hold in [#696](https://github.com/leehack/llamadart/issues/696).
+This guide uses an application-owned adapter. A separate OpenTelemetry
+companion package is not planned ([#696](https://github.com/leehack/llamadart/issues/696)).
 
 ## Choose the pieces you need
 

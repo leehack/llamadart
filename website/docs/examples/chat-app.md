@@ -44,7 +44,7 @@ flutter run --dart-define=HF_TOKEN=<your_token>
 # Web, from the repository root: build with the bridge assets, then serve
 # with cross-origin isolation headers
 ./scripts/build_chat_app_web.sh
-python3 tool/testing/serve_static_with_headers.py \
+dart tool/testing/serve_static_with_headers.dart \
   --directory example/chat_app/build/web --port 8080
 ```
 

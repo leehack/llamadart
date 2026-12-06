@@ -148,18 +148,25 @@ void main() {
     expect(batches, isEmpty);
   });
 
-  test('an exact state load evaluates only the final prompt token', () async {
-    await generate(_ids).drain<void>();
-    final state = '${directory.path}/prompt.state';
-    expect(service.stateSaveFile(context, state, _ids), isTrue);
-    final fresh = service.createContext(model, _modelParams);
-    expect(service.stateLoadFile(fresh, state, _ids.length), _ids);
-    context = fresh;
-    batches.clear();
+  test(
+    'only the first exact reuse after a state load skips the prefix',
+    () async {
+      await generate(_ids).drain<void>();
+      final state = '${directory.path}/prompt.state';
+      expect(service.stateSaveFile(context, state, _ids), isTrue);
+      final fresh = service.createContext(model, _modelParams);
+      expect(service.stateLoadFile(fresh, state, _ids.length), _ids);
+      context = fresh;
+      batches.clear();
 
-    expect(await generate(_ids, _reuse).toList(), isEmpty);
-    expectPrefill([_ids.last], offset: _ids.length - 1);
-  });
+      expect(await generate(_ids, _reuse).toList(), isEmpty);
+      expectPrefill([_ids.last], offset: _ids.length - 1);
+
+      batches.clear();
+      expect(await generate(_ids, _reuse).toList(), isEmpty);
+      expectPrefill(_ids);
+    },
+  );
 
   test('invalid IDs and overflow leave an existing KV prefix intact', () async {
     await generate(_ids).drain<void>();
