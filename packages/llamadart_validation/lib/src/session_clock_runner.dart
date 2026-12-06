@@ -28,18 +28,36 @@ abstract interface class ValidationClockSession {
   int get historyLength;
   void reset();
 
-  /// Sends [question] and returns the reply; [onFirstDelta] runs once, at the
-  /// first content delta, while the request is still generating.
+  /// Sends [question] and returns the reply; [onContextPreparation] runs
+  /// once, when the request reads the context size to budget its prompt:
+  /// after it captured its clock and before any template render.
   Future<String> send(
     String question, {
     required int maxTokens,
-    void Function()? onFirstDelta,
+    void Function()? onContextPreparation,
   });
 }
 
+/// Runs a one-shot hook at the context-size read that starts a chat
+/// session's context preparation.
+final class _ClockLlamaEngine extends LlamaEngine {
+  _ClockLlamaEngine() : super(LlamaBackend());
+
+  void Function()? beforeContextSize;
+
+  @override
+  Future<int> getContextSize() {
+    final hook = beforeContextSize;
+    beforeContextSize = null;
+    hook?.call();
+    return super.getContextSize();
+  }
+}
+
 final class _PublicClockSession implements ValidationClockSession {
-  _PublicClockSession(LlamaEngine engine, DateTime? templateNow)
-    : _session = TemplateTimeChatSession(engine, templateNow: templateNow);
+  _PublicClockSession(this._engine, DateTime? templateNow)
+    : _session = TemplateTimeChatSession(_engine, templateNow: templateNow);
+  final _ClockLlamaEngine _engine;
   final TemplateTimeChatSession _session;
   @override
   DateTime? get templateNow => _session.templateNow;
@@ -54,39 +72,34 @@ final class _PublicClockSession implements ValidationClockSession {
   Future<String> send(
     String question, {
     required int maxTokens,
-    void Function()? onFirstDelta,
+    void Function()? onContextPreparation,
   }) async {
-    final text = StringBuffer();
-    var notified = false;
-    await for (final chunk in _session.create(
-      [LlamaTextContent(question)],
-      params: GenerationParams(
-        maxTokens: maxTokens,
-        temp: 0,
-        seed: 1,
-        topK: 1,
-        penalty: 1,
-      ),
-      enableThinking: false,
-    )) {
-      for (final choice in chunk.choices) {
-        final content = choice.delta.content ?? '';
-        if (content.isEmpty) continue;
-        text.write(content);
-        if (!notified) {
-          notified = true;
-          onFirstDelta?.call();
-        }
-      }
+    _engine.beforeContextSize = onContextPreparation;
+    try {
+      return (await _session
+              .create(
+                [LlamaTextContent(question)],
+                params: GenerationParams(
+                  maxTokens: maxTokens,
+                  temp: 0,
+                  seed: 1,
+                  topK: 1,
+                  penalty: 1,
+                ),
+                enableThinking: false,
+              )
+              .collect())
+          .text;
+    } finally {
+      _engine.beforeContextSize = null;
     }
-    return text.toString();
   }
 }
 
 mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
-  LlamaEngine? _clockEngine;
+  _ClockLlamaEngine? _clockEngine;
 
-  LlamaEngine get _openClockEngine =>
+  _ClockLlamaEngine get _openClockEngine =>
       _clockEngine ?? (throw StateError('Clock engine is not open'));
 
   @override
@@ -96,7 +109,7 @@ mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
     String template,
   ) async {
     await closeClockEngine();
-    final engine = _clockEngine = LlamaEngine(LlamaBackend());
+    final engine = _clockEngine = _ClockLlamaEngine();
     await engine.setModel(
       LlamaModel(ModelSource.parse(location)),
       params: profile.loadParams.copyWith(chatTemplate: template),
@@ -206,13 +219,13 @@ extension _SessionClockValidation on ValidationRunner {
       () => session.send(
         question,
         maxTokens: maxTokens,
-        onFirstDelta: () {
+        onContextPreparation: () {
           session.templateNow = second;
           changed = true;
         },
       ),
     );
-    evidence['changed_during_first'] = changed;
+    evidence['changed_before_generation'] = changed;
     evidence['template_now_after_first'] = session.templateNow
         ?.toIso8601String();
     session.reset();

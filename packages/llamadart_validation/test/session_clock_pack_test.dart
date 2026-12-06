@@ -41,10 +41,10 @@ class ClockSession implements ValidationClockSession {
   Future<String> send(
     String question, {
     required int maxTokens,
-    void Function()? onFirstDelta,
+    void Function()? onContextPreparation,
   }) async {
     final snapshot = templateNow ?? DateTime.now();
-    if (fault != 'no_delta') onFirstDelta?.call();
+    if (fault != 'no_change') onContextPreparation?.call();
     turns++;
     return _date(fault == 'leak' ? templateNow ?? snapshot : snapshot);
   }
@@ -169,7 +169,7 @@ void main() {
   test('each broken template-clock contract fails K01', () async {
     for (final fault in [
       'leak',
-      'no_delta',
+      'no_change',
       'history_retained',
       'reset_clears_clock',
       'render',
@@ -197,11 +197,11 @@ void main() {
   });
 
   test(
-    'importer rejects a clock change made outside the first request',
+    'importer rejects a clock change made outside context preparation',
     () async {
       final events = (jsonDecode(jsonEncode(await runClock())) as List)
           .cast<Map<String, dynamic>>();
-      record(events)['changed_during_first'] = false;
+      record(events)['changed_before_generation'] = false;
       expect(
         report(events).problems,
         contains('Invalid catalog 24 case evidence: K01.template_clock'),
