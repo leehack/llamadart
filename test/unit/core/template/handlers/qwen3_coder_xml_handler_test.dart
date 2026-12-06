@@ -624,6 +624,17 @@ void _deferredToolTests() {
         ),
         isFalse,
       );
+      // Reveals every deferred tool rather than the referenced one.
+      expect(
+        handler.rendersDeferredTools(
+          _deferringTemplate.replaceFirst(
+            'tool.function.name == item.name',
+            'tool.function.defer_loading',
+          ),
+          const {},
+        ),
+        isFalse,
+      );
       expect(
         handler.rendersDeferredTools('{{ raise_exception("no") }}', const {}),
         isFalse,

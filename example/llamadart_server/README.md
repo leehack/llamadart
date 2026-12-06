@@ -218,6 +218,12 @@ This server uses the standard OpenAI Chat Completions sequence:
 Set `parallel_tool_calls: true` to permit multiple calls in one response when
 the active model template supports it; append a result for every returned call.
 
+As in llama-server, a tool with `defer_loading: true` (in `function` or beside
+`type`) stays out of the prompt until a `role: "tool"` message's `content`
+array names it in a `{"type": "tool_reference", "name": ...}` part. Only `text`
+parts may precede the references. Only templates that render them, such as
+LFM3's, take deferred tools; others return an error.
+
 Use Swagger's **Tool call: request a function** example for step 1 and
 **Tool call: submit the function result** for step 5. Swagger cannot transfer
 a runtime call ID between requests, so replace `call_weather_example` and its

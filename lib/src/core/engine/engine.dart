@@ -2533,6 +2533,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       _validateBackendChatMessages(messages);
     }
     _rejectUnsupportedToolMedia(messages);
+    // Every LiteRT-LM route refuses, including raw generation from the
+    // rendered prompt that required or parallel calls select.
+    if (runtime == LlamaRuntime.liteRtLm) {
+      rejectDeferredTools('LiteRT-LM', tools, messages);
+    }
     await _rejectUnsupportedToolResultMedia(messages);
     final runtimePromptTokenizer = runtimePromptTokenizerOf(backend);
     final multimodalCounter = includeTokenCount

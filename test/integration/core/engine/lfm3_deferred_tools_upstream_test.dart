@@ -9,7 +9,9 @@ import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
+import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
@@ -155,6 +157,82 @@ void main() {
     });
   }
 
+  group('LFM3 as tokenizer.chat_template.tool_use', () {
+    final variant = fixture['tool_use_variant'] as Map<String, dynamic>;
+    final defaultTemplate = variant['chat_template'] as String;
+    final variantMetadata = {
+      'tokenizer.ggml.bos_token': variant['bos_token'] as String,
+      'tokenizer.chat_template.tool_use': source,
+    };
+    LlamaChatTemplateResult renderVariant(
+      Map<String, dynamic> row,
+      ToolChoice choice,
+    ) {
+      final (:tools, :messages, toolChoice: _, :thinking) =
+          lfm3DeferredToolRequest(row);
+      return ChatTemplateEngine.render(
+        templateSource: defaultTemplate,
+        messages: messages,
+        metadata: variantMetadata,
+        tools: tools,
+        toolChoice: choice,
+        enableThinking: thinking,
+      );
+    }
+
+    for (final pinned
+        in (variant['rows'] as List).cast<Map<String, dynamic>>()) {
+      final choice = ToolChoice.values.byName(pinned['tool_choice'] as String);
+      test('${pinned['row']} under $choice renders the upstream prompt', () {
+        final rendered = renderVariant(
+          lfm3DeferredToolRows.singleWhere(
+            (row) => row['name'] == pinned['row'],
+          ),
+          choice,
+        );
+        expect(rendered.prompt, pinned['prompt']);
+        expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+        expect(rendered.grammar != null, pinned['has_grammar']);
+        expect(rendered.grammarLazy, pinned['grammar_lazy']);
+      });
+    }
+
+    test('a deferred tool under ToolChoice.none selects it as LFM3 does', () {
+      final row = lfm3DeferredToolRows.singleWhere(
+        (row) => row['name'] == 'd01-initial',
+      );
+      final (:tools, :messages, toolChoice: _, :thinking) =
+          lfm3DeferredToolRequest(row);
+      expect(
+        renderVariant(row, ToolChoice.none).prompt,
+        ChatTemplateEngine.render(
+          templateSource: source,
+          messages: messages,
+          metadata: {'tokenizer.ggml.bos_token': variant['bos_token']},
+          tools: tools,
+          toolChoice: ToolChoice.none,
+          enableThinking: thinking,
+        ).prompt,
+      );
+    });
+
+    test('ordinary tools under ToolChoice.none keep the default template', () {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: defaultTemplate,
+        messages: const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+        ],
+        metadata: variantMetadata,
+        tools: const [
+          ToolDefinition(name: 'buy', description: 'Buy', parameters: []),
+        ],
+        toolChoice: ToolChoice.none,
+        enableThinking: false,
+      );
+      expect(rendered.prompt, 'DEFAULT');
+    });
+  });
+
   group('deferred tool gate', () {
     const search = ToolDefinition(
       name: 'tool_search',
@@ -244,6 +322,46 @@ void main() {
         enableThinking: false,
       );
       expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+    });
+
+    test('LFM3 with a lookup that ignores the name is refused', () {
+      const sell = ToolDefinition(
+        name: 'sell',
+        description: 'Sell an item',
+        parameters: [],
+        deferLoading: true,
+      );
+      // Reveals the last deferred tool, `sell`, for a `buy` reference.
+      final wrongLookup = source.replaceFirst(
+        'if fn.name == name',
+        'if fn.defer_loading',
+      );
+      expect(wrongLookup, isNot(source));
+      LlamaChatTemplateResult render(String template) =>
+          ChatTemplateEngine.render(
+            templateSource: template,
+            messages: referencing,
+            metadata: metadata,
+            tools: const [search, buy, sell],
+            enableThinking: false,
+          );
+      expect(
+        render(source).prompt,
+        allOf(
+          contains('<additional_tools>\n{"name": "buy", '),
+          isNot(contains('"name": "sell"')),
+        ),
+      );
+      expect(
+        () => render(wrongLookup),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('Deferred tools'),
+          ),
+        ),
+      );
     });
 
     test('LFM3 takes a deferred tool and a reference', () {

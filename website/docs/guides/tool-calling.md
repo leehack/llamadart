@@ -569,12 +569,16 @@ reference to a tool the request does not declare. The model can call a
 deferred tool before it is revealed, because the grammar and parser take
 every request tool, as in llama-server. With `ToolChoice.none`, a request
 whose history holds references still passes the tools to the template, so the
-references render, with no grammar.
+references render, with no grammar. A request with deferred tools selects a
+GGUF's `tokenizer.chat_template.tool_use` under every `ToolChoice`, as
+llama.cpp does.
 
 Only chat templates that render both take them. The engine checks by
-rendering a probe request; LFM3's template passes. Other templates (the
-LFM3-Audio GGUF template included), requests without a template, and
-LiteRT-LM throw `LlamaUnsupportedException`.
+rendering probe requests: the template must leave deferred tools out, and a
+reference must reveal the referenced tool and no other deferred tool. LFM3's
+template passes. Other templates (the LFM3-Audio GGUF template included),
+requests without a template, and LiteRT-LM, native or Web, under every
+`ToolChoice` and in `chatTemplate`, throw `LlamaUnsupportedException`.
 
 On every Qwen XML template, LFM3 included, a `ToolDefinition.fromJsonSchema`
 tool throws `LlamaUnsupportedException` at render under `ToolChoice.auto` and

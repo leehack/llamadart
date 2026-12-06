@@ -1732,6 +1732,126 @@ void main() {
     }
   });
 
+  for (final routed in [false, true]) {
+    test('engine refuses deferred tools on every LiteRT-LM route '
+        '(routed: $routed)', () async {
+      final worker = _FakeLiteRtLmWorker(
+        tokenizeResponse: const <int>[],
+        detokenizeResponse: '',
+        generationChunks: [utf8.encode('ok')],
+      );
+      final liteRt = LiteRtLmBackend(initialSendPort: worker.sendPort);
+      final LlamaBackend backend = routed
+          ? NativeAutoBackend(liteRtLmFactory: () => liteRt)
+          : liteRt;
+      final engine = LlamaEngine(backend);
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'Buy',
+      );
+      const buy = ToolDefinition(
+        name: 'buy',
+        description: 'Buy one',
+        parameters: [],
+      );
+      const deferredBuy = ToolDefinition(
+        name: 'buy',
+        description: 'Buy one',
+        parameters: [],
+        deferLoading: true,
+      );
+      const referenceHistory = [
+        user,
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.assistant,
+          content: [
+            api.LlamaToolCallContent(
+              id: 'c0',
+              name: 'buy',
+              arguments: {},
+              rawJson: '{}',
+            ),
+          ],
+        ),
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.tool,
+          content: [
+            api.LlamaToolResultContent(
+              id: 'c0',
+              name: 'buy',
+              result: null,
+              toolReferences: ['buy'],
+            ),
+          ],
+        ),
+      ];
+      final deferred = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('ToolDefinition.deferLoading'),
+            contains('unsupported by LiteRT-LM,'),
+          ),
+        ),
+      );
+      int dispatched() =>
+          worker.requests.whereType<LiteRtLmGenerateRequest>().length +
+          worker.requests.whereType<LiteRtLmGenerateChatRequest>().length;
+      try {
+        await engine.loadModel(
+          modelFile.path,
+          modelParams: ModelParams(
+            chatTemplate: File(
+              'test/fixtures/llama_cpp_templates/LFM3.jinja',
+            ).readAsStringSync(),
+            device: api.ComputeDevice.cpu,
+          ),
+        );
+        for (final (messages, tools) in [
+          (const [user], const [deferredBuy]),
+          (referenceHistory, const [buy]),
+        ]) {
+          await expectLater(
+            engine.chatTemplate(messages, tools: tools),
+            deferred,
+          );
+          for (final choice in ToolChoice.values) {
+            for (final parallel in [false, true]) {
+              await expectLater(
+                engine
+                    .create(
+                      messages,
+                      tools: tools,
+                      toolChoice: choice,
+                      parallelToolCalls: parallel,
+                      enableThinking: false,
+                    )
+                    .toList(),
+                deferred,
+                reason: '$choice parallel: $parallel',
+              );
+            }
+          }
+        }
+        expect(dispatched(), 0);
+
+        await engine
+            .create(
+              const [user],
+              tools: const [buy],
+              toolChoice: ToolChoice.required,
+              enableThinking: false,
+            )
+            .toList();
+        expect(dispatched(), 1);
+      } finally {
+        await engine.dispose();
+        worker.close();
+      }
+    });
+  }
+
   test('native chat refuses deferred tools before the worker', () async {
     final worker = _FakeLiteRtLmWorker(
       tokenizeResponse: const <int>[],

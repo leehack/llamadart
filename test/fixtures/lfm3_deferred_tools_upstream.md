@@ -26,6 +26,15 @@ they are not in the fixture:
 - a `tool_reference` part in a user message, which the template writes as
   JSON text.
 
+`tool_use_variant` records the same build with LFM3 as a model's
+`tokenizer.chat_template.tool_use` and `{{ 'DEFAULT' }}` as its
+`tokenizer.chat_template`: a C++ probe copied the metadata of
+`LFM3-1.7B-Q4_K_M.gguf` (below) with those two keys into a GGUF, loaded it
+with `vocab_only`, and recorded what `common_chat_templates_apply` returned
+for the `d14` request under `none` and `auto`. llama.cpp selects the
+`tool_use` template for any request with tools, so `none` still renders the
+reference; the prompt starts with the model's BOS text, `<|startoftext|>`.
+
 [lfm3_deferred_tools_real_model_upstream.json](lfm3_deferred_tools_real_model_upstream.json)
 records an unmodified `llama-server` from the same build serving
 `LiquidAI/LFM3-1.7B-GGUF` (`cd0c74c5`, `LFM3-1.7B-Q4_K_M.gguf`) on CPU with

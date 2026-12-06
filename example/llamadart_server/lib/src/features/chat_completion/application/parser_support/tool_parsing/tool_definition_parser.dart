@@ -70,11 +70,30 @@ List<ToolDefinition>? parseToolDefinitions(Object? rawTools) {
         description: description as String? ?? '',
         parameters: parseToolParameters(functionMap['parameters']),
         handler: _clientManagedToolHandler,
+        deferLoading:
+            _readDeferLoading(functionMap, 'tools.function.defer_loading') ||
+            _readDeferLoading(tool, 'tools.defer_loading'),
       ),
     );
   }
 
   return tools;
+}
+
+/// llama.cpp's server reads `defer_loading` inside `function` or beside
+/// `type`.
+bool _readDeferLoading(Map<String, dynamic> map, String param) {
+  final value = map['defer_loading'];
+  if (value == null) {
+    return false;
+  }
+  if (value is! bool) {
+    throw OpenAiHttpException.invalidRequest(
+      '`defer_loading` must be a boolean.',
+      param: param,
+    );
+  }
+  return value;
 }
 
 Future<Object?> _clientManagedToolHandler(ToolParams _) {

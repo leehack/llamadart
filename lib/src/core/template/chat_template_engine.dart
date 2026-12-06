@@ -163,8 +163,11 @@ class ChatTemplateEngine {
     var templateName =
         metadata[internalTemplateSourceNameMetadataKey] ?? 'templateSource';
 
+    // llama.cpp selects the tool_use variant for any request with tools; a
+    // request with deferred tools needs it even under ToolChoice.none.
+    final deferredTools = usesDeferredTools(tools, messages);
     if (!plainTemplate &&
-        allowToolCalls &&
+        (allowToolCalls || (hasTools && deferredTools)) &&
         metadata.containsKey('tokenizer.chat_template.tool_use')) {
       metadataTemplate = metadata['tokenizer.chat_template.tool_use'];
       templateName = "the model's tokenizer.chat_template.tool_use";
@@ -254,7 +257,7 @@ class ChatTemplateEngine {
     final handler = handlerFor(effectiveFormat);
     final hasToolReferences = carriesToolReferences(messages);
     if (!plainTemplate &&
-        usesDeferredTools(tools, messages) &&
+        deferredTools &&
         !(effectiveTemplate != null &&
             handler is Qwen3CoderXmlHandler &&
             handler.rendersDeferredTools(effectiveTemplate, metadata))) {

@@ -831,5 +831,25 @@
       "grammar_lazy": false,
       "has_grammar": false
     }
-  ]
+  ],
+  "tool_use_variant": {
+    "chat_template": "{{ 'DEFAULT' }}",
+    "bos_token": "<|startoftext|>",
+    "rows": [
+      {
+        "row": "d14-reference-tool-choice-none",
+        "tool_choice": "none",
+        "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "grammar_lazy": false,
+        "has_grammar": false
+      },
+      {
+        "row": "d14-reference-tool-choice-none",
+        "tool_choice": "auto",
+        "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "grammar_lazy": false,
+        "has_grammar": true
+      }
+    ]
+  }
 }

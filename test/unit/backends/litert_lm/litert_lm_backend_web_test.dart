@@ -1331,6 +1331,102 @@ void main() {
       expect(prompts, 1);
     });
 
+    for (final (name, spi.LlamaBackend Function() factory) in [
+      ('default factory', spi.LlamaBackend.new),
+      ('LiteRtLmBackend', LiteRtLmBackend.new),
+      ('LiteRtLmBackend.withTextHistory', LiteRtLmBackend.withTextHistory),
+      ('WebAutoBackend.withTextHistory', WebAutoBackend.withTextHistory),
+    ]) {
+      test('$name refuses deferred tools for every tool choice', () async {
+        var prompts = 0;
+        _installFakeEngine(
+          textHistory: true,
+          toolDeclarations: true,
+          chunks: [_messageChunk('ok')],
+          onPrompt: (_) => prompts++,
+        );
+        final engine = LlamaEngine(factory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        const user = LlamaChatMessage.fromText(
+          role: LlamaChatRole.user,
+          text: 'Buy',
+        );
+        const buy = api.ToolDefinition(
+          name: 'buy',
+          description: 'Buy one',
+          parameters: [],
+        );
+        const deferredBuy = api.ToolDefinition(
+          name: 'buy',
+          description: 'Buy one',
+          parameters: [],
+          deferLoading: true,
+        );
+        const referenceHistory = [
+          user,
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.assistant,
+            content: [
+              LlamaToolCallContent(
+                id: 'c0',
+                name: 'buy',
+                arguments: {},
+                rawJson: '{}',
+              ),
+            ],
+          ),
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(
+                id: 'c0',
+                name: 'buy',
+                result: null,
+                toolReferences: ['buy'],
+              ),
+            ],
+          ),
+        ];
+        final refused = throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('ToolDefinition.deferLoading'),
+              contains('unsupported by LiteRT-LM'),
+            ),
+          ),
+        );
+        for (final (messages, tools) in [
+          (const [user], const [deferredBuy]),
+          (referenceHistory, const [buy]),
+        ]) {
+          await expectLater(
+            engine.chatTemplate(messages, tools: tools),
+            refused,
+          );
+          for (final choice in api.ToolChoice.values) {
+            for (final parallel in [false, true]) {
+              await expectLater(
+                engine
+                    .create(
+                      messages,
+                      tools: tools,
+                      toolChoice: choice,
+                      parallelToolCalls: parallel,
+                    )
+                    .toList(),
+                refused,
+                reason: '$choice parallel: $parallel',
+              );
+            }
+          }
+        }
+        expect(prompts, 0);
+      });
+    }
+
     test('automatic tool loops stay refused while tools are supported but the '
         'runtime reports no token counts', () async {
       var prompts = 0;

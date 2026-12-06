@@ -185,9 +185,10 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
     }
   }
 
-  /// Whether [templateSource] renders deferred tools: it leaves a tool with
-  /// `defer_loading` out of a request without references, and writes it,
-  /// without the `tool_reference` part, where a tool result references it.
+  /// Whether [templateSource] renders deferred tools: it leaves tools with
+  /// `defer_loading` out of a request without references, and where a tool
+  /// result references one of them, writes that tool's definition, without
+  /// the `tool_reference` part, and no other deferred tool's.
   ///
   /// Like [_closesThoughtCompactly], the probe uses the default clock and
   /// omits the request's `chat_template_kwargs`; a template that fails to
@@ -196,7 +197,8 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
     String templateSource,
     Map<String, String> metadata,
   ) {
-    const marker = 'llamadart-deferred-tool-probe';
+    const first = 'llamadart-deferred-tool-probe-1';
+    const second = 'llamadart-deferred-tool-probe-2';
     const call = LlamaToolCallContent(
       id: 'c0',
       name: 'a',
@@ -207,7 +209,13 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       ToolDefinition(name: 'a', description: 'x', parameters: []),
       ToolDefinition(
         name: 'b',
-        description: marker,
+        description: first,
+        parameters: [],
+        deferLoading: true,
+      ),
+      ToolDefinition(
+        name: 'c',
+        description: second,
         parameters: [],
         deferLoading: true,
       ),
@@ -215,47 +223,51 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
     final probeMetadata = {...metadata}
       ..remove(internalChatTemplateKwargsMetadataKey)
       ..remove(internalTemplateNowMetadataKey);
-    String probe(Template template, {required bool reference}) =>
-        renderTemplate(
-          template,
-          metadata: probeMetadata,
-          context: {
-            'messages': templateMessages([
-              const LlamaChatMessage.fromText(
-                role: LlamaChatRole.user,
-                text: 'x',
-              ),
-              if (reference) ...const [
-                LlamaChatMessage.withContent(
-                  role: LlamaChatRole.assistant,
-                  content: [call],
-                ),
-                LlamaChatMessage.withContent(
-                  role: LlamaChatRole.tool,
-                  content: [
-                    LlamaToolResultContent(
-                      id: 'c0',
-                      name: 'a',
-                      result: null,
-                      toolReferences: ['b'],
-                    ),
-                  ],
+    String probe(Template template, {String? reference}) => renderTemplate(
+      template,
+      metadata: probeMetadata,
+      context: {
+        'messages': templateMessages([
+          const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'x'),
+          if (reference != null) ...[
+            const LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [call],
+            ),
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  id: 'c0',
+                  name: 'a',
+                  result: null,
+                  toolReferences: [reference],
                 ),
               ],
-            ], templateSource: templateSource),
-            'tools': tools.map((tool) => tool.toJson()).toList(),
-            'add_generation_prompt': false,
-            'enable_thinking': false,
-            'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
-            'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
-          },
-        );
+            ),
+          ],
+        ], templateSource: templateSource),
+        'tools': tools.map((tool) => tool.toJson()).toList(),
+        'add_generation_prompt': false,
+        'enable_thinking': false,
+        'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
+        'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
+      },
+    );
+    bool reveals(String prompt, {String? only}) =>
+        prompt.contains(first) == (only == first) &&
+        prompt.contains(second) == (only == second);
     try {
       final template = Template(templateSource);
-      final revealed = probe(template, reference: true);
-      return !probe(template, reference: false).contains(marker) &&
-          revealed.contains(marker) &&
-          !revealed.contains('tool_reference');
+      if (!reveals(probe(template))) return false;
+      for (final (name, marker) in const [('b', first), ('c', second)]) {
+        final revealed = probe(template, reference: name);
+        if (!reveals(revealed, only: marker) ||
+            revealed.contains('tool_reference')) {
+          return false;
+        }
+      }
+      return true;
     } on Object {
       return false;
     }
