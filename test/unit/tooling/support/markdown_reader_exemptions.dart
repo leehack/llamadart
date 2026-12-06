@@ -85,7 +85,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/select_jobs.py':
       '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @5b99125e',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
-  'tool/git/merge_only_proof.dart': 'git diff | git show @07b1e7ca',
+  'tool/git/merge_only_proof.dart': 'git diff | git show @e37c5c09',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
   'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
   'tool/native/sync_native_release_pins.py':
