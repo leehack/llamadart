@@ -150,6 +150,8 @@ void main() {
   test('a prompt decode that throws is a typed error, and its context is '
       'unusable until it is freed', () async {
     start();
+    final contextSize = service.getContextSize(context);
+    expect(contextSize, isPositive);
     throwing.add(_decode);
 
     await expectLater(
@@ -173,6 +175,7 @@ void main() {
       throwsA(unusable),
     );
     expect(() => service.stateIdentity(context), throwsA(unusable));
+    expect(service.getContextSize(context), contextSize);
     expect(
       () => service.scoreNextToken(
         context,
