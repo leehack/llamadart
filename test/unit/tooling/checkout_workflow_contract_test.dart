@@ -50,7 +50,7 @@ void main() {
     final config = workflow('high_risk_readiness');
     final codeSelection = RegExp(
       r'\bgit\s+(?:checkout|clone|fetch|pull|switch)\b|'
-      r'\bgh\s+pr\s+checkout\b|\bpull/\d+/(?:head|merge)\b|'
+      r'\bgh\s+pr\s+checkout\b|\bpull/[^/\s]+/(?:head|merge)\b|'
       r'\brefs/pull/|\bFETCH_HEAD\b|\bgithub\.event\.pull_request\.head\.sha\b',
       caseSensitive: false,
     );
