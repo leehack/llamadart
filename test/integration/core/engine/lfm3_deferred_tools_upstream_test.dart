@@ -10,25 +10,18 @@ import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
-import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
-import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:test/test.dart';
 
 import '../../../support/gbnf_recognizer.dart';
+import '../../../support/lfm3_deferred_tools_fixture.dart';
 
 /// Deferred tools and tool references on LFM3 against llama.cpp 1579b025;
 /// see test/fixtures/lfm3_deferred_tools_upstream.md.
 void main() {
-  final fixture =
-      jsonDecode(
-            File(
-              'test/fixtures/lfm3_deferred_tools_upstream.json',
-            ).readAsStringSync(),
-          )
-          as Map<String, dynamic>;
+  final fixture = lfm3DeferredToolsUpstream;
   final templateBytes = File(fixture['template'] as String).readAsBytesSync();
   final source = utf8.decode(templateBytes);
   final audioSource = File(
@@ -43,23 +36,10 @@ void main() {
     );
   });
 
-  for (final row
-      in (fixture['deferred_tools'] as List).cast<Map<String, dynamic>>()) {
+  for (final row in lfm3DeferredToolRows) {
     final name = row['name'] as String;
-    final tools = [
-      for (final tool in (row['tools'] as List? ?? const []))
-        _toolFrom(tool as Map<String, dynamic>),
-    ];
-    final messages = [
-      for (final message in row['messages'] as List)
-        _messageFrom(message as Map<String, dynamic>),
-    ];
-    final choice = switch (row['tool_choice'] as String?) {
-      'required' => ToolChoice.required,
-      'none' => ToolChoice.none,
-      _ => ToolChoice.auto,
-    };
-    final thinking = row['thinking'] as bool? ?? false;
+    final (:tools, :messages, toolChoice: choice, :thinking) =
+        lfm3DeferredToolRequest(row);
 
     group('LFM3 $name', () {
       test('declares the upstream tools', () {
@@ -280,68 +260,4 @@ void main() {
       );
     });
   });
-}
-
-ToolDefinition _toolFrom(Map<String, dynamic> json) {
-  final function = json['function'] as Map<String, dynamic>;
-  final parameters = function['parameters'] as Map<String, dynamic>;
-  final required = (parameters['required'] as List? ?? const []).toSet();
-  return ToolDefinition(
-    name: function['name'] as String,
-    description: function['description'] as String,
-    parameters: [
-      for (final MapEntry(:key, :value)
-          in (parameters['properties'] as Map<String, dynamic>).entries)
-        switch ((value as Map)['type']) {
-          'string' => ToolParam.string(key, required: required.contains(key)),
-          'integer' => ToolParam.integer(key, required: required.contains(key)),
-          final type => throw ArgumentError('Unexpected type $type'),
-        },
-    ],
-    deferLoading: function['defer_loading'] as bool? ?? false,
-  );
-}
-
-LlamaChatMessage _messageFrom(Map<String, dynamic> json) {
-  final role = LlamaChatRole.values.byName(json['role'] as String);
-  final content = json['content'];
-  final calls = json['tool_calls'] as List?;
-  if (calls != null) {
-    return LlamaChatMessage.withContent(
-      role: role,
-      content: [
-        for (final call in calls.cast<Map<String, dynamic>>())
-          LlamaToolCallContent(
-            id: call['id'] as String,
-            name: (call['function'] as Map)['name'] as String,
-            arguments:
-                jsonDecode((call['function'] as Map)['arguments'] as String)
-                    as Map<String, dynamic>,
-            rawJson: (call['function'] as Map)['arguments'] as String,
-          ),
-      ],
-    );
-  }
-  if (role == LlamaChatRole.tool) {
-    final parts = content is List ? content.cast<Map<String, dynamic>>() : null;
-    if (parts != null &&
-        !parts.every((part) => part['type'] == 'tool_reference')) {
-      throw ArgumentError('Only tool_reference parts are expressible.');
-    }
-    return LlamaChatMessage.withContent(
-      role: role,
-      content: [
-        LlamaToolResultContent(
-          id: json['tool_call_id'] as String,
-          name: json['name'] as String,
-          result: parts == null ? content : null,
-          toolReferences: [
-            for (final part in parts ?? const <Map<String, dynamic>>[])
-              part['name'] as String,
-          ],
-        ),
-      ],
-    );
-  }
-  return LlamaChatMessage.fromText(role: role, text: content as String);
 }
