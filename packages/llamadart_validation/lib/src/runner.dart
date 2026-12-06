@@ -1684,9 +1684,7 @@ class ValidationRunner {
         );
         final expected = profile.fixtureText('history', 'expected');
         final recalled = (output['content'] as String).trim();
-        final matches = id == 'C06.history'
-            ? recalled.toLowerCase() == expected.toLowerCase()
-            : recalled == expected;
+        final matches = recalled.toLowerCase() == expected.toLowerCase();
         return {
           ...output,
           if (profile.historyControls) 'history_control': id,

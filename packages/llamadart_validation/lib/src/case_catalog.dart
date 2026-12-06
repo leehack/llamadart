@@ -177,9 +177,20 @@ const coreValidationCases = [
     'C06.history.public_system_wire',
     ['history'],
     ['history'],
+    version: 2,
   ),
-  ValidationCaseDefinition('C06.history.no_system', ['history'], ['history']),
-  ValidationCaseDefinition('C06.history.combined', ['history'], ['history']),
+  ValidationCaseDefinition(
+    'C06.history.no_system',
+    ['history'],
+    ['history'],
+    version: 2,
+  ),
+  ValidationCaseDefinition(
+    'C06.history.combined',
+    ['history'],
+    ['history'],
+    version: 2,
+  ),
   ValidationCaseDefinition(
     'C08.cancel',
     ['streaming', 'lifecycle'],
@@ -345,12 +356,14 @@ ValidationCaseDefinition validationCase(
   if (!catalogDeclaresCase(id, catalogVersion)) {
     throw FormatException('Catalog $catalogVersion does not declare $id');
   }
-  if (catalogVersion < 25 && id == 'C06.history') {
-    return const ValidationCaseDefinition(
-      'C06.history',
-      ['history'],
-      ['history'],
-    );
+  if (catalogVersion < 25) {
+    switch (id) {
+      case 'C06.history':
+      case 'C06.history.public_system_wire':
+      case 'C06.history.no_system':
+      case 'C06.history.combined':
+        return ValidationCaseDefinition(id, ['history'], ['history']);
+    }
   }
   if (catalogVersion < 22 &&
       samplerControlValidationCases.any(

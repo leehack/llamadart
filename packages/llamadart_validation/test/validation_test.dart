@@ -1445,39 +1445,36 @@ void main() {
     );
   }
 
-  test(
-    'C06 history recall ignores case but the history controls do not',
-    () async {
-      final selected = ValidationProfile.fromJson(
-        profile().toJson()..['history_controls'] = true,
+  test('C06 history and its controls ignore capitalization', () async {
+    final selected = ValidationProfile.fromJson(
+      profile().toJson()..['history_controls'] = true,
+    );
+    const historyIds = [
+      'C06.history',
+      'C06.history.public_system_wire',
+      'C06.history.no_system',
+      'C06.history.combined',
+    ];
+    for (final id in historyIds) {
+      expect(validationCase(id, catalogVersion: 24).version, 1, reason: id);
+    }
+    for (final (output, status) in [('Cedar17', 'PASS'), ('cedar18', 'FAIL')]) {
+      final result = await run(
+        FakeEngine()..historyOutput = output,
+        selected: selected,
       );
-      expect(validationCase('C06.history', catalogVersion: 24).version, 1);
-      for (final (output, status) in [
-        ('Cedar17', 'PASS'),
-        ('cedar18', 'FAIL'),
-      ]) {
-        final result = await run(
-          FakeEngine()..historyOutput = output,
-          selected: selected,
-        );
+      for (final id in historyIds) {
         expect(
-          result.report.cases.singleWhere((c) => c['case_id'] == 'C06.history'),
+          result.report.cases.singleWhere((c) => c['case_id'] == id),
           allOf(
             containsPair('status', status),
             containsPair('case_version', 2),
           ),
-          reason: output,
-        );
-        expect(
-          result.report.cases
-              .where((c) => (c['case_id'] as String).startsWith('C06.history.'))
-              .map((c) => c['status']),
-          ['FAIL', 'FAIL', 'FAIL'],
-          reason: output,
+          reason: '$id with $output',
         );
       }
-    },
-  );
+    }
+  });
 
   test('WebGPU chat profiles load every layer on WebGPU and run only on the '
       'Web host', () async {
