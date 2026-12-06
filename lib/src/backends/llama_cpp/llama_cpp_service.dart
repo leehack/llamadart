@@ -12622,12 +12622,15 @@ class LlamaCppService {
     int contextHandle,
     BackendTextToSpeechModel model,
   ) {
-    // Turbo has no context requirement, so a refused Chatterbox context with
-    // fewer than two sequences is Multilingual.
+    // A refused context reports no capabilities, so Turbo and Multilingual
+    // share model type 4 here; the sequence limit stays conditional.
     if (model == BackendTextToSpeechModel.chatterbox) {
       final sequences = llama_n_seq_max(_contexts[contextHandle]!.pointer);
       if (sequences < 2) {
-        return _chatterboxMultilingualSequencesReason(sequences);
+        return 'The native runtime refused Chatterbox speech output for this '
+            'context. Chatterbox Multilingual would need '
+            'ModelParams.maxParallelSequences of at least 2; this context has '
+            '$sequences.';
       }
     }
     if (model == BackendTextToSpeechModel.lfm3Audio &&

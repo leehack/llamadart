@@ -681,6 +681,11 @@ class TextToSpeechEngine implements LlamadartEngine<TextToSpeechCapabilities> {
 
   /// Discovers synthesis support for the active runtime, model, and
   /// projector; unsupported once disposed.
+  ///
+  /// A probe failure, such as [LlamaStateException] for an unusable context,
+  /// model or projector, is reported as unsupported with the error message.
+  /// [LlamaModelUnloadedException], for example after a Web model retirement,
+  /// is rethrown.
   @override
   Future<TextToSpeechCapabilities> get capabilities async {
     if (_disposal != null) {

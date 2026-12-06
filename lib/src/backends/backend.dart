@@ -1046,6 +1046,9 @@ abstract class BackendTextToSpeechModelSupport {
 /// Optional backend capability for dedicated text-to-speech synthesis.
 abstract class BackendTextToSpeech {
   /// Discovers support for the loaded context and multimodal projector.
+  ///
+  /// May throw [LlamaStateException] when the context, model or projector is
+  /// unusable, as synthesis does.
   Future<BackendTextToSpeechCapabilities> textToSpeechCapabilities(
     int contextHandle,
     int mmContextHandle,

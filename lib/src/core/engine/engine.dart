@@ -5247,6 +5247,11 @@ extension LlamaEngineBackendHooks on LlamaEngine {
   /// This is the low-level integration hook used by `TextToSpeechEngine`.
   /// Applications should prefer that typed API instead of calling this method
   /// directly.
+  ///
+  /// Throws [LlamaStateException] when the context, model or projector is
+  /// unusable, as synthesis does. `TextToSpeechEngine.capabilities` reports
+  /// such failures as unsupported, except [LlamaModelUnloadedException] (for
+  /// example after a Web model retirement), which it rethrows.
   Future<BackendTextToSpeechCapabilities>
   get backendTextToSpeechCapabilities async {
     if (isDisposed) {
