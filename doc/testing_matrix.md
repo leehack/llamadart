@@ -1080,13 +1080,21 @@ must reach its exit point, print no `GGML_ASSERT`, and end
 with exit code 0, or 255 for the unhandled errors. The engine scenarios also
 require the Metal backend, so use a model the GPU loads. `EXIT_TEARDOWN_RUNS`
 sets the runs of each scenario (default 3). A run fails when the process is
-still alive after three minutes. Three of the ten scenarios are reported as
-skipped unless their files are set in the environment: `EXIT_TEARDOWN_MMPROJ`,
+still alive after three minutes. Four of the twelve scenarios are reported as
+skipped unless their files are set in the environment: `quit-speaking` (see
+above), `EXIT_TEARDOWN_MMPROJ`,
 the model's projector, enables `quit-projector` (a C `exit` with the projector
 loaded) and `quit-disposing` (one while its service disposes,
 `EXIT_PROBE_DISPOSE_DELAY_US` microseconds after the dispose starts, default
 1000), and `EXIT_TEARDOWN_DECISION_MODEL` with `EXIT_TEARDOWN_DECISION_HEAD`
 enables `quit-decision` (one with a decision head loaded).
+
+`quit-eog-read` reads the model's end-of-generation tokens through
+`LlamaCppObjectCalls` in a loop and runs `llama_dart_exit_teardown`, the
+function C `exit` runs first, while a read is in flight. It then requires
+that no read ends in the next 500 ms before calling C `exit`. A guarded read
+that begins after teardown never returns. A read off the guarded path
+continues on the freed model, prints `EXIT_PROBE_RACED` or crashes.
 
 `dart:io`'s `exit` is not one of the scenarios: it does not run the static
 destructors that make ggml-metal abort.

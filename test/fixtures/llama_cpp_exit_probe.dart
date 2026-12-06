@@ -20,12 +20,20 @@
 // destructors that make ggml-metal abort. Each one exits while the owning
 // isolate is idle or inside a guarded call; an exit during an unguarded call
 // is not covered (doc/llama_cpp_exit_teardown.md).
+//
+// `quit-eog-read` reads the end-of-generation tokens through
+// `LlamaCppObjectCalls` in a loop and runs the teardown C `exit` runs while a
+// read is in flight. It prints `EXIT_PROBE_RACED` when a read ends after the
+// teardown returned, which only a read off the guarded path can do.
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 
 import '../support/cooperative_exit_probe.dart';
@@ -115,6 +123,18 @@ Future<void> main(List<String> args) async {
       );
       _reportBackend(decisions.info.deviceName);
       _quit(scenario);
+    case 'quit-eog-read':
+      final reads = malloc<Int64>()..value = 0;
+      final reading = ReceivePort();
+      await Isolate.spawn(_readEndOfGenerationTokens, (
+        reading.sendPort,
+        modelPath,
+        reads.address,
+      ));
+      await reading.first;
+      _reached(scenario);
+      _tearDownAndCheck(reads);
+      _cExit();
     case 'quit-loaded':
       final engine = await _load(modelPath);
       await engine.create(_messages, params: _tokens(4)).drain<void>();
@@ -183,6 +203,27 @@ void _reached(String scenario) =>
 Never _quit(String scenario) {
   _reached(scenario);
   _cExit();
+}
+
+// The function C `exit` runs first on Apple platforms, bound here because
+// the bindings leave it out.
+@Native<Void Function()>(
+  symbol: 'llama_dart_exit_teardown',
+  assetId: 'package:llamadart/llamadart',
+)
+external void _exitTeardown();
+
+/// Runs the exit teardown and fails the scenario if [calls] still moves
+/// afterwards: a guarded call that begins after the teardown never returns.
+void _tearDownAndCheck(Pointer<Int64> calls) {
+  _exitTeardown();
+  final before = calls.value;
+  final settle = Stopwatch()..start();
+  while (settle.elapsedMilliseconds < 500) {}
+  final after = calls.value;
+  if (after != before) {
+    stdout.writeln('EXIT_PROBE_RACED ${after - before} calls after teardown');
+  }
 }
 
 Never _cExit() {
@@ -267,6 +308,29 @@ void _disposeAfterNotice((SendPort, String, String) message) {
   service.createMultimodalContext(model, projectorPath);
   disposing.send(null);
   service.dispose();
+}
+
+void _readEndOfGenerationTokens((SendPort, String, int) message) {
+  final (reading, modelPath, readsAddress) = message;
+  LlamaCppService().initializeBackend();
+  final calls = LlamaCppObjectCalls.resolve(isWindows: false);
+  if (calls.failures.barrier?.modelEogTokens == null) {
+    throw StateError('The runtime has no guarded end-of-generation read.');
+  }
+  final model = using(
+    (arena) => calls.loadModel(
+      modelPath.toNativeUtf8(allocator: arena).cast(),
+      llama_model_default_params(),
+    ),
+  );
+  if (model == nullptr) throw StateError('The model did not load.');
+  final reads = Pointer<Int64>.fromAddress(readsAddress);
+  calls.endOfGenerationTokens(model);
+  reading.send(null);
+  while (true) {
+    calls.endOfGenerationTokens(model);
+    reads.value++;
+  }
 }
 
 void _loadInThisIsolate(String modelPath) {

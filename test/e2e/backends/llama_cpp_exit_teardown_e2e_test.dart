@@ -64,6 +64,7 @@ void main() {
           ('quit-disposing', [model, projector], 0, null),
           ('quit-decision', [decisionModel, decisionHead], 0, 'MTL'),
           ('quit-speaking', [ttsModel, ttsProjector, ttsAdapter], 0, null),
+          ('quit-eog-read', [model], 0, null),
           ('throw-generating', [model], 255, 'Metal'),
           ('throw-loading', [model], 255, null),
           ('kill-loading', [model], 0, null),
@@ -116,6 +117,7 @@ void main() {
         if (scenario.startsWith('host-shutdown-')) {
           expect(output, contains('EXIT_PROBE_HOST_SHUTDOWN_COMPLETE'));
         }
+        expect(output, isNot(contains('EXIT_PROBE_RACED')));
         expect(errors, isNot(contains('GGML_ASSERT')));
         expect(errors, isNot(contains('GetFfiCallbackMetadata')));
         codes.add(code);
