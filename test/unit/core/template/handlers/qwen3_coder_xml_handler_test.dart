@@ -530,8 +530,9 @@ const _deferringTemplate = r"""
     {%- set ns.listed = ns.listed + [definition(tool.function)] -%}
   {%- endif -%}
 {%- endfor -%}
-{%- if ns.listed -%}<tools>{{ ns.listed | join(',') }}</tools>{%- endif -%}
+{%- if ns.listed -%}<|im_start|>system<tools>{{ ns.listed | join(',') }}</tools><|im_end|>{%- endif -%}
 {%- for message in messages -%}
+  <|im_start|>{{ message.role }}
   {%- if message.role == 'tool' -%}
     <tool_response>
     {%- if message.content is string -%}{{ message.content }}
@@ -552,8 +553,9 @@ const _deferringTemplate = r"""
     {%- for call in message.tool_calls -%}
       <tool_call><function={{ call.function.name }}></function></tool_call>
     {%- endfor -%}
-  {%- else -%}{{ message.role }}:{{ message.content }}
+  {%- else -%}:{{ message.content }}
   {%- endif -%}
+  <|im_end|>
 {%- endfor -%}
 {%- if add_generation_prompt -%}<|im_start|>assistant
 {% endif -%}
@@ -628,6 +630,11 @@ void _deferredToolTests() {
         '$listed or messages | length == 1',
       ),
       (
+        'lists the listed tool only before a tool turn',
+        listed,
+        '$listed and messages | length == 1',
+      ),
+      (
         'lists a tool once a result references one',
         listed,
         '$listed or messages | length > 1',
@@ -697,6 +704,48 @@ void _deferredToolTests() {
         'for item in message.content -%}',
         'for item in message.content | reverse -%}',
       ),
+      (
+        'reveals tools after the tool turn closes',
+        '<additional_tools>',
+        '</tool_response><|im_end|><|im_start|>assistant<additional_tools>',
+      ),
+      (
+        'reveals tools after closing the tool turn',
+        '<additional_tools>',
+        '<|im_end|><additional_tools>',
+      ),
+      (
+        'reveals tools in another turn',
+        '<additional_tools>',
+        '<|im_start|>assistant<additional_tools>',
+      ),
+      (
+        'reveals tools after closing a tool turn with result text',
+        '<additional_tools>',
+        '{%- if not loop.first -%}<|im_end|>{%- endif -%}<additional_tools>',
+      ),
+      (
+        'reveals tools after closing a tool turn without result text',
+        '<additional_tools>',
+        '{%- if loop.first -%}<|im_end|>{%- endif -%}<additional_tools>',
+      ),
+      (
+        'lists only the description of a listed tool',
+        'ns.listed + [definition(tool.function)]',
+        'ns.listed + [tool.function.description]',
+      ),
+      (
+        'lists a listed tool without its name',
+        'ns.listed + [definition(tool.function)]',
+        'ns.listed + [{"description": tool.function.description, '
+            '"parameters": tool.function.parameters} | tojson]',
+      ),
+      (
+        'lists a listed tool without its parameters',
+        'ns.listed + [definition(tool.function)]',
+        'ns.listed + [{"name": tool.function.name, '
+            '"description": tool.function.description} | tojson]',
+      ),
     ]) {
       test('the probe refuses a template that $fault', () {
         expect(_deferringTemplate, contains(from));
@@ -722,8 +771,9 @@ void _deferredToolTests() {
       expect(
         rendered.prompt,
         startsWith(
-          '<tools>{"name": "tool_search", "description": "Search", '
-          '"parameters": {"type": "object", "properties": {}}}</tools>user:',
+          '<|im_start|>system<tools>{"name": "tool_search", '
+          '"description": "Search", "parameters": {"type": "object", '
+          '"properties": {}}}</tools><|im_end|><|im_start|>user:',
         ),
       );
       expect(rendered.prompt, isNot(contains('"buy"')));

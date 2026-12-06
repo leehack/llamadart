@@ -232,7 +232,9 @@ class LlamaToolResultContent extends LlamaContentPart {
   /// `ToolDefinition.deferLoading`. The template writes its definition into
   /// the tool turn after [result] and [content], as llama.cpp's server
   /// renders `tool_reference` parts at the end of a `tool` message's
-  /// `content`; references cannot sit between text parts. LFM3 lists
+  /// `content`; references cannot sit between text parts. A result whose
+  /// [content] has an image or audio part renders as text, and llama.cpp
+  /// then ignores its references, so they reveal nothing. LFM3 lists
   /// adjacent references in one `<additional_tools>` block, and its template
   /// throws a `LlamaInferenceException` for a name that is not a request
   /// tool. Only templates that render tool references take a non-empty list;

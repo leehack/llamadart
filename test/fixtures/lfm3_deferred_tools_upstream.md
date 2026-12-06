@@ -35,6 +35,16 @@ for the `d14` request under `none` and `auto`. llama.cpp selects the
 `tool_use` template for any request with tools, so `none` still renders the
 reference; the prompt starts with the model's BOS text, `<|startoftext|>`.
 
+`media_references` records the same build and probe for `tool` messages
+whose content has a `media_marker` part, the `<__media__>` text part
+llama.cpp's server puts where an image was, with `tool_reference` parts
+after it. llama.cpp then joins the text and markers
+into one string, logs `Ignoring content part type: tool_reference` for each
+reference, and reveals no tool; under `none` the request tools stay in the
+system turn. `m05` is the same request without the marker. In the Dart test
+each marker is an image in the result's `content`, rendered with the
+`<__media__>` marker.
+
 [lfm3_deferred_tools_real_model_upstream.json](lfm3_deferred_tools_real_model_upstream.json)
 records an unmodified `llama-server` from the same build serving
 `LiquidAI/LFM3-1.7B-GGUF` (`cd0c74c5`, `LFM3-1.7B-Q4_K_M.gguf`) on CPU with

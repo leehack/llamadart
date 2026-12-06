@@ -22,7 +22,15 @@ List<Map<String, dynamic>> get lfm3DeferredToolRows =>
     (lfm3DeferredToolsUpstream['deferred_tools'] as List)
         .cast<Map<String, dynamic>>();
 
+/// The `media_references` rows of [lfm3DeferredToolsUpstream].
+List<Map<String, dynamic>> get lfm3MediaReferenceRows =>
+    (lfm3DeferredToolsUpstream['media_references'] as List)
+        .cast<Map<String, dynamic>>();
+
 /// The Dart request of a fixture [row].
+///
+/// A `media_marker` part of a `tool` message is an image in the result's
+/// `content`.
 ({
   List<ToolDefinition> tools,
   List<LlamaChatMessage> messages,
@@ -88,20 +96,47 @@ LlamaChatMessage _messageFrom(Map<String, dynamic> json) {
   }
   if (role == LlamaChatRole.tool) {
     final parts = content is List ? content.cast<Map<String, dynamic>>() : null;
-    if (parts != null &&
-        !parts.every((part) => part['type'] == 'tool_reference')) {
-      throw ArgumentError('Only tool_reference parts are expressible.');
+    if (parts == null) {
+      return LlamaChatMessage.withContent(
+        role: role,
+        content: [
+          LlamaToolResultContent(
+            id: json['tool_call_id'] as String,
+            name: json['name'] as String,
+            result: content,
+          ),
+        ],
+      );
     }
+    // The result text, then its content, then its references.
+    final references = parts.indexWhere(
+      (part) => part['type'] == 'tool_reference',
+    );
+    final body = references < 0 ? parts : parts.sublist(0, references);
+    final tail = references < 0 ? const [] : parts.sublist(references);
+    if (tail.any((part) => part['type'] != 'tool_reference')) {
+      throw ArgumentError(
+        'Only trailing tool_reference parts are expressible.',
+      );
+    }
+    final text = body.isNotEmpty && body.first['type'] == 'text';
     return LlamaChatMessage.withContent(
       role: role,
       content: [
         LlamaToolResultContent(
           id: json['tool_call_id'] as String,
           name: json['name'] as String,
-          result: parts == null ? content : null,
+          result: text ? body.first['text'] : null,
+          content: [
+            for (final part in body.skip(text ? 1 : 0))
+              switch (part['type']) {
+                'text' => LlamaTextContent(part['text'] as String),
+                'media_marker' => const LlamaImageContent(path: 'image.png'),
+                final type => throw ArgumentError('Unexpected part $type'),
+              },
+          ],
           toolReferences: [
-            for (final part in parts ?? const <Map<String, dynamic>>[])
-              part['name'] as String,
+            for (final part in tail) (part as Map)['name'] as String,
           ],
         ),
       ],

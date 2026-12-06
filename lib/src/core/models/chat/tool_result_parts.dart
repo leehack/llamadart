@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../engine/engine_capabilities.dart';
 import '../../engine/engine_observer.dart';
 import '../../exceptions.dart';
+import '../../llama_logger.dart';
 import '../tools/tool_definition.dart';
 import '../tools/tool_output.dart';
 import 'chat_message.dart';
@@ -177,11 +178,21 @@ void validateToolResultContent(List<LlamaChatMessage> messages) {
 /// by a newline, and no newline goes before or after a marker. The `result`
 /// text comes first, and a `null` result is left out. llama.cpp keeps
 /// text-only parts typed, so they are left to the template render.
+///
+/// Like llama.cpp, which logs `Ignoring content part type: tool_reference`
+/// and renders the text alone, the result drops [result]'s `toolReferences`,
+/// so the template reveals none of those tools.
 LlamaToolResultContent toolResultWithMediaMarkers(
   LlamaToolResultContent result,
   String mediaMarker,
 ) {
   if (!result.content.any(isMediaPart)) return result;
+  if (result.toolReferences.isNotEmpty) {
+    LlamaLogger.instance.warning(
+      'Ignoring the toolReferences of a tool result with media, as '
+      'llama.cpp does: ${result.toolReferences.join(', ')}.',
+    );
+  }
   final text = ContentTextBuffer();
   if (result.result != null) text.addText(toolResultText(result));
   for (final part in result.content) {
@@ -195,7 +206,6 @@ LlamaToolResultContent toolResultWithMediaMarkers(
     id: result.id,
     name: result.name,
     result: text.toString(),
-    toolReferences: result.toolReferences,
   );
 }
 

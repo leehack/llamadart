@@ -158,6 +158,27 @@ void main() {
     });
   }
 
+  group('LFM3 tool results with media and references', () {
+    for (final row in lfm3MediaReferenceRows) {
+      test('${row['name']} renders the upstream prompt and grammar mode', () {
+        final (:tools, :messages, toolChoice: choice, :thinking) =
+            lfm3DeferredToolRequest(row);
+        final rendered = ChatTemplateEngine.render(
+          templateSource: source,
+          messages: messages,
+          metadata: metadata,
+          tools: tools,
+          toolChoice: choice,
+          enableThinking: thinking,
+          mediaMarker: '<__media__>',
+        );
+        expect(rendered.prompt, row['prompt']);
+        expect(rendered.grammar != null, row['has_grammar']);
+        expect(rendered.grammarLazy, row['grammar_lazy']);
+      });
+    }
+  });
+
   group('LFM3 as tokenizer.chat_template.tool_use', () {
     final variant = fixture['tool_use_variant'] as Map<String, dynamic>;
     final defaultTemplate = variant['chat_template'] as String;
@@ -396,6 +417,17 @@ void main() {
           'lists deferred tools with the others',
           '{%- if not _dyn -%}',
           '{%- if true -%}',
+        ),
+        (
+          'reveals tools after the tool turn closes',
+          r'{{- "<additional_tools>\n" -}}',
+          r'{{- "</tool_response><|im_end|>\n<|im_start|>assistant\n'
+              r'<additional_tools>\n" -}}',
+        ),
+        (
+          'lists only the description of an ordinary tool',
+          '[tool_to_json(fn)]',
+          '[fn.description]',
         ),
       ]) {
         test(fault, () {

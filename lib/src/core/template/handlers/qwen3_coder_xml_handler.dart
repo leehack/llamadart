@@ -190,13 +190,17 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   ///
   /// The probe declares a listed tool and four deferred ones, each with a
   /// name, description and parameter found nowhere else in it. Without
-  /// references the prompt must list the first tool once and hold nothing of
-  /// the others. With one tool result that has text and references two of
-  /// them, out of declaration order, and a later result that references a
-  /// third, the prompt must hold the name, description and parameter of each
-  /// referenced tool once, in that order inside its own tool turn after the
-  /// result text, nothing of the fourth, the listed tool once, and neither
-  /// `tool_reference` nor `defer_loading`.
+  /// references the prompt must hold the name, description and parameter of
+  /// the first tool once and nothing of the others. With one tool result that
+  /// has text and references two of them, out of declaration order, and a
+  /// later result that references a third, the prompt must hold the name,
+  /// description and parameter of each referenced tool once, in that order
+  /// after the result text and inside its tool turn, nothing of the fourth,
+  /// the listed tool once, and neither `tool_reference` nor `defer_loading`.
+  /// A definition is inside its tool turn when neither the end of a turn
+  /// nor the start of another comes between the turn's start and the
+  /// definition; the probe reads both from how the template renders the
+  /// user turn and the tool turn.
   ///
   /// It is a probe of this one request, not a proof: for any other request
   /// the template decides what the prompt holds, as it does in llama.cpp.
@@ -300,38 +304,75 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
         !tools.expand(markers).any(prompt.contains);
     try {
       final template = Template(templateSource);
-      final listed = marker('listed', 'description');
+      final listed = markers('listed');
       final unreferenced = probe(template, references: false);
-      if (once(unreferenced, listed) == null ||
+      if (listed.any((text) => once(unreferenced, text) == null) ||
           !absent(unreferenced, const ['b', 'c', 'd', 'e']) ||
           unreferenced.contains('defer_loading')) {
         return false;
       }
       final revealed = probe(template, references: true);
-      if (once(revealed, listed) == null ||
+      // The calls also name the listed tool.
+      if (listed.skip(1).any((text) => once(revealed, text) == null) ||
           !absent(revealed, const ['d']) ||
           revealed.contains('defer_loading') ||
           revealed.contains('tool_reference')) {
         return false;
       }
-      // Ascending offsets put every definition in its own tool turn, after
-      // the result text and in reference order.
+      // Ascending offsets put every definition after the result text and in
+      // reference order.
+      final starts = <String, int>{};
+      final ends = <String, int>{};
       var last = -1;
-      for (final group in [
-        [firstUser],
-        [resultText],
-        markers('c'),
-        markers('b'),
-        [secondUser],
-        markers('e'),
+      for (final (name, group) in [
+        ('user 1', [firstUser]),
+        ('result', [resultText]),
+        ('c', markers('c')),
+        ('b', markers('b')),
+        ('user 2', [secondUser]),
+        ('e', markers('e')),
       ]) {
         final offsets = [for (final text in group) once(revealed, text)];
         if (offsets.contains(null)) return false;
         final sorted = offsets.cast<int>().toList()..sort();
         if (sorted.first <= last) return false;
+        starts[name] = sorted.first;
         last = sorted.last;
+        ends[name] = last;
       }
-      return true;
+
+      // The end of the user turn, and the start shared by the user and tool
+      // turns.
+      final userAt = unreferenced.indexOf(firstUser);
+      final turnEnd = unreferenced.substring(userAt + firstUser.length).trim();
+      if (turnEnd.isEmpty) return false;
+      String opening(String prompt, int at) {
+        final previousEnd = prompt.lastIndexOf(turnEnd, at);
+        return prompt.substring(
+          previousEnd < 0 ? 0 : previousEnd + turnEnd.length,
+          at,
+        );
+      }
+
+      final resultAt = starts['result']!;
+      final toolOpening = opening(revealed, resultAt).trim();
+      final userOpening = opening(unreferenced, userAt).trim();
+      var shared = 0;
+      while (shared < toolOpening.length &&
+          shared < userOpening.length &&
+          toolOpening[shared] == userOpening[shared]) {
+        shared++;
+      }
+      final turnStart = toolOpening.substring(0, shared).trim();
+      if (turnStart.isEmpty) return false;
+      bool inTurn(int from, int to) {
+        final between = revealed.substring(from, to);
+        return !between.contains(turnEnd) && !between.contains(turnStart);
+      }
+
+      final secondTool = revealed.lastIndexOf(toolOpening, starts['e']);
+      return inTurn(resultAt + resultText.length, ends['b']!) &&
+          inTurn(secondTool + toolOpening.length, ends['e']!);
     } on Object {
       return false;
     }

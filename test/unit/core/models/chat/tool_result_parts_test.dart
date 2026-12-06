@@ -133,18 +133,26 @@ void main() {
     );
   });
 
-  test('toolResultWithMediaMarkers keeps tool references', () {
+  test('toolResultWithMediaMarkers ignores tool references, as llama.cpp '
+      'does', () async {
+    final records = <LlamaLogRecord>[];
+    await LlamaLogging.configure(
+      level: LlamaLogLevel.warn,
+      handler: records.add,
+    );
+    addTearDown(LlamaLogging.configure);
     final flattened = toolResultWithMediaMarkers(
       const LlamaToolResultContent(
         name: 't',
-        result: null,
+        result: 'found',
         content: [_image],
-        toolReferences: ['buy'],
+        toolReferences: ['buy', 'sell'],
       ),
       _marker,
     );
-    expect(flattened.result, _marker);
-    expect(flattened.toolReferences, ['buy']);
+    expect(flattened.result, 'found$_marker');
+    expect(flattened.toolReferences, isEmpty);
+    expect(records.single.message, contains('buy, sell'));
   });
 
   group('deferred tools', () {
