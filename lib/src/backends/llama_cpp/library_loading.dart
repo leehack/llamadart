@@ -703,7 +703,6 @@ class _MtmdApi {
   final _MtmdInputChunksInitDart inputChunksInit;
   final _MtmdInputChunksFreeDart inputChunksFree;
   final _MtmdHelperInitOptDefaultDart helperInitOptDefault;
-  final _MtmdHelperBitmapInitFromFileDart helperBitmapInitFromFile;
   final _MtmdHelperBitmapInitFromBufDart helperBitmapInitFromBuf;
   final _MtmdBitmapInitFromAudioDart bitmapInitFromAudio;
   final _MtmdSupportVisionDart supportsVision;
@@ -726,7 +725,6 @@ class _MtmdApi {
     required this.inputChunksInit,
     required this.inputChunksFree,
     required this.helperInitOptDefault,
-    required this.helperBitmapInitFromFile,
     required this.helperBitmapInitFromBuf,
     required this.bitmapInitFromAudio,
     required this.supportsVision,
@@ -810,11 +808,6 @@ class _MtmdApi {
               _MtmdHelperInitOptDefaultNative,
               _MtmdHelperInitOptDefaultDart
             >('mtmd_helper_init_opt_default'),
-        helperBitmapInitFromFile: library
-            .lookupFunction<
-              _MtmdHelperBitmapInitFromFileNative,
-              _MtmdHelperBitmapInitFromFileDart
-            >('mtmd_helper_bitmap_init_from_file'),
         helperBitmapInitFromBuf: library
             .lookupFunction<
               _MtmdHelperBitmapInitFromBufNative,

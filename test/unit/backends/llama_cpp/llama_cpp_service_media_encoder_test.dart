@@ -65,6 +65,25 @@ Matcher _untyped(String text) => throwsA(
       .having((e) => '$e', 'text', 'Exception: $text'),
 );
 
+Matcher _mediaLoadError(LlamaContentPart part) {
+  final (modality, path) = switch (part) {
+    LlamaImageContent() => ('image', part.path),
+    LlamaAudioContent() => ('audio', part.path),
+    _ => throw ArgumentError.value(part),
+  };
+  return throwsA(
+    isA<LlamaInferenceException>().having(
+      (error) => error.message,
+      'message',
+      contains(
+        path != null && !File(path).existsSync()
+            ? '$modality file was not found'
+            : 'Could not decode $modality part 0',
+      ),
+    ),
+  );
+}
+
 // Runs the real llama.cpp runtime on the CPU with a fake projector whose
 // encoders, bitmap loading and tokenize result each test sets.
 void main() {
@@ -282,10 +301,7 @@ void main() {
         LlamaImageContent(bytes: _tiff),
         LlamaImageContent(path: '${dir.path}/missing.png'),
       ]) {
-        await expectLater(
-          send([part]),
-          _untyped('Failed to load media part 0'),
-        );
+        await expectLater(send([part]), _mediaLoadError(part));
       }
     });
 
@@ -356,10 +372,7 @@ void main() {
         LlamaAudioContent(path: '${dir.path}/missing.wav'),
         LlamaImageContent(path: '${dir.path}/missing.png'),
       ]) {
-        await expectLater(
-          send([part]),
-          _untyped('Failed to load media part 0'),
-        );
+        await expectLater(send([part]), _mediaLoadError(part));
       }
     });
 
@@ -384,7 +397,7 @@ void main() {
         ..encodedBitmapLoads = false;
       await expectLater(
         send([LlamaAudioContent(bytes: _wav)]),
-        _untyped('Failed to load media part 0'),
+        _mediaLoadError(LlamaAudioContent(bytes: _wav)),
       );
     });
   });

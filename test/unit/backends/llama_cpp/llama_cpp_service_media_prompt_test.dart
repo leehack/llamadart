@@ -6,11 +6,14 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
@@ -19,6 +22,9 @@ import 'package:test/test.dart';
 
 import '../../../support/fake_mtmd.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
+
+const _nativeLogTest = 'keeps the missing image path out of native logs';
+const _nativeLogProbePath = 'LLAMADART_MEDIA_LOG_PROBE_PATH';
 
 const _params = ModelParams(
   numberOfThreads: 2,
@@ -87,10 +93,14 @@ void main() {
     setUp(() {
       service = LlamaCppService(objectCalls: LlamaCppObjectCalls.upstream)
         ..initializeBackend();
+      if (Platform.environment.containsKey(_nativeLogProbePath)) {
+        service.setLogLevel(LlamaLogLevel.error);
+      }
       final model = service.loadModel(modelPath, _params);
       fake = FakeMtmd.install(
         service,
         tokens: service.tokenize(model, 'ab', true),
+        vision: true,
       );
       addTearDown(fake.dispose);
       addTearDown(service.dispose);
@@ -99,6 +109,101 @@ void main() {
       File(projectorPath).writeAsStringSync('GGUF');
       service.createMultimodalContext(model, projectorPath);
     });
+
+    Future<void> sendMedia(LlamaContentPart part) => _drain(
+      (cancel) => service.generate(
+        context,
+        'Describe the input.',
+        _greedy,
+        cancel,
+        parts: [part],
+      ),
+    );
+
+    Matcher diagnostic(String description, String privateText) => throwsA(
+      isA<LlamaInferenceException>()
+          .having((error) => error.message, 'message', contains(description))
+          .having(
+            (error) => error.toString(),
+            'diagnostic',
+            isNot(contains(privateText)),
+          ),
+    );
+
+    for (final (kind, description) in const [
+      ('missing', 'audio file was not found'),
+      ('unreadable', 'audio file could not be read'),
+      ('empty', 'audio file is empty'),
+    ]) {
+      test('diagnoses a file that is $kind and recovers', () async {
+        final mediaPath = '${dir.path}/private.wav';
+        if (kind == 'unreadable') Directory(mediaPath).createSync();
+        if (kind == 'empty') File(mediaPath).createSync();
+        await expectLater(
+          sendMedia(LlamaAudioContent(path: mediaPath)),
+          diagnostic(description, mediaPath),
+        );
+        final imagePath = File('${dir.path}/valid.png')
+          ..writeAsBytesSync(_image.bytes!);
+        await sendMedia(LlamaImageContent(path: imagePath.path));
+        expect(fake.evaluations, 1);
+      });
+    }
+
+    test('diagnoses corrupt WAV bytes and recovers', () async {
+      final wav = utf8.encode('RIFF\x24\x00\x00\x00WAVEPRIVATE-PAYLOAD');
+      fake.encodedBitmapLoads = false;
+      await expectLater(
+        sendMedia(LlamaAudioContent(bytes: wav)),
+        diagnostic('Could not decode audio part 0', 'PRIVATE-PAYLOAD'),
+      );
+      fake.encodedBitmapLoads = true;
+      await sendMedia(_image);
+      expect(fake.evaluations, 1);
+    });
+
+    test(_nativeLogTest, () async {
+      final probePath = Platform.environment[_nativeLogProbePath];
+      if (probePath != null) {
+        final controlPath = '$probePath.control'.toNativeUtf8();
+        try {
+          // Prove that native logging would expose the path through the old API.
+          expect(
+            llama_dart_mtmd_bitmap_init_from_file(nullptr, controlPath.cast()),
+            nullptr,
+          );
+        } finally {
+          malloc.free(controlPath);
+        }
+        fake.encodedBitmapLoads = false;
+        await expectLater(
+          sendMedia(LlamaImageContent(path: probePath)),
+          diagnostic('image file was not found', probePath),
+        );
+        return;
+      }
+
+      final mediaPath = '${dir.path}/private.png';
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          'test',
+          '-p',
+          'vm',
+          '--plain-name',
+          _nativeLogTest,
+          'test/unit/backends/llama_cpp/llama_cpp_service_media_prompt_test.dart',
+        ],
+        environment: {_nativeLogProbePath: mediaPath},
+      );
+      final nativeLog = result.stderr as String;
+      expect(nativeLog, contains('$mediaPath.control'));
+      expect(
+        nativeLog.replaceAll('$mediaPath.control', ''),
+        isNot(contains(mediaPath)),
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}\n$nativeLog');
+    }, skip: !Platform.isMacOS);
 
     Future<String> chatPromptAtMtmd(String prompt, int images) async {
       await _drain(

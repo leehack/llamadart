@@ -1322,29 +1322,6 @@ void main() {
         'lib/src/backends/llama_cpp/llama_cpp_service.dart',
       );
 
-      final fileNative = _sourceSection(
-        serviceSource,
-        'typedef _MtmdHelperBitmapInitFromFileNative =',
-        'typedef _MtmdHelperBitmapInitFromFileDart =',
-      );
-      expect(fileNative, contains('mtmd_helper_bitmap_wrapper Function('));
-      expect(fileNative, contains('Pointer<mtmd_context>,'));
-      expect(fileNative, contains('Pointer<Char>,'));
-      expect(fileNative, contains('Bool,'));
-      expect(fileNative, contains('mtmd_helper_init_opt,'));
-      expect(fileNative, isNot(contains('Pointer<mtmd_bitmap> Function(')));
-
-      final fileDart = _sourceSection(
-        serviceSource,
-        'typedef _MtmdHelperBitmapInitFromFileDart =',
-        'typedef _MtmdHelperBitmapInitFromBufNative =',
-      );
-      expect(fileDart, contains('mtmd_helper_bitmap_wrapper Function('));
-      expect(fileDart, contains('Pointer<mtmd_context>,'));
-      expect(fileDart, contains('Pointer<Char>,'));
-      expect(fileDart, contains('bool,'));
-      expect(fileDart, contains('mtmd_helper_init_opt,'));
-
       final bufNative = _sourceSection(
         serviceSource,
         'typedef _MtmdHelperBitmapInitFromBufNative =',
@@ -1370,30 +1347,11 @@ void main() {
       expect(bufDart, contains('bool,'));
       expect(bufDart, contains('mtmd_helper_init_opt,'));
 
-      // Bind each assertion to its production function: deleting/bypassing one
-      // call must fail even when the other helper still passes defaults.
-      final fileBody = _sourceSection(
-        serviceSource,
-        '  Pointer<mtmd_bitmap> _mtmdHelperBitmapInitFromFile(',
-        '  Pointer<mtmd_bitmap> _mtmdHelperBitmapInitFromBuf(',
-      ).replaceAll(RegExp(r'\s+'), '');
       final bufBody = _sourceSection(
         serviceSource,
         '  Pointer<mtmd_bitmap> _mtmdHelperBitmapInitFromBuf(',
         '  Pointer<mtmd_bitmap> _mtmdBitmapInitFromAudio(',
       ).replaceAll(RegExp(r'\s+'), '');
-      expect(
-        fileBody,
-        contains(
-          'returnmtmd_helper_bitmap_init_from_file(ctx,pathPtr,false,mtmd_helper_init_opt_default(),).bitmap;',
-        ),
-      );
-      expect(
-        fileBody,
-        contains(
-          'returnfallback.helperBitmapInitFromFile(ctx,pathPtr,false,fallback.helperInitOptDefault(),).bitmap;',
-        ),
-      );
       expect(
         bufBody,
         contains(
