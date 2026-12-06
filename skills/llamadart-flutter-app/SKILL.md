@@ -261,7 +261,7 @@ or shipping runtimes the app does not use.
   following an on-demand install. If SplitCompat supplies an app-private
   directory of extracted libraries for one vendor, pass it as `dispatchLibDir`
   to both the probe and the model params. Check
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation.
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after generation. `turnId` identifies the native send. Early cancellation before send reports `turn: none` and `turnId: null`.
   For experimental GGUF Hexagon HTP on Android arm64, opt into the `hexagon` sidecar from `llamadart-native v1.1.1` or later and declare `libcdsprpc.so`.
   Enable JNI extraction with `packaging.jniLibs.useLegacyPackaging = true`. The probe verifies both extracted host libraries before loading the sidecar from beside `libllamadart.so` and reports `missingHostModule` if that sidecar is absent.
   Add `**/libllamadart.so` and `**/libggml-hexagon.so` to `keepDebugSymbols` to preserve their digests.

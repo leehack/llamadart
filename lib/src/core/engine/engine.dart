@@ -12,6 +12,7 @@ import 'llamadart_engine.dart';
 import 'engine_observation.dart';
 import 'engine_observer.dart';
 import 'load_report.dart';
+import 'load_report_internal.dart';
 import 'generation_cancellation.dart';
 import 'generation_task.dart';
 import 'json_schema_chat_request.dart';
@@ -110,6 +111,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   // because a generation ended before reaching the backend while
   // no dispatched generation was running on it.
   int? _stalePerformanceContext;
+  int? _staleNpuPlacementContext;
   final Map<(int, int), int> _generationsInFlight = {};
   int? _mmContextHandle;
   LoadedMultimodalProjector? _mmProjector;
@@ -1954,6 +1956,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       _contextHandle = null;
     }
     _stalePerformanceContext = null;
+    _staleNpuPlacementContext = null;
     // Always queue the projector unload (even when no handle is set yet): a
     // projector load may be in flight and not have assigned _mmContextHandle.
     // Routing through the serialized lifecycle makes this wait behind that load
@@ -2121,149 +2124,170 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     return _generationCancellation.request((request) {
       Stream<LlamaCompletionChunk> chunks() async* {
         _ensureReady();
-        _validateBackendChatMessages(messages);
-        _rejectUnsupportedToolMedia(messages);
-        await _rejectUnsupportedVideoInput(
-          messages.expand((message) => message.parts),
-        );
-
-        // Keep tools available to template routing even with toolChoice.none,
-        // matching llama.cpp behavior.
-        final effectiveTools = tools;
-        final effectiveToolChoice = toolChoice ?? ToolChoice.auto;
-
-        if (responseFormatSchema(responseFormat) != null &&
-            !ChatCompletionRequestPlanner.supportsGrammarConstraints(backend) &&
-            backend is BackendJsonSchemaChatGeneration) {
-          validateJsonSchemaChatRequest(
-            messages,
-            params ?? const GenerationParams(),
-            hasTools: effectiveTools?.isNotEmpty ?? false,
-            requiredTools: effectiveToolChoice == ToolChoice.required,
-            parallelToolCalls: parallelToolCalls,
-            // A thinking-capable backend decides per model after admission.
-            enableThinking:
-                enableThinking &&
-                backend is! BackendJsonSchemaThinkingChatGeneration,
-          );
-        }
-        if (responseFormatSchema(responseFormat) != null &&
-            !ChatCompletionRequestPlanner.supportsGrammarConstraints(backend) &&
-            backend is BackendJsonSchemaChatGeneration) {
-          await ChatCompletionRequestPlanner.prepareResponseFormat(
-            backend,
-            responseFormat,
-          );
-          if (request.isCancelled()) return;
-        }
-
-        // Apply chat template with tools - returns grammar for constraining
-        final chatMediaMarker = _chatPromptMediaMarkerFor(messages);
-        final result = await _renderChatTemplate(
-          messages,
-          tools: effectiveTools,
-          toolChoice: effectiveToolChoice,
-          parallelToolCalls: parallelToolCalls,
-          enableThinking: enableThinking,
-          responseFormat: responseFormat,
-          chatTemplateKwargs: templateKwargs,
-          templateNow: templateNow,
-          includeTokenCount: false,
-          keepChatMarker: chatMediaMarker != null,
-        );
-        // Rendering awaits metadata. Revalidate mutable tool-result content
-        // before extracting the media that will reach the backend.
-        if (toolResultMediaIn(messages).isNotEmpty) {
+        final requestContext = _contextHandle!;
+        final requestEpoch = _modelEpoch;
+        var enteredGenerator = false;
+        try {
           _validateBackendChatMessages(messages);
-        }
-        final plan = ChatCompletionRequestPlanner.build(
-          backend: backend,
-          templateResult: result,
-          messages: messages,
-          params: params,
-          tools: effectiveTools,
-          toolChoice: effectiveToolChoice,
-          parallelToolCalls: parallelToolCalls,
-          enableThinking: enableThinking,
-          responseFormat: responseFormat,
-        );
-        if (plan.usesNativeChatGeneration &&
-            carriesToolResultContent(messages)) {
-          throw LlamaUnsupportedException(
-            'LlamaToolResultContent.content is unsupported by backends that '
-            'take chat messages natively, such as LiteRT-LM. Return a text or '
-            'JSON result without content.',
+          _rejectUnsupportedToolMedia(messages);
+          await _rejectUnsupportedVideoInput(
+            messages.expand((message) => message.parts),
           );
-        }
 
-        // Generate raw tokens with grammar constraint. Backends that can consume
-        // structured chat natively may receive the original messages/tools, while
-        // all other backends keep the rendered prompt path.
-        BackendGenerationLimit? generationLimit;
-        void recordLimit(BackendGenerationLimit limit) =>
-            generationLimit = limit;
-        LlamaGenerationUsage? generationUsage;
-        void recordUsage(LlamaGenerationUsage usage) => generationUsage = usage;
-        List<LlamaCompletionChunkToolCall>? runtimeToolCalls;
-        final logprobs = plan.generationParams.topLogprobs == null
-            ? null
-            : TokenLogprobCollector();
+          // Keep tools available to template routing even with toolChoice.none,
+          // matching llama.cpp behavior.
+          final effectiveTools = tools;
+          final effectiveToolChoice = toolChoice ?? ToolChoice.auto;
 
-        final tokenStream = plan.usesNativeChatGeneration
-            ? _generateNativeChat(
-                plan.jsonSchemaBackend ?? plan.nativeChatBackend!,
-                jsonSchema: plan.jsonSchema,
-                messages,
-                params: plan.generationParams,
-                tools: effectiveTools,
-                toolChoice: effectiveToolChoice,
-                parallelToolCalls: parallelToolCalls,
-                enableThinking: enableThinking,
-                chatTemplateKwargs: templateKwargs,
-                templateNow: templateNow,
-                onLimit: recordLimit,
-                onUsage: recordUsage,
-                onToolCalls: (calls) => runtimeToolCalls = calls,
-                request: request,
-              )
-            : _generate(
-                result.prompt,
-                params: plan.generationParams,
-                parts: plan.mediaParts,
-                chatMediaMarker: chatMediaMarker,
-                excludePromptFromPenalties: plan.excludesPromptFromPenalties,
-                includePromptInPenalties: plan.includesPromptInPenalties,
-                onLimit: recordLimit,
-                onUsage: recordUsage,
-                logprobs: logprobs,
-                request: request,
-              );
-
-        final completionId = DateTime.now().millisecondsSinceEpoch.toString();
-        yield* ChatCompletionStreamParser.parse(
-          tokenStream: tokenStream,
-          templateResult: plan.templateResult,
-          parseToolCallsEnabled: plan.parseToolCallsEnabled,
-          enableThinking: enableThinking,
-          modelName: _completionModel ?? 'llama_model',
-          completionId: completionId,
-          tools: effectiveTools,
-          stoppedAtLimit: () => generationLimit != null,
-          cancelled: request.isCancelled,
-          usage: () => generationUsage,
-          runtimeToolCalls: () => runtimeToolCalls,
-        ).map((parsed) {
-          final chunk = logprobs == null
-              ? parsed
-              : _withTokenLogprobs(parsed, logprobs.drain());
-          final limit = generationLimit;
-          if (limit != null &&
-              chunk.choices.isNotEmpty &&
-              chunk.choices.first.finishReason == 'length') {
-            _completionGenerationLimits[chunk] = limit;
+          if (responseFormatSchema(responseFormat) != null &&
+              !ChatCompletionRequestPlanner.supportsGrammarConstraints(
+                backend,
+              ) &&
+              backend is BackendJsonSchemaChatGeneration) {
+            validateJsonSchemaChatRequest(
+              messages,
+              params ?? const GenerationParams(),
+              hasTools: effectiveTools?.isNotEmpty ?? false,
+              requiredTools: effectiveToolChoice == ToolChoice.required,
+              parallelToolCalls: parallelToolCalls,
+              // A thinking-capable backend decides per model after admission.
+              enableThinking:
+                  enableThinking &&
+                  backend is! BackendJsonSchemaThinkingChatGeneration,
+            );
           }
-          return chunk;
-        });
+          if (responseFormatSchema(responseFormat) != null &&
+              !ChatCompletionRequestPlanner.supportsGrammarConstraints(
+                backend,
+              ) &&
+              backend is BackendJsonSchemaChatGeneration) {
+            await ChatCompletionRequestPlanner.prepareResponseFormat(
+              backend,
+              responseFormat,
+            );
+            if (request.isCancelled()) return;
+          }
+
+          // Apply chat template with tools - returns grammar for constraining
+          final chatMediaMarker = _chatPromptMediaMarkerFor(messages);
+          final result = await _renderChatTemplate(
+            messages,
+            tools: effectiveTools,
+            toolChoice: effectiveToolChoice,
+            parallelToolCalls: parallelToolCalls,
+            enableThinking: enableThinking,
+            responseFormat: responseFormat,
+            chatTemplateKwargs: templateKwargs,
+            templateNow: templateNow,
+            includeTokenCount: false,
+            keepChatMarker: chatMediaMarker != null,
+          );
+          // Rendering awaits metadata. Revalidate mutable tool-result content
+          // before extracting the media that will reach the backend.
+          if (toolResultMediaIn(messages).isNotEmpty) {
+            _validateBackendChatMessages(messages);
+          }
+          final plan = ChatCompletionRequestPlanner.build(
+            backend: backend,
+            templateResult: result,
+            messages: messages,
+            params: params,
+            tools: effectiveTools,
+            toolChoice: effectiveToolChoice,
+            parallelToolCalls: parallelToolCalls,
+            enableThinking: enableThinking,
+            responseFormat: responseFormat,
+          );
+          if (plan.usesNativeChatGeneration &&
+              carriesToolResultContent(messages)) {
+            throw LlamaUnsupportedException(
+              'LlamaToolResultContent.content is unsupported by backends that '
+              'take chat messages natively, such as LiteRT-LM. Return a text or '
+              'JSON result without content.',
+            );
+          }
+
+          // Generate raw tokens with grammar constraint. Backends that can consume
+          // structured chat natively may receive the original messages/tools, while
+          // all other backends keep the rendered prompt path.
+          BackendGenerationLimit? generationLimit;
+          void recordLimit(BackendGenerationLimit limit) =>
+              generationLimit = limit;
+          LlamaGenerationUsage? generationUsage;
+          void recordUsage(LlamaGenerationUsage usage) =>
+              generationUsage = usage;
+          List<LlamaCompletionChunkToolCall>? runtimeToolCalls;
+          final logprobs = plan.generationParams.topLogprobs == null
+              ? null
+              : TokenLogprobCollector();
+
+          void markGeneratorEntered() => enteredGenerator = true;
+          final tokenStream = plan.usesNativeChatGeneration
+              ? _generateNativeChat(
+                  plan.jsonSchemaBackend ?? plan.nativeChatBackend!,
+                  jsonSchema: plan.jsonSchema,
+                  messages,
+                  params: plan.generationParams,
+                  tools: effectiveTools,
+                  toolChoice: effectiveToolChoice,
+                  parallelToolCalls: parallelToolCalls,
+                  enableThinking: enableThinking,
+                  chatTemplateKwargs: templateKwargs,
+                  templateNow: templateNow,
+                  onLimit: recordLimit,
+                  onUsage: recordUsage,
+                  onToolCalls: (calls) => runtimeToolCalls = calls,
+                  request: request,
+                  onEnter: markGeneratorEntered,
+                )
+              : _generate(
+                  result.prompt,
+                  params: plan.generationParams,
+                  parts: plan.mediaParts,
+                  chatMediaMarker: chatMediaMarker,
+                  excludePromptFromPenalties: plan.excludesPromptFromPenalties,
+                  includePromptInPenalties: plan.includesPromptInPenalties,
+                  onLimit: recordLimit,
+                  onUsage: recordUsage,
+                  logprobs: logprobs,
+                  request: request,
+                  onEnter: markGeneratorEntered,
+                );
+
+          final completionId = DateTime.now().millisecondsSinceEpoch.toString();
+          yield* ChatCompletionStreamParser.parse(
+            tokenStream: tokenStream,
+            templateResult: plan.templateResult,
+            parseToolCallsEnabled: plan.parseToolCallsEnabled,
+            enableThinking: enableThinking,
+            modelName: _completionModel ?? 'llama_model',
+            completionId: completionId,
+            tools: effectiveTools,
+            stoppedAtLimit: () => generationLimit != null,
+            cancelled: request.isCancelled,
+            usage: () => generationUsage,
+            runtimeToolCalls: () => runtimeToolCalls,
+          ).map((parsed) {
+            final chunk = logprobs == null
+                ? parsed
+                : _withTokenLogprobs(parsed, logprobs.drain());
+            final limit = generationLimit;
+            if (limit != null &&
+                chunk.choices.isNotEmpty &&
+                chunk.choices.first.finishReason == 'length') {
+              _completionGenerationLimits[chunk] = limit;
+            }
+            return chunk;
+          });
+        } finally {
+          if (!enteredGenerator) {
+            _endContextRequest(
+              requestContext,
+              requestEpoch,
+              reachedBackend: false,
+            );
+          }
+        }
       }
 
       if (operation == null) return chunks();
@@ -2854,8 +2878,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     void Function(LlamaGenerationUsage usage)? onUsage,
     TokenLogprobCollector? logprobs,
     required GenerationRequest request,
+    void Function()? onEnter,
   }) async* {
     _ensureReady();
+    onEnter?.call();
     final requestContext = _contextHandle!;
     final requestEpoch = _modelEpoch;
     var reachedBackend = false;
@@ -3060,8 +3086,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     void Function(LlamaGenerationUsage usage)? onUsage,
     void Function(List<LlamaCompletionChunkToolCall> calls)? onToolCalls,
     required GenerationRequest request,
+    void Function()? onEnter,
   }) async* {
     _ensureReady();
+    onEnter?.call();
     final requestContext = _contextHandle!;
     final requestEpoch = _modelEpoch;
     var reachedBackend = false;
@@ -3162,6 +3190,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final key = (contextHandle, epoch);
     _generationsInFlight.update(key, (count) => count + 1, ifAbsent: () => 1);
     _stalePerformanceContext = null;
+    _staleNpuPlacementContext = null;
   }
 
   /// Records the end of a request: one that called [_beginContextCall] when
@@ -3182,6 +3211,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       }
     } else if (!_generationsInFlight.containsKey(key) && epoch == _modelEpoch) {
       _stalePerformanceContext = contextHandle;
+      _staleNpuPlacementContext = contextHandle;
     }
   }
 
@@ -4665,7 +4695,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (!_isReady || context == null || candidate is! BackendLoadReporting) {
       return null;
     }
-    return (candidate as BackendLoadReporting).getLoadReport(context);
+    final report = await (candidate as BackendLoadReporting).getLoadReport(
+      context,
+    );
+    return report != null && context == _staleNpuPlacementContext
+        ? withoutNpuTurnPlacement(report)
+        : report;
   }
 
   /// Returns what [ModelParams.gpuMemoryFit] did to the active model load, or
@@ -5115,6 +5150,7 @@ extension LlamaRerankingEngineAccess on LlamaEngine {
     }
     _contextHandle = next;
     _stalePerformanceContext = null;
+    _staleNpuPlacementContext = null;
   }
 
   /// Loaded-context probe used by `LlamaReranker` without extending engine SPI.

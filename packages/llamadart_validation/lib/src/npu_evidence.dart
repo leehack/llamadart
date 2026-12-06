@@ -60,27 +60,54 @@ Map<String, dynamic> npuPlacementEvidence({
   required String engine,
   required String turn,
   required bool cancelRequested,
+  int schemaVersion = 2,
+  int? turnId,
+  int? previousTurnId,
+  bool allowAbsentOnEarlyCancel = false,
 }) {
   final admitted = compatibility == 'compatible' && engine == 'admitted';
-  final verified = admitted && turn == 'participated';
-  final consistent =
-      verified || (admitted && turn == 'aborted' && cancelRequested);
+  final hasTurnIdentity = schemaVersion >= 2;
+  final hasFreshTurnId =
+      turnId != null &&
+      turnId > 0 &&
+      (previousTurnId == null || turnId > previousTurnId);
+  final currentTurn = !hasTurnIdentity || hasFreshTurnId;
+  final verified = admitted && currentTurn && turn == 'participated';
+  final aborted =
+      admitted && currentTurn && turn == 'aborted' && cancelRequested;
+  final absentOnEarlyCancel =
+      hasTurnIdentity &&
+      admitted &&
+      cancelRequested &&
+      allowAbsentOnEarlyCancel &&
+      turn == 'none' &&
+      turnId == null;
   return {
-    'schema_version': 1,
+    'schema_version': schemaVersion,
     'abi': 1,
     'compatibility': compatibility,
     'engine': engine,
     'turn': turn,
+    if (hasTurnIdentity) 'turn_id': turnId,
+    if (hasTurnIdentity) 'previous_turn_id': previousTurnId,
     'verified': verified,
-    'consistent': consistent,
+    'consistent': verified || aborted || absentOnEarlyCancel,
     'placement': verified
         ? 'npu_participation_cpu_partitions_unknown'
         : 'unverified',
-    'reason': verified
-        ? 'Completed turn observed NPU participation; CPU partition coverage unknown'
-        : consistent
-        ? 'Requested cancellation aborted an admitted NPU turn'
-        : 'Missing or unsuccessful terminal NPU placement evidence',
+    'reason': switch ((verified, aborted, absentOnEarlyCancel)) {
+      (true, _, _) =>
+        'Completed turn observed NPU participation; CPU partition coverage unknown',
+      (_, true, _) => 'Requested cancellation aborted an admitted NPU turn',
+      (_, _, true) => 'Requested early cancellation ended before a native send',
+      _
+          when hasTurnIdentity &&
+              turnId != null &&
+              previousTurnId != null &&
+              turnId <= previousTurnId =>
+        'Stale NPU placement report: turn_id $turnId did not advance past previous_turn_id $previousTurnId',
+      _ => 'Missing or unsuccessful terminal NPU placement evidence',
+    },
   };
 }
 

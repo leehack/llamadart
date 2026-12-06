@@ -224,7 +224,9 @@ the LiteRT-LM vendor dispatcher in the app's extracted native library directory.
 before downloading a compatible compiled bundle. The pinned litert-lm-native
 runtime provides this ABI. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
-turn's observed participation. The bundled runtime streams explicit NPU output
+turn's observed participation. `turnId` identifies the native send. A request
+that ends before a native send reports `turn: none` and `turnId: null`.
+The bundled runtime streams explicit NPU output
 once it observes participation and still verifies placement at completion.
 Runtimes without progress ABI 1 hold output until completion. For GGUF on Android
 arm64, experimental Qualcomm Hexagon HTP ships as an opt-in sidecar in

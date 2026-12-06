@@ -90,10 +90,35 @@ void main() {
       expect(generation.containsKey('npu_execution'), isFalse);
       expect(generation['npu_placement'], containsPair('turn', 'participated'));
       expect(generation['npu_placement'], containsPair('verified', true));
-      engine.report = null;
-      final noReport = await adapter.generate('hello', profile, raw: true);
-      expect(noReport['npu_placement'], containsPair('turn', 'none'));
-      expect(noReport['npu_placement'], containsPair('verified', false));
+      expect(generation['npu_placement'], containsPair('turn_id', 1));
+
+      engine.reuseReport = true;
+      final stale = await adapter.generate('hello', profile, raw: true);
+      expect(stale['npu_placement'], containsPair('previous_turn_id', 1));
+      expect(stale['npu_placement'], containsPair('consistent', false));
+
+      engine.reuseReport = false;
+      engine.omitTurnId = true;
+      final noId = await adapter.generate('hello', profile, raw: true);
+      expect(noId['npu_placement'], containsPair('turn', 'participated'));
+      expect(noId['npu_placement'], containsPair('consistent', false));
+
+      engine.omitTurnId = false;
+      final cancelled = await adapter.generate(
+        'hello',
+        profile,
+        raw: true,
+        cancelOnListen: true,
+      );
+      expect(cancelled['npu_placement'], containsPair('turn', 'none'));
+      expect(cancelled['npu_placement'], containsPair('turn_id', null));
+      expect(cancelled['npu_placement'], containsPair('verified', false));
+      expect(cancelled['npu_placement'], containsPair('consistent', true));
+
+      final control = await adapter.generate('hello', profile, raw: true);
+      expect(control['npu_placement'], containsPair('turn_id', 2));
+      expect(control['npu_placement'], containsPair('previous_turn_id', 1));
+      expect(control['npu_placement'], containsPair('verified', true));
     },
   );
 }
@@ -105,8 +130,41 @@ class _PlacementHost extends _Monitor {
 }
 
 class _PlacementEngine extends _ParamsCapturingEngine {
-  bool _completed = false;
-  LlamaLoadReport? report = const LlamaLoadReport(
+  bool reuseReport = false;
+  bool omitTurnId = false;
+  bool _cancelled = false;
+  int _lastId = 0;
+  LiteRtLmNpuTurnPlacement _turn = LiteRtLmNpuTurnPlacement.none;
+  int? _id;
+
+  @override
+  void cancelGeneration() => _cancelled = true;
+
+  @override
+  Stream<String> generate(
+    String prompt, {
+    GenerationParams params = const GenerationParams(),
+    List<LlamaContentPart>? parts,
+  }) {
+    _cancelled = false;
+    return _generate();
+  }
+
+  Stream<String> _generate() async* {
+    if (_cancelled) {
+      _turn = LiteRtLmNpuTurnPlacement.none;
+      _id = null;
+      return;
+    }
+    yield 'hello';
+    if (!reuseReport) {
+      _turn = LiteRtLmNpuTurnPlacement.participated;
+      _id = omitTurnId ? null : ++_lastId;
+    }
+  }
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport() async => LlamaLoadReport(
     runtime: null,
     requestedDevice: ComputeDevice.npu,
     device: ComputeDevice.npu,
@@ -118,24 +176,8 @@ class _PlacementEngine extends _ParamsCapturingEngine {
     liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
       compatibility: LiteRtLmNpuCompatibility.compatible,
       engine: LiteRtLmNpuEnginePlacement.admitted,
-      turn: LiteRtLmNpuTurnPlacement.participated,
+      turn: _turn,
+      turnId: _id,
     ),
   );
-
-  @override
-  Stream<String> generate(
-    String prompt, {
-    GenerationParams params = const GenerationParams(),
-    List<LlamaContentPart>? parts,
-  }) async* {
-    _completed = false;
-    yield 'hello';
-    _completed = true;
-  }
-
-  @override
-  Future<LlamaLoadReport?> getLoadReport() async {
-    expect(_completed, isTrue);
-    return report;
-  }
 }

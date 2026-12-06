@@ -621,6 +621,61 @@ void main() {
     }
   });
 
+  test(
+    'service carries send identities across native client recreation',
+    () async {
+      final (service, modelFile, params) = openService('v1');
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      turnResult(1);
+
+      Future<void> settle(Stream<List<int>> stream, int turnId) async {
+        final done = stream.toList();
+        await waitForFixture(() => count('client_active') == 1);
+        try {
+          expect(
+            service.getLoadReport(context)!.liteRtLmNpuPlacement!.turnId,
+            turnId,
+          );
+        } finally {
+          emit(text: answer);
+          emit(done: true);
+          expect(await done.timeout(const Duration(seconds: 5)), isNotEmpty);
+        }
+        expect(
+          service.getLoadReport(context)!.liteRtLmNpuPlacement!.turnId,
+          turnId,
+        );
+      }
+
+      final initial = count('npu_preflights');
+      await settle(
+        service.generate(context, 'hello', const GenerationParams()),
+        1,
+      );
+      final image = File('${modelFile.parent.path}/image.png')
+        ..writeAsBytesSync([1, 2, 3]);
+      await expectLater(
+        service.generateChat(context, [
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [LlamaImageContent(path: image.path)],
+          ),
+        ], const GenerationParams()),
+        emitsError(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        service.getLoadReport(context)!.liteRtLmNpuPlacement!.turnId,
+        isNull,
+      );
+      await settle(
+        service.generate(context, 'again', const GenerationParams()),
+        2,
+      );
+      expect(count('npu_preflights'), initial + 3);
+    },
+  );
+
   for (final chat in [false, true]) {
     for (final end in ['success', 'fallback', 'cancel', 'full hold']) {
       test('NPU streaming stop via ${chat ? 'chat' : 'raw'} ($end)', () async {
@@ -862,6 +917,7 @@ void main() {
       expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.none);
       expect(count('live'), 1);
       final before = count('npu_observations');
+      var turnId = 0;
       for (final (wire, expected) in [
         (1, LiteRtLmNpuTurnPlacement.participated),
         (2, LiteRtLmNpuTurnPlacement.cpuFallback),
@@ -873,6 +929,8 @@ void main() {
         (1, LiteRtLmNpuTurnPlacement.participated),
       ]) {
         client.createConversation();
+        expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.none);
+        expect(client.npuPlacement!.turnId, isNull);
         turnResult(wire);
         final chunks = <String>[];
         final completion = client.generate('hi').forEach(chunks.add);
@@ -882,18 +940,39 @@ void main() {
                 completion,
                 throwsA(isA<LlamaUnsupportedException>()),
               );
-        expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.pending);
-        expect(count('npu_live_turns'), 1);
-        emit(text: answer);
-        await Future<void>.delayed(Duration.zero);
-        expect(chunks, isEmpty);
-        emit(done: true);
-        await eligible.timeout(const Duration(seconds: 5));
+        try {
+          expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.pending);
+          expect(client.npuPlacement!.turnId, ++turnId);
+          expect(count('npu_live_turns'), 1);
+          emit(text: answer);
+          await Future<void>.delayed(Duration.zero);
+          expect(chunks, isEmpty);
+        } finally {
+          emit(done: true);
+          await eligible.timeout(const Duration(seconds: 5));
+        }
         expect(chunks, wire == 1 ? ['answer'] : isEmpty);
         expect(client.npuPlacement!.turn, expected);
+        expect(client.npuPlacement!.turnId, turnId);
         expect(count('npu_live_turns'), 0);
       }
       expect(count('npu_observations') - before, 8);
+      await initialize();
+      expect(client.npuPlacement!.turnId, isNull);
+      client.createConversation();
+      final afterReinit = client.generate('hi').toList();
+      expect(client.npuPlacement!.turnId, turnId + 1);
+      emit(text: answer);
+      emit(done: true);
+      expect(await afterReinit.timeout(const Duration(seconds: 5)), ['answer']);
+      final beforeFailure = count('npu_observations');
+      expect(
+        () => client.createConversation(loraPath: 'adapter'),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(count('npu_observations'), beforeFailure);
+      expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.none);
+      expect(client.npuPlacement!.turnId, isNull);
     },
   );
 
@@ -966,15 +1045,59 @@ void main() {
     },
   );
 
+  test('rejected NPU message aborts before any native send', () async {
+    client = open('v1');
+    preflight(1, 1);
+    await initialize();
+    client.createConversation();
+    turnResult(1);
+    final first = client.generate('hello').toList();
+    emit(text: answer);
+    emit(done: true);
+    expect(await first.timeout(const Duration(seconds: 5)), ['answer']);
+
+    final before = count('npu_observations');
+    expect(
+      () => client.generateMessageJson('{"role":"invalid","content":"hello"}'),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    expect(count('npu_observations'), before);
+    expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.none);
+    expect(client.npuPlacement!.turnId, isNull);
+
+    expect(
+      () => client.generateMessageJson('{'),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+    expect(count('npu_observations'), before);
+    expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.none);
+    expect(client.npuPlacement!.turnId, isNull);
+
+    final replay = client.generate('hello').toList();
+    expect(client.npuPlacement!.turnId, 2);
+    expect(
+      () => client.generate('overlap'),
+      throwsA(isA<LlamaStateException>()),
+    );
+    expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.pending);
+    expect(client.npuPlacement!.turnId, 2);
+    emit(text: answer);
+    emit(done: true);
+    expect(await replay.timeout(const Duration(seconds: 5)), ['answer']);
+  });
+
   test('failed NPU send frees the turn handle', () async {
     client = open('v1');
     preflight(1, 1);
     await initialize();
     client.createConversation();
+    final before = count('npu_observations');
     failStage(17);
     addTearDown(() => failStage(0));
     expect(() => client.generate('hi'), throwsA(isA<LlamaException>()));
+    expect(count('npu_observations'), before + 1);
     expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.aborted);
+    expect(client.npuPlacement!.turnId, 1);
     expect(count('npu_live_turns'), 0);
   });
 

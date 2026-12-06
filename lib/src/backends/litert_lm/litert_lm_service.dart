@@ -249,6 +249,8 @@ class LiteRtLmService {
   bool _nativeInitializationPending = false;
   bool _engineSettled = false;
   LiteRtLmNpuPlacementReport? _rejectedNpuPlacement;
+  bool _npuTurnPlacementCleared = false;
+  int _lastNpuTurnId = 0;
   LlamaLoadAdjustment? _gpuEngineFallback;
   ComputeDevice _requestedDevice = ComputeDevice.auto;
 
@@ -584,6 +586,7 @@ class LiteRtLmService {
   }) async* {
     final requestClock = Stopwatch()..start();
     resetPerformanceMetrics();
+    resetNpuTurnPlacement();
     _lastGenerationLimit = null;
     _checkContextHandle(contextHandle);
     _requireConversationEngine();
@@ -651,6 +654,7 @@ class LiteRtLmService {
     final sw = Stopwatch()..start();
     Duration? timeToFirstToken;
     try {
+      _npuTurnPlacementCleared = false;
       final stream = _streamGenerationOutput(
         client,
         backend,
@@ -669,6 +673,7 @@ class LiteRtLmService {
       }
       _recordGenerationUsage(client, timeToFirstToken, requestClock.elapsed);
     } finally {
+      _captureLastNpuTurnId();
       sw.stop();
       try {
         _lastMetrics = client.readMetrics(
@@ -814,6 +819,7 @@ class LiteRtLmService {
   }) async* {
     final requestClock = Stopwatch()..start();
     resetPerformanceMetrics();
+    resetNpuTurnPlacement();
     _cancelRequested = false;
     validateJsonSchemaChatRequest(messages, params);
     jsonSchemaChatPayload(jsonDecode(jsonSchema) as Map<String, dynamic>);
@@ -911,6 +917,7 @@ class LiteRtLmService {
   }) async* {
     final requestClock = usageClock ?? (Stopwatch()..start());
     resetPerformanceMetrics();
+    resetNpuTurnPlacement();
     _lastGenerationLimit = null;
     _checkContextHandle(contextHandle);
     _requireConversationEngine();
@@ -1019,6 +1026,7 @@ class LiteRtLmService {
     Duration? timeToFirstToken;
     var outputStarted = false;
     try {
+      _npuTurnPlacementCleared = false;
       final stream = _streamGenerationOutput(
         client,
         backend,
@@ -1064,6 +1072,7 @@ class LiteRtLmService {
             LiteRtLmSendFailureException(message, error.details),
       );
     } finally {
+      _captureLastNpuTurnId();
       sw.stop();
       // A fresh conversation can retain degraded image-generation state after
       // cancellation. Reinitialize the engine on its next use, only after the
@@ -1511,7 +1520,12 @@ class LiteRtLmService {
           : null,
       threadsBatch: null,
       isProvisional: !_engineSettled,
-      liteRtLmNpuPlacement: placement,
+      liteRtLmNpuPlacement: _npuTurnPlacementCleared && placement != null
+          ? LiteRtLmNpuPlacementReport(
+              compatibility: placement.compatibility,
+              engine: placement.engine,
+            )
+          : placement,
       adjustments: List.unmodifiable([
         ?_gpuEngineFallback,
         if (placement != null && !_engineSettled)
@@ -1536,6 +1550,18 @@ class LiteRtLmService {
   void resetPerformanceMetrics() {
     _lastMetrics = null;
     _lastGenerationUsage = null;
+  }
+
+  /// Clears placement when a request can finish before its native send.
+  void resetNpuTurnPlacement() {
+    _captureLastNpuTurnId();
+    _npuTurnPlacementCleared = true;
+    _client?.clearReportedNpuTurnPlacement();
+  }
+
+  void _captureLastNpuTurnId() {
+    final id = _client?.reportedNpuPlacement?.turnId;
+    if (id != null && id > _lastNpuTurnId) _lastNpuTurnId = id;
   }
 
   /// Returns the most recent LiteRT-LM performance metrics.
@@ -1614,6 +1640,8 @@ class LiteRtLmService {
 
   void _disposeContextRuntimeState() {
     _disposeClient();
+    _npuTurnPlacementCleared = false;
+    _lastNpuTurnId = 0;
     _activeSpeculativeDecoding = null;
     _activeMaxNumImages = null;
     _activeVisionEnabled = null;
@@ -1744,6 +1772,7 @@ class LiteRtLmService {
         cacheLease,
       );
       final client = _clientFactory(resolvedNpuDispatch);
+      client.seedReportedNpuTurnIdFloor(_lastNpuTurnId);
       _client = client;
       _cacheLease = cacheLease;
       _nativeInitializationPending = true;
@@ -2967,6 +2996,7 @@ class LiteRtLmService {
     _jsonSchemaAdmitted = false;
     _embedding?.dispose();
     _embedding = null;
+    _captureLastNpuTurnId();
     _client?.dispose();
     _client = null;
     _engineSettled = false;

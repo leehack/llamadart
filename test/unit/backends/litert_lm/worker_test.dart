@@ -851,6 +851,7 @@ void main() {
         expect(await tokenizeFuture, isA<LiteRtLmTokenizeResponse>());
         expect(await generationFuture, contains(isA<LiteRtLmDoneResponse>()));
         expect(service.generateCount, 0);
+        expect(service.npuPlacementResetCount, 1);
       } finally {
         await _disposeWorker(worker);
       }
@@ -1206,6 +1207,14 @@ class _BlockingLiteRtLmService extends LiteRtLmService {
   final Completer<void> _releaseGeneration = Completer<void>();
   int generateCount = 0;
   int cancelCount = 0;
+
+  int npuPlacementResetCount = 0;
+
+  @override
+  void resetNpuTurnPlacement() {
+    npuPlacementResetCount++;
+    super.resetNpuTurnPlacement();
+  }
 
   void releaseTokenize() {
     if (!_releaseTokenize.isCompleted) {

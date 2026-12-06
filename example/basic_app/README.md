@@ -66,9 +66,11 @@ the response stream:
 ```dart
 final placement = (await engine.getLoadReport())?.liteRtLmNpuPlacement;
 if (placement?.turn == LiteRtLmNpuTurnPlacement.participated) {
-  print('The latest turn used the NPU for some primary-model work.');
+  print('Turn ${placement?.turnId} used the NPU for some primary-model work.');
 }
 ```
+
+A request that ends before native send reports `turn: none` and `turnId: null`.
 
 This requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer,
 a compatible Android arm64 device and model, and one vendor dispatcher in the
