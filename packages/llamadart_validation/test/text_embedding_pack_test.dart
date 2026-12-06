@@ -65,6 +65,8 @@ Future<List<Map<String, dynamic>>> _embeddingEvents(_TextEngine engine) async {
   return events;
 }
 
+const _removed = Object();
+
 void main() {
   test('text embeddings are projector-free and catalog gated', () {
     final text = readProfile('text-embedder-gguf-cpu');
@@ -167,6 +169,62 @@ void main() {
           'Invalid LoRA or text embedding case evidence: X01.raw_and_profile',
           'Invalid LoRA or text embedding case evidence: X03.guards',
         ]),
+      );
+    },
+  );
+
+  test('import rejects forged embedder getter evidence', () async {
+    const invalidCase =
+        'Invalid LoRA or text embedding case evidence: X01.raw_and_profile';
+    final mutations = <(String, String, Object?)>[
+      for (final group in ['raw_getters', 'profile_getters']) ...[
+        (group, 'same_engine', false),
+        (group, 'same_engine', null),
+        (group, 'profile', 'wrong'),
+        (group, 'profile', null),
+        (group, 'dimensions', 768),
+        (group, 'dimensions', _removed),
+        (group, 'normalize', false),
+        (group, 'normalize', null),
+      ],
+    ];
+    for (final (group, field, value) in mutations) {
+      final events = await _embeddingEvents(_TextEngine());
+      final getters = caseRecord(events, 'X01.raw_and_profile')[group] as Map;
+      expect(importEvents(events).problems, isEmpty);
+      if (identical(value, _removed)) {
+        getters.remove(field);
+      } else {
+        getters[field] = value;
+      }
+      expect(
+        importEvents(events).problems,
+        contains(invalidCase),
+        reason: '$group.$field = $value',
+      );
+    }
+  });
+
+  test(
+    'import rejects smaller Matryoshka widths that are not leading slices',
+    () async {
+      final events = await _embeddingEvents(_TextEngine());
+      final x02 = caseRecord(events, 'X02.matryoshka');
+      final trial = (x02['trials'] as List)[1] as Map;
+      expect(trial['width'], 512);
+      for (final key in ['unnormalized_batch', 'unnormalized_single']) {
+        for (final row in trial[key] as List) {
+          final vector = row as List;
+          for (var i = 0; i < vector.length; i++) {
+            vector[i] = (vector[i] as num) * 2;
+          }
+        }
+      }
+      expect(
+        importEvents(events).problems,
+        contains(
+          'Invalid LoRA or text embedding case evidence: X02.matryoshka',
+        ),
       );
     },
   );
