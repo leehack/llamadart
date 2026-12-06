@@ -49,6 +49,7 @@ jobs:
       companion-job: ${{ steps.select.outputs.companion-job }}
       test-linux-coverage: ${{ steps.select.outputs.test-linux-coverage }}
       coverage: ${{ steps.select.outputs.coverage }}
+      markdown-free: ${{ steps.select.outputs.markdown-free }}
       test-web: ${{ steps.select.outputs.test-web }}
       web-chat-contract: ${{ steps.select.outputs.web-chat-contract }}
       test-other-os: ${{ steps.select.outputs.test-other-os }}
@@ -722,7 +723,7 @@ jobs:
 
   markdown-free-tests:
     needs: changes
-    if: needs.changes.outputs.test-linux-coverage == 'true'
+    if: needs.changes.outputs.markdown-free == 'true'
     name: Markdown-Free Tests (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
