@@ -150,6 +150,14 @@ sequenceDiagram
   fails a cut-short `required` reply with a parse error. llamadart withholds
   the calls and finishes with `length` or `stop` instead
   ([#890](https://github.com/leehack/llamadart/issues/890)).
+- This also differs from llama.cpp (`1579b025`) for a response schema on a
+  Qwen3-Coder XML template that opens no thought in the prompt, such as
+  LFM3-Audio's. llama.cpp fails a reply its response-format parser does not
+  match, such as a thought without `<think>` or text before the JSON.
+  llamadart's Qwen XML parse never fails, so it keeps that reply as content.
+  The schema grammar cannot produce such a reply, so it only appears from a
+  backend that applies no grammar
+  ([#2741](https://github.com/leehack/llamadart/issues/2741)).
 - When the template ends the prompt with an empty thought, as DeepSeek
   V3.1, Qwen3, QwQ and Qwen3.5 templates render with thinking off, the
   DeepSeek V3, Hermes and Qwen3-Coder XML parse and stream take the reply as

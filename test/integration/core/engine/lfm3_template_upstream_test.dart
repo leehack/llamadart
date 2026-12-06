@@ -18,6 +18,8 @@ import 'package:test/test.dart';
 
 import '../../../support/gbnf_recognizer.dart';
 
+typedef ParsedReply = (String content, String reasoning);
+
 void main() {
   final source = File(
     'test/fixtures/llama_cpp_templates/LFM3.jinja',
@@ -185,4 +187,97 @@ void main() {
       );
     });
   }
+
+  // The LFM3-Audio GGUF template does not open a thought in the prompt.
+  // llama.cpp 1579b025 (common/parsers/qwen3-coder.cpp:98-103) fails a reply
+  // that its response-format parser does not match, and its grammar
+  // (`test-gbnf-validator`) cannot produce a thought without `<think>`:
+  // llamadart's Qwen XML parse never fails, so it keeps that reply as content.
+  group('LFM3-Audio template with a response schema', () {
+    final audioSource = source.replaceFirst(
+      '    {%- if enable_thinking -%}\n'
+          '        {{- "<think>" -}}\n'
+          '    {%- else -%}\n'
+          '        {{- "<think></think>" -}}\n'
+          '    {%- endif -%}\n',
+      '',
+    );
+    const reply = '{"answer":42}';
+    const responseFormat = {
+      'type': 'json_schema',
+      'json_schema': {
+        'schema': {
+          'type': 'object',
+          'properties': {
+            'answer': {'type': 'integer'},
+          },
+          'required': ['answer'],
+        },
+      },
+    };
+
+    Future<(ParsedReply, ParsedReply)> parseBoth(String output) async {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: audioSource,
+        messages: const [user],
+        metadata: metadata,
+        enableThinking: true,
+        responseFormat: responseFormat,
+      );
+      expect(audioSource, isNot(source));
+      expect(rendered.prompt, endsWith('<|im_start|>assistant\n'));
+      expect(rendered.thinkingForcedOpen, isFalse);
+      final parsed = ChatTemplateEngine.parseRendered(rendered, output);
+      final chunks = await ChatCompletionStreamParser.parse(
+        tokenStream: Stream.fromIterable(output.split('')),
+        templateResult: rendered,
+        parseToolCallsEnabled: false,
+        enableThinking: true,
+        modelName: 'LFM3-Audio',
+        completionId: 'lfm3-audio',
+      ).toList();
+      final deltas = chunks.map((chunk) => chunk.choices.single.delta);
+      return (
+        (parsed.content, parsed.reasoningContent ?? ''),
+        (
+          deltas.map((delta) => delta.content ?? '').join(),
+          deltas.map((delta) => delta.thinking ?? '').join(),
+        ),
+      );
+    }
+
+    test(
+      'takes a thought that starts with <think>, as llama.cpp does',
+      () async {
+        final (direct, streamed) = await parseBoth(
+          "<think>I'm\nthinking</think>$reply",
+        );
+
+        expect(direct, (reply, "I'm\nthinking"));
+        expect(streamed, direct);
+      },
+    );
+
+    test(
+      'keeps a thought without <think> as content, which llama.cpp rejects',
+      () async {
+        const output = "I'm\nthinking</think>$reply";
+        final (direct, streamed) = await parseBoth(output);
+
+        expect(direct, (output, ''));
+        expect(streamed, direct);
+      },
+    );
+
+    test(
+      'keeps text before the reply as content, which llama.cpp rejects',
+      () async {
+        const output = 'Sure. $reply';
+        final (direct, streamed) = await parseBoth(output);
+
+        expect(direct, (output, ''));
+        expect(streamed, direct);
+      },
+    );
+  });
 }
