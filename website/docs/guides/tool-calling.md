@@ -563,7 +563,10 @@ final tools = [
 
 The template writes each referenced tool's definition in an
 `<additional_tools>` block of that tool turn, after the result text and its
-`content`; references cannot sit between text parts. Send every deferred tool
+`content`; references cannot sit between text parts. A result whose
+`content` holds an image or audio part renders as one text with media markers,
+and its references are ignored with a logged warning, as llama.cpp does. Send
+every deferred tool
 with every request: the template throws `LlamaInferenceException` for a
 reference to a tool the request does not declare. The model can call a
 deferred tool before it is revealed, because the grammar and parser take
@@ -574,12 +577,15 @@ GGUF's `tokenizer.chat_template.tool_use` under every `ToolChoice`, as
 llama.cpp does.
 
 Only chat templates that render both take them. The engine checks by
-rendering one probe request: without references the template must list the
-ordinary tool once and leave every deferred tool out; with references it must
+rendering one fixed probe history, without a generation prompt: without
+references the template must write the ordinary tool's name, description and
+parameters once and leave every deferred tool out; with references it must
 write the name, description and parameters of each referenced tool once,
-inside its own tool turn after the result text and in reference order, leave
-the unreferenced deferred tool out, and write neither `tool_reference` nor
-`defer_loading`. It is a probe of that request, not a proof: for any other
+after the result text and in reference order, with no end of a turn or start
+of another between the tool turn and the definition, leave the unreferenced
+deferred tool out, and write neither `tool_reference` nor `defer_loading`.
+The probe reads where turns start and end from the template's own user and
+tool turns. It checks that one history, not every request: for any other
 request the template decides what the prompt holds, as in llama.cpp. LFM3's
 template passes. Other templates (the LFM3-Audio GGUF template included) and
 requests without a template throw `LlamaUnsupportedException`.
@@ -588,14 +594,20 @@ LiteRT-LM, native or Web, applies its own chat template and throws
 `LlamaUnsupportedException` for deferred tools under every `ToolChoice`: in
 `create` and `chatTemplate`, in chat sessions and tool loops before any
 request to the runtime, for a reference among the `parts` of
-`LlamaEngine.generate`, and in `LiteRtLmRuntimeClient`, for a `defer_loading`
-key in a tool declaration or a `tool_reference` content part. llama.cpp's
-`generate` applies no template and ignores references among its `parts`.
+`LlamaEngine.generate` before any request to the runtime, and in
+`LiteRtLmRuntimeClient`, for a `defer_loading` key in a tool declaration or a
+`tool_reference` content part, read from the decoded JSON. The backends copy
+each `ToolDefinition.toJson()` when the call is made and send that copy.
+llama.cpp's `generate` applies no template and ignores references among its
+`parts`.
 
 On every Qwen XML template, LFM3 included, a `ToolDefinition.fromJsonSchema`
 tool throws `LlamaUnsupportedException` at render under `ToolChoice.auto` and
-`required`. Under `ToolChoice.none` it renders with its declaration left out of
-the prompt and no grammar. The factory already rejects schemas using `$defs`,
+`required`. Under `ToolChoice.none` it renders with no grammar and its
+declaration left out of the prompt, unless a tool result in the history holds
+references: the template then gets every request tool, as described above,
+so it lists the tool, or, when it is deferred and referenced, writes its
+definition in that tool turn. The factory already rejects schemas using `$defs`,
 `pattern`, numeric bounds, `oneOf` or `allOf`. llama-server built a grammar for
 all 15 schema shapes tested in `auto` and `required`, but not for every valid
 schema: it returned HTTP 500 for a tuple using `prefixItems` with `items:
