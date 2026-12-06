@@ -705,12 +705,13 @@ dart run tool/testing/run_local_e2e.dart \
   --benchmark-warmups 1 \
   --benchmark-gpu-layers 0
 
-dart run tool/testing/run_local_e2e.dart \
-  --scenario native-embedding-sweep \
-  --model-path models/embedding-model.gguf \
-  --benchmark-runs 3 \
-  --benchmark-warmups 1 \
-  --benchmark-gpu-layers 0
+dart run tool/testing/native_embedding_benchmark.dart \
+  --model models/embedding-model.gguf \
+  --max-seq-sweep \
+  --runs 3 \
+  --warmup 1 \
+  --gpu-layers 0 \
+  --csv-out build/embedding_speedup_sweep.csv
 ```
 
 The image scenario selects its dedicated test configuration instead of
@@ -763,12 +764,12 @@ Speech evidence outside the `validation-speech-stt` pack
 
 `native-embedding-benchmark` compares sequential embedding calls against
 `embedBatch(...)` at a fixed `--max-seq`, while `native-embedding-sweep` runs the
-same benchmark across `1,2,4,8` and writes
+same benchmark with `--max-seq-sweep` across `1,2,4,8` and writes
 `build/embedding_speedup_sweep.csv` for plotting. Use the sweep when choosing or
 defending a default `maxParallelSequences`, and the single benchmark when one
 data point is enough. Both are `local-only` and need a real embedding-capable
-GGUF model; `website/docs/guides/embeddings.md` documents the underlying scripts
-directly for ad hoc runs.
+GGUF model. The [benchmark guide](../website/docs/guides/backend-benchmarks.md#embedding-throughput)
+documents ad hoc runs.
 
 `tool-result-image-smoke` checks that a photo in a tool result reaches the
 model: the model names the color of a red and a blue tool-turn photo, and a

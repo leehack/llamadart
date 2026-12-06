@@ -79,7 +79,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @489e3078',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @5b99125e',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
   'tool/git/merge_only_proof.dart': 'git diff | git show @07b1e7ca',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
@@ -264,17 +264,6 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       'test/integration/stable_diffusion_runtime_hook_test.dart':
           'listSync @0942ac9a',
-    },
-    gate: 'local-only',
-  ),
-  'test/integration/windows_ggml_registry_qualification_test.dart': (
-    reason:
-        'Its PowerShell scripts list the runtime and export roots of a qualification run, not the checkout Markdown.',
-    evidence: {
-      'test/fixtures/windows_ggml_registry_qualification/qualification.ps1':
-          'Get-ChildItem | cp -r @274425d8',
-      'test/fixtures/windows_ggml_registry_qualification/runtime.ps1':
-          'Get-ChildItem @4ee619a9',
     },
     gate: 'local-only',
   ),

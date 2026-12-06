@@ -527,9 +527,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'real GGUF embedding speedup across a max-seq sweep, emitted as a CSV '
         'report for plotting',
     command:
-        'dart run tool/testing/run_local_e2e.dart --scenario '
-        'native-embedding-sweep --model-path <model.gguf> --benchmark-runs 3 '
-        '--benchmark-warmups 1 --benchmark-gpu-layers 0',
+        'dart run tool/testing/native_embedding_benchmark.dart '
+        '--model <model.gguf> --max-seq-sweep --runs 3 --warmup 1 '
+        '--gpu-layers 0 --csv-out build/embedding_speedup_sweep.csv',
     useWhen:
         'Choosing or defending a default maxParallelSequences, or when an '
         'embedding batching change needs a speedup curve rather than a single '

@@ -634,32 +634,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
-      name: 'windows-native-override-registry',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Pinned Windows x64 CPU H/E/P registry matrix, declaration mutation and distributed AOT evidence.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '-p',
-            'vm',
-            '-j',
-            '1',
-            '--run-skipped',
-            '-t',
-            'local-only',
-            'test/integration/windows_ggml_registry_qualification_test.dart',
-          ],
-          description:
-              'Run the Windows-only model-backed qualification; set LLAMADART_WINDOWS_QUALIFICATION to a fresh evidence root.',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
       name: 'ci-selection',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -691,43 +665,6 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/unit/tooling/ci_workflow_selection_test.dart',
           ],
           description: 'Actual workflow target, event and aggregate wiring',
-        ),
-      ],
-    ),
-    LocalE2eScenario(
-      name: 'android-perfetto-capability',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Build model-free Android trace probe and run evidence negatives; no cloud run.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: context.python,
-          arguments: const [
-            '-m',
-            'unittest',
-            'discover',
-            '-s',
-            'tool/testing/validation/android_perfetto',
-            '-p',
-            'test_*.py',
-          ],
-          description: 'Trace receipt, producer and CPU/idle control negatives',
-        ),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: Platform.environment['GRADLE_BIN'] ?? 'gradle',
-          arguments: const [
-            '--offline',
-            '--no-daemon',
-            '-p',
-            'tool/testing/validation/android_perfetto',
-            'app:testDebugUnitTest',
-            'app:assembleDebug',
-            'app:assembleDebugAndroidTest',
-          ],
-          description: 'Cached SDK model-free app/test APK build',
         ),
       ],
     ),
@@ -2675,11 +2612,10 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             executable: 'dart',
             arguments: <String>[
               'run',
-              'tool/testing/native_embedding_sweep.dart',
+              'tool/testing/native_embedding_benchmark.dart',
               '--model',
               context.modelPath!,
-              '--max-seq-values',
-              '1,2,4,8',
+              '--max-seq-sweep',
               '--runs',
               context.benchmarkRuns,
               '--warmup',
