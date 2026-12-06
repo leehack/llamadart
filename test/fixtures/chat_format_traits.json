@@ -2101,7 +2101,7 @@
     "qwen3CoderXml": {
       "noTools": "qwen3CoderXml lazy=false grammar=false",
       "noToolsNone": "qwen3CoderXml lazy=false grammar=false",
-      "auto": "qwen3CoderXml lazy=true grammar=true",
+      "auto": "qwen3CoderXml lazy=false grammar=true",
       "required": "qwen3CoderXml lazy=false grammar=true",
       "none": "qwen3CoderXml lazy=false grammar=false",
       "responseSchema": "qwen3CoderXml lazy=false grammar=true",
@@ -2111,7 +2111,7 @@
     "qwen36Xml": {
       "noTools": "qwen3CoderXml lazy=false grammar=false",
       "noToolsNone": "qwen3CoderXml lazy=false grammar=false",
-      "auto": "qwen3CoderXml lazy=true grammar=true",
+      "auto": "qwen3CoderXml lazy=false grammar=true",
       "required": "qwen3CoderXml lazy=false grammar=true",
       "none": "qwen3CoderXml lazy=false grammar=false",
       "responseSchema": "qwen3CoderXml lazy=false grammar=true",

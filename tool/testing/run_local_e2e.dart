@@ -3374,7 +3374,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           'Build chat_app web and run a ToolChoice.auto weather chat on a '
           'tool-capable --model-url; the app must call getWeather for Paris '
           'and return the result to the model, and the completion must carry '
-          'a lazy grammar and omit penaltyPromptTokens.',
+          'an eager grammar with no triggers and omit penaltyPromptTokens.',
       requiresDevice: false,
       stepsBuilder: (context) => _webRealModelSmokeSteps(context, const [
         '--tools',
@@ -3393,7 +3393,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         '--expect-penalty-prompt-tokens-probe',
         '--expect-penalty-prompt-tokens-option',
         'absent',
-        '--expect-lazy-grammar',
+        '--expect-eager-grammar',
       ], defaultExpect: '12'),
     ),
     LocalE2eScenario(

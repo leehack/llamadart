@@ -14,7 +14,7 @@ import '../../../support/gbnf_recognizer.dart';
 import '../../../support/qwen3_coder_required_calls.dart';
 
 void main() {
-  // For the Qwen3-Coder template, llama.cpp also starts the lazy grammar at
+  // For the Qwen3-Coder template, llama.cpp's grammar also scans for
   // `<function=get_weather>` and ends the content there, which loses a reply
   // that writes that tag as text.
   test('without a required call, a bare call is text', () async {
@@ -29,15 +29,13 @@ void main() {
         tools: [qwen3CoderRequiredTool],
         enableThinking: enableThinking,
       );
-      expect(rendered.grammarLazy, isTrue);
-      expect(rendered.grammarTriggers.map((trigger) => trigger.value), [
-        '<tool_call>',
-      ], reason: template);
+      expect(rendered.grammarLazy, isFalse, reason: template);
+      expect(rendered.grammarTriggers, isEmpty, reason: template);
       final grammar = GbnfRecognizer(rendered.grammar!);
       const bareCall =
           '<function=get_weather>\n<parameter=location>\nParis\n'
           '</parameter>\n</function>\n</tool_call>';
-      expect(grammar.accepts(bareCall), isFalse, reason: template);
+      expect(grammar.accepts(bareCall), isTrue, reason: template);
       expect(grammar.accepts('<tool_call>\n$bareCall'), isTrue);
       if (!bareFirstCall) continue;
 

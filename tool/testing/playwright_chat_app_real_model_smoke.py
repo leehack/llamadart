@@ -549,6 +549,17 @@ def finish_run(
                 f"Completion did not carry a lazy grammar with triggers: {options!r}"
             )
 
+    if args.expect_eager_grammar:
+        options = completion_check["options"] or {}
+        if (
+            not options.get("hasGrammar")
+            or options.get("grammarLazy") is True
+            or options.get("grammarTriggerCount", 0) != 0
+        ):
+            raise RuntimeError(
+                f"Completion did not carry an eager grammar with no triggers: {options!r}"
+            )
+
     if args.expect_penalty_prompt_tokens_probe:
         capabilities = completion_check["capabilities"] or {}
         if capabilities.get("penaltyPromptTokens") is not True:
@@ -685,6 +696,11 @@ def main() -> int:
         "--expect-lazy-grammar",
         action="store_true",
         help="Require the lazyGrammar probe and a non-empty lazy grammar with triggers.",
+    )
+    parser.add_argument(
+        "--expect-eager-grammar",
+        action="store_true",
+        help="Require a non-empty grammar that is not lazy and has no triggers.",
     )
     parser.add_argument(
         "--expect-tool-call",

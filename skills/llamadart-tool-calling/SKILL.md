@@ -197,10 +197,12 @@ description: >-
   only the first call counts without `parallelToolCalls`, and an invalid call
   or text after the calls is dropped, not returned as content. A call needs a
   line break after each tag and around each value, and its required
-  arguments before its optional ones. With `ToolChoice.required`, a
-  thought and text may precede the calls, so leave room in `maxTokens`, and
-  the Qwen3-Coder template's first call may leave out `<tool_call>` and start
-  at `<function=name>`. With `ToolChoice.auto` that tag is text.
+  arguments before its optional ones. The tool grammar is eager, with no lazy
+  trigger, for `auto` and `required`, as in llama-server: a thought and text
+  may precede the calls, and `auto` also takes a reply with none. With
+  `ToolChoice.required`, leave room in `maxTokens`, and the Qwen3-Coder
+  template's first call may leave out `<tool_call>` and start at
+  `<function=name>`. With `ToolChoice.auto` that tag is text.
 - LFM3 replays ordinary tool results inside `<tool_response>`. Dart does not
   support its deferred tool definitions (`defer_loading`) or
   references (`tool_reference`).

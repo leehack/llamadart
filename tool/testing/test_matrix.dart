@@ -1828,8 +1828,8 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     covers:
         'built Flutter web chat app weather chat on a tool-capable GGUF: the '
         'app calls getWeather for Paris, the tool result reaches the model '
-        'and the final reply names it, ToolChoice.auto sends a lazy grammar '
-        'and no penaltyPromptTokens option; a missing tool call fails',
+        'and the final reply names it, ToolChoice.auto sends an eager grammar '
+        'with no triggers and no penaltyPromptTokens option; a missing tool call fails',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
         'chat-app-web-tool-penalty-smoke --model-url <tool-capable-gguf-url>',

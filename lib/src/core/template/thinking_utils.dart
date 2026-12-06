@@ -402,21 +402,47 @@ LlamaChatTemplateResult withThoughtClosedForThinkingOff(
 bool thoughtClosedForThinkingOffOf(LlamaChatTemplateResult result) =>
     _thoughtClosedForThinkingOff[result] ?? false;
 
+final Expando<bool> _compactThought = Expando<bool>('llamadart.compactThought');
+
+/// Returns [result], marked when [compact] as rendered by a template whose
+/// closed thought is `<think></think>`, with no line break before the end tag.
+///
+/// A thinking budget then closes the thought with `</think>` alone, as
+/// llama.cpp's Qwen3-Coder XML parser does for such a template. Internal
+/// engine plumbing, not part of the public API.
+LlamaChatTemplateResult withCompactThought(
+  LlamaChatTemplateResult result, {
+  required bool compact,
+}) {
+  if (compact) _compactThought[result] = true;
+  return result;
+}
+
+/// Whether [withCompactThought] marked [result].
+bool compactThoughtOf(LlamaChatTemplateResult result) =>
+    _compactThought[result] ?? false;
+
 /// Returns [copy] with the thought and tool-call marks of [source], which it
 /// copies.
 LlamaChatTemplateResult withThoughtMarksOf(
   LlamaChatTemplateResult copy,
   LlamaChatTemplateResult source,
 ) => withLfm2AutoGrammarOf(
-  withBareFirstCall(
-    withSingleToolCall(
-      withThoughtClosedForThinkingOff(
-        withThinkingForcedClosed(copy, closed: thinkingForcedClosedOf(source)),
-        closed: thoughtClosedForThinkingOffOf(source),
+  withCompactThought(
+    withBareFirstCall(
+      withSingleToolCall(
+        withThoughtClosedForThinkingOff(
+          withThinkingForcedClosed(
+            copy,
+            closed: thinkingForcedClosedOf(source),
+          ),
+          closed: thoughtClosedForThinkingOffOf(source),
+        ),
+        single: singleToolCallOf(source),
       ),
-      single: singleToolCallOf(source),
+      bare: bareFirstCallOf(source),
     ),
-    bare: bareFirstCallOf(source),
+    compact: compactThoughtOf(source),
   ),
   source,
 );

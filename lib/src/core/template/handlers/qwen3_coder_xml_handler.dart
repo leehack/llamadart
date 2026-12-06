@@ -3,6 +3,7 @@ import 'package:dinja/dinja.dart';
 import '../../grammar/json_schema_converter.dart';
 
 import '../../models/chat/chat_message.dart';
+import '../../models/chat/chat_role.dart';
 import '../../models/chat/chat_template_result.dart';
 import '../../models/inference/tool_choice.dart';
 import '../../models/tools/tool_definition.dart';
@@ -100,30 +101,84 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       grammar: _callGrammar(
         tools,
         parallelToolCalls: parallelToolCalls,
-        textBeforeCalls: toolChoiceRequired,
+        textBeforeCalls: true,
+        callsOptional: !toolChoiceRequired,
         bareFirstCall: bareFirstCall,
       ),
-      grammarLazy: hasTools,
+      grammarLazy: false,
       thinkingForcedOpen: thinkingForcedOpen,
       additionalStops: getStops(
         hasTools: hasTools,
         enableThinking: enableThinking,
       ),
       preservedTokens: preservedTokens,
-      grammarTriggers: hasTools
-          ? const [GrammarTrigger(type: 0, value: '<tool_call>')]
-          : const [],
     );
-    return withBareFirstCall(
-      withSingleToolCall(
-        withThoughtClosedForThinkingOff(
-          withThinkingForcedClosed(rendered, closed: thinkingForcedClosed),
-          closed: thoughtClosed,
+    return withCompactThought(
+      withBareFirstCall(
+        withSingleToolCall(
+          withThoughtClosedForThinkingOff(
+            withThinkingForcedClosed(rendered, closed: thinkingForcedClosed),
+            closed: thoughtClosed,
+          ),
+          single: hasTools && !parallelToolCalls,
         ),
-        single: hasTools && !parallelToolCalls,
+        bare: bareFirstCall,
       ),
-      bare: bareFirstCall,
+      compact: _closesThoughtCompactly(template, templateSource, metadata),
     );
+  }
+
+  /// Whether the template closes a thought, with thinking off, as
+  /// `<think></think>`.
+  ///
+  /// llama.cpp (`1579b025`, `common/parsers/qwen3-coder.cpp:25-46`) then ends
+  /// a budgeted thought with `</think>` rather than `\n</think>`. It probes
+  /// only what the generation prompt adds, the tail of a render with one short
+  /// user message that a render without the generation prompt lacks, so a
+  /// thought the template writes into the turn itself does not count. A
+  /// template that cannot render that message, or fails arithmetic on it, keeps
+  /// the line break. Like llama.cpp, the probe uses the default clock and
+  /// omits the request's `chat_template_kwargs`.
+  bool _closesThoughtCompactly(
+    Template template,
+    String templateSource,
+    Map<String, String> metadata,
+  ) {
+    if (!templateSource.contains('<think>')) return false;
+    final probeMetadata = {...metadata}
+      ..remove(internalChatTemplateKwargsMetadataKey)
+      ..remove(internalTemplateNowMetadataKey);
+    String probe({required bool generationPrompt}) => renderTemplate(
+      template,
+      metadata: probeMetadata,
+      context: {
+        'messages': templateMessages(const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'x'),
+        ], templateSource: templateSource),
+        'add_generation_prompt': generationPrompt,
+        'enable_thinking': false,
+        'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
+        'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
+      },
+    );
+    try {
+      final without = probe(generationPrompt: false);
+      final withPrompt = probe(generationPrompt: true);
+      final limit = without.length < withPrompt.length
+          ? without.length
+          : withPrompt.length;
+      var shared = 0;
+      while (shared < limit &&
+          without.codeUnitAt(shared) == withPrompt.codeUnitAt(shared)) {
+        shared++;
+      }
+      return withPrompt.substring(shared).endsWith('<think></think>');
+    } on Object {
+      // dinja reports some template faults as Errors, such as `//` by zero or
+      // an empty list index, where llama.cpp's probe catches the template
+      // error and keeps the line break.
+      return false;
+    }
   }
 
   /// llama.cpp's Qwen3-Coder call grammar for [tools].
@@ -134,13 +189,16 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   /// optional ones, in any order and possibly repeated. A value that may be a
   /// string is any text up to the first `\n</parameter>\n`; any other is
   /// JSON for its schema. With [textBeforeCalls], text without a call opening
-  /// precedes the calls, and with [bareFirstCall], the first call may leave
-  /// out `<tool_call>\n` and a declared tool's `<function=…>` is a call
-  /// opening.
+  /// precedes the calls, as llama.cpp's grammar scans for the first
+  /// `<tool_call>` itself rather than waiting for a trigger. With
+  /// [callsOptional], as for `ToolChoice.auto`, the reply may have no call.
+  /// With [bareFirstCall], the first call may leave out `<tool_call>\n` and a
+  /// declared tool's `<function=…>` is a call opening.
   static String? _callGrammar(
     List<ToolDefinition>? tools, {
     required bool parallelToolCalls,
     bool textBeforeCalls = false,
+    bool callsOptional = false,
     bool bareFirstCall = false,
   }) {
     if (tools == null || tools.isEmpty) {
@@ -193,10 +251,11 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
         '(${toolRules.join(' | ')}) ${literal(format.scopeEnd)} tool-call-space';
     final scopeStart = literal('${format.scopeStart}\n');
     final firstCall = bareFirstCall ? 'tool-call-first' : 'tool-call';
+    final calls = '$firstCall${parallelToolCalls ? ' tool-call*' : ''}';
     final buffer = StringBuffer()
       ..writeln(
-        'root ::= ${textBeforeCalls ? 'text-before-calls ' : ''}$firstCall'
-        '${parallelToolCalls ? ' tool-call*' : ''}',
+        'root ::= ${textBeforeCalls ? 'text-before-calls ' : ''}'
+        '${callsOptional ? '($calls)?' : calls}',
       )
       ..writeln('tool-call ::= $scopeStart $body');
     if (bareFirstCall) {

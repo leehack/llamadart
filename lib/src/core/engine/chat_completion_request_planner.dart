@@ -259,7 +259,7 @@ class ChatCompletionRequestPlanner {
         isXmlToolFormat &&
         !strictResponseFormat &&
         grammarRoot == 'root' &&
-        toolChoice == ToolChoice.required &&
+        toolChoice != ToolChoice.none &&
         (tools?.isNotEmpty ?? false);
     final deniesLazyReplay =
         effectiveGrammarLazy && (strictResponseFormat || !isXmlToolFormat);
@@ -283,6 +283,7 @@ class ChatCompletionRequestPlanner {
             allowMultiEnd:
                 !thinkingForcedClosedOf(templateResult) &&
                 !thoughtClosedForThinkingOffOf(templateResult),
+            compactThought: compactThoughtOf(templateResult),
             grammarBinding: grammarBinding,
           );
 

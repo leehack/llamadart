@@ -85,7 +85,7 @@ void main() {
         expect(actual.prompt, contains(jsonEncode(qwenResultPayload)));
         expect(actual.grammar, control.grammar);
         expect(actual.grammar, choice == ToolChoice.none ? isNull : isNotNull);
-        expect(actual.grammarLazy, choice == ToolChoice.auto);
+        expect(actual.grammarLazy, isFalse);
         expect(actual.thinkingForcedOpen, thinking);
         expect(actual.preservedTokens, control.preservedTokens);
         expect(actual.additionalStops, control.additionalStops);

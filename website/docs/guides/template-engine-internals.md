@@ -118,7 +118,8 @@ sequenceDiagram
   the caller's message followed by `\n</think>`. A generated tool opener
   ends counting. A paused lazy grammar receives it once if a `word`,
   `pattern`, or `patternFull` trigger is exactly `<tool_call>`. The planner
-  grants eager replay only to its required XML tool grammar at `root`.
+  grants eager replay only to its XML tool grammar at `root`, which is eager
+  for `ToolChoice.auto` and `required`.
   Generation checks the current grammar, start rule, mode and triggers for
   eligibility. An explicit end tag, a
   plain or forced-closed XML render, or native-message dispatch uses a
@@ -150,6 +151,14 @@ sequenceDiagram
   fails a cut-short `required` reply with a parse error. llamadart withholds
   the calls and finishes with `length` or `stop` instead
   ([#890](https://github.com/leehack/llamadart/issues/890)).
+- This also differs from llama.cpp (`1579b025`) for a response schema on a
+  Qwen3-Coder XML template that opens no thought in the prompt, such as
+  LFM3-Audio's. llama.cpp fails a reply its response-format parser does not
+  match, such as a thought without `<think>` or text before the JSON.
+  llamadart's Qwen XML parse never fails, so it keeps that reply as content.
+  The schema grammar cannot produce such a reply, so it only appears from a
+  backend that applies no grammar
+  ([#2741](https://github.com/leehack/llamadart/issues/2741)).
 - When the template ends the prompt with an empty thought, as DeepSeek
   V3.1, Qwen3, QwQ and Qwen3.5 templates render with thinking off, the
   DeepSeek V3, Hermes and Qwen3-Coder XML parse and stream take the reply as
@@ -228,9 +237,14 @@ same way. For a required call with a template
 without a thought, as Qwen3-Coder's, a declared tool's `<function=name>`
 before any `<tool_call>` also ends the content and starts the first call, as
 llama.cpp (`cd959bae9`) allows. Otherwise that tag is text, in the parse, the
-stream and the lazy grammar, which starts only at `<tool_call>`: llama.cpp
-also ends the content there and starts its grammar there, so a reply that
-writes the tag as text loses the rest of its answer or fails in the sampler.
+stream and the grammar, which scans only for `<tool_call>`: llama.cpp also
+ends the content there and starts its call there, so a reply that writes the
+tag as text loses the rest of its answer or fails in the sampler.
+The Qwen XML grammar is eager with no triggers for `ToolChoice.auto` and
+`required`, as in llama.cpp (`1579b025`,
+`common/parsers/qwen3-coder.cpp:201-206`), whose grammar scans for the first
+`<tool_call>` itself; `auto` makes the call optional
+([#2809](https://github.com/leehack/llamadart/issues/2809)).
 Tool calls are emitted after final
 validation. Direct schema-free template parsing does not validate arguments,
 so pass tool definitions when validating calls.

@@ -763,11 +763,8 @@ void main() {
         test('replays into the $choice XML tool grammar', () {
           final params = plan(choice, tools: [_weatherTool]).generationParams;
           expect(params.grammar, contains('<function=get_weather>'));
-          expect(params.grammarLazy, choice == ToolChoice.auto);
-          expect(
-            params.grammarTriggers,
-            hasLength(choice == ToolChoice.auto ? 1 : 0),
-          );
+          expect(params.grammarLazy, isFalse);
+          expect(params.grammarTriggers, isEmpty);
           final budget = params.thinkingBudget as ResolvedThinkingBudget;
           expect(budget.naturalEndTags[replay(params)!], '<tool_call>');
         });
@@ -792,13 +789,16 @@ void main() {
           2,
         );
 
-        final lazy = plan(
+        final auto = plan(
           ToolChoice.auto,
           tools: [_weatherTool],
         ).generationParams;
+        expect(replay(auto), 2);
+        expect(replay(auto.copyWith(grammar: 'root ::= "{}"')), isNull);
         expect(
           replay(
-            lazy.copyWith(
+            auto.copyWith(
+              grammarLazy: true,
               grammarTriggers: const [
                 GenerationGrammarTrigger.typed(
                   type: GrammarTriggerType.word,
@@ -809,7 +809,6 @@ void main() {
           ),
           isNull,
         );
-        expect(replay(lazy.copyWith(grammarLazy: false)), isNull);
       });
 
       test(

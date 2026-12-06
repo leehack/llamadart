@@ -218,17 +218,15 @@ void main() {
       }
     }
 
-    test('keeps a Qwen3.5 tool grammar lazy behind its trigger', () {
+    test('keeps a Qwen3.5 tool grammar eager, scanning for its opener', () {
       final result = render(
         File('test/fixtures/templates/Qwen3_5-0_8B.jinja').readAsStringSync(),
         const LlamaImageContent(path: '/tmp/photo.png'),
       );
 
-      expect(result.grammarLazy, isTrue);
-      expect(
-        result.grammarTriggers.map((trigger) => trigger.value),
-        contains(contains('<tool_call>')),
-      );
+      expect(result.grammar, isNotNull);
+      expect(result.grammarLazy, isFalse);
+      expect(result.grammarTriggers, isEmpty);
       expect(result.preservedTokens, contains('<tool_call>'));
     });
   });

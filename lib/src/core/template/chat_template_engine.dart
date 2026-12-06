@@ -1323,6 +1323,7 @@ ThinkingBudget resolveTemplateThinkingBudget(
   ThinkingBudget budget, {
   required bool rendersPrompt,
   bool allowMultiEnd = true,
+  bool compactThought = false,
   ThinkingBudgetGrammarBinding? grammarBinding,
 }) {
   final tags = ChatTemplateEngine.thinkingTagsFor(formatIndex);
@@ -1332,7 +1333,7 @@ ThinkingBudget resolveTemplateThinkingBudget(
   final originalForcedMessage = resolved == null
       ? budget.forcedMessage
       : resolved.originalForcedMessage;
-  final closePrefix = rendersPrompt && usesDefaultEnd
+  final closePrefix = rendersPrompt && usesDefaultEnd && !compactThought
       ? traits.budgetThoughtClosePrefix
       : '';
   final forcedMessage = closePrefix.isEmpty
@@ -1341,7 +1342,11 @@ ThinkingBudget resolveTemplateThinkingBudget(
   final startTag = budget.startTag ?? tags.startTag;
   final endTag = budget.endTag ?? tags.endTag;
   final naturalEnds = rendersPrompt && allowMultiEnd && usesDefaultEnd
-      ? resolved?.naturalEndTags ?? traits.thinkingBudgetNaturalEnds
+      ? resolved?.naturalEndTags ??
+            [
+              for (final end in traits.thinkingBudgetNaturalEnds)
+                if (!compactThought || !end.startsWith('\n')) end,
+            ]
       : const <String>[];
   if (naturalEnds.isNotEmpty) {
     return ResolvedThinkingBudget(

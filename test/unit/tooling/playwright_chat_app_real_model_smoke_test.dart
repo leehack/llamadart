@@ -1053,6 +1053,38 @@ socket.getfqdn = slow_getfqdn
         },
       );
 
+      test(
+        'eager grammar smoke requires a grammar with no lazy mode',
+        () async {
+          const validOptions = {
+            'hasGrammar': true,
+            'grammarLazy': false,
+            'grammarTriggerCount': 0,
+          };
+          final passed = await runPenaltyCheck(
+            'eager_valid',
+            ['--expect-eager-grammar'],
+            capabilities: const {},
+            options: validOptions,
+          );
+          expect(passed.result.exitCode, 0, reason: '${passed.result.stderr}');
+          for (final options in [
+            {...validOptions, 'hasGrammar': false},
+            {...validOptions, 'grammarLazy': true},
+            {...validOptions, 'grammarTriggerCount': 1},
+          ]) {
+            final failed = await runPenaltyCheck(
+              'eager_bad_option',
+              ['--expect-eager-grammar'],
+              capabilities: const {},
+              options: options,
+            );
+            expect(failed.result.exitCode, isNot(0));
+            expect(failed.result.stderr, contains('eager grammar with no'));
+          }
+        },
+      );
+
       group('tool call checks', () {
         const toolFlags = [
           '--expect-tool-call',
