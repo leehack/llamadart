@@ -171,7 +171,7 @@ class ValidationBundleApiTest(unittest.TestCase):
         cases = (
             ('/pulls/2619', {**PR_OPEN, 'state': 'closed'}, 'PR is not open on the run head'),
             ('/pulls/2619', wrong_head, 'PR is not open on the run head'),
-            (self.newest_path, newer_run, 'CI run is superseded'),
+            (self.newest_path, newer_run, 'Validation bundles run is superseded'),
         )
         for path, ineligible, reason in cases:
             for recheck in (False, True):
