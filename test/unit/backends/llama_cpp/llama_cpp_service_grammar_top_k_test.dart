@@ -276,7 +276,28 @@ void main() {
       _minVocab,
       false,
     ),
-    ('DRY', _params.copyWith(dryMultiplier: 0.8), _minVocab, false),
+    ('DRY', _params.copyWith(dryMultiplier: 0.8), _minVocab, true),
+    (
+      'DRY with stochastic K=64 P=0.95',
+      _params.copyWith(dryMultiplier: 0.8, topK: 64, topP: 0.95, temp: 0.8),
+      _minVocab,
+      true,
+    ),
+    (
+      'DRY with a lazy tool trigger',
+      _params.copyWith(
+        dryMultiplier: 0.8,
+        grammarLazy: true,
+        grammarTriggers: const [
+          GenerationGrammarTrigger.typed(
+            type: GrammarTriggerType.word,
+            value: '<tool>',
+          ),
+        ],
+      ),
+      _minVocab,
+      false,
+    ),
     ('top-n-sigma', _params.copyWith(topNSigma: 1), _minVocab, false),
     ('Mirostat', _params.copyWith(temp: 0.8, mirostat: 2), _minVocab, false),
     ('requested logprobs', _params.copyWith(topLogprobs: 0), _minVocab, true),
@@ -308,13 +329,20 @@ void main() {
         final names = _names(sampler);
         expect(names.contains(_topKPWrapperName), usesWrapper);
         expect(names, isNot(contains(_topKWrapperName)));
+        final dryOrSuppression = params.dryMultiplier != 0
+            ? 'dry'
+            : 'logit-bias';
         if (usesWrapper) {
           final grammar = names.indexOf(_topKPWrapperName);
-          expect(names[grammar - 1], 'logit-bias');
+          expect(names[grammar - 1], dryOrSuppression);
           expect(names[grammar + 1], params.topK <= 0 ? '?top-k' : 'top-k');
         } else if (params.grammar != null && params.thinkingBudget == null) {
-          expect(names, contains('grammar'));
+          expect(names[names.indexOf('grammar') - 1], dryOrSuppression);
         }
+        expect(
+          names.where((name) => name == 'dry'),
+          hasLength(params.dryMultiplier != 0 ? 1 : 0),
+        );
       } finally {
         _invoke<void>(service, '_freeSamplerChain', [sampler]);
       }
@@ -337,6 +365,33 @@ void main() {
             temp: 0.8,
           ),
           [(topK: 64, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic DRY thinking budget',
+          _params.copyWith(
+            thinkingBudget: _thinkingBudget,
+            dryMultiplier: 0.8,
+            topK: 64,
+            topP: 0.95,
+            temp: 0.8,
+          ),
+          [(topK: 64, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'greedy DRY',
+          _params.copyWith(dryMultiplier: 0.8, topK: 40),
+          [(topK: 1, topP: 1.0, minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'DRY with temp: 0.01',
+          _params.copyWith(
+            dryMultiplier: 0.8,
+            topK: 40,
+            topP: 0.95,
+            minP: 0.05,
+            temp: 0.01,
+          ),
+          [(topK: 40, topP: _f32(0.95), minP: _f32(0.05), minKeep: 1)],
         ),
         (
           'thinking budget with lazy grammar',
@@ -568,6 +623,10 @@ void main() {
         }
         expect(names, contains(grammar));
         expect(names, isNot(contains(_topKWrapperName)));
+        expect(
+          names[names.indexOf(grammar) - 1],
+          params.dryMultiplier != 0 ? 'dry' : 'logit-bias',
+        );
         // llama.cpp installs a named no-op sampler when top-k is disabled.
         expect(
           names[names.indexOf(grammar) + 1],
@@ -766,6 +825,74 @@ void main() {
       expect(IsolateShutdownReleases.current.debugHeldForTesting, holds);
     });
   }
+
+  group('DRY ahead of a strict grammar', () {
+    const decodeParams = ModelParams(
+      gpuLayers: 0,
+      preferredBackend: GpuBackend.cpu,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+      contextSize: 1024,
+    );
+    const base = GenerationParams(
+      grammar: 'root ::= [ab]{16}',
+      maxTokens: 24,
+      penalty: 1,
+      topK: 40,
+      temp: 0,
+      seed: 7,
+      reusePromptPrefix: false,
+    );
+
+    Future<String> generate(
+      LlamaCppService service,
+      GenerationParams params,
+    ) async {
+      final model = service.loadModel(path, decodeParams);
+      final context = service.createContext(model, decodeParams);
+      final cancel = calloc<Int8>();
+      try {
+        return String.fromCharCodes(
+          await service
+              .generate(context, 'ab', params, cancel.address)
+              .expand((piece) => piece)
+              .toList(),
+        );
+      } finally {
+        calloc.free(cancel);
+      }
+    }
+
+    for (final (label, params) in [
+      ('greedy', base),
+      ('temp: 0.1', base.copyWith(temp: 0.1)),
+      ('seeded K=64 P=0.95', base.copyWith(topK: 64, topP: 0.95, temp: 0.8)),
+    ]) {
+      test('raw and wrapped grammar chains match with DRY ($label)', () async {
+        var wraps = 0;
+        final wrapTopKP = NativeCallable<_WrapTopKPNative>.isolateLocal((
+          Pointer<llama_sampler> grammar,
+          int topK,
+          double topP,
+          double minP,
+          int minKeep,
+        ) {
+          wraps++;
+          return nativeWrapTopKP(grammar, topK, topP, minP, minKeep);
+        });
+        addTearDown(wrapTopKP.close);
+        final wrapped = serviceWith(wrapTopKP: wrapTopKP.nativeFunction);
+        final raw = serviceWith(missingTopKP: true, missingTopK: true);
+        final dry = params.copyWith(dryMultiplier: 0.8);
+
+        final output = await generate(wrapped, dry);
+        expect(wraps, 1);
+        expect(output, matches(RegExp(r'^[ab]{16}$')));
+        expect(await generate(raw, dry), output);
+        expect(output, isNot(await generate(raw, params)));
+      });
+    }
+  });
 
   for (final useTopKP in [true, false]) {
     for (final rejected in [false, true]) {

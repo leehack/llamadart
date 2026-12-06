@@ -133,12 +133,6 @@ const String _dynamicTemperatureWithMasking =
     'llama.cpp can then select a masked token. Use a fixed temp or remove '
     'them.';
 
-const String _dryWithMasking =
-    'GenerationParams.dryMultiplier cannot be combined with a grammar '
-    '(including one from tools or responseFormat) or a thinking budget: the '
-    'penalty can leave no valid candidate. Remove them or set dryMultiplier '
-    'to 0.';
-
 const String _infillWithGrammar =
     'Fill-in-the-middle (infill) completion does not support '
     'grammar-constrained decoding (GenerationParams.grammar, including '
@@ -6253,10 +6247,6 @@ class LlamaCppService {
         );
       }
     }
-    if ((params.grammar?.isNotEmpty ?? false) ||
-        params.thinkingBudget != null) {
-      throw LlamaUnsupportedException(_dryWithMasking);
-    }
   }
 
   // Float32 logit math overflows to -inf, which aborts a grammar-constrained
@@ -6305,8 +6295,9 @@ class LlamaCppService {
   void _validateMaskedDryOverflow(
     GenerationParams params,
     int contextSize,
-    int remainingCandidates,
-  ) {
+    int remainingCandidates, {
+    bool grammarOrBudget = false,
+  }) {
     final window = math.min(params.dryPenaltyLastN, contextSize);
     // For three matches of length r, if the two older shifts a and b are
     // within r of the newest match, both continuations equal the history
@@ -6332,9 +6323,15 @@ class LlamaCppService {
     if (_float32(2 * penalty / temp).isFinite) return;
 
     throw LlamaArgumentException(
-      'GenerationParams.dryMultiplier with the configured token bans or '
-      'runtime suppression can leave no finite token to sample. Reduce '
-      'dryMultiplier, dryBase or dryPenaltyLastN, or allow more tokens.',
+      grammarOrBudget
+          ? 'GenerationParams.dryMultiplier with a grammar (including one '
+                'from tools or responseFormat) or a thinking budget can leave '
+                'the only valid token without a finite logit. Reduce '
+                'dryMultiplier, dryBase or dryPenaltyLastN, or raise temp.'
+          : 'GenerationParams.dryMultiplier with the configured token bans or '
+                'runtime suppression can leave no finite token to sample. '
+                'Reduce dryMultiplier, dryBase or dryPenaltyLastN, or allow '
+                'more tokens.',
       name: 'dryMultiplier',
       invalidValue: params.dryMultiplier,
     );
@@ -6882,8 +6879,19 @@ class LlamaCppService {
       }
 
       // 2. Prepare Resources
-      if (params.dryMultiplier != 0 && maskedCount != 0) {
-        _validateMaskedDryOverflow(params, nCtx, model.vocabSize - maskedCount);
+      if (params.dryMultiplier != 0) {
+        // A grammar or forced thinking-budget text can leave a single valid
+        // token, which DRY may also penalize.
+        if ((params.grammar?.isNotEmpty ?? false) ||
+            params.thinkingBudget != null) {
+          _validateMaskedDryOverflow(params, nCtx, 1, grammarOrBudget: true);
+        } else if (maskedCount != 0) {
+          _validateMaskedDryOverflow(
+            params,
+            nCtx,
+            model.vocabSize - maskedCount,
+          );
+        }
       }
       final batch = _batches[contextHandle]!.batch;
       if (params.dryMultiplier != 0 && params.dryAllowedLength >= nCtx) {
@@ -8861,6 +8869,29 @@ class LlamaCppService {
       llama_sampler_chain_add(sampler, suppressSampler);
     }
 
+    // DRY runs ahead of the grammar, its strict wrapper and the
+    // thinking-budget composite, so they mask or force DRY-adjusted logits.
+    Pointer<llama_sampler> drySampler = nullptr;
+    if (params.dryMultiplier != 0) {
+      try {
+        drySampler = _initDrySampler(params, vocab, nCtx);
+      } on LlamaException {
+        _freeSamplerChain(sampler);
+        rethrow;
+      }
+      if (drySampler == nullptr) {
+        _freeSamplerChain(sampler);
+        throw LlamaInferenceException(
+          'llama.cpp failed to initialize GenerationParams.dryMultiplier.',
+        );
+      }
+      llama_sampler_chain_add(sampler, drySampler);
+    }
+    final historySamplers = [
+      penaltiesSampler,
+      if (drySampler != nullptr) drySampler,
+    ];
+
     Pointer<llama_sampler> grammarSampler = nullptr;
     final useLazyGrammar = params.grammarLazy && lazyGrammarConfig != null;
     if (grammarPtr != nullptr) {
@@ -8956,23 +8987,6 @@ class LlamaCppService {
       llama_sampler_chain_add(sampler, budgetSampler);
     } else if (grammarSampler != nullptr) {
       llama_sampler_chain_add(sampler, grammarSampler);
-    }
-
-    if (params.dryMultiplier != 0) {
-      final Pointer<llama_sampler> drySampler;
-      try {
-        drySampler = _initDrySampler(params, vocab, nCtx);
-      } on LlamaException {
-        _freeSamplerChain(sampler);
-        rethrow;
-      }
-      if (drySampler == nullptr) {
-        _freeSamplerChain(sampler);
-        throw LlamaInferenceException(
-          'llama.cpp failed to initialize GenerationParams.dryMultiplier.',
-        );
-      }
-      llama_sampler_chain_add(sampler, drySampler);
     }
 
     final seed = params.seed ?? DateTime.now().millisecondsSinceEpoch;
@@ -9077,7 +9091,9 @@ class LlamaCppService {
       try {
         // The prompt must never reach the attached grammar or activate it.
         for (int i = 0; i < promptTokenCount; i++) {
-          _calls.samplerAccept(penaltiesSampler, tokensPtr[i]);
+          for (final historySampler in historySamplers) {
+            _calls.samplerAccept(historySampler, tokensPtr[i]);
+          }
         }
       } on LlamaException {
         _freeSamplerChain(sampler);
@@ -9090,10 +9106,12 @@ class LlamaCppService {
         if (thinkingBudgetConfig != null) {
           // The composite sampler derives its reasoning state from the
           // complete prompt rather than accepting it token by token, but
-          // prompt tokens still need to seed the repeat-penalty sampler as
-          // before.
+          // prompt tokens still need to seed the repeat-penalty and DRY
+          // samplers.
           for (int i = 0; i < promptTokenCount; i++) {
-            _calls.samplerAccept(penaltiesSampler, tokensPtr[i]);
+            for (final historySampler in historySamplers) {
+              _calls.samplerAccept(historySampler, tokensPtr[i]);
+            }
           }
         } else {
           for (int i = 0; i < promptTokenCount; i++) {
@@ -9115,7 +9133,6 @@ class LlamaCppService {
     GenerationParams params,
   ) {
     if (params.grammarLazy ||
-        params.dryMultiplier != 0 ||
         params.topNSigma > 0 ||
         params.mirostat != 0 ||
         params.isSpeculativeDecodingEnabled) {
