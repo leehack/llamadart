@@ -400,8 +400,8 @@ any thinking or text blocks. A `responseFormat` schema applies to the JSON
 inside a text block after optional thinking. `enableThinking: false` defaults
 `reasoning_effort` to `none`. An explicit template kwarg takes precedence.
 
-The llama.cpp output mode `reasoning_format: none` is unavailable in Dart.
-The Dart parser extracts reasoning into its own channel.
+llamadart intentionally leaves Inkling’s `reasoning_format: none` output mode
+unsupported so the parser keeps thinking in a separate channel from visible text.
 
 ## `dinja` integration
 

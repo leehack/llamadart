@@ -296,6 +296,10 @@ class SamplerEngine extends harness.FakeEngine
     }
     if (params.temp > 0) {
       if (params.minP >= 1 && fault != 'min_p_ignored') return greedy;
+      if (params.minP == 0.4 ||
+          (params.minP == 0.2 && fault == 'intermediate_min_p_as_stricter')) {
+        return ' stricter seed ${params.seed} story.';
+      }
       if (params.minP == 0.2) {
         if (fault == 'intermediate_min_p_greedy') return greedy;
         return ' intermediate seed ${params.seed} story.';
@@ -357,7 +361,12 @@ List<Map<String, dynamic>> historicalSampler(
   final selected = profile();
   final historical = copy(events);
   harness.dropUndeclared(historical, selected, version);
-  record(historical, 'G02.min_p')
+  final minP = record(historical, 'G02.min_p')..remove('stricter');
+  final catalog = selected.catalogForVersion(version);
+  historical.first['catalog'] = catalog;
+  historical.first['catalog_hash'] = jsonHash(catalog);
+  if (version >= 22) return historical;
+  minP
     ..remove('intermediate')
     ..remove('intermediate_repeat');
   for (final (id, applied) in [
@@ -371,9 +380,6 @@ List<Map<String, dynamic>> historicalSampler(
       ..remove('repeat_tokens')
       ..addAll({'baseline': greedy, 'penalized': applied, 'repeat': applied});
   }
-  final catalog = selected.catalogForVersion(version);
-  historical.first['catalog'] = catalog;
-  historical.first['catalog_hash'] = jsonHash(catalog);
   return historical;
 }
 
@@ -607,7 +613,7 @@ void main() {
   });
 
   test(
-    'catalogs 15 through 21 preserve their sampler inventories and hashes',
+    'catalogs 15 through 22 preserve their sampler inventories and hashes',
     () async {
       const hashes = {
         15: 'a5d9f4367ecd93dda96016e9edb98f783676a54cc17105d038b519dea4c16b10',
@@ -617,6 +623,7 @@ void main() {
         19: '702c3553ce4e5e42ce1e27b9ef9c50f250b2993b5044c974fc67c1201c806bb0',
         20: 'dd2a2d98e2873a8a35ffd0a3b7c30fe35900d7ced1f98ba8b82297bf9e100ba5',
         21: 'c192f5fc117c046625dd15b5d76e024c2216757594ba4d9c4ab2ddf1c6544849',
+        22: '71223288d4e0b1805fcfb6b2bd068834e6638355fe8b65c506dc1ba7cb09eb4d',
       };
       final selected = profile();
       final events = await runSampler();
@@ -626,8 +633,14 @@ void main() {
         expect(jsonHash(catalog), entry.value);
         expect(
           catalog['fixtures'],
-          isNot(contains('sampler_control_discrimination')),
+          isNot(contains('min_p_threshold_discrimination')),
         );
+        if (version < 22) {
+          expect(
+            catalog['fixtures'],
+            isNot(contains('sampler_control_discrimination')),
+          );
+        }
         if (version < 21) {
           expect(
             catalog['fixtures'],
@@ -654,7 +667,10 @@ void main() {
         }
         final historical = historicalSampler(events, version);
         for (final id in caseIds) {
-          expect(record(historical, id)['case_version'], 1);
+          expect(
+            record(historical, id)['case_version'],
+            version < 22 || id == 'G01.capability' ? 1 : 2,
+          );
         }
         if (version == 19) {
           final mirostat = record(historical, 'G16.mirostat_v1')
@@ -730,6 +746,7 @@ void main() {
       'mirostat_v1_sampling',
       'dry_breaker_discrimination',
       'sampler_control_discrimination',
+      'min_p_threshold_discrimination',
     ]) {
       (data['fixtures'] as Map)[key] = {'prompt': 'other'};
       expect(() => ValidationProfile.fromJson(data), throwsFormatException);
@@ -890,10 +907,20 @@ void main() {
   ]) {
     test('catalog 22 rejects $fault in $id', () async {
       final evidence = record(await runSampler(fault: fault), id);
-      expect(evidence['case_version'], 2);
+      expect(evidence['case_version'], id == 'G02.min_p' ? 3 : 2);
       expect(evidence['status'], 'FAIL');
     });
   }
+
+  test('catalog 23 rejects intermediate Min-P applied as 0.4', () async {
+    final evidence = record(
+      await runSampler(fault: 'intermediate_min_p_as_stricter'),
+      'G02.min_p',
+    );
+    expect(evidence['case_version'], 3);
+    expect(evidence['intermediate'], evidence['stricter']);
+    expect(evidence['status'], 'FAIL');
+  });
 
   test(
     'token baselines fail when a native sampler option has no effect',
@@ -1020,6 +1047,11 @@ void main() {
         'G02.min_p',
         (e) => e['intermediate'] = e['intermediate_repeat'] = e['control'],
       ),
+      'intermediate always stricter': (
+        'G02.min_p',
+        (e) => e['intermediate'] = e['intermediate_repeat'] = e['stricter'],
+      ),
+      'missing stricter control': ('G02.min_p', (e) => e.remove('stricter')),
       'intermediate drifts between trials': (
         'G02.min_p',
         (e) => e['intermediate_repeat'][0] = ' other',

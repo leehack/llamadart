@@ -171,13 +171,23 @@ bool _valid(
       }
       if (discrimination == null) return true;
       final intermediate = record['intermediate'];
-      return intermediate is List &&
-          intermediate.length == seeds.length &&
-          intermediate.every(_text) &&
-          canonicalJson(record['intermediate_repeat']) ==
-              canonicalJson(intermediate) &&
-          intermediate.indexed.any(
+      if (intermediate is! List ||
+          intermediate.length != seeds.length ||
+          !intermediate.every(_text) ||
+          canonicalJson(record['intermediate_repeat']) !=
+              canonicalJson(intermediate) ||
+          !intermediate.indexed.any(
             (sample) => sample.$2 != greedy && sample.$2 != control[sample.$1],
+          )) {
+        return false;
+      }
+      if (catalogVersion < 23) return true;
+      final stricter = record['stricter'];
+      return stricter is List &&
+          stricter.length == seeds.length &&
+          stricter.every(_text) &&
+          intermediate.indexed.any(
+            (sample) => sample.$2 != stricter[sample.$1],
           );
     case 'G03.repeat_penalty' || 'G04.presence_penalty':
       final baseline = record['baseline'];

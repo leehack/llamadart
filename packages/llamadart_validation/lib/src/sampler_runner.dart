@@ -193,6 +193,18 @@ extension _SamplerValidation on ValidationRunner {
               await run(prompt, intermediate.copyWith(seed: seed)),
           ];
         }
+        final threshold =
+            profile.fixtures['min_p_threshold_discrimination'] as Map;
+        evidence['stricter'] = [
+          for (final seed in seeds)
+            await run(
+              prompt,
+              sampled.copyWith(
+                seed: seed,
+                minP: threshold['stricter_min_p'] as double,
+              ),
+            ),
+        ];
       default:
         final budgeted = base.copyWith(
           maxTokens: fixture['budget_max_tokens'] as int,
