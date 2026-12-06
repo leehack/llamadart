@@ -35,13 +35,17 @@ Future<String> compileDartScript(String script) async {
 
 /// Compiles the Dart [script] to a kernel snapshot that loads the native
 /// assets this test run already bundled, and returns its path; the snapshot is
-/// deleted after the calling test.
+/// deleted after the calling test. Each entry of [defines] is compiled in as a
+/// `-D` environment declaration.
 ///
 /// `dart run` re-runs the build hooks and copies the native libraries into
 /// `.dart_tool/lib`, which Windows refuses while the test process has them
 /// loaded. The snapshot runs with `dart <snapshot>` and loads those files in
 /// place instead.
-Future<String> compileDartScriptWithBundledNativeAssets(String script) async {
+Future<String> compileDartScriptWithBundledNativeAssets(
+  String script, {
+  Map<String, String> defines = const <String, String>{},
+}) async {
   final nativeAssets = File('.dart_tool/native_assets.yaml');
   if (!nativeAssets.existsSync()) {
     throw StateError(
@@ -70,6 +74,7 @@ Future<String> compileDartScriptWithBundledNativeAssets(String script) async {
       p.absolute('.dart_tool/package_config.json'),
       '--native-assets',
       nativeAssets.absolute.path,
+      for (final MapEntry(:key, :value) in defines.entries) '-D$key=$value',
       '--output',
       snapshot,
       p.absolute(script),
