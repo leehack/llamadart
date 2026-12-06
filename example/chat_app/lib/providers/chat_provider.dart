@@ -110,6 +110,7 @@ class ChatProvider extends ChangeNotifier {
   static const int _webTextToSpeechMaxFrames = 96;
   static final _mediaLoadErrorPrefix = RegExp(
     r'^(?:Could not decode (?<decodeModality>audio|image) part \d+\.|'
+    r'Could not allocate or read \d+ bytes for (?:audio|image) part \d+\.|'
     r'The (?:audio|image) file (?:was not found|could not be read|is empty|'
     r'ended before all its bytes could be read) \(part \d+\)\.)',
   );

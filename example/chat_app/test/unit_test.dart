@@ -1488,6 +1488,12 @@ void main() {
           false,
         ),
         (
+          'allocation failure',
+          'Could not allocate or read 4294967296 bytes for audio part 0. '
+              'Try a smaller audio file.',
+          false,
+        ),
+        (
           'short read',
           'The audio file ended before all its bytes could be read (part 0). '
               'Finish writing the file before retrying.',
