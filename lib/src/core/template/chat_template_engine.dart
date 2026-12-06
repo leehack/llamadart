@@ -728,7 +728,8 @@ class ChatTemplateEngine {
   /// opens the thought, before a `</seed:think>` in a reply that does not.
   ///
   /// Output that a PEG [parser] cannot parse, or that is nested too deeply to
-  /// parse, throws [LlamaInferenceException].
+  /// parse, throws [LlamaInferenceException]. A PEG format parsed without
+  /// [parser] throws [LlamaArgumentException].
   ///
   /// When [tools] has a `ToolDefinition.fromJsonSchema` tool, a final parse also
   /// throws [LlamaInferenceException] for a call to an undeclared name, for a
