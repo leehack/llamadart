@@ -436,7 +436,7 @@ void main() {
     );
   });
 
-  test('LiteRT-LM routing rows have executable pack mappings', () {
+  test('LiteRT-LM routing rows map R02 and keep the Qwen3 switch open', () {
     final data = registry();
     final packs = (data['packs'] as List).cast<Map>();
     final qwen3 = packs.singleWhere(
@@ -454,9 +454,22 @@ void main() {
       'assets/profiles/litert-gemma4-routing-cpu.json',
       'assets/profiles/litert-qwen3-routing-cpu.json',
     ]);
+    final switchExemption = exemptionFor(
+      'matrix:Renamed legacy Qwen3 thinking switch',
+    );
+    expect(switchExemption['id'], 'litert-qwen3-thinking-switch');
     expect(
-      packFor('matrix:Renamed legacy Qwen3 thinking switch'),
-      'litert_qwen3_thinking_switch',
+      switchExemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1196',
+    );
+    expect(
+      switchExemption['reason'],
+      allOf(
+        contains('R01.renamed_qwen3_thinking'),
+        contains('declares Qwen3'),
+        contains('passes with it removed'),
+        contains('litert_lm_renamed_qwen3_e2e_test.dart'),
+      ),
     );
     expect(
       packFor('matrix:LiteRT-LM bundle model-type routing'),
@@ -471,6 +484,7 @@ void main() {
       );
     }
     expect(qwen3['notes'], contains('litert_lm_renamed_qwen3_e2e_test.dart'));
+    expect(qwen3['notes'], contains('does not prove that the override'));
     expect(qwen3['notes'], contains('rejects the override'));
     expect(
       routing['notes'],
@@ -487,13 +501,8 @@ void main() {
         if (mapping['exemption'] case final Map exemption)
           exemption['id'] as String,
     };
-    expect(
-      exemptions.intersection({
-        'litert-qwen3-thinking-switch',
-        'litert-bundle-model-type-routing',
-      }),
-      isEmpty,
-    );
+    expect(exemptions, contains('litert-qwen3-thinking-switch'));
+    expect(exemptions, isNot(contains('litert-bundle-model-type-routing')));
   });
 
   test('tracks image memory estimator and typed refusal', () {

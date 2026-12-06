@@ -1605,6 +1605,8 @@ const litertRoutingCaseTimeoutMs = 180000;
 /// Renamed Qwen3 trials: the same prompt with thinking off and on.
 const litertQwen3ThinkingSwitchFixture = <String, Object>{
   'alias': 'download.litertlm',
+  'template_sha256':
+      '0fbe9462e1efb65c3da12ff86266009baa149262cf14283173eadd2e51cb75c3',
   'prompt': 'What is 3 + 4? Reply with only the number.',
   'answer_pattern': r'^(?:3 \+ 4 = )?7[.!]?$',
   'max_tokens': 512,

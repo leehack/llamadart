@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/litert_routing_evidence.dart';
@@ -798,6 +799,39 @@ void main() {
           reason: hash,
         );
       }
+    });
+
+    test('R01 rejects one well-formed wrong digest shared by both trials', () {
+      for (final hash in ['0' * 64, 'f' * 64]) {
+        final problems = problemsAfter(_qwen3, (events) {
+          final trials =
+              caseRecord(events, 'R01.renamed_qwen3_thinking')['trials']
+                  as List;
+          for (final index in [1, 2]) {
+            (trials[index] as Map)['chat_template_sha256'] = hash;
+          }
+        });
+        expect(
+          problems,
+          contains('$_message: R01.renamed_qwen3_thinking'),
+          reason: hash,
+        );
+      }
+    });
+
+    test('the expected template digest tracks the public Qwen3 template', () {
+      expect(
+        litertQwen3ThinkingSwitchFixture['template_sha256'],
+        sha256.convert(utf8.encode(liteRtLmQwen3ChatTemplate)).toString(),
+      );
+      final trials =
+          caseRecord(baseline[_qwen3]!, 'R01.renamed_qwen3_thinking')['trials']
+              as List;
+      expect(trials.map((trial) => (trial as Map)['chat_template_sha256']), [
+        null,
+        litertQwen3ThinkingSwitchFixture['template_sha256'],
+        litertQwen3ThinkingSwitchFixture['template_sha256'],
+      ]);
     });
 
     test('R01 rejects override trials that used different templates', () {

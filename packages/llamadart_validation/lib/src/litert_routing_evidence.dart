@@ -182,20 +182,15 @@ bool validLitertRoutingCaseEvidence(
       trials.length != plan.length) {
     return false;
   }
-  String? templateHash;
   for (var i = 0; i < plan.length; i++) {
     if (!_trialMatches(trials[i], plan[i])) return false;
     final hash = (trials[i] as Map)['chat_template_sha256'];
-    if (!plan[i].template) {
-      if (hash != null) return false;
-      continue;
-    }
-    if (hash is! String ||
-        !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
-        (templateHash != null && hash != templateHash)) {
+    if (hash !=
+        (plan[i].template
+            ? litertQwen3ThinkingSwitchFixture['template_sha256']
+            : null)) {
       return false;
     }
-    templateHash = hash;
   }
   return true;
 }
