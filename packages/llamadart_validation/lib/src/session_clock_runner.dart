@@ -30,9 +30,11 @@ abstract interface class ValidationClockSession {
   /// and the one public `LlamaEngine.create` call the session delegated to,
   /// as `generation`. Each entry holds its `template_now`. The journal proves
   /// one `create` per turn, not how many times the engine rendered or decoded
-  /// inside it. [beforeListen] runs after the request is created and before
-  /// its stream is listened to; [onContextPreparation] runs once, when the
-  /// request reads the context size to budget its prompt.
+  /// inside it. Calls from work the request started belong to it even when
+  /// they come after it returned, and a rejected call still counts.
+  /// [beforeListen] runs after the request is created and before its stream
+  /// is listened to; [onContextPreparation] runs once, when the request reads
+  /// the context size to budget its prompt.
   Future<({String text, List<Map<String, Object?>> renders})> send(
     String question, {
     required int maxTokens,
@@ -41,99 +43,10 @@ abstract interface class ValidationClockSession {
   });
 }
 
-/// Records the template renders of a chat session's requests and runs a
-/// one-shot hook at the context-size read that starts context preparation.
-final class _ClockLlamaEngine extends LlamaEngine {
-  _ClockLlamaEngine() : super(LlamaBackend());
-
-  void Function()? beforeContextSize;
-  final journal = SessionClockJournal();
-
-  @override
-  Future<int> getContextSize() {
-    final hook = beforeContextSize;
-    beforeContextSize = null;
-    hook?.call();
-    return super.getContextSize();
-  }
-
-  @override
-  Future<LlamaChatTemplateResult> chatTemplate(
-    List<LlamaChatMessage> messages, {
-    bool addAssistant = true,
-    Map<String, dynamic>? jsonSchema,
-    List<ToolDefinition>? tools,
-    ToolChoice toolChoice = ToolChoice.auto,
-    bool parallelToolCalls = false,
-    bool enableThinking = true,
-    Map<String, dynamic>? responseFormat,
-    String? customTemplate,
-    String? sourceLangCode,
-    String? targetLangCode,
-    bool includeTokenCount = true,
-    Map<String, dynamic>? chatTemplateKwargs,
-    DateTime? templateNow,
-  }) {
-    if (jsonSchema != null ||
-        sourceLangCode != null ||
-        targetLangCode != null) {
-      throw ArgumentError('The clock engine takes no deprecated arguments');
-    }
-    return journal.budget(
-      templateNow,
-      () => super.chatTemplate(
-        messages,
-        addAssistant: addAssistant,
-        tools: tools,
-        toolChoice: toolChoice,
-        parallelToolCalls: parallelToolCalls,
-        enableThinking: enableThinking,
-        responseFormat: responseFormat,
-        customTemplate: customTemplate,
-        includeTokenCount: includeTokenCount,
-        chatTemplateKwargs: chatTemplateKwargs,
-        templateNow: templateNow,
-      ),
-      (result) => result.prompt,
-    );
-  }
-
-  @override
-  Stream<LlamaCompletionChunk> create(
-    List<LlamaChatMessage> messages, {
-    GenerationParams? params,
-    List<ToolDefinition>? tools,
-    ToolChoice? toolChoice,
-    bool parallelToolCalls = false,
-    bool enableThinking = true,
-    Map<String, dynamic>? responseFormat,
-    String? sourceLangCode,
-    String? targetLangCode,
-    Map<String, dynamic>? chatTemplateKwargs,
-    DateTime? templateNow,
-  }) {
-    if (sourceLangCode != null || targetLangCode != null) {
-      throw ArgumentError('The clock engine takes no deprecated arguments');
-    }
-    journal.generation(templateNow);
-    return super.create(
-      messages,
-      params: params,
-      tools: tools,
-      toolChoice: toolChoice,
-      parallelToolCalls: parallelToolCalls,
-      enableThinking: enableThinking,
-      responseFormat: responseFormat,
-      chatTemplateKwargs: chatTemplateKwargs,
-      templateNow: templateNow,
-    );
-  }
-}
-
 final class _PublicClockSession implements ValidationClockSession {
   _PublicClockSession(this._engine, DateTime? templateNow)
     : _session = TemplateTimeChatSession(_engine, templateNow: templateNow);
-  final _ClockLlamaEngine _engine;
+  final SessionClockLlamaEngine _engine;
   final TemplateTimeChatSession _session;
   @override
   DateTime? get templateNow => _session.templateNow;
@@ -151,33 +64,33 @@ final class _PublicClockSession implements ValidationClockSession {
     void Function()? beforeListen,
     void Function()? onContextPreparation,
   }) async {
-    final renders = _engine.journal.open();
     _engine.beforeContextSize = onContextPreparation;
     try {
-      final reply = _session.create(
-        [LlamaTextContent(question)],
-        params: GenerationParams(
-          maxTokens: maxTokens,
-          temp: 0,
-          seed: 1,
-          topK: 1,
-          penalty: 1,
-        ),
-        enableThinking: false,
-      );
-      beforeListen?.call();
-      return (text: (await reply.collect()).text, renders: renders);
+      return await _engine.journal.request((renders) async {
+        final reply = _session.create(
+          [LlamaTextContent(question)],
+          params: GenerationParams(
+            maxTokens: maxTokens,
+            temp: 0,
+            seed: 1,
+            topK: 1,
+            penalty: 1,
+          ),
+          enableThinking: false,
+        );
+        beforeListen?.call();
+        return (text: (await reply.collect()).text, renders: renders);
+      });
     } finally {
       _engine.beforeContextSize = null;
-      _engine.journal.close();
     }
   }
 }
 
 mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
-  _ClockLlamaEngine? _clockEngine;
+  SessionClockLlamaEngine? _clockEngine;
 
-  _ClockLlamaEngine get _openClockEngine =>
+  SessionClockLlamaEngine get _openClockEngine =>
       _clockEngine ?? (throw StateError('Clock engine is not open'));
 
   @override
@@ -187,7 +100,7 @@ mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
     String template,
   ) async {
     await closeClockEngine();
-    final engine = _clockEngine = _ClockLlamaEngine();
+    final engine = _clockEngine = SessionClockLlamaEngine();
     await engine.setModel(
       LlamaModel(ModelSource.parse(location)),
       params: profile.loadParams.copyWith(chatTemplate: template),

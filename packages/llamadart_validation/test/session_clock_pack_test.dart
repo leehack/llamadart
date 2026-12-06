@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/session_clock_evidence.dart';
 import 'package:llamadart_validation/src/session_clock_journal.dart';
 import 'package:test/test.dart';
 
+import 'state_pack_test.dart' show UnsupportedBackend;
 import 'validation_test.dart' as harness;
 
 const cpuDiagnostics = {
@@ -49,13 +51,14 @@ class ClockSession implements ValidationClockSession {
     required int maxTokens,
     void Function()? beforeListen,
     void Function()? onContextPreparation,
-  }) async {
+  }) => engine.journal.request((renders) async {
     final journal = engine.journal;
-    final renders = journal.open();
     final late = engine.lateBudget;
-    if (late != null) {
-      engine.lateBudget = null;
-      late.complete(_prompt(templateNow!));
+    final deferred = engine.deferredContextSize;
+    if (late != null || deferred != null) {
+      engine.lateBudget = engine.deferredContextSize = null;
+      late?.complete(_prompt(templateNow!));
+      deferred?.complete();
       await Future<void>.delayed(Duration.zero);
     }
     final early = templateNow;
@@ -80,16 +83,37 @@ class ClockSession implements ValidationClockSession {
         journal.budget<String>(templateNow, () => pending.future, (p) => p),
       );
     }
+    if (fault == 'abandoned_budget' && engine.clockRequests == 0) {
+      unawaited(
+        journal.budget<String>(
+          templateNow,
+          () => Completer<String>().future,
+          (p) => p,
+        ),
+      );
+    }
+    if (fault == 'deferred_budget' && engine.clockRequests == 0) {
+      // Work this request starts before it finishes, held at a context-size
+      // read until the next request has opened, then budgets.
+      final contextSize = engine.deferredContextSize = Completer<void>();
+      unawaited(() async {
+        await contextSize.future;
+        await journal.budget<String>(
+          templateNow,
+          () async => _prompt(templateNow!),
+          (p) => p,
+        );
+      }());
+    }
     turns++;
     engine.clockRequests++;
-    journal.close();
     return (
       text: _date(generation ?? wall),
       renders: fault == 'generation_first'
           ? renders.reversed.toList()
           : renders,
     );
-  }
+  });
 }
 
 class ClockEngine extends harness.FakeEngine
@@ -101,6 +125,7 @@ class ClockEngine extends harness.FakeEngine
   String? fault;
   final journal = SessionClockJournal();
   Completer<String>? lateBudget;
+  Completer<void>? deferredContextSize;
   var clockRequests = 0;
   String? openedLocation;
   String? openedTemplate;
@@ -231,6 +256,87 @@ void main() {
     ]);
     expect(record(events)['status'], 'FAIL');
     expect(report(events).qualified, false);
+  });
+
+  test('a budget whose render never settles stays in its request', () async {
+    final events = await runClock(fault: 'abandoned_budget');
+    final first = record(events)['first_renders'] as List;
+    expect(first.map((r) => r['kind']), ['budget', 'generation', 'budget']);
+    expect(first.last.containsKey('prompt'), false);
+    expect(record(events)['status'], 'FAIL');
+    expect(report(events).qualified, false);
+  });
+
+  test(
+    'work a request starts before it finishes budgets in that request',
+    () async {
+      final events = await runClock(fault: 'deferred_budget');
+      final first = record(events)['first_renders'] as List;
+      expect(first.map((r) => r['kind']), ['budget', 'generation', 'budget']);
+      expect(first.last['prompt'], contains('2026-07-04'));
+      expect((record(events)['second_renders'] as List).map((r) => r['kind']), [
+        'budget',
+        'generation',
+      ]);
+      expect(record(events)['status'], 'FAIL');
+      expect(report(events).qualified, false);
+    },
+  );
+
+  test('a caught rejected public call stays in its request', () async {
+    final now = DateTime.utc(2024, 2, 29, 12);
+    final engine = SessionClockLlamaEngine(UnsupportedBackend());
+    final messages = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'date?'),
+    ];
+    final renders = await engine.journal.request((renders) async {
+      await expectLater(
+        Future(
+          () => engine.chatTemplate(
+            messages,
+            sourceLangCode: 'en',
+            templateNow: now,
+          ),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => engine.create(messages, targetLangCode: 'en', templateNow: now),
+        throwsArgumentError,
+      );
+      engine.create(messages, templateNow: now);
+      return renders;
+    });
+    expect(renders, [
+      {'kind': 'budget', 'template_now': '2024-02-29T12:00:00.000Z'},
+      for (var i = 0; i < 2; i++)
+        {'kind': 'generation', 'template_now': '2024-02-29T12:00:00.000Z'},
+    ]);
+    await engine.dispose();
+  });
+
+  test('importer rejects a turn with a rejected budget or create', () async {
+    final complete = jsonEncode(await runClock());
+    for (final (name, extra) in [
+      (
+        'budget',
+        {'kind': 'budget', 'template_now': '2024-02-29T12:00:00.000Z'},
+      ),
+      (
+        'generation',
+        {'kind': 'generation', 'template_now': '2024-02-29T12:00:00.000Z'},
+      ),
+    ]) {
+      final events = (jsonDecode(complete) as List)
+          .cast<Map<String, dynamic>>();
+      final renders = record(events)['first_renders'] as List;
+      renders.insert(name == 'budget' ? 0 : renders.length, extra);
+      expect(
+        report(events).problems,
+        contains('Invalid catalog 24 case evidence: K01.template_clock'),
+        reason: name,
+      );
+    }
   });
 
   test('a host without the adapter leaves K01 NOT_RUN', () async {
