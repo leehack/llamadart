@@ -83,6 +83,18 @@ void main() {
     }
   });
 
+  test('every tool or script a row command names exists', () {
+    final script = RegExp(
+      r'(?<![\w/.-])(?:tool|scripts)/[\w./-]*\w\.(?:dart|py|sh)\b',
+    );
+    final missing = [
+      for (final row in testMatrixRows)
+        for (final match in script.allMatches(row.command))
+          if (!File(match[0]!).existsSync()) '${row.id}: ${match[0]}',
+    ];
+    expect(missing, isEmpty);
+  });
+
   test('documents the native CPU strict grammar benchmark', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-grammar-sampling',
@@ -543,6 +555,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, "tool/testing")
@@ -565,11 +578,22 @@ with TemporaryDirectory() as directory:
                 probe.start("cold", "first-document")
                 for kind in ARTIFACTS:
                     url = f"{base}files/{kind}/{kind}.gguf"
-                    with urlopen(Request(url, method="HEAD"), timeout=5):
-                        pass
+                    with urlopen(Request(url, method="HEAD", headers={"Range": "bytes=-7"}), timeout=5) as head:
+                        assert head.status == 206
+                        assert head.headers["Content-Range"] == "bytes 4-10/11"
+                        assert head.read() == b""
+                    try:
+                        urlopen(Request(url, method="HEAD", headers={"Range": "bytes=20-"}), timeout=5)
+                        raise AssertionError("Expected unsatisfiable Range")
+                    except HTTPError as error:
+                        assert error.code == 416
+                        assert error.headers["Content-Range"] == "bytes */11"
                     with urlopen(Request(url, headers={"Range": "bytes=0-3"}), timeout=5) as response:
                         assert response.status == 206
                         assert response.headers["Cache-Control"] == "no-store"
+                        assert response.headers["Cross-Origin-Opener-Policy"] == "same-origin"
+                        assert response.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
+                        assert response.headers["Cross-Origin-Resource-Policy"] == "cross-origin"
                         assert response.read() == b"GGUF"
                 probe.start("warm-direct", "reloaded-document")
                 if projector_get:

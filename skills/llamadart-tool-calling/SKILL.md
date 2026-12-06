@@ -13,7 +13,10 @@ description: >-
 
 - For the Apertus v1.5 template use `ToolChoice.required` when a call is
   mandatory, and set `parallelToolCalls: true` to permit multiple calls in
-  one reply. A complete tool array can end before its `<|tools_suffix|>` token.
+  the first `<|tools_prefix|>` envelope. A complete tool array can end before
+  its `<|tools_suffix|>` token. The parser extracts only that envelope and the
+  leading thought block per assistant turn. Additional envelopes and thought
+  blocks remain literal text in `content`, as in [llama.cpp at `1579b025`](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/common/parsers/apertus.cpp#L100-L140).
 
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected
   `reply.partialToolCalls` hold raw named-call diagnostics from an unfinished
@@ -204,8 +207,9 @@ description: >-
 - Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
   Auto scans for the invoke token and required mode needs a declared function.
   Return ordinary text or JSON results in `LlamaToolResultContent.result`.
-  Typed tool-result content and the upstream `reasoning_format: none` output
-  mode are unavailable in Dart.
+  Typed tool-result content is unavailable in Dart. llamadart intentionally
+  leaves Inkling’s `reasoning_format: none` output mode unsupported so thinking
+  stays in a separate channel from visible text.
 - Ling 3.0 (Bailing V3) replies parse as in llama-server: a `<tool_call>` ends
   a forced-open thought, a call is `<tool_call>name` with `<arg_key>` and
   `<arg_value>` pairs (a string value up to `</arg_value>`, any other JSON), and

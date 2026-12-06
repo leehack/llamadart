@@ -51,6 +51,7 @@ import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
 import '../../../support/recording_allocator.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_decision_head.dart';
@@ -9330,6 +9331,58 @@ void main() {
         );
       });
     }
+
+    test(
+      'createContext wires each allow define to its matching context field',
+      () async {
+        const variants = [
+          (define: null, kqv: false, opOffload: false, flashAttn: false),
+          (
+            define: 'LLAMADART_ANDROID_VULKAN_ALLOW_KQV',
+            kqv: true,
+            opOffload: false,
+            flashAttn: false,
+          ),
+          (
+            define: 'LLAMADART_ANDROID_VULKAN_ALLOW_OP_OFFLOAD',
+            kqv: false,
+            opOffload: true,
+            flashAttn: false,
+          ),
+          (
+            define: 'LLAMADART_ANDROID_VULKAN_ALLOW_FLASH_ATTN',
+            kqv: false,
+            opOffload: false,
+            flashAttn: true,
+          ),
+        ];
+        final outputs = await Future.wait([
+          for (final variant in variants)
+            compileDartScriptWithBundledNativeAssets(
+              'test/support/android_vulkan_context_flags_probe.dart',
+              defines: {?variant.define: 'true'},
+            ).then(
+              (probe) => Process.run(Platform.resolvedExecutable, [probe]),
+            ),
+        ]);
+
+        for (final (i, variant) in variants.indexed) {
+          final result = outputs[i];
+          final reason = '${variant.define ?? 'defaults'}: ${result.stderr}';
+          expect(result.exitCode, 0, reason: reason);
+          final fields =
+              jsonDecode(const LineSplitter().convert(result.stdout).last)
+                  as Map<String, Object?>;
+          for (final architecture in ['gemma4', 'qwen35']) {
+            expect(fields[architecture], {
+              'offloadKqv': architecture == 'qwen35' || variant.kqv,
+              'opOffload': variant.opOffload,
+              'flashAttnType': variant.flashAttn ? flashAuto : flashDisabled,
+            }, reason: '$architecture with $reason');
+          }
+        }
+      },
+    );
   });
 
   group('resolveMtmdUseGpuForLoad', () {

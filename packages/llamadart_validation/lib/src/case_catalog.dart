@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 22;
+const int validationCatalogVersion = 23;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -112,6 +112,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'mirostat_v1_sampling': mirostatV1SamplingFixture,
   'dry_breaker_discrimination': dryBreakerDiscriminationFixture,
   'sampler_control_discrimination': samplerControlDiscriminationFixture,
+  'min_p_threshold_discrimination': minPThresholdDiscriminationFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -330,12 +331,20 @@ ValidationCaseDefinition validationCase(
   }
   if (catalogVersion < 22 &&
       samplerControlValidationCases.any(
-        (definition) => definition.id == id && definition.version == 2,
+        (definition) => definition.id == id && definition.version > 1,
       )) {
     return ValidationCaseDefinition(
       id,
       ['sampler_controls'],
       ['sampler_controls'],
+    );
+  }
+  if (catalogVersion < 23 && id == 'G02.min_p') {
+    return const ValidationCaseDefinition(
+      'G02.min_p',
+      ['sampler_controls'],
+      ['sampler_controls', 'sampler_control_discrimination'],
+      version: 2,
     );
   }
   if (catalogVersion == 19 && id == 'G16.mirostat_v1') {
@@ -945,6 +954,11 @@ const samplerControlDiscriminationFixture = <String, Object>{
   'forced_separator': ' ',
 };
 
+/// A higher Min-P threshold that the intermediate request must not reproduce.
+const minPThresholdDiscriminationFixture = <String, Object>{
+  'stricter_min_p': 0.4,
+};
+
 bool isPenaltySamplerTokenCase(String id) =>
     id == 'G03.repeat_penalty' || id == 'G04.presence_penalty';
 
@@ -958,8 +972,12 @@ const samplerControlValidationCases = [
   ValidationCaseDefinition(
     'G02.min_p',
     ['sampler_controls'],
-    ['sampler_controls', 'sampler_control_discrimination'],
-    version: 2,
+    [
+      'sampler_controls',
+      'sampler_control_discrimination',
+      'min_p_threshold_discrimination',
+    ],
+    version: 3,
   ),
   ValidationCaseDefinition(
     'G03.repeat_penalty',
