@@ -285,6 +285,12 @@ class DecisionTest(unittest.TestCase):
         jobs = [{**PR_STARVED, 'status': 'in_progress'}, PR_JOBS[1]]
         self.assertEqual(self.pr_decision(jobs=jobs), 'job snapshot is incomplete')
 
+    def test_only_a_failed_aggregate_is_rerun_eligible(self):
+        for conclusion in ('cancelled', 'timed_out'):
+            with self.subTest(conclusion=conclusion):
+                jobs = [PR_STARVED, {**PR_JOBS[1], 'conclusion': conclusion}]
+                self.assertEqual(self.pr_decision(jobs=jobs), 'unrelated unsuccessful job')
+
     def test_attempt_four_is_the_cap(self):
         self.assertIsNone(self.pr_decision(run(run_attempt=3)))
         self.assertEqual(self.pr_decision(run(run_attempt=4)), 'attempt outside retry budget')
