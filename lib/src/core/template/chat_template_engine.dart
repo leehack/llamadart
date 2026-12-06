@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:meta/meta.dart';
+
 import '../exceptions.dart';
 import '../grammar/tool_grammar_generator.dart' as grammar;
 import '../llama_logger.dart';
@@ -1428,3 +1430,22 @@ String renderPlainChatTemplatePrompt({
   mediaMarker: mediaMarker,
   plainTemplate: true,
 ).prompt;
+
+/// [ChatTemplateEngine]'s tool and response-format grammar step for a
+/// [result] that [handler] rendered.
+@visibleForTesting
+LlamaChatTemplateResult applyChatTemplateGrammar(
+  LlamaChatTemplateResult result, {
+  required ChatTemplateHandler handler,
+  List<ToolDefinition>? tools,
+  ToolChoice toolChoice = ToolChoice.auto,
+  Map<String, dynamic>? responseSchema,
+  bool enableThinking = true,
+}) => ChatTemplateEngine._applyGrammar(
+  result,
+  tools,
+  toolChoice,
+  responseSchema,
+  handler: handler,
+  enableThinking: enableThinking,
+);

@@ -11,6 +11,7 @@ import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
+import 'package:llamadart/src/core/template/handlers/generic_handler.dart';
 import 'package:llamadart/src/core/template/template_caps.dart';
 import 'package:llamadart/src/core/template/template_render_context.dart';
 import 'package:test/test.dart';
@@ -2458,6 +2459,54 @@ void main() {
       );
     });
   });
+
+  group('response grammar over a lazy tool grammar', () {
+    const lazyToolResult = LlamaChatTemplateResult(
+      prompt: 'prompt',
+      grammar: 'root ::= "<call>"',
+      grammarLazy: true,
+      grammarTriggers: [GrammarTrigger(type: 0, value: '<call>')],
+    );
+    const schema = {'type': 'object'};
+
+    test("a handler's response grammar applies eagerly", () {
+      final result = applyChatTemplateGrammar(
+        lazyToolResult,
+        handler: _ResponseGrammarHandler('root ::= "{}"'),
+        responseSchema: schema,
+      );
+      expect(result.grammar, 'root ::= "{}"');
+      expect(result.grammarLazy, isFalse);
+      expect(result.grammarTriggers, isEmpty);
+    });
+
+    test('the default response grammar keeps the lazy triggers', () {
+      final result = applyChatTemplateGrammar(
+        lazyToolResult,
+        handler: _ResponseGrammarHandler(null),
+        responseSchema: schema,
+      );
+      expect(result.grammar, isNot(lazyToolResult.grammar));
+      expect(result.grammarLazy, isTrue);
+      expect(result.grammarTriggers.map((trigger) => trigger.value), [
+        '<call>',
+      ]);
+    });
+  });
+}
+
+class _ResponseGrammarHandler extends GenericHandler {
+  _ResponseGrammarHandler(this.responseGrammar);
+
+  final String? responseGrammar;
+
+  @override
+  String? buildResponseFormatGrammar(
+    Map<String, dynamic> responseSchema, {
+    required bool enableThinking,
+    required bool thinkingForcedOpen,
+    required String prompt,
+  }) => responseGrammar;
 }
 
 int _mediaPlaceholderCount(String prompt) {
