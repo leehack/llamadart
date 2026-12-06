@@ -171,7 +171,7 @@ class ValidationBundleApiTest(unittest.TestCase):
         cases = (
             ('/pulls/2619', {**PR_OPEN, 'state': 'closed'}, 'PR is not open on the run head'),
             ('/pulls/2619', wrong_head, 'PR is not open on the run head'),
-            (self.newest_path, newer_run, 'CI run is superseded'),
+            (self.newest_path, newer_run, 'Validation bundles run is superseded'),
         )
         for path, ineligible, reason in cases:
             for recheck in (False, True):
@@ -284,6 +284,12 @@ class DecisionTest(unittest.TestCase):
     def test_job_snapshot_must_be_complete(self):
         jobs = [{**PR_STARVED, 'status': 'in_progress'}, PR_JOBS[1]]
         self.assertEqual(self.pr_decision(jobs=jobs), 'job snapshot is incomplete')
+
+    def test_only_a_failed_aggregate_is_rerun_eligible(self):
+        for conclusion in ('cancelled', 'timed_out'):
+            with self.subTest(conclusion=conclusion):
+                jobs = [PR_STARVED, {**PR_JOBS[1], 'conclusion': conclusion}]
+                self.assertEqual(self.pr_decision(jobs=jobs), 'unrelated unsuccessful job')
 
     def test_attempt_four_is_the_cap(self):
         self.assertIsNone(self.pr_decision(run(run_attempt=3)))

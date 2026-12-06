@@ -29,12 +29,12 @@ void main() {
     });
     expect(triggers['workflow_dispatch']['inputs'], {
       'run_id': {
-        'description': 'Target CI run ID',
+        'description': 'Target run ID',
         'type': 'string',
         'required': true,
       },
       'attempt': {
-        'description': 'Target CI attempt',
+        'description': 'Target run attempt',
         'type': 'string',
         'required': true,
       },

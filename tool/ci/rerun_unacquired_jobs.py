@@ -19,6 +19,10 @@ WORKFLOWS = {
         'validation_bundles.yml', 'Validation bundle result',
     ),
 }
+WORKFLOW_NAMES = {
+    '.github/workflows/ci.yml': 'CI',
+    '.github/workflows/validation_bundles.yml': 'Validation bundles',
+}
 
 
 def run_skip_reason(run):
@@ -64,7 +68,7 @@ def pull_request_skip_reason(run, pull_request, newest_run_id):
             or pull_request['head']['sha'] != run['head_sha']):
         return 'PR is not open on the run head'
     if newest_run_id != run['id']:
-        return 'CI run is superseded'
+        return f'{WORKFLOW_NAMES[run["path"]]} run is superseded'
     return None
 
 
