@@ -50,6 +50,7 @@ void main() {
     final config = workflow('high_risk_readiness');
     final codeSelection = RegExp(
       r'\bgit\s+(?:checkout|clone|fetch|pull|switch)\b|'
+      r'\bgh\s+pr\s+checkout\b|\bpull/[^/\s]+/(?:head|merge)\b|'
       r'\brefs/pull/|\bFETCH_HEAD\b|\bgithub\.event\.pull_request\.head\.sha\b',
       caseSensitive: false,
     );
@@ -86,7 +87,7 @@ void main() {
 
   test('trusted PR advisory does not reference the secrets context', () {
     final secretReference = RegExp(
-      r'\bsecrets\s*(?:\.|\[)',
+      r"\$\{\{(?:'[^']*'|[^'}]|\}(?!\}))*?\bsecrets\b",
       caseSensitive: false,
     );
     expect(
@@ -94,6 +95,13 @@ void main() {
       isFalse,
       reason: 'the advisory may not use the secrets context',
     );
+  });
+
+  test('trusted PR advisory cannot inherit secrets', () {
+    final config = workflow('high_risk_readiness');
+    for (final job in (config['jobs'] as YamlMap).entries) {
+      expect(job.value['secrets'], isNot('inherit'), reason: '${job.key}');
+    }
   });
 
   test('only the readiness advisory uses pull_request_target', () {
