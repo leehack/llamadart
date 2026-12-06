@@ -214,7 +214,10 @@
           "tool_result_media",
           "next_token_scoring",
           "sampler_controls",
-          "multimodal_chat"
+          "multimodal_chat",
+          "diagnostics",
+          "session_clock",
+          "speculative_decoding"
         ]
       }
     },
@@ -452,6 +455,21 @@
           "properties": {}
         },
         "multimodal_chat": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "diagnostics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "session_clock": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "speculative_decoding": {
           "type": "object",
           "additionalProperties": false,
           "properties": {}

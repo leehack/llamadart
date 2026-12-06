@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'case_catalog.dart';
+import 'diagnostics_evidence.dart';
 import 'inflight_evidence.dart';
 import 'manifest.dart';
 import 'multimodal_chat_evidence.dart';
@@ -11,6 +12,8 @@ import 'tokenization_evidence.dart';
 import 'tool_result_media_evidence.dart';
 import 'sampler_evidence.dart';
 import 'scoring_evidence.dart';
+import 'session_clock_evidence.dart';
+import 'speculative_evidence.dart';
 import 'state_evidence.dart';
 
 /// Validates the event journal and produces all report formats from one source.
@@ -314,6 +317,34 @@ class ValidationReport {
                 const {},
           )) {
         problems.add('Invalid state case evidence: $id');
+      }
+      final catalogTwentyFourValidator = switch (id[0]) {
+        'O' => validDiagnosticsCaseEvidence,
+        'K' => validSessionClockCaseEvidence,
+        'F' => validSpeculativeCaseEvidence,
+        _ => null,
+      };
+      if (profile != null &&
+          catalogTwentyFourValidator != null &&
+          event['status'] == 'PASS' &&
+          !catalogTwentyFourValidator(
+            id,
+            event,
+            profile,
+            web: (manifest['environment'] as Map?)?['web'] == true,
+            diagnostics:
+                events
+                    .where(
+                      (entry) =>
+                          entry['case_id'] == 'C01.load' &&
+                          entry['status'] == 'PASS',
+                    )
+                    .map((entry) => entry['diagnostics'])
+                    .whereType<Map>()
+                    .firstOrNull ??
+                const {},
+          )) {
+        problems.add('Invalid catalog 24 case evidence: $id');
       }
       if (profile?.isEmbedding == true &&
           (manifest['environment'] as Map?)?['web'] == true &&

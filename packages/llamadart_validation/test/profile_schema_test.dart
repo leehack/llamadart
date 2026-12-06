@@ -368,6 +368,7 @@ void main() {
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',
+                  ...catalogTwentyFourFeatures,
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

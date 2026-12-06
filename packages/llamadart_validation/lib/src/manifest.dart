@@ -234,6 +234,7 @@ class ValidationProfile {
                         'min_p_threshold_discrimination',
                         'generated_token_logprobs',
                         'multimodal_chat',
+                        ...catalogTwentyFourFeatures,
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
                   (entry.value as Map).entries.any(
@@ -485,6 +486,7 @@ class ValidationProfile {
           _scoringOmission(definition.id) == null &&
           _samplerOmission(definition.id) == null &&
           _multimodalChatOmission(definition.id) == null &&
+          _catalogTwentyFourOmission(definition.id) == null &&
           (selection == 'release' ||
               (selection == 'focused' &&
                   definition.features.any(focusFeatures.contains))))
@@ -504,6 +506,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 24) catalogTwentyFourFeatures.forEach(resolved.remove);
     if (version < 23) resolved.remove('min_p_threshold_discrimination');
     if (version < 22) resolved.remove('sampler_control_discrimination');
     if (version < 21) resolved.remove('dry_breaker_discrimination');
@@ -588,6 +591,16 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < 24 &&
+        (focusFeatures.any(catalogTwentyFourFeatures.contains) ||
+            catalogTwentyFourFeatures.any(
+              (key) => overrides?.containsKey(key) == true,
+            ))) {
+      throw const FormatException(
+        'Diagnostics, session clock and speculative decoding selections or '
+        'fixtures require catalog version 24',
+      );
+    }
     if (version < 23 &&
         overrides?.containsKey('min_p_threshold_discrimination') == true) {
       throw const FormatException(
@@ -705,7 +718,8 @@ class ValidationProfile {
               (version >= 12 || entry.key != 'tool_result_media') &&
               (version >= 13 || entry.key != 'next_token_scoring') &&
               (version >= 15 || entry.key != 'sampler_controls') &&
-              (version >= 17 || entry.key != 'multimodal_chat'))
+              (version >= 17 || entry.key != 'multimodal_chat') &&
+              (version >= 24 || !catalogTwentyFourFeatures.contains(entry.key)))
             entry.key: entry.value,
         if (isDecision) 'decision': 1,
         if (isEmbedding) 'embeddings': 1,
@@ -798,9 +812,36 @@ class ValidationProfile {
       ? 'outside_locked_multimodal_chat_scope'
       : null;
 
+  /// Why this profile cannot run a diagnostics, template-clock or
+  /// speculative case [id], or null. Each pack runs only on a profile that
+  /// focuses it; LiteRT-LM runs only the speculative capability refusal.
+  String? _catalogTwentyFourOmission(String id) {
+    final feature = id.startsWith('O')
+        ? 'diagnostics'
+        : id.startsWith('K')
+        ? 'session_clock'
+        : id.startsWith('F')
+        ? 'speculative_decoding'
+        : null;
+    if (feature == null) return null;
+    if (!focusFeatures.contains(feature)) {
+      return 'outside_locked_${feature}_profile';
+    }
+    if (nativeReference) return 'outside_native_reference_scope';
+    if (feature == 'speculative_decoding' && runtime == 'litert') {
+      return id == 'F01.capability' ? null : 'litert_speculative_unsupported';
+    }
+    if (runtime != 'gguf' || backend != 'cpu') {
+      return 'outside_initial_native_cpu_${feature}_scope';
+    }
+    return null;
+  }
+
   String _omissionReason(String id) {
     if (isDecision) return 'decision_model_has_no_text_generation';
     if (isEmbedding) return 'embedding_model_has_no_text_generation';
+    final catalogTwentyFour = _catalogTwentyFourOmission(id);
+    if (catalogTwentyFour != null) return catalogTwentyFour;
     final multimodalChat = _multimodalChatOmission(id);
     if (multimodalChat != null) return multimodalChat;
     final media = _mediaOmission(id);

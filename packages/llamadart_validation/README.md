@@ -18,7 +18,7 @@ dart test -p vm test/unit/tooling/validation_coverage_test.dart
 CI rejects missing/stale/duplicate mappings, invented cases, missing profiles
 and cases that no declared profile selects. Exemptions need a concrete reason
 and a GitHub issue. The test prints the current gap inventory; do not maintain
-a second copied list. LoRA and speculative decoding still need dedicated pack work.
+a second copied list. LoRA still needs dedicated pack work.
 Speech/image profiles exist, while their individual reported capability
 contracts remain explicitly exempt pending case-ID bindings.
 
@@ -150,6 +150,13 @@ Catalogs 15–21 retain their original case contracts. See the
 Catalog 23 upgrades G02 to case version 3. Min-P 0.2 must also differ from
 Min-P 0.4 for at least one seed, so a request applied at the higher threshold
 fails. Catalog 22 receipts keep their version 2 contract.
+
+Catalog 24 adds three focused packs: `diagnostics` (O01–O04) and
+`speculative_decoding` (F01–F04) on Stories15M CPU, with a LiteRT-LM CPU
+profile that runs only the F01 refusal, and `session_clock` (K01) on
+Qwen3.5 0.8B CPU with a locked `strftime_now` template. Each runs only on the
+profile that focuses it. See the
+[Catalog 24 case contracts](../../doc/cross_platform_validation.md#catalog-24-diagnostics-template-clock-and-speculative-decoding).
 
 ## Running validation
 
