@@ -578,7 +578,9 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   `llama_cpp_service_native_release_test.dart` checks that `dispose()` frees
   a context's batch and sampler chain once.
 - `native-exit-teardown` in `doc/testing_matrix.md`: local-only process exits
-  on Metal, including a C `exit` while a service with a projector disposes.
+  on Metal, including a C `exit` while a service with a projector disposes,
+  and the exit teardown while the guarded end-of-generation read is in
+  flight (`quit-eog-read`).
 - `chat-app-macos-quit` in `doc/testing_matrix.md`: local-only Flutter macOS
   quits with a llama.cpp model and, when their files are set, an image model
   and a decision head idle on Metal and nothing disposed, through a Quit
