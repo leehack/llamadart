@@ -39,23 +39,7 @@ and unique child TEMP/TMP/TMPDIR directories prevent warmed runtime process stat
 
 ## Run and evidence
 
-The optional boolean on existing `ci.yml` runs this separately from required CI
-and disables chat deployment for that run. Local Windows execution from a clean
-checkout uses a new absolute scratch directory:
-
-```powershell
-$env:GITHUB_SHA = git rev-parse HEAD
-$env:GITHUB_RUN_ID = 'local'
-$env:GITHUB_RUN_ATTEMPT = '1'
-$env:LLAMADART_WINDOWS_QUALIFICATION = 'C:\qualification-new'
-./test/fixtures/windows_ggml_registry_qualification/qualification.ps1 -Prepare
-$env:Path = "$env:LLAMADART_WINDOWS_QUALIFICATION\stage\flutter\bin\cache\dart-sdk\bin;$env:Path"
-dart pub get
-dart run tool/testing/run_local_e2e.dart --list
-dart run tool/testing/run_local_e2e.dart --scenario windows-native-override-registry --dry-run
-dart run tool/testing/run_local_e2e.dart --scenario windows-native-override-registry
-./test/fixtures/windows_ggml_registry_qualification/qualification.ps1 -Seal
-```
+The archived run procedure is in the [original fixture README](https://github.com/leehack/llamadart/blob/7773ac23735f5759f806427dd36d885c7daf7b36/test/fixtures/windows_ggml_registry_qualification/README.md#run-and-evidence).
 
 Failure/setup receipts are separate from backend outcomes. Caught errors,
 timeouts, missing terminal or incomplete controls exit nonzero. All 18 outcomes
