@@ -57,7 +57,8 @@ void main() {
       metadata: const {},
       tools: tools,
     );
-    expect(rendered.grammarTriggers, isNotEmpty);
+    expect(rendered.grammarLazy, isFalse);
+    expect(rendered.grammarTriggers, isEmpty);
     expect(rendered.additionalStops, contains('<|im_end|>'));
 
     final parsed = handler.parse(
@@ -146,9 +147,8 @@ void main() {
     expect(rendered.format, equals(ChatFormat.qwen3CoderXml.index));
     expect(rendered.thinkingForcedOpen, isTrue);
     expect(rendered.parser, isNull);
-    expect(rendered.grammarTriggers.map((trigger) => trigger.value), [
-      '<tool_call>',
-    ]);
+    expect(rendered.grammarLazy, isFalse);
+    expect(rendered.grammarTriggers, isEmpty);
     expect(rendered.preservedTokens, contains('<think>'));
     expect(rendered.preservedTokens, contains('</think>'));
 
@@ -301,8 +301,8 @@ void main() {
       return rootOf(rendered.grammar!);
     }
 
-    const single = 'root ::= tool-call';
-    const repeated = 'root ::= tool-call tool-call*';
+    const single = 'root ::= text-before-calls (tool-call)?';
+    const repeated = 'root ::= text-before-calls (tool-call tool-call*)?';
     const parallelOff = {internalParallelToolCallsMetadataKey: 'false'};
     const parallelOn = {internalParallelToolCallsMetadataKey: 'true'};
     expect(rootFor(nemotronTemplate, const {}), equals(single));
@@ -311,7 +311,10 @@ void main() {
     expect(rootFor(qwenTemplate, const {}), equals(single));
     expect(rootFor(qwenTemplate, parallelOff), equals(single));
     expect(rootFor(qwenTemplate, parallelOn), equals(repeated));
-    expect(rootOf(handler.buildGrammar(tools)!), equals(repeated));
+    expect(
+      rootOf(handler.buildGrammar(tools)!),
+      equals('root ::= tool-call tool-call*'),
+    );
   });
 }
 

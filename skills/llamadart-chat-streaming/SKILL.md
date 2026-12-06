@@ -207,8 +207,8 @@ modalities and speculative strategies before offering them.
   A paused lazy grammar with a `word`, `pattern`, or `patternFull` trigger
   exactly equal to `<tool_call>` receives the opener once. With a
   format-resolved budget this also works in raw `engine.generate`. Use
-  `engine.create` with declared tools and `ToolChoice.required` for replay into
-  the planner-selected eager XML tool grammar at `root`.
+  `engine.create` with declared tools and `ToolChoice.auto` or `required` for
+  replay into the planner-selected eager XML tool grammar at `root`.
   This requires llamadart-native `v1.0.0-4` or WebGPU assets `v0.1.87+` with `thinkingBudgetMultiEnd`. `supportsThinkingBudget` describes
   basic support. An explicit `endTag`, including `</think>`, selects a
   single delimiter.

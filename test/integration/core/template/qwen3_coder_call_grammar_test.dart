@@ -83,9 +83,10 @@ final ToolDefinition _setTags = ToolDefinition.fromJsonSchema(
 
 String _tags(List<(String, String)> arguments) => _call('set_tags', arguments);
 
-/// Replies after the lazy grammar's `<tool_call>` trigger, each with whether
-/// llama.cpp's (`cd959bae9`) Qwen3.5 grammar takes it without and with
-/// parallel tool calls, as `test-gbnf-validator` reported.
+/// Replies from `<tool_call>` on, each with whether llama.cpp's (`cd959bae9`)
+/// Qwen3.5 grammar takes it without and with parallel tool calls, as
+/// `test-gbnf-validator` reported. A reply with no text before the call is
+/// taken the same by the grammar that scans for `<tool_call>` (`1579b025`).
 final List<(String, bool, bool)> _replies = [
   (_weather('Paris'), true, true),
   ('${_weather('Paris')}\n', true, true),
@@ -155,12 +156,44 @@ final List<(String, bool, bool)> _replies = [
     false,
     false,
   ),
+  // Text with no `<tool_call>`: the grammar scans past it, and llama.cpp
+  // (`1579b025`) takes it as text, or as a bare call with Qwen3-Coder.
   (
     '${_function('get_weather', [('location', 'Paris')])}</tool_call>',
+    true,
+    true,
+  ),
+  (_weather('Paris').substring(0, _weather('Paris').length - 3), false, false),
+];
+
+/// Replies with text before the call, or none, each with whether llama.cpp's
+/// (`1579b025`) grammar for `ToolChoice.auto` takes it without and with
+/// parallel tool calls, as `test-gbnf-validator` reported for LFM3, Qwen3.5,
+/// StepFun3.5-Flash, Nemotron 3 Nano and Qwen3-Coder, with thinking on and
+/// off. The grammar scans for the first `<tool_call>` itself, so text may
+/// precede it and a reply may have no call.
+final List<(String, bool, bool)> _scanReplies = [
+  ("Hello, world!\nWhat's up?", true, true),
+  ('', true, true),
+  ('a < b and <tool', true, true),
+  ('x <tool_call', true, true),
+  ('Sure.\n${_weather('Paris')}', true, true),
+  ('Sure.${_weather('Paris')}', true, true),
+  ('Sure.\n\n${_weather('Paris')}', true, true),
+  ('ok\n${_time([('tz', 'UTC'), ('days', '3')])}', true, true),
+  ('Sure.\n${_weather('Paris')}\n${_weather('Rome')}', false, true),
+  ('Sure.\n${_weather('Paris')}\nDone.', false, false),
+  ('Sure.\n<tool_call>', false, false),
+  ('Sure.\n<tool_call>\n<function=get_weather>\n', false, false),
+  ('a <tool_call> b', false, false),
+  ('Sure.\n${_call('nope', [('location', 'Paris')])}', false, false),
+  ('Sure.\n${_time([('tz', 'UTC'), ('days', 'abc')])}', false, false),
+  (
+    'Sure.\n<tool_call>{"name":"get_weather",'
+        '"arguments":{"location":"Paris"}}</tool_call>',
     false,
     false,
   ),
-  (_weather('Paris').substring(0, _weather('Paris').length - 3), false, false),
 ];
 
 /// Replies of the `set_tags` tool, with whether llama.cpp's (`cd959bae9`)
@@ -226,12 +259,13 @@ void main() {
           parallelToolCalls: parallel,
           enableThinking: enableThinking,
         );
-        expect(rendered.grammarLazy, isTrue);
-        expect(rendered.grammarTriggers.map((trigger) => trigger.value), [
-          '<tool_call>',
-        ]);
+        expect(rendered.grammarLazy, isFalse);
+        expect(rendered.grammarTriggers, isEmpty);
         final grammar = GbnfRecognizer(rendered.grammar!);
-        for (final (output, single, parallelCalls) in _replies) {
+        for (final (output, single, parallelCalls) in [
+          ..._replies,
+          ..._scanReplies,
+        ]) {
           expect(
             grammar.accepts(output),
             parallel ? parallelCalls : single,

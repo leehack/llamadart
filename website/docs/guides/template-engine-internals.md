@@ -118,7 +118,8 @@ sequenceDiagram
   the caller's message followed by `\n</think>`. A generated tool opener
   ends counting. A paused lazy grammar receives it once if a `word`,
   `pattern`, or `patternFull` trigger is exactly `<tool_call>`. The planner
-  grants eager replay only to its required XML tool grammar at `root`.
+  grants eager replay only to its XML tool grammar at `root`, which is eager
+  for `ToolChoice.auto` and `required`.
   Generation checks the current grammar, start rule, mode and triggers for
   eligibility. An explicit end tag, a
   plain or forced-closed XML render, or native-message dispatch uses a
@@ -236,9 +237,14 @@ same way. For a required call with a template
 without a thought, as Qwen3-Coder's, a declared tool's `<function=name>`
 before any `<tool_call>` also ends the content and starts the first call, as
 llama.cpp (`cd959bae9`) allows. Otherwise that tag is text, in the parse, the
-stream and the lazy grammar, which starts only at `<tool_call>`: llama.cpp
-also ends the content there and starts its grammar there, so a reply that
-writes the tag as text loses the rest of its answer or fails in the sampler.
+stream and the grammar, which scans only for `<tool_call>`: llama.cpp also
+ends the content there and starts its call there, so a reply that writes the
+tag as text loses the rest of its answer or fails in the sampler.
+The Qwen XML grammar is eager with no triggers for `ToolChoice.auto` and
+`required`, as in llama.cpp (`1579b025`,
+`common/parsers/qwen3-coder.cpp:201-206`), whose grammar scans for the first
+`<tool_call>` itself; `auto` makes the call optional
+([#2809](https://github.com/leehack/llamadart/issues/2809)).
 Tool calls are emitted after final
 validation. Direct schema-free template parsing does not validate arguments,
 so pass tool definitions when validating calls.

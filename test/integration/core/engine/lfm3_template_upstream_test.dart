@@ -166,15 +166,17 @@ void main() {
         toolChoice: choice,
         enableThinking: false,
       );
-      expect(rendered.grammarLazy, choice == ToolChoice.auto);
-      expect(
-        rendered.grammarTriggers.map(
-          (trigger) => (trigger.type, trigger.value),
-        ),
-        choice == ToolChoice.auto ? [(0, '<tool_call>')] : isEmpty,
-      );
+      // llama.cpp 1579b025, common/parsers/qwen3-coder.cpp:201-206: an eager
+      // grammar with no triggers in both modes; for auto it scans for
+      // `<tool_call>` itself.
+      expect(rendered.grammarLazy, isFalse);
+      expect(rendered.grammarTriggers, isEmpty);
       final grammar = GbnfRecognizer(rendered.grammar!);
       expect(grammar.accepts(xmlCall), isTrue);
+      expect(grammar.accepts('Sure.\n$xmlCall'), isTrue);
+      expect(grammar.accepts(answer), choice == ToolChoice.auto);
+      expect(grammar.accepts(''), choice == ToolChoice.auto);
+      expect(grammar.accepts('Sure.\n<tool_call>'), isFalse);
       expect(
         grammar.accepts(
           '<tool_call>{"name":"special_function","arguments":{"arg1":1}}</tool_call>',

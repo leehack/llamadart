@@ -518,15 +518,19 @@ With Qwen3-Coder XML templates (Qwen3-Coder, Qwen3.5, StepFun3.5-Flash,
 Nemotron 3 Nano, LFM3), a call counts, as in llama-server, only with a line break
 after each tag and around each value, and with its required arguments before
 its optional ones; a string value is kept as generated, up to the first
-`\n</parameter>\n`. The tool-call grammar enforces the same shape. The
-`ToolChoice.required` grammar accepts a thought and any text without
-`<tool_call>` before the calls, as in llama-server, so leave room in
-`maxTokens`: a reply that spends it first ends with `length` and no call. The
+`\n</parameter>\n`. The tool-call grammar enforces the same shape. As in
+llama-server, the grammar applies from the first token, with no lazy trigger,
+for `ToolChoice.auto` and `required`: it accepts a thought and any text
+without `<tool_call>` before the calls, and `auto` also accepts a reply with
+no call. `ToolChoice.required` needs a call, so leave room in `maxTokens`: a
+reply that spends it first ends with `length` and no call. On WebGPU, `auto`
+applies the grammar without lazy-grammar support. The
 Qwen3-Coder template has no thinking, so its first required call may also leave
 out `<tool_call>` and start at `<function=name>` for a declared tool. Only a
 required call does: with `ToolChoice.auto`, a declared `<function=name>` is
-text, and the reply keeps it and everything after it. llama-server instead
-starts its grammar there and ends the content at it.
+text, and the reply keeps it and everything after it, and the grammar takes it
+as text. llama-server instead scans for that tag, ends the content there and
+constrains the call.
 
 LFM3 replays ordinary tool results inside `<tool_response>`. The Dart API
 does not support LFM3 deferred tool definitions (`defer_loading`) or

@@ -346,8 +346,8 @@ void main() {
                 ],
               )
               .toList();
-          // Without a required call, the tag is text: the sampler does not
-          // start the grammar there, and the parse keeps the whole answer.
+          // Without a required call, the tag is text: the grammar takes it as
+          // text, and the parse keeps the whole answer.
           final deltas = chunks.map((chunk) => chunk.choices.first.delta);
           expect(
             deltas.expand((delta) => delta.toolCalls ?? const []),

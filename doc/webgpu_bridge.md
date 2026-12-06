@@ -125,7 +125,7 @@ template-derived XML budget. Direct and worker generation receive the ordered
 `pattern`, or `patternFull` trigger exactly equal to `<tool_call>`,
 `grammarReplayEndIndex: 2` feeds that opener to the grammar once. A paused
 eager grammar gets this index only for the `root` of the XML tool grammar
-selected by the chat planner for `ToolChoice.required`.
+selected by the chat planner for `ToolChoice.auto` or `ToolChoice.required`.
 Exhaustion forces the existing `forcedMessage + endTag` bytes. A singleton
 request omits both multi-end fields. The separate `thinkingBudgetPauseGrammar`
 bit controls whether a grammar can stay applied during the thought.
@@ -518,7 +518,7 @@ The real-model smoke also requires `getCompletionCapabilities()` to report
 `penaltyPromptTokens: true` and a plain chat call to carry no
 `penaltyPromptTokens` option. `chat-app-web-tool-penalty-smoke` runs a
 `ToolChoice.auto` weather chat on a tool-capable `--model-url` (use
-Qwen3.5-0.8B) and requires the `lazyGrammar` probe, a lazy grammar with
+Qwen3.5-0.8B) and requires a grammar that is eager and has no
 triggers, no `penaltyPromptTokens` override on the completion, a `getWeather`
 call for Paris and its result in a later prompt. It conflicts with
 `--allow-any-response`. `web-tool-choice-grammar` covers `ToolChoice`

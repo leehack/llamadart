@@ -644,17 +644,24 @@ void main() {
             parallelToolCalls: parallel,
             enableThinking: false,
           );
-          expect(rendered.grammarLazy, isTrue, reason: template);
-          // A lazy grammar starts on the trigger text.
-          for (final trigger in rendered.grammarTriggers) {
-            expect(
-              [
-                call('Paris'),
-                compact,
-              ].where((output) => output.startsWith(trigger.value)),
-              isNotEmpty,
-              reason: '$template ${trigger.value}',
-            );
+          if (scope == 'tool_call') {
+            // llama.cpp (`1579b025`) scans for the first `<tool_call>` in an
+            // eager grammar rather than waiting for a trigger.
+            expect(rendered.grammarLazy, isFalse, reason: template);
+            expect(rendered.grammarTriggers, isEmpty, reason: template);
+          } else {
+            expect(rendered.grammarLazy, isTrue, reason: template);
+            // A lazy grammar starts on the trigger text.
+            for (final trigger in rendered.grammarTriggers) {
+              expect(
+                [
+                  call('Paris'),
+                  compact,
+                ].where((output) => output.startsWith(trigger.value)),
+                isNotEmpty,
+                reason: '$template ${trigger.value}',
+              );
+            }
           }
           final repeated = [
             two,
@@ -733,14 +740,15 @@ void main() {
           toolChoice: choice,
           enableThinking: thinking,
         );
-        final prefix = choice == ToolChoice.required && thinking
-            ? 'I\'m\nthinking</think>'
-            : '';
+        final prefix = thinking ? 'I\'m\nthinking</think>' : '';
+        final auto = choice == ToolChoice.auto;
         _expectGrammar(
           validator,
           rendered.grammar!,
-          valid: ['$prefix$call'],
+          valid: ['$prefix$call', '${prefix}Sure.\n$call', if (auto) prefix],
           invalid: [
+            if (!auto) '${prefix}Sure.',
+            '${prefix}Sure.\n<tool_call>',
             '$prefix<tool_call>{"name":"special_function","arguments":{"arg1":1}}</tool_call>',
             '$prefix${call.replaceFirst('\n1\n', '\n"one"\n')}',
           ],

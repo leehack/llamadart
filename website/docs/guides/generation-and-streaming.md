@@ -529,7 +529,8 @@ selects the XML family defaults. An explicit `endTag`, including
 When a generated opener ends counting, a paused lazy grammar receives it once
 if a `word`, `pattern`, or `patternFull` trigger has the exact value
 `<tool_call>`. This also applies to raw generation with a format-resolved
-budget. For eager replay, use `engine.create` with `ToolChoice.required` and
+budget. For eager replay, use `engine.create` with `ToolChoice.auto` or
+`ToolChoice.required` and
 declared tools. Replay stays bound to the selected XML tool grammar and its
 `root` start rule when the generation parameters are forwarded.
 

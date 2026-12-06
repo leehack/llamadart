@@ -101,19 +101,17 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       grammar: _callGrammar(
         tools,
         parallelToolCalls: parallelToolCalls,
-        textBeforeCalls: toolChoiceRequired,
+        textBeforeCalls: true,
+        callsOptional: !toolChoiceRequired,
         bareFirstCall: bareFirstCall,
       ),
-      grammarLazy: hasTools,
+      grammarLazy: false,
       thinkingForcedOpen: thinkingForcedOpen,
       additionalStops: getStops(
         hasTools: hasTools,
         enableThinking: enableThinking,
       ),
       preservedTokens: preservedTokens,
-      grammarTriggers: hasTools
-          ? const [GrammarTrigger(type: 0, value: '<tool_call>')]
-          : const [],
     );
     return withCompactThought(
       withBareFirstCall(
@@ -170,13 +168,16 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   /// optional ones, in any order and possibly repeated. A value that may be a
   /// string is any text up to the first `\n</parameter>\n`; any other is
   /// JSON for its schema. With [textBeforeCalls], text without a call opening
-  /// precedes the calls, and with [bareFirstCall], the first call may leave
-  /// out `<tool_call>\n` and a declared tool's `<function=…>` is a call
-  /// opening.
+  /// precedes the calls, as llama.cpp's grammar scans for the first
+  /// `<tool_call>` itself rather than waiting for a trigger. With
+  /// [callsOptional], as for `ToolChoice.auto`, the reply may have no call.
+  /// With [bareFirstCall], the first call may leave out `<tool_call>\n` and a
+  /// declared tool's `<function=…>` is a call opening.
   static String? _callGrammar(
     List<ToolDefinition>? tools, {
     required bool parallelToolCalls,
     bool textBeforeCalls = false,
+    bool callsOptional = false,
     bool bareFirstCall = false,
   }) {
     if (tools == null || tools.isEmpty) {
@@ -229,10 +230,11 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
         '(${toolRules.join(' | ')}) ${literal(format.scopeEnd)} tool-call-space';
     final scopeStart = literal('${format.scopeStart}\n');
     final firstCall = bareFirstCall ? 'tool-call-first' : 'tool-call';
+    final calls = '$firstCall${parallelToolCalls ? ' tool-call*' : ''}';
     final buffer = StringBuffer()
       ..writeln(
-        'root ::= ${textBeforeCalls ? 'text-before-calls ' : ''}$firstCall'
-        '${parallelToolCalls ? ' tool-call*' : ''}',
+        'root ::= ${textBeforeCalls ? 'text-before-calls ' : ''}'
+        '${callsOptional ? '($calls)?' : calls}',
       )
       ..writeln('tool-call ::= $scopeStart $body');
     if (bareFirstCall) {

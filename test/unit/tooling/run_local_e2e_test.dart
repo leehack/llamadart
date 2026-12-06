@@ -2812,7 +2812,7 @@ Future<void> main(List<String> args) async {
           '--expect-tool-call getWeather --expect-tool-argument city=Paris '
           '--expect-tool-result thunderstorms '
           '--expect-penalty-prompt-tokens-probe '
-          '--expect-penalty-prompt-tokens-option absent --expect-lazy-grammar',
+          '--expect-penalty-prompt-tokens-option absent --expect-eager-grammar',
         ),
       );
     });
