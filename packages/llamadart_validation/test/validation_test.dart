@@ -2190,6 +2190,23 @@ void main() {
       contains('Invalid validation profile: runtime must be gguf or litert'),
     );
   });
+  test('invalid profile diagnostics never echo a supplied value', () async {
+    const secret = '/private/audit/AUDIT_FAKE_SECRET_PATH';
+    final result = await run(FakeEngine());
+    final manifest = result.events.first;
+    (manifest['profile'] as Map)['backend'] = secret;
+    manifest['profile_hash'] = jsonHash(manifest['profile']);
+    final cases = result.events.skip(1).toList();
+    final report = ValidationReport.parse(
+      result.events.map(jsonEncode).join('\n'),
+    );
+    final reason = inspectPlacement(manifest, cases, null)['reason'] as String;
+    expect(reason, startsWith('Invalid validation profile'));
+    expect(report.problems, contains(startsWith('Invalid validation profile')));
+    for (final text in [reason, ...report.problems, report.toJUnit()]) {
+      expect(text, isNot(contains('AUDIT_FAKE_SECRET_PATH')));
+    }
+  });
   test('manifest flag cannot waive accelerator evidence', () async {
     for (final flag in [false, null]) {
       final result = await run(FakeEngine(), selected: profile(backend: 'gpu'));

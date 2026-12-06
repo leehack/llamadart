@@ -83,7 +83,7 @@ class ValidationReport {
       profile = ValidationProfile.fromJson(
         manifest['profile'] as Map<String, dynamic>,
       );
-    } on FormatException catch (error) {
+    } on ValidationProfileException catch (error) {
       problems.add('Invalid validation profile: ${error.message}');
     } catch (_) {
       problems.add('Invalid validation profile');
