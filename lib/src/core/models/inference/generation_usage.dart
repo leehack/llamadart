@@ -21,7 +21,9 @@ class LlamaGenerationUsage {
   /// excluding the end-of-generation token.
   ///
   /// On WebGPU it can also count tokens the bridge generated after a stop
-  /// sequence, before the stop reached it.
+  /// sequence, before the stop reached it. Native LiteRT-LM reports the
+  /// runtime's count, which also includes tokens produced before a Dart-side
+  /// stop sequence cancelled the turn, though the returned text omits them.
   final int completionTokens;
 
   /// Time from the backend starting the request to its first streamed text,

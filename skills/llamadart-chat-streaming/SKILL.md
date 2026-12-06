@@ -272,7 +272,8 @@ modalities and speculative strategies before offering them.
   or `(await task.done).usage` for `generateTask`. Engine cancellation can preserve partial usage after backend EOF.
   Early subscription cancellation, failure and missing backend counters yield null.
 - Native LiteRT-LM `v0.20.1` counts rendered history and excludes native end sequences. TTFT measures the first streamed
-  text. Cached prompt counts are unavailable. LiteRT-LM Web returns null usage.
+  text. Cached prompt counts are unavailable. Completion counts come from the runtime and include tokens a Dart-side
+  stop sequence later truncates from the text. LiteRT-LM Web returns null usage.
 - `chunk.model` is the last path segment of the model source (`qwen.gguf`),
   without directories or hosts, or `llama_model`. Compare it with the file
   name, and set your own model id on OpenAI-compatible responses: a URL whose
