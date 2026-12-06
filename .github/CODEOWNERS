@@ -52,6 +52,10 @@ test/integration/core/grammar/generated_tool_schema_grammar_test.dart @leehack
 test/e2e/template/specialized_tool_grammar_validation_e2e_test.dart @leehack
 test/unit/tooling/high_risk_review_policy_test.dart @leehack
 test/unit/tooling/high_risk_readiness_test.dart @leehack
+tool/git/merge_only_proof.dart @leehack
+tool/testing/carry_readiness_evidence.dart @leehack
+test/unit/tooling/merge_only_proof_test.dart @leehack
+test/unit/tooling/carry_readiness_evidence_test.dart @leehack
 tool/git/safe_pr_head_update.dart @leehack
 tool/git/pr_head_update_evidence.schema.json @leehack
 test/unit/tooling/safe_pr_head_update_test.dart @leehack
@@ -100,7 +104,8 @@ test/unit/tooling/hf_space_deploy_test.dart @leehack
 test/ci/test_deploy_guard.py @leehack
 tool/ci/select_jobs.py @leehack
 tool/ci/rerun_unacquired_jobs.py @leehack
-tool/ci/check_format.py @leehack
+tool/ci/check_format.dart @leehack
+/test/unit/tooling/check_format_test.dart @leehack
 tool/ci/native_test_timing.dart @leehack
 tool/ci/test_shards.dart @leehack
 tool/ci/test_shard_weights.json @leehack

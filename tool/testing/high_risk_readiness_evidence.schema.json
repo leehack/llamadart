@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:llamadart:high-risk-readiness-evidence:2.0.0",
+  "$id": "urn:llamadart:high-risk-readiness-evidence:2.1.0",
   "title": "llamadart high-risk pre-merge readiness evidence and evaluation",
   "type": "object",
   "additionalProperties": false,
@@ -24,9 +24,31 @@
     "test_evidence",
     "evaluation"
   ],
+  "if": {
+    "properties": { "schema_version": { "const": "2.1.0" } }
+  },
+  "then": {
+    "required": ["audit_carry_over"],
+    "properties": { "evaluation": { "required": ["audit_carry_over"] } }
+  },
+  "else": {
+    "not": { "required": ["audit_carry_over"] },
+    "properties": { "evaluation": { "not": { "type": "object", "required": ["audit_carry_over"] } } }
+  },
   "properties": {
     "schema": { "const": "llamadart.high-risk-readiness-evidence" },
-    "schema_version": { "const": "2.0.0" },
+    "schema_version": { "enum": ["2.0.0", "2.1.0"] },
+    "audit_carry_over": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "merge-only" } }
+        }
+      ]
+    },
     "timestamp": {
       "type": "string",
       "format": "date-time",
@@ -169,7 +191,7 @@
     },
     "testPath": {
       "type": "string",
-      "pattern": "^(?:(?![\\s\\S]*[\\u0000-\\u001F\\u007F])(?![\\s\\S]*[*?\\[\\]])(?!.*\\\\)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?:(?:packages/(?:genkit_llamadart|llamadart_validation|llamadart_studio_core|llamadart_studio)/)?test/|packages/llamadart_studio/integration_test/)(?:[^/]+/)*[^/]+_test\\.dart|tool/native/test_(?:native_header_archive|sync_native_headers_and_bindings|sync_native_release_pins|sync_stable_diffusion_bindings)\\.py|test/ci/test_(?:nonpublishing_auth_probe|check_format)\\.py)$"
+      "pattern": "^(?:(?![\\s\\S]*[\\u0000-\\u001F\\u007F])(?![\\s\\S]*[*?\\[\\]])(?!.*\\\\)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?:(?:packages/(?:genkit_llamadart|llamadart_validation|llamadart_studio_core|llamadart_studio)/)?test/|packages/llamadart_studio/integration_test/)(?:[^/]+/)*[^/]+_test\\.dart|tool/native/test_(?:native_header_archive|sync_native_headers_and_bindings|sync_native_release_pins|sync_stable_diffusion_bindings)\\.py|test/ci/test_nonpublishing_auth_probe\\.py)$"
     },
     "matrixRow": {
       "type": "object",
@@ -379,6 +401,38 @@
         "diagnostic_message": { "type": "string", "minLength": 1 }
       }
     },
+    "mergeOnlyStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head_sha", "base_sha", "merge_tree", "pr_patch_id", "main_patch_id",
+        "overlap_paths", "runtime_identity_paths_changed"
+      ],
+      "properties": {
+        "head_sha": { "$ref": "#/$defs/sha" },
+        "base_sha": { "$ref": "#/$defs/sha" },
+        "merge_tree": { "$ref": "#/$defs/sha" },
+        "pr_patch_id": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "type": "null" }] },
+        "main_patch_id": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "type": "null" }] },
+        "overlap_paths": { "type": "array", "items": { "type": "string" } },
+        "runtime_identity_paths_changed": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "auditCarryOverEvaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["audited_head_sha", "audited_base_sha", "steps"],
+      "properties": {
+        "audited_head_sha": { "$ref": "#/$defs/sha" },
+        "audited_base_sha": { "$ref": "#/$defs/sha" },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/mergeOnlyStep" }
+        }
+      }
+    },
     "evaluation": {
       "type": "object",
       "additionalProperties": false,
@@ -424,6 +478,7 @@
             "knownP1Regressions",
             "missingAudit",
             "auditRejected",
+            "auditCarryOverRejected",
             "missingRequiredMatrixRow",
             "matrixRowFailed",
             "missingStructuredOutputEvidence",
@@ -439,6 +494,12 @@
           ]
         },
         "message": { "type": "string", "minLength": 1 },
+        "audit_carry_over": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/auditCarryOverEvaluation" }
+          ]
+        },
         "external_prerequisites": {
           "$ref": "#/$defs/externalPrerequisites"
         }

@@ -106,6 +106,24 @@ Future<void> _expectStream(
 }
 
 void main() {
+  test('LFM2 preserves raw regex escapes in a quoted tool argument', () {
+    final tools = [
+      ToolDefinition(
+        name: 'save_note',
+        description: 'Saves a note.',
+        parameters: [ToolParam.string('text', required: true)],
+      ),
+    ];
+    final parsed = ChatTemplateEngine.parse(
+      ChatFormat.lfm2.index,
+      _envelope(r'[save_note(text="\w+@\w+\.com")]'),
+      tools: tools,
+    );
+    final call = parsed.toolCalls.single.function!;
+    expect(call.name, 'save_note');
+    expect(jsonDecode(call.arguments!), {'text': r'\w+@\w+\.com'});
+  });
+
   for (final key in ['text', 'arguments', 'parameters']) {
     for (final value in [
       'C:\\temp\\',

@@ -77,6 +77,31 @@ void main() {
     expect(chunk.usage!.duration, isNull);
   });
 
+  test('LlamaCompletionChunkDelta writes the OpenAI tool_calls list', () {
+    final delta = LlamaCompletionChunkDelta(
+      toolCalls: [
+        LlamaCompletionChunkToolCall(
+          index: 0,
+          id: 'call_0',
+          type: 'function',
+          function: LlamaCompletionChunkFunction(
+            name: 'weather',
+            arguments: '{"city":"Paris"}',
+          ),
+        ),
+      ],
+    );
+
+    expect(delta.toJson()['tool_calls'], [
+      {
+        'index': 0,
+        'id': 'call_0',
+        'type': 'function',
+        'function': {'name': 'weather', 'arguments': '{"city":"Paris"}'},
+      },
+    ]);
+  });
+
   group('LlamaFinishReason', () {
     test('maps every finish_reason wire value', () {
       expect(LlamaFinishReason.fromWireValue('stop'), LlamaFinishReason.stop);

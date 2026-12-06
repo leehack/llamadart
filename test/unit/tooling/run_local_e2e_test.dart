@@ -79,12 +79,15 @@ void main() {
   group('Gemma 4 grammar sampling scenario', () {
     const args = ['--scenario', 'gemma4-grammar-sampling'];
 
-    test('shows the benchmark and optional JSONL path in dry-run', () async {
+    test('shows the benchmark and optional settings in dry-run', () async {
       final result = await runLocalE2e(
         [...args, '--model-path', 'fixtures/gemma 4.gguf', '--dry-run'],
         projectRoot: '/repo',
         displayShell: LocalE2eDisplayShell.posix,
-        environment: {'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl'},
+        environment: {
+          'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl',
+          'LLAMADART_GRAMMAR_BENCH_THINKING': '0',
+        },
       );
       expect(result.exitCode, 0, reason: result.stderr);
       expect(
@@ -95,6 +98,7 @@ void main() {
         result.stdout,
         contains('LLAMADART_GRAMMAR_BENCH_JSON=reports/grammar.jsonl'),
       );
+      expect(result.stdout, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
       expect(
         result.stdout,
         contains(
@@ -129,7 +133,7 @@ void main() {
             fail('Started without an existing model'),
       );
       expect(missingFile.exitCode, 64);
-      expect(missingFile.stderr, contains('existing Gemma 4 GGUF'));
+      expect(missingFile.stderr, contains('existing GGUF'));
 
       File.fromUri(root.uri.resolve('model.gguf')).createSync();
       final present = await runLocalE2e(
@@ -235,6 +239,8 @@ void main() {
       'v1.1.0-4',
       'v1.1.0-5',
       'v1.1.0-6',
+      'v1.1.1',
+      'v1.1.1-1',
     ]) {
       test('execution forwards $tag and opaque paths as argv', () async {
         var launches = 0;
@@ -2074,31 +2080,43 @@ Future<void> main(List<String> args) async {
       );
     });
 
-    test('dry-runs the LiteRT-LM read-only bundle device scenario', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'chat-app-litert-read-only-bundle',
-          '--device',
-          'ios',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
+    for (final (scenario, device, testFile) in [
+      (
+        'chat-app-litert-read-only-bundle',
+        'ios',
+        'litert_lm_read_only_bundle_e2e_test.dart',
+      ),
+      (
+        'chat-app-image-settings-comparison',
+        'ios',
+        'image_settings_comparison_e2e_test.dart',
+      ),
+      (
+        'chat-app-text-image-coexistence',
+        'android',
+        'text_image_coexistence_e2e_test.dart',
+      ),
+    ]) {
+      test('dry-runs $scenario on $device', () async {
+        final result = await runLocalE2e(
+          ['--scenario', scenario, '--device', device, '--dry-run'],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
 
-      expect(result.exitCode, 0);
-      expect(
-        result.stdout,
-        contains(
-          'cd /repo/example/chat_app && flutter test --run-skipped '
-          '-t local-only '
-          'integration_test/litert_lm_read_only_bundle_e2e_test.dart '
-          '-d ios',
-        ),
-      );
-      expect(result.stdout, isNot(contains('LITERT_READ_ONLY_MODEL')));
-    });
+        expect(result.exitCode, 0);
+        expect(
+          result.stdout,
+          contains(
+            'cd /repo/example/chat_app && flutter test --run-skipped '
+            '-t local-only integration_test/$testFile -d $device',
+          ),
+        );
+        if (scenario == 'chat-app-litert-read-only-bundle') {
+          expect(result.stdout, isNot(contains('LITERT_READ_ONLY_MODEL')));
+        }
+      });
+    }
 
     test('the read-only bundle scenario passes a supplied model', () async {
       final result = await runLocalE2e(
@@ -2126,56 +2144,6 @@ Future<void> main(List<String> args) async {
           'integration_test/litert_lm_read_only_bundle_e2e_test.dart '
           '-d macos '
           '--dart-define=LITERT_READ_ONLY_MODEL=/models/Qwen3-0.6B.litertlm',
-        ),
-      );
-    });
-
-    test('dry-runs the image settings comparison device scenario', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'chat-app-image-settings-comparison',
-          '--device',
-          'ios',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 0);
-      expect(
-        result.stdout,
-        contains(
-          'cd /repo/example/chat_app && flutter test --run-skipped '
-          '-t local-only '
-          'integration_test/image_settings_comparison_e2e_test.dart '
-          '-d ios',
-        ),
-      );
-    });
-
-    test('dry-runs the text and image coexistence device scenario', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'chat-app-text-image-coexistence',
-          '--device',
-          'android',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 0);
-      expect(
-        result.stdout,
-        contains(
-          'cd /repo/example/chat_app && flutter test --run-skipped '
-          '-t local-only '
-          'integration_test/text_image_coexistence_e2e_test.dart '
-          '-d android',
         ),
       );
     });
@@ -2295,17 +2263,104 @@ Future<void> main(List<String> args) async {
           contains('playwright_chat_app_real_model_smoke.py'),
         );
       });
+    }
 
-      test('$scenario requires a fixture and expected text', () async {
-        final result = await runLocalE2e(
+    for (final (label, args, diagnostics) in [
+      for (final scenario in [
+        'chat-app-web-speech-to-text-webgpu-smoke',
+        'chat-app-web-speech-to-text-mem64-smoke',
+        'chat-app-web-speech-to-text-webgpu-mem64-smoke',
+      ])
+        (
+          '$scenario without a fixture',
           ['--scenario', scenario, '--dry-run'],
+          ['--audio-path', scenario],
+        ),
+      (
+        'Web microphone lifecycle with non-WAV audio',
+        [
+          '--scenario',
+          'chat-app-web-microphone-lifecycle',
+          '--audio-path',
+          'test/fixtures/speech.mp3',
+          '--expect',
+          'Known transcript.',
+          '--dry-run',
+        ],
+        ['requires a WAV --audio-path'],
+      ),
+      (
+        'Web speech smoke without a fixture',
+        ['--scenario', 'chat-app-web-speech-to-text-smoke', '--dry-run'],
+        ['--audio-path', '--expect'],
+      ),
+      (
+        'image generation without an SDXS model',
+        ['--scenario', 'image-generation-smoke', '--dry-run'],
+        ['--model-path <sdxs.gguf> is required'],
+      ),
+      for (final (name, provided) in [
+        ('model', ['--head-path', 'models/laya-head.safetensors']),
+        ('head', ['--model-path', 'models/laya-Q8_0.gguf']),
+      ])
+        (
+          'decision smoke without a $name path',
+          ['--scenario', 'decision-model-smoke', ...provided, '--dry-run'],
+          [
+            '--model-path and --head-path are required for decision-model-smoke.',
+          ],
+        ),
+      (
+        'decision config without a head path',
+        [
+          '--scenario',
+          'decision-model-smoke',
+          '--model-path',
+          'models/laya-Q8_0.gguf',
+          '--config-path',
+          'checkpoint/rl_agent_config.json',
+          '--dry-run',
+        ],
+        ['--config-path requires --head-path.'],
+      ),
+      (
+        'GGUF image input without a projector',
+        [
+          '--scenario',
+          'gguf-chat-features-smoke',
+          '--model-path',
+          'models/Qwen3.5-0.8B-Q4_K_M.gguf',
+          '--image-path',
+          'test/fixtures/image.png',
+          '--dry-run',
+        ],
+        ['--image-path requires --mmproj-path'],
+      ),
+      for (final (scenario, dryRun) in [
+        ('llama-cpp-speculative-benchmark', true),
+        ('llama-cpp-chat-template-smoke', false),
+        ('gemma4-mtp-smoke', true),
+        ('native-embedding-benchmark', true),
+        ('native-embedding-sweep', true),
+        ('litert-lm-chat-features-smoke', false),
+      ])
+        (
+          '$scenario without a model path',
+          ['--scenario', scenario, if (dryRun) '--dry-run'],
+          ['--model-path is required for $scenario'],
+        ),
+    ]) {
+      test('rejects $label', () async {
+        final result = await runLocalE2e(
+          args,
           projectRoot: '/repo',
           displayShell: LocalE2eDisplayShell.posix,
         );
 
-        expect(result.exitCode, 64);
-        expect(result.stderr, contains('--audio-path'));
-        expect(result.stderr, contains(scenario));
+        expect(result.exitCode, 64, reason: result.stderr);
+        for (final diagnostic in diagnostics) {
+          expect(result.stderr, contains(diagnostic));
+        }
       });
     }
 
@@ -2338,25 +2393,6 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('--mmproj-url'));
     });
 
-    test('the Web microphone lifecycle rejects a non-WAV fixture', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'chat-app-web-microphone-lifecycle',
-          '--audio-path',
-          'test/fixtures/speech.mp3',
-          '--expect',
-          'Known transcript.',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(result.stderr, contains('requires a WAV --audio-path'));
-    });
-
     for (final fixture in ['speech.mp3', 'speech.FLAC']) {
       test('dry-runs Web Qwen3-ASR $fixture file transcription only', () async {
         final result = await runLocalE2e(
@@ -2383,18 +2419,6 @@ Future<void> main(List<String> args) async {
         expect(result.stdout, isNot(contains('--microphone-max-wer')));
       });
     }
-
-    test('requires a fixture and expected text for Web speech smoke', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'chat-app-web-speech-to-text-smoke', '--dry-run'],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(result.stderr, contains('--audio-path'));
-      expect(result.stderr, contains('--expect'));
-    });
 
     test('dry-runs Web Qwen3-TTS synthesis and WAV export', () async {
       final result = await runLocalE2e(
@@ -3722,7 +3746,7 @@ dev_dependencies:
         expect(ready.exitCode, 0);
         expect(
           ready.stdout,
-          contains('split_local_checkpoint.py /full.safetensors'),
+          contains('split_local_checkpoint.dart /full.safetensors'),
         );
         expect(ready.stdout, contains('test/local_image_set_e2e_test.dart'));
         expect(ready.stdout, contains('/repo/build/local-image-set-fixture'));
@@ -3751,17 +3775,6 @@ dev_dependencies:
         expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
       },
     );
-
-    test('requires an SDXS model for image generation', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'image-generation-smoke', '--dry-run'],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(result.stderr, contains('--model-path <sdxs.gguf> is required'));
-    });
 
     test('passes the GGUF stop-sequence backend only when given', () async {
       Future<String> dryRun(List<String> backend) async {
@@ -3963,47 +3976,6 @@ dev_dependencies:
       );
     });
 
-    for (final (name, args) in [
-      ('model', ['--head-path', 'models/laya-head.safetensors']),
-      ('head', ['--model-path', 'models/laya-Q8_0.gguf']),
-    ]) {
-      test('requires a decision $name path', () async {
-        final result = await runLocalE2e(
-          ['--scenario', 'decision-model-smoke', ...args, '--dry-run'],
-          projectRoot: '/repo',
-          displayShell: LocalE2eDisplayShell.posix,
-        );
-
-        expect(result.exitCode, 64);
-        expect(
-          result.stderr,
-          contains(
-            '--model-path and --head-path are required for '
-            'decision-model-smoke.',
-          ),
-        );
-      });
-    }
-
-    test('requires a head path before a decision config path', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'decision-model-smoke',
-          '--model-path',
-          'models/laya-Q8_0.gguf',
-          '--config-path',
-          'checkpoint/rl_agent_config.json',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(result.stderr, contains('--config-path requires --head-path.'));
-    });
-
     test('rejects a head path outside the decision scenario', () async {
       final result = await runLocalE2e(
         const [
@@ -4199,25 +4171,6 @@ dev_dependencies:
       );
     });
 
-    test('requires mmproj path before GGUF image path', () async {
-      final result = await runLocalE2e(
-        const [
-          '--scenario',
-          'gguf-chat-features-smoke',
-          '--model-path',
-          'models/Qwen3.5-0.8B-Q4_K_M.gguf',
-          '--image-path',
-          'test/fixtures/image.png',
-          '--dry-run',
-        ],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(result.stderr, contains('--image-path requires --mmproj-path'));
-    });
-
     test(
       'dry-runs llama.cpp speculative benchmark with matrix options',
       () async {
@@ -4341,22 +4294,6 @@ dev_dependencies:
       },
     );
 
-    test('requires model path for llama.cpp speculative benchmark', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'llama-cpp-speculative-benchmark', '--dry-run'],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(
-        result.stderr,
-        contains(
-          '--model-path is required for llama-cpp-speculative-benchmark',
-        ),
-      );
-    });
-
     test('dry-runs llama.cpp chat-template smoke with model path', () async {
       final result = await runLocalE2e(
         const [
@@ -4387,40 +4324,6 @@ dev_dependencies:
         ),
       );
     });
-
-    test('requires model path for llama.cpp chat-template smoke', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'llama-cpp-chat-template-smoke'],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(
-        result.stderr,
-        contains('--model-path is required for llama-cpp-chat-template-smoke'),
-      );
-    });
-
-    for (final scenario in [
-      'gemma4-mtp-smoke',
-      'native-embedding-benchmark',
-      'native-embedding-sweep',
-    ]) {
-      test('requires model path for $scenario dry-run', () async {
-        final result = await runLocalE2e(
-          ['--scenario', scenario, '--dry-run'],
-          projectRoot: '/repo',
-          displayShell: LocalE2eDisplayShell.posix,
-        );
-
-        expect(result.exitCode, 64);
-        expect(
-          result.stderr,
-          contains('--model-path is required for $scenario'),
-        );
-      });
-    }
 
     test(
       'Tensor G6 dry-run renders the staged-model recipe without device calls',
@@ -4519,20 +4422,6 @@ dev_dependencies:
         );
       });
     }
-
-    test('requires model path for LiteRT-LM chat feature smoke', () async {
-      final result = await runLocalE2e(
-        const ['--scenario', 'litert-lm-chat-features-smoke'],
-        projectRoot: '/repo',
-        displayShell: LocalE2eDisplayShell.posix,
-      );
-
-      expect(result.exitCode, 64);
-      expect(
-        result.stderr,
-        contains('--model-path is required for litert-lm-chat-features-smoke'),
-      );
-    });
 
     test('dry-runs LiteRT-LM chat feature smoke with model path', () async {
       final result = await runLocalE2e(

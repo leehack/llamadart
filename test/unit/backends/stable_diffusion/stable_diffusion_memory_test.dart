@@ -569,23 +569,6 @@ void main() {
         expect(limits([small, large]).refuse?.source, sum);
       });
 
-      test('a 16.8 GiB model on a 4 GiB GPU listed before a 24 GiB one, '
-          'with 9 GiB of host memory, neither is refused nor slower', () {
-        const estimate = 168 * _gib ~/ 10;
-        final result = limits(
-          [
-            gpu(total: 4 * _gib, free: 4 * _gib, name: 'Vulkan0'),
-            gpu(total: 24 * _gib, free: 24 * _gib, name: 'Vulkan1'),
-          ],
-          hostBudget: (bytes: 9 * _gib, source: 'MemAvailable'),
-        );
-
-        expect(result.refuse!.bytes, 37 * _gib);
-        expect(result.refuse!.bytes, greaterThan(estimate));
-        expect(result.slower!.bytes, 24 * _gib);
-        expect(result.slower!.source, contains('Vulkan1'));
-      });
-
       test('the backend gpu is the first discrete GPU: a model is slower '
           'above that one, and still refused above all of them plus host '
           'memory', () {

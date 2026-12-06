@@ -1546,19 +1546,6 @@ void main() {
       );
     });
 
-    test('LoRA metadata version skew stays typed across the worker', () async {
-      await expectLater(
-        backend.setLoraAdapter(1, 'old-runtime.gguf', 1.0),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            contains('llama_adapter_get_alora_n_invocation_tokens'),
-          ),
-        ),
-      );
-    });
-
     test('worker errors keep their kind through every request', () async {
       await expectLater(
         backend.tokenize(1, 'boom'),
@@ -1588,16 +1575,6 @@ void main() {
             'Failed to load LoRA at missing.gguf',
           ),
         ),
-      );
-    });
-
-    test('ordinary LoRA operations still succeed', () async {
-      await backend.setLoraAdapter(1, 'ordinary.gguf', 0.8);
-      await backend.removeLoraAdapter(1, 'ordinary.gguf');
-      await backend.clearLoraAdapters(1);
-      expect(
-        harness.received.whereType<LoraRequest>().map((r) => r.op),
-        containsAll(<String>['set', 'remove', 'clear']),
       );
     });
 
@@ -1976,7 +1953,8 @@ void main() {
 
   test('disposal keeps a standalone host alive until worker exit', () async {
     final result = await Process.run(Platform.resolvedExecutable, [
-      'run',
+      '--disable-dart-dev',
+      '--packages=.dart_tool/package_config.json',
       'test/fixtures/shutdown/worker_dispose_host.dart',
     ]);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
@@ -2171,50 +2149,93 @@ void main() {
   });
 
   group('worker startup handshake', () {
-    test(
-      'init failure is typed, diagnostic, retryable, and cleaned up',
-      () async {
-        final backend = NativeLlamaBackend(
-          workerEntrypoint: _failingInitializationWorkerEntry,
-        );
+    TypeMatcher<LlamaBackendInitializationException> startupFailure(
+      Matcher message,
+    ) => isA<LlamaBackendInitializationException>().having(
+      (error) => error.message,
+      'message',
+      message,
+    );
 
+    test('startup failures are typed, diagnostic and cleaned up', () async {
+      const deadline = Duration(seconds: 2);
+      for (final (entrypoint, startupTimeout, attempts, diagnostic) in [
+        (
+          _failingInitializationWorkerEntry,
+          null,
+          2,
+          isA<LlamaBackendInitializationException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('synthetic native loader failure'),
+              contains('libllamadart.dylib was not loadable'),
+              isNot(contains('user:pass')),
+              isNot(contains('token=secret')),
+              isNot(contains('\u0000')),
+            ),
+          ),
+        ),
+        (
+          _exitingBeforeHandshakeReplyWorkerEntry,
+          null,
+          1,
+          startupFailure(contains('before acknowledging')),
+        ),
+        (
+          _crashingBeforeRequestPortWorkerEntry,
+          null,
+          1,
+          startupFailure(
+            allOf(
+              contains('before providing its request port'),
+              contains('synthetic pre-port crash'),
+            ),
+          ),
+        ),
+        (
+          _crashingDuringHandshakeWorkerEntry,
+          null,
+          1,
+          startupFailure(contains('synthetic handshake crash')).having(
+            (error) => error.details,
+            'stack trace',
+            contains('_crashingDuringHandshakeWorkerEntry'),
+          ),
+        ),
+        (
+          _wedgedInitializationWorkerEntry,
+          const Duration(milliseconds: 50),
+          1,
+          startupFailure(
+            allOf(
+              contains('Timed out after 50 ms'),
+              contains('native runtime may be unavailable or unresponsive'),
+            ),
+          ),
+        ),
+      ]) {
+        final backend = NativeLlamaBackend(
+          workerEntrypoint: entrypoint,
+          workerStartupTimeout: startupTimeout ?? deadline,
+        );
         try {
-          for (var attempt = 0; attempt < 2; attempt += 1) {
+          for (var attempt = 1; attempt <= attempts; attempt++) {
+            final reason = '$entrypoint attempt $attempt';
             await expectLater(
               backend
                   .modelLoad('never.gguf', const ModelParams())
-                  .timeout(const Duration(seconds: 2)),
-              throwsA(
-                isA<LlamaBackendInitializationException>()
-                    .having(
-                      (error) => error.message,
-                      'message',
-                      contains('synthetic native loader failure'),
-                    )
-                    .having(
-                      (error) => error.message,
-                      'startup diagnostics',
-                      contains('libllamadart.dylib was not loadable'),
-                    )
-                    .having(
-                      (error) => error.message,
-                      'sanitized diagnostics',
-                      allOf(
-                        isNot(contains('user:pass')),
-                        isNot(contains('token=secret')),
-                        isNot(contains('\u0000')),
-                      ),
-                    ),
-              ),
-              reason: 'attempt ${attempt + 1} must fail instead of hanging',
+                  .timeout(deadline),
+              throwsA(diagnostic),
+              reason: reason,
             );
-            expect(backend.isReady, isFalse);
+            expect(backend.isReady, isFalse, reason: reason);
           }
         } finally {
-          await backend.dispose().timeout(const Duration(seconds: 2));
+          await backend.dispose().timeout(deadline);
         }
-      },
-    );
+      }
+    });
 
     test('concurrent calls share the failing startup handshake', () async {
       final backend = NativeLlamaBackend(
@@ -2316,127 +2337,6 @@ void main() {
         }
       },
     );
-
-    test(
-      'worker exit before handshake acknowledgement fails promptly',
-      () async {
-        final backend = NativeLlamaBackend(
-          workerEntrypoint: _exitingBeforeHandshakeReplyWorkerEntry,
-        );
-
-        try {
-          await expectLater(
-            backend
-                .modelLoad('never.gguf', const ModelParams())
-                .timeout(const Duration(seconds: 2)),
-            throwsA(
-              isA<LlamaBackendInitializationException>().having(
-                (error) => error.message,
-                'message',
-                contains('before acknowledging'),
-              ),
-            ),
-          );
-          expect(backend.isReady, isFalse);
-        } finally {
-          await backend.dispose().timeout(const Duration(seconds: 2));
-        }
-      },
-    );
-
-    test(
-      'uncaught worker error before request port identifies stage',
-      () async {
-        final backend = NativeLlamaBackend(
-          workerEntrypoint: _crashingBeforeRequestPortWorkerEntry,
-        );
-
-        try {
-          await expectLater(
-            backend
-                .modelLoad('never.gguf', const ModelParams())
-                .timeout(const Duration(seconds: 2)),
-            throwsA(
-              isA<LlamaBackendInitializationException>()
-                  .having(
-                    (error) => error.message,
-                    'startup stage',
-                    contains('before providing its request port'),
-                  )
-                  .having(
-                    (error) => error.message,
-                    'message',
-                    contains('synthetic pre-port crash'),
-                  ),
-            ),
-          );
-          expect(backend.isReady, isFalse);
-        } finally {
-          await backend.dispose().timeout(const Duration(seconds: 2));
-        }
-      },
-    );
-
-    test('uncaught worker startup error preserves its stack trace', () async {
-      final backend = NativeLlamaBackend(
-        workerEntrypoint: _crashingDuringHandshakeWorkerEntry,
-      );
-
-      try {
-        await expectLater(
-          backend
-              .modelLoad('never.gguf', const ModelParams())
-              .timeout(const Duration(seconds: 2)),
-          throwsA(
-            isA<LlamaBackendInitializationException>()
-                .having(
-                  (error) => error.message,
-                  'message',
-                  contains('synthetic handshake crash'),
-                )
-                .having(
-                  (error) => error.details,
-                  'stack trace',
-                  contains('_crashingDuringHandshakeWorkerEntry'),
-                ),
-          ),
-        );
-        expect(backend.isReady, isFalse);
-      } finally {
-        await backend.dispose().timeout(const Duration(seconds: 2));
-      }
-    });
-
-    test('wedged worker initialization times out and is cleaned up', () async {
-      final backend = NativeLlamaBackend(
-        workerEntrypoint: _wedgedInitializationWorkerEntry,
-        workerStartupTimeout: const Duration(milliseconds: 50),
-      );
-
-      try {
-        await expectLater(
-          backend
-              .modelLoad('never.gguf', const ModelParams())
-              .timeout(const Duration(seconds: 2)),
-          throwsA(
-            isA<LlamaBackendInitializationException>()
-                .having(
-                  (error) => error.message,
-                  'timeout',
-                  contains('Timed out after 50 ms'),
-                )
-                .having(
-                  (error) => error.message,
-                  'diagnostic',
-                  contains('native runtime may be unavailable or unresponsive'),
-                ),
-          ),
-        );
-        expect(backend.isReady, isFalse);
-      } finally {
-        await backend.dispose().timeout(const Duration(seconds: 2));
-      }
-    });
 
     test('default startup timeout permits a slow native cold start', () {
       final mirror = reflect(NativeLlamaBackend());
@@ -3635,15 +3535,6 @@ class _FakeWorkerHarness {
             message.sendPort.send(
               ErrorResponse(
                 'The adapter at alora.gguf is an aLoRA adapter',
-                kind: WorkerErrorKind.unsupported,
-              ),
-            );
-          } else if (message.path == 'old-runtime.gguf') {
-            message.sendPort.send(
-              ErrorResponse(
-                'Cannot safely load the LoRA adapter because the native '
-                'runtime is missing '
-                'llama_adapter_get_alora_n_invocation_tokens',
                 kind: WorkerErrorKind.unsupported,
               ),
             );

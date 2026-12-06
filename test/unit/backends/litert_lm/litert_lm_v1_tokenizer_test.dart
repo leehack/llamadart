@@ -10,6 +10,8 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
+import '../../../support/dart_script_snapshot.dart';
+
 void main() {
   late Directory directory;
   late DynamicLibrary library;
@@ -332,9 +334,11 @@ void main() {
   test(
     'quarantined native work refuses tokenizer access in an isolated process',
     () async {
-      final result = await Process.run('dart', [
-        'run',
+      final probe = await compileDartScript(
         'test/fixtures/litert_lm_v1_tokenizer_quarantine.dart',
+      );
+      final result = await Process.run(Platform.resolvedExecutable, [
+        probe,
         libraryPath,
       ]);
       expect(result.exitCode, 0, reason: '${result.stdout} ${result.stderr}');

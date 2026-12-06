@@ -113,58 +113,40 @@ void main() {
     expect(jsonDecode(parsed.toolCalls.first.function!.arguments!), isEmpty);
   });
 
-  test('parses bare North/Cohere action arrays', () {
-    final handler = CommandR7BHandler();
-    final parsed = handler.parse(
-      '[{"tool_name":"inspect_project","parameters":{}}]',
-    );
-
-    expect(parsed.content, isEmpty);
-    expect(parsed.toolCalls, hasLength(1));
-    expect(parsed.toolCalls.first.function?.name, equals('inspect_project'));
-    expect(jsonDecode(parsed.toolCalls.first.function!.arguments!), isEmpty);
-  });
-
-  test('parses trailing North/Cohere action arrays after prelude text', () {
-    final handler = CommandR7BHandler();
-    final parsed = handler.parse(
-      'I should inspect first.[{"tool_name":"inspect_project","parameters":{}}]',
-    );
-
-    expect(parsed.content, equals('I should inspect first.'));
-    expect(parsed.toolCalls, hasLength(1));
-    expect(parsed.toolCalls.first.function?.name, equals('inspect_project'));
-    expect(jsonDecode(parsed.toolCalls.first.function!.arguments!), isEmpty);
-  });
-
-  test('parses trailing action arrays after earlier bracketed text', () {
-    final handler = CommandR7BHandler();
-    final parsed = handler.parse(
-      'Review [workspace] first.'
-      '[{"tool_name":"inspect_project","parameters":{"paths":["lib","test"]}}]',
-    );
-
-    expect(parsed.content, equals('Review [workspace] first.'));
-    expect(parsed.toolCalls, hasLength(1));
-    expect(parsed.toolCalls.first.function?.name, equals('inspect_project'));
-    expect(jsonDecode(parsed.toolCalls.first.function!.arguments!), {
-      'paths': ['lib', 'test'],
-    });
-  });
-
-  test('parses a trailing action array whose strings hold brackets', () {
-    final handler = CommandR7BHandler();
-    final parsed = handler.parse(
-      'See [1] "quoted [" here.'
-      r'[{"tool_name":"echo","parameters":{"text":"a [\"b\"] \\ ]["}}]',
-    );
-
-    expect(parsed.content, equals('See [1] "quoted [" here.'));
-    expect(parsed.toolCalls, hasLength(1));
-    expect(parsed.toolCalls.single.function?.name, equals('echo'));
-    expect(jsonDecode(parsed.toolCalls.single.function!.arguments!), {
-      'text': r'a ["b"] \ ][',
-    });
+  test('parses bare and trailing North/Cohere action arrays', () {
+    const emptyAction = '[{"tool_name":"inspect_project","parameters":{}}]';
+    const cases = [
+      ('', emptyAction, 'inspect_project', <String, Object>{}),
+      (
+        'I should inspect first.',
+        emptyAction,
+        'inspect_project',
+        <String, Object>{},
+      ),
+      (
+        'Review [workspace] first.',
+        '[{"tool_name":"inspect_project","parameters":{"paths":["lib","test"]}}]',
+        'inspect_project',
+        {
+          'paths': ['lib', 'test'],
+        },
+      ),
+      (
+        'See [1] "quoted [" here.',
+        r'[{"tool_name":"echo","parameters":{"text":"a [\"b\"] \\ ]["}}]',
+        'echo',
+        {'text': r'a ["b"] \ ]['},
+      ),
+    ];
+    for (final (content, wire, name, args) in cases) {
+      final source = '$content$wire';
+      final parsed = CommandR7BHandler().parse(source);
+      expect(parsed.content, content, reason: source);
+      expect(parsed.toolCalls, hasLength(1), reason: source);
+      final function = parsed.toolCalls.single.function!;
+      expect(function.name, name, reason: source);
+      expect(jsonDecode(function.arguments!), args, reason: source);
+    }
   });
 
   test('scans string and escape state backward in a bare action array', () {

@@ -14,7 +14,7 @@ import '../../../support/synthetic_embedding_gguf.dart';
 const _params = ModelParams(gpuLayers: 0, contextSize: 64);
 const _build =
     'llamadart-native-build/1;owner=abc;'
-    'llama.cpp=171527522610996f5f0acf12334e185156ca8f44;backends=cpu';
+    'llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;backends=cpu';
 
 // Runs the real llama.cpp runtime on the CPU with a synthetic model; the
 // build identity reader stands in for runtimes that predate it.
@@ -78,19 +78,14 @@ void main() {
     expect(a.matches(b), isFalse);
   });
 
-  for (final entry in {
-    'a runtime without llama_dart_build_identity': null,
-    'an empty build identity': '',
-  }.entries) {
-    test('${entry.key} is refused when the model loads', () {
-      final service = LlamaCppService(buildIdentity: () => entry.value);
+  test('an empty build identity is refused when the model loads', () {
+    final service = LlamaCppService(buildIdentity: () => '');
 
-      expect(
-        () => service.loadModel(modelPath, _params),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-    });
-  }
+    expect(
+      () => service.loadModel(modelPath, _params),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
 
   test('an unknown context is a state error', () {
     final (service, _) = open(() => _build);

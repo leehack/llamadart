@@ -173,24 +173,11 @@ void main() async {
       }
     },
   );
-  test('rejects token capacity larger than context size', () async {
-    final unusedPath = '${tmpDir.path}/oversized-capacity.bin';
-    expect(
-      () => engine.stateLoadFile(unusedPath, tokenCapacity: 257),
-      throwsA(
-        isA<LlamaArgumentException>().having(
-          (error) => error.message,
-          'message',
-          allOf(contains('tokenCapacity'), contains('context size (256)')),
-        ),
-      ),
-    );
-  });
+  group('token capacity validation through the worker', () {
+    late LlamaEngine guarded;
 
-  for (final capacity in [0, -1, 257]) {
-    test('invalid token capacity $capacity stays typed through the worker '
-        'and permits a valid restore', () async {
-      final guarded = await LlamaEngine.load(
+    setUpAll(() async {
+      guarded = await LlamaEngine.load(
         LlamaModel(ModelSource.path(modelFile.path)),
         params: const LlamaCppModelParams(
           numberOfThreads: 2,
@@ -202,7 +189,11 @@ void main() async {
           preferredBackend: GpuBackend.cpu,
         ),
       );
-      try {
+    });
+    tearDownAll(() async => guarded.dispose());
+
+    for (final capacity in [0, -1, 257]) {
+      test('rejects $capacity and permits a valid restore', () async {
         const prompt = 'Once upon a time in a quiet land';
         const continued = '$prompt and they';
         final tokens = await guarded.tokenize(prompt);
@@ -247,11 +238,9 @@ void main() async {
           inInclusiveRange(1, continuedTokens.length - 1),
           reason: 'the rejected capacity must not poison restored KV reuse',
         );
-      } finally {
-        await guarded.dispose();
-      }
-    });
-  }
+      });
+    }
+  });
 
   test('round-trips an empty token sequence', () async {
     final savePath = '${tmpDir.path}/empty.bin';

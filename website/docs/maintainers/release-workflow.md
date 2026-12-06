@@ -88,7 +88,7 @@ changes from a core backport and treat the backport as adapted.
 # Print release-tier rows for evidence planning; this does not run validation.
 dart run tool/testing/test_matrix.dart --tier release
 dart run tool/prepare_workspace.dart
-python3 tool/ci/check_format.py
+dart tool/ci/check_format.dart
 dart analyze
 dart run tool/testing/check_platform_boundaries.dart
 TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --exclude-tags local-only
@@ -99,7 +99,7 @@ python3 tool/release/check_core_archive.py
 ./tool/docs/build_site.sh # fails on broken internal links
 ```
 
-`python3 tool/ci/check_format.py` excludes `packages/llamadart_studio` and
+`dart tool/ci/check_format.dart` excludes `packages/llamadart_studio` and
 `packages/llamadart_studio_core`; check their formatting, analysis, and tests
 locally with the Flutter SDK pinned in
 `packages/llamadart_studio/.flutter-version` (`3.50.0`). On macOS, keep
@@ -611,8 +611,7 @@ conflicting provenance blocks generation.
 
 Land individual PRs, including independent package release preps, with
 **Squash and merge**. Keep the `(#N)` subject suffix and the `## Changelog`
-section in the squash message. Reserve rebase merges for batch integration
-PRs whose constituent commits already carry both.
+section in the squash message.
 
 If a landed commit has a readable `## Changelog` section and lacks a trailing
 `(#N)`, hold publication and follow the
@@ -623,10 +622,8 @@ commits with a readable landed section.
 
 To resolve an already-landed, single-commit PR whose commit lacks both a
 trailing `(#N)` and a readable `## Changelog` section, commit a reviewed
-record at `tool/release/pr_resolutions/<40-hex-sha>.json`. Never use a
-resolution record for a batch integration PR, even one with a single
-constituent commit. Use one compact JSON line with the keys in the order
-below and a final LF.
+record at `tool/release/pr_resolutions/<40-hex-sha>.json`. Use one compact
+JSON line with the keys in the order below and a final LF.
 Run `dart tool/release/collect_pr_changelog.dart --section-sha256 PR_BODY.md`
 on the reviewed PR description to compute the digest.
 
@@ -697,8 +694,8 @@ gh api graphql -f owner=leehack -f name=llamadart -F number="$number" -f query='
   }'
 ```
 
-`PR changelog` validates PR descriptions, including docs, bots and batch
-envelopes. Analyze and docs version CI compare the real PR head against
+`PR changelog` validates PR descriptions, including those for docs and bot
+PRs. Analyze and docs version CI compare the real PR head against
 its merge base with the immutable event base. Core release prep can change
 numbered core changelogs or the archive. The
 [unpublished prep recovery](#5-if-automation-is-blocked) is the only other

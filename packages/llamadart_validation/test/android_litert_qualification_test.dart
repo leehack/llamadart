@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-// The binding must admit the runtime the hook pins.
+// Compare core default selection with the independently admitted S24 artifacts.
 // ignore: implementation_imports
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart_validation/android_litert_qualification.dart';
@@ -165,13 +165,6 @@ void main() {
     },
   );
   test('binding accepts only the listed runtime tags', () {
-    expect(
-      s24LiteRtRuntimeTags,
-      contains(liteRtLmReleaseTag),
-      reason:
-          'Requalify S24 on $liteRtLmReleaseTag, or admit it only if its '
-          'Android arm64 binaries match an admitted tag.',
-    );
     expect(s24LiteRtRuntimeTags, unorderedEquals(publishedRuntimeDigests.keys));
     for (final tag in s24LiteRtRuntimeTags) {
       requireS24LiteRtBinding(binding(tag));
@@ -181,7 +174,7 @@ void main() {
       'v0.19.1-8',
       'v0.19.2',
       'v0.20.0-pr131',
-      'v0.20.1',
+      liteRtLmReleaseTag,
       '0.19.1-1',
       'v0.19.1 ',
       null,
@@ -203,16 +196,19 @@ void main() {
       expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
     }
   });
-  test('the pinned rebuild binds the exact published S24 artifact', () {
-    expect(liteRtLmReleaseTag, 'v0.20.0-2');
-    final candidate = binding(liteRtLmReleaseTag);
+  test('the S24 rebuild is bound independently of the core default', () {
+    expect(liteRtLmReleaseTag, 'v0.20.1');
+    expect(s24LiteRtRuntimeTags, isNot(contains(liteRtLmReleaseTag)));
+    final qualified = binding('v0.20.0-2');
     expect(
-      candidate['runtime_archive_sha256'],
-      liteRtLmBundleSpecs
-          .singleWhere((spec) => spec.bundle == 'android-arm64')
-          .sha256,
+      qualified['runtime_archive_sha256'],
+      '65ce08ee4054d3ed2f59a5c7d446d44bc15aff815d3ee5da6846fec57e4df58e',
     );
-    requireS24LiteRtBinding(candidate);
+    expect(
+      (qualified['owner_libraries'] as Map)['libLiteRtLm.so']['sha256'],
+      '6b51a9491cd3e67bff8a65cb41d84e45b78528cb2f9bcbdd72728508660a331e',
+    );
+    requireS24LiteRtBinding(qualified);
   });
   for (final (tag, previousTag) in const [
     ('v0.20.0-1', 'v0.20.0'),

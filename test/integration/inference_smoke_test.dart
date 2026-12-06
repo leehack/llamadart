@@ -31,8 +31,8 @@ void main() {
           modelParams: const ModelParams(
             contextSize: 128,
             gpuLayers: 0,
-            numberOfThreads: 1,
-            numberOfThreadsBatch: 1,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
             chatTemplate:
                 "{% for message in messages %}{{ message['role'] }}: {{ message['content'] }}\n{% endfor %}",
           ),
@@ -88,7 +88,10 @@ void main() {
 
         print('Running generation check...');
         final fullContent = StringBuffer();
-        await for (final chunk in engine.create(messages)) {
+        await for (final chunk in engine.create(
+          messages,
+          params: const GenerationParams(maxTokens: 8),
+        )) {
           final delta = chunk.choices.first.delta.content;
           if (delta != null) {
             fullContent.write(delta);
@@ -153,6 +156,8 @@ void main() {
           ),
         );
         expect(engine.hasMultimodalProjector, isFalse);
+        expect(await engine.supportsVision, isFalse);
+        expect(await engine.supportsAudio, isFalse);
 
         await engine.dispose();
         print('SMOKE TEST SUCCESS');
