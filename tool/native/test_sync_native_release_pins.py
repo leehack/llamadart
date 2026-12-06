@@ -4610,6 +4610,9 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.repo_root = self.root / "repo"
+        subprocess.run(
+            ["git", "init", "-q", "-b", "main", str(self.repo_root)], check=True
+        )
         for relative in (
             "lib/src/hook/native_release_pins.dart",
             "CHANGELOG.md",
@@ -4829,6 +4832,49 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         upstream = pins.parse_native_release_tag(current).upstream_tag
         build = int(current.rsplit("-", 1)[1]) if "-" in current else 0
         return f"{upstream}-{build + 1}"
+
+    def test_pin_move_skips_companion_patches_from_release_branches(self) -> None:
+        def git(*args: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(self.repo_root), *args],
+                check=True,
+                capture_output=True,
+            )
+
+        for extra in ((), ("--bump-companion-versions",)):
+            with self.subTest(extra=extra):
+                self.make_repo()
+                pubspec = self.repo_root / self.COMPANION / "pubspec.yaml"
+                pubspec_text = pins.replace_pubspec_version(
+                    pubspec.read_text(encoding="utf-8"), "0.25.0", pubspec
+                )
+                pubspec.write_text(pubspec_text, encoding="utf-8")
+                git("add", ".")
+                git("commit", "-qm", "Main companion source")
+                git("switch", "-qc", "release/0.25.x")
+                for version in ("0.25.1", "0.25.9", "0.25.10"):
+                    pubspec.write_text(
+                        pins.replace_pubspec_version(pubspec_text, version, pubspec),
+                        encoding="utf-8",
+                    )
+                    git("commit", "-qam", f"Release companion {version}")
+                    git("tag", f"llamadart_llama_cpp_flutter-v{version}")
+                git("switch", "-q", "main")
+                git("tag", "llamadart_llama_cpp_flutter-v0.24.90")
+                git("tag", "llamadart_litert_lm_flutter-v0.25.90")
+                result = self.run_sync(self.next_wrapper_tag(), *extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    re.search(
+                        r"const llamaCppAppleCompanionVersion = '([^']+)';",
+                        self.pins.read_text(encoding="utf-8"),
+                    ).group(1),
+                    "0.25.11",
+                )
+                self.assertIn(
+                    f"version: {'0.25.11' if extra else '0.25.0'}\n",
+                    pubspec.read_text(encoding="utf-8"),
+                )
 
     @staticmethod
     def cuda_sidecar(tag: str, **fields: str) -> dict:

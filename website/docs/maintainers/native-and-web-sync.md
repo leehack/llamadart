@@ -91,7 +91,10 @@ native hook pins, updates companion package SPM pins, refreshes current
 README/website native pin docs, and opens a PR. It does not bump companion
 package versions by default. Use the sync script's explicit
 `--bump-companion-versions` option only when the same change intentionally
-prepares companion package releases. The `native_tag` input controls the
+prepares companion package releases. For a moved llama.cpp SwiftPM pin, sync
+chooses the next patch above both the checkout's companion version and its
+package release tags on the same minor, including tags from release branches.
+Run `git fetch --tags` before syncing locally. The `native_tag` input controls the
 `llamadart-native` release. Stable distribution tags use strict
 `vMAJOR.MINOR.PATCH`; historical/nightly artifacts remain consumable through an
 explicit `bNNNN` tag. New nightly wrapper releases use `bNNNN-N`; existing
