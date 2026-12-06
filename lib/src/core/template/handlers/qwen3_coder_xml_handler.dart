@@ -132,29 +132,42 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   /// `<think></think>`.
   ///
   /// llama.cpp (`1579b025`, `common/parsers/qwen3-coder.cpp:25-46`) then ends
-  /// a budgeted thought with `</think>` rather than `\n</think>`, probing the
-  /// template with one short user message. A template that cannot render that
-  /// message keeps the line break.
+  /// a budgeted thought with `</think>` rather than `\n</think>`. It probes
+  /// only what the generation prompt adds, the tail of a render with one short
+  /// user message that a render without the generation prompt lacks, so a
+  /// thought the template writes into the turn itself does not count. A
+  /// template that cannot render that message keeps the line break.
   bool _closesThoughtCompactly(
     Template template,
     String templateSource,
     Map<String, String> metadata,
   ) {
     if (!templateSource.contains('<think>')) return false;
+    String probe({required bool generationPrompt}) => renderTemplate(
+      template,
+      metadata: metadata,
+      context: {
+        'messages': templateMessages(const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'x'),
+        ], templateSource: templateSource),
+        'add_generation_prompt': generationPrompt,
+        'enable_thinking': false,
+        'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
+        'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
+      },
+    );
     try {
-      return renderTemplate(
-        template,
-        metadata: metadata,
-        context: {
-          'messages': templateMessages(const [
-            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'x'),
-          ], templateSource: templateSource),
-          'add_generation_prompt': true,
-          'enable_thinking': false,
-          'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
-          'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
-        },
-      ).endsWith('<think></think>');
+      final without = probe(generationPrompt: false);
+      final withPrompt = probe(generationPrompt: true);
+      final limit = without.length < withPrompt.length
+          ? without.length
+          : withPrompt.length;
+      var shared = 0;
+      while (shared < limit &&
+          without.codeUnitAt(shared) == withPrompt.codeUnitAt(shared)) {
+        shared++;
+      }
+      return withPrompt.substring(shared).endsWith('<think></think>');
     } on Exception {
       return false;
     }

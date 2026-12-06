@@ -45,6 +45,28 @@ void main() {
       expect(budget.startTag, entry['thinking_start_tag']);
     });
   }
+  for (final entry
+      in (fixture['generation_prompt_variants'] as List).cast<Map>()) {
+    test('${entry['name']} as llama.cpp does', () {
+      final source = File(entry['base_template'] as String).readAsStringSync();
+      final tailStart = source.lastIndexOf('{%- if add_generation_prompt -%}');
+      final result = ChatTemplateEngine.render(
+        templateSource: '${source.substring(0, tailStart)}${entry['tail']}',
+        messages: _messages,
+        metadata: const {},
+      );
+      expect(result.format, ChatFormat.qwen3CoderXml.index);
+      final budget = _planBudget(result);
+
+      expect(_naturalEnds(budget), entry['thinking_end_tags']);
+      expect(
+        '${budget.forcedMessage ?? ''}${budget.endTag}',
+        (entry['thinking_end_tags'] as List).first,
+      );
+      expect(budget.startTag, entry['thinking_start_tag']);
+    });
+  }
+
   test('the actual plain Qwen3-Coder template retains one end', () {
     final result = ChatTemplateEngine.render(
       templateSource: File(

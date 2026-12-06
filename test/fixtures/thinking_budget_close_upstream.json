@@ -59,6 +59,56 @@
       ]
     }
   ],
+  "generation_prompt_variants": [
+    {
+      "name": "the thought opening is shared by both renders",
+      "base_template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+      "tail": "{{- \"<|im_start|>assistant\\n<think>\" -}}{%- if add_generation_prompt and not enable_thinking -%}{{- \"</think>\" -}}{%- endif -%}",
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+      "thinking_start_tag": "<think>",
+      "thinking_end_tags": [
+        "\n</think>",
+        "</think>",
+        "<tool_call>"
+      ]
+    },
+    {
+      "name": "the closed thought is shared by both renders",
+      "base_template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+      "tail": "{%- if enable_thinking -%}{%- if add_generation_prompt -%}{{- \"<|im_start|>assistant\\n<think>\" -}}{%- endif -%}{%- else -%}{{- \"<|im_start|>assistant\\n<think></think>\" -}}{%- endif -%}",
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+      "thinking_start_tag": "<think>",
+      "thinking_end_tags": [
+        "\n</think>",
+        "</think>",
+        "<tool_call>"
+      ]
+    },
+    {
+      "name": "the generation prompt adds a line break after the closed thought",
+      "base_template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+      "tail": "{%- if add_generation_prompt -%}\n    {{- \"<|im_start|>assistant\\n\" -}}\n    {%- if enable_thinking -%}\n        {{- \"<think>\" -}}\n    {%- else -%}\n        {{- \"<think></think>\\n\" -}}\n    {%- endif -%}\n{%- endif -%}\n",
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+      "thinking_start_tag": "<think>",
+      "thinking_end_tags": [
+        "\n</think>",
+        "</think>",
+        "<tool_call>"
+      ]
+    },
+    {
+      "name": "the generation prompt adds a space after the closed thought",
+      "base_template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+      "tail": "{%- if add_generation_prompt -%}\n    {{- \"<|im_start|>assistant\\n\" -}}\n    {%- if enable_thinking -%}\n        {{- \"<think>\" -}}\n    {%- else -%}\n        {{- \"<think></think> \" -}}\n    {%- endif -%}\n{%- endif -%}\n",
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+      "thinking_start_tag": "<think>",
+      "thinking_end_tags": [
+        "\n</think>",
+        "</think>",
+        "<tool_call>"
+      ]
+    }
+  ],
   "server_emissions": {
     "model": "unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf",
     "model_sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
