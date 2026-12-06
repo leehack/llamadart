@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../release/pr_changelog.dart';
 import '../release/pub_dev_api.dart';
@@ -151,6 +152,10 @@ class _Git {
   const _Git(this.root);
   final Directory root;
 
+  static final _treeRow = RegExp(
+    r'^([0-7]{6}) (blob|tree|commit) ([a-f0-9]{40})$',
+  );
+
   String run(List<String> args) {
     final result = Process.runSync(
       'git',
@@ -170,6 +175,191 @@ class _Git {
   }
 
   String blob(String sha, String path) => run(['show', '$sha:$path']);
+
+  Map<String, _TreeEntry>? _list(
+    String sha,
+    List<String> paths, {
+    required bool recursive,
+  }) {
+    final output = _probe([
+      'ls-tree',
+      '-z',
+      if (recursive) '-r',
+      sha,
+      '--',
+      ...paths,
+    ]);
+    if (output == null) return null;
+    final rows = output.split('\x00');
+    if (rows.removeLast().isNotEmpty) return null;
+    final entries = <String, _TreeEntry>{};
+    for (final row in rows) {
+      final tab = row.indexOf('\t');
+      if (tab < 0) return null;
+      final fields = _treeRow.firstMatch(row.substring(0, tab));
+      final path = row.substring(tab + 1);
+      if (fields == null ||
+          (recursive
+              ? path != paths.single && !path.startsWith('${paths.single}/')
+              : !paths.contains(path)) ||
+          entries.containsKey(path)) {
+        return null;
+      }
+      entries[path] = (mode: fields[1]!, type: fields[2]!, id: fields[3]!);
+    }
+    return recursive || entries.length == paths.length ? entries : null;
+  }
+
+  _TreeRead entries(String sha, List<String> paths) =>
+      _TreeRead(this, sha, _list(sha, paths, recursive: false));
+
+  Map<String, _TreeEntry>? packageEntries(String sha) =>
+      _list(sha, ['packages'], recursive: true);
+
+  String? _probe(List<String> args) {
+    try {
+      final result = _runProbe(args, stdoutEncoding: utf8);
+      return result.exitCode == 0 && (result.stderr as String).isEmpty
+          ? result.stdout as String
+          : null;
+    } on ProcessException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  ProcessResult _runProbe(List<String> args, {Encoding? stdoutEncoding}) =>
+      Process.runSync(
+        'git',
+        args,
+        workingDirectory: root.path,
+        stdoutEncoding: stdoutEncoding,
+        environment: const {'GIT_NO_LAZY_FETCH': '1'},
+      );
+
+  Future<void> prefetchBlobs(List<_TreeRead> trees) async {
+    final requests = [
+      for (final tree in trees)
+        for (final entry
+            in tree.listed?.entries ?? const <MapEntry<String, _TreeEntry>>[])
+          if (entry.value.mode == '100644' && entry.value.type == 'blob')
+            (tree: tree, path: entry.key, id: entry.value.id),
+    ];
+    if (requests.length < 2) return;
+
+    final names = [
+      for (final item in requests) '${item.tree.sha}:${item.path}',
+    ];
+    final batch = await _catBlobs(names);
+    if (batch == null) return;
+
+    try {
+      final blobs = <Uint8List>[];
+      var offset = 0;
+      for (final item in requests) {
+        final headerEnd = batch.indexOf(10, offset);
+        if (headerEnd < 0) return;
+        final header = ascii
+            .decode(Uint8List.sublistView(batch, offset, headerEnd))
+            .split(' ');
+        if (header.length != 3 || header[0] != item.id || header[1] != 'blob') {
+          return;
+        }
+        final size = int.tryParse(header[2]);
+        offset = headerEnd + 1;
+        if (size == null ||
+            size < 0 ||
+            size >= batch.length - offset ||
+            batch[offset + size] != 10) {
+          return;
+        }
+        blobs.add(Uint8List.sublistView(batch, offset, offset + size));
+        offset += size + 1;
+      }
+      if (offset != batch.length) return;
+
+      // git show has additional revision and config checks. Verify its output
+      // against the length-delimited batch before serving any of the reads.
+      final shown = _runProbe(['show', ...names]);
+      if (shown.exitCode != 0 || (shown.stderr as String).isNotEmpty) return;
+      final bytes = shown.stdout as List<int>;
+      offset = 0;
+      for (final blob in blobs) {
+        if (blob.length > bytes.length - offset) return;
+        for (final byte in blob) {
+          if (byte != bytes[offset++]) return;
+        }
+      }
+      if (offset != bytes.length) return;
+      final values = blobs.map(utf8.decode).toList();
+      for (final (index, item) in requests.indexed) {
+        item.tree._blobs[item.path] = values[index];
+      }
+    } on ProcessException {
+      return;
+    } on FormatException {
+      return;
+    }
+  }
+
+  Future<Uint8List?> _catBlobs(List<String> names) async {
+    final Process process;
+    try {
+      process = await Process.start(
+        'git',
+        ['cat-file', '--batch'],
+        workingDirectory: root.path,
+        environment: const {'GIT_NO_LAZY_FETCH': '1'},
+      );
+    } on ProcessException {
+      return null;
+    }
+
+    Future<void> send() async {
+      process.stdin.write('${names.join('\n')}\n');
+      await process.stdin.close();
+    }
+
+    final results = (
+      process.exitCode,
+      process.stdout
+          .fold(
+            BytesBuilder(copy: false),
+            (buffer, bytes) => buffer..add(bytes),
+          )
+          .then((buffer) => buffer.takeBytes()),
+      process.stderr.fold(false, (seen, bytes) => seen || bytes.isNotEmpty),
+      send(),
+    ).wait;
+    try {
+      final (exit, bytes, diagnostics, _) = await results.timeout(
+        const Duration(seconds: 10),
+      );
+      return exit == 0 && !diagnostics ? bytes : null;
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      await results.then<void>((_) {}, onError: (Object _) {});
+      return null;
+    } on Exception {
+      return null;
+    }
+  }
+
+  bool sameTree(String proposedMerge, String head) {
+    final proposedTree = '$proposedMerge^{tree}';
+    final headTree = '$head^{tree}';
+    final rows = _probe([
+      'rev-parse',
+      proposedTree,
+      headTree,
+    ])?.trim().split('\n');
+    if (rows != null && rows.length == 2 && rows.every(_sha.hasMatch)) {
+      return rows[0] == rows[1];
+    }
+    return run(['rev-parse', proposedTree]).trim() ==
+        run(['rev-parse', headTree]).trim();
+  }
 
   Map<String, _Change> changes(String base, String head, {String? path}) {
     final result = Process.runSync(
@@ -212,6 +402,20 @@ class _Git {
 
   List<String> parents(String sha) =>
       run(['show', '-s', '--format=%P', sha]).trim().split(' ');
+}
+
+class _TreeRead {
+  _TreeRead(this.git, this.sha, this.listed);
+
+  final _Git git;
+  final String sha;
+  final Map<String, _TreeEntry>? listed;
+  final _blobs = <String, String>{};
+
+  _TreeEntry? entry(String path) =>
+      listed == null ? git.entry(sha, path) : listed![path];
+
+  String blob(String path) => _blobs[path] ?? git.blob(sha, path);
 }
 
 typedef PublishedPatch = ({
@@ -268,16 +472,17 @@ List<PublishedPatch> readPublishedPatchSections(
       throw FormatException('Patch tag $tag must fork from main at $minorTag.');
     }
     final version = tag.substring(1);
-    if (git.entry(sha, 'pubspec.yaml')?.mode != '100644' ||
-        coreVersionFromPubspec(git.blob(sha, 'pubspec.yaml')) != version) {
+    final tree = git.entries(sha, ['pubspec.yaml', ...releasedChangelogs]);
+    if (tree.entry('pubspec.yaml')?.mode != '100644' ||
+        coreVersionFromPubspec(tree.blob('pubspec.yaml')) != version) {
       throw FormatException('Core tag $tag disagrees with its root pubspec.');
     }
     final sections = <String, String>{};
     for (final path in releasedChangelogs) {
-      if (git.entry(sha, path)?.mode != '100644') {
+      if (tree.entry(path)?.mode != '100644') {
         throw FormatException('$tag must contain a regular $path.');
       }
-      final history = ChangelogHistory.parse(git.blob(sha, path));
+      final history = ChangelogHistory.parse(tree.blob(path));
       final section = history.sections.values.first;
       if (!section.startsWith('## $version\n') || !section.endsWith('\n')) {
         throw FormatException('$tag:$path must start with section $version.');
@@ -332,7 +537,7 @@ Future<List<String>> checkReleasedChangelogSections(
     headRepository: headRepository,
     repository: repository,
   );
-  final prep = routedPrep && _isCorePrepDiff(git, fork, head);
+  final prep = routedPrep && _corePrepVersions(git, fork, head) != null;
   log?.call('Core release prep: $prep');
   final records = _recoveryChanges(git.changes(fork, head));
   if (records.isNotEmpty) {
@@ -362,9 +567,7 @@ Future<List<String>> checkReleasedChangelogSections(
         lookup,
         baseRef,
       );
-      if (recovery == null ||
-          git.run(['rev-parse', '$proposedMerge^{tree}']).trim() !=
-              git.run(['rev-parse', '$head^{tree}']).trim()) {
+      if (recovery == null || !git.sameTree(proposedMerge, head)) {
         throw const FormatException(
           'The tested recovery tree differs from the PR head.',
         );
@@ -378,10 +581,11 @@ Future<List<String>> checkReleasedChangelogSections(
       return [error.message];
     }
   }
+  final trees = _changelogTrees(git, fork, head, includePubspec: prep);
+  if (prep) await git.prefetchBlobs([trees.$1, trees.$2]);
   return _checkTrees(
     git,
-    fork,
-    head,
+    trees,
     prep: prep,
     eventBase: base,
     proposedMerge: proposedMerge,
@@ -518,10 +722,14 @@ Future<_Recovery?> _proveRecovery(
   }
   await _proveRecoveryLanding(git, base, before, prep, pr, lookup, baseRef);
   final footprint = git.changes(prep, before);
-  if (git.entry(before, changelogCutover)?.mode != '100644' ||
-      footprint.containsKey(changelogCutover) ||
-      _recoveryChanges(footprint).isNotEmpty ||
-      !_isCorePrepDiff(git, before, prep)) {
+  final marker = git.entry(before, changelogCutover);
+  final versions =
+      marker?.mode == '100644' &&
+          !footprint.containsKey(changelogCutover) &&
+          _recoveryChanges(footprint).isEmpty
+      ? _corePrepVersions(git, before, prep)
+      : null;
+  if (versions == null) {
     throw const FormatException(
       'Failed prep must bump core and preserve the cutover and recovery records.',
     );
@@ -532,8 +740,7 @@ Future<_Recovery?> _proveRecovery(
       'Recovery tree must exactly invert the failed prep without overlapping later edits.',
     );
   }
-  final previous = coreVersionFromPubspec(git.blob(before, 'pubspec.yaml'))!;
-  final attempted = coreVersionFromPubspec(git.blob(prep, 'pubspec.yaml'));
+  final (previous, attempted) = versions;
   if (attempted != version || !_versionIncreases(previous, version)) {
     throw const FormatException(
       'Recovery marker must identify the attempted stable core version increase.',
@@ -545,15 +752,31 @@ Future<_Recovery?> _proveRecovery(
     '--verify',
     'refs/tags/$tag^{commit}',
   ]).trim();
-  if (!git.firstParents(before).contains(previousRelease) ||
-      git.entry(previousRelease, 'pubspec.yaml')?.mode != '100644' ||
-      coreVersionFromPubspec(git.blob(previousRelease, 'pubspec.yaml')) !=
-          previous) {
+  final published = git.firstParents(before).contains(previousRelease)
+      ? git.entries(previousRelease, [
+          'pubspec.yaml',
+          ...releasedChangelogs,
+          changelogArchive,
+        ])
+      : null;
+  final _TreeRead? previousTree;
+  if (published != null) {
+    previousTree = git.entries(before, [
+      ...releasedChangelogs,
+      changelogArchive,
+    ]);
+    await git.prefetchBlobs([published, previousTree]);
+  } else {
+    previousTree = null;
+  }
+  if (published == null ||
+      published.entry('pubspec.yaml')?.mode != '100644' ||
+      coreVersionFromPubspec(published.blob('pubspec.yaml')) != previous) {
     throw FormatException(
       'Previous core tag $tag must match its package on the pre-prep first-parent chain.',
     );
   }
-  _verifyPublishedHistory(git, previousRelease, before, previous);
+  _verifyPublishedHistory(published, previousTree!, previous);
   return (
     version: version,
     prep: prep,
@@ -733,21 +956,22 @@ Future<List<Map>> _recoveryPages(GithubLookup lookup, String endpoint) async {
 }
 
 void _verifyPublishedHistory(
-  _Git git,
-  String release,
-  String before,
+  _TreeRead released,
+  _TreeRead previous,
   String version,
 ) {
-  ChangelogHistory read(String sha, String path) {
-    if (git.entry(sha, path)?.mode != '100644') {
+  ChangelogHistory read(_TreeRead tree, String path) {
+    if (tree.entry(path)?.mode != '100644') {
       throw FormatException(
         'Published history requires a regular file at $path.',
       );
     }
     return ChangelogHistory.parse(
-      git.blob(sha, path),
+      tree.blob(path),
       allowUnreleased:
-          sha == release && version == '0.20.2' && path != changelogArchive,
+          tree.sha == released.sha &&
+          version == '0.20.2' &&
+          path != changelogArchive,
     );
   }
 
@@ -755,12 +979,12 @@ void _verifyPublishedHistory(
     for (final row in history.sections.entries)
       if (row.key != 'Unreleased') row,
   ];
-  final oldRoot = numbered(read(release, releasedChangelogs.first));
-  final oldArchive = numbered(read(release, changelogArchive));
-  final root = numbered(read(before, releasedChangelogs.first));
-  final archive = numbered(read(before, changelogArchive));
-  final oldDocs = numbered(read(release, releasedChangelogs.last));
-  final docs = numbered(read(before, releasedChangelogs.last));
+  final oldRoot = numbered(read(released, releasedChangelogs.first));
+  final oldArchive = numbered(read(released, changelogArchive));
+  final root = numbered(read(previous, releasedChangelogs.first));
+  final archive = numbered(read(previous, changelogArchive));
+  final oldDocs = numbered(read(released, releasedChangelogs.last));
+  final docs = numbered(read(previous, releasedChangelogs.last));
   final parts = coreReleaseVersion.firstMatch(version)!;
   final retained = retainedReleaseHeadings(
     [...oldRoot, ...oldArchive].map((row) => '## ${row.key}'),
@@ -850,9 +1074,12 @@ Future<void> _requireUnpublished(
 }
 
 Map<String, String> _companionVersions(_Git git, String sha) {
-  final paths = git
-      .run(['ls-tree', '-r', '--name-only', '-z', sha, '--', 'packages'])
-      .split('\x00');
+  final listed = git.packageEntries(sha);
+  final paths =
+      listed?.keys ??
+      git
+          .run(['ls-tree', '-r', '--name-only', '-z', sha, '--', 'packages'])
+          .split('\x00');
   final names = <String>{};
   for (final path in paths) {
     final parts = path.split('/');
@@ -875,10 +1102,13 @@ Map<String, String> _companionVersions(_Git git, String sha) {
   final found = <String, String>{};
   for (final name in names) {
     final pubspec = 'packages/$name/pubspec.yaml';
-    final version = git.entry(sha, pubspec)?.mode == '100644'
+    final validName = RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name);
+    final entry =
+        (validName ? (listed?[pubspec]) : null) ?? git.entry(sha, pubspec);
+    final version = entry?.mode == '100644'
         ? _versionFromPubspec(git.blob(sha, pubspec), name)
         : null;
-    if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name) || version == null) {
+    if (!validName || version == null) {
       throw FormatException(
         'Cannot determine publication identity for $pubspec.',
       );
@@ -962,20 +1192,22 @@ Future<String> _readProcess(
   }
 }
 
-bool _isCorePrepDiff(_Git git, String base, String head) {
+(String, String)? _corePrepVersions(_Git git, String base, String head) {
   final paths = git
       .run(['diff', '--no-renames', '--name-only', '-z', base, head])
       .split('\x00');
   final oldPubspec = git.entry(base, 'pubspec.yaml');
   final pubspec = git.entry(head, 'pubspec.yaml');
-  return paths.contains('pubspec.yaml') &&
-      !paths.any((path) => path.startsWith('packages/genkit_llamadart/')) &&
-      oldPubspec?.mode == '100644' &&
-      pubspec?.mode == '100644' &&
-      coreVersionFromPubspec(git.blob(base, 'pubspec.yaml')) != null &&
-      coreVersionFromPubspec(git.blob(head, 'pubspec.yaml')) != null &&
-      coreVersionFromPubspec(git.blob(base, 'pubspec.yaml')) !=
-          coreVersionFromPubspec(git.blob(head, 'pubspec.yaml'));
+  if (!paths.contains('pubspec.yaml') ||
+      paths.any((path) => path.startsWith('packages/genkit_llamadart/')) ||
+      oldPubspec?.mode != '100644' ||
+      pubspec?.mode != '100644') {
+    return null;
+  }
+  final before = coreVersionFromPubspec(git.blob(base, 'pubspec.yaml'));
+  if (before == null) return null;
+  final after = coreVersionFromPubspec(git.blob(head, 'pubspec.yaml'));
+  return after != null && before != after ? (before, after) : null;
 }
 
 /// Validates the release artifacts on a candidate tree or landed squash.
@@ -991,50 +1223,76 @@ List<String> checkReleasePrepTrees(
   if (_recoveryChanges(git.changes(base, candidate)).isNotEmpty) {
     return ['Core prep must preserve all unpublished prep recovery records.'];
   }
-  if (!_isCorePrepDiff(git, base, candidate)) {
+  final versions = _corePrepVersions(git, base, candidate);
+  if (versions == null) {
     return ['Core prep must bump the root version and exclude Genkit changes.'];
   }
-  return _checkTrees(git, base, candidate, prep: true, eventBase: base);
+  return _checkTrees(
+    git,
+    _changelogTrees(git, base, candidate, includePubspec: false),
+    prep: true,
+    eventBase: base,
+    checkedVersion: versions.$2,
+  );
+}
+
+const _protectedPaths = [...releasedChangelogs, changelogArchive];
+
+(_TreeRead, _TreeRead) _changelogTrees(
+  _Git git,
+  String base,
+  String head, {
+  required bool includePubspec,
+}) {
+  const paths = [changelogCutover, ..._protectedPaths];
+  return (
+    git.entries(base, paths),
+    git.entries(head, includePubspec ? [...paths, 'pubspec.yaml'] : paths),
+  );
 }
 
 List<String> _checkTrees(
   _Git git,
-  String base,
-  String head, {
+  (_TreeRead, _TreeRead) trees, {
   required bool prep,
   required String eventBase,
   String? proposedMerge,
+  String? checkedVersion,
 }) {
-  final oldMarker = git.entry(base, changelogCutover);
-  final newMarker = git.entry(head, changelogCutover);
+  const files = _protectedPaths;
+  final (previous, proposed) = trees;
+  final base = previous.sha;
+  final head = proposed.sha;
+  final oldMarker = previous.entry(changelogCutover);
+  final newMarker = proposed.entry(changelogCutover);
   if (!prep && oldMarker == null && newMarker != null) {
     return _activation(git, base, head, eventBase, proposedMerge);
   }
   if (oldMarker != newMarker || prep && oldMarker?.mode != '100644') {
     return ['$changelogCutover must stay unchanged.'];
   }
-  final files = [...releasedChangelogs, changelogArchive];
   if (!prep) {
     return [
       for (final path in files)
-        if (git.entry(base, path) != git.entry(head, path))
+        if (previous.entry(path) != proposed.entry(path))
           '$path is written only by core release prep. Put notes in the PR body.',
     ];
   }
 
-  final version = coreVersionFromPubspec(git.blob(head, 'pubspec.yaml'))!;
+  final version =
+      checkedVersion ?? coreVersionFromPubspec(proposed.blob('pubspec.yaml'))!;
   final parts = coreReleaseVersion.firstMatch(version)!;
   final old = <String, ChangelogHistory>{};
   final next = <String, ChangelogHistory>{};
   for (final path in files) {
-    final oldEntry = git.entry(base, path);
-    final nextEntry = git.entry(head, path);
+    final oldEntry = previous.entry(path);
+    final nextEntry = proposed.entry(path);
     if (oldEntry?.mode != '100644' || nextEntry?.mode != oldEntry?.mode) {
       return ['$path must retain its regular file mode.'];
     }
     try {
-      old[path] = ChangelogHistory.parse(git.blob(base, path));
-      next[path] = ChangelogHistory.parse(git.blob(head, path));
+      old[path] = ChangelogHistory.parse(previous.blob(path));
+      next[path] = ChangelogHistory.parse(proposed.blob(path));
     } on FormatException catch (e) {
       return ['$path: ${e.message}'];
     }
@@ -1196,19 +1454,22 @@ List<String> _activation(
   }
 
   final legacy = <ChangelogHistory>[];
+  const paths = [...releasedChangelogs, changelogArchive, '.gitattributes'];
+  final before = git.entries(base, paths);
+  final after = git.entries(head, paths);
   for (final path in releasedChangelogs) {
-    if (git.entry(base, path)?.mode != '100644' ||
-        git.entry(head, path)?.mode != '100644') {
+    if (before.entry(path)?.mode != '100644' ||
+        after.entry(path)?.mode != '100644') {
       return ['$path must retain its regular file mode at cutover.'];
     }
     final old = ChangelogHistory.parse(
-      git.blob(base, path),
+      before.blob(path),
       allowUnreleased: true,
     );
     legacy.add(old);
     if (old.sections.keys.firstOrNull != 'Unreleased' ||
         old.sections.keys.skip(1).firstOrNull != previous ||
-        git.blob(head, path) !=
+        after.blob(path) !=
             (path == releasedChangelogs.last
                     ? recentReleasesPreamble(old.preamble)
                     : old.preamble) +
@@ -1219,12 +1480,12 @@ List<String> _activation(
     }
   }
   legacySeedNotes(legacy.first, legacy.last);
-  if (git.entry(base, changelogArchive) != git.entry(head, changelogArchive) ||
-      git.entry(base, '.gitattributes')?.mode != '100644' ||
-      git.entry(head, '.gitattributes')?.mode != '100644' ||
-      !git.blob(base, '.gitattributes').contains(_unionRules) ||
-      git.blob(head, '.gitattributes') !=
-          git.blob(base, '.gitattributes').replaceFirst(_unionRules, '')) {
+  if (before.entry(changelogArchive) != after.entry(changelogArchive) ||
+      before.entry('.gitattributes')?.mode != '100644' ||
+      after.entry('.gitattributes')?.mode != '100644' ||
+      !before.blob('.gitattributes').contains(_unionRules) ||
+      after.blob('.gitattributes') !=
+          before.blob('.gitattributes').replaceFirst(_unionRules, '')) {
     return [
       'Cutover must preserve the archive and remove only the core union rules.',
     ];
