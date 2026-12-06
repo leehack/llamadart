@@ -3,6 +3,8 @@ library;
 
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -12,6 +14,8 @@ import 'support/markdown_reader_exemptions.dart';
 import 'support/markdown_readers.dart';
 
 const String _inventoryPath = 'tool/ci/markdown_test_suites.txt';
+const String _exemptionsPath =
+    'test/unit/tooling/support/markdown_reader_exemptions.dart';
 const _templateSetupAction = './.github/actions/prepare-llama-cpp-templates';
 const _templateCachePath = '.dart_tool/llama_cpp_templates';
 const _templateRefPath = 'tool/testing/llama_cpp_templates.ref';
@@ -258,6 +262,28 @@ _Tree _tree() {
   final tree = _Tree();
   addTearDown(tree.close);
   return tree;
+}
+
+List<String> _evidenceTableDeclarationProblems(String path, String source) {
+  final parsed = parseString(content: source, throwIfDiagnostics: false);
+  final problems = [
+    for (final error in parsed.errors) 'evidence table $path: ${error.message}',
+  ];
+  for (final declaration in parsed.unit.declarations) {
+    final allowed = switch (declaration) {
+      FunctionTypeAlias() || GenericTypeAlias() => true,
+      TopLevelVariableDeclaration(:final variables) => variables.isConst,
+      _ => false,
+    };
+    if (!allowed) {
+      final line = parsed.lineInfo.getLocation(declaration.offset).lineNumber;
+      problems.add(
+        'evidence table $path:$line: only directives, typedefs and '
+        'top-level const variables are allowed',
+      );
+    }
+  }
+  return problems;
 }
 
 void main() {
@@ -596,7 +622,7 @@ void main() {
     final inputs = lines
         .sublist(start + 1, lines.indexOf(')', start))
         .map((line) => line.trim());
-    expect(evidenceTables, isNotEmpty);
+    expect(const {...evidenceTables}, contains(_exemptionsPath));
     expect(
       inputs,
       containsAll([for (final table in evidenceTables) "'$table',"]),
@@ -607,6 +633,21 @@ void main() {
     'every suite that may read Markdown is listed or exempt with evidence',
     () {
       final files = repositoryFiles();
+      expect(
+        _evidenceTableDeclarationProblems(
+          _exemptionsPath,
+          File(_exemptionsPath).readAsStringSync(),
+        ),
+        isEmpty,
+      );
+      expect([
+        for (final table in evidenceTables)
+          if (table != _exemptionsPath && files.contains(table))
+            ..._evidenceTableDeclarationProblems(
+              table,
+              File(table).readAsStringSync(),
+            ),
+      ], isEmpty);
       final problems = readerProblems(
         readers: MarkdownReaders(
           files: files,
@@ -1150,6 +1191,40 @@ void main() {
       const engine = 'test/support/engine.dart';
       const selector = 'tool/select.py';
       const recorded = 'tool/recorded.py';
+
+      test('allow only directives, typedefs and const variables', () {
+        expect(
+          _evidenceTableDeclarationProblems(
+            table,
+            'import "engine.dart";\n'
+            'typedef Evidence = ({String path});\n'
+            'const Evidence evidence = (path: "README.md");',
+          ),
+          isEmpty,
+        );
+        for (final source in [
+          "final x = MarkdownReaders(files: {'README.md'}).tokensOf('README.md');",
+          'var value = 1;',
+          'late final int value;',
+          'void read() {}',
+          'int get value => 1;',
+          'class Table { int get value => 1; }',
+          'class Table = Base with Mixin;',
+          'mixin Table {}',
+          'enum Table { value }',
+          'extension Table on int {}',
+          'extension type Table(int value) {}',
+        ]) {
+          expect(_evidenceTableDeclarationProblems(table, source), [
+            'evidence table $table:1: only directives, typedefs and '
+                'top-level const variables are allowed',
+          ], reason: source);
+        }
+        expect(
+          _evidenceTableDeclarationProblems(table, 'const value = ;'),
+          isNotEmpty,
+        );
+      });
 
       _Tree tableTree({String imports = ''}) => _tree()
         ..write(suite, "void main() { run('$selector'); }")

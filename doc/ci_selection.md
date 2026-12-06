@@ -206,6 +206,8 @@ are outside that proof ([#1670](https://github.com/leehack/llamadart/issues/1670
   recorded tokens.
 - Discovery follows import, export and part directives in an evidence table
   (`evidenceTables`). The table records paths and tokens from other files.
+  The inventory test parses each table and allows only directives, typedefs and
+  top-level `const` variables. This keeps runtime reads out of table declarations.
   A reference to the table, such as a selector guard input, adds no discovery
   edges for those recorded paths. Directives discovery cannot follow, such as
   SDK or external package imports, add an `imports` token. Every evidence

@@ -153,9 +153,8 @@ class MarkdownReaders {
   final Map<String, String> packageRoots;
 
   /// Files whose literals record the tokens and paths of other files.
-  /// Discovery follows only their directives, and a directive it cannot follow
-  /// is a token, so a table can read a file only through code that still
-  /// counts as evidence.
+  /// Discovery follows only their directives and records unhandled URIs as
+  /// evidence.
   final Set<String> evidenceTables;
   final Map<String, List<String>> _byBasename = {};
   final Map<String, List<String>> _byDir = {};

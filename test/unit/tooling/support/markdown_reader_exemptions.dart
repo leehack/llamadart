@@ -160,7 +160,8 @@ const Map<String, String> _pinTableFiles = {
 };
 
 /// Files discovery follows only through their directives, because their
-/// other literals record the tokens and paths of other files. Each is a
+/// other literals record the tokens and paths of other files. Tables allow
+/// only directives, typedefs and top-level const variables. Each is a
 /// `Markdown-Free Tests` guard input in `tool/ci/select_jobs.py`, so a pull
 /// request that edits one runs both passes.
 const Set<String> evidenceTables = {
