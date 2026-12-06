@@ -53,17 +53,20 @@ class ClockSession implements ValidationClockSession {
     final budget = render('budget_live');
     final generation = render('leak');
     turns++;
+    final renders = [
+      {
+        'kind': 'budget',
+        'template_now': budget?.toIso8601String(),
+        'prompt':
+            "<|im_start|>system\nToday's date is ${_date(budget ?? wall)}.",
+      },
+      {'kind': 'generation', 'template_now': generation?.toIso8601String()},
+    ];
     return (
       text: _date(generation ?? wall),
-      renders: [
-        {
-          'kind': 'budget',
-          'template_now': budget?.toIso8601String(),
-          'prompt':
-              "<|im_start|>system\nToday's date is ${_date(budget ?? wall)}.",
-        },
-        {'kind': 'generation', 'template_now': generation?.toIso8601String()},
-      ],
+      renders: fault == 'generation_first'
+          ? renders.reversed.toList()
+          : renders,
     );
   }
 }
@@ -183,6 +186,7 @@ void main() {
       'reset_clears_clock',
       'budget_live',
       'early_capture',
+      'generation_first',
     ]) {
       final events = await runClock(fault: fault);
       expect(record(events)['status'], 'FAIL', reason: fault);
@@ -218,6 +222,24 @@ void main() {
       );
     },
   );
+
+  test('importer rejects any turn generated before its budget', () async {
+    final complete = jsonEncode(await runClock());
+    for (final turn in ['first_renders', 'second_renders', 'wall_renders']) {
+      final events = (jsonDecode(complete) as List)
+          .cast<Map<String, dynamic>>();
+      final renders = record(events)[turn] as List;
+      final generation = renders.singleWhere((r) => r['kind'] == 'generation');
+      renders
+        ..remove(generation)
+        ..insert(0, generation);
+      expect(
+        report(events).problems,
+        contains('Invalid catalog 24 case evidence: K01.template_clock'),
+        reason: turn,
+      );
+    }
+  });
 
   test('oracle accepts only the sealed native CPU configuration', () {
     final selected = profile();

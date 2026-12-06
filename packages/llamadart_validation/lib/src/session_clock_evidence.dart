@@ -25,14 +25,18 @@ bool expectedSessionClockProfile(
 bool _date(Object? value) =>
     value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
 
-/// Every render of one request used [now]: at least one budget render, whose
-/// prompt shows [date] and not [other] when given, and one generation render.
+/// Every render of one request used [now], in call order: at least one budget
+/// render, whose prompt shows [date] and not [other] when given, then the one
+/// generation render. A budget after generation means the request decoded a
+/// prompt its context preparation never sized.
 bool _rendersAt(Object? renders, String? now, {String? date, String? other}) {
   if (renders is! List) return false;
   var budget = 0;
   var generation = 0;
   for (final render in renders) {
-    if (render is! Map || render['template_now'] != now) return false;
+    if (render is! Map || render['template_now'] != now || generation > 0) {
+      return false;
+    }
     switch (render['kind']) {
       case 'budget':
         final prompt = render['prompt'];

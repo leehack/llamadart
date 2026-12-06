@@ -26,9 +26,9 @@ abstract interface class ValidationClockSession {
   void reset();
 
   /// Sends [question] and returns the reply with every template render the
-  /// request made: `budget` renders size its prompt and the one `generation`
-  /// render is the prompt it decodes. Each holds its `template_now`, and a
-  /// budget render its `prompt`. [beforeListen] runs after the request is
+  /// request made, in call order: `budget` renders size its prompt and the one
+  /// `generation` render is the prompt it decodes. Each holds its
+  /// `template_now`, and a budget render its `prompt`. [beforeListen] runs after the request is
   /// created and before its stream is listened to; [onContextPreparation]
   /// runs once, when the request reads the context size to budget its prompt.
   Future<({String text, List<Map<String, Object?>> renders})> send(
