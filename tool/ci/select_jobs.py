@@ -113,7 +113,6 @@ TOOLS_STATIC = {
     'tool/native/fixtures/litert_lm_v019_owner_release.json',
     'tool/native/fixtures/v0.16.0-native.2-manifest.json',
     'tool/testing/native_embedding_benchmark.dart',
-    'tool/testing/native_embedding_sweep.dart',
     'tool/testing/native_inference_benchmark.dart',
     'tool/testing/playwright_chat_app_benchmark.py',
     'tool/testing/playwright_web_single_thread_core.py',

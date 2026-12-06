@@ -350,9 +350,10 @@ dart run tool/testing/native_embedding_benchmark.dart \
   --max-seq 8
 
 # max-seq sweep with CSV output
-dart run tool/testing/native_embedding_sweep.dart \
+dart run tool/testing/native_embedding_benchmark.dart \
   --model path/to/model.gguf \
   --cpu \
+  --max-seq-sweep \
   --max-seq-values 1,2,4,8 \
   --csv-out embedding_speedup.csv
 ```
