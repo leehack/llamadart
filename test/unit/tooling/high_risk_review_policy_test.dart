@@ -175,12 +175,6 @@ void main() {
         expect(workflow, contains('exit 1'));
         expect(workflow, isNot(contains('|| true')));
         expect(workflow, isNot(contains('PRIVATE_KEY')));
-        expect(
-          runbook,
-          contains(
-            'Allow pull_request_target for the high-risk readiness advisory',
-          ),
-        );
         expect(runbook, contains('startup_failure'));
         expect(runbook, contains('manual repository-local review'));
         expect(
@@ -197,6 +191,40 @@ void main() {
         expect(runbook, contains('must not be selected as a required'));
       },
     );
+
+    test('runbook retains the path-scoped advisory policy JSON', () {
+      final runbook = read('doc/high_risk_pre_merge_readiness.md');
+      final section = runbook
+          .split(RegExp(r'^## ', multiLine: true))
+          .singleWhere(
+            (section) =>
+                section.startsWith('Trusted-default-branch advisory workflow'),
+          );
+      final policy = RegExp(
+        r'^```json\r?\n([\s\S]*?)\r?\n```\r?$',
+        multiLine: true,
+      ).firstMatch(section)?.group(1);
+      expect(policy, isNotNull, reason: 'missing advisory policy JSON block');
+      expect(jsonDecode(policy!), {
+        'name':
+            'Allow pull_request_target for the high-risk readiness advisory',
+        'enforcement': 'active',
+        'conditions': {
+          'workflow_path': {
+            'include': ['.github/workflows/high_risk_readiness.yml'],
+            'exclude': [],
+          },
+        },
+        'rules': [
+          {
+            'type': 'restrict_action_events',
+            'parameters': {
+              'allowed_events': ['pull_request_target'],
+            },
+          },
+        ],
+      });
+    });
 
     test('high-risk advisory warns instead of failing the check', () {
       final workflow = read('.github/workflows/high_risk_readiness.yml');
