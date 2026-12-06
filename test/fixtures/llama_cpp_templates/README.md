@@ -34,7 +34,8 @@ both open the thought whatever the thinking flag.
 
 `LFM3.jinja` is copied from llama.cpp `v1.1.1` (`1579b025`), and is
 identical at the admitted native revision `17152752`. Its upstream MIT
-notice is in `LFM3.LICENSE`.
+notice is in `LFM3.LICENSE`. Its upstream capabilities are recorded in
+[`../lfm3_upstream.md`](../lfm3_upstream.md).
 
 `thinkingmachines-Inkling.jinja` and `thinkingmachines-Inkling-2-Small.jinja`
 are copied verbatim from [llama.cpp v1.1.1](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0/models/templates).
