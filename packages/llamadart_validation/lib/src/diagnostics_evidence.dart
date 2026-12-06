@@ -3,6 +3,10 @@ import 'manifest.dart';
 const _diagnosticsModel =
     '61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a';
 
+/// What llama.cpp reports for the locked Stories15M file: no `general.file_type`
+/// key, so it guesses all F32 (`LLAMA_FTYPE_GUESSED | LLAMA_FTYPE_ALL_F32`).
+const _diagnosticsFileType = {'id': 1024, 'name': '(guessed) all F32'};
+
 /// Independent oracle: only the sealed native CPU Stories15M profile is
 /// qualified for the diagnostics pack; other hosts and profiles stay NOT_RUN.
 bool expectedDiagnosticsProfile(
@@ -136,10 +140,7 @@ bool _loadReport(Map record, ValidationProfile profile) {
       (vram['total'] as int) >= (vram['free'] as int) &&
       record['gpu_supported'] is bool &&
       record['gpu_device_backends'] is List &&
-      fileType is Map &&
-      fileType['id'] is int &&
-      fileType['name'] is String &&
-      (fileType['name'] as String).isNotEmpty &&
+      _same(fileType, _diagnosticsFileType) &&
       _count(record['metadata_entries']) &&
       record['architecture'] == 'llama' &&
       template is Map &&

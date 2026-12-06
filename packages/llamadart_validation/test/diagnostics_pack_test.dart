@@ -59,7 +59,9 @@ class DiagnosticsEngine extends harness.FakeEngine
     'vram': {'total': 100, 'free': 60},
     'gpu_supported': true,
     'gpu_device_backends': ['metal'],
-    'model_file_type': {'id': 0, 'name': 'all F32'},
+    'model_file_type': fault == 'file_type'
+        ? {'id': -1, 'name': 'unrecognized'}
+        : {'id': 1024, 'name': '(guessed) all F32'},
     'metadata_entries': 31,
     'architecture': 'llama',
     'runtime': 'llamaCpp',
@@ -298,6 +300,7 @@ void main() {
     const expected = {
       'report_threads': 'O01.load_report',
       'template': 'O01.load_report',
+      'file_type': 'O01.load_report',
       'total': 'O02.observers_and_usage',
       'observer_usage': 'O02.observers_and_usage',
       'cancel_usage': 'O02.observers_and_usage',
@@ -330,9 +333,14 @@ void main() {
     ((perf['second'] as Map)['perf'] as Map)['prompt_eval_tokens'] = 5;
     final usage = record(forged, 'O02.observers_and_usage');
     ((usage['task'] as Map)['usage'] as Map)['total_tokens'] = 99;
+    record(forged, 'O01.load_report')['model_file_type'] = {
+      'id': 0,
+      'name': 'all F32',
+    };
     expect(
       report(forged).problems,
       containsAll([
+        'Invalid catalog 24 case evidence: O01.load_report',
         'Invalid catalog 24 case evidence: O03.perf_counters',
         'Invalid catalog 24 case evidence: O02.observers_and_usage',
       ]),
