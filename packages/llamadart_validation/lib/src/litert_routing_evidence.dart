@@ -5,6 +5,7 @@ const _qwen3ModelHash =
     'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108';
 const _gemma4ModelHash =
     '181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c';
+final _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 const _trialKeys = {
   'id',
   'alias',
@@ -12,6 +13,8 @@ const _trialKeys = {
   'max_tokens',
   'enable_thinking',
   'chat_template_sha256',
+  'routed_eos_token',
+  'routed_template_sha256',
   'backend_name',
   'ready',
   'finish_reason',
@@ -31,6 +34,8 @@ class LiteRtRoutingTrial {
     required this.thinking,
     required this.reasons,
     required this.answer,
+    required this.eosToken,
+    this.routedTemplateSha256,
   });
 
   /// Stable name in the journal.
@@ -56,6 +61,14 @@ class LiteRtRoutingTrial {
 
   /// Pattern the trimmed visible answer must match in full.
   final RegExp answer;
+
+  /// End-of-turn token of the family the loaded engine reports as selected.
+  final String eosToken;
+
+  /// SHA-256 of the chat template the loaded engine reports as selected, or
+  /// null when the bundle's own template is selected: then any reported
+  /// template digest is accepted but one must exist.
+  final String? routedTemplateSha256;
 }
 
 /// Trials the locked profile runs for case [id]; empty for any other pair.
@@ -79,6 +92,8 @@ List<LiteRtRoutingTrial> litertRoutingTrials(
       thinking: on,
       reasons: on,
       answer: RegExp(fixture['answer_pattern'] as String),
+      eosToken: fixture['eos_token'] as String,
+      routedTemplateSha256: fixture['template_sha256'] as String,
     );
     return [
       trial('control_off', template: false),
@@ -99,6 +114,8 @@ List<LiteRtRoutingTrial> litertRoutingTrials(
         thinking: true,
         reasons: true,
         answer: RegExp(fixture['qwen3_answer_pattern'] as String),
+        eosToken: fixture['qwen3_eos_token'] as String,
+        routedTemplateSha256: fixture['qwen3_template_sha256'] as String,
       ),
     ];
   }
@@ -106,9 +123,19 @@ List<LiteRtRoutingTrial> litertRoutingTrials(
     '^${RegExp.escape(fixture['gemma_answer'] as String)}\$',
   );
   return [
-    for (final (id, alias, reasons) in [
-      ('declared_gemma4_generic', fixture['generic_alias'] as String, true),
-      ('qwen3_filename_retained', fixture['filename_alias'] as String, false),
+    for (final (id, alias, reasons, family) in [
+      (
+        'declared_gemma4_generic',
+        fixture['generic_alias'] as String,
+        true,
+        'gemma4',
+      ),
+      (
+        'qwen3_filename_retained',
+        fixture['filename_alias'] as String,
+        false,
+        'qwen3',
+      ),
     ])
       LiteRtRoutingTrial(
         id,
@@ -119,6 +146,8 @@ List<LiteRtRoutingTrial> litertRoutingTrials(
         thinking: true,
         reasons: reasons,
         answer: answer,
+        eosToken: fixture['${family}_eos_token'] as String,
+        routedTemplateSha256: fixture['${family}_template_sha256'] as String?,
       ),
   ];
 }
@@ -155,7 +184,14 @@ bool _trialMatches(Object? value, LiteRtRoutingTrial spec) {
       value['enable_thinking'] != spec.thinking ||
       value['backend_name'] != 'LiteRT-LM cpu' ||
       value['ready'] != true ||
-      value['finish_reason'] != 'stop') {
+      value['finish_reason'] != 'stop' ||
+      value['routed_eos_token'] != spec.eosToken) {
+    return false;
+  }
+  final routed = value['routed_template_sha256'];
+  if (spec.routedTemplateSha256 case final expected?) {
+    if (routed != expected) return false;
+  } else if (routed is! String || !_sha256Pattern.hasMatch(routed)) {
     return false;
   }
   final content = value['content'];

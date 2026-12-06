@@ -284,7 +284,7 @@
       "profiles": [
         "assets/profiles/litert-qwen3-routing-cpu.json"
       ],
-      "notes": "Catalog 27 loads the locked Qwen3-0.6B LiteRT-LM CPU bundle under the renamed filename download.litertlm with no template, and with liteRtLmQwen3ChatTemplate, and requires clean answers with thinking off and separated reasoning with thinking on. This revision declares Qwen3 in its bundle metadata, so native routing selects the Qwen3 template without the override: the case does not prove that the override is needed and does not reproduce an undeclared legacy bundle. That case stays with the local-only litert_lm_renamed_qwen3_e2e_test.dart and the host protobuf and service tests under #1196. Native LiteRT-LM only: @litert-lm/core 0.20.0 has no template setter and rejects the override. Mapping is not qualification of another bundle, accelerator or host."
+      "notes": "Catalog 27 loads the locked Qwen3-0.6B LiteRT-LM CPU bundle under the renamed filename download.litertlm with no template, and with liteRtLmQwen3ChatTemplate, and requires clean answers with thinking off, separated reasoning with thinking on, and the Qwen3 end-of-turn token and chat template reported as selected for every trial, so a regression that stops recognizing the declared Qwen3 bundle fails the no-template control. This revision declares Qwen3 in its bundle metadata, so native routing selects the Qwen3 template without the override: the case does not prove that the override is needed and does not reproduce an undeclared legacy bundle. That case stays with the local-only litert_lm_renamed_qwen3_e2e_test.dart and the host protobuf and service tests under #1196. Native LiteRT-LM only: @litert-lm/core 0.20.0 has no template setter and rejects the override. Mapping is not qualification of another bundle, accelerator or host."
     },
     {
       "id": "litert_bundle_routing",
@@ -295,7 +295,7 @@
         "assets/profiles/litert-gemma4-routing-cpu.json",
         "assets/profiles/litert-qwen3-routing-cpu.json"
       ],
-      "notes": "Catalog 27 loads locked LiteRT-LM CPU bundles under staged filenames. Gemma 4 E2B as download.litertlm must separate thinking from the answer 4 (https://github.com/leehack/llamadart/issues/2613) and under Qwen3-0.6B-conflict.litertlm keeps the filename-matched Qwen3 route with no separated thinking, as doc/litert_lm_templates.md documents. Qwen3-0.6B as gemma-4-conflict.litertlm must follow its declared Qwen3 family (https://github.com/leehack/llamadart/issues/2647). Local-only litert_lm_renamed_gemma4_e2e_test.dart and the host protobuf and service tests remain. LiteRT-LM Web uses filename matching only and is refused by these profiles. Mapping is not qualification of another bundle, accelerator or host."
+      "notes": "Catalog 27 loads locked LiteRT-LM CPU bundles under staged filenames and records the family the loaded engine reports as selected (end-of-turn token and chat template from LlamaEngine.getMetadata) with the answer and separated thinking. Gemma 4 E2B as download.litertlm must select Gemma 4 and separate thinking from the answer 4 (https://github.com/leehack/llamadart/issues/2613). As Qwen3-0.6B-conflict.litertlm it must keep the filename-matched Qwen3 family with no separated thinking, as doc/litert_lm_templates.md documents. Qwen3-0.6B as gemma-4-conflict.litertlm must select its declared Qwen3 family (https://github.com/leehack/llamadart/issues/2647), so removing the Gemma 4 filename veto fails the case. It does not load a Gemma 2, 3 or 3n filename over a declared Gemma 4 bundle and does not check strict responseFormat admission. Local-only litert_lm_renamed_gemma4_e2e_test.dart and the host protobuf and service tests remain. LiteRT-LM Web uses filename matching only and is refused by these profiles. Mapping is not qualification of another bundle, accelerator or host."
     }
   ],
   "mappings": [
@@ -650,7 +650,11 @@
       "surfaces": [
         "matrix:LiteRT-LM bundle model-type routing"
       ],
-      "pack": "litert_bundle_routing"
+      "exemption": {
+        "id": "litert-bundle-model-type-routing",
+        "issue": "https://github.com/leehack/llamadart/issues/1196",
+        "reason": "Host protobuf and service tests (litert_lm_bundle_template_test.dart and litert_lm_service_test.dart) cover declared bundle families for renamed bundles (#2613, #2641) and precedence over conflicting Gemma 4 filenames (#2647, #2650). The litert_bundle_routing pack (R02.bundle_model_type_routing) observes the family the engine selects and the output for three locked-bundle trials: declared Gemma 4 under a generic filename, a Qwen3 filename kept over a declared Gemma 4 bundle, and a Gemma 4 filename that yields to a declared Qwen3 bundle. It does not load a Gemma 2, 3 or 3n filename over a declared Gemma 4 bundle and does not check strict responseFormat admission, so the row stays open. Local-only litert_lm_renamed_gemma4_e2e_test.dart and litert_lm_renamed_qwen3_e2e_test.dart exercise real renamed bundles. LiteRT-LM Web uses filename matching only."
+      }
     },
     {
       "surfaces": [

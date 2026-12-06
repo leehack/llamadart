@@ -30,6 +30,24 @@ _Reply _reply(String name, bool thinking) {
 }
 
 bool _gemmaRun = false;
+Map<String, String> _routed = const {};
+
+const _gemma4Template = 'fake Gemma 4 bundle template';
+
+Map<String, String> _family(String name) {
+  final gemma4 =
+      _routed[name] == 'gemma4' ||
+      (_routed[name] == null && name == 'download.litertlm' && _gemmaRun);
+  return gemma4
+      ? {
+          'tokenizer.ggml.eos_token': '<turn|>',
+          'tokenizer.chat_template': _gemma4Template,
+        }
+      : {
+          'tokenizer.ggml.eos_token': '<|im_end|>',
+          'tokenizer.chat_template': liteRtLmQwen3ChatTemplate,
+        };
+}
 
 class _RoutingEngine extends RecordingCpuEngine {
   _RoutingEngine(
@@ -51,6 +69,10 @@ class _RoutingEngine extends RecordingCpuEngine {
 
   @override
   void cancelGeneration() => cancelled = true;
+
+  @override
+  Future<Map<String, String>> getMetadata() async =>
+      _family(path.split('/').last);
 
   @override
   Future<void> setModel(
@@ -167,8 +189,10 @@ class _Harness {
   Future<List<Map<String, dynamic>>> run(
     String profileId, {
     bool workspace = true,
+    Map<String, String> routed = const {},
   }) async {
     _gemmaRun = profileId == _gemma4;
+    _routed = routed;
     final profile = readProfile(profileId);
     final events = <Map<String, dynamic>>[];
     await ValidationRunner(
@@ -617,6 +641,21 @@ void main() {
         'chat_template_sha256',
         trial['chat_template_sha256'] == null ? 'a' * 64 : null,
       ),
+      'routed eos token': (trial) => set(
+        trial,
+        'routed_eos_token',
+        trial['routed_eos_token'] == '<turn|>' ? '<|im_end|>' : '<turn|>',
+      ),
+      'routed eos token missing': (trial) =>
+          set(trial, 'routed_eos_token', null),
+      'routed template missing': (trial) =>
+          set(trial, 'routed_template_sha256', null),
+      'routed template wrong': (trial) =>
+          trial['routed_template_sha256'] ==
+              litertQwen3ThinkingSwitchFixture['template_sha256'] &&
+          set(trial, 'routed_template_sha256', '0' * 64),
+      'routed template malformed': (trial) =>
+          set(trial, 'routed_template_sha256', 'A' * 64),
       'template hash malformed': (trial) =>
           trial['chat_template_sha256'] != null &&
           set(trial, 'chat_template_sha256', 'A' * 64),
@@ -834,6 +873,13 @@ void main() {
       ]);
     });
 
+    test('the routing fixtures pin one Qwen3 template digest', () {
+      expect(
+        litertBundleRoutingFixture['qwen3_template_sha256'],
+        litertQwen3ThinkingSwitchFixture['template_sha256'],
+      );
+    });
+
     test('R01 rejects override trials that used different templates', () {
       final problems = problemsAfter(_qwen3, (events) {
         final trials =
@@ -841,6 +887,49 @@ void main() {
         (trials[2] as Map)['chat_template_sha256'] = 'b' * 64;
       });
       expect(problems, contains('$_message: R01.renamed_qwen3_thinking'));
+    });
+
+    group('routing observations', () {
+      Future<void> expectRouteFails(
+        String profile,
+        String id,
+        Map<String, String> routed,
+      ) async {
+        final events = await _Harness().run(profile, routed: routed);
+        expect(caseRecord(events, id)['status'], 'FAIL');
+        final forged = _copy(events);
+        caseRecord(forged, id)['status'] = 'PASS';
+        expect(importEvents(forged).problems, contains('$_message: $id'));
+        for (final other in events.where(
+          (e) => e['type'] == 'case' && e['case_id'] != id,
+        )) {
+          expect(other['status'], 'PASS', reason: '${other['case_id']}');
+        }
+      }
+
+      test('R02 fails when a vetoed Gemma 4 filename routes as Gemma 4', () {
+        return expectRouteFails(_qwen3, 'R02.bundle_model_type_routing', {
+          'gemma-4-conflict.litertlm': 'gemma4',
+        });
+      });
+
+      test('R02 fails when a Gemma 4 filename route replaces a Qwen3 one', () {
+        return expectRouteFails(_gemma4, 'R02.bundle_model_type_routing', {
+          'Qwen3-0.6B-conflict.litertlm': 'gemma4',
+        });
+      });
+
+      test('R02 fails when a declared Gemma 4 bundle selects Qwen3', () {
+        return expectRouteFails(_gemma4, 'R02.bundle_model_type_routing', {
+          'download.litertlm': 'qwen3',
+        });
+      });
+
+      test('R01 fails when the renamed Qwen3 bundle routes as Gemma 4', () {
+        return expectRouteFails(_qwen3, 'R01.renamed_qwen3_thinking', {
+          'download.litertlm': 'gemma4',
+        });
+      });
     });
 
     test('Gemma 4 evidence cannot pass as a Qwen3 profile', () {

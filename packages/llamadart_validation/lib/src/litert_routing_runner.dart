@@ -55,6 +55,8 @@ mixin _PublicLiteRtRoutingValidation implements LiteRtRoutingValidationEngine {
           cacheDir: cacheDirectory,
         ),
       );
+      final metadata = await llama.getMetadata();
+      final routedTemplate = metadata['tokenizer.chat_template'];
       final completion = await llama
           .create(
             [LlamaChatMessage.fromText(role: LlamaChatRole.user, text: prompt)],
@@ -68,6 +70,10 @@ mixin _PublicLiteRtRoutingValidation implements LiteRtRoutingValidationEngine {
           )
           .collect();
       return {
+        'routed_eos_token': metadata['tokenizer.ggml.eos_token'],
+        'routed_template_sha256': routedTemplate == null
+            ? null
+            : sha256.convert(utf8.encode(routedTemplate)).toString(),
         'backend_name': await llama.getBackendName(),
         'ready': llama.isReady,
         'finish_reason': completion.finishReason?.wireValue,

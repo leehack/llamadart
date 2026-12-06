@@ -1607,13 +1607,15 @@ const litertQwen3ThinkingSwitchFixture = <String, Object>{
   'alias': 'download.litertlm',
   'template_sha256':
       '0fbe9462e1efb65c3da12ff86266009baa149262cf14283173eadd2e51cb75c3',
+  'eos_token': '<|im_end|>',
   'prompt': 'What is 3 + 4? Reply with only the number.',
   'answer_pattern': r'^(?:3 \+ 4 = )?7[.!]?$',
   'max_tokens': 512,
   'case_timeout_ms': litertRoutingCaseTimeoutMs,
 };
 
-/// Filenames and prompts of the bundle model-type routing trials.
+/// Filenames, prompts and selected-family observations of the bundle
+/// model-type routing trials.
 const litertBundleRoutingFixture = <String, Object>{
   'generic_alias': 'download.litertlm',
   'filename_alias': 'Qwen3-0.6B-conflict.litertlm',
@@ -1622,6 +1624,10 @@ const litertBundleRoutingFixture = <String, Object>{
   'gemma_answer': '4',
   'qwen3_prompt': 'What is 3 + 4? Reply with only the number.',
   'qwen3_answer_pattern': r'^(?:3 \+ 4 = )?7[.!]?$',
+  'qwen3_eos_token': '<|im_end|>',
+  'qwen3_template_sha256':
+      '0fbe9462e1efb65c3da12ff86266009baa149262cf14283173eadd2e51cb75c3',
+  'gemma4_eos_token': '<turn|>',
   'max_tokens': 512,
   'case_timeout_ms': litertRoutingCaseTimeoutMs,
 };

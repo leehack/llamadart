@@ -436,7 +436,7 @@ void main() {
     );
   });
 
-  test('LiteRT-LM routing rows map R02 and keep the Qwen3 switch open', () {
+  test('LiteRT-LM routing packs leave both #1196 rows open', () {
     final data = registry();
     final packs = (data['packs'] as List).cast<Map>();
     final qwen3 = packs.singleWhere(
@@ -471,9 +471,26 @@ void main() {
         contains('litert_lm_renamed_qwen3_e2e_test.dart'),
       ),
     );
+    final routingExemption = exemptionFor(
+      'matrix:LiteRT-LM bundle model-type routing',
+    );
+    expect(routingExemption['id'], 'litert-bundle-model-type-routing');
     expect(
-      packFor('matrix:LiteRT-LM bundle model-type routing'),
-      'litert_bundle_routing',
+      routingExemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1196',
+    );
+    expect(
+      routingExemption['reason'],
+      allOf([
+        contains('#2613'),
+        contains('#2641'),
+        contains('#2647'),
+        contains('#2650'),
+        contains('R02.bundle_model_type_routing'),
+        contains('Gemma 2, 3 or 3n filename'),
+        contains('strict responseFormat admission'),
+        contains('LiteRT-LM Web uses filename matching only'),
+      ]),
     );
     for (final pack in [qwen3, routing]) {
       expect(pack['notes'], contains('Catalog 27'), reason: '${pack['id']}');
@@ -491,6 +508,8 @@ void main() {
       allOf(
         contains('https://github.com/leehack/llamadart/issues/2613'),
         contains('https://github.com/leehack/llamadart/issues/2647'),
+        contains('removing the Gemma 4 filename veto fails the case'),
+        contains('does not check strict responseFormat admission'),
         contains('LiteRT-LM Web uses filename matching only'),
         contains('is refused by these profiles'),
         contains('litert_lm_renamed_gemma4_e2e_test.dart'),
@@ -501,8 +520,13 @@ void main() {
         if (mapping['exemption'] case final Map exemption)
           exemption['id'] as String,
     };
-    expect(exemptions, contains('litert-qwen3-thinking-switch'));
-    expect(exemptions, isNot(contains('litert-bundle-model-type-routing')));
+    expect(
+      exemptions,
+      containsAll([
+        'litert-qwen3-thinking-switch',
+        'litert-bundle-model-type-routing',
+      ]),
+    );
   });
 
   test('tracks image memory estimator and typed refusal', () {
