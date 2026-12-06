@@ -25,7 +25,9 @@ settles. A missing bridge global is expected before an app's lazy
 It reports adapter and shared Wasm memory prerequisites, static bridge flags,
 fixed remediation hints, and URL override presence. An adapter request that
 times out is reported as `adapter: error`. Use `jsonEncode` with
-`toJson()` for schema 1. Loaded bridge version and memory mode are unknown.
+`toJson()` for schema 1. `loadedVersion` reads the bridge's static `version`
+(`unknown` for a bridge older than `v0.1.97+` or a malformed value); compare it with
+`expectedReleaseTag` to spot a stale deployment. Memory mode is unknown.
 Core startup, served files, LiteRT-LM Web and inference remain unchecked.
 
 ```dart
