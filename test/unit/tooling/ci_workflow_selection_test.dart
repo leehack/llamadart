@@ -204,6 +204,20 @@ void main() {
     });
   }
 
+  test('native release digests checks OpenVINO inventory and name changes', () {
+    final trigger = readWorkflow('native_release_digests')['on'] as Map;
+    for (final event in ['pull_request', 'push']) {
+      expect(
+        trigger[event]['paths'],
+        containsAll([
+          'lib/src/hook/openvino_sidecar_manifest.dart',
+          'lib/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart',
+          'test/support/openvino_sidecar_fixture.dart',
+        ]),
+      );
+    }
+  });
+
   test('validation bundles run for main and patch branch pushes and PRs', () {
     const branches = ['main', 'release/[0-9]+.[0-9]+.x'];
     final trigger = readWorkflow('validation_bundles')['on'] as Map;

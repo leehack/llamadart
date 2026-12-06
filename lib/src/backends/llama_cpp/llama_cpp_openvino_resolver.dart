@@ -153,7 +153,7 @@ final class LlamaCppOpenVinoResolver {
           'The OpenVINO runtime returned no device handle.',
         );
       }
-      final detail = _safeDetail(status, result.detail);
+      final detail = openVinoSafeDetail(status, result.detail);
       return (
         report: LlamaCppOpenVinoReport(
           status: status,
@@ -312,7 +312,8 @@ final _deviceDescription = RegExp(
 String? _safeText(String value, RegExp pattern) =>
     pattern.stringMatch(value) == value ? value : null;
 
-String? _safeDetail(LlamaCppOpenVinoStatus status, String detail) {
+/// Returns only diagnostic details safe to forward from the native loader.
+String? openVinoSafeDetail(LlamaCppOpenVinoStatus status, String detail) {
   if (status == LlamaCppOpenVinoStatus.invalidSetting) {
     return _safeText(detail, _setting);
   }

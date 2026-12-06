@@ -86,11 +86,11 @@ const Map<String, String> _ciToolFiles = {
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
   'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
   'tool/native/sync_native_release_pins.py':
-      '.md | CHANGELOG | README | find | git archive | git show | website/ @75e9619a',
+      '.md | CHANGELOG | README | find | git archive | git show | website/ @562cf726',
   'tool/native/test_native_header_archive.py': 'copytree | listdir @e67f9a50',
   'tool/native/test_sync_native_headers_and_bindings.py': 'glob @5c5c2a7e',
   'tool/native/test_sync_native_release_pins.py':
-      '.md | CHANGELOG | README | copytree | find | glob | listdir | website/ @c7ae5b0a',
+      '.md | CHANGELOG | README | copytree | find | git archive | glob | listdir | website/ @614dc5c1',
   'tool/native/test_sync_stable_diffusion_bindings.py':
       'glob | listdir @91842abd',
   'tool/prepare_workspace.dart': 'listSync @df152aa5',
@@ -120,6 +120,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/run_local_e2e.dart': '.md @143dd73f',
   'tool/testing/test_matrix.dart':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbfe0498',
+  'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
@@ -152,7 +153,7 @@ const Map<String, String> _releaseToolFiles = {
 
 const Map<String, String> _pinTableFiles = {
   'tool/native/sync_native_release_pins.py':
-      '.md | CHANGELOG | README | find | git archive | git show | website/ @75e9619a',
+      '.md | CHANGELOG | README | find | git archive | git show | website/ @562cf726',
 };
 
 /// Non-suite files that many suites reach and whose tokens are not reads. A
@@ -420,8 +421,12 @@ const Map<String, Exemption> suiteExemptions = {
     gate: null,
   ),
   'test/unit/tooling/check_native_release_digests_test.dart': (
-    reason: _pinTables,
-    evidence: {..._pinTableFiles},
+    reason:
+        'Uses the native pin tables and generates OpenVINO notice entries in memory.',
+    evidence: {
+      ..._pinTableFiles,
+      'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
+    },
     gate: null,
   ),
   'test/unit/tooling/check_platform_boundaries_test.dart': (

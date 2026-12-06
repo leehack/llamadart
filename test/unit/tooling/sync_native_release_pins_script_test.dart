@@ -211,6 +211,7 @@ else:
       'sync_native_release_pins_',
     );
     addTearDown(() => root.delete(recursive: true));
+    await _initGitFixture(root);
 
     final pinsFile = File(path.join(root.path, _pinsPath));
     await pinsFile.parent.create(recursive: true);
@@ -2013,6 +2014,7 @@ print("parent exited after spawning child", flush=True)
 
 Future<_LlamaSyncSetup> _writeLlamaOnlyRepo(String currentTag) async {
   final root = await Directory.systemTemp.createTemp('native_semver_sync_');
+  await _initGitFixture(root);
   final pinsFile = File(path.join(root.path, _pinsPath));
   await pinsFile.parent.create(recursive: true);
   await pinsFile.writeAsString('''
@@ -2036,6 +2038,14 @@ ${_llamaCppAppleCompanionPins()}''');
   );
   await _writeProjectDocs(root);
   return _LlamaSyncSetup(root, releaseDir);
+}
+
+Future<void> _initGitFixture(Directory root) async {
+  final result = await Process.run('git', [
+    'init',
+    '--quiet',
+  ], workingDirectory: root.path);
+  expect(result.exitCode, 0, reason: '${result.stderr}');
 }
 
 Future<ProcessResult> _runLlamaSync(

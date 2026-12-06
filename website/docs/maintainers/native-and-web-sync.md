@@ -91,7 +91,10 @@ native hook pins, updates companion package SPM pins, refreshes current
 README/website native pin docs, and opens a PR. It does not bump companion
 package versions by default. Use the sync script's explicit
 `--bump-companion-versions` option only when the same change intentionally
-prepares companion package releases. The `native_tag` input controls the
+prepares companion package releases. For a moved llama.cpp SwiftPM pin, sync
+chooses the next patch above both the checkout's companion version and its
+package release tags on the same minor, including tags from release branches.
+Run `git fetch --tags` before syncing locally. The `native_tag` input controls the
 `llamadart-native` release. Stable distribution tags use strict
 `vMAJOR.MINOR.PATCH`; historical/nightly artifacts remain consumable through an
 explicit `bNNNN` tag. New nightly wrapper releases use `bNNNN-N`; existing
@@ -270,9 +273,13 @@ workflow. It compares `llamaCppBundleSha256` and `stableDiffusionBundleSpecs`
 with their pinned releases' `SHA256SUMS`, and `liteRtLmBundleSpecs` with the
 pinned LiteRT-LM release's GitHub asset digests, since that release's
 `SHA256SUMS` lists only the extracted libraries. That catches a manual edit or
-conflict resolution that left stale digests. Run it locally with
+conflict resolution that left stale digests. The workflow also verifies the
+pinned Linux x64 OpenVINO sidecar archive by SHA-256 and compares its versioned
+library name with the hook inventory, loader diagnostics, and test fixture.
+Run it locally with
 `dart run tool/testing/check_native_release_digests.dart`; set `GH_TOKEN` if
-the unauthenticated GitHub API rate limit is exhausted.
+the unauthenticated GitHub API rate limit is exhausted. Use `--openvino-archive`
+to check a local copy of the pinned archive.
 Re-syncing the exact current tag remains idempotent for recovery and validation;
 the owning native release workflow is responsible for rejecting publication
 collisions.

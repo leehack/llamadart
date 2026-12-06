@@ -4610,6 +4610,9 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.repo_root = self.root / "repo"
+        subprocess.run(
+            ["git", "init", "-q", "-b", "main", str(self.repo_root)], check=True
+        )
         for relative in (
             "lib/src/hook/native_release_pins.dart",
             "CHANGELOG.md",
@@ -4830,6 +4833,56 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         build = int(current.rsplit("-", 1)[1]) if "-" in current else 0
         return f"{upstream}-{build + 1}"
 
+    def test_pin_move_skips_companion_patches_from_release_branches(self) -> None:
+        def git(*args: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(self.repo_root), *args],
+                check=True,
+                capture_output=True,
+                env={
+                    **os.environ,
+                    "GIT_AUTHOR_NAME": "Release fixture",
+                    "GIT_AUTHOR_EMAIL": "fixture@example.com",
+                    "GIT_COMMITTER_NAME": "Release fixture",
+                    "GIT_COMMITTER_EMAIL": "fixture@example.com",
+                },
+            )
+
+        for extra in ((), ("--bump-companion-versions",)):
+            with self.subTest(extra=extra):
+                self.make_repo()
+                pubspec = self.repo_root / self.COMPANION / "pubspec.yaml"
+                pubspec_text = pins.replace_pubspec_version(
+                    pubspec.read_text(encoding="utf-8"), "0.25.0", pubspec
+                )
+                pubspec.write_text(pubspec_text, encoding="utf-8")
+                git("add", ".")
+                git("commit", "-qm", "Main companion source")
+                git("switch", "-qc", "release/0.25.x")
+                for version in ("0.25.1", "0.25.9", "0.25.10"):
+                    pubspec.write_text(
+                        pins.replace_pubspec_version(pubspec_text, version, pubspec),
+                        encoding="utf-8",
+                    )
+                    git("commit", "-qam", f"Release companion {version}")
+                    git("tag", f"llamadart_llama_cpp_flutter-v{version}")
+                git("switch", "-q", "main")
+                git("tag", "llamadart_llama_cpp_flutter-v0.24.90")
+                git("tag", "llamadart_litert_lm_flutter-v0.25.90")
+                result = self.run_sync(self.next_wrapper_tag(), *extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    re.search(
+                        r"const llamaCppAppleCompanionVersion = '([^']+)';",
+                        self.pins.read_text(encoding="utf-8"),
+                    ).group(1),
+                    "0.25.11",
+                )
+                self.assertIn(
+                    f"version: {'0.25.11' if extra else '0.25.0'}\n",
+                    pubspec.read_text(encoding="utf-8"),
+                )
+
     @staticmethod
     def cuda_sidecar(tag: str, **fields: str) -> dict:
         return {
@@ -4990,6 +5043,28 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ReleaseError, "Malformed Apple llama.cpp checksum contract"):
                     pins.refresh_llama_cpp_apple_checksum(malformed, "v1.0.0", "a" * 64)
+
+    def test_generated_apple_checksums_follow_the_dart_formatter(self) -> None:
+        if shutil.which("dart") is None:
+            self.skipTest("Dart SDK is unavailable")
+        original, _ = pins.clear_compatible_apple_companion_tags(
+            self.pins.read_text(encoding="utf-8")
+        )
+        for tag in ("v1.1.1", "v1.1.1-1"):
+            with self.subTest(tag=tag):
+                generated = self.root / "generated_native_release_pins.dart"
+                generated.write_text(
+                    "// @dart = 3.10\n"
+                    + pins.refresh_llama_cpp_apple_checksum(original, tag, "a" * 64),
+                    encoding="utf-8",
+                )
+                result = subprocess.run(
+                    ["dart", "format", "--output=none", "--set-exit-if-changed", str(generated)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_clear_reports_every_listed_tag_and_requires_the_constant(self) -> None:
         text = self.pins.read_text(encoding="utf-8")
