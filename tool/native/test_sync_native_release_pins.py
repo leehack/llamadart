@@ -4991,6 +4991,28 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseError, "Malformed Apple llama.cpp checksum contract"):
                     pins.refresh_llama_cpp_apple_checksum(malformed, "v1.0.0", "a" * 64)
 
+    def test_generated_apple_checksums_follow_the_dart_formatter(self) -> None:
+        if shutil.which("dart") is None:
+            self.skipTest("Dart SDK is unavailable")
+        original, _ = pins.clear_compatible_apple_companion_tags(
+            self.pins.read_text(encoding="utf-8")
+        )
+        for tag in ("v1.1.1", "v1.1.1-1"):
+            with self.subTest(tag=tag):
+                generated = self.root / "generated_native_release_pins.dart"
+                generated.write_text(
+                    "// @dart = 3.10\n"
+                    + pins.refresh_llama_cpp_apple_checksum(original, tag, "a" * 64),
+                    encoding="utf-8",
+                )
+                result = subprocess.run(
+                    ["dart", "format", "--output=none", "--set-exit-if-changed", str(generated)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_clear_reports_every_listed_tag_and_requires_the_constant(self) -> None:
         text = self.pins.read_text(encoding="utf-8")
         cleared_text, cleared = pins.clear_compatible_apple_companion_tags(text)

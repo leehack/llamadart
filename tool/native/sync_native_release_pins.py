@@ -3509,9 +3509,14 @@ def refresh_llama_cpp_apple_checksum(source: str, tag: str, checksum: str) -> st
             raise ReleaseError("Same-tag Apple llama.cpp checksum changed; requalify the contract")
         return source
     checksums[tag] = checksum
-    rendered = "\n" + "".join(
-        f"  '{key}':\n      '{value}',\n" for key, value in checksums.items()
-    )
+    lines = [""]
+    for key, value in checksums.items():
+        entry = f"  '{key}': '{value}',"
+        if len(entry) <= 80:
+            lines.append(entry)
+        else:
+            lines.extend((f"  '{key}':", f"      '{value}',"))
+    rendered = "\n".join(lines) + "\n"
     return source[:match.start(1)] + rendered + source[match.end(1):]
 
 
