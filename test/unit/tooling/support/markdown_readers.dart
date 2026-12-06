@@ -133,6 +133,7 @@ class MarkdownReaders {
     required this.files,
     this.root = '.',
     this.packageRoots = const {},
+    this.evidenceTables = const {},
   }) {
     for (final file in files) {
       (_byBasename[p.posix.basename(file)] ??= []).add(file);
@@ -150,6 +151,11 @@ class MarkdownReaders {
 
   /// Workspace packages: name -> its `lib` directory.
   final Map<String, String> packageRoots;
+
+  /// Files whose literals record the tokens and paths of other files.
+  /// Discovery follows only their directives and records unhandled URIs as
+  /// evidence.
+  final Set<String> evidenceTables;
   final Map<String, List<String>> _byBasename = {};
   final Map<String, List<String>> _byDir = {};
   final Set<String> _dirs = {};
@@ -188,6 +194,10 @@ class MarkdownReaders {
       ).readAsStringSync().replaceAll(_commentLine, '');
     } on FileSystemException {
       info.tokens.add('unreadable');
+      return info;
+    }
+    if (evidenceTables.contains(path)) {
+      _addDartEdges(path, code, info, table: true);
       return info;
     }
     final constructed = StringBuffer();
@@ -240,24 +250,28 @@ class MarkdownReaders {
     return info;
   }
 
-  void _addDartEdges(String path, String code, _FileInfo info) {
+  /// Follows the directives of [path]. In an evidence table ([table]) a URI
+  /// discovery does not follow becomes an `imports` token.
+  void _addDartEdges(
+    String path,
+    String code,
+    _FileInfo info, {
+    bool table = false,
+  }) {
     for (final match in _directive.allMatches(code)) {
       for (final quoted in _quoted.allMatches(match.group(1)!)) {
         final uri = quoted.group(1)!;
-        if (uri.startsWith('dart:')) continue;
-        String local;
+        String? local;
         if (uri.startsWith('package:')) {
           final slash = uri.indexOf('/');
-          if (slash < 0) continue;
-          final lib = packageRoots[uri.substring(8, slash)];
-          if (lib == null) continue;
-          local = p.posix.join(lib, uri.substring(slash + 1));
-        } else if (uri.endsWith('.dart')) {
+          final lib = slash < 0 ? null : packageRoots[uri.substring(8, slash)];
+          if (lib != null) local = p.posix.join(lib, uri.substring(slash + 1));
+        } else if (!uri.startsWith('dart:') && uri.endsWith('.dart')) {
           local = p.posix.normalize(p.posix.join(p.posix.dirname(path), uri));
-        } else {
-          continue;
         }
-        if (files.contains(local)) {
+        if (local == null) {
+          if (table) info.tokens.add('imports $uri');
+        } else if (files.contains(local)) {
           info.edges.add(local);
         } else {
           info.tokens.add('unresolved $uri');
@@ -446,6 +460,10 @@ List<String> readerProblems({
       );
     }
     validHelpers.add(path);
+  }
+
+  for (final table in readers.evidenceTables.difference(readers.files)) {
+    problems.add('evidence table $table: no such file; remove the entry');
   }
 
   final reachedHelpers = <String>{};

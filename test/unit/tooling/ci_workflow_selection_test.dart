@@ -1082,6 +1082,22 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
         'NEEDS': r'${{ toJSON(needs) }}',
       });
       final consumers = {for (final e in shards.entries) e.value: e.key};
+      expect(
+        jobs['changes']['outputs']['markdown-free'],
+        r'${{ steps.select.outputs.markdown-free }}',
+      );
+      final markdownFree = jobs['markdown-free-tests'] as Map;
+      expect(markdownFree['needs'], 'changes');
+      expect(
+        markdownFree['if'],
+        "needs.changes.outputs.markdown-free == 'true'",
+      );
+      expect(markdownFree.containsKey('continue-on-error'), isFalse);
+      expect(plan['markdown-free'], isTrue);
+      final pullRequestPlan = await selected([
+        'lib/llamadart.dart',
+      ], pullRequest: true);
+      expect(pullRequestPlan['markdown-free'], isFalse);
       // The companion job hosts other macOS steps; see the test of its wiring.
       for (final name in planned.difference({'companion-packages'})) {
         expect(

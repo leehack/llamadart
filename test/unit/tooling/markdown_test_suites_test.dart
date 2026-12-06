@@ -3,6 +3,8 @@ library;
 
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -12,6 +14,8 @@ import 'support/markdown_reader_exemptions.dart';
 import 'support/markdown_readers.dart';
 
 const String _inventoryPath = 'tool/ci/markdown_test_suites.txt';
+const String _exemptionsPath =
+    'test/unit/tooling/support/markdown_reader_exemptions.dart';
 const _templateSetupAction = './.github/actions/prepare-llama-cpp-templates';
 const _templateCachePath = '.dart_tool/llama_cpp_templates';
 const _templateRefPath = 'tool/testing/llama_cpp_templates.ref';
@@ -59,7 +63,7 @@ void expectMarkdownFreeJob(Map job, Map linuxVm) {
     r'Markdown-Free Tests (${{ matrix.shard }}/${{ strategy.job-total }})',
   );
   expect(job['needs'], 'changes');
-  expect(job['if'], "needs.changes.outputs.test-linux-coverage == 'true'");
+  expect(job['if'], "needs.changes.outputs.markdown-free == 'true'");
   expect(job['runs-on'], 'ubuntu-latest');
   expect(job['timeout-minutes'], 30);
   expect(job['continue-on-error'], anyOf(isNull, isFalse));
@@ -221,10 +225,12 @@ class _Tree {
 
   MarkdownReaders readers({
     Map<String, String> packageRoots = const {'llamadart': 'lib'},
+    Set<String> tables = const {},
   }) => MarkdownReaders(
     files: files,
     root: root.path,
     packageRoots: packageRoots,
+    evidenceTables: tables,
   );
 
   List<String> problems({
@@ -232,8 +238,9 @@ class _Tree {
     Map<String, Exemption> suites = const {},
     Map<String, Exemption> helpers = const {},
     Map<String, String> packageRoots = const {'llamadart': 'lib'},
+    Set<String> tables = const {},
   }) => readerProblems(
-    readers: readers(packageRoots: packageRoots),
+    readers: readers(packageRoots: packageRoots, tables: tables),
     inventory: inventory,
     suiteExemptions: suites,
     helperExemptions: helpers,
@@ -255,6 +262,28 @@ _Tree _tree() {
   final tree = _Tree();
   addTearDown(tree.close);
   return tree;
+}
+
+List<String> _evidenceTableDeclarationProblems(String path, String source) {
+  final parsed = parseString(content: source, throwIfDiagnostics: false);
+  final problems = [
+    for (final error in parsed.errors) 'evidence table $path: ${error.message}',
+  ];
+  for (final declaration in parsed.unit.declarations) {
+    final allowed = switch (declaration) {
+      FunctionTypeAlias() || GenericTypeAlias() => true,
+      TopLevelVariableDeclaration(:final variables) => variables.isConst,
+      _ => false,
+    };
+    if (!allowed) {
+      final line = parsed.lineInfo.getLocation(declaration.offset).lineNumber;
+      problems.add(
+        'evidence table $path:$line: only directives, typedefs and '
+        'top-level const variables are allowed',
+      );
+    }
+  }
+  return problems;
 }
 
 void main() {
@@ -498,6 +527,24 @@ void main() {
     }
   });
 
+  test('the Markdown-free contract rejects any other selection output', () {
+    final workflow =
+        loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+    final jobs = workflow['jobs'] as Map;
+    final job = jobs['markdown-free-tests'] as Map;
+    final linuxVm = jobs['test-linux-vm'] as Map;
+    for (final condition in [
+      "needs.changes.outputs.test-linux-coverage == 'true'",
+      null,
+    ]) {
+      expect(
+        () => expectMarkdownFreeJob({...job, 'if': condition}, linuxVm),
+        throwsA(isA<TestFailure>()),
+        reason: '$condition',
+      );
+    }
+  });
+
   test(
     'the Markdown-free job contract rejects broken fixture setup and passes',
     () {
@@ -569,14 +616,43 @@ void main() {
     );
   });
 
+  test('every evidence table is a Markdown-free guard input', () {
+    final lines = File('tool/ci/select_jobs.py').readAsLinesSync();
+    final start = lines.indexOf('MARKDOWN_FREE_INPUTS = (');
+    final inputs = lines
+        .sublist(start + 1, lines.indexOf(')', start))
+        .map((line) => line.trim());
+    expect(const {...evidenceTables}, contains(_exemptionsPath));
+    expect(
+      inputs,
+      containsAll([for (final table in evidenceTables) "'$table',"]),
+    );
+  });
+
   test(
     'every suite that may read Markdown is listed or exempt with evidence',
     () {
       final files = repositoryFiles();
+      expect(
+        _evidenceTableDeclarationProblems(
+          _exemptionsPath,
+          File(_exemptionsPath).readAsStringSync(),
+        ),
+        isEmpty,
+      );
+      expect([
+        for (final table in evidenceTables)
+          if (table != _exemptionsPath && files.contains(table))
+            ..._evidenceTableDeclarationProblems(
+              table,
+              File(table).readAsStringSync(),
+            ),
+      ], isEmpty);
       final problems = readerProblems(
         readers: MarkdownReaders(
           files: files,
           packageRoots: workspacePackageRoots(files),
+          evidenceTables: evidenceTables,
         ),
         inventory: inventory.toSet(),
         suiteExemptions: suiteExemptions,
@@ -1108,6 +1184,110 @@ void main() {
         ),
         [contains('not a root test suite')],
       );
+    });
+
+    group('evidence tables', () {
+      const table = 'test/support/table.dart';
+      const engine = 'test/support/engine.dart';
+      const selector = 'tool/select.py';
+      const recorded = 'tool/recorded.py';
+
+      test('allow only directives, typedefs and const variables', () {
+        expect(
+          _evidenceTableDeclarationProblems(
+            table,
+            'import "engine.dart";\n'
+            'typedef Evidence = ({String path});\n'
+            'const Evidence evidence = (path: "README.md");',
+          ),
+          isEmpty,
+        );
+        for (final source in [
+          "final x = MarkdownReaders(files: {'README.md'}).tokensOf('README.md');",
+          'var value = 1;',
+          'late final int value;',
+          'void read() {}',
+          'int get value => 1;',
+          'class Table { int get value => 1; }',
+          'class Table = Base with Mixin;',
+          'mixin Table {}',
+          'enum Table { value }',
+          'extension Table on int {}',
+          'extension type Table(int value) {}',
+        ]) {
+          expect(_evidenceTableDeclarationProblems(table, source), [
+            'evidence table $table:1: only directives, typedefs and '
+                'top-level const variables are allowed',
+          ], reason: source);
+        }
+        expect(
+          _evidenceTableDeclarationProblems(table, 'const value = ;'),
+          isNotEmpty,
+        );
+      });
+
+      _Tree tableTree({String imports = ''}) => _tree()
+        ..write(suite, "void main() { run('$selector'); }")
+        ..write(selector, "INPUTS = ('$table',)")
+        ..write(
+          table,
+          "import 'engine.dart';\n$imports"
+          "const evidence = {'$recorded': '.md | README @00000000'};",
+        )
+        ..write(engine, "import 'dart:io';\nfinal a = File('NOTES.md');")
+        ..write(recorded, "open('README.md')");
+
+      test('are followed through their directives only', () {
+        final tree = tableTree();
+        expect(tree.readers().reach(suite).recorded.keys, {
+          table,
+          engine,
+          recorded,
+        });
+        final reach = tree.readers(tables: {table}).reach(suite);
+        expect(reach.recorded.keys, {engine});
+        expect(reach.files, containsAll([table, engine]));
+        expect(reach.files, isNot(contains(recorded)));
+        expect(
+          tree.problems(
+            tables: {table},
+            suites: {suite: _exempt(reach.recorded)},
+          ),
+          isEmpty,
+        );
+      });
+
+      for (final uri in [
+        'dart:io',
+        'package:file/local.dart',
+        'package:llamadart/missing.dart',
+      ]) {
+        test('report an import of $uri that discovery cannot follow', () {
+          final checked = tableTree();
+          final evidence = checked.readers(tables: {table}).reach(suite);
+          final tree = tableTree(imports: "import '$uri';\n");
+          expect(
+            tree.problems(
+              tables: {table},
+              suites: {suite: _exempt(evidence.recorded)},
+            ),
+            [
+              allOf(
+                contains('evidence changed'),
+                contains('$table: '),
+                contains(uri),
+              ),
+            ],
+          );
+        });
+      }
+
+      test('report a table that is not a file', () {
+        expect(
+          tableTree().problems(inventory: {suite}, tables: {'gone.dart'}),
+          [contains('evidence table gone.dart: no such file')],
+        );
+      });
     });
 
     test('compares the recorded tokens, not only their presence', () {
