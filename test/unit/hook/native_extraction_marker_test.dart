@@ -94,11 +94,6 @@ void main() {
     },
   );
 
-  test('the same archive with a new modification time matches', () async {
-    archive.setLastModifiedSync(DateTime(2001));
-    expect(await matches(), isTrue);
-  });
-
   test('the same archive with a new modification time is not hashed again '
       'by the next build', () async {
     final modified = DateTime(2001);

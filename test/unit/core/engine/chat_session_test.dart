@@ -351,6 +351,29 @@ void main() {
   });
 
   group('ChatSession Mock Tests', () {
+    test('history cannot be modified through its getter', () {
+      expect(session.history, isEmpty);
+      expect(session.systemPrompt, isNull);
+      expect(
+        () => session.history.add(_text(LlamaChatRole.user, 'Hi')),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('reset always clears history and can clear the system prompt', () {
+      session.systemPrompt = 'Be brief.';
+      final message = _text(LlamaChatRole.user, 'Hi');
+      session.addMessage(message);
+      session.reset();
+      expect(session.history, isEmpty);
+      expect(session.systemPrompt, 'Be brief.');
+
+      session.addMessage(message);
+      session.reset(keepSystemPrompt: false);
+      expect(session.history, isEmpty);
+      expect(session.systemPrompt, isNull);
+    });
+
     test('onMessageAdded callback', () async {
       final added = <LlamaChatMessage>[];
       backend.queueResponse('Resp');
@@ -1051,6 +1074,7 @@ Return each call in <tool_call></tool_call> tags.<|im_end|>
     });
 
     test('send returns the reply and records both turns', () async {
+      session.systemPrompt = 'Be brief.';
       backend.queueResponse('<think>\nPlan.\n</think>\n\nSure.');
 
       final reply = await session.send('Hi');

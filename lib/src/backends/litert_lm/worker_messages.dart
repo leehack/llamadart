@@ -6,6 +6,7 @@ import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/inference/generation_params.dart';
+import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/tool_choice.dart';
 import '../backend.dart';
@@ -611,9 +612,13 @@ class LiteRtLmDoneResponse {
   /// runtime cannot tell.
   final BackendGenerationLimit? generationLimit;
 
+  /// Exact usage from a settled generation, if the runtime measured it.
+  final LlamaGenerationUsage? generationUsage;
+
   /// Creates a completion response.
   LiteRtLmDoneResponse({
     this.generationLimit,
+    this.generationUsage,
     this.nativeSettlement = LiteRtLmNativeSettlement.settled,
   });
 

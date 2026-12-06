@@ -222,7 +222,8 @@ void main() {
     expect(
       (hexagon['exemption'] as Map)['reason'],
       allOf([
-        contains('published v1.1.0-6 Hexagon sidecar'),
+        contains('published v1.1.1-1 Hexagon sidecar'),
+        contains('earlier v1.1.0-6 sidecar'),
         contains('Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75'),
         contains('Galaxy S25 Ultra SM8750/v79'),
         contains('a versioned validation pack, and crash-free teardown'),
@@ -292,6 +293,7 @@ void main() {
         contains(row.id),
         contains('thinkingBudget'),
         contains('topLogprobs'),
+        contains('below the former vocabulary floor'),
         contains('Pixel 11 Pro XL 5-pair A/B qualification remains open'),
       ),
     );

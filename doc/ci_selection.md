@@ -310,7 +310,7 @@ its Flutter version (3.50.0, with Dart 3.14.0) directly to the setup action.
 Studio changes select this lane without root runtime tests or portable bundles;
 shared runtime and companion changes also select it because Studio consumes them.
 Studio Web files also select the shared version and bridge-pin checks.
-Root formatting uses `python3 tool/ci/check_format.py` to skip only these two
+Root formatting uses `dart tool/ci/check_format.dart` to skip only these two
 Studio packages, whose Dart language version requires their independent SDK;
 all other package and example directories remain in the root formatter.
 The lane runs model-free VM tests with isolated temporary directories. The dedicated
@@ -649,3 +649,6 @@ job for initial, head, receipt or review changes. Adding or removing the
 release-prep label checks the real head's changelog policy again. Analyze
 and docs-versions both carry the full-history policy check. When Analyze
 runs, selection folds the duplicate docs-versions check into it.
+The tested merge's first parent may advance past the event base on ordinary
+PRs and must match it exactly for core release prep, recovery, and changelog
+cutover.

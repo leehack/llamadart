@@ -378,7 +378,14 @@ Future<List<String>> checkReleasedChangelogSections(
       return [error.message];
     }
   }
-  return _checkTrees(git, fork, head, prep: prep, eventBase: base);
+  return _checkTrees(
+    git,
+    fork,
+    head,
+    prep: prep,
+    eventBase: base,
+    proposedMerge: proposedMerge,
+  );
 }
 
 List<String> _labels(Map request) => [
@@ -996,11 +1003,12 @@ List<String> _checkTrees(
   String head, {
   required bool prep,
   required String eventBase,
+  String? proposedMerge,
 }) {
   final oldMarker = git.entry(base, changelogCutover);
   final newMarker = git.entry(head, changelogCutover);
   if (!prep && oldMarker == null && newMarker != null) {
-    return _activation(git, base, head, eventBase);
+    return _activation(git, base, head, eventBase, proposedMerge);
   }
   if (oldMarker != newMarker || prep && oldMarker?.mode != '100644') {
     return ['$changelogCutover must stay unchanged.'];
@@ -1153,10 +1161,19 @@ const _unionRules = '''
 
 ''';
 
-List<String> _activation(_Git git, String base, String head, String eventBase) {
+List<String> _activation(
+  _Git git,
+  String base,
+  String head,
+  String eventBase,
+  String? proposedMerge,
+) {
   final marker = jsonDecode(git.blob(head, changelogCutover));
   final previous = coreVersionFromPubspec(git.blob(base, 'pubspec.yaml'));
   if (base != eventBase ||
+      proposedMerge == null ||
+      !_sha.hasMatch(proposedMerge) ||
+      git.parents(proposedMerge).join(' ') != '$eventBase $head' ||
       git.entry(head, changelogCutover)?.mode != '100644' ||
       marker is! Map ||
       marker.length != 2 ||

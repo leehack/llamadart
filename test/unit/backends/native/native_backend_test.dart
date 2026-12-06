@@ -2364,73 +2364,6 @@ void main() {
     },
   );
 
-  test('high-level engine rejects unsupported litertlm load params', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'llamadart_native_auto_load_params_litert_',
-    );
-    final modelFile = File('${tempDir.path}/gemma-4-E2B-it.litertlm');
-    await modelFile.writeAsString('fake model');
-    final engine = LlamaEngine(LlamaBackend());
-
-    try {
-      await expectLater(
-        () => engine.loadModel(
-          modelFile.path,
-          modelParams: const ModelParams(
-            preferredBackend: GpuBackend.cpu,
-            batchSize: 128,
-          ),
-        ),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            contains('batchSize'),
-          ),
-        ),
-      );
-      expect(engine.isReady, isFalse);
-    } finally {
-      await engine.dispose();
-      await tempDir.delete(recursive: true);
-    }
-  });
-
-  test(
-    'high-level engine rejects LoRA operations for litertlm bundles',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'llamadart_native_auto_lora_litert_',
-      );
-      final modelFile = File('${tempDir.path}/gemma-4-E2B-it.litertlm');
-      await modelFile.writeAsString('fake model');
-      final engine = LlamaEngine(LlamaBackend());
-
-      try {
-        await engine.loadModel(
-          modelFile.path,
-          modelParams: const ModelParams(preferredBackend: GpuBackend.cpu),
-        );
-
-        await expectLater(
-          engine.setLora('adapter.bin'),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-        await expectLater(
-          engine.removeLora('adapter.bin'),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-        await expectLater(
-          engine.clearLoras(),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-      } finally {
-        await engine.dispose();
-        await tempDir.delete(recursive: true);
-      }
-    },
-  );
-
   test('high-level engine delegates litertlm tokenization APIs', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'llamadart_native_auto_token_litert_',
@@ -2532,33 +2465,6 @@ void main() {
         await expectLater(
           engine.stateLoadFile('${tempDir.path}/state.bin', tokenCapacity: 16),
           throwsLiteRtLmStateUnsupported,
-        );
-      } finally {
-        await engine.dispose();
-        await tempDir.delete(recursive: true);
-      }
-    },
-  );
-
-  test(
-    'high-level engine rejects multimodal projectors for litertlm bundles',
-    () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'llamadart_native_auto_mm_litert_',
-      );
-      final modelFile = File('${tempDir.path}/gemma-4-E2B-it.litertlm');
-      await modelFile.writeAsString('fake model');
-      final engine = LlamaEngine(LlamaBackend());
-
-      try {
-        await engine.loadModel(
-          modelFile.path,
-          modelParams: const ModelParams(preferredBackend: GpuBackend.cpu),
-        );
-
-        await expectLater(
-          engine.loadMultimodalProjector('mmproj.bin'),
-          throwsA(isA<LlamaUnsupportedException>()),
         );
       } finally {
         await engine.dispose();

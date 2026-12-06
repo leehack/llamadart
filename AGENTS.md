@@ -7,7 +7,7 @@ leaves out.
 
 ```bash
 dart run tool/prepare_workspace.dart
-python3 tool/ci/check_format.py
+dart tool/ci/check_format.dart
 dart analyze   # CI's Pana step also fails on any info in lib/
 dart run tool/testing/check_platform_boundaries.dart
 dart test -p vm -j 1 --exclude-tags local-only
@@ -207,18 +207,21 @@ analyze and the relevant tests before the final commit.
   reason.
 - Land individual PRs, including independent package release preps, with
   **Squash and merge** to preserve the `(#N)` subject suffix and landed
-  `## Changelog`. Reserve rebase merges for batch integration PRs.
+  `## Changelog`.
 - Update an open PR branch only through `tool/git/safe_pr_head_update.dart`
   (expected-head CAS, fast-forward only); writers it cannot govern are in
   `doc/pr_branch_writer_inventory.md`. Whenever the head moves, earlier CI runs,
   approvals, audits and matrix evidence no longer count: rerun or re-request
-  them against the new head and update the PR body.
+  them against the new head and update the PR body. A merge-only audit carry-over
+  verified by `tool/testing/carry_readiness_evidence.dart` can reuse the
+  independent audit and cited evidence. CI still reruns at the new head.
 - Before merge, reply to every review thread, with concrete rationale when not
   acting on it, and resolve it.
 - Classify every PR with
   `git diff --name-only --no-renames <base>...HEAD | dart run tool/testing/classify_high_risk_changes.dart`.
   Before a high-risk PR is marked ready, an independent auditor runs a
-  blocking-only adversarial review of the exact head against the current base.
+  blocking-only adversarial review of the exact head against the current base
+  or supplies a previously accepted audit with verified merge-only carry-over.
   The auditor is an operator or a fresh agent session that took no part in the
   implementation, never the PR author.
   Build the evidence per `doc/high_risk_pre_merge_readiness.md` and check it
@@ -230,15 +233,6 @@ analyze and the relevant tests before the final commit.
 - Use the closest affected-family model or artifact; if its weights are
   unavailable, name each unavailable family and use primary upstream emissions
   plus durable fixtures. An unrelated model is pipeline-only evidence.
-- Several PRs may land as one batch integration PR. High-risk constituents are
-  audited at their own exact head as above and standard-risk ones pinned at the
-  head whose CI passed; they are then combined on a new branch cut from current
-  `main`, one commit per PR, and landed with a rebase merge, never squash. A
-  constituent audit lets its diff land through a batch
-  only together with a passing integration audit of the integration head.
-  Dropping or replacing a constituent, or `main` moving, means
-  a new integration branch and PR.
-  Procedure: `doc/high_risk_pre_merge_readiness.md`, "Batch integration PR".
 - Post-merge QA is still required but is never the first adversarial pass. When
   the merged tree equals an audited head, it need not repeat checks the
   independent audit already ran on that head. If it finds a PR-caused P1, stop

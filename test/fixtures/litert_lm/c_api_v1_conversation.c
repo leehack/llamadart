@@ -31,6 +31,7 @@ static int failed_copies, loss_reads, copy_index, fail_copy_mask, proxy_allocati
 static bool active, drained, cancelled;
 static chunk_callback receiver;
 static void *receiver_data;
+#include "usage.c"
 typedef struct {
   bool max_present, penalty_present;
   int max_tokens, window;

@@ -4,8 +4,10 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
+import '../../../tool/git/merge_only_proof.dart';
 import '../../../tool/testing/check_webgpu_bridge_tag.dart';
 import '../../../tool/testing/classify_high_risk_changes.dart';
 import '../../../tool/testing/high_risk_readiness.dart';
@@ -466,6 +468,231 @@ void _expectModelFreeFamilySchema(Map<String, dynamic> structuredSchema) {
 }
 
 void main() {
+  group('merge-only audit carry-over', () {
+    test('20 exact-pair schema 2.1.0 with null carry-over', () async {
+      final evidence = backendEvidence()
+        ..['schema_version'] = '2.1.0'
+        ..['audit_carry_over'] = null;
+      final result = await evaluatorFor(
+        backendChanges,
+      ).evaluate(evidence: evidence, context: context);
+      expect(result.decision, ReadinessDecision.unverifiedPrerequisites);
+      final output = result.toJson();
+      expect(output['schema_version'], '2.1.0');
+      expect(output['audit_carry_over'], isNull);
+      final evaluation = output['evaluation'] as Map;
+      expect(evaluation, contains('audit_carry_over'));
+      expect(evaluation['audit_carry_over'], isNull);
+    });
+
+    test('25 legacy serializer golden', () async {
+      final result = await HighRiskReadinessEvaluator(
+        repositoryState: FakeRepositoryState(changes: backendChanges),
+        clock: () => DateTime.utc(2026, 12, 5),
+      ).evaluate(evidence: backendEvidence(), context: context);
+      expect(result.decision, ReadinessDecision.unverifiedPrerequisites);
+      final digest = sha256.convert(utf8.encode(result.toFormattedJson()));
+      expect(
+        digest.toString(),
+        'd2bcf91ce33dc61a3186dccec9142f0a7edcbf9073cb7188437f98a99b8abd1f',
+      );
+    });
+
+    Map<String, dynamic> carried() {
+      final evidence = backendEvidence()
+        ..['schema_version'] = '2.1.0'
+        ..['audit_carry_over'] = {'kind': 'merge-only'};
+      evidence['independent_audit']['audit_head_sha'] = otherSha;
+      return evidence;
+    }
+
+    Future<HighRiskReadinessResult> evaluateCarried(
+      Map<String, dynamic> evidence, {
+      MergeOnlyFailure? failure,
+      Map<String, ReadinessFile>? headFiles,
+    }) => HighRiskReadinessEvaluator(
+      repositoryState: FakeRepositoryState(
+        changes: backendChanges,
+        files: {headSha: ?headFiles},
+      ),
+      mergeOnlyProver:
+          ({
+            required auditedHead,
+            required auditedBase,
+            required head,
+            required base,
+            workingDirectory,
+          }) async {
+            expect(auditedHead, otherSha);
+            expect(auditedBase, baseSha);
+            expect(head, headSha);
+            expect(base, baseSha);
+            return MergeOnlyProofResult(
+              auditedHead: auditedHead,
+              auditedBase: auditedBase,
+              failure: failure,
+              message: failure == null
+                  ? null
+                  : '${failure.id}: fixture rejection',
+              steps: failure != null
+                  ? []
+                  : [
+                      MergeOnlyStep(
+                        head: head,
+                        base: base,
+                        mergeTree: head,
+                        prPatchId: otherSha,
+                        mainPatchId: base,
+                        overlapPaths: ['example.dart'],
+                        runtimeIdentityPathsChanged: ['.flutter-version'],
+                      ),
+                    ],
+            );
+          },
+    ).evaluate(evidence: evidence, context: context);
+
+    test(
+      '21 accepted proof reports the original audit pair and steps',
+      () async {
+        final evidence = carried();
+        final result = await evaluateCarried(evidence);
+        expect(result.exitStatus, 2);
+        final output = result.toJson();
+        expect(output['independent_audit'], evidence['independent_audit']);
+        final evaluation = output['evaluation'] as Map;
+        final proof = evaluation['audit_carry_over'] as Map;
+        expect(proof, {
+          'audited_head_sha': otherSha,
+          'audited_base_sha': baseSha,
+          'steps': [
+            {
+              'head_sha': headSha,
+              'base_sha': baseSha,
+              'merge_tree': headSha,
+              'pr_patch_id': otherSha,
+              'main_patch_id': baseSha,
+              'overlap_paths': ['example.dart'],
+              'runtime_identity_paths_changed': ['.flutter-version'],
+            },
+          ],
+        });
+        final schema =
+            jsonDecode(
+                  File(
+                    'tool/testing/high_risk_readiness_evidence.schema.json',
+                  ).readAsStringSync(),
+                )
+                as Map;
+        final definitions = schema[r'$defs'] as Map;
+        expect(
+          proof.keys,
+          unorderedEquals(definitions['auditCarryOverEvaluation']['required']),
+        );
+        expect(
+          proof['steps'].single.keys,
+          unorderedEquals(definitions['mergeOnlyStep']['required']),
+        );
+      },
+    );
+
+    test('22 rejected proof cannot qualify carried evidence', () async {
+      final result = await evaluateCarried(
+        carried(),
+        failure: MergeOnlyFailure.prPatch,
+      );
+      expectFailure(
+        result,
+        ReadinessFailureClassification.auditCarryOverRejected,
+      );
+      expect(result.exitStatus, 1);
+      expect(result.message, contains('S7-pr'));
+      expect(
+        (result.toJson()['evaluation'] as Map)['audit_carry_over'],
+        isNull,
+      );
+    });
+
+    test('23 an audit at the exact pair cannot declare carry-over', () async {
+      final evidence = carried();
+      evidence['independent_audit']['audit_head_sha'] = headSha;
+      expectFailure(
+        await evaluateCarried(evidence),
+        ReadinessFailureClassification.schemaViolation,
+      );
+    });
+
+    test('24 an old audit pair requires a proof declaration', () async {
+      final evidence = carried()..['audit_carry_over'] = null;
+      expectFailure(
+        await evaluateCarried(evidence),
+        ReadinessFailureClassification.headMismatch,
+      );
+    });
+
+    test('26 carried proof still checks exact candidate snippets', () async {
+      final result = await evaluateCarried(
+        carried(),
+        headFiles: {
+          backendSource: (mode: '100644', contents: 'productionCall();'),
+          backendTest: (
+            mode: '100644',
+            contents: 'regression case otherCall();',
+          ),
+        },
+      );
+      expect(result.exitStatus, 1);
+      expect(result.message, contains('snippet'));
+    });
+
+    for (final (field, value, failure) in [
+      (
+        'auditor_identity',
+        context.author,
+        ReadinessFailureClassification.selfApprovalProhibited,
+      ),
+      (
+        'auditor_identity',
+        'qa',
+        ReadinessFailureClassification.retiredQaProfileProhibited,
+      ),
+      (
+        'unresolved_review_threads',
+        1,
+        ReadinessFailureClassification.unresolvedReviewThreads,
+      ),
+      (
+        'known_pr_caused_p1_regressions',
+        1,
+        ReadinessFailureClassification.knownP1Regressions,
+      ),
+    ]) {
+      test('27 carry-over preserves the $failure gate', () async {
+        final evidence = carried();
+        evidence['independent_audit'][field] = value;
+        expectFailure(await evaluateCarried(evidence), failure);
+      });
+    }
+
+    test('2.1.0 requires a precise carry-over declaration', () async {
+      final absent = carried()..remove('audit_carry_over');
+      final extra = carried()
+        ..['audit_carry_over'] = {'kind': 'merge-only', 'steps': []};
+      for (final evidence in [absent, extra]) {
+        expectFailure(
+          await evaluateCarried(evidence),
+          ReadinessFailureClassification.schemaViolation,
+        );
+      }
+    });
+
+    test('2.0.0 rejects the carry-over key', () async {
+      final evidence = backendEvidence()..['audit_carry_over'] = null;
+      final result = await evaluatorFor(
+        backendChanges,
+      ).evaluate(evidence: evidence, context: context);
+      expectFailure(result, ReadinessFailureClassification.schemaViolation);
+    });
+  });
   for (final scenario in [
     (
       'lib/src/core/template/peg_chat_parser.dart',
@@ -4366,14 +4593,14 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         if ((evidence['surfaces'] as List).isEmpty) {
           state.changes.add(
             const RepositoryChange(
-              path: 'tool/ci/check_format.py',
+              path: 'tool/ci/check_format.dart',
               kind: RepositoryChangeKind.modified,
             ),
           );
-          state.existingPaths.add('tool/ci/check_format.py');
+          state.existingPaths.add('tool/ci/check_format.dart');
           evidence['surfaces'] = ['regressionPolicy'];
           evidence['test_evidence'][target]['production_refs'].addAll(
-            productionRefs('tool/ci/check_format.py'),
+            productionRefs('tool/ci/check_format.dart'),
           );
         }
         final evaluator = HighRiskReadinessEvaluator(repositoryState: state);
@@ -4449,47 +4676,43 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
       },
     );
 
-    test('formatter Python evidence binds its own script and suite', () async {
-      const source = 'tool/ci/check_format.py';
-      const suite = 'test/ci/test_check_format.py';
-      final evidence = backendEvidence()
-        ..['surfaces'] = ['regressionPolicy']
-        ..['affected_test_paths'] = [suite]
-        ..['test_evidence'] = {suite: testProof(source)};
-      final proof = evidence['test_evidence'][suite];
-      Future<HighRiskReadinessResult> evaluate() => evaluatorFor(
-        const [
-          RepositoryChange(path: source, kind: RepositoryChangeKind.modified),
-        ],
-        existingPaths: {source, suite, backendSource},
-      ).evaluate(evidence: evidence, context: context);
-      for (final command in [
-        'python3 -B -m unittest discover -s test/ci -p test_check_format.py',
-        'python3 -m unittest discover -s test/ci -p test_check_format.py',
-      ]) {
-        proof['command'] = command;
+    test(
+      'formatter readiness accepts Dart evidence and rejects the retired Python suite',
+      () async {
+        const source = 'tool/ci/check_format.dart';
+        const retiredSource = 'tool/ci/check_format.py';
+        const suite = 'test/unit/tooling/check_format_test.dart';
+        const retiredSuite = 'test/ci/test_check_format.py';
+        final evidence = backendEvidence()..['surfaces'] = ['regressionPolicy'];
+        Future<HighRiskReadinessResult> evaluate(
+          String test,
+          String tool,
+          String command,
+        ) {
+          final proof = testProof(tool)..['command'] = command;
+          evidence
+            ..['affected_test_paths'] = [test]
+            ..['test_evidence'] = {test: proof};
+          return evaluatorFor(
+            [RepositoryChange(path: tool, kind: RepositoryChangeKind.modified)],
+            existingPaths: {tool, test},
+          ).evaluate(evidence: evidence, context: context);
+        }
+
         expect(
-          (await evaluate()).decision,
+          (await evaluate(suite, source, 'dart test -p vm $suite')).decision,
           ReadinessDecision.unverifiedPrerequisites,
         );
-      }
-      for (final command in [
-        'python3 -B $suite',
-        'python3 -B -m unittest test.ci.test_check_format',
-      ]) {
-        proof['command'] = command;
-        expect((await evaluate()).decision, ReadinessDecision.rejected);
-      }
-      proof['command'] = 'python3 tool/ci/check_format.py';
-      expect((await evaluate()).decision, ReadinessDecision.rejected);
-      proof['command'] =
-          'python3 -B -m unittest discover -s test/ci -p test_check_format.py';
-      proof['production_refs'] = productionRefs(backendSource);
-      expect((await evaluate()).decision, ReadinessDecision.rejected);
-      proof['production_refs'] = productionRefs(source);
-      proof['control_result'] = 'pass';
-      expect((await evaluate()).decision, ReadinessDecision.rejected);
-    });
+        expect(
+          (await evaluate(
+            retiredSuite,
+            retiredSource,
+            'python3 -B -m unittest discover -s test/ci -p test_check_format.py',
+          )).decision,
+          ReadinessDecision.rejected,
+        );
+      },
+    );
 
     test(
       'Genkit test and production paths bind exact-head evidence without bypasses',
@@ -5367,9 +5590,9 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
             '--pr-number',
             '${context.prNumber}',
             '--head-sha',
-            head,
+            evidence['expected_pr_head_sha'] as String,
             '--base-sha',
-            base,
+            evidence['current_base_sha'] as String,
             '--pr-author',
             author ?? context.author,
           ],
@@ -5398,6 +5621,42 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
       final botOutput = jsonDecode(bot.stdout as String) as Map;
       expect(botOutput['pr_author'], 'github-actions[bot]');
       expect(botOutput['evaluation']['decision'], 'unverifiedPrerequisites');
+
+      git(['checkout', '--detach', '--force', base]);
+      write('unrelated.txt', 'new main');
+      git(['add', 'unrelated.txt']);
+      git(['commit', '--quiet', '-m', 'new main']);
+      final refreshedBase = git(['rev-parse', 'HEAD']);
+      final tree = git(['merge-tree', '--write-tree', head, refreshedBase]);
+      final refreshedHead = git([
+        'commit-tree',
+        tree,
+        '-p',
+        head,
+        '-p',
+        refreshedBase,
+        '-m',
+        'refresh',
+      ]);
+      evidence
+        ..['schema_version'] = '2.1.0'
+        ..['audit_carry_over'] = {'kind': 'merge-only'}
+        ..['expected_pr_head_sha'] = refreshedHead
+        ..['current_base_sha'] = refreshedBase;
+      final carried = await run(
+        'carried audit',
+        author: evidence['pr_author'] as String,
+      );
+      expect(
+        carried.exitCode,
+        2,
+        reason: '${carried.stdout}\n${carried.stderr}',
+      );
+      final carriedOutput = jsonDecode(carried.stdout as String) as Map;
+      expect(carriedOutput['independent_audit']['audit_head_sha'], head);
+      final carriedProof =
+          carriedOutput['evaluation']['audit_carry_over'] as Map;
+      expect(carriedProof['steps'].single['head_sha'], refreshedHead);
       evidence['pr_author'] = context.author;
       final refs = evidence['test_evidence'][target]['production_refs'] as List;
       refs.last['snippet'] = '"schema_version": 2';
@@ -5762,7 +6021,16 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
               )
               as Map<String, dynamic>;
       expect(output.keys.toSet(), (schema['required'] as List).toSet());
-      expect(output.keys.toSet(), (schema['properties'] as Map).keys.toSet());
+      expect(
+        output.keys.toSet(),
+        (schema['properties'] as Map).keys.toSet()..remove('audit_carry_over'),
+      );
+      expect(schema['properties']['schema_version']['enum'], [
+        '2.0.0',
+        '2.1.0',
+      ]);
+      expect(schema['then']['required'], ['audit_carry_over']);
+      expect(schema['else']['not']['required'], ['audit_carry_over']);
 
       final definitions = schema[r'$defs'] as Map<String, dynamic>;
       void expectExactKeys(Map<dynamic, dynamic> value, String definition) {
@@ -5863,7 +6131,10 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         evaluation.keys.toSet(),
         (evaluationSchema['required'] as List).toSet(),
       );
-      expect(evaluation.keys.toSet(), evaluationProperties.keys.toSet());
+      expect(
+        evaluation.keys.toSet(),
+        evaluationProperties.keys.toSet()..remove('audit_carry_over'),
+      );
       expect(
         (evaluationProperties['decision'] as Map)['enum'],
         ReadinessDecision.values.map((value) => value.name).toList(),
@@ -5923,7 +6194,6 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         'tool/native/test_sync_native_release_pins.py',
         'tool/native/test_sync_stable_diffusion_bindings.py',
         'test/ci/test_nonpublishing_auth_probe.py',
-        'test/ci/test_check_format.py',
         'packages/llamadart_studio_core/test/local_structured_output_qualification_test.dart',
         'packages/llamadart_studio/test/chat_test.dart',
         'packages/llamadart_studio/integration_test/local_workflows_acceptance_test.dart',
@@ -5936,6 +6206,7 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
         'packages/llamadart_studio_core/test/../lib/reuse_test.dart',
         'packages/llamadart_studio/integration_test/../lib/reuse_test.dart',
         'packages/llamadart_studio_core/integration_test/reuse_test.dart',
+        'test/ci/test_check_format.py',
         'test/ci/test_check_format_extra.py',
         'packages/genkit_llamadart/test/../lib/reuse_test.dart',
         'packages/genkit_llamadart/test/unit/*_test.dart',

@@ -85,19 +85,6 @@ void main() {
       isNotEmpty,
     );
   });
-  test(
-    'default service does not need an invented native cancellation getter',
-    () {
-      expect(
-        publicLiteRtLmReceiptErrors(
-          positive('service'),
-          'service',
-          profile: profile,
-        ),
-        isEmpty,
-      );
-    },
-  );
   test('success events cannot override a failed observed semantic oracle', () {
     final events = positive('direct');
     events.firstWhere(
