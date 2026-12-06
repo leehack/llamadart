@@ -9,6 +9,11 @@ import 'package:yaml/yaml.dart';
 YamlMap workflow(String name) =>
     loadYaml(File('.github/workflows/$name.yml').readAsStringSync()) as YamlMap;
 
+Iterable<File> workflowFiles() => Directory('.github/workflows')
+    .listSync()
+    .whereType<File>()
+    .where((file) => file.path.endsWith('.yml') || file.path.endsWith('.yaml'));
+
 Iterable<YamlMap> checkouts(YamlMap workflow) sync* {
   for (final job in (workflow['jobs'] as YamlMap).values) {
     for (final step in (job['steps'] as YamlList? ?? [])) {
@@ -39,6 +44,26 @@ void main() {
     },
   );
 
+  test('only the readiness advisory uses pull_request_target', () {
+    const event = 'pull_request_target';
+    final matchingWorkflows = <String>[];
+    for (final file in workflowFiles()) {
+      final config = loadYaml(file.readAsStringSync()) as YamlMap;
+      final usesEvent = switch (config['on']) {
+        String name => name == event,
+        YamlList events => events.contains(event),
+        YamlMap events => events.containsKey(event),
+        _ => false,
+      };
+      if (usesEvent) matchingWorkflows.add(file.uri.pathSegments.last);
+    }
+    expect(
+      matchingWorkflows,
+      ['high_risk_readiness.yml'],
+      reason: 'See "Trusted-default-branch advisory workflow" in the runbook.',
+    );
+  });
+
   test('workflow-run docs checkout cannot select triggering fork code', () {
     final config = workflow('docs_pages');
     expect(config['on']['workflow_run']['workflows'], ['Docs Version Cut']);
@@ -49,9 +74,8 @@ void main() {
   });
 
   test('all checkouts use v7 without opting out of the unsafe fork guard', () {
-    final files = Directory('.github/workflows').listSync().whereType<File>();
     var count = 0;
-    for (final file in files.where((file) => file.path.endsWith('.yml'))) {
+    for (final file in workflowFiles()) {
       final config = loadYaml(file.readAsStringSync()) as YamlMap;
       for (final checkout in checkouts(config)) {
         count++;

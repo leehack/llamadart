@@ -595,6 +595,33 @@ classifies both current and previous rename paths.
 It accepts PRs targeting the default branch or a `release/M.m.x` branch in
 the same repository.
 
+GitHub blocks `pull_request_target` in public repositories unless an Actions
+policy allows it. The repository policy
+`Allow pull_request_target for the high-risk readiness advisory`
+(Settings → Actions → Policies) allows only that event and targets only this
+workflow file. Without it every run ends in `startup_failure` with no jobs,
+and the reason appears only as an annotation on the run's web page. Another
+`pull_request_target` workflow needs its own reviewed policy change.
+
+```json
+{
+  "name": "Allow pull_request_target for the high-risk readiness advisory",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/high_risk_readiness.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": { "allowed_events": ["pull_request_target"] }
+    }
+  ]
+}
+```
+
 It does not check out or execute the PR branch and does not consume PR comments,
 PR-authored evidence files, workflow artifacts, or PR-authored workflows.
 
