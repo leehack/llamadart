@@ -34,7 +34,7 @@ final _tools = [
 ];
 
 class _SchemaTool extends ToolDefinition {
-  _SchemaTool(this.schema)
+  _SchemaTool(this.schema, {super.handler})
     : super(name: 'inspect', description: 'Inspect', parameters: const []);
 
   final Map<String, dynamic> schema;
@@ -366,6 +366,75 @@ void main() {
             'options': {'keep': 'root', 'extra': 1},
           },
         ),
+        (
+          'wrapper the closed $keyword branch omits is unwrapped',
+          _SchemaTool({
+            'type': 'object',
+            'properties': {'input': closedItem, 'options': closedItem},
+            'additionalProperties': false,
+            keyword: [
+              {
+                'type': 'object',
+                'properties': {'options': closedItem},
+                'additionalProperties': false,
+              },
+              {'type': 'null'},
+            ],
+          }),
+          {
+            'input': {
+              'options': {'keep': 'root', 'extra': 1},
+            },
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+        for (final alias in ['arguments', 'parameters', 'params', 'input']) ...[
+          (
+            '$alias declared by the closed $keyword branch is kept',
+            _SchemaTool({
+              'type': 'object',
+              keyword: [
+                {
+                  'type': 'object',
+                  'required': [alias],
+                  'properties': {alias: closedItem},
+                  'additionalProperties': false,
+                },
+                {'type': 'null'},
+              ],
+            }),
+            {
+              alias: {'keep': 'root', 'extra': 1},
+            },
+            {
+              alias: {'keep': 'root'},
+            },
+          ),
+          (
+            'stringified $alias wrapper on a closed $keyword branch is decoded',
+            _SchemaTool({
+              'type': 'object',
+              keyword: [
+                {
+                  'type': 'object',
+                  'properties': {'options': closedItem},
+                  'additionalProperties': false,
+                },
+                {'type': 'null'},
+              ],
+            }),
+            {
+              alias: jsonEncode({
+                'options': {'keep': 'root', 'extra': 1},
+              }),
+            },
+            {
+              'options': {'keep': 'root'},
+            },
+          ),
+        ],
       ],
       (
         'invalid patternProperties regexp keeps the wrapper unwrapped',
@@ -540,6 +609,63 @@ void main() {
       }
     }
   });
+
+  for (final keyword in ['anyOf', 'oneOf']) {
+    test(
+      'ChatSession dispatches input declared by a closed $keyword branch',
+      () async {
+        const output =
+            '<|tool_call>call:inspect{input:{keep:<|"|>root<|"|>}}<tool_call|>';
+        final backend = _GemmaBackend(template)
+          ..queueResponse(output.split(''))
+          ..queueResponse(['Done.']);
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('mock.gguf');
+        final seen = <Map<String, dynamic>>[];
+        final tool = _SchemaTool(
+          {
+            'type': 'object',
+            keyword: [
+              {
+                'type': 'object',
+                'required': ['input'],
+                'properties': {
+                  'input': {
+                    'type': 'object',
+                    'properties': {
+                      'keep': {'type': 'string'},
+                    },
+                    'required': ['keep'],
+                    'additionalProperties': false,
+                  },
+                },
+                'additionalProperties': false,
+              },
+              {'type': 'null'},
+            ],
+          },
+          handler: (params) async {
+            seen.add(params.raw);
+            return 'ok';
+          },
+        );
+        final result = await ChatSession(engine, maxContextTokens: 0)
+            .sendWithTools(
+              'Inspect',
+              tools: [tool],
+              toolChoice: ToolChoice.auto,
+              enableThinking: false,
+            );
+        expect(result.stopReason, LlamaToolLoopStopReason.completed);
+        expect(seen, [
+          {
+            'input': {'keep': 'root'},
+          },
+        ]);
+      },
+    );
+  }
 
   const oslo = '{"name":"weather","arguments":{"city":"Oslo"}}';
   const paris = '{"name":"weather","arguments":{"city":"Paris"}}';

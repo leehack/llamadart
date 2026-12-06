@@ -629,16 +629,17 @@ class Gemma4Handler extends ChatTemplateHandler
       if (tool.name != name) continue;
 
       final schema = tool.toJsonSchema();
-      final properties = schema['properties'];
+      final closedSchemas = _closedObjectSchemas(schema).toList();
       final normalized = normalizeFallbackToolArguments(
         arguments,
-        decodeStringWrapper: schema['additionalProperties'] == false,
-        // A schema can allow an "input" or "arguments" parameter itself.
-        preserveWrapper: schema['additionalProperties'] == false
-            ? (key) =>
-                  (properties is Map && properties.containsKey(key)) ||
-                  _matchesPatternProperty(schema['patternProperties'], key)
-            : null,
+        decodeStringWrapper: closedSchemas.isNotEmpty,
+        // A schema can allow an "input" or "arguments" parameter itself; it
+        // survives filtering only if every closed level declares it.
+        preserveWrapper: closedSchemas.isEmpty
+            ? null
+            : (key) => closedSchemas.every(
+                (closed) => _declaresProperty(closed, key),
+              ),
       );
       _removeUndeclaredArguments(normalized, schema);
       return normalized;
@@ -674,6 +675,22 @@ class Gemma4Handler extends ChatTemplateHandler
         _removeUndeclaredArguments(item, schema['items']);
       }
     }
+  }
+
+  /// Yields [schema] and the `anyOf`/`oneOf` branches selected for an object
+  /// value that close their keys with `additionalProperties: false`.
+  Iterable<Map<Object?, Object?>> _closedObjectSchemas(Object? schema) sync* {
+    if (schema is! Map) return;
+    for (final keyword in const ['anyOf', 'oneOf']) {
+      yield* _closedObjectSchemas(_soleObjectBranch(schema[keyword]));
+    }
+    if (schema['additionalProperties'] == false) yield schema;
+  }
+
+  bool _declaresProperty(Map<Object?, Object?> schema, String key) {
+    final properties = schema['properties'];
+    return (properties is Map && properties.containsKey(key)) ||
+        _matchesPatternProperty(schema['patternProperties'], key);
   }
 
   /// Returns the only alternative that can describe an object value.
