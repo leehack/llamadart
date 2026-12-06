@@ -169,6 +169,9 @@ void runLlamaWorkerForTesting(
   int? activeAsrSessionId;
   SendPort? activeAsrEventPort;
   Completer<void>? activeAsrOperation;
+  // Dispose answers ASR cancels that are still waiting when the worker exits,
+  // so every admitted cancel gets a terminal reply before Isolate.exit().
+  final pendingAsrCancelReplies = <SendPort>[];
 
   Future<bool> waitForActiveGenerate({Duration? timeout}) async {
     try {
@@ -288,6 +291,20 @@ void runLlamaWorkerForTesting(
           // Ignore errors during dispose
         }
       }
+      for (final replyPort in pendingAsrCancelReplies) {
+        // DoneResponse lets the sender free the stream's cancel flag, which is
+        // safe only once native ASR access has ended.
+        replyPort.send(
+          asrStopped
+              ? DoneResponse()
+              : ErrorResponse(
+                  'Live speech recognition did not stop before the llama.cpp '
+                  'worker exited.',
+                  kind: WorkerErrorKind.speech,
+                ),
+        );
+      }
+      pendingAsrCancelReplies.clear();
       message.sendPort.send(null);
       receivePort.close();
       if (exitOnDispose) {
@@ -306,6 +323,9 @@ void runLlamaWorkerForTesting(
         message.sendPort.send(DoneResponse());
         return;
       }
+      pendingAsrCancelReplies.add(message.sendPort);
+      // Dispose has already signalled cancellation and will reply.
+      if (shuttingDown) return;
       service.cancelAsrStream(message.sessionId);
       final operation = activeAsrOperation?.future;
       if (operation != null) {
@@ -313,6 +333,7 @@ void runLlamaWorkerForTesting(
           await operation;
         } catch (_) {}
       }
+      if (!pendingAsrCancelReplies.remove(message.sendPort)) return;
       if (activeAsrSessionId == message.sessionId) {
         service.closeAsrStreamIfIdle(message.sessionId);
         if (!service.hasActiveAsrStream) {

@@ -1640,8 +1640,133 @@ void main() {
         expect(await disposeResponse.nextResponse, isNull);
         expect(service.disposeCalls, 1);
       });
+
+      test('does not signal native cancellation again', () async {
+        final cancelResponse = _PendingResponse();
+        addTearDown(cancelResponse.close);
+        sendPort.send(AsrStreamCancelRequest(1, cancelResponse.sendPort));
+        // The refused request proves the worker already handled the cancel.
+        expect(
+          await _sendRequest(sendPort, (sp) => ContextFreeRequest(2, sp)),
+          isA<ErrorResponse>(),
+        );
+
+        service.pushGate!.complete();
+
+        expect(await cancelResponse.nextResponse, isA<DoneResponse>());
+        expect(await disposeResponse.nextResponse, isNull);
+        expect(service.cancelCalls, 2);
+      });
+    });
+
+    group('ASR cancel arriving during dispose of a spawned worker', () {
+      for (final cancelCount in [1, 2]) {
+        for (final disposeTimesOut in [false, true]) {
+          test('answers $cancelCount cancel(s) before isolate exit '
+              '(dispose times out: $disposeTimesOut)', () async {
+            final bootPort = ReceivePort();
+            final eventPort = ReceivePort();
+            final exitPort = ReceivePort();
+            final pushResponse = _PendingResponse();
+            final disposeResponse = _PendingResponse();
+            final cancelResponses = [
+              for (var i = 0; i < cancelCount; i++) _PendingResponse(),
+            ];
+            final exited = exitPort.first;
+            final bootMessages = StreamIterator(bootPort);
+            final isolate = await Isolate.spawn(_gatedAsrWorkerIsolate, (
+              bootPort.sendPort,
+              disposeTimesOut,
+            ), onExit: exitPort.sendPort);
+            addTearDown(() async {
+              isolate.kill();
+              await bootMessages.cancel();
+              for (final response in [
+                pushResponse,
+                disposeResponse,
+                ...cancelResponses,
+              ]) {
+                response.close();
+              }
+              eventPort.close();
+              exitPort.close();
+            });
+
+            expect(await bootMessages.moveNext(), isTrue);
+            final gatePort = bootMessages.current as SendPort;
+            expect(await bootMessages.moveNext(), isTrue);
+            final workerPort = bootMessages.current as SendPort;
+            expect(
+              await _sendRequest(
+                workerPort,
+                (sp) =>
+                    AsrStreamStartRequest(1, 1, 2, 0, eventPort.sendPort, sp),
+              ),
+              isA<AsrStreamStartedResponse>(),
+            );
+            workerPort.send(
+              AsrStreamPushRequest(
+                sessionId: 1,
+                sampleOffset: 0,
+                samples: Float32List(1),
+                sendPort: pushResponse.sendPort,
+              ),
+            );
+            workerPort.send(DisposeRequest(disposeResponse.sendPort));
+            for (final response in cancelResponses) {
+              workerPort.send(AsrStreamCancelRequest(1, response.sendPort));
+            }
+            expect(
+              await _sendRequest(workerPort, (sp) => ContextFreeRequest(2, sp)),
+              isA<ErrorResponse>(),
+            );
+            if (!disposeTimesOut) gatePort.send(null);
+
+            const wait = Duration(seconds: 3);
+            expect(await disposeResponse.nextResponse.timeout(wait), isNull);
+            await exited.timeout(wait);
+            if (!disposeTimesOut) {
+              expect(
+                await pushResponse.nextResponse.timeout(wait),
+                isA<AsrStreamPushAckResponse>(),
+              );
+            }
+            final replies = await Future.wait([
+              for (final response in cancelResponses)
+                response.nextResponse.timeout(
+                  const Duration(milliseconds: 100),
+                  onTimeout: () => 'absent',
+                ),
+            ]);
+            expect(
+              replies,
+              everyElement(
+                disposeTimesOut ? isA<ErrorResponse>() : isA<DoneResponse>(),
+              ),
+            );
+          });
+        }
+      }
     });
   });
+}
+
+void _gatedAsrWorkerIsolate((SendPort, bool) args) {
+  final (bootPort, disposeTimesOut) = args;
+  final gatePort = ReceivePort();
+  final service = _AsrTestService()..pushGate = Completer<void>();
+  gatePort.listen((_) {
+    service.pushGate!.complete();
+    gatePort.close();
+  });
+  bootPort.send(gatePort.sendPort);
+  runLlamaWorkerForTesting(
+    bootPort,
+    service,
+    disposeActiveGenerateTimeout: Duration(
+      milliseconds: disposeTimesOut ? 500 : 5000,
+    ),
+  );
 }
 
 Future<({Isolate isolate, SendPort sendPort})> _spawnWorker() async {
