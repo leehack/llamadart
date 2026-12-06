@@ -488,6 +488,40 @@ void main() {
     expect(harness.engines.length, 2);
   });
 
+  test('disposing a host disposes the engine of a routed trial', () async {
+    final gate = Completer<void>();
+    final harness = _Harness()
+      ..gateFirst = true
+      ..gate = gate.future;
+    final adapter = PublicValidationEngine(engineFactory: harness.make);
+    final turn = adapter.routedTurn(
+      '/stage/download.litertlm',
+      readProfile(_gemma4),
+      cacheDirectory: '/stage/cache',
+      prompt: 'prompt',
+      maxTokens: 8,
+      enableThinking: true,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      harness.engineLog.where((row) => row['event'] == 'dispose'),
+      isEmpty,
+    );
+    final trial = harness.engines.single;
+    await adapter.dispose();
+    expect(trial.ready, isFalse);
+    expect(
+      harness.engineLog.where(
+        (row) =>
+            row['event'] == 'dispose' &&
+            row['path'] == '/stage/download.litertlm',
+      ),
+      isNotEmpty,
+    );
+    gate.complete();
+    await turn;
+  });
+
   group('forged receipts', () {
     late Map<String, List<Map<String, dynamic>>> baseline;
 
