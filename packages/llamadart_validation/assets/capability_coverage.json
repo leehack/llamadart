@@ -262,7 +262,7 @@
         "assets/profiles/lora-gguf-cpu.json",
         "assets/profiles/lora-litert-cpu.json"
       ],
-      "notes": "Catalog 25 checks runtime adapter scaling, output and score recovery, removal, clearing and corrupt/missing inputs on the locked Stories15M MoE Q8_0 CPU pair. LiteRT-LM Qwen3-0.6B CPU checks typed load-time and runtime refusal and distinct recovery paths. LiteRT-LM adapter support is tracked in https://github.com/leehack/litert-lm-native/issues/99 and https://github.com/leehack/litert-lm-native/issues/264. WebGPU, accelerators and other adapter families require their own qualification."
+      "notes": "Catalog 26 checks runtime adapter scaling, output and score recovery, removal, clearing and corrupt/missing inputs on the locked Stories15M MoE Q8_0 CPU pair. LiteRT-LM Qwen3-0.6B CPU checks typed load-time and runtime refusal and distinct recovery paths. LiteRT-LM adapter support is tracked in https://github.com/leehack/litert-lm-native/issues/99 and https://github.com/leehack/llamadart/issues/264. WebGPU, accelerators and other adapter families require their own qualification."
     },
     {
       "id": "text_embedding_profiles",
@@ -274,7 +274,7 @@
       "profiles": [
         "assets/profiles/text-embedder-gguf-cpu.json"
       ],
-      "notes": "Catalog 25 checks raw and profiled helpers, task formatting, batching, normalization, four Matryoshka widths, fixed-corpus retrieval and guards on locked EmbeddingGemma-2 BF16 CPU. The text-embedding-retrieval local scenario separately compares with the pinned official float32 CPU model. Quantized models, media, GPU and Web require separate qualification."
+      "notes": "Catalog 26 checks raw and profiled helpers, task formatting, batching, normalization, four Matryoshka widths, fixed-corpus retrieval and guards on locked EmbeddingGemma-2 BF16 CPU. The text-embedding-retrieval local scenario separately compares with the pinned official float32 CPU model. Quantized models, media, GPU and Web require separate qualification."
     }
   ],
   "mappings": [
