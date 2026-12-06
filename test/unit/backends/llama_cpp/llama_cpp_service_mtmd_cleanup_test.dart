@@ -2,6 +2,7 @@
 library;
 
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:mirrors';
 import 'dart:typed_data';
 
@@ -9,6 +10,7 @@ import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:test/test.dart';
 
@@ -26,9 +28,24 @@ void main() {
     'audio path',
     'audio bytes',
     'audio samples',
+    'allocation',
+    'short read',
   ]) {
     test('$failure failure releases scratch buffers and earlier bitmaps', () {
-      final allocator = _RecordingAllocator();
+      final dir = Directory.systemTemp.createTempSync('llamadart_media_file_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      const fileLength = 57;
+      final file = File('${dir.path}/media')
+        ..writeAsBytesSync(Uint8List(fileLength));
+      final allocator = _RecordingAllocator(
+        beforeAllocate: (size) {
+          if (size != fileLength) return;
+          if (failure == 'allocation') {
+            throw ArgumentError('allocation refused');
+          }
+          if (failure == 'short read') file.writeAsBytesSync(const [1]);
+        },
+      );
       addTearDown(allocator.release);
       final calls = LlamaCppObjectCalls.upstream;
       final service = LlamaCppService(objectCalls: calls);
@@ -64,13 +81,6 @@ void main() {
       arguments[#bitmapInitFromAudio] = (int _, Pointer<Float> _) => bitmap();
       mtmd_helper_bitmap_wrapper encoded() =>
           Struct.create<mtmd_helper_bitmap_wrapper>()..bitmap = bitmap();
-      arguments[#helperBitmapInitFromFile] =
-          (
-            Pointer<mtmd_context> _,
-            Pointer<Char> _,
-            bool _,
-            mtmd_helper_init_opt _,
-          ) => encoded();
       arguments[#helperBitmapInitFromBuf] =
           (
             Pointer<mtmd_context> _,
@@ -93,9 +103,11 @@ void main() {
           )
           .reflectee;
       final LlamaContentPart part = switch (failure) {
-        'image path' => LlamaImageContent(path: 'image.png'),
+        'image path' => LlamaImageContent(path: file.path),
         'image bytes' => LlamaImageContent(bytes: Uint8List.fromList([1, 2])),
-        'audio path' => LlamaAudioContent(path: 'audio.wav'),
+        'audio path' ||
+        'allocation' ||
+        'short read' => LlamaAudioContent(path: file.path),
         'audio bytes' => LlamaAudioContent(bytes: Uint8List.fromList([1, 2])),
         _ => LlamaAudioContent(samples: Float32List.fromList([0.5])),
       };
@@ -116,7 +128,25 @@ void main() {
           ],
           {#chatMediaMarker: null, #allocator: allocator},
         ),
-        throwsA(same(sentinel)),
+        throwsA(switch (failure) {
+          'allocation' || 'short read' =>
+            isA<LlamaInferenceException>()
+                .having(
+                  (error) => error.message,
+                  'message',
+                  contains(
+                    failure == 'allocation'
+                        ? 'Could not allocate or read'
+                        : 'ended before all its bytes could be read',
+                  ),
+                )
+                .having(
+                  (error) => error.toString(),
+                  'diagnostic',
+                  isNot(contains(file.path)),
+                ),
+          _ => same(sentinel),
+        }),
       );
       expect(
         allocator.live,
@@ -131,10 +161,14 @@ void main() {
 }
 
 final class _RecordingAllocator implements Allocator {
+  _RecordingAllocator({required this.beforeAllocate});
+
+  final void Function(int size) beforeAllocate;
   final Set<Pointer<NativeType>> live = {};
 
   @override
   Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
+    beforeAllocate(byteCount);
     final pointer = calloc.allocate<T>(byteCount, alignment: alignment);
     live.add(pointer);
     return pointer;

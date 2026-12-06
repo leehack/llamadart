@@ -2271,7 +2271,9 @@ void main() {
             expect(
               ChatTemplateEngine.parse(
                 format.index,
-                output,
+                format == ChatFormat.inkling
+                    ? '<|content_text|>$output'
+                    : output,
                 parseToolCalls: parseToolCalls,
               ).content,
               output,

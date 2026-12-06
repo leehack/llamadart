@@ -86,9 +86,10 @@ void main() {
     await expectLater(
       _generate(service, context, '<__media__>' * parts.length, parts),
       throwsA(
-        predicate(
-          (error) =>
-              '$error'.contains('Failed to load media part $failingPart'),
+        isA<LlamaInferenceException>().having(
+          (error) => error.message,
+          'message',
+          contains('Could not decode audio part $failingPart'),
         ),
       ),
     );

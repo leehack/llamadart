@@ -1456,6 +1456,88 @@ void main() {
       expect(errorMessage.text, isNot(contains('signed-fragment')));
     });
 
+    group('media load diagnostics', () {
+      const cases = [
+        (
+          'audio decode failure',
+          'Could not decode audio part 0. Provide a valid audio input in a '
+              'format supported by this projector.',
+          true,
+        ),
+        (
+          'image decode failure in a turn with audio',
+          'Could not decode image part 1. Provide a valid image input in a '
+              'format supported by this projector.',
+          false,
+        ),
+        (
+          'missing file',
+          'The audio file was not found (part 0). Check the file path and try '
+              'again.',
+          false,
+        ),
+        (
+          'unreadable file',
+          'The audio file could not be read (part 0). Check that it is a '
+              'readable file and try again.',
+          false,
+        ),
+        (
+          'empty file',
+          'The audio file is empty (part 0). Provide a non-empty audio file.',
+          false,
+        ),
+        (
+          'allocation failure',
+          'Could not allocate or read 4294967296 bytes for audio part 0. '
+              'Try a smaller audio file.',
+          false,
+        ),
+        (
+          'short read',
+          'The audio file ended before all its bytes could be read (part 0). '
+              'Finish writing the file before retrying.',
+          false,
+        ),
+      ];
+
+      for (final (name, diagnostic, hasConversionHint) in cases) {
+        test('shows the library message for $name', () async {
+          final mediaProvider = ChatProvider(
+            chatService: MockChatService(
+              engine: _FailingCreateEngine(LlamaInferenceException(diagnostic)),
+            ),
+            settingsService: mockSettingsService,
+            initialSettings: const ChatSettings(
+              modelPath: 'test_model.gguf',
+              mmprojPath: 'test-mmproj.gguf',
+              modelSupportsAudio: true,
+            ),
+          );
+          addTearDown(mediaProvider.dispose);
+
+          await mediaProvider.loadModel();
+          expect(mediaProvider.stageAudioAttachment(Uint8List(1)), isTrue);
+          expect(
+            await mediaProvider.stageImageAttachment(Uint8List(1)),
+            isTrue,
+          );
+          await mediaProvider.sendMessage('Describe the attachments');
+
+          final message = mediaProvider.messages.last;
+          expect(message.isInfo, isTrue);
+          if (hasConversionHint) {
+            expect(message.text, startsWith(diagnostic));
+            expect(message.text, contains('`.m4a`'));
+            expect(message.text, contains('Try converting the clip to `.wav`'));
+          } else {
+            expect(message.text, diagnostic);
+          }
+          expect(message.text, isNot(contains('Reload the model')));
+        });
+      }
+    });
+
     test(
       'web remote load prefetches .litertlm models before runtime load',
       () async {
@@ -1794,6 +1876,33 @@ void main() {
           contains('start a new chat if the context is full'),
         ),
       );
+    });
+
+    test('continues with one call from a two-call Inkling reply', () async {
+      final engine = _InklingTwoCallTextEngine();
+      final customProvider = ChatProvider(
+        chatService: MockChatService(engine: engine),
+        settingsService: mockSettingsService,
+        initialSettings: const ChatSettings(modelPath: 'test_model.gguf'),
+      );
+
+      await customProvider.loadModel();
+      customProvider.updateToolsEnabled(true);
+      customProvider.resetToolDeclarations();
+
+      await customProvider.sendMessage('weather in london and paris');
+
+      final assistant = customProvider.messages.firstWhere((m) => m.isToolCall);
+      final toolCalls = assistant.parts!
+          .whereType<LlamaToolCallContent>()
+          .toList(growable: false);
+      expect(toolCalls, hasLength(1));
+      expect(toolCalls.single.arguments, equals({'city': 'London'}));
+      expect(
+        assistant.parts!.whereType<LlamaToolResultContent>(),
+        hasLength(1),
+      );
+      expect(engine.createCallCount, 2);
     });
 
     test(
@@ -3329,6 +3438,52 @@ class _RecordingModelService
 
   @override
   Future<void> deleteModel(String modelsDir, DownloadableModel model) async {}
+}
+
+class _InklingTwoCallTextEngine extends MockLlamaEngine {
+  int createCallCount = 0;
+
+  @override
+  Future<Map<String, String>> getMetadata() async => {
+    'tokenizer.chat_template': '<|message_user|><|content_image|>',
+  };
+
+  @override
+  Stream<LlamaCompletionChunk> create(
+    List<LlamaChatMessage> messages, {
+    GenerationParams? params,
+    List<ToolDefinition>? tools,
+    ToolChoice? toolChoice,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? sourceLangCode,
+    String? targetLangCode,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) async* {
+    createCallCount++;
+    const call =
+        '<|message_model|>getWeather<|content_invoke_tool_json|>'
+        '{"name":"getWeather","args":{"city":"%s"}}<|end_message|>';
+    yield LlamaCompletionChunk(
+      id: 'inkling-$createCallCount',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'mock-model',
+      choices: [
+        LlamaCompletionChunkChoice(
+          index: 0,
+          delta: LlamaCompletionChunkDelta(
+            content: createCallCount > 1
+                ? 'London is showing the simulated forecast.'
+                : call.replaceFirst('%s', 'London') +
+                      call.replaceFirst('%s', 'Paris'),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _FunctionGemmaRawCallTextEngine extends MockLlamaEngine {

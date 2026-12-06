@@ -665,7 +665,10 @@ Inkling 1 and 2 use JSON blocks with `name` and `args` after
 `<|content_invoke_tool_json|>`. Use legacy `ToolParam` definitions.
 `ToolChoice.auto` allows a plain answer and validates the call body when the
 tool token appears. `ToolChoice.required` requires a declared function name.
-Enable `parallelToolCalls` to permit multiple call blocks. Use a separate
+Enable `parallelToolCalls` to permit multiple call blocks; without it the
+parser returns only the first call. A call whose `args` is not a JSON object
+gets `{}` as arguments, as in llama.cpp. Text blocks after a call stay as
+content, which llama.cpp drops. Use a separate
 request for `responseFormat` when you also need Inkling tool calls.
 
 Return text or JSON as `LlamaToolResultContent.result`. Structured

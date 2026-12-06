@@ -23,6 +23,7 @@ import 'handlers/apertus15_handler.dart';
 import 'handlers/cohere2_moe_handler.dart';
 import 'handlers/generic_handler.dart';
 import 'handlers/deepseek_v3_handler.dart';
+import 'handlers/inkling_handler.dart';
 import 'handlers/ling3_handler.dart';
 import 'handlers/hermes_handler.dart';
 import 'handlers/qwen3_coder_xml_handler.dart';
@@ -992,6 +993,14 @@ class ChatTemplateEngine {
         thinkingForcedOpen: thinkingForcedOpen,
         singleToolCall: singleToolCall,
       );
+    } else if (handler is InklingHandler) {
+      result = handler.parse(
+        output,
+        isPartial: isPartial,
+        parseToolCalls: parseToolCalls,
+        thinkingForcedOpen: thinkingForcedOpen,
+        singleToolCall: singleToolCall,
+      );
     } else if (handler is DeepseekV3Handler) {
       result = handler.parse(
         output,
@@ -1375,7 +1384,7 @@ ChatFormatTraits _traitsOf(int formatIndex) =>
 /// [ChatFormatTraits.takesThoughtOnlyAtReplyStart] takes a thought only at the
 /// start of the reply, and a DeepSeek V3 reply with an end tag before any
 /// start tag keeps its thinking tags as content. With [singleToolCall], a
-/// Qwen3-Coder XML reply has at most one tool call, and with [bareFirstCall]
+/// Qwen3-Coder XML, Ling 3 or Inkling reply has at most one tool call, and with [bareFirstCall]
 /// its first call may leave out `<tool_call>`.
 ChatParseResult parseRenderedOutput(
   int formatIndex,
