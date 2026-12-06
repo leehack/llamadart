@@ -31,6 +31,34 @@ void main() {
       expect(calls.first.arguments, <String, dynamic>{'city': 'London'});
     });
 
+    group('single-call recovery', () {
+      const twoCalls =
+          '<|message_model|>getWeather<|content_invoke_tool_json|>'
+          '{"name":"getWeather","args":{"city":"London"}}<|end_message|>'
+          '<|message_model|>getWeather<|content_invoke_tool_json|>'
+          '{"name":"getWeather","args":{"city":"Paris"}}<|end_message|>';
+
+      test('keeps the first Inkling call unless parallel calls are on', () {
+        final single = service.parseToolCallsForDisplay(
+          streamedContent: twoCalls,
+          detectedChatFormat: ChatFormat.inkling,
+        );
+        expect(single.map((call) => call.arguments), [
+          {'city': 'London'},
+        ]);
+
+        final parallel = service.parseToolCallsForDisplay(
+          streamedContent: twoCalls,
+          detectedChatFormat: ChatFormat.inkling,
+          parallelToolCalls: true,
+        );
+        expect(parallel.map((call) => call.arguments), [
+          {'city': 'London'},
+          {'city': 'Paris'},
+        ]);
+      });
+    });
+
     test('normalizes Gemma 4 channel reasoning into text and thinking', () {
       final normalized = service.normalizeAssistantOutput(
         streamedContent: '<|channel>thought\nplan first<channel|>Final answer.',

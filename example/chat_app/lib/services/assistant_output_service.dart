@@ -69,6 +69,7 @@ class AssistantOutputService {
   List<LlamaToolCallContent> parseToolCallsForDisplay({
     required String streamedContent,
     required ChatFormat? detectedChatFormat,
+    bool parallelToolCalls = false,
   }) {
     if (streamedContent.trim().isEmpty) {
       return const <LlamaToolCallContent>[];
@@ -109,7 +110,9 @@ class AssistantOutputService {
         );
       }
 
-      return calls;
+      return parallelToolCalls || calls.length <= 1
+          ? calls
+          : calls.sublist(0, 1);
     } catch (_) {
       return const <LlamaToolCallContent>[];
     }

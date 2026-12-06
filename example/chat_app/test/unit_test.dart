@@ -1796,6 +1796,33 @@ void main() {
       );
     });
 
+    test('continues with one call from a two-call Inkling reply', () async {
+      final engine = _InklingTwoCallTextEngine();
+      final customProvider = ChatProvider(
+        chatService: MockChatService(engine: engine),
+        settingsService: mockSettingsService,
+        initialSettings: const ChatSettings(modelPath: 'test_model.gguf'),
+      );
+
+      await customProvider.loadModel();
+      customProvider.updateToolsEnabled(true);
+      customProvider.resetToolDeclarations();
+
+      await customProvider.sendMessage('weather in london and paris');
+
+      final assistant = customProvider.messages.firstWhere((m) => m.isToolCall);
+      final toolCalls = assistant.parts!
+          .whereType<LlamaToolCallContent>()
+          .toList(growable: false);
+      expect(toolCalls, hasLength(1));
+      expect(toolCalls.single.arguments, equals({'city': 'London'}));
+      expect(
+        assistant.parts!.whereType<LlamaToolResultContent>(),
+        hasLength(1),
+      );
+      expect(engine.createCallCount, 2);
+    });
+
     test(
       'parses FunctionGemma tool-call text into structured tool parts',
       () async {
@@ -3329,6 +3356,52 @@ class _RecordingModelService
 
   @override
   Future<void> deleteModel(String modelsDir, DownloadableModel model) async {}
+}
+
+class _InklingTwoCallTextEngine extends MockLlamaEngine {
+  int createCallCount = 0;
+
+  @override
+  Future<Map<String, String>> getMetadata() async => {
+    'tokenizer.chat_template': '<|message_user|><|content_image|>',
+  };
+
+  @override
+  Stream<LlamaCompletionChunk> create(
+    List<LlamaChatMessage> messages, {
+    GenerationParams? params,
+    List<ToolDefinition>? tools,
+    ToolChoice? toolChoice,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? sourceLangCode,
+    String? targetLangCode,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) async* {
+    createCallCount++;
+    const call =
+        '<|message_model|>getWeather<|content_invoke_tool_json|>'
+        '{"name":"getWeather","args":{"city":"%s"}}<|end_message|>';
+    yield LlamaCompletionChunk(
+      id: 'inkling-$createCallCount',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'mock-model',
+      choices: [
+        LlamaCompletionChunkChoice(
+          index: 0,
+          delta: LlamaCompletionChunkDelta(
+            content: createCallCount > 1
+                ? 'London is showing the simulated forecast.'
+                : call.replaceFirst('%s', 'London') +
+                      call.replaceFirst('%s', 'Paris'),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _FunctionGemmaRawCallTextEngine extends MockLlamaEngine {

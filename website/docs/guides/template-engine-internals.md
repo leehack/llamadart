@@ -390,10 +390,13 @@ thinking and text blocks in order, and takes a tool call's name from the
 JSON body. It withholds incomplete block markers while streaming.
 
 Parsing follows llama.cpp's Inkling parser for output the call grammar would
-not allow, so unconstrained or externally produced text parses the same way:
+not allow:
 
 - Without `parallelToolCalls`, only the first call is returned and later calls
-  are dropped.
+  are dropped. Only the engine and session paths and
+  `ChatTemplateEngine.parseRendered` with the original render enforce this;
+  `ChatTemplateEngine.parse(format, ...)` has no render to read the setting
+  from and returns every call, so parse external output with `parseRendered`.
 - A call whose `args` is not a JSON object keeps its name and gets `{}` as
   arguments.
 - Text outside the message blocks, such as prose without block markers, is
@@ -401,6 +404,8 @@ not allow, so unconstrained or externally produced text parses the same way:
 
 One difference is deliberate: llama.cpp ignores everything after the last
 call it accepts, while llamadart keeps text blocks after a call as content.
+Other differences from llama.cpp remain for partial and malformed input; this
+page does not claim full parity.
 
 Each user image becomes a separate message block in the same order as in the
 input, following llama.cpp's `inkling_split_media`. Temporary placeholders

@@ -129,6 +129,8 @@ class ChatProvider extends ChangeNotifier {
     seconds: 30,
   );
 
+  static const bool _requestParallelToolCalls = false;
+
   static const String _voiceQuestionPrompt =
       'Listen carefully to every spoken word. Determine what the speaker is '
       'asking, solve that request, and return only the final answer. Do not '
@@ -2140,6 +2142,7 @@ class ChatProvider extends ChangeNotifier {
               params: effectiveParams,
               tools: toolsForTurn,
               toolChoice: toolsForTurn != null ? ToolChoice.auto : null,
+              parallelToolCalls: _requestParallelToolCalls,
               enableThinking: _usesLiteRtLmWebThinkingDefaults
                   ? true
                   : _settings.thinkingEnabled,
@@ -2208,6 +2211,7 @@ class ChatProvider extends ChangeNotifier {
           toolCalls = _assistantOutputService.parseToolCallsForDisplay(
             streamedContent: fullResponse,
             detectedChatFormat: _detectedChatFormat,
+            parallelToolCalls: _requestParallelToolCalls,
           );
         }
 
