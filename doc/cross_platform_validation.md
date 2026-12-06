@@ -2846,6 +2846,51 @@ and [#264](https://github.com/leehack/litert-lm-native/issues/264). GPU, Web,
 other adapter pairs, media and quantized embedding models require separate
 qualification.
 
+## Catalog 27: LiteRT-LM routing profiles
+
+The focused native CPU profiles select their packs and the standard public load
+check. Earlier catalogs retain their existing fixtures and case inventory. Each
+trial loads the locked bundle in a fresh engine under a staged symbolic-link
+filename, with an isolated LiteRT-LM cache, records the family the engine
+reports as selected (end-of-turn token and chat template from
+`LlamaEngine.getMetadata`) and disposes it. The staged
+directory is removed after each case without touching the verified bundle.
+
+| Case | Profile | Required observation |
+| --- | --- | --- |
+| `R01.renamed_qwen3_thinking` | `litert-qwen3-routing-cpu` | The locked Qwen3-0.6B bundle loaded as `download.litertlm` answers `What is 3 + 4?` with `7` and no reasoning when thinking is off, both with no template and with `liteRtLmQwen3ChatTemplate`. With the template and thinking on, it returns separated reasoning and `7`. Both override trials record the hash of `liteRtLmQwen3ChatTemplate`, every trial reports the Qwen3 token `<|im_end|>` and that template as selected, and every trial finishes with `stop`. |
+| `R02.bundle_model_type_routing` | `litert-gemma4-routing-cpu` | The Gemma 4 E2B bundle as `download.litertlm` reports Gemma 4 (`<turn|>`) as selected and separates reasoning from the answer `4`. As `Qwen3-0.6B-conflict.litertlm` it keeps the filename-matched Qwen3 route: Qwen3 (`<|im_end|>` and its template) is reported as selected, the answer is `4` and there is no separated reasoning. |
+| `R02.bundle_model_type_routing` | `litert-qwen3-routing-cpu` | The Qwen3-0.6B bundle as `gemma-4-conflict.litertlm` follows its declared Qwen3 family: it reports Qwen3 (`<|im_end|>` and its template) as selected, not Gemma 4, and separates reasoning from the answer `7`. |
+
+The locked Qwen3-0.6B revision declares Qwen3 in its bundle metadata, so native
+routing selects the Qwen3 template without the override. `R01` therefore checks
+the thinking-off and thinking-on behavior of the public override on a declared
+bundle; it passes with the override removed and does not prove that an
+undeclared legacy bundle needs it, so the renamed Qwen3 thinking switch stays an
+open [#1196](https://github.com/leehack/llamadart/issues/1196) coverage
+exemption. It still fails when native routing stops recognizing the declared
+Qwen3 bundle. The local-only `litert_lm_renamed_qwen3_e2e_test.dart` keeps the
+undeclared case and needs the legacy bundle.
+
+`R02` observes the selected family, so it fails when the Gemma 4 filename veto
+(#2647) is removed, when the declared Gemma 4 fallback (#2613) is removed, or
+when a declared Gemma 4 bundle takes precedence over a Qwen3 filename. It does
+not load a Gemma 2, 3 or 3n filename over a declared Gemma 4 bundle and does not
+check strict `responseFormat` admission, so the LiteRT-LM bundle model-type
+routing matrix row stays an open
+[#1196](https://github.com/leehack/llamadart/issues/1196) coverage exemption
+beside the model-free host tests. The profiles refuse LiteRT-LM Web, whose family
+detection uses the filename only and which cannot set the Qwen3 template.
+
+```sh
+dart run tool/testing/validation.dart local --profile litert-qwen3-routing-cpu
+dart run tool/testing/validation.dart local --profile litert-gemma4-routing-cpu
+```
+
+Use an isolated `TMPDIR` so the engines do not prune a shared LiteRT-LM cache.
+These local runs exercise the locked artifacts and CPU path. GPU, NPU, other
+bundles and non-macOS hosts require separate qualification.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |

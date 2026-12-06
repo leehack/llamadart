@@ -436,24 +436,96 @@ void main() {
     );
   });
 
-  test('tracks LiteRT-LM bundle model-type routing', () {
-    final exemption = exemptionFor(
-      'matrix:LiteRT-LM bundle model-type routing',
+  test('LiteRT-LM routing packs leave both #1196 rows open', () {
+    final data = registry();
+    final packs = (data['packs'] as List).cast<Map>();
+    final qwen3 = packs.singleWhere(
+      (pack) => pack['id'] == 'litert_qwen3_thinking_switch',
     );
-    expect(exemption['id'], 'litert-bundle-model-type-routing');
+    final routing = packs.singleWhere(
+      (pack) => pack['id'] == 'litert_bundle_routing',
+    );
+    expect(qwen3['cases'], ['R01.renamed_qwen3_thinking']);
+    expect(qwen3['profiles'], [
+      'assets/profiles/litert-qwen3-routing-cpu.json',
+    ]);
+    expect(routing['cases'], ['R02.bundle_model_type_routing']);
+    expect(routing['profiles'], [
+      'assets/profiles/litert-gemma4-routing-cpu.json',
+      'assets/profiles/litert-qwen3-routing-cpu.json',
+    ]);
+    final switchExemption = exemptionFor(
+      'matrix:Renamed legacy Qwen3 thinking switch',
+    );
+    expect(switchExemption['id'], 'litert-qwen3-thinking-switch');
     expect(
-      exemption['issue'],
+      switchExemption['issue'],
       'https://github.com/leehack/llamadart/issues/1196',
     );
     expect(
-      exemption['reason'],
+      switchExemption['reason'],
       allOf(
+        contains('R01.renamed_qwen3_thinking'),
+        contains('declares Qwen3'),
+        contains('passes with it removed'),
+        contains('litert_lm_renamed_qwen3_e2e_test.dart'),
+      ),
+    );
+    final routingExemption = exemptionFor(
+      'matrix:LiteRT-LM bundle model-type routing',
+    );
+    expect(routingExemption['id'], 'litert-bundle-model-type-routing');
+    expect(
+      routingExemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1196',
+    );
+    expect(
+      routingExemption['reason'],
+      allOf([
         contains('#2613'),
         contains('#2641'),
         contains('#2647'),
         contains('#2650'),
+        contains('R02.bundle_model_type_routing'),
+        contains('Gemma 2, 3 or 3n filename'),
+        contains('strict responseFormat admission'),
         contains('LiteRT-LM Web uses filename matching only'),
+      ]),
+    );
+    for (final pack in [qwen3, routing]) {
+      expect(pack['notes'], contains('Catalog 27'), reason: '${pack['id']}');
+      expect(
+        pack['notes'],
+        contains('is not qualification'),
+        reason: '${pack['id']}',
+      );
+    }
+    expect(qwen3['notes'], contains('litert_lm_renamed_qwen3_e2e_test.dart'));
+    expect(qwen3['notes'], contains('does not prove that the override'));
+    expect(qwen3['notes'], contains('rejects the override'));
+    expect(
+      routing['notes'],
+      allOf(
+        contains('https://github.com/leehack/llamadart/issues/2613'),
+        contains('https://github.com/leehack/llamadart/issues/2647'),
+        contains('removing the Gemma 4 filename veto fails the case'),
+        contains('does not check strict responseFormat admission'),
+        contains('LiteRT-LM Web uses filename matching only'),
+        contains('is refused by these profiles'),
+        contains('litert_lm_renamed_gemma4_e2e_test.dart'),
       ),
+    );
+    final exemptions = {
+      for (final mapping in (data['mappings'] as List).cast<Map>())
+        if (mapping['exemption'] case final Map exemption)
+          exemption['id'] as String,
+    };
+    expect(
+      exemptions,
+      containsAll([
+        'litert-qwen3-thinking-switch',
+        'litert-bundle-model-type-routing',
+      ]),
     );
   });
 

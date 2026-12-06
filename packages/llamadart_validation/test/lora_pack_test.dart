@@ -250,7 +250,7 @@ void main() {
       everyElement('litert_lora_unsupported'),
     );
     final tiny = readProfile('tiny-gguf-cpu');
-    expect(validationCatalogVersion, 26);
+    expect(validationCatalogVersion, 27);
     for (final version in [24, 25]) {
       for (final id in gguf.caseIds.skip(1)) {
         expect(catalogDeclaresCase(id, version), isFalse, reason: id);

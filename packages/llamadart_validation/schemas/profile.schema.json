@@ -219,7 +219,9 @@
           "session_clock",
           "speculative_decoding",
           "lora",
-          "text_embedding_profiles"
+          "text_embedding_profiles",
+          "litert_qwen3_thinking_switch",
+          "litert_bundle_routing"
         ]
       }
     },
@@ -482,6 +484,16 @@
           "properties": {}
         },
         "text_embedding_profiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "litert_qwen3_thinking_switch": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "litert_bundle_routing": {
           "type": "object",
           "additionalProperties": false,
           "properties": {}
@@ -1008,6 +1020,116 @@
           "required": [
             "lora"
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "focus_features"
+        ],
+        "properties": {
+          "focus_features": {
+            "contains": {
+              "const": "litert_bundle_routing"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "threads"
+        ],
+        "properties": {
+          "runtime": {
+            "const": "litert"
+          },
+          "backend": {
+            "const": "cpu"
+          },
+          "selection": {
+            "const": "focused"
+          },
+          "threads": {
+            "const": 2
+          },
+          "history_controls": {
+            "const": false
+          },
+          "model": {
+            "properties": {
+              "kind": {
+                "const": "chat"
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "fixtures"
+              ]
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "execution_path"
+              ],
+              "properties": {
+                "execution_path": {
+                  "const": "native_c_api"
+                }
+              }
+            }
+          }
+        ],
+        "if": {
+          "properties": {
+            "focus_features": {
+              "contains": {
+                "const": "litert_qwen3_thinking_switch"
+              }
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "focus_features": {
+              "minItems": 2,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "litert_bundle_routing",
+                  "litert_qwen3_thinking_switch"
+                ]
+              }
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "focus_features": {
+              "const": [
+                "litert_bundle_routing"
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "focus_features"
+          ],
+          "properties": {
+            "focus_features": {
+              "contains": {
+                "const": "litert_qwen3_thinking_switch"
+              }
+            }
+          }
         }
       }
     },

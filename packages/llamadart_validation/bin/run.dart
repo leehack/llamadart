@@ -206,6 +206,7 @@ Future<void> main(List<String> args) async {
               ),
         emit: journal.emit,
         stateWorkspaceFactory: IoStateValidationWorkspace.create,
+        bundleAliasWorkspaceFactory: IoBundleAliasWorkspace.create,
         loraGuardPaths: loraGuardPaths,
         embeddingAssets: profile.isEmbedding
             ? {

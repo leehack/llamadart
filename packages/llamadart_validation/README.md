@@ -175,6 +175,22 @@ retrieval at four Matryoshka widths and typed guards. All three use two CPU
 threads. See the
 [Catalog 26 runbook](../../doc/cross_platform_validation.md#catalog-26-lora-and-text-embedding-profiles).
 
+## LiteRT-LM routing profiles
+
+Catalog 27 adds two focused native CPU profiles. A host-created temporary
+directory holds symbolic links with the locked filenames and an isolated
+LiteRT-LM cache, and it is removed after each case; the verified bundle stays in
+place. The Qwen3-0.6B profile loads the bundle as `download.litertlm` with no
+template and with `liteRtLmQwen3ChatTemplate` for thinking off and on, and as
+`gemma-4-conflict.litertlm` to check that its declared Qwen3 family wins. Each
+trial records the family the engine reports as selected. The
+Gemma 4 E2B profile loads it as `download.litertlm` and as
+`Qwen3-0.6B-conflict.litertlm`. The routing coverage row stays an open
+exemption because the pack does not load other Gemma filenames or check strict
+`responseFormat` admission. Both use two CPU threads and refuse Web, where
+only filenames select a family. See the
+[Catalog 27 runbook](../../doc/cross_platform_validation.md#catalog-27-litert-lm-routing-profiles).
+
 ## Running validation
 
 Start from the repository root:

@@ -215,6 +215,24 @@ class ValidationProfile {
         'lock for raw GGUF or a chat LiteRT-LM model',
       );
     }
+    if (focusFeatures.any(litertRoutingFeatures.contains) &&
+        (!const [
+              'litert_bundle_routing',
+              'litert_bundle_routing,litert_qwen3_thinking_switch',
+            ].contains(focusFeatures.join(',')) ||
+            runtime != 'litert' ||
+            backend != 'cpu' ||
+            !isChat ||
+            selection != 'focused' ||
+            threads != 2 ||
+            data.containsKey('fixtures') ||
+            data['history_controls'] == true ||
+            nativeReference)) {
+      throw const ValidationProfileException(
+        'LiteRT-LM routing needs a dedicated focused public CPU chat profile '
+        'with two threads and no overrides',
+      );
+    }
     if (data.containsKey('projector') !=
             (focusFeatures.contains('tool_result_media') || isMultimodalChat) ||
         (data.containsKey('projector') &&
@@ -265,6 +283,7 @@ class ValidationProfile {
                         'multimodal_chat',
                         ...catalogTwentyFourFeatures,
                         ...loraAndTextEmbeddingFeatures,
+                        ...litertRoutingFeatures,
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
                   (entry.value as Map).entries.any(
@@ -461,7 +480,10 @@ class ValidationProfile {
           'C01.load',
           for (final definition in embeddingValidationCases) definition.id,
         ]
-      : isMultimodalChat || isTextEmbedding || focusFeatures.contains('lora')
+      : isMultimodalChat ||
+            isTextEmbedding ||
+            focusFeatures.contains('lora') ||
+            focusFeatures.any(litertRoutingFeatures.contains)
       ? ['C01.load']
       : isDecision
       ? [
@@ -528,6 +550,7 @@ class ValidationProfile {
           _catalogTwentyFourOmission(definition.id) == null &&
           _loraOmission(definition.id) == null &&
           _textEmbeddingOmission(definition.id) == null &&
+          _litertRoutingOmission(definition.id) == null &&
           (selection == 'release' ||
               (selection == 'focused' &&
                   definition.features.any(focusFeatures.contains))))
@@ -547,6 +570,9 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < litertRoutingCatalogVersion) {
+      litertRoutingFeatures.forEach(resolved.remove);
+    }
     if (version < loraAndTextEmbeddingCatalogVersion) {
       loraAndTextEmbeddingFeatures.forEach(resolved.remove);
     }
@@ -635,6 +661,16 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < litertRoutingCatalogVersion &&
+        (focusFeatures.any(litertRoutingFeatures.contains) ||
+            litertRoutingFeatures.any(
+              (key) => overrides?.containsKey(key) == true,
+            ))) {
+      throw const ValidationProfileException(
+        'LiteRT-LM routing selections require catalog '
+        '$litertRoutingCatalogVersion or newer',
+      );
+    }
     if (version < loraAndTextEmbeddingCatalogVersion &&
         (focusFeatures.any(loraAndTextEmbeddingFeatures.contains) ||
             loraAndTextEmbeddingFeatures.any(
@@ -776,7 +812,9 @@ class ValidationProfile {
               (version >= 24 ||
                   !catalogTwentyFourFeatures.contains(entry.key)) &&
               (version >= loraAndTextEmbeddingCatalogVersion ||
-                  !loraAndTextEmbeddingFeatures.contains(entry.key)))
+                  !loraAndTextEmbeddingFeatures.contains(entry.key)) &&
+              (version >= litertRoutingCatalogVersion ||
+                  !litertRoutingFeatures.contains(entry.key)))
             entry.key: entry.value,
         if (isDecision) 'decision': 1,
         if (isEmbedding) 'embeddings': 1,
@@ -908,10 +946,23 @@ class ValidationProfile {
       ? 'outside_locked_text_embedding_profile'
       : null;
 
+  String? _litertRoutingOmission(String id) {
+    if (!id.startsWith('R')) return null;
+    final feature = id == 'R01.renamed_qwen3_thinking'
+        ? 'litert_qwen3_thinking_switch'
+        : 'litert_bundle_routing';
+    return focusFeatures.contains(feature)
+        ? null
+        : 'outside_locked_${feature}_profile';
+  }
+
   String _omissionReason(String id) {
     if (isDecision) return 'decision_model_has_no_text_generation';
     if (isEmbedding) return 'embedding_model_has_no_text_generation';
-    final packOmission = _loraOmission(id) ?? _textEmbeddingOmission(id);
+    final packOmission =
+        _loraOmission(id) ??
+        _textEmbeddingOmission(id) ??
+        _litertRoutingOmission(id);
     if (packOmission != null) return packOmission;
     if (isTextEmbedding) return 'text_embedding_model_has_no_text_generation';
     final catalogTwentyFour = _catalogTwentyFourOmission(id);
@@ -997,6 +1048,13 @@ class ValidationProfile {
         'Use validation.dart local.',
       );
     }
+    if (web && focusFeatures.any(litertRoutingFeatures.contains)) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM routing profiles need native bundle metadata and host '
+        'filename aliases; LiteRT-LM Web matches the filename only. Use '
+        'validation.dart local.',
+      );
+    }
     if (isEmbedding && web) {
       throw LlamaUnsupportedException(
         'Embedding pack Web artifact/reference adapter is unqualified; keep Web NOT_RUN.',
@@ -1071,6 +1129,8 @@ class ValidationProfile {
 
   /// Expanded options and explicit defaults for replay and cohort matching.
   Map<String, Object?> get effectiveConfig => {
+    if (focusFeatures.any(litertRoutingFeatures.contains))
+      'litert_routing_case_timeout_ms': litertRoutingCaseTimeoutMs,
     if (isTextEmbedding)
       'matryoshka_case_timeout_ms':
           textEmbeddingValidationFixture['matryoshka_timeout_ms'],

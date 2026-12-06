@@ -462,3 +462,50 @@ class IoStateValidationWorkspace implements StateValidationWorkspace {
     }
   }
 }
+
+/// Unique temporary directory of locked bundle filenames, removed after each
+/// routing case even on failure. Aliases are symbolic links, so removal never
+/// touches the verified bundle.
+class IoBundleAliasWorkspace implements BundleAliasWorkspace {
+  IoBundleAliasWorkspace._(this._directory);
+  final Directory _directory;
+
+  /// Filenames the routing cases may stage.
+  static const aliasNames = {
+    'download.litertlm',
+    'Qwen3-0.6B-conflict.litertlm',
+    'gemma-4-conflict.litertlm',
+  };
+
+  /// Creates a workspace in a fresh system temporary directory.
+  static Future<BundleAliasWorkspace> create() async =>
+      IoBundleAliasWorkspace._(
+        await Directory.systemTemp.createTemp('llamadart-validation-bundle-'),
+      );
+
+  @override
+  String get cacheDirectory => p.join(_directory.path, 'cache');
+
+  @override
+  Future<String> alias(String name, String target) async {
+    if (!aliasNames.contains(name)) throw ArgumentError.value(name, 'name');
+    final bundle = File(target).absolute;
+    if (!await bundle.exists()) {
+      throw StateError('Bundle alias target is not a file');
+    }
+    final link = Link(p.join(_directory.path, name));
+    if (!await link.exists()) await link.create(bundle.path);
+    if (await link.target() != bundle.path) {
+      throw StateError('Bundle alias does not resolve to its target');
+    }
+    return link.path;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _directory.delete(recursive: true);
+    if (await _directory.exists()) {
+      throw StateError('Bundle alias workspace cleanup failed');
+    }
+  }
+}
