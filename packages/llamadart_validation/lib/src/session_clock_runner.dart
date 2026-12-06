@@ -14,6 +14,10 @@ abstract interface class SessionClockValidationEngine {
   /// Opens a `TemplateTimeChatSession` on the clock engine.
   ValidationClockSession clockSession(DateTime? templateNow);
 
+  /// Public clock-engine calls made after the first send began that belong
+  /// to no request's journal.
+  int get unattributedClockCalls;
+
   /// Disposes the clock engine, if open.
   Future<void> closeClockEngine();
 }
@@ -31,7 +35,10 @@ abstract interface class ValidationClockSession {
   /// as `generation`. Each entry holds its `template_now`. The journal proves
   /// one `create` per turn, not how many times the engine rendered or decoded
   /// inside it. Calls from work the request started belong to it even when
-  /// they come after it returned, and a rejected call still counts.
+  /// they come after it returned, and a rejected call still counts. Work
+  /// started after the first send must stay attributable to a request: a
+  /// call it makes from a zone outside every request, such as a callback
+  /// registered before the send, is counted as unattributed and fails K01.
   /// [beforeListen] runs after the request is created and before its stream
   /// is listened to; [onContextPreparation] runs once, when the request reads
   /// the context size to budget its prompt.
@@ -110,6 +117,9 @@ mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
   @override
   ValidationClockSession clockSession(DateTime? templateNow) =>
       _PublicClockSession(_openClockEngine, templateNow);
+
+  @override
+  int get unattributedClockCalls => _openClockEngine.journal.unattributed;
 
   @override
   Future<void> closeClockEngine() async {
@@ -229,6 +239,7 @@ extension _SessionClockValidation on ValidationRunner {
     final after = DateTime.now();
     evidence['wall'] = wall.text;
     evidence['wall_renders'] = wall.renders;
+    evidence['unattributed_calls'] = adapter.unattributedClockCalls;
     evidence['wall_candidates'] = {
       for (final time in [before, after]) ...[
         _calendarDate(time),

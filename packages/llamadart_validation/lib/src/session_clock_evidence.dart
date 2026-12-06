@@ -115,5 +115,6 @@ bool validSessionClockCaseEvidence(
       record['template_now_after_first'] == secondNow &&
       record['template_now_after_reset'] == secondNow &&
       record['history_after_reset'] == 0 &&
+      record['unattributed_calls'] == 0 &&
       candidates.contains(wall.trim());
 }

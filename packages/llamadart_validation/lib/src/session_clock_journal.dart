@@ -6,19 +6,34 @@ import 'package:llamadart/llamadart.dart';
 /// as the K01 journal entries `validSessionClockCaseEvidence`
 /// checks.
 final class SessionClockJournal {
+  var _opened = false;
+
+  /// Calls made after the first request opened from a zone outside every
+  /// request, such as a callback registered before it. K01 fails on any,
+  /// because no journal can show which request's clock they used.
+  var unattributed = 0;
+
   /// Runs [send] as one request whose journal is the list it receives. The
   /// journal follows [send]'s asynchronous context, so work it started that
-  /// renders only after the next request opened still lands here; calls
-  /// made outside every request are not recorded.
+  /// renders only after the next request opened still lands here. Calls
+  /// made before the first request are not recorded; later calls outside
+  /// every request count as [unattributed].
   Future<R> request<R>(
     Future<R> Function(List<Map<String, Object?>> renders) send,
   ) {
+    _opened = true;
     final renders = <Map<String, Object?>>[];
     return runZoned(() => send(renders), zoneValues: {this: renders});
   }
 
-  List<Map<String, Object?>>? get _renders =>
-      Zone.current[this] as List<Map<String, Object?>>?;
+  void _record(Map<String, Object?> entry) {
+    final renders = Zone.current[this] as List<Map<String, Object?>>?;
+    if (renders != null) {
+      renders.add(entry);
+    } else if (_opened) {
+      unattributed++;
+    }
+  }
 
   /// Runs a budget [render] at [now] and records its [prompt] in the journal
   /// of the request that started it. The entry is reserved before the render
@@ -33,17 +48,15 @@ final class SessionClockJournal {
       'kind': 'budget',
       'template_now': now?.toIso8601String(),
     };
-    _renders?.add(entry);
+    _record(entry);
     final result = await render();
     entry['prompt'] = prompt(result);
     return result;
   }
 
   /// Records a public `create` call at [now].
-  void generation(DateTime? now) => _renders?.add({
-    'kind': 'generation',
-    'template_now': now?.toIso8601String(),
-  });
+  void generation(DateTime? now) =>
+      _record({'kind': 'generation', 'template_now': now?.toIso8601String()});
 }
 
 /// Records the template renders of a chat session's requests and runs a

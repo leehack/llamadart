@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
@@ -31,7 +32,9 @@ String _prompt(DateTime time) =>
 /// A session that answers with the date its template rendered; [fault]
 /// breaks one template-clock contract.
 class ClockSession implements ValidationClockSession {
-  ClockSession(this.templateNow, this.fault, this.engine);
+  ClockSession(this.templateNow, this.fault, this.engine)
+    : handoff = handoffModes.contains(fault) ? Handoff(fault!) : null;
+  final Handoff? handoff;
   @override
   DateTime? templateNow;
   final String? fault;
@@ -75,6 +78,17 @@ class ClockSession implements ValidationClockSession {
       (p) => p,
     );
     journal.generation(generation);
+    final handoff = this.handoff;
+    if (handoff != null && engine.clockRequests == 0) {
+      await handoff.submit(() async {
+        await journal.budget<String>(
+          templateNow,
+          () async => _prompt(templateNow!),
+          (p) => p,
+        );
+        journal.generation(templateNow);
+      });
+    }
     if (fault == 'late_budget' && engine.clockRequests == 0) {
       // A budget started after decoding that settles only once the next
       // request has opened its journal.
@@ -116,6 +130,54 @@ class ClockSession implements ValidationClockSession {
   });
 }
 
+const handoffModes = {'pre_stream', 'pre_timer', 'pre_port', 'root_zone'};
+
+/// Runs work a request submits on a callback registered before the request,
+/// in the registering zone, as a stream listener, a periodic timer, a
+/// receive-port listener or an explicit root-zone run does.
+final class Handoff {
+  Handoff(this.mode) {
+    switch (mode) {
+      case 'pre_stream':
+        _jobs.stream.listen((job) => _done.complete(job()));
+      case 'pre_timer':
+        Timer.periodic(const Duration(milliseconds: 1), (timer) {
+          final job = _queued;
+          if (job == null) return;
+          timer.cancel();
+          _done.complete(job());
+        });
+      case 'pre_port':
+        final port = _port = ReceivePort();
+        port.listen((_) {
+          port.close();
+          _done.complete(_queued!());
+        });
+    }
+  }
+
+  final String mode;
+  final _jobs = StreamController<Future<void> Function()>();
+  final _done = Completer<void>();
+  Future<void> Function()? _queued;
+  ReceivePort? _port;
+
+  Future<void> submit(Future<void> Function() job) async {
+    switch (mode) {
+      case 'pre_stream':
+        _jobs.add(job);
+      case 'pre_timer':
+        _queued = job;
+      case 'pre_port':
+        _queued = job;
+        _port!.sendPort.send(null);
+      case 'root_zone':
+        _done.complete(Zone.root.run(job));
+    }
+    await _done.future;
+  }
+}
+
 class ClockEngine extends harness.FakeEngine
     implements SessionClockValidationEngine {
   ClockEngine() {
@@ -146,6 +208,9 @@ class ClockEngine extends harness.FakeEngine
 
   @override
   Future<void> closeClockEngine() async => closed++;
+
+  @override
+  int get unattributedClockCalls => journal.unattributed;
 
   @override
   ValidationClockSession clockSession(DateTime? templateNow) =>
@@ -337,6 +402,65 @@ void main() {
         reason: name,
       );
     }
+  });
+
+  for (final mode in handoffModes) {
+    test('work handed to a $mode callback registered before send fails '
+        'K01', () async {
+      final events = await runClock(fault: mode);
+      expect(record(events)['status'], 'FAIL');
+      expect(report(events).qualified, false);
+      expect((record(events)['first_renders'] as List).map((r) => r['kind']), [
+        'budget',
+        'generation',
+      ]);
+      expect(record(events)['unattributed_calls'], 2);
+    });
+  }
+
+  test('journal counts calls outside every request only after the first '
+      'request opened', () async {
+    final journal = SessionClockJournal();
+    final now = DateTime.utc(2024, 2, 29, 12);
+    await journal.budget<String>(now, () async => 'before', (p) => p);
+    journal.generation(now);
+    expect(journal.unattributed, 0);
+    final renders = await journal.request((renders) async {
+      await Zone.root.run(
+        () => journal.budget<String>(now, () async => 'outside', (p) => p),
+      );
+      Zone.root.run(() => journal.generation(now));
+      journal.generation(now);
+      return renders;
+    });
+    expect(renders.map((r) => r['kind']), ['generation']);
+    expect(journal.unattributed, 2);
+  });
+
+  test('importer rejects unattributed or unrecorded public calls', () async {
+    final complete = jsonEncode(await runClock());
+    for (final (name, edit) in <(String, void Function(Map))>[
+      ('one', (r) => r['unattributed_calls'] = 1),
+      ('absent', (r) => r.remove('unattributed_calls')),
+      ('null', (r) => r['unattributed_calls'] = null),
+    ]) {
+      final events = (jsonDecode(complete) as List)
+          .cast<Map<String, dynamic>>();
+      edit(record(events));
+      expect(
+        report(events).problems,
+        contains('Invalid catalog 24 case evidence: K01.template_clock'),
+        reason: name,
+      );
+    }
+    final handed =
+        (jsonDecode(jsonEncode(await runClock(fault: 'pre_stream'))) as List)
+            .cast<Map<String, dynamic>>();
+    record(handed)['status'] = 'PASS';
+    expect(
+      report(handed).problems,
+      contains('Invalid catalog 24 case evidence: K01.template_clock'),
+    );
   });
 
   test('a host without the adapter leaves K01 NOT_RUN', () async {
