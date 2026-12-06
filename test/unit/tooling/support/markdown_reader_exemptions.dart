@@ -70,11 +70,14 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @2878a6e9',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @f0adeee1',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
       'ls-files @6132cdc6',
+  // The selector names the engine as a Markdown-Free Tests guard input.
+  'test/unit/tooling/support/markdown_readers.dart':
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | Get-ChildItem | README | SKILL | cp -r | doc/ | git archive | git cat-file | git checkout | git clone | git diff | git grep | git ls-tree | git show | git worktree | grep -r | ls-files | os.walk | skills/ | website/ @b0e10e7e',
   'tool/ci/check_genkit_package_score.py':
       'git clone | git ls-tree | git show @08ccbb53',
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
@@ -154,6 +157,14 @@ const Map<String, String> _releaseToolFiles = {
 const Map<String, String> _pinTableFiles = {
   'tool/native/sync_native_release_pins.py':
       '.md | CHANGELOG | README | find | git archive | git show | website/ @562cf726',
+};
+
+/// Files discovery follows only through their directives, because their
+/// other literals record the tokens and paths of other files. Each is a
+/// `Markdown-Free Tests` guard input in `tool/ci/select_jobs.py`, so a pull
+/// request that edits one runs both passes.
+const Set<String> evidenceTables = {
+  'test/unit/tooling/support/markdown_reader_exemptions.dart',
 };
 
 /// Non-suite files that many suites reach and whose tokens are not reads. A

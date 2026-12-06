@@ -140,7 +140,8 @@ interpolated prefixes; a directory literal beside a script name or glob (and
 resolves to no file becomes an `unresolved` token, so a missing or generated
 dependency fails closed. The file universe is
 `git ls-files --cached --others --exclude-standard`, so ignored and generated
-paths, and links that point nowhere, are not followed.
+paths, and links that point nowhere, are not followed. Discovery follows
+only directives in evidence tables (see the exemption contract).
 
 **What counts as evidence.** A file's tokens are names of Markdown or of a
 Markdown directory (`.md`, `README`, `doc/`, `website/`, `skills/`, ...),
@@ -203,6 +204,13 @@ are outside that proof ([#1670](https://github.com/leehack/llamadart/issues/1670
   from every suite's evidence, so claim only what holds for every caller. The
   file must exist, be reached by some suite, and still carry exactly the
   recorded tokens.
+- Discovery follows import, export and part directives in an evidence table
+  (`evidenceTables`). The table records paths and tokens from other files.
+  A reference to the table, such as a selector guard input, adds no discovery
+  edges for those recorded paths. Directives discovery cannot follow, such as
+  SDK or external package imports, add an `imports` token. Every evidence
+  table is a `Markdown-Free Tests` guard input, so a PR that edits one runs
+  both passes.
 - An unresolved import, an unreadable file, or an unclassified suite with
   evidence is a problem. Nothing is skipped silently.
 - A host OS is no gate: the job runs on Linux only. A suite that can use
