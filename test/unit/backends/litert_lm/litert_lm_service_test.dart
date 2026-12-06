@@ -439,6 +439,12 @@ void main() {
     ];
     late _FakeLiteRtLmRuntimeClient client;
     late LiteRtLmService service;
+    final clients = <_FakeLiteRtLmRuntimeClient>[];
+    _FakeLiteRtLmRuntimeClient track(_FakeLiteRtLmRuntimeClient created) {
+      clients.add(created);
+      return created;
+    }
+
     Future<int> load(
       String name, {
       ModelParams modelParams = params,
@@ -446,10 +452,12 @@ void main() {
       int? modelType,
       bool reportsUsage = false,
     }) async {
-      client = _FakeLiteRtLmRuntimeClient()
-        ..jsonSchemaSupport = true
-        ..jsonSchemaThinking = true
-        ..finishReason = LiteRtLmFinishReason.stop;
+      client = track(
+        _FakeLiteRtLmRuntimeClient()
+          ..jsonSchemaSupport = true
+          ..jsonSchemaThinking = true
+          ..finishReason = LiteRtLmFinishReason.stop,
+      );
       service = LiteRtLmService(
         clientFactory: reportsUsage ? null : () => client,
         runtimeClientFactory: reportsUsage
@@ -492,14 +500,23 @@ void main() {
     }
 
     tearDown(() async {
-      if (!client.generated.isClosed) {
-        final unused = client.generateCount == 0
-            ? client.generated.stream.drain<void>()
-            : null;
-        await client.generated.close();
-        await unused;
+      try {
+        for (final created in clients) {
+          // A single-subscription close completes only once a listener drains.
+          final unused = created.generateCount == 0
+              ? created.generated.stream.drain<void>()
+              : null;
+          await created.generated.close().timeout(
+            const Duration(seconds: 5),
+            onTimeout: () =>
+                fail('a fake generated stream close never completed'),
+          );
+          await unused;
+        }
+      } finally {
+        clients.clear();
+        service.dispose();
       }
-      service.dispose();
     });
 
     test('Gemma 4 renders its bundle template and may think', () async {
@@ -540,11 +557,12 @@ void main() {
         'client', () async {
       final context = await load('gemma-4-E2B-it.litertlm');
       await service.prepareJsonSchemaChat();
-      _FakeLiteRtLmRuntimeClient fresh() =>
-          client = _FakeLiteRtLmRuntimeClient()
-            ..jsonSchemaSupport = true
-            ..jsonSchemaThinking = true
-            ..finishReason = LiteRtLmFinishReason.stop;
+      _FakeLiteRtLmRuntimeClient fresh() => client = track(
+        _FakeLiteRtLmRuntimeClient()
+          ..jsonSchemaSupport = true
+          ..jsonSchemaThinking = true
+          ..finishReason = LiteRtLmFinishReason.stop,
+      );
       final imageClient = fresh();
       final image = service.generateChat(context, [
         LlamaChatMessage.withContent(
@@ -730,10 +748,12 @@ void main() {
     });
 
     test('cancelling while the runtime starts generates nothing', () async {
-      client = _FakeLiteRtLmRuntimeClient(blockInitialize: true)
-        ..jsonSchemaSupport = true
-        ..finishReason = LiteRtLmFinishReason.stop
-        ..turnUsage = _turnUsage;
+      client = track(
+        _FakeLiteRtLmRuntimeClient(blockInitialize: true)
+          ..jsonSchemaSupport = true
+          ..finishReason = LiteRtLmFinishReason.stop
+          ..turnUsage = _turnUsage,
+      );
       service = LiteRtLmService(
         runtimeClientFactory: () => _usageReporting(client),
         jsonSchemaQualifiedBackends: () => {'cpu', 'gpu'},
@@ -743,10 +763,10 @@ void main() {
         params,
       );
       final context = service.createContext(1, params);
-      // A generation that wrongly continues past the cancel ends at once.
-      client.generated
-        ..add('{}')
-        ..close().ignore();
+      // A generation that wrongly continues past the cancel ends at once;
+      // teardown drains the unlistened stream and awaits this close.
+      client.generated.add('{}');
+      unawaited(client.generated.close());
 
       final chunks = service
           .generateJsonSchemaChat(
