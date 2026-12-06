@@ -66,7 +66,7 @@ bridge assets into `build/web`; serve it with those headers, for example from
 the repository root:
 
 ```bash
-python3 tool/testing/serve_static_with_headers.py \
+dart tool/testing/serve_static_with_headers.dart \
   --directory example/laya_tetris/build/web --port 8080
 ```
 
