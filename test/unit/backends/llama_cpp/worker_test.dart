@@ -1569,6 +1569,78 @@ void main() {
         eventPort.close();
       },
     );
+
+    group('ASR cancel arriving during dispose', () {
+      late _AsrTestService service;
+      late SendPort sendPort;
+      late ReceivePort eventPort;
+      late ReceivePort pushPort;
+      late _PendingResponse disposeResponse;
+
+      setUp(() async {
+        service = _AsrTestService()..pushGate = Completer<void>();
+        final worker = await _startWorkerInCurrentIsolate(service);
+        sendPort = worker.sendPort;
+        eventPort = ReceivePort();
+        pushPort = ReceivePort();
+        disposeResponse = _PendingResponse();
+        addTearDown(() {
+          if (!service.pushGate!.isCompleted) service.pushGate!.complete();
+          eventPort.close();
+          pushPort.close();
+          disposeResponse.close();
+        });
+
+        expect(
+          await _sendRequest(
+            sendPort,
+            (sp) => AsrStreamStartRequest(1, 1, 2, 0, eventPort.sendPort, sp),
+          ),
+          isA<AsrStreamStartedResponse>(),
+        );
+        sendPort.send(
+          AsrStreamPushRequest(
+            sessionId: 1,
+            sampleOffset: 0,
+            samples: Float32List.fromList([0.1]),
+            sendPort: pushPort.sendPort,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        sendPort.send(DisposeRequest(disposeResponse.sendPort));
+        await disposeResponse.expectNoResponse();
+      });
+
+      test(
+        'acknowledges the active session after its operation stops',
+        () async {
+          final cancelResponse = _PendingResponse();
+          addTearDown(cancelResponse.close);
+          sendPort.send(AsrStreamCancelRequest(1, cancelResponse.sendPort));
+          await cancelResponse.expectNoResponse();
+          expect(service.disposeCalls, 0);
+
+          service.pushGate!.complete();
+
+          expect(await cancelResponse.nextResponse, isA<DoneResponse>());
+          expect(await disposeResponse.nextResponse, isNull);
+          expect(service.hasActiveAsrStream, isFalse);
+          expect(service.disposeCalls, 1);
+        },
+      );
+
+      test('acknowledges a session that is no longer active', () async {
+        final cancelResponse = _PendingResponse();
+        addTearDown(cancelResponse.close);
+        sendPort.send(AsrStreamCancelRequest(99, cancelResponse.sendPort));
+
+        expect(await cancelResponse.nextResponse, isA<DoneResponse>());
+
+        service.pushGate!.complete();
+        expect(await disposeResponse.nextResponse, isNull);
+        expect(service.disposeCalls, 1);
+      });
+    });
   });
 }
 

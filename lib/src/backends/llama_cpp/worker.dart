@@ -1073,9 +1073,12 @@ void runLlamaWorkerForTesting(
   };
 
   receivePort.listen((message) {
+    // An ASR cancel is still answered during shutdown: its sender frees the
+    // stream's native cancel flag only after a DoneResponse.
     if (shuttingDown &&
         message is WorkerRequest &&
-        message is! DisposeRequest) {
+        message is! DisposeRequest &&
+        message is! AsrStreamCancelRequest) {
       message.sendPort.send(
         _toErrorResponse(
           LlamaStateException('The llama.cpp worker is disposing.'),
