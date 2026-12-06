@@ -195,6 +195,22 @@ void main() {
     expect(testShardLanes.values.toSet(), weightLanes.toSet());
   });
 
+  test('every shard weight names an existing tracked test suite', () {
+    final listing = Process.runSync('git', ['ls-files', '-z', '--', 'test/']);
+    expect(listing.exitCode, 0, reason: '${listing.stderr}');
+    final tracked = (listing.stdout as String).split('\u0000').toSet();
+    final weighted = readWeights().values.expand((lane) => lane.keys).toSet();
+    expect(
+      weighted.where(
+        (path) =>
+            !path.endsWith('_test.dart') ||
+            !tracked.contains(path) ||
+            !File(path).existsSync(),
+      ),
+      isEmpty,
+    );
+  });
+
   group('hostReasons', () {
     late Directory root;
     setUp(() => root = Directory.systemTemp.createTempSync('test-hosts-'));
