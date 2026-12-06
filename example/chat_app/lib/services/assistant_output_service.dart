@@ -69,6 +69,7 @@ class AssistantOutputService {
   List<LlamaToolCallContent> parseToolCallsForDisplay({
     required String streamedContent,
     required ChatFormat? detectedChatFormat,
+    bool parallelToolCalls = false,
   }) {
     if (streamedContent.trim().isEmpty) {
       return const <LlamaToolCallContent>[];
@@ -109,7 +110,10 @@ class AssistantOutputService {
         );
       }
 
-      return calls;
+      return _keepsOnlyFirstCall(parseFormat, parallelToolCalls) &&
+              calls.length > 1
+          ? calls.sublist(0, 1)
+          : calls;
     } catch (_) {
       return const <LlamaToolCallContent>[];
     }
@@ -153,6 +157,11 @@ class AssistantOutputService {
 
     return badges;
   }
+
+  // The format-only parse cannot see the render's single-call mark, so this
+  // mirrors the session for Inkling; other formats keep every complete call.
+  bool _keepsOnlyFirstCall(ChatFormat format, bool parallelToolCalls) =>
+      !parallelToolCalls && format == ChatFormat.inkling;
 
   ChatFormat _resolveParseFormat(ChatFormat? detectedChatFormat) {
     return detectedChatFormat == ChatFormat.contentOnly

@@ -118,6 +118,24 @@
                 "reasoning": "Thought.More.",
                 "calls": []
               }
+            },
+            {
+              "case": "proseWithoutBlocks",
+              "input": "plain prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeBlock",
+              "input": "Hello <|content_text|>x<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
             }
           ]
         },
@@ -234,6 +252,220 @@
                   }
                 ]
               }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNumberArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":5}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNullArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":null}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectBoolArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":true}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "thirdCall",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":2}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallNonObjectArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":[1]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallStringArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":\"x\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterText",
+              "input": "<|content_text|>hi<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "hi",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterThought",
+              "input": "<|content_thinking|>t<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "t",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallTruncated",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "callThenProse",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "proseWithoutBlocks",
+              "input": "plain prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeBlock",
+              "input": "Hello <|content_text|>x<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeCall",
+              "input": "Sure.special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
             }
           ],
           "grammarCases": [
@@ -325,6 +557,133 @@
                   {
                     "name": "second",
                     "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "thirdCall",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":2}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  },
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":2}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallNonObjectArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":[1]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterText",
+              "input": "<|content_text|>hi<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "hi",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "proseWithoutBlocks",
+              "input": "plain prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeCall",
+              "input": "Sure.special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
                   }
                 ]
               }
@@ -432,6 +791,132 @@
                   }
                 ]
               }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNumberArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":5}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNullArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":null}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectBoolArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":true}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterThought",
+              "input": "<|content_thinking|>t<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "t",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallTruncated",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "callThenProse",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
             }
           ],
           "grammarCases": [
@@ -512,6 +997,52 @@
             {
               "case": "parallel",
               "input": "special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
               "expected": {
                 "content": "",
                 "reasoning": "",
@@ -825,6 +1356,24 @@
                 "reasoning": "Thought.More.",
                 "calls": []
               }
+            },
+            {
+              "case": "proseWithoutBlocks",
+              "input": "<|message_model|>plain prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeBlock",
+              "input": "<|message_model|>Hello <|content_text|>x<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
             }
           ]
         },
@@ -941,6 +1490,220 @@
                   }
                 ]
               }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNumberArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":5}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNullArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":null}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectBoolArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":true}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "thirdCall",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":2}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallNonObjectArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":[1]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallStringArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":\"x\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterText",
+              "input": "<|message_model|><|content_text|>hi<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "hi",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterThought",
+              "input": "<|message_model|><|content_thinking|>t<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "t",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallTruncated",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "callThenProse",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "proseWithoutBlocks",
+              "input": "<|message_model|>plain prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeBlock",
+              "input": "<|message_model|>Hello <|content_text|>x<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeCall",
+              "input": "<|message_model|>Sure.special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
             }
           ],
           "grammarCases": [
@@ -1032,6 +1795,133 @@
                   {
                     "name": "second",
                     "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "thirdCall",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":2}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  },
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":2}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallNonObjectArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":[1]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterText",
+              "input": "<|message_model|><|content_text|>hi<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "hi",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "proseWithoutBlocks",
+              "input": "<|message_model|>plain prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": []
+              }
+            },
+            {
+              "case": "proseBeforeCall",
+              "input": "<|message_model|>Sure.special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
                   }
                 ]
               }
@@ -1139,6 +2029,132 @@
                   }
                 ]
               }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNumberArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":5}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectNullArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":null}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectBoolArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":true}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallAfterThought",
+              "input": "<|message_model|><|content_thinking|>t<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "t",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCallTruncated",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "callThenProse",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|>prose",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                ]
+              }
             }
           ],
           "grammarCases": [
@@ -1219,6 +2235,52 @@
             {
               "case": "parallel",
               "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\": \"special_function\", \"args\": {\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\": \"second\", \"args\": {}}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  },
+                  {
+                    "name": "second",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectStringArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":\"str\"}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "nonObjectArrayArgs",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":[1,2]}<|end_message|>",
+              "expected": {
+                "content": "",
+                "reasoning": "",
+                "calls": [
+                  {
+                    "name": "special_function",
+                    "arguments": "{}"
+                  }
+                ]
+              }
+            },
+            {
+              "case": "secondCall",
+              "input": "<|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|message_model|>second<|content_invoke_tool_json|>{\"name\":\"second\",\"args\":{}}<|end_message|>",
               "expected": {
                 "content": "",
                 "reasoning": "",

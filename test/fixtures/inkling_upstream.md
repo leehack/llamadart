@@ -23,6 +23,13 @@ inserts a zero-width space in literal runtime placeholders when images are
 present, following the shared caller-prompt contract.
 `referenceToolMedia` and `reasoningNone` document upstream-only behavior.
 
+The `secondCall*`, `nonObject*Args` and `prose*` reply rows were recorded the
+same way for output the call grammar cannot produce: llama.cpp keeps only the
+first call without parallel tool calls, replaces non-object `args` with `{}`
+and drops text outside the blocks. Dart matches these rows. It keeps text
+blocks after a call as content, which llama.cpp drops, so those cases are
+unit tests in `inkling_handler_test.dart` instead.
+
 For acceptance rows, save the emitted grammar, prepend the recorded `prefill`
 to each reply, then run the same build's
 `test-gbnf-validator grammar.gbnf reply.txt` and read its verdict. The upstream
