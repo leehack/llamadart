@@ -26,7 +26,7 @@ hooks:
   user_defines:
     llamadart:
       llamadart_native_runtimes:
-        runtimes: [llama_cpp, litert_lm]
+        runtimes: [llama_cpp, litert_lm, stable_diffusion]
         platforms:
           ios-x86_64-sim: [llama_cpp]
           windows-arm64: [llama_cpp]

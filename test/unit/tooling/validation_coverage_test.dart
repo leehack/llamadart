@@ -7,6 +7,10 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+// ignore: avoid_relative_lib_imports
+import '../../../packages/llamadart_validation/lib/src/image_catalog.dart';
+// ignore: avoid_relative_lib_imports
+import '../../../packages/llamadart_validation/lib/src/speech_catalog.dart';
 import '../../../tool/testing/test_matrix.dart';
 import 'support/validation_coverage.dart';
 
@@ -526,6 +530,322 @@ void main() {
         'litert-qwen3-thinking-switch',
         'litert-bundle-model-type-routing',
       ]),
+    );
+  });
+
+  test('speech and image capability packs bind every recorded member', () {
+    final data = registry();
+    final packs = (data['packs'] as List).cast<Map>();
+    final speech = packs.singleWhere(
+      (pack) => pack['id'] == 'speech_capabilities',
+    );
+    final image = packs.singleWhere(
+      (pack) => pack['id'] == 'image_capabilities',
+    );
+    expect(speech['cases'], ['A01.stt_capabilities', 'A02.tts_capabilities']);
+    expect(speech['profiles'], [
+      'assets/speech/litert-asr.json',
+      'assets/speech/stt.json',
+      'assets/speech/tts.json',
+    ]);
+    expect(image['cases'], ['I01.capabilities', 'I02.generate']);
+    expect(image['profiles'], [
+      'assets/image_profiles/image-sdxs-cpu.json',
+      'assets/image_profiles/image-sdxs-metal.json',
+    ]);
+    final inventory = validationSurfaces(root);
+    List<String> members(String owner) => [
+      for (final key in inventory.keys)
+        if (key.startsWith('capability:$owner.'))
+          key.substring('capability:$owner.'.length),
+    ];
+    expect(
+      members('SpeechToTextCapabilities'),
+      unorderedEquals(sttCapabilityFields),
+    );
+    expect(
+      members('TextToSpeechCapabilities'),
+      unorderedEquals(ttsCapabilityFields),
+    );
+    for (final (owner, fields) in [
+      ('SpeechToTextCapabilities', sttCapabilityFields),
+      ('TextToSpeechCapabilities', ttsCapabilityFields),
+    ]) {
+      for (final field in fields) {
+        expect(
+          packFor('capability:$owner.$field'),
+          'speech_capabilities',
+          reason: field,
+        );
+      }
+    }
+    for (final field in members('ImageGenerationCapabilities')) {
+      expect(
+        packFor('capability:ImageGenerationCapabilities.$field'),
+        imageCapabilityFields.contains(field) ? 'image_capabilities' : isNull,
+        reason: field,
+      );
+    }
+    final exemptions = {
+      for (final mapping in (data['mappings'] as List).cast<Map>())
+        if (mapping['exemption'] case final Map exemption)
+          exemption['id'] as String,
+    };
+    expect(exemptions, isNot(contains('speech-capabilities')));
+    expect(exemptions, isNot(contains('image-capabilities')));
+    for (final issue in [1371, 1615, 2036, 327]) {
+      expect(
+        speech['notes'],
+        contains('https://github.com/leehack/llamadart/issues/$issue'),
+      );
+    }
+    expect(
+      speech['notes'],
+      allOf(
+        contains('Qwen3WindowedAsrAdapter'),
+        contains('only with their pinned false, empty or null values'),
+        contains('is not qualification'),
+      ),
+    );
+    for (final issue in [1446, 1231, 1234, 1233, 1047, 806]) {
+      expect(
+        image['notes'],
+        contains('https://github.com/leehack/llamadart/issues/$issue'),
+      );
+    }
+    expect(
+      image['notes'],
+      allOf(
+        contains('another host fails I01.capabilities'),
+        contains('does not judge image quality'),
+        contains('is not qualification'),
+      ),
+    );
+  });
+
+  test('speech and image packs accept only their locked profile families', () {
+    List<String> errorsWith(String packId, List<String> profiles) {
+      final data = registry();
+      (data['packs'] as List).cast<Map>().singleWhere(
+        (pack) => pack['id'] == packId,
+      )['profiles'] = profiles;
+      return coverageErrors(root, data, validationSurfaces(root));
+    }
+
+    expect(
+      errorsWith('image_capabilities', [
+        'assets/profiles/tiny-gguf-cpu.json',
+        'assets/image_profiles/image-sdxs-metal.json',
+      ]),
+      contains(
+        'image_capabilities: invalid profile assets/profiles/tiny-gguf-cpu.json',
+      ),
+    );
+    expect(
+      errorsWith('image_capabilities', [
+        'assets/image_profiles/image-settings-cpu.json',
+      ]),
+      containsAll([
+        'image_capabilities: invalid image profile contract '
+            'assets/image_profiles/image-settings-cpu.json',
+        'image_capabilities: no declared profile selects I01.capabilities',
+        'image_capabilities: no declared profile selects I02.generate',
+      ]),
+    );
+    expect(
+      errorsWith('image_capabilities', ['assets/speech/stt.json']),
+      contains('image_capabilities: invalid profile assets/speech/stt.json'),
+    );
+    expect(
+      errorsWith('speech_capabilities', [
+        'assets/speech/litert-asr.json',
+        'assets/speech/stt.json',
+      ]),
+      contains(
+        'speech_capabilities: no declared profile selects A02.tts_capabilities',
+      ),
+    );
+    expect(
+      errorsWith('speech_capabilities', ['assets/speech/tts.json']),
+      contains(
+        'speech_capabilities: no declared profile selects A01.stt_capabilities',
+      ),
+    );
+    for (final profile in [
+      'assets/image_profiles/image-sdxs-cpu.json',
+      'assets/profiles/chat-gguf-cpu.json',
+      'assets/speech/README.md',
+      'assets/speech/../profiles/tiny-gguf-cpu.json',
+      'assets/speech/missing.json',
+    ]) {
+      expect(
+        errorsWith('speech_capabilities', [
+          'assets/speech/litert-asr.json',
+          'assets/speech/tts.json',
+          profile,
+        ]),
+        anyOf(
+          contains('speech_capabilities: invalid profile $profile'),
+          contains('speech_capabilities: missing profile $profile'),
+        ),
+        reason: profile,
+      );
+    }
+    expect(
+      errorsWith('lora', [
+        'assets/profiles/lora-gguf-cpu.json',
+        'assets/speech/stt.json',
+      ]),
+      contains('lora: invalid profile assets/speech/stt.json'),
+    );
+    final misplaced = registry();
+    (misplaced['packs'] as List).cast<Map>().singleWhere(
+      (pack) => pack['id'] == 'text',
+    )['cases'] = [
+      'A01.stt_capabilities',
+    ];
+    expect(
+      coverageErrors(root, misplaced, validationSurfaces(root)),
+      contains(
+        'text: unknown, unimplemented or mismatched case '
+        'A01.stt_capabilities',
+      ),
+    );
+  });
+
+  test('speech and image profile contents must name their pack', () {
+    final copy = Directory.systemTemp.createTempSync('capability-profiles-');
+    addTearDown(() => copy.deleteSync(recursive: true));
+    const package = 'packages/llamadart_validation';
+    for (final directory in ['lib/src', 'assets']) {
+      for (final entity in Directory(
+        p.join(package, directory),
+      ).listSync(recursive: true).whereType<File>()) {
+        final target = File(p.join(copy.path, entity.path));
+        target.parent.createSync(recursive: true);
+        entity.copySync(target.path);
+      }
+    }
+    expect(coverageErrors(copy, registry(), validationSurfaces(root)), isEmpty);
+    void edit(String path, void Function(Map<String, dynamic>) change) {
+      final file = File(p.join(copy.path, package, path));
+      final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      change(data);
+      file.writeAsStringSync(jsonEncode(data));
+    }
+
+    for (final (path, change)
+        in <(String, void Function(Map<String, dynamic>))>[
+          ('assets/speech/tts.json', (data) => data['pack'] = 'stt'),
+          ('assets/speech/tts.json', (data) => data['pack'] = 'voice'),
+          ('assets/speech/tts.json', (data) => data['schema_version'] = 2),
+          ('assets/speech/tts.json', (data) => data['model']['sha256'] = 'abc'),
+          ('assets/speech/tts.json', (data) => data['model']['bytes'] = 0),
+          ('assets/speech/tts.json', (data) => data.remove('model')),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['model']['sha256'] = '0' * 64,
+          ),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['model']['kind'] = 'raw',
+          ),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['backend'] = 'vulkan',
+          ),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['runtime'] = 'gguf',
+          ),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['suite'] = 'settings-comparison',
+          ),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['id'] = 'image-sdxs-cpu',
+          ),
+        ]) {
+      final original = File(
+        p.join(copy.path, package, path),
+      ).readAsStringSync();
+      edit(path, change);
+      expect(
+        coverageErrors(copy, registry(), validationSurfaces(root)),
+        contains(
+          contains(
+            'invalid ${path.contains('speech') ? 'speech' : 'image'} profile contract $path',
+          ),
+        ),
+        reason: path,
+      );
+      File(p.join(copy.path, package, path)).writeAsStringSync(original);
+    }
+  });
+
+  test('speech and image capability members bind only the recording case', () {
+    List<String> errors(
+      void Function(Map<String, dynamic>) change, {
+      Map<String, String> extra = const {},
+    }) {
+      final data = registry();
+      change(data);
+      return coverageErrors(root, data, {
+        ...validationSurfaces(root),
+        ...extra,
+      });
+    }
+
+    Map mappingOf(Map<String, dynamic> data, String surface) =>
+        (data['mappings'] as List).cast<Map>().singleWhere(
+          (entry) => (entry['surfaces'] as List).contains(surface),
+        );
+    const tts = 'capability:TextToSpeechCapabilities.supportsIncrementalAudio';
+    expect(
+      errors((data) {
+        final mapping = mappingOf(data, tts);
+        (mapping['surfaces'] as List).remove(tts);
+        (data['mappings'] as List).add({
+          'surfaces': [tts],
+          'pack': 'text',
+        });
+      }),
+      contains('$tts is not recorded by text'),
+    );
+    expect(
+      errors((data) {
+        (data['packs'] as List).cast<Map>().singleWhere(
+          (pack) => pack['id'] == 'speech_capabilities',
+        )['cases'] = [
+          'A01.stt_capabilities',
+        ];
+      }),
+      contains('$tts is not recorded by speech_capabilities'),
+    );
+    const hires = 'capability:ImageGenerationCapabilities.supportsHiresFix';
+    expect(
+      errors((data) {
+        final mapping = mappingOf(data, hires);
+        (mapping['surfaces'] as List).remove(hires);
+        (data['mappings'] as List).add({
+          'surfaces': [hires],
+          'pack': 'image_capabilities',
+        });
+      }),
+      contains('$hires is not recorded by image_capabilities'),
+    );
+    const added = 'capability:SpeechToTextCapabilities.supportsNewFlag';
+    expect(
+      errors((data) {
+        (mappingOf(
+                  data,
+                  'capability:SpeechToTextCapabilities.isSupported',
+                )['surfaces']
+                as List)
+            .add(added);
+      }, extra: {added: 'changed source'}),
+      contains('$added is not recorded by speech_capabilities'),
     );
   });
 

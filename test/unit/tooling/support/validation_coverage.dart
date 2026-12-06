@@ -8,7 +8,11 @@ import 'package:path/path.dart' as p;
 // The private harness cannot be a hosted dependency of the public core.
 // Reuse its real selector rather than maintaining a second selection policy.
 // ignore: avoid_relative_lib_imports
+import '../../../../packages/llamadart_validation/lib/src/image_catalog.dart';
+// ignore: avoid_relative_lib_imports
 import '../../../../packages/llamadart_validation/lib/src/manifest.dart';
+// ignore: avoid_relative_lib_imports
+import '../../../../packages/llamadart_validation/lib/src/speech_catalog.dart';
 
 /// Source-derived inventory; registry entries never define the public surface.
 Map<String, String> validationSurfaces(Directory root) {
@@ -165,6 +169,8 @@ Map<String, Set<String>> validationCases(Directory root) {
   for (final path in [
     'packages/llamadart_validation/lib/src/case_catalog.dart',
     'packages/llamadart_validation/lib/src/decision_catalog.dart',
+    'packages/llamadart_validation/lib/src/speech_catalog.dart',
+    'packages/llamadart_validation/lib/src/image_catalog.dart',
   ]) {
     for (final declaration in _parse(
       root,
@@ -222,11 +228,13 @@ List<String> coverageErrors(
   if (registry['schema_version'] != 1) return ['Unsupported registry schema'];
   final cases = validationCases(root);
   final packs = <String>{};
+  final packCases = <String, Set<String>>{};
   for (final raw in registry['packs'] as List) {
     final pack = raw as Map;
     final id = pack['id'] as String;
     if (!packs.add(id)) errors.add('Duplicate pack: $id');
     final ids = pack['cases'] as List;
+    packCases[id] = {...ids.cast<String>()};
     final profiles = pack['profiles'] as List;
     if (ids.isEmpty || profiles.isEmpty) errors.add('Empty pack: $id');
     final selectedCases = <String>{};
@@ -235,9 +243,17 @@ List<String> coverageErrors(
         errors.add('$id: unknown, unimplemented or mismatched case $caseId');
       }
     }
+    // Speech and image packs bind their own locked profile families.
+    final profileDirectory = switch (id) {
+      'speech_capabilities' => 'assets/speech/',
+      'image_capabilities' => 'assets/image_profiles/',
+      _ => 'assets/profiles/',
+    };
     for (final profile in profiles) {
       final path = p.posix.normalize('$profile');
-      if (!path.startsWith('assets/profiles/') || !path.endsWith('.json')) {
+      if (!path.startsWith(profileDirectory) ||
+          path.substring(profileDirectory.length).contains('/') ||
+          !path.endsWith('.json')) {
         errors.add('$id: invalid profile $profile');
         continue;
       }
@@ -246,6 +262,36 @@ List<String> coverageErrors(
       );
       if (!file.existsSync()) {
         errors.add('$id: missing profile $profile');
+      } else if (id == 'speech_capabilities') {
+        final data = jsonDecode(file.readAsStringSync());
+        final caseId = data is Map
+            ? speechCapabilityCaseForPack[data['pack']]
+            : null;
+        final model = data is Map ? data['model'] : null;
+        if (data is! Map ||
+            data['schema_version'] != 1 ||
+            p.posix.basename(path) != '${data['pack']}.json' ||
+            caseId == null ||
+            model is! Map ||
+            !RegExp(r'^[0-9a-f]{64}$').hasMatch('${model['sha256']}') ||
+            model['bytes'] is! int ||
+            (model['bytes'] as int) <= 0) {
+          errors.add('$id: invalid speech profile contract $profile');
+        } else {
+          selectedCases.add(caseId);
+        }
+      } else if (id == 'image_capabilities') {
+        final data = jsonDecode(file.readAsStringSync());
+        final selected = data is Map
+            ? imageProfileCaseIds(data)
+            : const <String>[];
+        if (data is! Map ||
+            data['id'] != p.posix.basenameWithoutExtension(path) ||
+            selected.isEmpty) {
+          errors.add('$id: invalid image profile contract $profile');
+        } else {
+          selectedCases.addAll(selected);
+        }
       } else {
         final data = jsonDecode(file.readAsStringSync()) as Map;
         if (data['schema_version'] != 1 || data['model'] is! Map) {
@@ -287,6 +333,10 @@ List<String> coverageErrors(
       if (!packs.contains(mapping['pack'])) {
         errors.add('Unknown pack: ${mapping['pack']}');
       }
+      for (final key in keys.cast<String>()) {
+        final error = _capabilityBindingError(key, mapping['pack'], packCases);
+        if (error != null) errors.add(error);
+      }
     } else if (exemption is! Map ||
         '${exemption['id'] ?? ''}'.trim().isEmpty ||
         '${exemption['reason'] ?? ''}'.trim().isEmpty ||
@@ -306,4 +356,41 @@ List<String> coverageErrors(
     errors.add('Unmapped public surface: $key (${surfaces[key]})');
   }
   return errors;
+}
+
+/// Why a pack mapping of a speech or image capability member is not recorded
+/// by that pack, or null when it is or [key] is another kind of surface. The
+/// member must be in the field inventory its case records, and the pack must
+/// list that case.
+String? _capabilityBindingError(
+  String key,
+  Object? pack,
+  Map<String, Set<String>> packCases,
+) {
+  final match = RegExp(r'^capability:(\w+)\.(\w+)$').firstMatch(key);
+  final binding = switch (match?.group(1)) {
+    'SpeechToTextCapabilities' => (
+      pack: 'speech_capabilities',
+      caseId: 'A01.stt_capabilities',
+      fields: sttCapabilityFields,
+    ),
+    'TextToSpeechCapabilities' => (
+      pack: 'speech_capabilities',
+      caseId: 'A02.tts_capabilities',
+      fields: ttsCapabilityFields,
+    ),
+    'ImageGenerationCapabilities' => (
+      pack: 'image_capabilities',
+      caseId: 'I01.capabilities',
+      fields: imageCapabilityFields,
+    ),
+    _ => null,
+  };
+  if (binding == null) return null;
+  if (!binding.fields.contains(match!.group(2)) ||
+      pack != binding.pack ||
+      !(packCases[binding.pack]?.contains(binding.caseId) ?? false)) {
+    return '$key is not recorded by $pack';
+  }
+  return null;
 }

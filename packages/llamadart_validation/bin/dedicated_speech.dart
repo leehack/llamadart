@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/src/runtime_environment.dart';
+import 'package:llamadart_validation/src/speech_capability_evidence.dart';
 import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:path/path.dart' as p;
 
@@ -68,6 +69,7 @@ Future<void> main(List<String> args) async {
         wav: wav,
         reference: fixture['reference'] as String,
       ),
+      checkCapabilities: true,
       operatingSystem: Platform.operatingSystem,
       backend: 'cpu',
     );
@@ -79,13 +81,20 @@ Future<void> main(List<String> args) async {
       'sample_rate_hz': 16000,
       'pcm_push_samples': 1600,
     });
-    await File(
-      p.join(output.path, 'speech-results.json'),
-    ).writeAsString('${const JsonEncoder.withIndent('  ').convert(result)}\n');
-    stdout.writeln(
-      'Speech report: ${p.join(output.path, 'speech-results.json')}',
+    final report = File(p.join(output.path, 'speech-results.json'));
+    await report.writeAsString(
+      '${const JsonEncoder.withIndent('  ').convert(result)}\n',
     );
-    if (result['functional_pass'] != true) exitCode = 1;
+    stdout.writeln('Speech report: ${report.path}');
+    final capabilityProblems = verifySpeechCapabilityJournal(
+      jsonDecode(await report.readAsString()) as Map<String, Object?>,
+    );
+    for (final problem in capabilityProblems) {
+      stderr.writeln('Speech capability evidence: $problem');
+    }
+    if (result['functional_pass'] != true || capabilityProblems.isNotEmpty) {
+      exitCode = 1;
+    }
   } catch (error) {
     stderr.writeln('Dedicated speech validation failed: ${error.runtimeType}');
     if (owned != null) {

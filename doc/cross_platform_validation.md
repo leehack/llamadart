@@ -2891,6 +2891,40 @@ Use an isolated `TMPDIR` so the engines do not prune a shared LiteRT-LM cache.
 These local runs exercise the locked artifacts and CPU path. GPU, NPU, other
 bundles and non-macOS hosts require separate qualification.
 
+## Speech and image capability packs
+
+The speech and image packs have their own catalogs (`speech_catalog.dart` and
+`image_catalog.dart`, both version 1), so text and embedding catalogs and
+journals are unchanged. Each case records every bound capability member through
+the public API and compares it exactly with a pinned snapshot; a missing,
+extra, malformed or different value fails the case.
+
+| Case | Profile | Required observation |
+| --- | --- | --- |
+| `A01.stt_capabilities` | `assets/speech/stt.json` | `SpeechToTextEngine.attach` with `Qwen3AsrAdapter` reports the pinned snapshot on a fresh unloaded `LlamaEngine`, on the loaded Qwen3-ASR model (complete encoded input, `streamingInputUnsupportedReason` naming the windowed and live adapters, backend `CPU` or `Metal`, matching `LlamaEngine.getBackendName`) and after the recognizer is disposed. |
+| `A01.stt_capabilities` | `assets/speech/litert-asr.json` | The dedicated Moonshine Tiny recognizer reports `LiteRT-LM ASR CPU` with float PCM streaming input, partial results, input backpressure and cancellation; a second recognizer reports the disposed snapshot. |
+| `A02.tts_capabilities` | `assets/speech/tts.json` | `TextToSpeechEngine.attach` with `Qwen3TtsAdapter` reports the pinned snapshot on a fresh unloaded `LlamaEngine` (backend `Native auto`), on the loaded Qwen3-TTS model (24 kHz mono, ten languages, speaker reference, incremental audio, no predefined voices) and after the synthesizer is disposed. |
+| `I01.capabilities` | `image-sdxs-cpu`, `image-sdxs-metal` | `ImageGenerationEngine.checkRuntime` before load (`MTL0`, devices `MTL0`, `BLAS`, `CPU`, runtime version `unknown`), the loaded engine (`CPU` or `MTL0`, model `SDXS (512-DS)`) and the disposed engine match the macOS arm64 pins. |
+| `I02.generate` | `image-sdxs-cpu`, `image-sdxs-metal` | One-step 512x512 euler/discrete generations with seeds 42, 42 and 7 each return one RGB image with at least 4,096 colors and a PNG; the repeated seed gives identical pixels and the other seed different pixels. |
+
+```sh
+dart run tool/testing/validation.dart speech --pack stt --backend cpu --out <new-directory>
+dart run tool/testing/validation.dart speech --pack tts --backend cpu --out <new-directory>
+dart run tool/testing/validation.dart speech --pack litert-asr --backend cpu --model <moonshine_tiny_5s_i8.tflite> --tokenizer <moonshine_tokenizer.json> --out <new-directory>
+(cd packages/llamadart_validation && dart run bin/image.dart --profile image-sdxs-cpu --out <new-directory>)
+(cd packages/llamadart_validation && dart run bin/image.dart --profile image-sdxs-metal --out <new-directory>)
+```
+
+`bin/image.dart` verifies the locked checkpoint (`--model`, or a cached or
+downloaded copy) and writes `image-results.json` and the three PNGs. Both CLIs
+re-read the written report and exit 1 when a capability case is missing or does
+not verify again. Recorded runs are JIT diagnostics on macOS arm64, not
+qualification: no locked model reports timestamps, confidence, diarization,
+language detection or hints, output backpressure, predefined voices or an
+incremental-audio refusal, so those members are checked only at their pinned
+false, empty or null values. Web, mobile, Linux, Windows, other accelerators
+and image quality need their own evidence.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |
