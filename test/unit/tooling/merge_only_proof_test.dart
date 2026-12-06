@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,11 +10,26 @@ import 'package:test/test.dart';
 import '../../../tool/git/merge_only_proof.dart';
 
 void main() {
+  late _Repo seed;
+  late Map<String, String> seedContents;
   late _Repo repo;
 
+  setUpAll(() {
+    seed = _Repo.seed();
+    seedContents = seed.snapshot();
+  });
+
   setUp(() {
-    repo = _Repo();
+    repo = _Repo.copy(seed);
     addTearDown(repo.close);
+  });
+
+  tearDownAll(() {
+    try {
+      expect(seed.snapshot(), seedContents);
+    } finally {
+      seed.close();
+    }
   });
 
   Future<MergeOnlyProofResult> prove(
@@ -49,14 +65,17 @@ void main() {
     expect(step.runtimeIdentityPathsChanged, isEmpty);
   });
 
-  Future<MergeOnlyProofResult> chain(int length) {
+  Future<MergeOnlyProofResult> chain(
+    int length, {
+    GitCommandRunner runner = runProofGit,
+  }) async {
     var n = repo.a;
     var m = repo.b;
-    for (var index = 0; index < length; index++) {
-      m = repo.commit(m, {'main-$index.txt': 'main\n'});
+    for (final main in await repo.linearMain(length)) {
+      m = main;
       n = repo.merge(n, m);
     }
-    return prove(n, m);
+    return prove(n, m, runner: runner);
   }
 
   test('02 repeated refreshes are reported in chronological order', () async {
@@ -373,6 +392,261 @@ void main() {
     );
     rejected(result, 'gitExecutionError');
   });
+
+  bool isParentBatch(List<String> args) =>
+      args.first == 'rev-list' && args.contains('--parents');
+
+  test('20a reads both ordered parents from a single batch', () async {
+    final calls = <List<String>>[];
+    final result = await chain(
+      3,
+      runner: (args, {workingDirectory, input}) {
+        calls.add(args);
+        return runProofGit(
+          args,
+          workingDirectory: workingDirectory,
+          input: input,
+        );
+      },
+    );
+    expect(result.accepted, isTrue, reason: result.message);
+    expect(calls.where(isParentBatch).single, [
+      'rev-list',
+      '--first-parent',
+      '--parents',
+      '--max-count=21',
+      result.steps.last.head,
+    ]);
+    expect(calls.where((args) => args.contains('--format=%P')), isEmpty);
+    expect(result.steps.map((step) => step.base), [
+      for (final step in result.steps) repo.parents(step.head)[1],
+    ]);
+  });
+
+  for (final (name, code, output) in [
+    ('nonzero', 128, ''),
+    ('malformed', 0, 'not a commit\n'),
+  ]) {
+    test('20b falls back when parent batch output is $name', () async {
+      final n = repo.merge(repo.a, repo.m);
+      var originalWalkCalls = 0;
+      final expected = await prove(n, repo.m);
+      final result = await prove(
+        n,
+        repo.m,
+        runner: (args, {workingDirectory, input}) {
+          if (isParentBatch(args)) {
+            return Future.value(ProcessResult(0, code, output, ''));
+          }
+          if (args.contains('--format=%P')) originalWalkCalls++;
+          return runProofGit(
+            args,
+            workingDirectory: workingDirectory,
+            input: input,
+          );
+        },
+      );
+      expect(expected.accepted, isTrue, reason: expected.message);
+      expect(result.toJson(), expected.toJson());
+      expect(originalWalkCalls, 1);
+    });
+  }
+
+  Future<void> expectGitFailure(
+    String a,
+    String n,
+    String m,
+    String message,
+  ) async {
+    final tool = File('tool/git/merge_only_proof.dart').absolute.path;
+    final run = await Process.run(Platform.resolvedExecutable, [
+      tool,
+      '--audited-head',
+      a,
+      '--audited-base',
+      repo.b,
+      '--head',
+      n,
+      '--base',
+      m,
+    ], workingDirectory: repo.directory.path);
+    final expected = const JsonEncoder.withIndent('  ').convert({
+      'accepted': false,
+      'failure': 'gitExecutionError',
+      'message': 'gitExecutionError: $message',
+      'audited_head_sha': a,
+      'audited_base_sha': repo.b,
+      'steps': <Object>[],
+    });
+    expect(run.exitCode, 1, reason: '${run.stderr}\n${run.stdout}');
+    expect(run.stdout, '$expected\n');
+    expect(run.stderr, isEmpty);
+  }
+
+  test('20c a missing head retains the original Git diagnostic', () async {
+    await expectGitFailure(repo.a, '1' * 40, repo.m, 'git show exited 128.');
+  });
+
+  test('20d a config error from git show retains its diagnostic', () async {
+    final n = repo.merge(repo.a, repo.m);
+    repo.git(['config', 'log.abbrevCommit', 'invalid']);
+    await expectGitFailure(repo.a, n, repo.m, 'git show exited 128.');
+  });
+
+  test('20e empty diffs retain patch-id config errors', () async {
+    final a = repo.commit(repo.b, {});
+    final m = repo.commitTree(repo.tree(repo.b), [repo.b]);
+    final n = repo.merge(a, m);
+    repo.git(['config', 'patchid.stable', 'invalid']);
+    await expectGitFailure(a, n, m, 'git patch-id exited 128.');
+  });
+
+  test('21 carries the previous main-to-refresh paths and patch', () async {
+    final a = repo.edit(repo.b, 'f.txt', 'line', 5, 'pr');
+    final first = repo.merge(a, repo.m);
+    final m2 = repo.commit(repo.m, {'dropped.txt': 'main\n'});
+    final second = repo.merge(first, m2);
+    final carriedReads = <List<String>>[];
+    final result = await prove(
+      second,
+      m2,
+      audit: a,
+      runner: (args, {workingDirectory, input}) async {
+        final run = await runProofGit(
+          args,
+          workingDirectory: workingDirectory,
+          input: input,
+        );
+        if (args.first == 'diff') {
+          final pair = args.sublist(args.length - 2);
+          if (pair[0] == repo.m && pair[1] == first) carriedReads.add(args);
+          if (args.contains('--raw') && pair[0] == repo.b && pair[1] == a) {
+            return ProcessResult(
+              run.pid,
+              run.exitCode,
+              '${run.stdout}:metadata\x00dropped.txt\x00',
+              run.stderr,
+            );
+          }
+        }
+        return run;
+      },
+    );
+    expect(result.accepted, isTrue, reason: result.message);
+    expect(result.steps.map((step) => step.overlapPaths), [
+      ['f.txt'],
+      <String>[],
+    ]);
+    expect(result.steps.map((step) => step.prPatchId), [
+      await repo.patchId(repo.m, first),
+      await repo.patchId(m2, second),
+    ]);
+    expect(carriedReads.where((args) => args.contains('--raw')), hasLength(1));
+    expect(
+      carriedReads.where((args) => args.contains('--full-index')),
+      hasLength(1),
+    );
+  });
+
+  test(
+    '22a S2 precedes S3 and a concurrent history error is drained',
+    () async {
+      final n = repo.merge(repo.a, repo.m);
+      final gitErrors = <Object>[];
+      final completed = <String>[];
+      final result = await runZonedGuarded(
+        () => prove(
+          n,
+          repo.m,
+          runner: (args, {workingDirectory, input}) async {
+            if (args.first == 'merge-base') {
+              await Future<void>.delayed(Duration.zero);
+              completed.add('merge-base');
+              return ProcessResult(0, 1, '', '');
+            }
+            if (args.first == 'rev-list' && !isParentBatch(args)) {
+              completed.add('rev-list');
+              throw ProcessException('git', args);
+            }
+            return runProofGit(
+              args,
+              workingDirectory: workingDirectory,
+              input: input,
+            );
+          },
+        ),
+        (error, stack) => gitErrors.add(error),
+      );
+      expect(gitErrors, isEmpty);
+      expect(completed, ['rev-list', 'merge-base']);
+      rejected(result!, 'S2');
+    },
+  );
+
+  test('22b S7-pr precedes an earlier completion for S7-main', () async {
+    final a = repo.edit(repo.b, 'f.txt', 'line', 10, 'pr');
+    final m = repo.edit(repo.b, 'f.txt', 'line', 12, 'main');
+    final n = repo.merge(a, m);
+    expect(await repo.patchId(repo.b, m), isNot(await repo.patchId(a, n)));
+    final mainPatchesDone = Completer<void>();
+    var mainPatches = 0;
+    final result = await prove(
+      n,
+      m,
+      audit: a,
+      runner: (args, {workingDirectory, input}) async {
+        if (args.contains('--full-index') &&
+            args.last == n &&
+            args[args.length - 2] == m) {
+          await mainPatchesDone.future.timeout(const Duration(seconds: 5));
+        }
+        final run = await runProofGit(
+          args,
+          workingDirectory: workingDirectory,
+          input: input,
+        );
+        if (args.first == 'patch-id' &&
+            latin1.decode(input!).contains('\n+main\n')) {
+          if (++mainPatches == 2) mainPatchesDone.complete();
+        }
+        return run;
+      },
+    );
+    expect(mainPatches, 2);
+    rejected(result, 'S7-pr');
+  });
+
+  test('22c merge-tree can recreate the object rev-parse needs', () async {
+    final n = repo.merge(repo.a, repo.m);
+    final tree = repo.tree(n);
+    final object = File(
+      '${repo.directory.path}/.git/objects/${tree.substring(0, 2)}/${tree.substring(2)}',
+    );
+
+    var mergeTreeComplete = false;
+    var readAfterWrite = false;
+    final result = await prove(
+      n,
+      repo.m,
+      runner: (args, {workingDirectory, input}) async {
+        if (args.first == 'merge-base') {
+          object.deleteSync();
+          expect(repo.run(['rev-parse', '$n^{tree}']).exitCode, 128);
+        }
+        if (args.last == '$n^{tree}') readAfterWrite = mergeTreeComplete;
+        final run = await runProofGit(
+          args,
+          workingDirectory: workingDirectory,
+          input: input,
+        );
+        if (args.first == 'merge-tree') mergeTreeComplete = true;
+        return run;
+      },
+    );
+    expect(readAfterWrite, isTrue);
+    expect(result.accepted, isTrue, reason: result.message);
+    expect(result.steps.single.mergeTree, tree);
+  });
 }
 
 String _lines(String prefix, {int? line, String? value, int count = 30}) {
@@ -385,9 +659,11 @@ String _lines(String prefix, {int? line, String? value, int count = 30}) {
 }
 
 class _Repo {
-  _Repo() {
-    git(['init', '-qb', 'main']);
+  _Repo.seed() {
+    git(['init', '-qb', 'main', '--template=']);
     git(['config', 'core.autocrlf', 'false']);
+    git(['config', 'core.fsync', 'none']);
+    git(['config', 'gc.auto', '0']);
     root = commit(null, {'README': 'root\n'});
     b = commit(root, {
       'f.txt': _lines('line'),
@@ -399,6 +675,23 @@ class _Repo {
     m = edit(b, 'f.txt', 'line', 20, 'line20 main');
   }
 
+  _Repo.copy(_Repo seed) {
+    root = seed.root;
+    b = seed.b;
+    a = seed.a;
+    m = seed.m;
+    for (final entity in seed.directory.listSync(recursive: true)) {
+      final path =
+          '${directory.path}${entity.path.substring(seed.directory.path.length)}';
+      if (entity is Directory) {
+        Directory(path).createSync(recursive: true);
+      } else if (entity is File) {
+        File(path).parent.createSync(recursive: true);
+        entity.copySync(path);
+      }
+    }
+  }
+
   final directory = Directory.systemTemp.createTempSync('b-merge-proof-');
   late final String root;
   late final String b;
@@ -406,6 +699,41 @@ class _Repo {
   late final String m;
 
   void close() => directory.deleteSync(recursive: true);
+
+  Map<String, String> snapshot() => {
+    for (final file in directory.listSync(recursive: true).whereType<File>())
+      file.path: base64.encode(file.readAsBytesSync()),
+  };
+
+  Future<List<String>> linearMain(int length) async {
+    const ref = 'refs/heads/_chain_tmp';
+    const identity = 'Fixture <fixture@example.invalid> 1767225600 +0000';
+    final marks = File('${directory.path}/chain-marks');
+    final commands = StringBuffer();
+    for (var index = 0; index < length; index++) {
+      commands
+        ..writeln('commit $ref')
+        ..writeln('mark :${index + 1}')
+        ..writeln('committer $identity')
+        ..write('data 8\nfixture\n')
+        ..writeln('from ${index == 0 ? b : ':$index'}')
+        ..write('M 100644 inline main-$index.txt\ndata 5\nmain\n\n');
+    }
+    commands.writeln('done');
+    final result = await runProofGit(
+      ['fast-import', '--quiet', '--done', '--export-marks=${marks.path}'],
+      input: utf8.encode(commands.toString()),
+      workingDirectory: directory.path,
+    );
+    expect(result.exitCode, 0, reason: result.stderr as String);
+    final commits = [
+      for (final mark in marks.readAsLinesSync()) mark.split(' ').last,
+    ];
+    expect(commits, hasLength(length));
+    git(['update-ref', '-d', ref]);
+    marks.deleteSync();
+    return commits;
+  }
 
   ProcessResult run(List<String> args) => Process.runSync(
     'git',
