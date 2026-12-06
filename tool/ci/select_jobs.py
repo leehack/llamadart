@@ -175,6 +175,7 @@ TOOLS_ALL_HOST_VM = {
     'tool/testing/verify_image_e2e_evidence.dart',
     'tool/testing/verify_speech_stream_qualification.dart',
 }
+LOCAL_E2E_RUNNER = 'tool/testing/run_local_e2e.dart'
 BRIDGE_PIN_INPUTS = {
     'scripts/fetch_webgpu_bridge_assets.sh',
     'tool/testing/check_webgpu_bridge_tag.dart',
@@ -246,7 +247,11 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
         full('manual, missing or unavailable change inventory')
         jobs.add('artifact-contract')
     for path in paths:
-        if path.startswith(('.github/workflows/', '.github/actions/', 'tool/ci/', 'test/ci/')):
+        if path == LOCAL_E2E_RUNNER:
+            jobs.update(('analyze', 'test-linux-coverage', 'web-chat-contract'))
+            macos_native = True
+            windows_native = True
+        elif path.startswith(('.github/workflows/', '.github/actions/', 'tool/ci/', 'test/ci/')):
             full('workflow or selector change')
             jobs.add('artifact-contract')
         elif path == 'website/docs/integrations/genkit.md':

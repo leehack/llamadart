@@ -23,6 +23,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Listed tooling inputs read by Linux VM suites, including most LiteRT-LM template sources and the release changelog collector | Root static checks and Linux VM tests | None |
 | Listed shell scripts exercised by POSIX root suites, including the release candidate verifier and Genkit release helpers | Root static checks, Linux VM tests and macOS native shards | None |
 | Listed tooling inputs read by host VM suites, including `tool/litert_lm_templates/gemma4.jinja` and the core and companion release checks | Root static checks, Linux VM tests and macOS and Windows native shards. The shared package stager also runs Genkit. | None |
+| Local E2E runner (`tool/testing/run_local_e2e.dart`) | Root static checks, Linux VM tests, macOS and Windows native shards, and Web Chat Contract | None |
 | Bridge tag checker | Root static checks, Linux VM tests, Chrome and macOS and Windows native shards | None |
 | Bridge asset fetch script | Bridge tag checker lanes, Web Chat Contract and Example Package Tests | All targets. The existing PR deferrals still apply. |
 | Genkit or Model Store package | Affected package checks and root Linux VM tests | None |
@@ -70,6 +71,13 @@ Web build runs it. Check
 indirect imports, script calls, fixture readers and host shard membership
 before adding a path. Markdown Tests already runs the PR head-update schema
 test, and Analyze runs the Python native-sync suites that read their fixtures.
+The local E2E runner's readers are the Web Chat production smoke, the
+LiteRT-LM smoke workflow (with its own path filter), the test matrix tool,
+and the root suites `run_local_e2e_test.dart`, `test_matrix_test.dart`,
+`litert_lm_tokenizer_fixture_test.dart` and `markdown_test_suites_test.dart`.
+The Markdown inventory guard reads the runner through its evidence digest.
+The chat app LiteRT-LM integration test and the decision-engine Web test cite
+the runner in comments.
 The Jinja source-reading cases run on the VM. Changes to the generated Dart
 templates under `lib/` select the full runtime graph.
 
