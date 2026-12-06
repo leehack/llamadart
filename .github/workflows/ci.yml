@@ -161,6 +161,22 @@ jobs:
       - name: Run Studio Android release acceptance unit tests
         working-directory: packages/llamadart_studio
         run: python3 -m unittest tool/test/test_android_release_acceptance.py
+      - name: Read Studio Gradle version
+        id: gradle
+        run: |
+          version="$(sed -n 's|^distributionUrl=.*/gradle-\(.*\)-all\.zip$|\1|p' packages/llamadart_studio/android/gradle/wrapper/gradle-wrapper.properties)"
+          test -n "$version" || { echo 'Cannot read Gradle version from gradle-wrapper.properties' >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+      - name: Run Studio Android Tensor notice verifier tests
+        working-directory: packages/llamadart_studio/android/buildSrc
+        run: gradle test --console=plain
       - name: Upload Studio UI Chrome diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

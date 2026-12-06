@@ -135,6 +135,7 @@ standalone APK.
 The ordinary release APK and Play AAB builds above run the Gradle task
 `:app:verifyReleaseTensorNotices`. It verifies the exact hashes of both notices
 in the ordinary APK assets and the AAB's `google_tensor_runtime` feature assets.
+CI exercises that verifier with `gradle test` from `android/buildSrc`.
 
 For the maintainer review in [#2451][tensor-qualification], record the APK and
 AAB digests, the notice verification results, review of both notice files and
