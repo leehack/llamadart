@@ -138,6 +138,32 @@ void main() {
     },
   );
 
+  test('prefers an empty slot when no prompt prefix matches', () async {
+    final context = service.createParallelContext(model, _cpu, 2);
+    final worker = await _Worker.start(service);
+    final reuse = _greedy.copyWith(reusePromptPrefix: true, maxTokens: 1);
+    final warmPrompt = [1, 42, 43];
+    await worker
+        .generate(context, '', tokenIds: warmPrompt, params: reuse)
+        .done;
+    expect(recorder.decodedSequenceIds.first.first, 0);
+
+    final unrelatedStart = recorder.decodedSequenceIds.length;
+    await worker
+        .generate(context, '', tokenIds: [2, 70, 71], params: reuse)
+        .done;
+    expect(recorder.decodedSequenceIds[unrelatedStart].first, 1);
+
+    final next = worker.generate(
+      context,
+      '',
+      tokenIds: [...warmPrompt, 44],
+      params: reuse,
+    );
+    final result = await next.done;
+    expect(result.generationUsage!.cachedPromptTokens, warmPrompt.length);
+  });
+
   test(
     'reads log-probabilities from each sequence alongside its bytes',
     () async {

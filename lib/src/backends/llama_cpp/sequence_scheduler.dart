@@ -145,7 +145,12 @@ final class _SequenceScheduler {
       for (final slot in context._sequences) {
         if (occupied.contains(slot.id)) continue;
         final prefix = generation.commonPrefix(slot);
-        if (prefix > bestPrefix) {
+        final preservesCache =
+            prefix == 0 &&
+            bestPrefix == 0 &&
+            slot.cachedPromptTokens?.isNotEmpty != true &&
+            generation.slot?.cachedPromptTokens?.isNotEmpty == true;
+        if (prefix > bestPrefix || preservesCache) {
           bestPrefix = prefix;
           generation.slot = slot;
         }
