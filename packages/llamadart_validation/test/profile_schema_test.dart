@@ -229,6 +229,25 @@ void main() {
     }
   });
 
+  test('the manifest itself refuses native_c_api under placement_abi_1', () {
+    // Thinking on clears the later native-thinking refusal, so only the
+    // placement_abi_1 check can reject this profile.
+    final native = patched('npu-tensor-g6.json', {
+      'execution_path': 'native_c_api',
+      'enable_thinking': true,
+    });
+    expect(
+      () => ValidationProfile.fromJson(native),
+      throwsA(
+        isFormatException.having(
+          (error) => error.message,
+          'message',
+          'placement_abi_1 requires public_api',
+        ),
+      ),
+    );
+  });
+
   test('engine create timeout is accepted on LiteRT CPU and GPU', () {
     for (final name in ['chat-litert-cpu.json', 'qwen35-litert-gpu.json']) {
       final profile = patched(name, {'engine_create_case_timeout_ms': 90000});
