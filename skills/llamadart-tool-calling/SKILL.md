@@ -223,9 +223,13 @@ description: >-
   directly declared nested objects and recovered calls. Objects with
   `patternProperties`, `unevaluatedProperties`, or `propertyNames` keep
   their keys. When `patternProperties` is present, values without an
-  explicit property declaration keep their original shape. A wrapper name
-  stays as an argument in a closed root only when a property or pattern
-  declares the name. The filter does not resolve `anyOf` or `oneOf` branches.
+  explicit property declaration keep their original shape. Inside `anyOf` or
+  `oneOf`, the filter applies the one branch that can describe an object, such
+  as a nullable closed object, and keeps every key when more than one branch
+  could apply. A wrapper name stays as an argument only when every closed
+  level, the root or that branch, declares the name with a property or
+  pattern; otherwise a closed level decodes an undeclared wrapper whose value
+  is a JSON string. Patterns match with Unicode semantics, so `\p{L}+` works.
   Open and legacy `ToolParam` objects retain extra keys during parsing.
 - Gemma 4 loose-JSON and function-call-syntax fallbacks only accept calls
   whose name matches a declared tool. A standalone function call needs a
