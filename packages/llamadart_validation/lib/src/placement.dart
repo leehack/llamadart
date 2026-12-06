@@ -70,6 +70,11 @@ Map<String, dynamic> inspectPlacement(
                       !parsed.nativeReference),
             )
             .toList();
+  } on FormatException catch (error) {
+    return {
+      ...result,
+      'reason': 'Invalid validation profile: ${error.message}',
+    };
   } catch (_) {
     return result;
   }

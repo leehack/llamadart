@@ -2185,7 +2185,10 @@ void main() {
       result.events.map(jsonEncode).join('\n'),
     );
     expect(report.qualified, false);
-    expect(report.problems, contains('Invalid validation profile'));
+    expect(
+      report.problems,
+      contains('Invalid validation profile: runtime must be gguf or litert'),
+    );
   });
   test('manifest flag cannot waive accelerator evidence', () async {
     for (final flag in [false, null]) {

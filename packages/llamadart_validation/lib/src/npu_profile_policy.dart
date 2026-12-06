@@ -14,7 +14,7 @@ String npuEvidenceKind(Map target) {
   return switch (target['evidence']) {
     dispatchProbe => dispatchProbe,
     placementAbi1 => placementAbi1,
-    _ => throw const FormatException('Unknown NPU evidence kind'),
+    _ => throw const FormatException('Unknown NPU npu_target.evidence'),
   };
 }
 
@@ -40,7 +40,7 @@ Map _placementKitLock(Map target) {
       lock['dispatch_source_bytes'] is! int ||
       (lock['dispatch_source_bytes'] as int) < 1) {
     throw const FormatException(
-      'placement_abi_1 requires a valid NPU kit_lock',
+      'placement_abi_1 requires a valid npu_target.kit_lock',
     );
   }
   return lock;
