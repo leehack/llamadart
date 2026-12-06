@@ -368,6 +368,106 @@ void main() {
         ),
       ],
       (
+        'invalid patternProperties regexp keeps the wrapper unwrapped',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'patternProperties': {
+            '(': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'arguments': {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+        },
+        {
+          'options': {'keep': 'root'},
+        },
+      ),
+      (
+        'open root declaring input still unwraps',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'input': closedItem},
+          'additionalProperties': true,
+        }),
+        {
+          'input': {'keep': 'root', 'extra': 1},
+        },
+        {'keep': 'root', 'extra': 1},
+      ),
+      (
+        'unicode property pattern declares the wrapper name',
+        _SchemaTool(const {
+          'type': 'object',
+          'patternProperties': {
+            r'^\p{L}+$': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
+      (
+        'pattern that only compiles outside unicode mode declares the wrapper',
+        _SchemaTool(const {
+          'type': 'object',
+          'patternProperties': {
+            r'^\input$': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
+      for (final alias in ['arguments', 'input'])
+        (
+          'stringified $alias wrapper on a closed root is decoded',
+          _SchemaTool(const {
+            'type': 'object',
+            'properties': {'options': closedItem},
+            'additionalProperties': false,
+          }),
+          {
+            alias: jsonEncode({
+              'options': {'keep': 'root', 'extra': 1},
+            }),
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+      (
+        'undecodable stringified wrapper on a closed root is dropped',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'additionalProperties': false,
+        }),
+        {'arguments': 'not json'},
+        <String, dynamic>{},
+      ),
+      (
+        'stringified wrapper on an open root is kept',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'additionalProperties': true,
+        }),
+        {'arguments': '{"options":{"keep":"root"}}'},
+        {'arguments': '{"options":{"keep":"root"}}'},
+      ),
+      (
         'declared wrapper',
         wrapper,
         {

@@ -632,6 +632,7 @@ class Gemma4Handler extends ChatTemplateHandler
       final properties = schema['properties'];
       final normalized = normalizeFallbackToolArguments(
         arguments,
+        decodeStringWrapper: schema['additionalProperties'] == false,
         // A schema can allow an "input" or "arguments" parameter itself.
         preserveWrapper: schema['additionalProperties'] == false
             ? (key) =>
@@ -698,14 +699,23 @@ class Gemma4Handler extends ChatTemplateHandler
   bool _matchesPatternProperty(Object? patterns, String key) {
     if (patterns is! Map) return false;
     for (final pattern in patterns.keys.whereType<String>()) {
+      if (_compilePattern(pattern)?.hasMatch(key) ?? false) return true;
+    }
+    return false;
+  }
+
+  // JSON Schema patterns use ECMAScript Unicode semantics, but a few patterns
+  // only compile without Unicode mode.
+  RegExp? _compilePattern(String pattern) {
+    for (final unicode in const [true, false]) {
       try {
-        if (RegExp(pattern).hasMatch(key)) return true;
+        return RegExp(pattern, unicode: unicode);
       } on FormatException {
-        // Custom schemas can supply patterns Dart cannot compile.
         continue;
       }
     }
-    return false;
+    // Custom schemas can supply patterns Dart cannot compile.
+    return null;
   }
 
   bool _hasUnresolvedPropertyKeywords(Map<Object?, Object?> schema) =>
