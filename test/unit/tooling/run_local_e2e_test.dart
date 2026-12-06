@@ -12,6 +12,38 @@ import '../../../tool/audio_chat_smoke_support.dart';
 import '../../../tool/testing/run_local_e2e.dart';
 
 void main() {
+  test('retired local E2E scenarios and scripts stay removed', () {
+    final scenarioNames = buildLocalE2eScenarios().map(
+      (scenario) => scenario.name,
+    );
+    for (final name in const [
+      'bridge-smoke',
+      'litert-lm-v1-asr-smoke',
+      'litert-lm-v1-service',
+      'litert-lm-v1-json-schema',
+      'litert-lm-v1-thinking-budget',
+      'webgpu-multimodal-regression',
+    ]) {
+      expect(scenarioNames, isNot(contains(name)), reason: name);
+    }
+
+    // Step builders can require real inputs before exposing their commands.
+    final runner = File('tool/testing/run_local_e2e.dart').readAsStringSync();
+    for (final script in const [
+      'playwright_bridge_smoke.py',
+      'playwright_qwen_cpu_multimodal_smoke.py',
+      'playwright_qwen_harness.py',
+      'run_webgpu_multimodal_regression_gate.sh',
+    ]) {
+      expect(
+        File('tool/testing/$script').existsSync(),
+        isFalse,
+        reason: script,
+      );
+      expect(runner.contains(script), isFalse, reason: script);
+    }
+  });
+
   const macosMicArgs = [
     '--scenario',
     'macos-mic-asr',
