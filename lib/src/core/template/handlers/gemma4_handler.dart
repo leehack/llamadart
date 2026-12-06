@@ -629,15 +629,17 @@ class Gemma4Handler extends ChatTemplateHandler
       if (tool.name != name) continue;
 
       final schema = tool.toJsonSchema();
-      final properties = schema['properties'];
+      final closedSchemas = _closedObjectSchemas(schema).toList();
       final normalized = normalizeFallbackToolArguments(
         arguments,
-        // A schema can allow an "input" or "arguments" parameter itself.
-        preserveWrapper: schema['additionalProperties'] == false
-            ? (key) =>
-                  (properties is Map && properties.containsKey(key)) ||
-                  _matchesPatternProperty(schema['patternProperties'], key)
-            : null,
+        decodeStringWrapper: closedSchemas.isNotEmpty,
+        // A schema can allow an "input" or "arguments" parameter itself; it
+        // survives filtering only if every closed level declares it.
+        preserveWrapper: closedSchemas.isEmpty
+            ? null
+            : (key) => closedSchemas.every(
+                (closed) => _declaresProperty(closed, key),
+              ),
       );
       _removeUndeclaredArguments(normalized, schema);
       return normalized;
@@ -648,6 +650,10 @@ class Gemma4Handler extends ChatTemplateHandler
   void _removeUndeclaredArguments(Object? value, Object? schema) {
     if (schema is! Map) return;
     if (value is Map<String, dynamic>) {
+      for (final keyword in const ['anyOf', 'oneOf']) {
+        final branch = _soleObjectBranch(schema[keyword]);
+        if (branch != null) _removeUndeclaredArguments(value, branch);
+      }
       final properties = schema['properties'];
       final declared = properties is Map ? properties : const {};
       final additional = schema['additionalProperties'];
@@ -671,17 +677,62 @@ class Gemma4Handler extends ChatTemplateHandler
     }
   }
 
+  /// Yields [schema] and the `anyOf`/`oneOf` branches selected for an object
+  /// value that close their keys with `additionalProperties: false`.
+  Iterable<Map<Object?, Object?>> _closedObjectSchemas(Object? schema) sync* {
+    if (schema is! Map) return;
+    for (final keyword in const ['anyOf', 'oneOf']) {
+      yield* _closedObjectSchemas(_soleObjectBranch(schema[keyword]));
+    }
+    if (schema['additionalProperties'] == false) yield schema;
+  }
+
+  bool _declaresProperty(Map<Object?, Object?> schema, String key) {
+    final properties = schema['properties'];
+    return (properties is Map && properties.containsKey(key)) ||
+        _matchesPatternProperty(schema['patternProperties'], key);
+  }
+
+  /// Returns the only alternative that can describe an object value.
+  ///
+  /// Another alternative that may also accept an object, including an
+  /// unresolved one, leaves the applicable key policy ambiguous.
+  Object? _soleObjectBranch(Object? alternatives) {
+    if (alternatives is! List) return null;
+    Object? candidate;
+    var count = 0;
+    for (final alternative in alternatives) {
+      if (alternative is Map) {
+        final type = alternative['type'];
+        if (type is String && type != 'object') continue;
+        if (type is List && !type.contains('object')) continue;
+      }
+      candidate = alternative;
+      count++;
+    }
+    return count == 1 ? candidate : null;
+  }
+
   bool _matchesPatternProperty(Object? patterns, String key) {
     if (patterns is! Map) return false;
     for (final pattern in patterns.keys.whereType<String>()) {
+      if (_compilePattern(pattern)?.hasMatch(key) ?? false) return true;
+    }
+    return false;
+  }
+
+  // JSON Schema patterns use ECMAScript Unicode semantics, but a few patterns
+  // only compile without Unicode mode.
+  RegExp? _compilePattern(String pattern) {
+    for (final unicode in const [true, false]) {
       try {
-        if (RegExp(pattern).hasMatch(key)) return true;
+        return RegExp(pattern, unicode: unicode);
       } on FormatException {
-        // Custom schemas can supply patterns Dart cannot compile.
         continue;
       }
     }
-    return false;
+    // Custom schemas can supply patterns Dart cannot compile.
+    return null;
   }
 
   bool _hasUnresolvedPropertyKeywords(Map<Object?, Object?> schema) =>

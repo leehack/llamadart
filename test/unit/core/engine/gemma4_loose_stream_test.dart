@@ -34,7 +34,7 @@ final _tools = [
 ];
 
 class _SchemaTool extends ToolDefinition {
-  _SchemaTool(this.schema)
+  _SchemaTool(this.schema, {super.handler})
     : super(name: 'inspect', description: 'Inspect', parameters: const []);
 
   final Map<String, dynamic> schema;
@@ -42,6 +42,12 @@ class _SchemaTool extends ToolDefinition {
   @override
   Map<String, dynamic> toJsonSchema() => schema;
 }
+
+_SchemaTool _alternativeTool(Map<String, dynamic> alternatives) => _SchemaTool({
+  'type': 'object',
+  'properties': {'options': alternatives},
+  'additionalProperties': false,
+});
 
 class _GemmaBackend extends MockLlamaBackend {
   _GemmaBackend(this.template);
@@ -251,6 +257,285 @@ void main() {
           'input': {'keep': 'root'},
         },
       ),
+      for (final keyword in ['anyOf', 'oneOf']) ...[
+        (
+          'nullable closed object in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {'type': 'null'},
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+        (
+          'null value for a nullable object in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {'type': 'null'},
+            ],
+          }),
+          {'options': null},
+          {'options': null},
+        ),
+        (
+          'one object branch among other types in $keyword',
+          _alternativeTool({
+            keyword: [
+              {'type': 'string'},
+              {'type': 'array', 'items': closedItem},
+              closedItem,
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+        (
+          'nullable closed object in array items in $keyword',
+          _SchemaTool({
+            'type': 'object',
+            'properties': {
+              'items': {
+                'type': 'array',
+                'items': {
+                  keyword: [
+                    closedItem,
+                    {'type': 'null'},
+                  ],
+                },
+              },
+            },
+            'additionalProperties': false,
+          }),
+          {
+            'items': [
+              {'keep': 'array', 'extra': 1},
+              null,
+            ],
+          },
+          {
+            'items': [
+              {'keep': 'array'},
+              null,
+            ],
+          },
+        ),
+        (
+          'object branches with different keys in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {
+                'type': 'object',
+                'properties': {
+                  'other': {'type': 'string'},
+                },
+                'additionalProperties': false,
+              },
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'other': 'branch', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root', 'other': 'branch', 'extra': 1},
+          },
+        ),
+        (
+          'unresolved reference branch in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {r'$ref': '#/definitions/other'},
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+        ),
+        (
+          'wrapper the closed $keyword branch omits is unwrapped',
+          _SchemaTool({
+            'type': 'object',
+            'properties': {'input': closedItem, 'options': closedItem},
+            'additionalProperties': false,
+            keyword: [
+              {
+                'type': 'object',
+                'properties': {'options': closedItem},
+                'additionalProperties': false,
+              },
+              {'type': 'null'},
+            ],
+          }),
+          {
+            'input': {
+              'options': {'keep': 'root', 'extra': 1},
+            },
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+        for (final alias in ['arguments', 'parameters', 'params', 'input']) ...[
+          (
+            '$alias declared by the closed $keyword branch is kept',
+            _SchemaTool({
+              'type': 'object',
+              keyword: [
+                {
+                  'type': 'object',
+                  'required': [alias],
+                  'properties': {alias: closedItem},
+                  'additionalProperties': false,
+                },
+                {'type': 'null'},
+              ],
+            }),
+            {
+              alias: {'keep': 'root', 'extra': 1},
+            },
+            {
+              alias: {'keep': 'root'},
+            },
+          ),
+          (
+            'stringified $alias wrapper on a closed $keyword branch is decoded',
+            _SchemaTool({
+              'type': 'object',
+              keyword: [
+                {
+                  'type': 'object',
+                  'properties': {'options': closedItem},
+                  'additionalProperties': false,
+                },
+                {'type': 'null'},
+              ],
+            }),
+            {
+              alias: jsonEncode({
+                'options': {'keep': 'root', 'extra': 1},
+              }),
+            },
+            {
+              'options': {'keep': 'root'},
+            },
+          ),
+        ],
+      ],
+      (
+        'invalid patternProperties regexp keeps the wrapper unwrapped',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'patternProperties': {
+            '(': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'arguments': {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+        },
+        {
+          'options': {'keep': 'root'},
+        },
+      ),
+      (
+        'open root declaring input still unwraps',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'input': closedItem},
+          'additionalProperties': true,
+        }),
+        {
+          'input': {'keep': 'root', 'extra': 1},
+        },
+        {'keep': 'root', 'extra': 1},
+      ),
+      (
+        'unicode property pattern declares the wrapper name',
+        _SchemaTool(const {
+          'type': 'object',
+          'patternProperties': {
+            r'^\p{L}+$': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
+      (
+        'pattern that only compiles outside unicode mode declares the wrapper',
+        _SchemaTool(const {
+          'type': 'object',
+          'patternProperties': {
+            r'^\input$': {'type': 'object'},
+          },
+          'additionalProperties': false,
+        }),
+        {
+          'input': {'keep': 'root'},
+        },
+        {
+          'input': {'keep': 'root'},
+        },
+      ),
+      for (final alias in ['arguments', 'input'])
+        (
+          'stringified $alias wrapper on a closed root is decoded',
+          _SchemaTool(const {
+            'type': 'object',
+            'properties': {'options': closedItem},
+            'additionalProperties': false,
+          }),
+          {
+            alias: jsonEncode({
+              'options': {'keep': 'root', 'extra': 1},
+            }),
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+      (
+        'undecodable stringified wrapper on a closed root is dropped',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'additionalProperties': false,
+        }),
+        {'arguments': 'not json'},
+        <String, dynamic>{},
+      ),
+      (
+        'stringified wrapper on an open root is kept',
+        _SchemaTool(const {
+          'type': 'object',
+          'properties': {'options': closedItem},
+          'additionalProperties': true,
+        }),
+        {'arguments': '{"options":{"keep":"root"}}'},
+        {'arguments': '{"options":{"keep":"root"}}'},
+      ),
       (
         'declared wrapper',
         wrapper,
@@ -324,6 +609,63 @@ void main() {
       }
     }
   });
+
+  for (final keyword in ['anyOf', 'oneOf']) {
+    test(
+      'ChatSession dispatches input declared by a closed $keyword branch',
+      () async {
+        const output =
+            '<|tool_call>call:inspect{input:{keep:<|"|>root<|"|>}}<tool_call|>';
+        final backend = _GemmaBackend(template)
+          ..queueResponse(output.split(''))
+          ..queueResponse(['Done.']);
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('mock.gguf');
+        final seen = <Map<String, dynamic>>[];
+        final tool = _SchemaTool(
+          {
+            'type': 'object',
+            keyword: [
+              {
+                'type': 'object',
+                'required': ['input'],
+                'properties': {
+                  'input': {
+                    'type': 'object',
+                    'properties': {
+                      'keep': {'type': 'string'},
+                    },
+                    'required': ['keep'],
+                    'additionalProperties': false,
+                  },
+                },
+                'additionalProperties': false,
+              },
+              {'type': 'null'},
+            ],
+          },
+          handler: (params) async {
+            seen.add(params.raw);
+            return 'ok';
+          },
+        );
+        final result = await ChatSession(engine, maxContextTokens: 0)
+            .sendWithTools(
+              'Inspect',
+              tools: [tool],
+              toolChoice: ToolChoice.auto,
+              enableThinking: false,
+            );
+        expect(result.stopReason, LlamaToolLoopStopReason.completed);
+        expect(seen, [
+          {
+            'input': {'keep': 'root'},
+          },
+        ]);
+      },
+    );
+  }
 
   const oslo = '{"name":"weather","arguments":{"city":"Oslo"}}';
   const paris = '{"name":"weather","arguments":{"city":"Paris"}}';

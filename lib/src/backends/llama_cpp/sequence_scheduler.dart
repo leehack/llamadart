@@ -145,7 +145,12 @@ final class _SequenceScheduler {
       for (final slot in context._sequences) {
         if (occupied.contains(slot.id)) continue;
         final prefix = generation.commonPrefix(slot);
-        if (prefix > bestPrefix) {
+        final preservesCache =
+            prefix == 0 &&
+            bestPrefix == 0 &&
+            slot.cachedPromptTokens?.isNotEmpty != true &&
+            generation.slot?.cachedPromptTokens?.isNotEmpty == true;
+        if (prefix > bestPrefix || preservesCache) {
           bestPrefix = prefix;
           generation.slot = slot;
         }
@@ -219,8 +224,11 @@ final class _SequenceScheduler {
   }
 
   void _decodeTokens(List<_ScheduledGeneration> generations) {
-    batch.n_tokens = generations.length;
-    for (final (index, generation) in generations.indexed) {
+    final ordered = generations.length > 1
+        ? ([...generations]..sort((a, b) => a.slot!.id.compareTo(b.slot!.id)))
+        : generations;
+    batch.n_tokens = ordered.length;
+    for (final (index, generation) in ordered.indexed) {
       _writeRow(
         index,
         generation.nextToken!,
@@ -233,7 +241,7 @@ final class _SequenceScheduler {
     final tick = Stopwatch()..start();
     final status = _calls.decode(context.pointer, batch);
     final elapsed = tick.elapsedMicroseconds;
-    for (final (index, generation) in generations.indexed) {
+    for (final (index, generation) in ordered.indexed) {
       generation.evalMicros += elapsed;
       _postProcess(generation, () {
         if (status == 0) {
