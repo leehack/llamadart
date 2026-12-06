@@ -135,6 +135,7 @@ lib/src/backends/litert_lm/litert_lm_embedding_bindings.dart @leehack
 /tool/release/ @leehack
 /tool/release/check_genkit_prep.dart @leehack
 /test/unit/tooling/check_genkit_prep_test.dart @leehack
+/test/unit/tooling/genkit_package_staging_test.dart @leehack
 /test/ci/test_genkit_release.py @leehack
 
 /tool/ci/check_genkit_package_score.py @leehack
