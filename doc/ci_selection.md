@@ -384,17 +384,17 @@ jobs. Chat deployment waits for the core non-macOS result and its Web Chat
 artifact. PRs, ordinary manual runs, and release-branch pushes still use
 their existing macOS selection and check names, except that a PR into `main`
 leaves to this lane the macOS checks that root library and root test helper
-changes cannot reach before merge. Companions and the process memory probe
-import no root library code, the Studio macOS tests reach it only through
-Studio with fake engines, and the Apple cache check exercises the hook, not
-library behavior. Library code can behave differently on macOS, so every
-`lib/` change keeps the Mac native shards. `lib/src/hook/`, root `hook/`,
-`pubspec.*`, workflows, the selector, Apple, companion, Studio, chat app and
-unclassified paths keep their full PR selection. A PR into a release branch
-keeps the full selection, and the release-branch push runs it again. CI does
-not rerun when a PR is retargeted (`edited` is not a trigger), so a PR moved
-from `main` to a release branch keeps its deferred selection until a push,
-reopen or label change reselects.
+changes cannot reach before merge. Companions import no root library code,
+the process memory probe reaches it only through a fake speech adapter, the
+Studio macOS tests reach it only through Studio with fake engines, and the
+Apple cache check exercises the hook, not library behavior. Library code can
+behave differently on macOS, so every `lib/` change keeps the Mac native
+shards. `lib/src/hook/`, root `hook/`, `pubspec.*`, workflows, the selector,
+Apple, companion, Studio, chat app and unclassified paths keep their full PR
+selection. A PR into a release branch keeps the full selection, and the
+release-branch push runs it again. CI does not rerun when a PR is retargeted
+(`edited` is not a trigger), so a PR moved from `main` to a release branch
+keeps its deferred selection until a push, reopen or label change reselects.
 
 ## Host OS lanes
 

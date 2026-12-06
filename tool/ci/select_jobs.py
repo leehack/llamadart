@@ -404,8 +404,8 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
               and not path.startswith('lib/src/hook/')):
             # Main macOS CI runs every macOS check after merge. Library code
             # can behave differently on macOS, so the PR keeps the macOS native
-            # shards. Companions and the memory probe import no root library
-            # code, the Studio macOS tests reach it only through fakes, and the
+            # shards. Companions import no root library code, the memory probe
+            # and the Studio macOS tests reach it only through fakes, and the
             # Apple cache check exercises the hook, which keeps full selection.
             full('shared/runtime path, macOS deferred to Main macOS CI: ' + path, macos=False)
             macos_native = True
