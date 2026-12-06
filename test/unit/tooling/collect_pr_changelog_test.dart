@@ -45,6 +45,7 @@ const _coauthorBlock = '---------\n\nCo-authored-by: A <a@example.invalid>';
 const _signoff = 'Signed-off-by: B <b@example.invalid>';
 
 late final _Repo _seedRepo;
+late final _Repo _minorSeedRepo;
 late final String _collectorSnapshot;
 
 String _fixtureBridgeDefault(String tag) =>
@@ -62,8 +63,19 @@ class _Repo {
     String activationSection = 'N/A: Enables maintainer tooling.',
     String? taggedVersion,
   }) : from = 'v$previous' {
-    git(['init', '-b', 'main']);
-    git(['config', 'core.autocrlf', 'false']);
+    final template = dir.createTempSync('empty-template-');
+    try {
+      git(['init', '-b', 'main', '--template=${template.path}']);
+    } finally {
+      template.deleteSync();
+    }
+    file('.git/config').writeAsStringSync('''
+[core]
+  autocrlf = false
+  fsync = none
+[gc]
+  auto = 0
+''', mode: FileMode.append);
     commit('Previous release', {
       'pubspec.yaml':
           'name: llamadart\nversion: ${taggedVersion ?? previous}\n',
@@ -103,26 +115,43 @@ const String webBridgeManifestSha256 =
     );
   }
 
-  _Repo.clone(this.dir, _Repo seed)
+  _Repo.copyFrom(this.dir, _Repo seed)
     : from = seed.from,
       boundary = seed.boundary,
       activation = seed.activation {
-    git([
-      'clone',
-      '--shared',
-      '--config',
-      'core.autocrlf=false',
-      seed.dir.path,
-      '.',
-    ]);
+    for (final entry in seed.dir.listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      final destination =
+          '${dir.path}${entry.path.substring(seed.dir.path.length)}';
+      switch (entry) {
+        case Directory():
+          Directory(destination).createSync(recursive: true);
+        case File():
+          File(destination).parent.createSync(recursive: true);
+          entry.copySync(destination);
+        default:
+          throw StateError('Unexpected fixture entry: ${entry.path}');
+      }
+    }
   }
 
+  static final _commitSha = RegExp(r'^[0-9a-f]{40}$');
   final Directory dir;
   final String from;
   late final String boundary;
   late final String activation;
 
-  String get head => git(['rev-parse', 'HEAD']).trim();
+  String get head {
+    var head = file('.git/HEAD').readAsStringSync().trim();
+    if (head.startsWith('ref: ')) {
+      final ref = file('.git/${head.substring(5)}');
+      if (ref.existsSync()) head = ref.readAsStringSync().trim();
+    }
+    return _commitSha.hasMatch(head) ? head : git(['rev-parse', 'HEAD']).trim();
+  }
+
   File file(String path) => File('${dir.path}/$path');
   void write(String path, String contents) {
     file(path)
@@ -189,10 +218,13 @@ const String webBridgeManifestSha256 =
   );
 }
 
-_Repo _repo() => _Repo.clone(_repoDirectory(), _seedRepo);
+_Repo _repo() => _Repo.copyFrom(_repoDirectory(), _seedRepo);
 
-_Repo _minorRepo({String version = '0.21.0'}) {
-  final repo = _repo();
+_Repo _minorRepo({String version = '0.21.0'}) => version == '0.21.0'
+    ? _Repo.copyFrom(_repoDirectory(), _minorSeedRepo)
+    : _addMinorRelease(_repo(), version);
+
+_Repo _addMinorRelease(_Repo repo, String version) {
   final history = '## $version\n\n- Minor release.\n\n$_oldRelease';
   repo.pr(2, 'N/A: Minor release.', {
     'pubspec.yaml': 'name: llamadart\nversion: $version\n',
@@ -261,10 +293,26 @@ Future<String> _resolutionDigest(_Repo repo, String body) async {
   return (await _collect(repo, ['--section-sha256', input.path])).trim();
 }
 
+void _verifySeedOnTearDown(_Repo seed) {
+  final seedRefs = seed.git(['show-ref', '--head']);
+  addTearDown(() {
+    expect(seed.git(['show-ref', '--head']), seedRefs, reason: 'Seed refs');
+    expect(seed.git(['status', '--porcelain']), isEmpty, reason: 'Seed status');
+  });
+}
+
 void main() {
   setUpAll(() async {
-    // Shared clones borrow objects from this repository until they are deleted.
     _seedRepo = _Repo(_repoDirectory());
+    _verifySeedOnTearDown(_seedRepo);
+    _minorSeedRepo = _addMinorRelease(_repo(), '0.21.0');
+    _verifySeedOnTearDown(_minorSeedRepo);
+    final probe = _repo();
+    expect(probe.head, probe.git(['rev-parse', 'HEAD']).trim());
+    probe.git(['pack-refs', '--all']);
+    expect(probe.head, probe.git(['rev-parse', 'HEAD']).trim());
+    probe.git(['checkout', '--detach', 'HEAD']);
+    expect(probe.head, probe.git(['rev-parse', 'HEAD']).trim());
     _collectorSnapshot = await compileDartScript(_collector);
   });
 

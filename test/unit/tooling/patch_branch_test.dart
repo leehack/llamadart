@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import '../../../tool/release/patch_branch.dart';
 import '../../../tool/testing/verify_release_docs_versions.dart';
+import '../../support/dart_script_snapshot.dart';
 
 const _repo = 'leehack/llamadart';
 const _main = 'refs/remotes/origin/main';
@@ -137,8 +138,31 @@ Matcher _failure(String diagnostic) => isA<FormatException>().having(
 
 void main() {
   late _Repository repo;
-  setUp(() => repo = _Repository());
-  tearDown(() => repo.root.deleteSync(recursive: true));
+  late _Repository seed;
+  late String patchBranchSnapshot;
+
+  setUpAll(() async {
+    seed = _Repository.seed();
+    final seedRefs = seed.git(['show-ref', '--head']);
+    addTearDown(() {
+      expect(seed.git(['show-ref', '--head']), seedRefs, reason: 'Seed refs');
+      expect(
+        seed.git(['status', '--porcelain']),
+        isEmpty,
+        reason: 'Seed status',
+      );
+    });
+    final probe = _Repository.copyFrom(seed);
+    expect(probe._readHeadSha(), probe.git(['rev-parse', 'HEAD']));
+    probe.git(['pack-refs', '--all']);
+    expect(probe._readHeadSha(), probe.git(['rev-parse', 'HEAD']));
+    probe.git(['checkout', '--detach', 'HEAD']);
+    expect(probe._readHeadSha(), probe.git(['rev-parse', 'HEAD']));
+    patchBranchSnapshot = await compileDartScript(
+      'tool/release/patch_branch.dart',
+    );
+  });
+  setUp(() => repo = _Repository.copyFrom(seed));
 
   test(
     'accepts an authored backport with a wrapped landed core bullet',
@@ -1677,7 +1701,6 @@ void main() {
   );
 
   test('CLI distinguishes usage, policy failure, and a no-op', () {
-    final script = File('tool/release/patch_branch.dart').absolute.path;
     final eventFile = File('${repo.root.path}/event.json');
     ProcessResult invoke(List<String> args, String base) {
       eventFile.writeAsStringSync(
@@ -1692,7 +1715,7 @@ void main() {
       );
       return Process.runSync(
         Platform.resolvedExecutable,
-        [script, ...args],
+        [patchBranchSnapshot, ...args],
         workingDirectory: repo.root.path,
         environment: {'GITHUB_EVENT_PATH': eventFile.path},
       );
@@ -1723,16 +1746,57 @@ void main() {
 }
 
 class _Repository {
-  _Repository() : root = Directory.systemTemp.createTempSync('patch-branch-') {
-    git(['init', '-q', '-b', 'main']);
-    git(['config', 'user.name', 'Fixture']);
-    git(['config', 'user.email', 'fixture@example.invalid']);
-    git(['config', 'commit.gpgsign', 'false']);
+  _Repository.seed() : root = _directory() {
+    final template = root.createTempSync('empty-template-');
+    try {
+      git(['init', '-q', '-b', 'main', '--template=${template.path}']);
+    } finally {
+      template.deleteSync();
+    }
+    File('${root.path}/.git/config').writeAsStringSync('''
+[user]
+  name = Fixture
+  email = fixture@example.invalid
+[commit]
+  gpgsign = false
+[core]
+  fsync = none
+[gc]
+  auto = 0
+''', mode: FileMode.append);
     minor = prep('1.0.0', pr: 50);
     git(['tag', 'v1.0.0']);
     git(['update-ref', _main, minor]);
   }
 
+  _Repository.copyFrom(_Repository seed)
+    : root = _directory(),
+      minor = seed.minor {
+    for (final entry in seed.root.listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      final destination =
+          '${root.path}${entry.path.substring(seed.root.path.length)}';
+      switch (entry) {
+        case Directory():
+          Directory(destination).createSync(recursive: true);
+        case File():
+          File(destination).parent.createSync(recursive: true);
+          entry.copySync(destination);
+        default:
+          throw StateError('Unexpected fixture entry: ${entry.path}');
+      }
+    }
+  }
+
+  static Directory _directory() {
+    final directory = Directory.systemTemp.createTempSync('patch-branch-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    return directory;
+  }
+
+  static final _commitSha = RegExp(r'^[0-9a-f]{40}$');
   final Directory root;
   late String minor;
   String line = '1.0';
@@ -1752,6 +1816,16 @@ class _Repository {
     return (result.stdout as String).trim();
   }
 
+  String _readHeadSha() {
+    final gitDir = '${root.path}/.git';
+    var head = File('$gitDir/HEAD').readAsStringSync().trim();
+    if (head.startsWith('ref: ')) {
+      final ref = File('$gitDir/${head.substring(5)}');
+      if (ref.existsSync()) head = ref.readAsStringSync().trim();
+    }
+    return _commitSha.hasMatch(head) ? head : git(['rev-parse', 'HEAD']);
+  }
+
   void write(String file, String content) {
     File('${root.path}/$file')
       ..createSync(recursive: true)
@@ -1767,7 +1841,7 @@ class _Repository {
     write(file, content);
     git(['add', '-A']);
     git(['commit', '-qm', '$subject\n\n$body']);
-    return git(['rev-parse', 'HEAD']);
+    return _readHeadSha();
   }
 
   String prep(String version, {required int pr}) => commit(
@@ -1785,7 +1859,7 @@ class _Repository {
 
   String commitStaged(String subject, String body) {
     git(['commit', '-qm', '$subject\n\n$body']);
-    return git(['rev-parse', 'HEAD']);
+    return _readHeadSha();
   }
 
   String mainCommit(
@@ -1821,7 +1895,7 @@ class _Repository {
     line = version.substring(0, version.lastIndexOf('.'));
     git(['add', '-A']);
     git(['commit', '-q', '-m', 'Seed release metadata']);
-    minor = git(['rev-parse', 'HEAD']);
+    minor = _readHeadSha();
     git(['tag', '-f', 'v$line.0']);
     git(['update-ref', _main, minor]);
   }
@@ -1896,7 +1970,7 @@ class _Repository {
         },
         'head': {
           'ref': head,
-          if (includeShas) 'sha': git(['rev-parse', 'HEAD']),
+          if (includeShas) 'sha': _readHeadSha(),
           'repo': {'full_name': headRepository},
         },
         'labels': [
