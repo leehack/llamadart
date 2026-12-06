@@ -597,11 +597,12 @@ the same repository.
 
 GitHub blocks `pull_request_target` in public repositories unless an Actions
 policy allows it. The repository policy
-`Allow pull_request_target for the high-risk readiness advisory`
-(Settings → Actions → Policies) allows only that event and targets only this
-workflow file. Without it every run ends in `startup_failure` with no jobs,
-and the reason appears only as an annotation on the run's web page. Another
-`pull_request_target` workflow needs its own reviewed policy change.
+`Allow pull_request_target for the high-risk readiness advisory` (ID `24475`
+in Settings → Actions → Policies) allows only that event for this workflow
+path on any base branch a PR targets. Without it every run ends in
+`startup_failure` with no jobs, and the reason appears only as an annotation
+on the run's web page. Another `pull_request_target` workflow needs its own
+reviewed policy change.
 
 ```json
 {
@@ -622,7 +623,33 @@ and the reason appears only as an annotation on the run's web page. Another
 }
 ```
 
-It does not check out or execute the PR branch and does not consume PR comments,
+To recreate the policy, save the JSON above as `readiness-actions-policy.json`
+and run the create command with repository Administration write access. Record
+the returned ID and use it in the verify and rollback commands if it differs
+from `24475`.
+
+```bash
+GH_HOST=github.com gh api -X POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+  repos/leehack/llamadart/actions/policies \
+  --input readiness-actions-policy.json --jq '.id'
+```
+
+Verify the active policy against the JSON above.
+
+```bash
+GH_HOST=github.com gh api -X GET -H 'X-GitHub-Api-Version: 2026-03-10' \
+  repos/leehack/llamadart/actions/policies/24475 \
+  --jq '{name, enforcement, conditions, rules}'
+```
+
+To roll back the exception for this workflow, delete the policy.
+
+```bash
+GH_HOST=github.com gh api -X DELETE -H 'X-GitHub-Api-Version: 2026-03-10' \
+  repos/leehack/llamadart/actions/policies/24475
+```
+
+The advisory does not check out or execute the PR branch or consume PR comments,
 PR-authored evidence files, workflow artifacts, or PR-authored workflows.
 
 - Standard-risk changes receive a successful, explicitly non-required advisory.

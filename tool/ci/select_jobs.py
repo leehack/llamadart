@@ -31,6 +31,16 @@ CORE_JOBS = (
 # merges their coverage, which runs after merge (push and manual runs).
 SHARD_JOBS = {'test-linux-vm': 'test-linux-coverage'}
 MARKDOWN_FREE_JOB = 'markdown-free-tests'
+MARKDOWN_FREE_INPUTS = (
+    'tool/ci/markdown_test_suites.txt',
+    'tool/ci/test_shards.dart',
+    'test/unit/tooling/markdown_test_suites_test.dart',
+    'test/unit/tooling/support/markdown_readers.dart',
+    'test/unit/tooling/support/markdown_reader_exemptions.dart',
+    # Run the guard on changes to its admission and job wiring as well.
+    'tool/ci/select_jobs.py',
+    '.github/workflows/ci.yml',
+)
 LINUX_PACKAGE_STEPS = {
     'model-store': ('model-store-vm', 'model-store-chrome', 'model-store-diagnostics',
                     'model-store-clean-tree', 'model-store-publish'),
@@ -444,6 +454,10 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
         'jobs': {job: job in jobs for job in CORE_JOBS},
         # PRs skip coverage; main and manual runs collect and enforce it.
         'coverage': not pull_request,
+        'markdown-free': 'test-linux-coverage' in jobs and (
+            not pull_request or force_full or not paths
+            or any(path in MARKDOWN_FREE_INPUTS for path in paths)
+        ),
         'companions': ['packages/' + name for name in COMPANIONS if name in companions],
         'desktops': [name for name in DESKTOPS if name in desktops],
         'apps': [name for name in APPS if name in apps],
@@ -466,6 +480,7 @@ def restrict_macos_plan(plan, *, macos, other):
     if not other:
         plan['apps'] = []
         plan['coverage'] = False
+        plan['markdown-free'] = False
         plan['windows-native'] = False
     plan['desktops'] = [
         target for target in plan['desktops'] if (macos if target == 'macos-15' else other)
@@ -486,7 +501,7 @@ def validate_plan(plan):
         raise ValueError('Incomplete job selection')
     if any(type(value) is not bool for value in jobs.values()):
         raise ValueError('Selections must be boolean')
-    for field in ('coverage', 'studio-macos', 'macos-native', 'windows-native',
+    for field in ('coverage', 'markdown-free', 'studio-macos', 'macos-native', 'windows-native',
                   'macos-validation-memory', 'apple-cache'):
         if type(plan.get(field)) is not bool:
             raise ValueError(f'{field} selection must be boolean')
@@ -526,7 +541,7 @@ def expected_jobs(plan, bundle=False, main_macos=False):
         **{job: selected for job, selected in plan['jobs'].items()
            if job not in LINUX_PACKAGE_STEPS},
         **{job: plan['jobs'][fed] for job, fed in SHARD_JOBS.items()},
-        MARKDOWN_FREE_JOB: plan['jobs']['test-linux-coverage'],
+        MARKDOWN_FREE_JOB: plan['markdown-free'],
         'test-linux-coverage': plan['jobs']['test-linux-coverage'] and plan['coverage'],
         'companion-packages': companion_job_selected(plan),
         'studio-macos': plan['studio-macos'],
@@ -760,6 +775,7 @@ def main():
             out.write(f'{name}={str(selected).lower()}\n')
         out.write(f'companion-job={str(companion_job_selected(plan)).lower()}\n')
         out.write(f'coverage={str(plan["coverage"]).lower()}\n')
+        out.write(f'markdown-free={str(plan["markdown-free"]).lower()}\n')
         out.write(f'studio-macos={str(plan["studio-macos"]).lower()}\n')
         out.write(f'macos-validation-memory={str(plan["macos-validation-memory"]).lower()}\n')
         out.write(f'apple-cache={str(plan["apple-cache"]).lower()}\n')

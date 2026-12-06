@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -492,12 +493,33 @@ class QualificationControls(unittest.TestCase):
             sys.settrace(previous_trace)
 
     def test_synthetic_python_child_timeout_is_reaped_and_receipted(self):
-        with self.assertRaises(subprocess.TimeoutExpired):
-            qualify.command([sys.executable, '-c', 'import time; time.sleep(30)'], cwd=self.root,
-                env=dict(os.environ), timeout=0.05, log=self.root / 'timeout')
+        original_init = subprocess.Popen.__init__
+        log_streams = []
+
+        def record_log_streams(process, *args, **kwargs):
+            log_streams.extend((kwargs['stdout'], kwargs['stderr']))
+            original_init(process, *args, **kwargs)
+
+        with patch.object(subprocess.Popen, '__init__', record_log_streams):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                qualify.command([sys.executable, '-c', 'import time; time.sleep(30)'], cwd=self.root,
+                    env=dict(os.environ), timeout=0.05, log=self.root / 'timeout')
         receipt = json.loads((self.root / 'timeout.command.json').read_text())
         self.assertTrue(receipt['cleanupComplete'])
         self.assertNotIn('exitCode', receipt)
+        self.assertIsInstance(receipt['reapedExitCode'], int)
+        stdout, stderr = log_streams
+        # Windows can briefly reject deletion even after the owned process is reaped.
+        for stream in (stdout, stderr):
+            self.assertTrue(stream.closed, stream.name)
+            for attempt in range(20):
+                try:
+                    Path(stream.name).unlink()
+                    break
+                except PermissionError as error:
+                    if os.name != 'nt' or getattr(error, 'winerror', None) != 32 or attempt == 19:
+                        raise
+                    time.sleep(.05)
 
     def test_synthetic_python_descendant_is_stopped_when_leader_exits(self):
         marker = self.root / 'orphan-wrote'
@@ -506,7 +528,6 @@ class QualificationControls(unittest.TestCase):
         qualify.command([sys.executable, '-c', parent], cwd=self.root,
             env=dict(os.environ), timeout=5, log=self.root / 'tree')
         # A synthetic Python-only delay lets the refused writer's deadline pass.
-        import time
         time.sleep(.4)
         self.assertFalse(marker.exists())
         self.assertTrue(json.loads((self.root / 'tree.command.json').read_text())['cleanupComplete'])
