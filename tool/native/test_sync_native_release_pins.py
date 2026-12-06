@@ -4839,6 +4839,13 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 ["git", "-C", str(self.repo_root), *args],
                 check=True,
                 capture_output=True,
+                env={
+                    **os.environ,
+                    "GIT_AUTHOR_NAME": "Release fixture",
+                    "GIT_AUTHOR_EMAIL": "fixture@example.com",
+                    "GIT_COMMITTER_NAME": "Release fixture",
+                    "GIT_COMMITTER_EMAIL": "fixture@example.com",
+                },
             )
 
         for extra in ((), ("--bump-companion-versions",)):

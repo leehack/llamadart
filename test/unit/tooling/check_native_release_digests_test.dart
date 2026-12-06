@@ -4,6 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -11,6 +13,7 @@ import 'package:test/test.dart';
 import '../../../tool/testing/check_native_release_digests.dart';
 import '../../../tool/testing/check_native_release_digests.dart'
     as check_native_release_digests;
+import '../../support/openvino_sidecar_fixture.dart';
 
 String sums(
   Map<String, String> digests, {
@@ -50,6 +53,10 @@ final Map<String, String> liteRtLmPins = {
 final Map<String, String> stableDiffusionPins = {
   for (final spec in stableDiffusionBundleSpecs) spec.bundle: spec.sha256,
 };
+
+final openVinoLibrary = openVinoFiles.singleWhere(
+  (name) => name.startsWith('libopenvino.so.'),
+);
 
 String stableDiffusionSums(Map<String, String> digests) => sums(
   digests,
@@ -230,6 +237,7 @@ void main() {
     late Map<String, String> bodies;
     late List<Uri> fetched;
     late Map<String, String?> tokens;
+    late List<(Uri, String)> checkedOpenVinoDownloads;
 
     const llamaCppSumsUrl =
         'https://github.com/leehack/llamadart-native/releases/download/'
@@ -251,8 +259,19 @@ void main() {
       return body;
     }
 
-    Future<int> runCli([List<String> args = const []]) =>
-        run(args, out: out, err: err, fetch: fetch, environment: const {});
+    Future<String> checkOpenVinoDownload(Uri url, String expectedSha256) async {
+      checkedOpenVinoDownloads.add((url, expectedSha256));
+      return openVinoLibrary;
+    }
+
+    Future<int> runCli([List<String> args = const []]) => run(
+      args,
+      out: out,
+      err: err,
+      fetch: fetch,
+      checkOpenVinoDownload: checkOpenVinoDownload,
+      environment: const {},
+    );
 
     setUp(() {
       scratch = Directory.systemTemp.createTempSync('native-digests-');
@@ -260,6 +279,7 @@ void main() {
       err = StringBuffer();
       fetched = [];
       tokens = {};
+      checkedOpenVinoDownloads = [];
       bodies = {
         llamaCppSumsUrl: sums(llamaCppPins),
         stableDiffusionSumsUrl: stableDiffusionSums(stableDiffusionPins),
@@ -293,6 +313,16 @@ void main() {
         llamaCppSumsUrl,
         stableDiffusionSumsUrl,
         liteRtLmReleaseUrl,
+      ]);
+      const archive = 'linux-x64-openvino';
+      expect(checkedOpenVinoDownloads, [
+        (
+          Uri.parse(
+            'https://github.com/leehack/llamadart-native/releases/download/'
+            '$llamaCppTag/llamadart-native-$archive-$llamaCppTag.tar.gz',
+          ),
+          llamaCppPins[archive],
+        ),
       ]);
     });
 
@@ -438,6 +468,7 @@ void main() {
             out: out,
             err: err,
             fetch: fetch,
+            checkOpenVinoDownload: checkOpenVinoDownload,
             environment: environment,
           );
           expect(code, 0, reason: '$environment');
@@ -472,6 +503,14 @@ void main() {
       expect(code, 1);
       expect(err.toString(), contains('$bundle pins'));
       expect(fetched, hasLength(2));
+    });
+
+    test('rejects an OpenVINO archive with the wrong pinned digest', () async {
+      final archive = File(p.join(scratch.path, 'openvino.tar.gz'))
+        ..writeAsBytesSync(openVinoArchive());
+      expect(await runCli(['--openvino-archive', archive.path]), 1);
+      expect(err.toString(), contains('OpenVINO archive SHA-256'));
+      expect(checkedOpenVinoDownloads, isEmpty);
     });
 
     test('fails when a local copy cannot be read', () async {
@@ -514,6 +553,36 @@ void main() {
         write('litert', release(liteRtLmPins)),
       ]);
       expect(exitCode, 1);
+    });
+  });
+
+  group('OpenVINO archive inventory', () {
+    test('matches the library name in the archive to all three consumers', () {
+      final archive = openVinoArchive();
+      expect(
+        verifyOpenVinoArchive(archive, sha256.convert(archive).toString()),
+        openVinoLibrary,
+      );
+    });
+
+    test('rejects a different library even with a matching archive digest', () {
+      final archive = openVinoArchive(
+        omit: openVinoLibrary,
+        extra: TarFile()
+          ..filename = 'libopenvino.so.2641'
+          ..fileSize = 0,
+      );
+      expect(
+        () =>
+            verifyOpenVinoArchive(archive, sha256.convert(archive).toString()),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('hook inventory'), contains('libopenvino.so.2641')),
+          ),
+        ),
+      );
     });
   });
 

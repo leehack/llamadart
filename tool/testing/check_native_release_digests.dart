@@ -10,16 +10,25 @@
 //   `liteRtLmReleaseTag` release, whose `SHA256SUMS` lists only the
 //   extracted libraries, not the runtime archives.
 //
-// Network-dependent: CI runs it only when the pin file changes. Pass a local
-// copy of any source to check against it instead (see the usage message).
+// The OpenVINO library name is checked against the digest-verified sidecar.
+// Network-dependent: CI scopes it to pins, OpenVINO inventory and the checker.
+// Pass a local copy of any source instead (see the usage message).
 // `GH_TOKEN` or `GITHUB_TOKEN`, when set, authenticates the GitHub API call.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart';
+import 'package:llamadart/src/core/engine/llama_cpp_openvino_report.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:llamadart/src/hook/openvino_sidecar_manifest.dart';
+
+import '../../test/support/openvino_sidecar_fixture.dart';
 
 /// GitHub repository that publishes the pinned llama.cpp runtime archives.
 const String nativeReleaseRepository = 'leehack/llamadart-native';
@@ -38,7 +47,58 @@ const int maxSha256SumsBytes = 64 * 1024;
 /// Largest GitHub release API body the check reads.
 const int maxGitHubReleaseBytes = 1024 * 1024;
 
+const _maxOpenVinoArchiveBytes = 64 * 1024 * 1024;
+const _openVinoArchiveFlag = '--openvino-archive';
 final _githubSha256Digest = RegExp(r'^sha256:[0-9a-f]{64}$');
+final _openVinoLibraryName = RegExp(r'^libopenvino\.so\.[0-9]+(?:\.[0-9]+)*$');
+
+/// Returns the OpenVINO library name after checking the archive digest and
+/// comparing the listing with the hook, resolver and synthetic fixture.
+String verifyOpenVinoArchive(List<int> bytes, String expectedSha256) {
+  final actualSha256 = sha256.convert(bytes).toString();
+  if (actualSha256 != expectedSha256) {
+    throw FormatException(
+      'OpenVINO archive SHA-256 is $actualSha256, expected $expectedSha256.',
+    );
+  }
+  final archive = TarDecoder().decodeBytes(
+    gzip.decode(bytes),
+    verify: true,
+    storeData: false,
+  );
+  final libraryNames = archive.files
+      .where((entry) => entry.isFile && !entry.isSymbolicLink)
+      .map((entry) => entry.name)
+      .where(_openVinoLibraryName.hasMatch)
+      .toList();
+  if (libraryNames.length != 1) {
+    throw FormatException(
+      'Expected one versioned OpenVINO library in the sidecar, '
+      'found $libraryNames.',
+    );
+  }
+  final libraryName = libraryNames.single;
+  for (final (source, names) in [
+    ('hook inventory', openVinoRequiredFileNames),
+    ('synthetic fixture', openVinoFiles),
+  ]) {
+    final configured = names.where(_openVinoLibraryName.hasMatch).toList();
+    if (configured.length != 1 || configured.single != libraryName) {
+      throw FormatException(
+        'The OpenVINO $source lists $configured, '
+        'but the pinned sidecar contains $libraryName.',
+      );
+    }
+  }
+  for (final prefix in ['runtime origin', 'runtime binding']) {
+    final detail = '$prefix: $libraryName';
+    if (openVinoSafeDetail(LlamaCppOpenVinoStatus.sidecarLoadFailed, detail) !=
+        detail) {
+      throw FormatException('The OpenVINO resolver drops "$detail".');
+    }
+  }
+  return libraryName;
+}
 
 /// Returns one problem per pinned bundle whose digest is missing from, or
 /// differs from, [checksumText] for release [tag].
@@ -181,6 +241,22 @@ Future<String> _fetchText(
   required Duration timeout,
   bool followRedirects = true,
   Map<String, String> headers = const {},
+}) async => utf8.decode(
+  await _fetchBytes(
+    url,
+    maxBytes: maxBytes,
+    timeout: timeout,
+    followRedirects: followRedirects,
+    headers: headers,
+  ),
+);
+
+Future<List<int>> _fetchBytes(
+  Uri url, {
+  required int maxBytes,
+  required Duration timeout,
+  bool followRedirects = true,
+  Map<String, String> headers = const {},
 }) async {
   final client = HttpClient();
   try {
@@ -191,14 +267,14 @@ Future<String> _fetchText(
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('HTTP ${response.statusCode}', uri: url);
     }
-    final bytes = <int>[];
+    final bytes = BytesBuilder(copy: false);
     await for (final chunk in response.timeout(timeout)) {
-      bytes.addAll(chunk);
-      if (bytes.length > maxBytes) {
+      if (bytes.length + chunk.length > maxBytes) {
         throw HttpException('body exceeds $maxBytes bytes', uri: url);
       }
+      bytes.add(chunk);
     }
-    return utf8.decode(bytes);
+    return bytes.takeBytes();
   } finally {
     client.close(force: true);
   }
@@ -293,7 +369,7 @@ final List<_DigestCheck> _checks = [
 ];
 
 Map<String, String>? _parseLocalSources(List<String> args) {
-  final flags = {for (final check in _checks) check.flag};
+  final flags = {for (final check in _checks) check.flag, _openVinoArchiveFlag};
   final paths = <String, String>{};
   for (var index = 0; index < args.length; index += 2) {
     final flag = args[index];
@@ -310,9 +386,10 @@ Map<String, String>? _parseLocalSources(List<String> args) {
 /// Runs the check and returns its exit code, writing to [out] and [err]
 /// (stdout and stderr by default).
 ///
-/// [fetch] replaces every network read; it receives the GitHub API token,
+/// [fetch] replaces digest metadata reads; it receives the GitHub API token,
 /// the first non-empty `GH_TOKEN` or `GITHUB_TOKEN` in [environment] (the
 /// process environment by default), for the GitHub API read only.
+/// [checkOpenVinoDownload] replaces the remote archive check in offline tests.
 ///
 /// Tests call this in-process: a child `dart run` re-bundles native assets
 /// that the test VM holds open, which Windows refuses to overwrite.
@@ -321,6 +398,8 @@ Future<int> run(
   StringSink? out,
   StringSink? err,
   Future<String> Function(Uri url, {String? token})? fetch,
+  Future<String> Function(Uri url, String expectedSha256)?
+  checkOpenVinoDownload,
   Map<String, String>? environment,
 }) async {
   out ??= stdout;
@@ -329,7 +408,8 @@ Future<int> run(
   if (localSources == null) {
     err.writeln(
       'Usage: dart run tool/testing/check_native_release_digests.dart '
-      '${_checks.map((check) => '[${check.flag} <path>]').join(' ')}',
+      '${_checks.map((check) => '[${check.flag} <path>]').join(' ')} '
+      '[$_openVinoArchiveFlag <path>]',
     );
     return 64;
   }
@@ -386,8 +466,46 @@ Future<int> run(
       'instead of editing them.',
     );
   }
-  return readFailed || mismatched ? 1 : 0;
+  if (readFailed || mismatched) return 1;
+
+  for (final spec in llamaCppBackendSidecarSpecs) {
+    if (spec.backend != 'openvino' || spec.bundle != 'linux-x64') continue;
+    final filename = 'llamadart-native-${spec.archive}-$llamaCppTag.tar.gz';
+    final url = Uri.parse(
+      'https://github.com/$nativeReleaseRepository/releases/download/'
+      '$llamaCppTag/$filename',
+    );
+    final localPath = localSources[_openVinoArchiveFlag];
+    try {
+      final libraryName = localPath == null
+          ? await (checkOpenVinoDownload ?? _checkOpenVinoDownload)(
+              url,
+              spec.sha256,
+            )
+          : verifyOpenVinoArchive(
+              await File(localPath).readAsBytes(),
+              spec.sha256,
+            );
+      out.writeln(
+        '$filename contains $libraryName, matching the OpenVINO inventory and diagnostics.',
+      );
+    } on Exception catch (error) {
+      err.writeln('Could not verify $filename: $error');
+      return 1;
+    }
+  }
+  return 0;
 }
+
+Future<String> _checkOpenVinoDownload(Uri url, String expectedSha256) async =>
+    verifyOpenVinoArchive(
+      await _fetchBytes(
+        url,
+        maxBytes: _maxOpenVinoArchiveBytes,
+        timeout: const Duration(seconds: 60),
+      ),
+      expectedSha256,
+    );
 
 Future<void> main(List<String> args) async {
   exitCode = await run(args);
