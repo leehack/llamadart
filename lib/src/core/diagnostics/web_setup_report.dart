@@ -111,8 +111,9 @@ final class LlamaWebAdapterLimits {
 
 /// A model-free WebGPU and bridge setup snapshot of the current browser page.
 ///
-/// Fallback posture describes the observed browser prerequisites. The actual
-/// core, model, inference, and installed bridge version remain unchecked.
+/// Fallback posture describes the observed browser prerequisites. The loaded
+/// bridge version identifies only its JavaScript wrapper; the actual core,
+/// model, and inference remain unchecked.
 final class LlamaWebSetupReport {
   LlamaWebSetupReport._({
     required this.secureContext,
@@ -123,6 +124,7 @@ final class LlamaWebSetupReport {
     required this.shaderF16,
     required this.adapterLimits,
     required this.expectedReleaseTag,
+    required this.loadedVersion,
     required this.bridgeGlobal,
     required this.bridgeLoadError,
     required Map<String, String> bridgeCapabilities,
@@ -158,6 +160,14 @@ final class LlamaWebSetupReport {
 
   /// The default bridge assets release tag expected by this package.
   final String expectedReleaseTag;
+
+  /// Release tag from the loaded `LlamaWebGpuBridge.version` static.
+  ///
+  /// `unknown` when the bridge is absent, predates the static, was built
+  /// without release metadata, or reports a value outside `vMAJOR.MINOR.PATCH`
+  /// or `bNNNN`. Compare with [expectedReleaseTag] to detect a different
+  /// deployed bridge release.
+  final String loadedVersion;
 
   /// Whether the browser exposes a `LlamaWebGpuBridge` constructor.
   final String bridgeGlobal;
@@ -221,7 +231,7 @@ final class LlamaWebSetupReport {
     }),
     'bridge': Map.unmodifiable({
       'expected_release_tag': expectedReleaseTag,
-      'loaded_version': 'unknown',
+      'loaded_version': loadedVersion,
       'global': bridgeGlobal,
       'load_error': bridgeLoadError,
       'capabilities': bridgeCapabilities,
@@ -258,7 +268,7 @@ final class LlamaWebSetupReport {
           'maxStorageBufferBindingSize=${adapterLimits.maxStorageBufferBindingSize ?? 'unknown'}; '
           'maxComputeWorkgroupStorageSize=${adapterLimits.maxComputeWorkgroupStorageSize ?? 'unknown'}; '
           'maxComputeInvocationsPerWorkgroup=${adapterLimits.maxComputeInvocationsPerWorkgroup ?? 'unknown'}',
-      'Bridge: expected $expectedReleaseTag; loaded version unknown; '
+      'Bridge: expected $expectedReleaseTag; loaded $loadedVersion; '
           'global=$bridgeGlobal; loadError=$bridgeLoadError',
       'Bridge capabilities: corePreflight=${caps['supports_core_preflight']}; '
           'jsStaging=${caps['supports_js_backed_model_staging']}; '
@@ -295,6 +305,7 @@ LlamaWebSetupReport buildWebSetupReport({
   required bool? shaderF16,
   required bool bridgePresent,
   required bool bridgeLoadErrorPresent,
+  required Object? bridgeVersion,
   required Map<String, Object?> capabilities,
   required Map<String, Object?> overrides,
   required Map<String, Object?> limits,
@@ -335,6 +346,7 @@ LlamaWebSetupReport buildWebSetupReport({
       expectedWebBridgeAssetsTag,
       releaseTag: true,
     ),
+    loadedVersion: _loadedBridgeVersion(bridgeVersion),
     bridgeGlobal: bridgePresent ? 'present' : 'missing',
     bridgeLoadError: bridgeLoadErrorPresent ? 'present' : 'none',
     bridgeCapabilities: {
@@ -360,6 +372,27 @@ String _probeText(bool? value, String trueText, String falseText) =>
 
 String _booleanText(Object? value) =>
     _probeText(value is bool ? value : null, 'true', 'false');
+
+// The bridge documents `vMAJOR.MINOR.PATCH` or `bNNNN`, each component a
+// decimal safe integer without leading zeros.
+final _bridgeVersionPattern = RegExp(
+  r'^(?:v(0|[1-9][0-9]{0,15})\.(0|[1-9][0-9]{0,15})\.(0|[1-9][0-9]{0,15})|b(0|[1-9][0-9]{0,15}))$',
+);
+
+String _loadedBridgeVersion(Object? value) {
+  if (value is! String || value.length > 64) return 'unknown';
+  final match = _bridgeVersionPattern.firstMatch(value);
+  if (match == null) return 'unknown';
+  for (var group = 1; group <= match.groupCount; group++) {
+    final component = match.group(group);
+    if (component != null && !_isSafeInteger(component)) return 'unknown';
+  }
+  return value;
+}
+
+bool _isSafeInteger(String digits) =>
+    digits.length < 16 ||
+    (digits.length == 16 && digits.compareTo('9007199254740991') <= 0);
 
 String _singleThreadPolicy(Object? value) {
   final normalized = switch (value) {

@@ -46,11 +46,13 @@ void main() {
         expect(
           (
             contextSize: await engine.getContextSize(),
+            loadReportContextSize: (await engine.getLoadReport())?.contextSize,
             finishReason: result.finishReason,
             totalTokens: result.usage!.totalTokens,
           ),
           (
             contextSize: capacity,
+            loadReportContextSize: capacity,
             finishReason: LlamaFinishReason.length,
             totalTokens: capacity,
           ),

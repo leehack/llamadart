@@ -41,6 +41,7 @@ Future<LlamaWebSetupReport> collectWebSetupReport() async {
     shaderF16: _hasShaderF16(features),
     bridgePresent: constructor != null,
     bridgeLoadErrorPresent: loadError,
+    bridgeVersion: _stringProperty(constructor, 'version'),
     capabilities: capabilities,
     overrides: overrides,
     limits: {
@@ -130,6 +131,11 @@ JSObject? _objectProperty(JSObject? object, String name) {
 bool? _boolProperty(JSObject? object, String name) {
   final value = _property(object, name);
   return value.isA<JSBoolean>() ? (value as JSBoolean).toDart : null;
+}
+
+String? _stringProperty(JSObject? object, String name) {
+  final value = _property(object, name);
+  return value.isA<JSString>() ? (value as JSString).toDart : null;
 }
 
 double? _numberProperty(JSObject? object, String name) {
