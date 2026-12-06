@@ -140,6 +140,43 @@ void main() {
     );
   });
 
+  test('the request clock does not change the compact-close probe', () {
+    final source = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+    final template = source.replaceFirst(
+      '{{- "<think></think>" -}}',
+      r'{{- "<think></think>" if strftime_now("%Y") != "2001" else "<think>\n</think>" -}}',
+      source.lastIndexOf('{%- if add_generation_prompt -%}'),
+    );
+    LlamaChatTemplateResult render({DateTime? now, bool thinking = true}) =>
+        ChatTemplateEngine.render(
+          templateSource: template,
+          messages: _messages,
+          metadata: const {},
+          now: now,
+          enableThinking: thinking,
+        );
+
+    final defaultClock = render();
+    final requestClock = DateTime.utc(2001);
+    final withClock = render(now: requestClock);
+    final defaultBudget = _planBudget(defaultClock);
+    final budget = _planBudget(withClock);
+
+    expect(withClock.prompt, defaultClock.prompt);
+    expect(
+      render(now: requestClock, thinking: false).prompt,
+      endsWith('<think>\n</think>'),
+    );
+    expect(_naturalEnds(defaultBudget), ['</think>', '<tool_call>']);
+    expect(
+      '${budget.forcedMessage ?? ''}${budget.endTag}',
+      '${defaultBudget.forcedMessage ?? ''}${defaultBudget.endTag}',
+    );
+    expect(_naturalEnds(budget), _naturalEnds(defaultBudget));
+  });
+
   group('compact close of a synthetic Qwen XML template', () {
     ThinkingBudget closeOf(String template, {bool thinking = true}) {
       final result = ChatTemplateEngine.render(

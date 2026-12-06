@@ -137,8 +137,8 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   /// user message that a render without the generation prompt lacks, so a
   /// thought the template writes into the turn itself does not count. A
   /// template that cannot render that message, or fails arithmetic on it, keeps
-  /// the line break. The probe renders without the request's
-  /// `chat_template_kwargs`, as llama.cpp's does.
+  /// the line break. Like llama.cpp, the probe uses the default clock and
+  /// omits the request's `chat_template_kwargs`.
   bool _closesThoughtCompactly(
     Template template,
     String templateSource,
@@ -146,7 +146,8 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   ) {
     if (!templateSource.contains('<think>')) return false;
     final probeMetadata = {...metadata}
-      ..remove(internalChatTemplateKwargsMetadataKey);
+      ..remove(internalChatTemplateKwargsMetadataKey)
+      ..remove(internalTemplateNowMetadataKey);
     String probe({required bool generationPrompt}) => renderTemplate(
       template,
       metadata: probeMetadata,
