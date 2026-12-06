@@ -1457,6 +1457,8 @@ void main() {
     ];
     for (final id in historyIds) {
       expect(validationCase(id, catalogVersion: 24).version, 1, reason: id);
+      expect(validationCase(id, catalogVersion: 25).version, 2, reason: id);
+      expect(validationCase(id, catalogVersion: 26).version, 2, reason: id);
     }
     for (final (output, status) in [('Cedar17', 'PASS'), ('cedar18', 'FAIL')]) {
       final result = await run(
@@ -2047,7 +2049,8 @@ void main() {
       for (final id in selected.caseIds) {
         expect(
           runner.caseDeadline(id),
-          selected.isEmbedding
+          selected.isEmbedding ||
+                  (selected.isTextEmbedding && id == 'X02.matryoshka')
               ? const Duration(seconds: 300)
               : selected.isMultimodalChat && id.startsWith('V')
               ? const Duration(minutes: 3)

@@ -80,6 +80,25 @@ prepareDecisionAssets(
   );
 }
 
+/// Verifies the adapter bytes before the public engine receives its path.
+Future<({String path, Map<String, dynamic> evidence})> prepareLoraAdapter(
+  ValidationProfile profile,
+  Directory cache, {
+  String? suppliedPath,
+  Duration timeout = const Duration(minutes: 5),
+  http.Client? client,
+  Future<void> Function(Map<String, dynamic>)? onProgress,
+}) => _prepareArtifact(
+  profile,
+  profile.loraAdapter ?? (throw StateError('Profile has no LoRA adapter lock')),
+  cache,
+  artifact: 'lora',
+  suppliedPath: suppliedPath,
+  timeout: timeout,
+  client: client,
+  onProgress: onProgress,
+);
+
 /// Verifies the embedding projector through the same bounded artifact path.
 Future<({String path, Map<String, dynamic> evidence})>
 prepareEmbeddingProjector(
