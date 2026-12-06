@@ -12,6 +12,188 @@ import '../../../tool/audio_chat_smoke_support.dart';
 import '../../../tool/testing/run_local_e2e.dart';
 
 void main() {
+  group('web-safari-cache-warm-reload URL policy', () {
+    const publicUrl = 'https://example.com/model.gguf';
+    const hf = 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main';
+    const cases = <String, bool>{
+      publicUrl: true,
+      'HTTPS://EXAMPLE.COM/model.gguf': true,
+      'https://example.com': true,
+      'https://example.com?download=true': true,
+      'http://127.0.0.1:7358/model.gguf': true,
+      'http://[::1]:7358/model.gguf': true,
+      'http://[2001:db8::0001]/model.gguf': true,
+      'https://[0000::1]/m': true,
+      'https://[::0000]/m': true,
+      'https://[0000:0001:0002:0003:0004:0005:0006:0007]/m': true,
+      'https://[00001::1]/m': false,
+      'https://[::00001]/m': false,
+      'http://[::ffff:127.0.0.1]/model.gguf': true,
+      'http://[abc]/model.gguf': false,
+      'http://[127.0.0.1]/model.gguf': false,
+      'http://[::ffff:127.00.0.1]/model.gguf': false,
+      'http://[::ffff:127.0.0.01]/model.gguf': false,
+      'http://[2001::1::2]/model.gguf': false,
+      'https://[1:2:3:4:5:6:7::8]/m': false,
+      'https://[DCEC:8:EbEb:528E:2:ec2f:a5::B]/m': false,
+      'http://[::1]extra/model.gguf': false,
+      '$hf/Qwen3.5-0.8B-Q4_K_M.gguf?download=true': true,
+      '$hf/mmproj-F16.gguf?DOWNLOAD=TRUE': true,
+      '$publicUrl?download=TRUE': true,
+      '$publicUrl?download=1': true,
+      '$publicUrl?': false,
+      '$publicUrl?download': false,
+      '$publicUrl?download=true&x=1': false,
+      '$publicUrl?%64ownload=true': false,
+      '$publicUrl?download=%74rue': false,
+      '$publicUrl?download=%31': false,
+      '$publicUrl?download=true?': false,
+      '$publicUrl?token=sentinel_secret': false,
+      '$publicUrl?download=true&token=sentinel_secret': false,
+      '$publicUrl?X-Amz-Signature=sentinel_secret': false,
+      '$publicUrl?X-Goog-Signature=sentinel_secret': false,
+      '$publicUrl?Expires=1700000000&Signature=sentinel_secret&Key-Pair-Id=K123':
+          false,
+      '$publicUrl?jwt=sentinel_secret': false,
+      '$publicUrl?download=sentinel_secret': false,
+      '$publicUrl?sentinel_secret': false,
+      '$publicUrl?download=true#sentinel_secret': false,
+      '$publicUrl#sentinel_secret': false,
+      '$publicUrl#': false,
+      'https://user:sentinel_secret@example.com/model.gguf': false,
+      'https://:sentinel_secret@example.com/model.gguf': false,
+      'https://@example.com/model.gguf': false,
+      'https://example.com/m@del.gguf': false,
+      r'https://example.com\model.gguf': false,
+      'https://example.com：80/model.gguf': false,
+      'https://exámple.com/model.gguf': false,
+      'https://example.com/modèle.gguf': false,
+      'https://example.com:0/model.gguf': false,
+      'https://example.com:1/model.gguf': true,
+      'https://example.com:65535/model.gguf': true,
+      'https://example.com:65536/model.gguf': false,
+      'https://example.com:080/model.gguf': true,
+      'https://example.com:000080/model.gguf': false,
+      'https://example.com:abc/model.gguf': false,
+      'https://example.com:/model.gguf': false,
+      'https://example%2ecom/model.gguf': false,
+      'ftp://example.com/model.gguf': false,
+      'file:///tmp/model.gguf': false,
+      'https:///model.gguf': false,
+      '': false,
+      ' $publicUrl': false,
+      '$publicUrl ': false,
+      '$publicUrl\n': false,
+      '$publicUrl\x7f': false,
+    };
+    final python = Platform.isWindows ? 'python' : 'python3';
+    final script = File('tool/testing/safari_cache_warm_reload.py').absolute;
+    late Directory temp;
+
+    setUpAll(() async {
+      temp = await Directory.systemTemp.createTemp('w1-5-web-cache-url-');
+    });
+    tearDownAll(() => temp.delete(recursive: true));
+
+    for (final entry in cases.entries) {
+      test('agrees on ${jsonEncode(entry.key)}', () async {
+        final url = entry.key;
+        for (final option in ['--model-url', '--mmproj-url']) {
+          final artifacts = [
+            '--model-url',
+            option == '--model-url' ? url : publicUrl,
+            '--mmproj-url',
+            option == '--mmproj-url' ? url : publicUrl,
+          ];
+          final dart = await runLocalE2e([
+            '--scenario',
+            'web-safari-cache-warm-reload',
+            ...artifacts,
+            '--dry-run',
+          ], displayShell: LocalE2eDisplayShell.posix);
+          final probe = await Process.run(python, [
+            '-B',
+            script.path,
+            ...artifacts,
+            '--bridge-tag',
+            'fixture',
+            '--manifest-sha256',
+            '00',
+          ], workingDirectory: temp.path);
+
+          final pythonStderr = probe.stderr as String;
+          final pythonAccepted = pythonStderr.contains('manifest.json');
+          expect(probe.exitCode, 1, reason: pythonStderr);
+          expect(probe.stdout, isEmpty);
+          expect(pythonAccepted, entry.value, reason: pythonStderr);
+          expect(dart.exitCode, pythonAccepted ? 0 : 64, reason: dart.stderr);
+          if (pythonAccepted) {
+            expect(dart.stdout, contains('safari_cache_warm_reload.py'));
+            expect(dart.stdout, contains(url));
+          } else {
+            expect(pythonStderr, contains('without credentials'));
+            expect(dart.stdout, isEmpty);
+            if (url.isNotEmpty) {
+              expect(dart.stderr, contains('without credentials'));
+              expect(dart.stderr, isNot(contains(url)));
+              expect(pythonStderr, isNot(contains(url)));
+            }
+            expect(dart.stderr, isNot(contains('sentinel_secret')));
+            expect(pythonStderr, isNot(contains('sentinel_secret')));
+          }
+        }
+      });
+    }
+
+    test(
+      'stages a public download and rejects a private query before GET',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final requests = <String>[];
+        server.listen((request) async {
+          requests.add(request.uri.query);
+          request.response.write('GGUFfixture');
+          await request.response.close();
+        });
+        final probe = await Process.run(
+          python,
+          [
+            '-B',
+            '-c',
+            '''
+from os import environ
+from pathlib import Path
+from safari_cache_warm_reload import stage_artifact
+
+root = Path(environ["SAFARI_CACHE_TEST_STAGING"])
+url = environ["SAFARI_CACHE_TEST_URL"]
+try:
+    stage_artifact("model", None, url + "?token=sentinel_secret", root)
+except ValueError as error:
+    print(error)
+else:
+    raise AssertionError("Private query was accepted")
+name, path, _ = stage_artifact("model", None, url + "?download=true", root)
+assert name == "model.gguf"
+assert path.read_bytes() == b"GGUFfixture"
+''',
+          ],
+          environment: {
+            'PYTHONPATH': script.parent.path,
+            'SAFARI_CACHE_TEST_STAGING': temp.path,
+            'SAFARI_CACHE_TEST_URL':
+                'http://127.0.0.1:${server.port}/model.gguf',
+          },
+        );
+        expect(probe.exitCode, 0, reason: probe.stderr as String);
+        expect(probe.stdout, contains('without credentials'));
+        expect(probe.stdout, isNot(contains('sentinel_secret')));
+        expect(requests, ['download=true']);
+      },
+    );
+  });
+
   test('retired local E2E scenarios and scripts stay removed', () {
     final scenarioNames = buildLocalE2eScenarios().map(
       (scenario) => scenario.name,

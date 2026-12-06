@@ -22,6 +22,59 @@ import 'mocks.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('ManageModelsScreen deferred bridge cache scan', () {
+    testWidgets('shows models before readiness and rescans once', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final model = _remoteModel();
+      final service = _DeferredBridgeModelService();
+
+      await _pumpScreen(tester, modelService: service, models: [model]);
+
+      expect(find.text(model.name), findsOneWidget);
+      expect(find.text('Downloaded'), findsNothing);
+      expect(service.scans, 1);
+      expect(service.waits, 1);
+
+      service.downloadedFiles.add(model.filename);
+      service.readiness.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(service.scans, 2);
+      expect(service.waits, 1);
+      expect(find.text('Downloaded'), findsOneWidget);
+    }, skip: kIsWeb);
+
+    for (final disposeBeforeReady in [false, true]) {
+      testWidgets(
+        disposeBeforeReady
+            ? 'does not rescan after disposal'
+            : 'does not rescan when bridge loading fails',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final service = _DeferredBridgeModelService();
+          await _pumpScreen(
+            tester,
+            modelService: service,
+            models: [_remoteModel()],
+          );
+          expect(service.waits, 1);
+          if (disposeBeforeReady) {
+            await tester.pumpWidget(const SizedBox());
+          }
+
+          service.readiness.complete(disposeBeforeReady);
+          await tester.pumpAndSettle();
+
+          expect(service.scans, 1);
+          expect(tester.takeException(), isNull);
+        },
+        skip: kIsWeb,
+      );
+    }
+  });
+
   group('ManageModelsScreen model download controller wiring', () {
     testWidgets('focus request reveals and highlights the active model', (
       tester,
@@ -1059,6 +1112,28 @@ DownloadableModel _secondRemoteModel() {
     filename: 'second.gguf',
     sizeBytes: 10,
   );
+}
+
+class _DeferredBridgeModelService extends _HoldingModelService
+    implements WebCacheBridgeReadinessService {
+  final readiness = Completer<bool>();
+  int scans = 0;
+  int waits = 0;
+
+  @override
+  bool get hasDeferredWebCacheBridgeScan => waits == 0;
+
+  @override
+  Future<bool> waitForDeferredWebCacheBridgeReady() {
+    waits++;
+    return readiness.future;
+  }
+
+  @override
+  Future<Set<String>> getDownloadedModels(List<DownloadableModel> models) {
+    scans++;
+    return super.getDownloadedModels(models);
+  }
 }
 
 class _HoldingModelService implements ModelService {
