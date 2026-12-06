@@ -661,9 +661,6 @@ echo 'fixture signature output' >&2
   test('22c merge-tree can recreate the object rev-parse needs', () async {
     final n = repo.merge(repo.a, repo.m);
     final tree = repo.tree(n);
-    final object = File(
-      '${repo.directory.path}/.git/objects/${tree.substring(0, 2)}/${tree.substring(2)}',
-    );
 
     var mergeTreeComplete = false;
     var readAfterWrite = false;
@@ -672,7 +669,7 @@ echo 'fixture signature output' >&2
       repo.m,
       runner: (args, {workingDirectory, input}) async {
         if (args.first == 'merge-base') {
-          object.deleteSync();
+          repo.removeLooseObject(tree);
           expect(repo.run(['rev-parse', '$n^{tree}']).exitCode, 128);
         }
         if (args.last == '$n^{tree}') readAfterWrite = mergeTreeComplete;
@@ -698,9 +695,7 @@ echo 'fixture signature output' >&2
     });
     final n = repo.merge(a, m);
     final blob = repo.git(['rev-parse', '$m:main-only.txt']);
-    File(
-      '${repo.directory.path}/.git/objects/${blob.substring(0, 2)}/${blob.substring(2)}',
-    ).deleteSync();
+    repo.removeLooseObject(blob);
     final mainDiff = repo.run([
       'diff',
       '--no-renames',
@@ -763,6 +758,20 @@ class _Repo {
   late final String m;
 
   void close() => directory.deleteSync(recursive: true);
+
+  void removeLooseObject(String sha) {
+    final object = File.fromUri(
+      directory.uri.resolve(
+        '.git/objects/${sha.substring(0, 2)}/${sha.substring(2)}',
+      ),
+    );
+    if (Platform.isWindows) {
+      // Git writes loose objects as read-only, which blocks deletion on Windows.
+      final attrib = Process.runSync('attrib.exe', ['-R', object.path]);
+      expect(attrib.exitCode, 0, reason: '${attrib.stdout}\n${attrib.stderr}');
+    }
+    object.deleteSync();
+  }
 
   Map<String, String> snapshot() => {
     for (final file in directory.listSync(recursive: true).whereType<File>())
