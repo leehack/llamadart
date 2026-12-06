@@ -16,6 +16,12 @@ const registryPath =
 Map<String, dynamic> registry() =>
     jsonDecode(File(registryPath).readAsStringSync()) as Map<String, dynamic>;
 
+String? packFor(String surface) =>
+    (registry()['mappings'] as List).cast<Map>().singleWhere(
+          (entry) => (entry['surfaces'] as List).contains(surface),
+        )['pack']
+        as String?;
+
 Map exemptionFor(String surface) {
   final mapping = (registry()['mappings'] as List).cast<Map>().singleWhere(
     (entry) => (entry['surfaces'] as List).contains(surface),
@@ -151,33 +157,116 @@ void main() {
     }
   });
 
-  test(
-    'the Web MTP scenario is recorded on the speculative decoding exemption',
-    () {
-      final row = testMatrixRows.singleWhere(
-        (row) => row.id == 'litert-lm-web-speculative',
-      );
-      final data = registry();
-      final mapping = (data['mappings'] as List).cast<Map>().singleWhere(
-        (entry) => (entry['surfaces'] as List).contains(
-          'capability:LlamaEngineCapabilities.speculativeDecodingStrategies',
-        ),
-      );
-      final exemption = mapping['exemption'] as Map;
-      expect(exemption['id'], 'speculative-decoding');
-      expect(
-        exemption['reason'],
-        allOf(
-          contains(row.id),
-          contains('https://github.com/leehack/llamadart/issues/1156'),
-        ),
-      );
-      final embeddings = (data['packs'] as List).cast<Map>().singleWhere(
-        (pack) => pack['id'] == 'embeddings',
-      );
-      expect(embeddings['notes'], isNot(contains(row.id)));
-    },
-  );
+  test('the Web MTP scenario is recorded on the speculative decoding pack', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'litert-lm-web-speculative',
+    );
+    final data = registry();
+    for (final surface in [
+      'capability:LlamaEngineCapabilities.speculativeDecodingStrategies',
+      'matrix:Speculative decoding',
+    ]) {
+      expect(packFor(surface), 'speculative_decoding', reason: surface);
+    }
+    final pack = (data['packs'] as List).cast<Map>().singleWhere(
+      (pack) => pack['id'] == 'speculative_decoding',
+    );
+    expect(
+      pack['notes'],
+      allOf(
+        contains(row.id),
+        contains('https://github.com/leehack/llamadart/issues/1156'),
+        contains('https://github.com/leehack/llamadart/issues/948'),
+      ),
+    );
+    expect(pack['profiles'], [
+      'assets/profiles/speculative-gguf-cpu.json',
+      'assets/profiles/speculative-litert-cpu.json',
+    ]);
+    final embeddings = (data['packs'] as List).cast<Map>().singleWhere(
+      (pack) => pack['id'] == 'embeddings',
+    );
+    expect(embeddings['notes'], isNot(contains(row.id)));
+  });
+
+  test('catalog 24 packs bind every case of their feature', () {
+    final cases = validationCases(root);
+    final packs = (registry()['packs'] as List).cast<Map>();
+    for (final feature in [
+      'diagnostics',
+      'session_clock',
+      'speculative_decoding',
+    ]) {
+      final pack = packs.singleWhere((pack) => pack['id'] == feature);
+      expect((pack['cases'] as List).toSet(), {
+        for (final entry in cases.entries)
+          if (entry.value.contains(feature)) entry.key,
+      }, reason: feature);
+    }
+  });
+
+  test('runtime diagnostics, template clock and helpers are bound', () {
+    const administrative = {
+      'api:LlamaEngine.backend',
+      'api:LlamaEngine.configureLogging',
+      'api:LlamaEngine.dartLogLevel',
+      'api:LlamaEngine.modelDownloadManager',
+      'api:LlamaEngine.modelResolver',
+      'api:LlamaEngine.nativeLogLevel',
+      'api:LlamaEngine.setDartLogLevel',
+      'api:LlamaEngine.setLogLevel',
+      'api:LlamaEngine.setNativeLogLevel',
+      'api:hasPersistentCacheSensitiveUrlParts',
+      'api:resolveModelContextBatchSizes',
+    };
+    final mappings = (registry()['mappings'] as List).cast<Map>();
+    final helpers = mappings.singleWhere(
+      (mapping) =>
+          (mapping['exemption'] as Map?)?['id'] ==
+          'administrative-and-pure-helpers',
+    );
+    expect((helpers['surfaces'] as List).toSet(), administrative);
+    expect(
+      (helpers['exemption'] as Map)['issue'],
+      'https://github.com/leehack/llamadart/issues/124',
+    );
+    final diagnostics = {
+      for (final mapping in mappings)
+        if (mapping['pack'] == 'diagnostics')
+          ...(mapping['surfaces'] as List).cast<String>(),
+    };
+    expect(diagnostics, hasLength(26));
+    expect(
+      diagnostics,
+      containsAll([
+        'api:LlamaEngine.getLoadReport',
+        'api:LlamaEngine.observers',
+        'api:rawGenerationUsage',
+        'capability:EngineCapabilities.isSupported',
+        'matrix:Per-request usage',
+      ]),
+    );
+    expect(
+      packFor('matrix:Deterministic session template time'),
+      'session_clock',
+    );
+    final ids = {
+      for (final mapping in mappings)
+        if (mapping['exemption'] != null) (mapping['exemption'] as Map)['id'],
+    };
+    expect(
+      ids.intersection({
+        'configuration-and-diagnostics',
+        'session-template-clock',
+        'speculative-decoding',
+      }),
+      isEmpty,
+    );
+    expect(
+      exemptionFor('api:collectLlamaRuntimeSetupReport')['reason'],
+      isNot(contains('#1196')),
+    );
+  });
 
   test(
     'every exported API, capability report and runtime row is accounted for',
@@ -325,7 +414,7 @@ void main() {
     expect(exemption['id'], 'image-memory-estimation');
     expect(
       exemption['issue'],
-      'https://github.com/leehack/llamadart/issues/1196',
+      'https://github.com/leehack/llamadart/issues/1024',
     );
     expect(
       exemption['reason'],
