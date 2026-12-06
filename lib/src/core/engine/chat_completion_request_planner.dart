@@ -283,6 +283,7 @@ class ChatCompletionRequestPlanner {
             allowMultiEnd:
                 !thinkingForcedClosedOf(templateResult) &&
                 !thoughtClosedForThinkingOffOf(templateResult),
+            compactThought: compactThoughtOf(templateResult),
             grammarBinding: grammarBinding,
           );
 

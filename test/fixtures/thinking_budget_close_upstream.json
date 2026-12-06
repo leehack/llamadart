@@ -14,10 +14,10 @@
       "template": "test/fixtures/llama_cpp_templates/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16.jinja",
       "thinking_start_tag": "<think>",
       "thinking_end_tags": [
-        "\n</think>",
         "</think>",
         "<tool_call>"
-      ]
+      ],
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0"
     },
     {
       "template": "test/fixtures/llama_cpp_templates/StepFun3.5-Flash.jinja",
@@ -27,6 +27,15 @@
         "</think>",
         "<tool_call>"
       ]
+    },
+    {
+      "template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+      "thinking_start_tag": "<think>",
+      "thinking_end_tags": [
+        "</think>",
+        "<tool_call>"
+      ],
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0"
     },
     {
       "template": "test/fixtures/llama_cpp_templates/Qwen-QwQ-32B.jinja",

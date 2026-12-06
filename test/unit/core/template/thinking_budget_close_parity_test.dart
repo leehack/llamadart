@@ -11,6 +11,8 @@ import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
+import 'package:llamadart/src/core/models/tools/tool_definition.dart';
+import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/resolved_thinking_budget.dart';
@@ -56,6 +58,101 @@ void main() {
     final budget = _planBudget(result);
     expect(_naturalEnds(budget), ['</think>']);
     expect(budget.forcedMessage, '\n');
+  });
+
+  // llama.cpp 1579b025, common/parsers/qwen3-coder.cpp: the close is compact
+  // when the template, rendered with thinking off, ends `<think></think>`.
+  const tags = '{# <additional_tools><tool_call><function=<parameter= #}';
+  const turns =
+      "{% for m in messages %}<|im_start|>{{ m['role'] }}\n"
+      "{{ m['content'] }}<|im_end|>\n{% endfor %}";
+  test('a tool request keeps the compact close', () {
+    final source = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+    final tool = ToolDefinition(
+      name: 'special_function',
+      description: 'A function',
+      parameters: [ToolParam.integer('arg1', required: true)],
+    );
+    for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+      final result = ChatTemplateEngine.render(
+        templateSource: source,
+        messages: _messages,
+        metadata: const {},
+        tools: [tool],
+        toolChoice: choice,
+      );
+      final budget = _planBudget(result);
+
+      expect(_naturalEnds(budget), [
+        '</think>',
+        '<tool_call>',
+      ], reason: '$choice');
+      expect('${budget.forcedMessage ?? ''}${budget.endTag}', '</think>');
+    }
+  });
+
+  group('compact close of a synthetic Qwen XML template', () {
+    ThinkingBudget closeOf(String template, {bool thinking = true}) {
+      final result = ChatTemplateEngine.render(
+        templateSource: template,
+        messages: _messages,
+        metadata: const {},
+        enableThinking: thinking,
+      );
+      expect(result.format, ChatFormat.qwen3CoderXml.index);
+      return _planBudget(result);
+    }
+
+    test('a thought the template leaves empty is closed without a break', () {
+      final budget = closeOf(
+        '$tags$turns{% if add_generation_prompt %}<|im_start|>assistant\n'
+        '<think>{% if not enable_thinking %}</think>{% endif %}{% endif %}',
+      );
+
+      expect(_naturalEnds(budget), ['</think>', '<tool_call>']);
+      expect('${budget.forcedMessage ?? ''}${budget.endTag}', '</think>');
+    });
+
+    test('a thought that is not compact keeps the line break', () {
+      final budget = closeOf(
+        '$tags$turns{% if add_generation_prompt %}<|im_start|>assistant\n'
+        '<think>\n{% if not enable_thinking %}\n</think>\n\n{% endif %}'
+        '{% endif %}',
+      );
+
+      expect(_naturalEnds(budget), ['\n</think>', '</think>', '<tool_call>']);
+      expect('${budget.forcedMessage ?? ''}${budget.endTag}', '\n</think>');
+    });
+
+    test('a template without a thought tag keeps the line break', () {
+      final budget = closeOf(
+        "$tags$turns{% if add_generation_prompt %}<|im_start|>assistant\n"
+        "{{ '<' ~ 'think></think>' }}{% endif %}",
+      );
+
+      expect(budget.forcedMessage, '\n');
+    });
+
+    test('a template that never opens a thought keeps the line break', () {
+      final budget = closeOf(
+        '$tags$turns{% if add_generation_prompt %}<|im_start|>assistant\n'
+        '{% endif %}{# <think> #}',
+      );
+
+      expect(_naturalEnds(budget), ['\n</think>', '</think>', '<tool_call>']);
+    });
+
+    test('a template that cannot render with thinking off keeps the break', () {
+      final budget = closeOf(
+        "$tags$turns{% if not enable_thinking %}{{ raise_exception('x') }}"
+        '{% endif %}{% if add_generation_prompt %}<|im_start|>assistant\n'
+        '<think>{% endif %}',
+      );
+
+      expect(_naturalEnds(budget), ['\n</think>', '</think>', '<tool_call>']);
+    });
   });
 }
 

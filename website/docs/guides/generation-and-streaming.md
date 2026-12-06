@@ -514,9 +514,12 @@ resolve them with `ChatTemplateEngine.resolveThinkingBudget`. A budget of
 `0` immediately forces the close of an open thought.
 
 With no explicit end tag, thinking-capable Qwen3-Coder XML templates
-(Qwen3.5, Nemotron 3 Nano, StepFun 3.5 Flash) count until `\n</think>`,
-`</think>` or `<tool_call>`. When the budget runs out, the sampler still
-forces a line break followed by `</think>`. A generated tool opener ends
+(Qwen3.5, StepFun 3.5 Flash) count until `\n</think>`, `</think>` or
+`<tool_call>`. When the budget runs out, the sampler still forces a line break
+followed by `</think>`. A template that renders its closed thought as
+`<think></think>` with thinking off (LFM3, Nemotron 3 Nano) counts until
+`</think>` or `<tool_call>` and forces `</think>` with no line break, as
+llama.cpp does. A generated tool opener ends
 counting and generation continues inside the call. A stop sequence ends the
 completion. The chat path uses a single end when the XML template has no
 thought (plain Qwen3-Coder) or renders it closed. The format-only helper
