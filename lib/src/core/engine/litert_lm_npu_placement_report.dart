@@ -79,7 +79,8 @@ final class LiteRtLmNpuPlacementReport {
   /// Positive, increasing identifier of the native send that produced [turn].
   ///
   /// Null when no send was attempted for the latest request or when the
-  /// runtime does not report send identities.
+  /// runtime does not report send identities. A rejected overlapping request
+  /// leaves the active turn and its ID visible.
   final int? turnId;
 
   @override

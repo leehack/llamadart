@@ -226,6 +226,7 @@ runtime provides this ABI. Inspect
 `getLoadReport().liteRtLmNpuPlacement` for partition admission and the latest
 turn's observed participation. `turnId` identifies the native send. A request
 that ends before a native send reports `turn: none` and `turnId: null`.
+A rejected overlapping request leaves the active turn and its ID visible.
 The bundled runtime streams explicit NPU output
 once it observes participation and still verifies placement at completion.
 Runtimes without progress ABI 1 hold output until completion. For GGUF on Android

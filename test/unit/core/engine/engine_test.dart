@@ -1146,6 +1146,23 @@ class JsonSchemaThinkingMockBackend extends JsonSchemaMockBackend
   }
 }
 
+const _participatedNpuLoadReport = LlamaLoadReport(
+  runtime: LlamaRuntime.liteRtLm,
+  requestedDevice: ComputeDevice.npu,
+  device: ComputeDevice.npu,
+  backendName: 'LiteRT-LM',
+  gpuLayers: 0,
+  contextSize: 2048,
+  threads: null,
+  threadsBatch: null,
+  liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+    compatibility: LiteRtLmNpuCompatibility.compatible,
+    engine: LiteRtLmNpuEnginePlacement.admitted,
+    turn: LiteRtLmNpuTurnPlacement.participated,
+    turnId: 1,
+  ),
+);
+
 class _LoadReportingBackend extends PerformanceCounterBackend
     implements BackendLoadReporting {
   _LoadReportingBackend(this.report) : super(nativeChat: true);
@@ -4862,22 +4879,7 @@ void main() {
     );
 
     test('an early cancelled chat clears the previous NPU placement', () async {
-      const report = LlamaLoadReport(
-        runtime: LlamaRuntime.liteRtLm,
-        requestedDevice: ComputeDevice.npu,
-        device: ComputeDevice.npu,
-        backendName: 'LiteRT-LM',
-        gpuLayers: 0,
-        contextSize: 2048,
-        threads: null,
-        threadsBatch: null,
-        liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
-          compatibility: LiteRtLmNpuCompatibility.compatible,
-          engine: LiteRtLmNpuEnginePlacement.admitted,
-          turn: LiteRtLmNpuTurnPlacement.participated,
-          turnId: 1,
-        ),
-      );
+      const report = _participatedNpuLoadReport;
       final reportingBackend = _LoadReportingBackend(report);
       final reportingEngine = LlamaEngine(reportingBackend);
       addTearDown(reportingEngine.dispose);
@@ -4914,6 +4916,51 @@ void main() {
         await running;
       }
       expect(await reportingEngine.getLoadReport(), same(report));
+    });
+
+    test('chat exits before starting generation clear NPU placement', () async {
+      const report = _participatedNpuLoadReport;
+      final reportingBackend = _LoadReportingBackend(report);
+      final reportingEngine = LlamaEngine(reportingBackend);
+      addTearDown(reportingEngine.dispose);
+      await reportingEngine.loadModel('gemma.litertlm');
+      const messages = [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+      ];
+
+      Future<void> expectCleared(int previousCalls) async {
+        expect(reportingBackend.nativeGenerateChatCalls, previousCalls);
+        final placement =
+            (await reportingEngine.getLoadReport())!.liteRtLmNpuPlacement!;
+        expect(placement.engine, LiteRtLmNpuEnginePlacement.admitted);
+        expect(placement.turn, LiteRtLmNpuTurnPlacement.none);
+        expect(placement.turnId, isNull);
+      }
+
+      await reportingEngine.create(messages).drain<void>();
+      expect(await reportingEngine.getLoadReport(), same(report));
+      final subscription = reportingEngine.create(messages).listen((_) {});
+      await subscription.cancel();
+      await expectCleared(1);
+
+      await reportingEngine.create(messages).drain<void>();
+      expect(await reportingEngine.getLoadReport(), same(report));
+      await expectLater(
+        reportingEngine.create([
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [LlamaImageContent(path: 'tool-result.png')],
+          ),
+        ]),
+        emitsError(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('Tool-role image/audio content'),
+          ),
+        ),
+      );
+      await expectCleared(2);
     });
 
     test('a loaded backend without load reporting returns null', () async {

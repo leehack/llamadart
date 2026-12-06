@@ -489,6 +489,9 @@ void main() {
       if (id == 'C08.cancel.early') {
         previous = last;
         early['npu_placement'] = placement('none', null, previous);
+        // Reserve a fresh ID for the forged record so duplicate-ID checks
+        // cannot reject the otherwise valid control.
+        last = previous! + 1;
         control.addAll(generation());
         continue;
       }
@@ -500,6 +503,14 @@ void main() {
     Map<String, dynamic> grade() => inspectPlacement(manifest, cases, null);
     expect(grade()['verified'], isTrue);
     expect(grade()['proven_generations'], 15);
+
+    early['npu_placement'] = placement('none', previous! + 1, previous);
+    expect(grade()['verified'], isFalse, reason: 'no-send record with an ID');
+    early['npu_placement'] = placement('none', null, previous);
+    early['chunks'] = 1;
+    expect(grade()['verified'], isFalse, reason: 'no-send record with output');
+    early['chunks'] = 0;
+
     early['npu_placement'] = placement('participated', previous, previous);
     expect(grade()['verified'], isFalse, reason: 'stale cancelled turn');
     early['npu_placement'] = placement('participated', null, previous);

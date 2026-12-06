@@ -66,7 +66,7 @@ void main() {
   );
 
   test(
-    'placement generation uses the latest load report without probing',
+    'placement generation uses the current context report without probing',
     () async {
       final profile = ValidationProfile.fromJson(
         jsonDecode(
@@ -119,6 +119,15 @@ void main() {
       expect(control['npu_placement'], containsPair('turn_id', 2));
       expect(control['npu_placement'], containsPair('previous_turn_id', 1));
       expect(control['npu_placement'], containsPair('verified', true));
+
+      await adapter.load('reloaded.litertlm', profile);
+      final afterReload = await adapter.generate('hello', profile, raw: true);
+      expect(
+        afterReload['npu_placement'],
+        containsPair('previous_turn_id', null),
+      );
+      expect(afterReload['npu_placement'], containsPair('turn_id', 1));
+      expect(afterReload['npu_placement'], containsPair('verified', true));
     },
   );
 }
@@ -136,6 +145,24 @@ class _PlacementEngine extends _ParamsCapturingEngine {
   int _lastId = 0;
   LiteRtLmNpuTurnPlacement _turn = LiteRtLmNpuTurnPlacement.none;
   int? _id;
+
+  @override
+  Future<void> setModel(
+    LlamaModel model, {
+    ModelParams params = const ModelParams(),
+    ModelLoadOptions download = ModelLoadOptions.defaults,
+    ModelDownloadProgressCallback? onProgress,
+  }) async {
+    await super.setModel(
+      model,
+      params: params,
+      download: download,
+      onProgress: onProgress,
+    );
+    _lastId = 0;
+    _turn = LiteRtLmNpuTurnPlacement.none;
+    _id = null;
+  }
 
   @override
   void cancelGeneration() => _cancelled = true;

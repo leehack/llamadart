@@ -77,7 +77,8 @@ void main() {
     }
   }
 
-  void emitText(String text) => emit(
+  void emitText(String text, {bool done = false}) => emit(
+    done: done,
     text: jsonEncode({
       'role': 'assistant',
       'content': [
@@ -1084,6 +1085,51 @@ void main() {
     emit(text: answer);
     emit(done: true);
     expect(await replay.timeout(const Duration(seconds: 5)), ['answer']);
+  });
+
+  test('older NPU turn settlement preserves a newer failed send', () async {
+    client = open('progress');
+    preflight(1, 1);
+    await initialize();
+    client.createConversation();
+    turnResult(1);
+
+    final firstChunk = Completer<void>();
+    final chunks = <String>[];
+    final done = client.generate('first turn').forEach((chunk) {
+      chunks.add(chunk);
+      if (chunk == 'first') {
+        firstChunk.complete();
+      }
+      if (chunk == 'last') {
+        // The final callback makes the conversation available for a new send
+        // before the adapter settles the old turn.
+        expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.pending);
+        expect(client.npuPlacement!.turnId, 1);
+        failStage(17);
+        expect(
+          () => client.generate('second turn'),
+          throwsA(isA<LiteRtLmSendFailureException>()),
+        );
+        expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.aborted);
+        expect(client.npuPlacement!.turnId, 2);
+      }
+    });
+    addTearDown(() => failStage(0));
+
+    participating(1);
+    emitText('first');
+    try {
+      await firstChunk.future.timeout(const Duration(seconds: 5));
+    } finally {
+      emitText('last', done: true);
+      await done.timeout(const Duration(seconds: 5));
+    }
+
+    expect(chunks, ['first', 'last']);
+    expect(client.npuPlacement!.turn, LiteRtLmNpuTurnPlacement.aborted);
+    expect(client.npuPlacement!.turnId, 2);
+    expect(count('npu_live_turns'), 0);
   });
 
   test('failed NPU send frees the turn handle', () async {
