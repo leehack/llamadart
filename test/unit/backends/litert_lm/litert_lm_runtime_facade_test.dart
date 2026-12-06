@@ -1,10 +1,12 @@
 @TestOn('vm && (mac-os || linux)')
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_legacy_service_client.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
@@ -46,6 +48,7 @@ void main() {
     directory = await Directory.systemTemp.createTemp('litert_selected_');
     for (final entry in {
       'legacy': 'c_api_legacy_service.c',
+      'legacy-tools': 'c_api_legacy_tools_recorder.c',
       'v1': 'c_api_v1_public_dispatch.c',
       'v11': 'c_api_v1_public_dispatch.c',
       'missing': 'c_api_version.c',
@@ -488,5 +491,108 @@ void main() {
         ),
       );
     }
+  });
+
+  group('deferred tools', () {
+    final refused = throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('ToolDefinition.deferLoading'),
+          contains('LlamaToolResultContent.toolReferences'),
+          contains('unsupported by LiteRT-LM,'),
+        ),
+      ),
+    );
+    const plain = ToolDefinition(
+      name: 'lookup',
+      description: 'Lookup',
+      parameters: [],
+    );
+    const deferred = ToolDefinition(
+      name: 'lookup',
+      description: 'Lookup',
+      parameters: [],
+      deferLoading: true,
+    );
+    final reference = const LlamaChatMessage.withContent(
+      role: LlamaChatRole.tool,
+      content: [
+        LlamaToolResultContent(
+          id: 'c0',
+          name: 'search',
+          result: null,
+          toolReferences: ['lookup'],
+        ),
+      ],
+    ).toJson();
+
+    test('are refused before a library is opened', () {
+      final client = LiteRtLmRuntimeClient(
+        libraryPath: '${directory.path}/missing-runtime',
+      );
+      expect(
+        () => client.createConversation(tools: [deferred.toJson()]),
+        refused,
+      );
+      expect(
+        () => client.createConversation(
+          tools: [
+            {...plain.toJson(), 'defer_loading': false},
+          ],
+        ),
+        refused,
+      );
+      expect(() => client.createConversation(messages: [reference]), refused);
+      expect(() => client.generateMessageJson(jsonEncode(reference)), refused);
+      expect(() => client.renderMessageToString(reference), refused);
+    });
+
+    for (final abi in ['legacy', 'v1']) {
+      test('are refused by the $abi client', () async {
+        final client = LiteRtLmRuntimeClient(libraryPath: paths[abi]);
+        addTearDown(client.dispose);
+        await client.initialize(
+          modelPath: 'fixture',
+          backend: 'cpu',
+          speculativeDecoding: false,
+        );
+        expect(
+          () => client.createConversation(tools: [deferred.toJson()]),
+          refused,
+        );
+        expect(() => client.createConversation(messages: [reference]), refused);
+        expect(
+          () => client.generateMessageJson(jsonEncode(reference)),
+          refused,
+        );
+      });
+    }
+
+    test('never reach the legacy runtime, which takes plain tools', () async {
+      final path = paths['legacy-tools']!;
+      final client = LiteRtLmRuntimeClient(libraryPath: path);
+      final library = DynamicLibrary.open(path);
+      addTearDown(library.close);
+      addTearDown(client.dispose);
+      String recorded() => library
+          .lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+            'fixture_recorded_tools',
+          )()
+          .toDartString();
+      await client.initialize(
+        modelPath: 'fixture',
+        backend: 'cpu',
+        speculativeDecoding: false,
+      );
+      client.createConversation(tools: [plain.toJson()]);
+      expect(jsonDecode(recorded()), [plain.toJson()]);
+      expect(
+        () => client.createConversation(tools: [deferred.toJson()]),
+        refused,
+      );
+      expect(jsonDecode(recorded()), [plain.toJson()]);
+    });
   });
 }

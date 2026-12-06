@@ -510,6 +510,59 @@ void main() {
           );
         }
       });
+
+      test('validates each defer_loading before the one in function wins', () {
+        const absent = Object();
+        List<ToolDefinition>? parse(Object? inFunction, Object? besideType) {
+          final tool = _toolDefinition('buy');
+          if (!identical(inFunction, absent)) {
+            (tool['function'] as Map<String, dynamic>)['defer_loading'] =
+                inFunction;
+          }
+          if (!identical(besideType, absent)) {
+            tool['defer_loading'] = besideType;
+          }
+          return parseChatCompletionRequest(
+            requestWith(
+              toolContent: 'ok',
+              tools: <Map<String, dynamic>>[
+                _toolDefinition('tool_search'),
+                tool,
+              ],
+            ),
+            configuredModelId: 'llamadart-local',
+          ).tools;
+        }
+
+        for (final (inFunction, besideType, deferred) in [
+          (absent, absent, false),
+          (true, absent, true),
+          (absent, true, true),
+          (false, true, false),
+          (true, false, true),
+        ]) {
+          expect(
+            parse(inFunction, besideType)!.last.deferLoading,
+            deferred,
+            reason: '$inFunction $besideType',
+          );
+        }
+        for (final (inFunction, besideType, param) in [
+          (true, 'yes', 'tools.defer_loading'),
+          (false, 'yes', 'tools.defer_loading'),
+          ('yes', true, 'tools.function.defer_loading'),
+          (1, absent, 'tools.function.defer_loading'),
+          (null, absent, 'tools.function.defer_loading'),
+          (absent, null, 'tools.defer_loading'),
+          (true, null, 'tools.defer_loading'),
+        ]) {
+          expect(
+            () => parse(inFunction, besideType),
+            invalid(param),
+            reason: '$inFunction $besideType',
+          );
+        }
+      });
     });
 
     test('rejects incomplete or unlinked tool result messages', () {

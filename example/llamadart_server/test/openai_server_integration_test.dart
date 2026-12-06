@@ -245,6 +245,145 @@ void main() {
       expect(fakeEngine.toolDefinitionsCalls.single!.single.name, 'get_time');
     });
 
+    test('validates defer_loading before dispatch and documents deferred '
+        'tools', () async {
+      Map<String, dynamic> body({
+        Map<String, dynamic> inFunction = const <String, dynamic>{},
+        Map<String, dynamic> besideType = const <String, dynamic>{},
+      }) {
+        final deferred = _timeToolDefinition();
+        (deferred['function'] as Map<String, dynamic>).addAll(inFunction);
+        deferred.addAll(besideType);
+        return <String, dynamic>{
+          'model': 'test-model',
+          'messages': <Map<String, dynamic>>[
+            <String, dynamic>{'role': 'user', 'content': 'Tell me the time.'},
+            <String, dynamic>{
+              'role': 'assistant',
+              'content': null,
+              'tool_calls': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'call_0',
+                  'type': 'function',
+                  'function': <String, dynamic>{
+                    'name': 'get_weather',
+                    'arguments': '{"location":"Seoul"}',
+                  },
+                },
+              ],
+            },
+            <String, dynamic>{
+              'role': 'tool',
+              'tool_call_id': 'call_0',
+              'content': <Map<String, dynamic>>[
+                <String, dynamic>{'type': 'text', 'text': 'Sunny.'},
+                <String, dynamic>{'type': 'tool_reference', 'name': 'get_time'},
+              ],
+            },
+          ],
+          'tools': <Map<String, dynamic>>[_weatherToolDefinition(), deferred],
+        };
+      }
+
+      Future<http.Response> post(Map<String, dynamic> request) => client.post(
+        server.uri('/v1/chat/completions'),
+        headers: <String, String>{'Content-Type': 'application/json'},
+        body: jsonEncode(request),
+      );
+
+      for (final (inFunction, besideType, param) in [
+        (
+          <String, dynamic>{'defer_loading': true},
+          <String, dynamic>{'defer_loading': 'yes'},
+          'tools.defer_loading',
+        ),
+        (
+          <String, dynamic>{'defer_loading': false},
+          <String, dynamic>{'defer_loading': 'yes'},
+          'tools.defer_loading',
+        ),
+        (
+          <String, dynamic>{'defer_loading': null},
+          const <String, dynamic>{},
+          'tools.function.defer_loading',
+        ),
+        (
+          const <String, dynamic>{},
+          <String, dynamic>{'defer_loading': null},
+          'tools.defer_loading',
+        ),
+      ]) {
+        final response = await post(
+          body(inFunction: inFunction, besideType: besideType),
+        );
+        expect(
+          response.statusCode,
+          400,
+          reason: '$inFunction $besideType: ${response.body}',
+        );
+        final error =
+            (jsonDecode(response.body) as Map<String, dynamic>)['error']
+                as Map<String, dynamic>;
+        expect(error['param'], param);
+      }
+      expect(fakeEngine.toolDefinitionsCalls, isEmpty);
+
+      final accepted = await post(
+        body(inFunction: <String, dynamic>{'defer_loading': true}),
+      );
+      expect(accepted.statusCode, 200, reason: accepted.body);
+      expect(
+        fakeEngine.toolDefinitionsCalls.single!.map(
+          (tool) => tool.deferLoading,
+        ),
+        <bool>[false, true],
+      );
+
+      final spec =
+          jsonDecode((await client.get(server.uri('/openapi.json'))).body)
+              as Map<String, dynamic>;
+      final schemas =
+          (spec['components'] as Map<String, dynamic>)['schemas']
+              as Map<String, dynamic>;
+      final reference = schemas['ToolReferencePart'] as Map<String, dynamic>;
+      expect(reference['required'], <String>['type', 'name']);
+      expect(
+        (reference['properties'] as Map<String, dynamic>)['type'],
+        <String, dynamic>{
+          'type': 'string',
+          'enum': <String>['tool_reference'],
+        },
+      );
+      final content =
+          ((schemas['ChatMessage'] as Map<String, dynamic>)['properties']
+                  as Map<String, dynamic>)['content']
+              as Map<String, dynamic>;
+      expect(
+        jsonEncode(content),
+        contains(
+          jsonEncode(<String, dynamic>{
+            'oneOf': <Map<String, dynamic>>[
+              <String, dynamic>{
+                r'$ref': '#/components/schemas/ChatContentPart',
+              },
+              <String, dynamic>{
+                r'$ref': '#/components/schemas/ToolReferencePart',
+              },
+            ],
+          }),
+        ),
+      );
+      final tool =
+          (schemas['ToolDefinition'] as Map<String, dynamic>)['properties']
+              as Map<String, dynamic>;
+      final function =
+          (tool['function'] as Map<String, dynamic>)['properties']
+              as Map<String, dynamic>;
+      for (final flag in [tool['defer_loading'], function['defer_loading']]) {
+        expect((flag as Map<String, dynamic>)['type'], 'boolean');
+      }
+    });
+
     test('forwards parallel_tool_calls to the engine', () async {
       final response = await client.post(
         server.uri('/v1/chat/completions'),

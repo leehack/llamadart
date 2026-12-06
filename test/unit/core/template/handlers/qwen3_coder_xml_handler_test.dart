@@ -521,13 +521,16 @@ Future<Object?> _noop(_) async {
 /// in test/integration/core/engine/lfm3_deferred_tools_upstream_test.dart.
 const _deferringTemplate = r"""
 {#- <tool_call> <function=name> <parameter=name> -#}
-{%- set ns = namespace(names=[]) -%}
+{%- macro definition(fn) -%}
+  {{- {"name": fn.name, "description": fn.description, "parameters": fn.parameters} | tojson -}}
+{%- endmacro -%}
+{%- set ns = namespace(listed=[]) -%}
 {%- for tool in tools or [] -%}
   {%- if not tool.function.defer_loading -%}
-    {%- set ns.names = ns.names + [tool.function.description] -%}
+    {%- set ns.listed = ns.listed + [definition(tool.function)] -%}
   {%- endif -%}
 {%- endfor -%}
-{%- if ns.names -%}<tools>{{ ns.names | join(',') }}</tools>{%- endif -%}
+{%- if ns.listed -%}<tools>{{ ns.listed | join(',') }}</tools>{%- endif -%}
 {%- for message in messages -%}
   {%- if message.role == 'tool' -%}
     <tool_response>
@@ -537,7 +540,7 @@ const _deferringTemplate = r"""
         {%- if item.type == 'tool_reference' -%}
           <additional_tools>
           {%- for tool in tools or [] -%}
-            {%- if tool.function.name == item.name -%}{{ tool.function.description }}{%- endif -%}
+            {%- if tool.function.name == item.name -%}{{ definition(tool.function) }}{%- endif -%}
           {%- endfor -%}
           </additional_tools>
         {%- else -%}{{ item.text }}
@@ -602,45 +605,110 @@ void _deferredToolTests() {
     test('the probe admits a template that renders references', () {
       final handler = Qwen3CoderXmlHandler();
       expect(handler.rendersDeferredTools(_deferringTemplate, const {}), true);
-      // Lists deferred tools with the others.
-      expect(
-        handler.rendersDeferredTools(
-          _deferringTemplate.replaceFirst(
-            'not tool.function.defer_loading',
-            'true',
-          ),
-          const {},
-        ),
-        isFalse,
-      );
-      // Writes the reference part itself.
-      expect(
-        handler.rendersDeferredTools(
-          _deferringTemplate.replaceFirst(
-            "item.type == 'tool_reference'",
-            'false',
-          ),
-          const {},
-        ),
-        isFalse,
-      );
-      // Reveals every deferred tool rather than the referenced one.
-      expect(
-        handler.rendersDeferredTools(
-          _deferringTemplate.replaceFirst(
-            'tool.function.name == item.name',
-            'tool.function.defer_loading',
-          ),
-          const {},
-        ),
-        isFalse,
-      );
       expect(
         handler.rendersDeferredTools('{{ raise_exception("no") }}', const {}),
         isFalse,
       );
       expect(handler.rendersDeferredTools('{% if %}', const {}), isFalse);
     });
+
+    const match = 'tool.function.name == item.name';
+    const reveal = '{{ definition(tool.function) }}';
+    const reference = "item.type == 'tool_reference' -%}";
+    const listed = 'not tool.function.defer_loading';
+    const others =
+        '{%- for other in tools -%}{%- if other.function.defer_loading and '
+        'other.function.name != item.name -%}';
+    for (final (fault, from, to) in [
+      ('lists deferred tools with the others', listed, 'true'),
+      ('lists no tool', listed, 'false'),
+      (
+        'lists deferred tools until a tool turn',
+        listed,
+        '$listed or messages | length == 1',
+      ),
+      (
+        'lists a tool once a result references one',
+        listed,
+        '$listed or messages | length > 1',
+      ),
+      ('does not read references', "item.type == 'tool_reference'", 'false'),
+      ('also writes the part type', reference, '$reference{{ item.type }}'),
+      (
+        'writes defer_loading',
+        '{{- {"name": fn.name,',
+        '{{- {"defer_loading": true, "name": fn.name,',
+      ),
+      ('reveals every deferred tool', match, 'tool.function.defer_loading'),
+      (
+        'reveals the last deferred tool',
+        '$match -%}',
+        'tool.function.defer_loading and loop.last -%}',
+      ),
+      (
+        'also reveals the tool at a fixed position',
+        match,
+        '$match or loop.index0 == 3',
+      ),
+      (
+        'reveals only the description',
+        reveal,
+        '{{ tool.function.description }}',
+      ),
+      ('reveals only the name', reveal, '{{ tool.function.name }}'),
+      (
+        'reveals no parameters',
+        reveal,
+        '{{ {"name": tool.function.name, "description": tool.function.description} | tojson }}',
+      ),
+      ('reveals a tool twice', reveal, '$reveal$reveal'),
+      (
+        'also names the unreferenced tools',
+        '$reveal{%- endif -%}',
+        '$reveal{%- endif -%}$others{{ other.function.name }}{%- endif -%}{%- endfor -%}',
+      ),
+      (
+        'also writes the unreferenced schemas',
+        '$reveal{%- endif -%}',
+        '$reveal{%- endif -%}$others{{ other.function.parameters | tojson }}{%- endif -%}{%- endfor -%}',
+      ),
+      (
+        'reveals only the first of adjacent references',
+        reference,
+        "item.type == 'tool_reference' and (loop.first or loop.previtem.type != 'tool_reference') -%}",
+      ),
+      (
+        'reveals only the last of adjacent references',
+        reference,
+        "item.type == 'tool_reference' and (loop.last or loop.nextitem.type != 'tool_reference') -%}",
+      ),
+      (
+        'reveals only without result text',
+        reference,
+        "item.type == 'tool_reference' and loop.first -%}",
+      ),
+      (
+        'reveals only in the last message',
+        "message.role == 'tool' -%}",
+        "message.role == 'tool' and loop.last -%}",
+      ),
+      (
+        'writes references before the result text',
+        'for item in message.content -%}',
+        'for item in message.content | reverse -%}',
+      ),
+    ]) {
+      test('the probe refuses a template that $fault', () {
+        expect(_deferringTemplate, contains(from));
+        expect(
+          Qwen3CoderXmlHandler().rendersDeferredTools(
+            _deferringTemplate.replaceFirst(from, to),
+            const {},
+          ),
+          isFalse,
+        );
+      });
+    }
 
     test('a deferred tool is callable but left out of the prompt', () {
       final rendered = ChatTemplateEngine.render(
@@ -651,7 +719,14 @@ void _deferredToolTests() {
         enableThinking: false,
       );
       expect(rendered.format, ChatFormat.qwen3CoderXml.index);
-      expect(rendered.prompt, startsWith('<tools>Search</tools>user:'));
+      expect(
+        rendered.prompt,
+        startsWith(
+          '<tools>{"name": "tool_search", "description": "Search", '
+          '"parameters": {"type": "object", "properties": {}}}</tools>user:',
+        ),
+      );
+      expect(rendered.prompt, isNot(contains('"buy"')));
       expect(
         GbnfRecognizer(
           rendered.grammar!,
@@ -673,8 +748,9 @@ void _deferredToolTests() {
         expect(
           rendered.prompt,
           contains(
-            '<tool_response>Found<additional_tools>Buy</additional_tools>'
-            '</tool_response>',
+            '<tool_response>Found<additional_tools>{"name": "buy", '
+            '"description": "Buy", "parameters": {"type": "object", '
+            '"properties": {}}}</additional_tools></tool_response>',
           ),
         );
         expect(rendered.grammar == null, choice == ToolChoice.none);

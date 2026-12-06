@@ -2128,6 +2128,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         final requestEpoch = _modelEpoch;
         var enteredGenerator = false;
         try {
+          // Before the JSON Schema admission and metadata requests below.
+          rejectDeferredToolsOnRuntime(runtime, tools, messages);
           _validateBackendChatMessages(messages);
           _rejectUnsupportedToolMedia(messages);
           await _rejectUnsupportedVideoInput(
@@ -2204,13 +2206,6 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               'LlamaToolResultContent.content is unsupported by backends that '
               'take chat messages natively, such as LiteRT-LM. Return a text or '
               'JSON result without content.',
-            );
-          }
-          if (plan.usesNativeChatGeneration) {
-            rejectDeferredTools(
-              'backends that take chat messages natively, such as LiteRT-LM',
-              effectiveTools,
-              messages,
             );
           }
 
@@ -2534,10 +2529,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
     _rejectUnsupportedToolMedia(messages);
     // Every LiteRT-LM route refuses, including raw generation from the
-    // rendered prompt that required or parallel calls select.
-    if (runtime == LlamaRuntime.liteRtLm) {
-      rejectDeferredTools('LiteRT-LM', tools, messages);
-    }
+    // rendered prompt that required or parallel calls select. Checked here
+    // before any backend request, and again by beforeRender on the request
+    // that is rendered: the caller can change it during the awaits between.
+    void rejectDeferred() =>
+        rejectDeferredToolsOnRuntime(runtime, tools, messages);
+    rejectDeferred();
     await _rejectUnsupportedToolResultMedia(messages);
     final runtimePromptTokenizer = runtimePromptTokenizerOf(backend);
     final multimodalCounter = includeTokenCount
@@ -2583,6 +2580,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       templateNow: templateNow,
       keepChatMarker: keepChatMarker,
       renderRuntimePrompt: renderRuntimePrompt,
+      beforeRender: rejectDeferred,
     );
   }
 
@@ -3128,6 +3126,15 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         );
       }
       _ensureReady();
+      // In the step that hands the request to the backend: the caller can
+      // change the messages and tools during the awaits above.
+      rejectDeferredTools(
+        runtime == LlamaRuntime.liteRtLm
+            ? 'LiteRT-LM'
+            : 'backends that take chat messages natively',
+        tools,
+        messages,
+      );
 
       try {
         reachedBackend = true;

@@ -64,15 +64,21 @@ List<ToolDefinition>? parseToolDefinitions(Object? rawTools) {
       );
     }
 
+    // Both are validated before either is used; as in llama.cpp's server,
+    // the one in `function` wins.
+    final functionDefers = _readDeferLoading(
+      functionMap,
+      'tools.function.defer_loading',
+    );
+    final toolDefers = _readDeferLoading(tool, 'tools.defer_loading');
+
     tools.add(
       ToolDefinition(
         name: name,
         description: description as String? ?? '',
         parameters: parseToolParameters(functionMap['parameters']),
         handler: _clientManagedToolHandler,
-        deferLoading:
-            _readDeferLoading(functionMap, 'tools.function.defer_loading') ||
-            _readDeferLoading(tool, 'tools.defer_loading'),
+        deferLoading: functionDefers ?? toolDefers ?? false,
       ),
     );
   }
@@ -80,13 +86,14 @@ List<ToolDefinition>? parseToolDefinitions(Object? rawTools) {
   return tools;
 }
 
-/// llama.cpp's server reads `defer_loading` inside `function` or beside
-/// `type`.
-bool _readDeferLoading(Map<String, dynamic> map, String param) {
-  final value = map['defer_loading'];
-  if (value == null) {
-    return false;
+/// The `defer_loading` of [map], or null without the key. llama.cpp's server
+/// reads it inside `function` or beside `type` and takes only a boolean, so
+/// an explicit `null` is refused too.
+bool? _readDeferLoading(Map<String, dynamic> map, String param) {
+  if (!map.containsKey('defer_loading')) {
+    return null;
   }
+  final value = map['defer_loading'];
   if (value is! bool) {
     throw OpenAiHttpException.invalidRequest(
       '`defer_loading` must be a boolean.',

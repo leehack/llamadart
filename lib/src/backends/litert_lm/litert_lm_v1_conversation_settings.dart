@@ -168,7 +168,8 @@ final class LiteRtLmV1ConversationSettings {
   }
 
   static void _messages(Object? input) {
-    for (final message in input as List) {
+    rejectLiteRtLmDeferredToolJson(messages: input as List);
+    for (final message in input) {
       if (message is! Map) _invalid();
       _keys(message, {'role', 'content', 'reasoning_content', 'tool_calls'});
       final role = message['role'];
@@ -234,7 +235,8 @@ final class LiteRtLmV1ConversationSettings {
   }
 
   static void _tools(Object? input) {
-    for (final tool in input as List) {
+    rejectLiteRtLmDeferredToolJson(tools: input as List);
+    for (final tool in input) {
       if (tool is! Map) _invalid();
       _keys(tool, {'type', 'function'});
       final function = tool['function'];

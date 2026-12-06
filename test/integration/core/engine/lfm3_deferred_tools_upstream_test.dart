@@ -15,6 +15,7 @@ import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
+import 'package:llamadart/src/core/template/handlers/qwen3_coder_xml_handler.dart';
 import 'package:test/test.dart';
 
 import '../../../support/gbnf_recognizer.dart';
@@ -324,19 +325,19 @@ void main() {
       expect(rendered.format, ChatFormat.qwen3CoderXml.index);
     });
 
-    test('LFM3 with a lookup that ignores the name is refused', () {
+    group('an LFM3 copy is refused when it', () {
       const sell = ToolDefinition(
         name: 'sell',
         description: 'Sell an item',
         parameters: [],
         deferLoading: true,
       );
-      // Reveals the last deferred tool, `sell`, for a `buy` reference.
-      final wrongLookup = source.replaceFirst(
-        'if fn.name == name',
-        'if fn.defer_loading',
-      );
-      expect(wrongLookup, isNot(source));
+      const lookup = '{%- if fn.name == name -%}';
+      const reveal = '{{- tool_to_json(_ns.found) -}}';
+      const emit = '{{- referenced_tool_to_json(item.name) -}}';
+      const others =
+          '{%- for tool in tools -%}{%- if tool.function.defer_loading and '
+          'tool.function.name != name -%}';
       LlamaChatTemplateResult render(String template) =>
           ChatTemplateEngine.render(
             templateSource: template,
@@ -345,23 +346,77 @@ void main() {
             tools: const [search, buy, sell],
             enableThinking: false,
           );
-      expect(
-        render(source).prompt,
-        allOf(
-          contains('<additional_tools>\n{"name": "buy", '),
-          isNot(contains('"name": "sell"')),
-        ),
-      );
-      expect(
-        () => render(wrongLookup),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (e) => e.message,
-            'message',
-            contains('Deferred tools'),
+
+      test('control: stock LFM3 reveals only the referenced tool', () {
+        expect(
+          render(source).prompt,
+          allOf(
+            contains('<additional_tools>\n{"name": "buy", '),
+            isNot(contains('"name": "sell"')),
           ),
+        );
+      });
+
+      for (final (fault, from, to) in [
+        (
+          'reveals the last deferred tool',
+          lookup,
+          '{%- if fn.defer_loading -%}',
         ),
-      );
+        (
+          'reveals every deferred tool',
+          reveal,
+          '{%- for tool in tools -%}{%- if tool.function.defer_loading -%}'
+              '{{- tool_to_json(tool.function) -}}{%- endif -%}{%- endfor -%}',
+        ),
+        (
+          'also writes the name and schema of the other deferred tools',
+          reveal,
+          '$reveal$others{{- {"name": tool.function.name, "parameters": '
+              'tool.function.parameters} | tojson -}}{%- endif -%}'
+              '{%- endfor -%}',
+        ),
+        (
+          'reveals only the first of adjacent references',
+          emit,
+          '{%- if loop.first or not is_tool_reference(loop.previtem) -%}'
+              '$emit{%- endif -%}',
+        ),
+        (
+          'reveals only the description',
+          reveal,
+          '{{- _ns.found.description -}}',
+        ),
+        (
+          'writes defer_loading',
+          '{%- if k != "defer_loading" -%}',
+          '{%- if true -%}',
+        ),
+        (
+          'lists deferred tools with the others',
+          '{%- if not _dyn -%}',
+          '{%- if true -%}',
+        ),
+      ]) {
+        test(fault, () {
+          final copy = source.replaceFirst(from, to);
+          expect(copy, isNot(source));
+          expect(
+            Qwen3CoderXmlHandler().rendersDeferredTools(copy, metadata),
+            isFalse,
+          );
+          expect(
+            () => render(copy),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (e) => e.message,
+                'message',
+                contains('Deferred tools'),
+              ),
+            ),
+          );
+        });
+      }
     });
 
     test('LFM3 takes a deferred tool and a reference', () {

@@ -20,6 +20,7 @@ import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/tools/tool_definition.dart';
 import '../../core/template/handlers/translate_gemma_handler.dart';
 import '../backend.dart';
+import 'litert_lm_deferred_tools.dart';
 import 'litert_lm_platform.dart';
 import 'litert_lm_embedding.dart';
 import 'worker.dart';
@@ -634,7 +635,7 @@ class LiteRtLmBackend
             _finishGeneration(current);
             return;
           }
-          sendPort.send(buildRequest(port.sendPort));
+          sendPort.send(_withoutDeferredTools(buildRequest(port.sendPort)));
           requestSent = true;
           _stalePerformanceContexts.remove(contextHandle);
           _staleNpuPlacementContexts.remove(contextHandle);
@@ -1155,6 +1156,27 @@ class LiteRtLmBackend
     }
   }
 
+  /// [request], unless it carries deferred tools.
+  ///
+  /// Every request built from caller data passes through here on its way to
+  /// `SendPort.send`, which copies it: the worker gets what was checked,
+  /// whatever the caller changed since the call. Tool declarations are
+  /// checked where [generateChat] encodes them.
+  static LiteRtLmWorkerRequest _withoutDeferredTools(
+    LiteRtLmWorkerRequest request,
+  ) {
+    switch (request) {
+      case LiteRtLmGenerateChatRequest(:final messages):
+        rejectDeferredTools('LiteRT-LM', null, messages);
+      case LiteRtLmGenerateRequest(:final parts):
+        rejectDeferredTools('LiteRT-LM', null, const [], parts: parts);
+      case LiteRtLmChatTemplateRequest(:final messages):
+        rejectLiteRtLmDeferredToolJson(messages: messages);
+      default:
+    }
+    return request;
+  }
+
   /// [teardownStartTimeout] bounds only the wait for the worker to start
   /// native teardown or answer; started teardown runs to completion.
   Future<Object?> _sendRequest(
@@ -1183,7 +1205,7 @@ class LiteRtLmBackend
       }
     });
     try {
-      sendPort.send(buildRequest(responsePort.sendPort));
+      sendPort.send(_withoutDeferredTools(buildRequest(responsePort.sendPort)));
       if (teardownStartTimeout != null) {
         await Future.any([
           teardownStarted.future,

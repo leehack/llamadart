@@ -239,6 +239,9 @@ class LlamaToolResultContent extends LlamaContentPart {
   /// others, and runtimes that apply their own template such as LiteRT-LM,
   /// throw [LlamaUnsupportedException]. Under `ToolChoice.none` the template
   /// still gets the request tools, so references replay without a grammar.
+  /// `LlamaEngine.generate` applies no template: llama.cpp ignores the
+  /// references of a result among its `parts`, as it ignores every part that
+  /// is not media, and LiteRT-LM throws.
   final List<String> toolReferences;
 
   /// Creates a tool result content part.

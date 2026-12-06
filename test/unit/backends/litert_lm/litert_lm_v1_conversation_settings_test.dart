@@ -233,6 +233,49 @@ void main() {
       },
     );
   }
+  test('names deferred tools as the capability it refuses', () {
+    final refused = throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('ToolDefinition.deferLoading'),
+          contains('unsupported by LiteRT-LM,'),
+        ),
+      ),
+    );
+    expect(
+      () => LiteRtLmV1ConversationSettings(
+        tools: [
+          const ToolDefinition(
+            name: 'buy',
+            description: 'Buy',
+            parameters: [],
+            deferLoading: true,
+          ).toJson(),
+        ],
+      ),
+      refused,
+    );
+    expect(
+      () => LiteRtLmV1ConversationSettings(
+        messages: [
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(
+                id: 'c0',
+                name: 'search',
+                result: null,
+                toolReferences: ['buy'],
+              ),
+            ],
+          ).toJson(),
+        ],
+      ),
+      refused,
+    );
+  });
   test('convenience wrapper retains greedy preparation defaults', () {
     final runtime = loaded();
     final conversation = runtime.openConversation();

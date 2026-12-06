@@ -1245,6 +1245,101 @@ void main() {
       expect(prompts, 0);
     });
 
+    test('engine, sessions, tool loops and the SPI refuse deferred tools '
+        'before any prompt', () async {
+      var prompts = 0;
+      _installFakeEngine(
+        textHistory: true,
+        toolDeclarations: true,
+        chunks: [_messageChunk('ok')],
+        onPrompt: (_) => prompts++,
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('model.litertlm');
+      const tools = [
+        api.ToolDefinition(
+          name: 'buy',
+          description: 'Buy',
+          parameters: [],
+          deferLoading: true,
+        ),
+      ];
+      const reference = LlamaToolResultContent(
+        name: 'search',
+        result: null,
+        toolReferences: ['buy'],
+      );
+      final deferred = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('ToolDefinition.deferLoading'),
+            contains('unsupported by LiteRT-LM'),
+          ),
+        ),
+      );
+
+      await expectLater(
+        engine.generate('hi', parts: const [reference]).toList(),
+        deferred,
+      );
+      await expectLater(
+        api.ChatSession(engine).sendWithTools('hi', tools: tools),
+        deferred,
+      );
+      await expectLater(
+        api.ChatSession(
+          engine,
+        ).create(const [api.LlamaTextContent('hi')], tools: tools).toList(),
+        deferred,
+      );
+      for (final choice in api.ToolChoice.values) {
+        for (final parallel in [false, true]) {
+          await expectLater(
+            (backend as spi.BackendNativeChatGeneration)
+                .generateChat(
+                  1,
+                  const [
+                    LlamaChatMessage.fromText(
+                      role: LlamaChatRole.user,
+                      text: 'hi',
+                    ),
+                  ],
+                  const GenerationParams(),
+                  tools: tools,
+                  toolChoice: choice,
+                  parallelToolCalls: parallel,
+                )
+                .toList(),
+            deferred,
+            reason: '$choice $parallel',
+          );
+        }
+      }
+      await expectLater(
+        backend.applyChatTemplate(1, [
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [reference],
+          ).toJson(),
+        ]),
+        deferred,
+      );
+      expect(
+        await backend.applyChatTemplate(1, [
+          const LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'tool_reference',
+          ).toJson(),
+        ]),
+        'tool_reference',
+      );
+      expect(prompts, 0);
+    });
+
     test('the backend SPI rejects deferred tools', () async {
       var prompts = 0;
       _installFakeEngine(

@@ -353,6 +353,12 @@ class LiteRtLmRuntimeClient {
   ///
   /// With [temperature] `0`, [topK] is forced to `1`. [npuBackend] sets no
   /// sampler parameters.
+  ///
+  /// LiteRT-LM applies its own chat template, which renders no deferred
+  /// tools: a `defer_loading` key in a tool of [tools] or its `function`, or
+  /// a `tool_reference` content part in [messages], throws
+  /// [LlamaUnsupportedException], as it does in [generateMessageJson] and
+  /// [renderMessageToString].
   void createConversation({
     String? systemMessage,
     String? promptTemplate,
@@ -379,20 +385,23 @@ class LiteRtLmRuntimeClient {
     ///
     /// With [temperature] `0`, [topK] is forced to `1`. [npuBackend] sets no
     /// sampler parameters.
-  }) => _runtime.createConversation(
-    systemMessage: systemMessage,
-    promptTemplate: promptTemplate,
-    messages: messages,
-    tools: tools,
-    extraContext: extraContext,
-    temperature: temperature,
-    topK: topK,
-    topP: topP,
-    seed: seed,
-    npuBackend: npuBackend,
-    loraPath: loraPath,
-    jsonSchemaConstraints: jsonSchemaConstraints,
-  );
+  }) {
+    rejectLiteRtLmDeferredToolJson(tools: tools, messages: messages);
+    _runtime.createConversation(
+      systemMessage: systemMessage,
+      promptTemplate: promptTemplate,
+      messages: messages,
+      tools: tools,
+      extraContext: extraContext,
+      temperature: temperature,
+      topK: topK,
+      topP: topP,
+      seed: seed,
+      npuBackend: npuBackend,
+      loraPath: loraPath,
+      jsonSchemaConstraints: jsonSchemaConstraints,
+    );
+  }
 
   /// Updates the native LiteRT-LM log level.
   void setMinLogLevel(int level) => _runtime.setMinLogLevel(level);
@@ -408,8 +417,10 @@ class LiteRtLmRuntimeClient {
   ///
   /// The returned string is copied into Dart before the native conversation may
   /// invalidate the underlying buffer.
-  String renderMessageToString(Map<String, dynamic> message) =>
-      _runtime.renderMessageToString(message);
+  String renderMessageToString(Map<String, dynamic> message) {
+    rejectLiteRtLmDeferredToolJson(messages: [message]);
+    return _runtime.renderMessageToString(message);
+  }
 
   /// Streams generated text from the active conversation.
   ///
@@ -486,6 +497,7 @@ class LiteRtLmRuntimeClient {
       presencePenalty: presencePenalty,
       thinkingTokenBudget: thinkingTokenBudget,
     );
+    rejectLiteRtLmDeferredToolMessageJson(messageJson);
     return _runtime.generateMessageJson(
       messageJson,
       extraContext: extraContext,

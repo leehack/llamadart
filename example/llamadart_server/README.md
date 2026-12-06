@@ -222,7 +222,9 @@ As in llama-server, a tool with `defer_loading: true` (in `function` or beside
 `type`) stays out of the prompt until a `role: "tool"` message's `content`
 array names it in a `{"type": "tool_reference", "name": ...}` part. Only `text`
 parts may precede the references. Only templates that render them, such as
-LFM3's, take deferred tools; others return an error.
+LFM3's, take deferred tools; others return an error. `defer_loading` must be a
+boolean in both places; any other value, explicit `null` included, returns 400.
+When both are set, the one in `function` wins, as in llama-server.
 
 Use Swagger's **Tool call: request a function** example for step 1 and
 **Tool call: submit the function result** for step 5. Swagger cannot transfer

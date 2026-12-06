@@ -574,11 +574,23 @@ GGUF's `tokenizer.chat_template.tool_use` under every `ToolChoice`, as
 llama.cpp does.
 
 Only chat templates that render both take them. The engine checks by
-rendering probe requests: the template must leave deferred tools out, and a
-reference must reveal the referenced tool and no other deferred tool. LFM3's
-template passes. Other templates (the LFM3-Audio GGUF template included),
-requests without a template, and LiteRT-LM, native or Web, under every
-`ToolChoice` and in `chatTemplate`, throw `LlamaUnsupportedException`.
+rendering one probe request: without references the template must list the
+ordinary tool once and leave every deferred tool out; with references it must
+write the name, description and parameters of each referenced tool once,
+inside its own tool turn after the result text and in reference order, leave
+the unreferenced deferred tool out, and write neither `tool_reference` nor
+`defer_loading`. It is a probe of that request, not a proof: for any other
+request the template decides what the prompt holds, as in llama.cpp. LFM3's
+template passes. Other templates (the LFM3-Audio GGUF template included) and
+requests without a template throw `LlamaUnsupportedException`.
+
+LiteRT-LM, native or Web, applies its own chat template and throws
+`LlamaUnsupportedException` for deferred tools under every `ToolChoice`: in
+`create` and `chatTemplate`, in chat sessions and tool loops before any
+request to the runtime, for a reference among the `parts` of
+`LlamaEngine.generate`, and in `LiteRtLmRuntimeClient`, for a `defer_loading`
+key in a tool declaration or a `tool_reference` content part. llama.cpp's
+`generate` applies no template and ignores references among its `parts`.
 
 On every Qwen XML template, LFM3 included, a `ToolDefinition.fromJsonSchema`
 tool throws `LlamaUnsupportedException` at render under `ToolChoice.auto` and
