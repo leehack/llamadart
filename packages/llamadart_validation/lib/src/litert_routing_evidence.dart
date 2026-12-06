@@ -130,10 +130,6 @@ bool litertRoutingPackApplies(
   required bool web,
 }) {
   if (web ||
-      profile.runtime != 'litert' ||
-      profile.backend != 'cpu' ||
-      !profile.isChat ||
-      profile.threads != 2 ||
       diagnostics['reported_gpu_layers'] != 0 ||
       diagnostics['context_size'] != profile.contextSize ||
       diagnostics['backend_name'] != 'LiteRT-LM cpu') {

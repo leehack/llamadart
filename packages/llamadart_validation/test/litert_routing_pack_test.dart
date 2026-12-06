@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
+import 'package:llamadart_validation/src/litert_routing_evidence.dart';
 import 'package:test/test.dart';
 
 import 'lora_pack_test.dart'
@@ -688,6 +689,60 @@ void main() {
         });
       }
     }
+
+    for (final (label, change) in <(String, void Function(Map profile))>[
+      (
+        'model hash',
+        (profile) => (profile['model'] as Map)['sha256'] = 'c' * 64,
+      ),
+      ('model bytes', (profile) => (profile['model'] as Map)['bytes'] = 1),
+      (
+        'focus features',
+        (profile) => profile['focus_features'] = [
+          'litert_bundle_routing',
+          'litert_qwen3_thinking_switch',
+        ],
+      ),
+    ]) {
+      test('R02 rejects a different locked bundle: $label', () {
+        final events = _copy(baseline[_gemma4]!);
+        change(events.first['profile'] as Map);
+        expect(
+          importEvents(events).problems,
+          contains('$_message: R02.bundle_model_type_routing'),
+        );
+      });
+    }
+
+    test('a case the profile does not select has no passing receipt', () {
+      final gemma4 = readProfile(_gemma4);
+      final host = {
+        'reported_gpu_layers': 0,
+        'context_size': gemma4.contextSize,
+        'backend_name': 'LiteRT-LM cpu',
+      };
+      final receipt = {'trials': <Object?>[], 'workspace_disposed': true};
+      expect(
+        validLitertRoutingCaseEvidence(
+          'R01.renamed_qwen3_thinking',
+          receipt,
+          gemma4,
+          web: false,
+          diagnostics: host,
+        ),
+        isFalse,
+      );
+      expect(
+        validLitertRoutingCaseEvidence(
+          'R03.unknown',
+          receipt,
+          readProfile(_qwen3),
+          web: false,
+          diagnostics: host,
+        ),
+        isFalse,
+      );
+    });
 
     test('R01 rejects override trials that used different templates', () {
       final problems = problemsAfter(_qwen3, (events) {
