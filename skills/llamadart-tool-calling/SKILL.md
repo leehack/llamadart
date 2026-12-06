@@ -204,8 +204,9 @@ description: >-
 - Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
   Auto scans for the invoke token and required mode needs a declared function.
   Return ordinary text or JSON results in `LlamaToolResultContent.result`.
-  Typed tool-result content and the upstream `reasoning_format: none` output
-  mode are unavailable in Dart.
+  Typed tool-result content is unavailable in Dart. llamadart intentionally
+  leaves Inkling’s `reasoning_format: none` output mode unsupported so thinking
+  stays in a separate channel from visible text.
 - Ling 3.0 (Bailing V3) replies parse as in llama-server: a `<tool_call>` ends
   a forced-open thought, a call is `<tool_call>name` with `<arg_key>` and
   `<arg_value>` pairs (a string value up to `</arg_value>`, any other JSON), and
