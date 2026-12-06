@@ -228,7 +228,6 @@ bool _isArtifactConsumer(String path) {
       path.startsWith('tool/native/') ||
       path == 'tool/testing/check_webgpu_bridge_tag.dart' ||
       path == 'tool/testing/check_native_release_digests.dart' ||
-      path == 'scripts/check_native_link_deps.sh' ||
       path == 'scripts/fetch_webgpu_bridge_assets.sh' ||
       path == 'scripts/build_chat_app_web.sh' ||
       path == 'scripts/validate_chat_app_web_build.sh' ||
@@ -285,6 +284,10 @@ bool _isRegressionPolicy(String path) {
       path == 'test/unit/tooling/high_risk_review_policy_test.dart' ||
       path == 'test/unit/tooling/high_risk_readiness_test.dart' ||
       path == 'test/unit/tooling/studio_ci_admission_test.dart' ||
+      path == 'tool/git/merge_only_proof.dart' ||
+      path == 'tool/testing/carry_readiness_evidence.dart' ||
+      path == 'test/unit/tooling/merge_only_proof_test.dart' ||
+      path == 'test/unit/tooling/carry_readiness_evidence_test.dart' ||
       path == 'tool/git/safe_pr_head_update.dart' ||
       path == 'tool/git/pr_head_update_evidence.schema.json' ||
       path == 'test/unit/tooling/safe_pr_head_update_test.dart';

@@ -1141,9 +1141,8 @@ when applicable credit cannot be verified.
   Without them `vulkaninfo` finds no NVIDIA device and llama.cpp silently runs
   on CPU.
 - Container link checks for the CUDA and HIP modules:
-  `docker/validation/Dockerfile.cuda-linkcheck`,
-  `docker/validation/Dockerfile.hip-linkcheck`, and
-  `scripts/check_native_link_deps.sh <native-lib-dir> <lib-name> [<lib-name> ...]`.
+  `docker/validation/Dockerfile.cuda-linkcheck` and
+  `docker/validation/Dockerfile.hip-linkcheck`.
 
 ## Recovery and evidence
 
@@ -1996,7 +1995,7 @@ still required for every actual run.
 
 ### Native video input
 
-The pinned `llamadart-native` `v1.1.0-6` macOS, Linux and Windows archives are
+The pinned `llamadart-native` `v1.1.1-1` macOS, Linux and Windows archives are
 built with `LLAMA_SUBPROCESS`/`MTMD_VIDEO`, so
 `mtmd_helper_get_capabilities().video` there reports whether the loaded
 projector has a vision encoder (an audio-only projector reports `false`). The
@@ -2418,19 +2417,13 @@ records source/model/settings and attribution limits. Gemma3 LiteRT issue #513
 remains a distinct investigation; this CPU GGUF control does not qualify other
 models, runtime backends or devices.
 
-## Android trace collection capability
+## Android native diagnostics
 
 The private [A35/Pixel native-public diagnostic harness](../packages/llamadart_validation/native/android_qualification/README.md)
 retains exact #1092 generation and #1304 EG2 Q8 controls, owned native deadlines,
 raw capture and correctness gates. Its diagnostic envelopes never grant portable
 suite or release qualification; Android launch, placement and provider cleanup
 remain separate admission and evidence requirements.
-
-The maintained [model-free Perfetto probe](android_perfetto_capability.md)
-collects registered producer descriptors and a fresh trace with CPU/idle
-controls on Android/API 34+. Use its separate A6-capability row, exact reviewed
-APK source and digest evidence, bounded cloud reservation and no retry. It
-qualifies trace collection only; GPU model placement remains unqualified.
 
 ### Android internal diagnostic reports
 

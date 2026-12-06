@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/decision/decision_decoder.dart';
 import 'package:llamadart/src/core/decision/decision_engine.dart';
 import 'package:test/test.dart';
 
@@ -48,6 +49,30 @@ void main() {
     await engine.loadModel('laya-Q8_0.gguf');
     return DecisionEngine.attach(engine, head: ModelSource.path(_headPath));
   }
+
+  test('fromJson on the shipped config applies the fixture temperatures', () {
+    // Values from rl_agent_config.json at the pinned checkpoint revision.
+    final shipped = DecisionHeadConfig.fromJson({
+      'max_len': 512,
+      'head_max_len': 192,
+      'temperature': [
+        1.6369030475616455,
+        1.2514300346374512,
+        1.983399510383606,
+      ],
+      'temperature_by_options': {
+        'choice:3-5': 1.7601518630981445,
+        'choice:6-10': 1.0000158548355103,
+        'score:3-5': 1.2514300346374512,
+        'noul:2': 1.983399510383606,
+        'choice:11+': 0.10058280825614929,
+        'choice:2': 1.9063563346862793,
+      },
+    });
+
+    expect(shipped.temperature, fixture.temperature);
+    expect(shipped.temperatureByOptions, fixture.temperatureByOptions);
+  });
 
   group('end to end on the Laya reference fixture', () {
     test('answers all 24 rows in one backend call', () async {
@@ -239,27 +264,6 @@ void main() {
         ),
       );
       expect(backend.probedModels, isEmpty);
-      expect(backend.headLoads, isEmpty);
-    });
-
-    test('rejects an unsupported model with the backend reason', () async {
-      backend.capabilities = const BackendDecisionCapabilities(
-        isSupported: false,
-        unsupportedReason: 'The loaded model is not a modern-bert encoder.',
-      );
-      await engine.loadModel('gemma.gguf');
-
-      await expectLater(
-        DecisionEngine.attach(engine, head: ModelSource.path(_headPath)),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            'The loaded model is not a modern-bert encoder.',
-          ),
-        ),
-      );
-      expect(backend.probedModels, [engine.modelHandle]);
       expect(backend.headLoads, isEmpty);
     });
 
@@ -627,6 +631,8 @@ void main() {
       final before = await checkEngineLifecycle(decisions);
       expect(before.isSupported, isTrue);
       expect(backend.freed, [_headHandle]);
+      expect(backend.modelFrees, 0);
+      expect(backend.disposeCalls, 0);
       expect(engine.isReady, isTrue);
       expect(engine.isDisposed, isFalse);
     });
@@ -663,19 +669,6 @@ void main() {
         },
       );
     }
-
-    test('dispose is idempotent and frees the head once', () async {
-      final decisions = await loadDecisions();
-
-      final first = decisions.dispose();
-      final second = decisions.dispose();
-      await Future.wait([first, second]);
-      await decisions.dispose();
-
-      expect(decisions.isDisposed, isTrue);
-      expect(backend.freed, [_headHandle]);
-      expect(engine.isReady, isTrue);
-    });
 
     test('calls after dispose throw LlamaStateException', () async {
       final decisions = await loadDecisions();
@@ -1479,21 +1472,6 @@ void main() {
       expect(backend.headLoads, isEmpty);
     });
 
-    test('borrows the engine: dispose frees only the head', () async {
-      await engine.loadModel('laya-Q8_0.gguf');
-      final decisions = await DecisionEngine.attach(
-        engine,
-        head: ModelSource.path(_headPath),
-      );
-
-      await decisions.dispose();
-
-      expect(backend.freed, [_headHandle]);
-      expect(backend.modelFrees, 0);
-      expect(backend.disposeCalls, 0);
-      expect(engine.isReady, isTrue);
-    });
-
     test('attaches several heads to one engine', () async {
       await engine.loadModel('laya-Q8_0.gguf');
 
@@ -1517,7 +1495,7 @@ void main() {
     test('probes the model before downloading', () async {
       backend.capabilities = const BackendDecisionCapabilities(
         isSupported: false,
-        unsupportedReason: 'Not an encoder.',
+        unsupportedReason: 'The loaded model is not a modern-bert encoder.',
       );
       await engine.loadModel('laya-Q8_0.gguf');
 
@@ -1526,9 +1504,17 @@ void main() {
           engine,
           head: ModelSource.parse('https://example.com/laya-head.safetensors'),
         ),
-        throwsA(isA<LlamaUnsupportedException>()),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            'The loaded model is not a modern-bert encoder.',
+          ),
+        ),
       );
       expect(downloads.calls, isEmpty);
+      expect(backend.probedModels, [engine.modelHandle]);
+      expect(backend.headLoads, isEmpty);
       expect(engine.isReady, isTrue);
     });
 

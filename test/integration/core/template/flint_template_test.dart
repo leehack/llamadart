@@ -4,7 +4,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 import '../../../support/flint_template_fixture.dart';
-import '../engine/tool_calling_integration_test.dart';
+import '../../../support/mock_llama_backend.dart';
 
 class _FlintBackend extends MockLlamaBackend {
   _FlintBackend({this.template = flintTemplate});

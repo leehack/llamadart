@@ -27,19 +27,22 @@ void main() {
         modelParams: const ModelParams(
           contextSize: 128,
           gpuLayers: 0,
-          numberOfThreads: 1,
-          numberOfThreadsBatch: 1,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
         ),
       );
       expect(engine.isReady, isTrue);
 
       // Simple generation to ensure it works
-      var response1 = await engine.create([
-        LlamaChatMessage.fromText(
-          role: LlamaChatRole.user,
-          text: 'Hello, say hi!',
-        ),
-      ]).join();
+      final response1 = await engine
+          .create([
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Hello, say hi!',
+            ),
+          ], params: const GenerationParams(maxTokens: 4))
+          .map((chunk) => chunk.choices.first.delta.content ?? '')
+          .join();
       expect(response1, isNotEmpty);
 
       // Unload
@@ -52,19 +55,22 @@ void main() {
         modelParams: const ModelParams(
           contextSize: 128,
           gpuLayers: 0,
-          numberOfThreads: 1,
-          numberOfThreadsBatch: 1,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
         ),
       );
       expect(engine.isReady, isTrue);
 
       // Verify inference works again
-      var response2 = await engine.create([
-        LlamaChatMessage.fromText(
-          role: LlamaChatRole.user,
-          text: 'Say hello again!',
-        ),
-      ]).join();
+      final response2 = await engine
+          .create([
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Say hello again!',
+            ),
+          ], params: const GenerationParams(maxTokens: 4))
+          .map((chunk) => chunk.choices.first.delta.content ?? '')
+          .join();
       expect(response2, isNotEmpty);
     }, timeout: const Timeout(Duration(minutes: 2)));
   });

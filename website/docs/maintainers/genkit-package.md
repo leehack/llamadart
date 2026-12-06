@@ -69,7 +69,7 @@ dart analyze --fatal-infos
 python3 .github/check_docs.py
 dart test -x real-model
 # Choose a new staging directory outside the checkout:
-python3 ../../tool/release/stage_genkit_package.py /tmp/genkit-publish-check
+dart ../../tool/release/stage_companion_package.dart --refuse-symlinks . /tmp/genkit-publish-check
 (cd /tmp/genkit-publish-check && dart pub get && dart pub publish --dry-run)
 ```
 

@@ -97,7 +97,6 @@ BASIC_APP_ROOT_HOST_VM = (
 
 # Use exact paths so new tools and fixtures default to full CI.
 TOOLS_STATIC = {
-    'scripts/android_runtime_smoke.sh',
     'tool/gen_litert_lm_templates.dart',
     'tool/gguf_chat_features_smoke.dart',
     'tool/git/pr_head_update_evidence.schema.json',
@@ -114,19 +113,15 @@ TOOLS_STATIC = {
     'tool/native/fixtures/litert_lm_v019_owner_release.json',
     'tool/native/fixtures/v0.16.0-native.2-manifest.json',
     'tool/testing/native_embedding_benchmark.dart',
-    'tool/testing/native_embedding_sweep.dart',
     'tool/testing/native_inference_benchmark.dart',
-    'tool/testing/playwright_bridge_smoke.py',
     'tool/testing/playwright_chat_app_benchmark.py',
-    'tool/testing/playwright_qwen_cpu_multimodal_smoke.py',
-    'tool/testing/playwright_qwen_harness.py',
     'tool/testing/playwright_web_single_thread_core.py',
     'tool/testing/prepare_llama_cpp_source.sh',
     'tool/testing/prompts/native_prompt_reuse_parity_prompts.txt',
-    'tool/testing/run_webgpu_multimodal_regression_gate.sh',
     'tool/web_fair_litert_vs_llamadart.sh',
 }
 TOOLS_LINUX_VM = {
+    'tool/git/merge_only_proof.dart',
     'tool/litert_lm_templates/gemma.jinja',
     'tool/litert_lm_templates/gemma3n.jinja',
     'tool/litert_lm_templates/qwen25.jinja',
@@ -135,6 +130,7 @@ TOOLS_LINUX_VM = {
     'tool/release/nonpublishing_auth_probe.py',
     'tool/release/patch_branch.dart',
     'tool/release/reopen_unreleased_changelog.dart',
+    'tool/testing/carry_readiness_evidence.dart',
     'tool/testing/gemma4_mtp_smoke.dart',
     'tool/testing/run_llama_cpp_chat_tests.sh',
 }
@@ -160,7 +156,6 @@ TOOLS_ALL_HOST_VM = {
     'tool/release/pub_content_limits.dart',
     'tool/release/pub_dev_api.dart',
     'tool/release/stage_companion_package.dart',
-    'tool/release/stage_genkit_package.py',
     'tool/testing/litert_text_history_web_e2e.dart',
     'tool/testing/llama_cpp_speculative_benchmark.dart',
     'tool/testing/playwright_chat_app_microphone_lifecycle.py',
@@ -287,7 +282,7 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
             jobs.update(('analyze', 'test-linux-coverage'))
             macos_native = True
             windows_native = True
-            if path == 'tool/release/stage_genkit_package.py':
+            if path == 'tool/release/stage_companion_package.dart':
                 jobs.add('genkit')
         elif path in BRIDGE_PIN_INPUTS:
             jobs.update(('analyze', 'test-linux-coverage', 'test-web'))

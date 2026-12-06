@@ -22,7 +22,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Listed local tools, native Python test fixtures and PR head-update evidence schema | Root static checks and Markdown Tests | None |
 | Listed tooling inputs read by Linux VM suites, including most LiteRT-LM template sources and the release changelog collector | Root static checks and Linux VM tests | None |
 | Listed shell scripts exercised by POSIX root suites, including the release candidate verifier and Genkit release helpers | Root static checks, Linux VM tests and macOS native shards | None |
-| Listed tooling inputs read by host VM suites, including `tool/litert_lm_templates/gemma4.jinja` and the core and companion release checks | Root static checks, Linux VM tests and macOS and Windows native shards. The Genkit staging script also runs Genkit. | None |
+| Listed tooling inputs read by host VM suites, including `tool/litert_lm_templates/gemma4.jinja` and the core and companion release checks | Root static checks, Linux VM tests and macOS and Windows native shards. The shared package stager also runs Genkit. | None |
 | Bridge tag checker | Root static checks, Linux VM tests, Chrome and macOS and Windows native shards | None |
 | Bridge asset fetch script | Bridge tag checker lanes, Web Chat Contract and Example Package Tests | All targets. The existing PR deferrals still apply. |
 | Genkit or Model Store package | Affected package checks and root Linux VM tests | None |
@@ -310,7 +310,7 @@ its Flutter version (3.50.0, with Dart 3.14.0) directly to the setup action.
 Studio changes select this lane without root runtime tests or portable bundles;
 shared runtime and companion changes also select it because Studio consumes them.
 Studio Web files also select the shared version and bridge-pin checks.
-Root formatting uses `python3 tool/ci/check_format.py` to skip only these two
+Root formatting uses `dart tool/ci/check_format.dart` to skip only these two
 Studio packages, whose Dart language version requires their independent SDK;
 all other package and example directories remain in the root formatter.
 The lane runs model-free VM tests with isolated temporary directories. The dedicated
@@ -649,3 +649,6 @@ job for initial, head, receipt or review changes. Adding or removing the
 release-prep label checks the real head's changelog policy again. Analyze
 and docs-versions both carry the full-history policy check. When Analyze
 runs, selection folds the duplicate docs-versions check into it.
+The tested merge's first parent may advance past the event base on ordinary
+PRs and must match it exactly for core release prep, recovery, and changelog
+cutover.

@@ -433,4 +433,181 @@ void main() {
       }
     },
   );
+
+  group('Genkit staging', () {
+    const required = ['pubspec.yaml', 'README.md', 'CHANGELOG.md', 'LICENSE'];
+    const exclusions = [
+      'pubspec_overrides.yaml',
+      'pubspec.lock',
+      '.git/config',
+      '.github/workflows/publish.yml',
+      '.dart_tool/assets.dill',
+      'build/output',
+      'coverage/lcov.info',
+      'run.log',
+      'coverage.profraw',
+      '__pycache__/helper.py',
+      'example/dartpad/local.pyc',
+      'example/dartpad/pubspec.lock',
+      'example/dartpad/pubspec_overrides.yaml',
+    ];
+    late Directory scratch;
+    late Directory source;
+    late Directory destination;
+
+    File fixture(String path) {
+      final file = File('${source.path}/$path');
+      file.parent.createSync(recursive: true);
+      return file..writeAsBytesSync([255, 0, 10, ...path.codeUnits]);
+    }
+
+    setUp(() {
+      scratch = Directory.systemTemp.createTempSync('genkit_staging_');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      source = Directory('${scratch.path}/source')..createSync();
+      destination = Directory('${scratch.path}/new-parent/package');
+      for (final path in required) {
+        fixture(path);
+      }
+    });
+
+    test('copies package files byte for byte and omits excluded inputs', () {
+      const included = [
+        ...required,
+        'lib/genkit_llamadart.dart',
+        'skills/guide/SKILL.md',
+        'doc/usage.md',
+        'test/test.dart',
+        'example/main.dart',
+        'example/dartpad/pubspec.yaml',
+        'example/dartpad/lib/main.dart',
+      ];
+      for (final path in [...included, ...exclusions]) {
+        fixture(path);
+      }
+      Directory('${source.path}/empty').createSync();
+      final staged = stageCompanionPackage(
+        source,
+        destination,
+        refuseSymlinks: true,
+      );
+      final stagedFiles = staged
+          .listSync(recursive: true)
+          .whereType<File>()
+          .map((file) => file.path.substring(staged.path.length + 1))
+          .map((path) => path.replaceAll(Platform.pathSeparator, '/'));
+      expect(stagedFiles, unorderedEquals(included));
+      for (final path in included) {
+        expect(
+          File('${staged.path}/$path').readAsBytesSync(),
+          File('${source.path}/$path').readAsBytesSync(),
+          reason: path,
+        );
+      }
+      expect(Directory('${staged.path}/empty').existsSync(), isFalse);
+      expect(
+        File('${source.path}/pubspec_overrides.yaml').existsSync(),
+        isTrue,
+      );
+    });
+
+    test('refuses existing and nested destinations before copying', () {
+      for (final target in [source, Directory('${source.path}/nested')]) {
+        expect(
+          () => stageCompanionPackage(source, target, refuseSymlinks: true),
+          throwsFormatException,
+        );
+      }
+      final existing = Directory('${scratch.path}/existing')..createSync();
+      final marker = File('${existing.path}/marker')..writeAsStringSync('keep');
+      expect(
+        () => stageCompanionPackage(source, existing, refuseSymlinks: true),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            'Destination already exists; choose a new directory',
+          ),
+        ),
+      );
+      expect(marker.readAsStringSync(), 'keep');
+    });
+
+    test('requires the standalone package manifest and release documents', () {
+      for (final path in required) {
+        File('${source.path}/$path').deleteSync();
+        expect(
+          () =>
+              stageCompanionPackage(source, destination, refuseSymlinks: true),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              'Missing package file: $path',
+            ),
+          ),
+        );
+        expect(destination.parent.existsSync(), isFalse);
+        fixture(path);
+      }
+    });
+
+    test(
+      'rejects a dangling package link but skips excluded links',
+      () {
+        Link('${source.path}/.git').createSync('${scratch.path}/outside');
+        final escaped = Link('${source.path}/escaped.log')
+          ..createSync('${scratch.path}/outside');
+        expect(
+          () =>
+              stageCompanionPackage(source, destination, refuseSymlinks: true),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              'Package contains a symlink: escaped.log',
+            ),
+          ),
+        );
+        expect(destination.parent.existsSync(), isFalse);
+        escaped.deleteSync();
+        expect(
+          stageCompanionPackage(
+            source,
+            destination,
+            refuseSymlinks: true,
+          ).existsSync(),
+          isTrue,
+        );
+      },
+      skip: Platform.isWindows
+          ? 'Windows link fixtures require elevation'
+          : false,
+    );
+
+    test(
+      'rejects a destination aliased into the source',
+      () {
+        final alias = Link('${scratch.path}/alias')..createSync(source.path);
+        expect(
+          () => stageCompanionPackage(
+            source,
+            Directory('${alias.path}/nested/new'),
+            refuseSymlinks: true,
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              'Destination must be outside the source package',
+            ),
+          ),
+        );
+        expect(Directory('${source.path}/nested').existsSync(), isFalse);
+      },
+      skip: Platform.isWindows
+          ? 'Windows link fixtures require elevation'
+          : false,
+    );
+  });
 }

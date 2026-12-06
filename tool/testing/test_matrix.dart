@@ -89,21 +89,6 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'CI workflow or impact selection changes; see doc/ci_selection.md.',
   ),
   TestMatrixRow(
-    id: 'android-perfetto-capability',
-    tier: 'platform',
-    mode: 'opt-in; model-free Android build and bounded physical-device probe',
-    covers:
-        'registered render-stage discovery, fresh trace transport and CPU/idle '
-        'controls; never model GPU placement',
-    command:
-        'dart run tool/testing/run_local_e2e.dart --scenario '
-        'android-perfetto-capability; bounded cloud procedure in '
-        'doc/android_perfetto_capability.md',
-    useWhen:
-        'Android trace capability or evidence validation changes. Real trace '
-        'processor regression and exact APK identity are required for cloud qualification.',
-  ),
-  TestMatrixRow(
     id: 'validation-harness',
     tier: 'targeted',
     mode: 'CI + local; model-free',
@@ -327,7 +312,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'CI + local',
     covers: 'website build, docs metadata, generated docs routes',
-    command: './tool/docs/build_site.sh; ./tool/docs/validate_links.sh',
+    command: './tool/docs/build_site.sh',
     useWhen: 'Docs, README, website, migration, or changelog changes.',
   ),
   TestMatrixRow(
@@ -439,17 +424,6 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Native pin or consumer/AOT qualification. Run explicitly on each host. The expected tag must match source. v0.8.0-2 is pipeline-only. Each exact pin requires independent acceptance.',
   ),
   TestMatrixRow(
-    id: 'windows-native-override-registry',
-    tier: 'platform',
-    mode: 'manual local-only Windows x64 CPU',
-    covers:
-        '18 fresh H/E/P and alias model/context/unload cases, passive registry/IAT identity, maintained declaration mutation, whole-bundle AOT distribution',
-    command:
-        'dart run tool/testing/run_local_e2e.dart --scenario windows-native-override-registry',
-    useWhen:
-        'Windows native override or registry changes; pinned SDK/native/model inputs, complete immutable evidence archive and independent review required. GPU remains unqualified.',
-  ),
-  TestMatrixRow(
     id: 'native-inference-benchmark',
     tier: 'targeted',
     mode: 'local-only',
@@ -553,9 +527,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'real GGUF embedding speedup across a max-seq sweep, emitted as a CSV '
         'report for plotting',
     command:
-        'dart run tool/testing/run_local_e2e.dart --scenario '
-        'native-embedding-sweep --model-path <model.gguf> --benchmark-runs 3 '
-        '--benchmark-warmups 1 --benchmark-gpu-layers 0',
+        'dart run tool/testing/native_embedding_benchmark.dart '
+        '--model <model.gguf> --max-seq-sweep --runs 3 --warmup 1 '
+        '--gpu-layers 0 --csv-out build/embedding_speedup_sweep.csv',
     useWhen:
         'Choosing or defending a default maxParallelSequences, or when an '
         'embedding batching change needs a speedup curve rather than a single '
@@ -592,10 +566,10 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only; native CPU',
     covers:
         'Seeded token and EOG parity against raw strict grammar, valid JSON, '
-        'and paired sampling latency on Gemma 4',
+        'and paired CPU sampling latency on Gemma 4 and smaller vocabularies',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
-        'gemma4-grammar-sampling --model-path <gemma-4-E2B-it.gguf>',
+        'gemma4-grammar-sampling --model-path <model.gguf>',
     useWhen:
         'Strict grammar wrapper routing, grammar interactions with thinking '
         'budgets or token logprobs, or native grammar sampler pin changes.',
@@ -1438,28 +1412,6 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'LiteRT-LM worker lifecycle, request settlement, or native teardown changes. Repeat with the affected requested backend; placement remains unverified.',
   ),
   TestMatrixRow(
-    id: 'litert-lm-v1-asr-smoke',
-    tier: 'targeted',
-    mode: 'local-only; explicit unselected v1 speech client, CPU only',
-    covers:
-        'Exact library/model/tokenizer/audio hashes, actual injected speech support probe and worker, streaming updates, transcribeOnce and cancellation with bounded child exit and captured native stderr',
-    command:
-        'LITERT_LM_V1_LIBRARY=<lib> LITERT_LM_V1_LIBRARY_SHA256=<sha256> LITERT_LM_V1_MODEL_SHA256=<sha256> LITERT_LM_V1_TOKENIZER_SHA256=<sha256> LITERT_LM_V1_AUDIO_SHA256=<sha256> dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-asr-smoke --model-path <speech-model> --tokenizer-path <tokenizer> --audio-path <wav> --model-preset moonshine-tiny --expect <known-transcript> --backend cpu',
-    useWhen:
-        'Qualifying C API1 ASR consumer dispatch against a prepared owner artifact. Run --dry-run first and schedule one model job at a time. Default factory and pins remain unchanged.',
-  ),
-  TestMatrixRow(
-    id: 'litert-lm-v1-service',
-    tier: 'targeted',
-    mode: 'local-only; explicit unselected v1 client, CPU only',
-    covers:
-        'Exact library/model SHA256, actual injected service arithmetic chat, native cancellation cause, settled reload/reuse and bounded process exit with captured native stderr',
-    command:
-        'LITERT_LM_V1_LIBRARY=<lib> LITERT_LM_V1_LIBRARY_SHA256=<sha256> LITERT_LM_V1_MODEL_SHA256=<sha256> dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-service --model-path <Qwen3-0.6B.litertlm> --backend cpu',
-    useWhen:
-        'Qualifying the internal C API 1 client/service path against a prepared owner artifact. Run --dry-run first; root owns model serialization. No public factory/pin enablement, GPU, ASR, media, LoRA, schema or embedding qualification is implied.',
-  ),
-  TestMatrixRow(
     id: 'litert-lm-v1-public-direct',
     tier: 'high-risk',
     mode:
@@ -1494,28 +1446,6 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'LITERT_LM_V1_LIBRARY=<lib> LITERT_LM_V1_LIBRARY_SHA256=<sha256> LITERT_LM_V1_MODEL_SHA256=<sha256> LITERT_LM_V1_RUNTIME_MANIFEST=<json> LITERT_LM_V1_RUNTIME_MANIFEST_SHA256=<sha256> LITERT_LM_V1_PUBLIC_CONFIG=<profile-or-speech-json> LITERT_LM_V1_PUBLIC_CONFIG_SHA256=<sha256> dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-public-speech --model-path <model> --backend cpu',
     useWhen:
         'Final public C API1 adoption. Run --dry-run first, then schedule only with exact artifact/model admission. Flag-off refusal and staged status9 fixture controls are model-free evidence, not successful v1, GPU or physical-device qualification.',
-  ),
-  TestMatrixRow(
-    id: 'litert-lm-v1-json-schema',
-    tier: 'targeted',
-    mode: 'local-only; internal v1, macOS arm64 CPU only',
-    covers:
-        'Fixed published Qwen profile identity; conflicting unconstrained control, constrained Unicode/types with thinking disabled, ordinary followup, native cancellation, schema reuse and engine reload with hash-bound bounded child receipts',
-    command:
-        'LITERT_LM_V1_LIBRARY=<lib> LITERT_LM_V1_LIBRARY_SHA256=<sha256> LITERT_LM_V1_MODEL_SHA256=c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108 dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-json-schema --model-path <published-Qwen3-0.6B.litertlm> --backend cpu',
-    useWhen:
-        'Qualifying internal C API1 schema source against an exact prepared owner artifact. Run --dry-run first; schedule one model job at a time. The public factory and pins remain unchanged; grammar enforcement is separate from model accuracy.',
-  ),
-  TestMatrixRow(
-    id: 'litert-lm-v1-thinking-budget',
-    tier: 'targeted',
-    mode: 'local-only; injected v1 client, macOS arm64 CPU only',
-    covers:
-        'Fixed Gemma first-channel proof, bounded/unbounded native reasoning, token metrics/finish, cancel/reuse/reload, complete runtime payload hashes/loaded paths and bounded child cleanup',
-    command:
-        'LITERT_LM_V1_LIBRARY=<lib> LITERT_LM_V1_LIBRARY_SHA256=<sha256> LITERT_LM_V1_MODEL_SHA256=181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c LITERT_LM_V1_RUNTIME_MANIFEST=<json> LITERT_LM_V1_RUNTIME_MANIFEST_SHA256=<sha256> dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-thinking-budget --model-path <gemma-4-E2B-it.litertlm> --backend cpu',
-    useWhen:
-        'Qualifying actual C API1 thinking-budget enforcement after source admission. Run --dry-run first; the model-job owner admits exact identities and serializes execution. No public activation or other backend/model qualification.',
   ),
   TestMatrixRow(
     id: 'qwen3-litert-cpu-unicode',
@@ -1819,14 +1749,6 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Image worker shutdown, stable-diffusion runtime or Flutter host changes.',
   ),
   TestMatrixRow(
-    id: 'web-bridge-smoke',
-    tier: 'targeted',
-    mode: 'local-only',
-    covers: 'WebGPU bridge bootstrap and fallback wiring',
-    command: 'dart run tool/testing/run_local_e2e.dart --scenario bridge-smoke',
-    useWhen: 'Bridge asset loading, web bootstrap, or web interop changes.',
-  ),
-  TestMatrixRow(
     id: 'web-production-artifact-smoke',
     tier: 'targeted',
     mode: 'CI + local',
@@ -1981,16 +1903,6 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'interruption handling changes that need real-hardware evidence.',
   ),
   TestMatrixRow(
-    id: 'webgpu-multimodal-regression',
-    tier: 'targeted',
-    mode: 'local-only',
-    covers: 'CPU and WebGPU Qwen multimodal regression path',
-    command:
-        'dart run tool/testing/run_local_e2e.dart --scenario '
-        'webgpu-multimodal-regression',
-    useWhen: 'Multimodal, WebGPU prompt formatting, or image staging changes.',
-  ),
-  TestMatrixRow(
     id: 'gemma4-webgpu-mem64',
     tier: 'targeted',
     mode: 'local-only',
@@ -2114,12 +2026,10 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'platform',
     mode: 'manual/device',
     covers:
-        'Android arm64 app build/install/launch, CPU profiles, crash signatures; '
-        'pair with manual model load/generation evidence when runtime behavior '
-        'is at risk',
+        'Android arm64 app build/install, CPU model load, and token generation',
     command:
-        './scripts/android_runtime_smoke.sh --project-dir example/chat_app '
-        '--app-id com.example.llamadart_chat_example',
+        'cd example/chat_app && flutter test integration_test/smoke_test.dart '
+        '-d <serial> --dart-define=LLAMADART_GGUF_BACKEND=cpu',
     useWhen:
         'Android arm64 runtime selection, CPU variants, native bundle changes, '
         'or release candidates.',
@@ -2141,7 +2051,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     covers: 'Chrome browser-safe tests plus local WebGPU/LiteRT-LM web smokes',
     command:
         'dart test -p chrome --exclude-tags local-only; choose relevant web '
-        'rows: web-bridge-smoke, web-mock-chat-smoke, web-real-model-smoke, '
+        'rows: web-mock-chat-smoke, web-real-model-smoke, '
         'gemma4-webgpu-mem64, or gemma4-litert-web.',
     useWhen: 'Web backend, browser interop, WebGPU, or LiteRT-LM web changes.',
   ),
@@ -2153,9 +2063,8 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Android old/modern arm64 app launch, manual runtime load/generate, '
         'CPU profiles, crash signatures',
     command:
-        'Run android-arm64-device-smoke on old and modern arm64 devices with '
-        'the cpu_profile full and compact configurations; see '
-        'https://github.com/leehack/llamadart/blob/main/doc/android_runtime_smoke_test_plan.md',
+        'Run the full/compact consumer release smoke on old and modern arm64 '
+        'devices; see packages/llamadart_validation/native/android_qualification/README.md.',
     useWhen:
         'Android runtime selection, CPU variants, release candidates, or '
         'native bundle changes affecting Android.',

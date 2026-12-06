@@ -673,8 +673,11 @@ Important fields:
   negative infinity, as the `--ignore-eos` CLI option does, so generation
   runs until `maxTokens`, the context limit, a stop sequence (including the
   chat template's own stop strings) or cancellation, for benchmarks that need
-  a fixed token count. Speculative decoding verifies drafts with the same
-  sampler, so a drafted end-of-generation token is never accepted. Some
+  a fixed token count. From llamadart-native `v1.1.1-1`, speculative drafts
+  receive `logitBias`, model-suppressed tokens and `ignoreEos`. Draft-model
+  strategies with a backend sampler apply these controls during sampling.
+  N-gram, DFlash2 and LiliCorr drafts stop before a banned token. Older
+  runtimes draft without these controls and the target rejects banned tokens. Some
   vocabularies count tool-call and fill-in-the-middle markers as
   end-of-generation, so a model cannot close a tool call with it set. A
   non-empty grammar, including tool-call grammars (any `ToolChoice` but

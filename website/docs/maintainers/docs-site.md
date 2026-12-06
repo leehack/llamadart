@@ -39,7 +39,7 @@ The canonical repository baseline is
 
 ```bash
 dart run tool/prepare_workspace.dart
-python3 tool/ci/check_format.py
+dart tool/ci/check_format.dart
 dart analyze
 dart run tool/testing/check_platform_boundaries.dart
 TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --exclude-tags local-only
@@ -59,7 +59,7 @@ Use the Flutter SDK pinned in `.flutter-version` (`3.47.1`), the same version
 CI installs, for repository-wide quality gates. Other Dart formatters produce
 different source layouts even after the same dependency bootstrap.
 
-- **Studio formatting and SDK:** `python3 tool/ci/check_format.py` checks
+- **Studio formatting and SDK:** `dart tool/ci/check_format.dart` checks
   root-SDK formatting while excluding `packages/llamadart_studio` and
   `packages/llamadart_studio_core`. Those two Studio packages use the
   independent Flutter SDK pinned in
@@ -91,8 +91,7 @@ dart run tool/testing/verify_release_docs_versions.dart
 
 `./tool/docs/build_site.sh` checks the observability example, builds the Jaspr
 site, runs `website/tool/finalize_site.dart` (which fails on any broken
-internal link or anchor), and indexes search with Pagefind, so a separate
-`validate_links.sh` call is not needed. Also run
+internal link or anchor), and indexes search with Pagefind. Also run
 `TMPDIR="$(mktemp -d)" dart test -p vm test/unit/tooling/` and
 `TMPDIR="$(mktemp -d)" xargs dart test -p vm -j 1 --exclude-tags local-only < tool/ci/markdown_test_suites.txt`
 when touching docs checked by root Markdown tests.

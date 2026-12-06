@@ -44,6 +44,40 @@ void main() {
       expect(Template('{{ value[:3] }}').render({'value': 'hello'}), 'hel');
     });
 
+    test(
+      'a wrapper macro can call a recursive macro with a named argument',
+      () {
+        final template = Template('''
+{%- macro format_value(value, label="Val") -%}
+  {%- if value is sequence and value is not string -%}
+    [{%- for item in value -%}
+      {{ format_value(item, label=label) }}
+    {%- endfor -%}]
+  {%- else -%}
+    {{ label }}: {{ value }}
+  {%- endif -%}
+{%- endmacro -%}
+{%- macro format_parameters(value) -%}
+  {{ format_value(value) }}
+{%- endmacro -%}
+{{ format_parameters(["test"]) }}
+''');
+        expect(template.render(), '[Val: test]');
+      },
+    );
+
+    test('tojson applies a named indent to nested values', () {
+      final result = Template('{{ data | tojson(indent=4) }}').render({
+        'data': {
+          'key': 'value',
+          'list': [1, 2, 3],
+        },
+      });
+
+      expect(result, contains('    "key": "value"'));
+      expect(result, contains('    "list": [\n        1,'));
+    });
+
     test('handles invalid template operations consistently', () {
       expect(
         Template('{{ list.split }}').render({

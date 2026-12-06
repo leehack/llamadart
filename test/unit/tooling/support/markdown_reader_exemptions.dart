@@ -52,9 +52,11 @@ const Map<String, String> _studioSourceFiles = {
       '.md | SKILL | skills/ @180688e9',
 };
 
+const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
+
 const Map<String, String> _ciToolFiles = {
-  'test/ci/test_check_format.py': '.md | README | website/ @90b67b6e',
-  'tool/ci/check_format.py': 'listdir @4d27b114',
+  'tool/release/stage_companion_package.dart': _stagingToolEvidence,
+  'tool/ci/check_format.dart': 'listSync @feb48d85',
   'packages/genkit_llamadart/.github/check_docs.py':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
   'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
@@ -68,9 +70,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @1c17c4b5',
-  'test/ci/test_stage_genkit_package.py':
-      '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @2878a6e9',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -80,8 +80,9 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @2253b1c3',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @5b99125e',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
+  'tool/git/merge_only_proof.dart': 'git diff | git show @07b1e7ca',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
   'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
   'tool/native/sync_native_release_pins.py':
@@ -101,21 +102,24 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @a2a62ce8',
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
-  'tool/release/stage_genkit_package.py':
-      '.md | CHANGELOG | README | glob @94b9f4a1',
   'tool/release/verify_release_candidate.sh': 'git show @207af554',
+  'tool/testing/carry_readiness_evidence.dart': 'git cat-file @92eec982',
   'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @8983b7b3',
+      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @9ac54eae',
   'tool/testing/check_webgpu_bridge_tag.dart':
       '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @552b4345',
+  'tool/testing/classify_high_risk_changes.dart':
+      '.md | AGENTS | CONTRIBUTING | doc/ | git diff @3cbdb94d',
+  'tool/testing/high_risk_readiness.dart':
+      '.md | git cat-file | git diff | git ls-tree @d05654bf',
   'tool/testing/prepare_llama_cpp_source.sh':
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @c59cbcee',
   'tool/testing/run_local_e2e.dart': '.md @143dd73f',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbab5534',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbfe0498',
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
@@ -141,7 +145,7 @@ const Map<String, String> _releaseToolFiles = {
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @8983b7b3',
+      '.md | CHANGELOG | doc/ | git diff | git ls-tree | git show | website/ @9ac54eae',
   'tool/testing/verify_release_docs_versions.dart':
       '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
 };
@@ -259,17 +263,6 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       'test/integration/stable_diffusion_runtime_hook_test.dart':
           'listSync @0942ac9a',
-    },
-    gate: 'local-only',
-  ),
-  'test/integration/windows_ggml_registry_qualification_test.dart': (
-    reason:
-        'Its PowerShell scripts list the runtime and export roots of a qualification run, not the checkout Markdown.',
-    evidence: {
-      'test/fixtures/windows_ggml_registry_qualification/qualification.ps1':
-          'Get-ChildItem | cp -r @274425d8',
-      'test/fixtures/windows_ggml_registry_qualification/runtime.ps1':
-          'Get-ChildItem @4ee619a9',
     },
     gate: 'local-only',
   ),
@@ -446,13 +439,6 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
-  'test/unit/tooling/chrome_test_supervisor_test.dart': (
-    reason: 'Its Python tests glob .github/workflows/*.yml.',
-    evidence: {
-      'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
-    },
-    gate: null,
-  ),
   'test/unit/tooling/ci_workflow_selection_test.dart': (
     reason:
         'Passes Markdown paths to the selector and inspects YAML without running preview helpers.',
@@ -460,7 +446,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._ciToolFiles,
       'test/unit/tooling/ci_workflow_selection_test.dart':
-          '.md | AGENTS | CONTRIBUTING | README | doc/ | git checkout | git clone | listSync | website/ @0c02ad0a',
+          '.md | AGENTS | CONTRIBUTING | README | doc/ | git checkout | git clone | listSync | website/ @b28032dd',
     },
     gate: null,
   ),
@@ -470,11 +456,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._ciToolFiles,
       'test/unit/tooling/classify_high_risk_changes_test.dart':
-          '.md | CONTRIBUTING | README | doc/ | git checkout | ls-files | website/ @824d37a1',
-      'tool/testing/classify_high_risk_changes.dart':
-          '.md | AGENTS | CONTRIBUTING | doc/ | git diff @232785fd',
-      'tool/testing/high_risk_readiness.dart':
-          '.md | git cat-file | git diff | git ls-tree @8a38114a',
+          '.md | CONTRIBUTING | README | doc/ | git checkout | ls-files | website/ @242939ae',
     },
     gate: null,
   ),
@@ -483,8 +465,9 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'test/unit/tooling/companion_package_contents_test.dart':
-          '.md | CHANGELOG | README @d0593d3e',
+          '.md | CHANGELOG | README | SKILL | doc/ | skills/ @301b9236',
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
       'tool/testing/release_metadata_readiness.dart':
           '.md | CHANGELOG | README | website/ @c59cbcee',
@@ -496,6 +479,7 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
     },
     gate: null,

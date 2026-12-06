@@ -15,6 +15,60 @@ void main() {
       ? 'python'
       : 'python3';
 
+  test(
+    'embedding sweep matrix command reaches sweep option validation',
+    () async {
+      final row = testMatrixRows.singleWhere(
+        (item) => item.id == 'native-embedding-sweep',
+      );
+      final arguments = row.command
+          .split(' ')
+          .skip(1)
+          .map((arg) => arg == '<model.gguf>' ? 'unused.gguf' : arg)
+          .toList();
+      expect(
+        arguments,
+        contains('tool/testing/native_embedding_benchmark.dart'),
+      );
+
+      final result = await Process.run(Platform.resolvedExecutable, [
+        ...arguments,
+        '--max-seq-values',
+        '1,0',
+      ]);
+      expect(result.exitCode, 64, reason: '${result.stdout}\n${result.stderr}');
+      expect(
+        result.stderr,
+        contains('--max-seq-values must contain positive integers'),
+      );
+    },
+  );
+
+  test('embedding sweep runner uses the consolidated benchmark', () async {
+    final result = await runLocalE2e(
+      [
+        '--scenario',
+        'native-embedding-sweep',
+        '--model-path',
+        '/local/model.gguf',
+        '--dry-run',
+      ],
+      projectRoot: '/repo',
+      displayShell: LocalE2eDisplayShell.posix,
+    );
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      contains(
+        'native_embedding_benchmark.dart --model /local/model.gguf --max-seq-sweep',
+      ),
+    );
+    expect(
+      result.stdout,
+      contains('--csv-out /repo/build/embedding_speedup_sweep.csv'),
+    );
+  });
+
   test('OpenVINO NPU row renders the three process controls', () async {
     final row = testMatrixRows.singleWhere(
       (item) => item.id == 'openvino-npu-smoke',
@@ -41,16 +95,21 @@ void main() {
     expect(missing, isEmpty);
   });
 
-  test('documents the Gemma 4 CPU strict grammar benchmark', () {
+  test('documents the native CPU strict grammar benchmark', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-grammar-sampling',
     );
     expect(row.mode, 'local-only; native CPU');
-    expect(row.command, contains('--scenario ${row.id} --model-path'));
+    expect(
+      row.command,
+      contains('--scenario ${row.id} --model-path <model.gguf>'),
+    );
     expect(row.covers, contains('EOG parity against raw strict grammar'));
+    expect(row.covers, contains('smaller vocabularies'));
     final doc = File('doc/testing_matrix.md').readAsStringSync();
     expect(doc, contains('--scenario ${row.id}'));
     expect(doc, contains('LLAMADART_GRAMMAR_BENCH_JSON'));
+    expect(doc, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
   });
 
   test('documents Gemma 4 MTP smoke with bundled and external drafters', () {
@@ -198,66 +257,22 @@ void main() {
     });
   });
 
-  test(
-    'Windows registry matrix reaches the explicitly unskipped integration',
-    () async {
-      final row = testMatrixRows.singleWhere(
-        (r) => r.id == 'windows-native-override-registry',
-      );
-      expect(row.tier, 'platform');
-      expect(row.mode, contains('manual'));
-      final result = await runLocalE2e([
-        '--scenario',
-        row.id,
-        '--dry-run',
-      ], projectRoot: '/repo');
-      expect(result.exitCode, 0, reason: result.stderr);
-      expect(
-        result.stdout,
-        contains(
-          '--run-skipped -t local-only test/integration/windows_ggml_registry_qualification_test.dart',
-        ),
-      );
-    },
-  );
-
-  for (final entry in {
-    'litert-lm-v1-asr-smoke':
-        'test/fixtures/litert_lm_v1_asr_qualification.dart',
-    'litert-lm-v1-service':
-        'test/e2e/backends/litert_lm_v1_service_e2e_test.dart',
-  }.entries) {
-    test(
-      '${entry.key} matrix command reaches the hash-bound qualifier',
-      () async {
-        final row = testMatrixRows.singleWhere((row) => row.id == entry.key);
-        final command = row.command.split(' ');
-        final dartIndex = command.indexOf('dart');
-        expect(dartIndex, greaterThan(0));
-        final environment = <String, String>{
-          for (final assignment in command.take(dartIndex))
-            assignment.split('=').first: assignment.contains('SHA256=')
-                ? List.filled(64, 'a').join()
-                : '/local/runtime',
-        };
-        final arguments = command
-            .skip(dartIndex + 3)
-            .map((arg) => arg.startsWith('<') ? '/local/fixture' : arg)
-            .toList();
-        final result = await runLocalE2e(
-          [...arguments, '--dry-run'],
-          projectRoot: '/repo',
-          environment: environment,
-          displayShell: LocalE2eDisplayShell.posix,
-        );
-        expect(result.exitCode, 0, reason: result.stderr);
-        expect(result.stdout, contains(entry.value));
-        expect(result.stdout, contains('/local/runtime'));
-        expect(result.stdout, contains(List.filled(64, 'a').join()));
-        expect(result.stdout, contains('/local/fixture'));
-      },
+  test('obsolete qualification rows are absent from the maintained matrix', () {
+    final ids = testMatrixRows.map((row) => row.id).toSet();
+    expect(
+      ids.intersection({
+        'android-perfetto-capability',
+        'windows-native-override-registry',
+        'litert-lm-v1-asr-smoke',
+        'litert-lm-v1-service',
+        'litert-lm-v1-json-schema',
+        'litert-lm-v1-thinking-budget',
+        'web-bridge-smoke',
+        'webgpu-multimodal-regression',
+      }),
+      isEmpty,
     );
-  }
+  });
 
   for (final route in ['direct', 'service', 'speech']) {
     test(
@@ -1199,7 +1214,6 @@ with TemporaryDirectory() as directory:
       expect(ids, contains('web-mock-chat-smoke'));
       expect(ids, contains('web-real-model-smoke'));
       expect(ids, contains('web-tool-penalty-smoke'));
-      expect(ids, contains('webgpu-multimodal-regression'));
       expect(ids, contains('gemma4-webgpu-mem64'));
       expect(ids, contains('physical-ios-speech-e2e'));
       expect(ids, contains('decision-model-smoke'));

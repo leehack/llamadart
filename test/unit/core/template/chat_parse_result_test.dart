@@ -1,4 +1,4 @@
-import 'package:llamadart/src/core/template/chat_parse_result.dart';
+import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -9,6 +9,11 @@ void main() {
     );
 
     final message = result.toAssistantMessage();
+    expect(message.role, LlamaChatRole.assistant);
+    expect(message.parts, [
+      isA<LlamaThinkingContent>(),
+      isA<LlamaTextContent>(),
+    ]);
     expect(message.content, 'final answer');
     expect(message.reasoning, 'thoughts');
   });

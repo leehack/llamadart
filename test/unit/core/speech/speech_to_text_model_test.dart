@@ -65,21 +65,6 @@ void main() {
     expect(adapter.libraryPath, isNull);
   });
 
-  test('SpeechToTextModel keeps its files and adapter', () {
-    final source = ModelSource.path('asr.gguf');
-    final projector = ModelSource.path('mmproj.gguf');
-    final model = SpeechToTextModel(
-      source,
-      projector: projector,
-      adapter: const Qwen3AsrAdapter(),
-    );
-
-    expect(model.source, same(source));
-    expect(model.projector, same(projector));
-    expect(model.tokenizer, isNull);
-    expect(model.adapter, isA<SpeechToTextPromptAdapter>());
-  });
-
   test('a minimal prompt adapter keeps the defaults', () {
     const adapter = _MinimalAdapter();
 

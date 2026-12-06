@@ -12,12 +12,15 @@ import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
 
-Future<String> _compileFixture(Directory dir, List<String> defines) async {
-  final library = '${dir.path}/fixture.${Platform.isMacOS ? 'dylib' : 'so'}';
+import '../../../support/suite_system_temp.dart';
+
+Future<String> _compileFixture(Directory dir, [String? omit]) async {
+  final name = omit ?? 'default';
+  final library = '${dir.path}/$name.${Platform.isMacOS ? 'dylib' : 'so'}';
   final result = await Process.run('cc', [
     '-shared',
     '-fPIC',
-    ...defines,
+    if (omit != null) '-DOMIT_$omit',
     'test/fixtures/litert_lm/conversation_template.c',
     '-o',
     library,
@@ -27,12 +30,23 @@ Future<String> _compileFixture(Directory dir, List<String> defines) async {
 }
 
 void main() {
+  final suite = useSuiteSystemTemp();
+  late String fullLibrary;
+  late String withoutSetter;
+  late String withoutRender;
+  late String withoutOpaqueSampler;
+
+  setUpAll(() async {
+    final dir = suite();
+    fullLibrary = await _compileFixture(dir);
+    withoutSetter = await _compileFixture(dir, 'TEMPLATE_SETTER');
+    withoutRender = await _compileFixture(dir, 'RENDER');
+    withoutOpaqueSampler = await _compileFixture(dir, 'OPAQUE_SAMPLER');
+  });
+
   for (final legacy in [false, true]) {
     test('native conversation template setter, legacy=$legacy', () async {
-      final dir = await Directory.systemTemp.createTemp('litert_template_');
-      final library = await _compileFixture(dir, [
-        if (legacy) '-DOMIT_TEMPLATE_SETTER',
-      ]);
+      final library = legacy ? withoutSetter : fullLibrary;
       final client = LiteRtLmRuntimeClient(libraryPath: library);
       try {
         await client.initialize(modelPath: 'fixture.litertlm', backend: 'cpu');
@@ -90,17 +104,13 @@ void main() {
         }
       } finally {
         client.dispose();
-        await dir.delete(recursive: true);
       }
     });
 
     test(
       'reports whether the runtime renders messages, legacy=$legacy',
       () async {
-        final dir = await Directory.systemTemp.createTemp('litert_render_');
-        final library = await _compileFixture(dir, [
-          if (legacy) '-DOMIT_RENDER',
-        ]);
+        final library = legacy ? withoutRender : fullLibrary;
         final client = LiteRtLmRuntimeClient(libraryPath: library);
         try {
           expect(client.supportsMessageRendering, isFalse);
@@ -120,16 +130,12 @@ void main() {
           }
         } finally {
           client.dispose();
-          await dir.delete(recursive: true);
         }
       },
     );
 
     test('zero temperature clamps sampler top-k, legacy=$legacy', () async {
-      final dir = await Directory.systemTemp.createTemp('litert_sampler_');
-      final library = await _compileFixture(dir, [
-        if (legacy) '-DOMIT_OPAQUE_SAMPLER',
-      ]);
+      final library = legacy ? withoutOpaqueSampler : fullLibrary;
       final fixture = DynamicLibrary.open(library);
       final topK = fixture.lookupFunction<Int32 Function(), int Function()>(
         'fixture_top_k',
@@ -144,6 +150,7 @@ void main() {
           );
       final client = LiteRtLmRuntimeClient(libraryPath: library);
       try {
+        final initialSamplerSets = samplerSets();
         await client.initialize(modelPath: 'fixture.litertlm', backend: 'cpu');
         client.createConversation(temperature: 0);
         expect(topK(), 1);
@@ -155,12 +162,11 @@ void main() {
         client.createConversation(temperature: 0.8, topK: 40);
         expect(topK(), 40);
         expect(temperature(), closeTo(0.8, 1e-6));
-        expect(samplerSets(), 4);
+        expect(samplerSets() - initialSamplerSets, 4);
         client.createConversation(temperature: 0, topK: 40, npuBackend: true);
-        expect(samplerSets(), 4);
+        expect(samplerSets() - initialSamplerSets, 4);
       } finally {
         client.dispose();
-        await dir.delete(recursive: true);
       }
     });
   }

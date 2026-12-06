@@ -127,13 +127,13 @@ class SelectionTest(unittest.TestCase):
         hosts = vm | {'test-other-os'}
         # Pin membership independently of the selector without a second path list.
         cases = (
-            ('TOOLS_STATIC', '7b33930024a4ccd3215ede4481b78f96d25a577c9e830ba6dcf993d3d741d54e',
+            ('TOOLS_STATIC', '556472e4b6d67c50f6d957d041d77852059b6c7f9db4a1fd5bc1a4e9e9c63564',
              static, False, False),
-            ('TOOLS_LINUX_VM', '5a2082dcc7456d9b1859c21be6473aae7dd645fd96388c5344309bbb3fb9bde4',
+            ('TOOLS_LINUX_VM', 'b8312397a94f5090403b51e8ce33884c96beb22700461da80097988c22117cd4',
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
-            ('TOOLS_ALL_HOST_VM', '20ca114b51451d5ec9bff9dbd8f1b469fec997d0b60292452a7e354261e8e3a7',
+            ('TOOLS_ALL_HOST_VM', 'd798c9f3fd79d7e471442c5f1b5109030e295cd243fc8dd9462b3a33222442b4',
              hosts, True, True),
         )
         for group, fingerprint, jobs, macos, windows in cases:
@@ -148,7 +148,7 @@ class SelectionTest(unittest.TestCase):
                     with self.subTest(path=path, pull_request=pull_request):
                         plan = ci.select([path], pull_request=pull_request)
                         selected_jobs = (jobs | {'genkit'}
-                                         if path == 'tool/release/stage_genkit_package.py'
+                                         if path == 'tool/release/stage_companion_package.dart'
                                          else jobs)
                         self.assert_narrow_plan(plan, selected_jobs, macos=macos, windows=windows)
                         self.assertEqual(plan['coverage'], not pull_request)
@@ -201,9 +201,8 @@ class SelectionTest(unittest.TestCase):
                 'check_core_archive.py', 'companion_package_contents.dart',
                 'companion_pub_preflight.dart', 'pr_changelog.dart',
                 'pub_content_limits.dart', 'pub_dev_api.dart',
-                'stage_companion_package.dart',
             )),
-            (hosts | {'genkit'}, True, True, ('stage_genkit_package.py',)),
+            (hosts | {'genkit'}, True, True, ('stage_companion_package.dart',)),
         )
         for jobs, macos, windows, files in cases:
             for file in files:
@@ -254,12 +253,12 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), 'c6c2acfcbf45377e3a556b27ad724cf75b51422b93fd5acab5de4b506ec671df',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '02a57ea32415f9ee8193612b2caf057c6285f841732447450113c86420eb7d03',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
         paths = [
-            'scripts/android_runtime_smoke.sh',
+            'tool/testing/native_inference_benchmark.dart',
             'tool/litert_lm_templates/qwen3.jinja',
             'tool/testing/without_app_nap.sh',
             'tool/testing/test_matrix.dart',
@@ -600,7 +599,6 @@ class SelectionTest(unittest.TestCase):
             },
             # Operator steps are tested as rendered commands and help text.
             'tool/testing/run_local_e2e.dart': {
-                basic + 'test/fixtures/split_local_checkpoint.py',
                 basic + 'test/image_exit_teardown_e2e_test.dart',
             },
         }

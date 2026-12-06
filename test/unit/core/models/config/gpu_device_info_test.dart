@@ -3,28 +3,6 @@ import 'package:llamadart/src/core/models/config/gpu_device_info.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('GpuDeviceInfo exposes its fields', () {
-    const device = GpuDeviceInfo(
-      backend: GpuBackend.vulkan,
-      mainGpu: 1,
-      name: 'Vulkan1',
-      description: 'NVIDIA GeForce RTX 5050 Laptop GPU',
-      deviceId: '0000:64:00.0',
-      type: GpuDeviceType.discreteGpu,
-      memoryFreeBytes: 7910,
-      memoryTotalBytes: 8192,
-    );
-
-    expect(device.backend, GpuBackend.vulkan);
-    expect(device.mainGpu, 1);
-    expect(device.name, 'Vulkan1');
-    expect(device.description, 'NVIDIA GeForce RTX 5050 Laptop GPU');
-    expect(device.deviceId, '0000:64:00.0');
-    expect(device.type, GpuDeviceType.discreteGpu);
-    expect(device.memoryFreeBytes, 7910);
-    expect(device.memoryTotalBytes, 8192);
-  });
-
   test('isDiscreteGpu is true only for a discrete GPU', () {
     const discrete = GpuDeviceInfo(
       backend: GpuBackend.vulkan,
