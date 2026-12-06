@@ -416,6 +416,28 @@ void main() {
     },
   );
 
+  test(
+    'rejects a tested recovery tree that differs from the PR head',
+    () async {
+      final fixture = _RecoveryFixture(repo);
+      final exact = fixture.recovery();
+      final head = repo.commit({'ordinary.txt': 'changed in the PR\n'});
+      final testedMerge = repo.git([
+        'commit-tree',
+        '$exact^{tree}',
+        '-p',
+        repo.base,
+        '-p',
+        head,
+        '-m',
+        'Proposed recovery',
+      ]);
+      expect(await fixture.check(head, proposedMerge: testedMerge), [
+        'The tested recovery tree differs from the PR head.',
+      ]);
+    },
+  );
+
   test('proves unpublished recovery on the matching patch base', () async {
     final fixture = _RecoveryFixture(repo, baseRef: 'release/1.2.x');
     final head = fixture.recovery();

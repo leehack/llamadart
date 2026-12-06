@@ -1539,6 +1539,29 @@ void main() {
   });
 
   test(
+    'parity requires the minor tag on the main first-parent chain',
+    () async {
+      repo.git(['checkout', '-q', '--orphan', 'other-main']);
+      repo.commit('Unrelated root', file: 'unrelated');
+      repo.git([
+        'merge',
+        '-q',
+        '--allow-unrelated-histories',
+        '--no-ff',
+        repo.minor,
+        '-m',
+        'Minor is a side parent',
+      ]);
+      repo.git(['update-ref', _main, 'HEAD']);
+      repo.checkoutRelease();
+      await expectLater(
+        repo.parity(),
+        throwsA(_failure('v1.0.0 is absent from the main first-parent chain.')),
+      );
+    },
+  );
+
+  test(
     'parity requires the minor tag on the release first-parent chain',
     () async {
       repo.git(['checkout', '-q', '--orphan', 'other-history']);
