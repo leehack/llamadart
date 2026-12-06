@@ -159,6 +159,64 @@ void main() {
     rejected(await prove(repo.git(['rev-parse', 'HEAD']), repo.m), 'S1');
   });
 
+  test('08b a local graft cannot turn a rebased head into a merge', () async {
+    repo.git(['checkout', '--detach', repo.a]);
+    repo.git(['rebase', repo.m]);
+    final rebased = repo.git(['rev-parse', 'HEAD']);
+    File('${repo.directory.path}/.git/info/grafts')
+      ..parent.createSync()
+      ..writeAsStringSync('$rebased ${repo.a} ${repo.m}\n');
+    expect(repo.git(['show', '-s', '--format=%P', rebased]), contains(repo.a));
+    rejected(await prove(rebased, repo.m), 'S1');
+  });
+
+  group('inherited Git environment', () {
+    late Directory scratch;
+    late File probe;
+
+    setUp(() {
+      scratch = Directory.systemTemp.createTempSync('w2786-probe-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      probe = File('${scratch.path}/probe.dart')
+        ..writeAsStringSync("""
+import 'dart:io';
+import '${File('tool/git/merge_only_proof.dart').absolute.uri}';
+
+Future<void> main(List<String> args) async {
+  final result = await runProofGit(args);
+  stdout.write(result.stdout);
+  exitCode = result.exitCode;
+}
+""");
+    });
+
+    Future<ProcessResult> probeGit(
+      Map<String, String> environment,
+      List<String> args,
+    ) => Process.run(
+      Platform.resolvedExecutable,
+      [probe.path, ...args],
+      workingDirectory: repo.directory.path,
+      environment: environment,
+    );
+
+    test('GIT_GRAFT_FILE cannot rewrite the parents it proves', () async {
+      repo.git(['checkout', '--detach', repo.a]);
+      repo.git(['rebase', repo.m]);
+      final rebased = repo.git(['rev-parse', 'HEAD']);
+      final grafts = File('${scratch.path}/grafts')
+        ..writeAsStringSync('$rebased ${repo.a} ${repo.m}\n');
+      final result = await probeGit({'GIT_GRAFT_FILE': grafts.path}, [
+        'show',
+        '-s',
+        '--format=%P',
+        rebased,
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect((result.stdout as String).trim(), repo.m);
+    });
+  });
+
   test('09 squash as PR head', () async {
     final tree = repo.mergeTree(repo.a, repo.m);
     rejected(await prove(repo.commitTree(tree, [repo.m]), repo.m), 'S1');
