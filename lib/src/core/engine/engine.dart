@@ -5249,8 +5249,9 @@ extension LlamaEngineBackendHooks on LlamaEngine {
   /// directly.
   ///
   /// Throws [LlamaStateException] when the context, model or projector is
-  /// unusable, as synthesis does. `TextToSpeechEngine.capabilities` catches it
-  /// and reports an unsupported result carrying the error message.
+  /// unusable, as synthesis does. `TextToSpeechEngine.capabilities` reports
+  /// such failures as unsupported, except [LlamaModelUnloadedException] (for
+  /// example after a Web model retirement), which it rethrows.
   Future<BackendTextToSpeechCapabilities>
   get backendTextToSpeechCapabilities async {
     if (isDisposed) {
