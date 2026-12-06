@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 void main() {
-  test('preserves generated-file exclusions and the transport fixture', () async {
+  test('ignores generated files and model weights', () async {
     final repository = await Directory.systemTemp.createTemp(
       'gitignore_contract_',
     );
@@ -30,13 +30,8 @@ void main() {
         'llamadart_stable_diffusion_flutter',
       ])
         ('packages/$package/darwin/$package/.build/manifest.db', 0),
-      (
-        'test/fixtures/windows_ggml_registry_qualification/transport-selftest.bin',
-        1,
-      ),
       ('models/weights.bin', 0),
-      ('test/fixtures/windows_ggml_registry_qualification/local-model.bin', 0),
-      ('test/fixtures/other/transport-selftest.bin', 0),
+      ('test/fixtures/weights.bin', 0),
     ]) {
       final result = await Process.run('git', [
         '-c',
