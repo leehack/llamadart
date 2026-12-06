@@ -45,8 +45,8 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Browser backend trees (`lib/src/backends/web/**`, `lib/src/backends/webgpu/**`) | Non-Mac full graph (Linux, Chrome, Windows native, Ubuntu Studio, Web Chat, Genkit, Model Store, examples) with zero Mac allocations | Linux desktop, Web and iOS inputs on PRs. Windows desktop and Android also run on pushes. |
 | Root runtime/hooks/dependencies, unclassified example inputs, conditional backend entrypoints | Full behavioral graph | All targets; a PR defers Windows and macOS desktops and Android unless it changes their build inputs (`.flutter-version` included for both desktops) |
 | `lib/**` other than `lib/src/hook/` on a PR into `main` | Full behavioral graph including Mac native shards, without Companion Packages (macOS) or `studio-macos`. [Main macOS CI](#main-macos-ci) runs those after merge | As above |
-| Workflow/selector or unclassified paths | Full graph including synthetic artifact transport (workflows/selector) | All targets; a PR defers `windows-2022`, `macos-15` and `android` unless it changes their build inputs (`validation_bundles.yml`, `select_jobs.py`, `hook/`, `lib/src/hook/`, `pubspec.*`, `.flutter-version` for `windows-2022` and `macos-15`, `tool/testing/validation*`, or compiled `packages/llamadart_validation/`) |
-| Missing, empty or invalid diff; explicit manual bundle run | Full fallback | All targets |
+| Workflow/selector or unclassified paths | Full behavioral graph. Workflow and action changes also run the synthetic artifact roundtrip. | All targets; a PR defers `windows-2022`, `macos-15` and `android` unless it changes their build inputs (`validation_bundles.yml`, `select_jobs.py`, `hook/`, `lib/src/hook/`, `pubspec.*`, `.flutter-version` for `windows-2022` and `macos-15`, `tool/testing/validation*`, or compiled `packages/llamadart_validation/`) |
+| Missing, empty or invalid diff; explicit manual run | Full fallback including the synthetic artifact roundtrip | All targets |
 
 Selections combine for mixed changes. Version checks already executed by the
 root static job are not duplicated in the docs-only job. Root suites import,
@@ -105,7 +105,7 @@ both source and destination; deleted paths remain inputs. Git's NUL-delimited
 output preserves whitespace and avoids API file-count limits. Missing history,
 invalid event metadata and malformed inventory fall back to full work. Paths and
 revision inputs are never interpolated into shell code. Changes to the selector
-itself select every lane.
+itself select the full behavioral graph.
 
 The existing `Test Linux & Web (with Coverage)` status now aggregates **all**
 selected core jobs. It runs with `always()` and rejects failed, cancelled,
@@ -477,9 +477,10 @@ cache-transition test, Chrome, Web Chat and prompt-reuse parity. Isolated compan
 consumers, not just package-local tests. No model oracle or coverage threshold
 changed. Build success does not qualify real GPU/NPU/device/model execution.
 
-The synthetic Actions upload/download roundtrip now runs on workflow/selector
-changes; ordinary runtime work retains real failure-diagnostic upload behavior.
-The new workflow contract tests validate the actual selection/aggregate wiring.
+The synthetic Actions upload/download roundtrip runs for workflow or action
+changes and when the change inventory is unavailable or manually overridden.
+Web Chat retains its real failure-diagnostic upload behavior. Workflow contract
+tests validate the selection and aggregate wiring.
 
 Coverage tooling is pinned to **1.16.2**, with the **70%** threshold retained
 and enforced post-merge.

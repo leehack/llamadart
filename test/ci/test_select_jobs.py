@@ -1104,16 +1104,34 @@ class SelectionTest(unittest.TestCase):
         self.assertFalse(expected['test-linux-coverage'])
 
     def test_workflows_select_real_artifact_roundtrip(self):
-        for path in ('.github/workflows/ci.yml', '.github/workflows/validation_bundles.yml',
-                     'tool/ci/select_jobs.py', 'test/ci/test_select_jobs.py'):
-            self.assertTrue(ci.select([path])['jobs']['artifact-contract'])
-        self.assertFalse(ci.select(['lib/llamadart.dart'])['jobs']['artifact-contract'])
+        workflow_paths = (
+            '.github/workflows/ci.yml',
+            '.github/workflows/validation_bundles.yml',
+            '.github/actions/prepare-llama-cpp-templates/action.yml',
+        )
+        selector_paths = (
+            'tool/ci/select_jobs.py',
+            'test/ci/test_select_jobs.py',
+            'tool/ci/test_shard_weights.json',
+        )
+        for pull_request in (True, False):
+            for path in workflow_paths + selector_paths:
+                with self.subTest(path=path, pull_request=pull_request):
+                    plan = ci.select([path], pull_request=pull_request)
+                    self.assertEqual(plan['reasons'], ['workflow or selector change'])
+                    self.assertEqual(plan['jobs']['artifact-contract'], path in workflow_paths)
+            self.assertFalse(
+                ci.select(['lib/llamadart.dart'], pull_request=pull_request)
+                ['jobs']['artifact-contract'],
+            )
 
     def test_workflow_artifact_selection_survives_later_shared_paths(self):
         for paths in (
             ['.github/workflows/ci.yml', 'tool/testing/test_matrix.dart'],
             ['tool/testing/test_matrix.dart', '.github/workflows/ci.yml'],
             ['.github/workflows/ci.yml', 'lib/llamadart.dart', 'README.md'],
+            ['tool/ci/select_jobs.py', '.github/workflows/ci.yml'],
+            ['.github/workflows/ci.yml', 'test/ci/test_select_jobs.py'],
         ):
             with self.subTest(paths=paths):
                 self.assertTrue(ci.select(paths)['jobs']['artifact-contract'])

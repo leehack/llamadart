@@ -70,7 +70,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @f0adeee1',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @49aa3ccf',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
