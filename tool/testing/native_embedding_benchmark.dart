@@ -10,6 +10,11 @@ Future<void> main(List<String> arguments) async {
     return;
   }
 
+  if (options.maxSeqValues.isNotEmpty) {
+    await _runSweep(options);
+    return;
+  }
+
   final inputs = options.resolveInputs();
   if (inputs.isEmpty) {
     stderr.writeln('No inputs available. Provide --input or --inputs-file.');
@@ -123,6 +128,94 @@ Future<void> main(List<String> arguments) async {
   } finally {
     await engine.dispose();
   }
+}
+
+Future<void> _runSweep(_BenchmarkOptions options) async {
+  final csv = StringBuffer()
+    ..writeln(
+      'max_seq,backend,input_count,token_count_total,'
+      'sequential_elapsed_mean_ms,batch_elapsed_mean_ms,speedup_mean_x,'
+      'sequential_vectors_per_second_mean,batch_vectors_per_second_mean,'
+      'sequential_ms_per_vector_mean,batch_ms_per_vector_mean',
+    );
+  final temp = await Directory.systemTemp.createTemp('embedding_sweep_');
+  final reportFile = File('${temp.path}/report.json');
+  try {
+    for (final maxSeq in options.maxSeqValues) {
+      stderr.writeln('Running max-seq=$maxSeq ...');
+      // A fresh process per point keeps native runtime state out of later samples.
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        Platform.script.toFilePath(),
+        '--model=${options.modelPath}',
+        '--runs=${options.runs}',
+        '--warmup=${options.warmup}',
+        '--ctx-size=${options.contextSize}',
+        '--gpu-layers=${options.gpuLayers}',
+        '--threads=${options.threads}',
+        '--threads-batch=${options.threadsBatch}',
+        '--batch-size=${options.batchSize}',
+        '--ubatch-size=${options.microBatchSize}',
+        '--input-count=${options.inputCount}',
+        '--normalize=${options.normalize}',
+        if (options.forceCpu) '--cpu',
+        if (options.inputsFile case final path?) '--inputs-file=$path',
+        for (final input in options.inputValues) '--input=$input',
+        '--max-seq=$maxSeq',
+        '--json-out=${reportFile.path}',
+      ]);
+      if (result.exitCode != 0) {
+        stderr.writeln('Benchmark failed for max-seq=$maxSeq');
+        stderr.write(result.stdout);
+        stderr.write(result.stderr);
+        exitCode = result.exitCode;
+        return;
+      }
+      final report =
+          jsonDecode(reportFile.readAsStringSync()) as Map<String, dynamic>;
+      reportFile.deleteSync();
+      final inputMetrics = report['inputs'] as Map<String, dynamic>;
+      final metrics = report['metrics'] as Map<String, dynamic>;
+      final sequential = metrics['sequential'] as Map<String, dynamic>;
+      final batch = metrics['batch'] as Map<String, dynamic>;
+      final speedup = metrics['speedup_vs_sequential']['mean_x'] as double;
+      final backend = report['backend'] as String? ?? '';
+      csv.writeln(
+        [
+          maxSeq,
+          _csvEscape(backend),
+          inputMetrics['count'],
+          inputMetrics['token_count_total'],
+          _formatMetric(sequential['elapsed_ms']['mean']),
+          _formatMetric(batch['elapsed_ms']['mean']),
+          _formatMetric(speedup),
+          _formatMetric(sequential['vectors_per_second']?['mean']),
+          _formatMetric(batch['vectors_per_second']?['mean']),
+          _formatMetric(sequential['ms_per_vector']?['mean']),
+          _formatMetric(batch['ms_per_vector']?['mean']),
+        ].join(','),
+      );
+      stderr.writeln('max-seq=$maxSeq speedup=${speedup.toStringAsFixed(4)}x');
+    }
+  } finally {
+    await temp.delete(recursive: true);
+  }
+
+  if (options.csvOutPath == '-') {
+    stdout.write(csv);
+  } else {
+    final file = File(options.csvOutPath);
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(csv.toString());
+    stdout.writeln('CSV written to ${file.path}');
+  }
+}
+
+String _formatMetric(num? value) => value?.toStringAsFixed(6) ?? '';
+
+String _csvEscape(String value) {
+  if (!value.contains(',') && !value.contains('"')) return value;
+  return '"${value.replaceAll('"', '""')}"';
 }
 
 Future<List<_RunSample>> _runMode({
@@ -266,8 +359,12 @@ void _printUsage() {
   stdout.writeln(
     '  --input-count <n>          Synthetic input count (default: 8)',
   );
-  stdout.writeln('  --runs <n>                 Measured runs (default: 8)');
-  stdout.writeln('  --warmup <n>               Warmup runs (default: 2)');
+  stdout.writeln(
+    '  --runs <n>                 Measured runs (default: 8, sweep: 5)',
+  );
+  stdout.writeln(
+    '  --warmup <n>               Warmup runs (default: 2, sweep: 1)',
+  );
   stdout.writeln('  --json-out <path>          Write report JSON to file');
   stdout.writeln(
     '  --[no-]normalize           L2 normalize vectors (default: true)',
@@ -283,6 +380,15 @@ void _printUsage() {
   stdout.writeln('  --ubatch-size <n>          n_ubatch (default: 0)');
   stdout.writeln(
     '  --max-seq <n>              n_seq_max (default: input count)',
+  );
+  stdout.writeln(
+    '  --max-seq-sweep            Run both modes for each sweep point',
+  );
+  stdout.writeln(
+    '  --max-seq-values <list>    Comma-separated sweep points (default: 1,2,4,8)',
+  );
+  stdout.writeln(
+    '  --csv-out <path|->         Sweep output (default: embedding_speedup_sweep.csv)',
   );
   stdout.writeln('  --help                     Show this help');
 }
@@ -318,6 +424,8 @@ class _BenchmarkOptions {
   final int batchSize;
   final int microBatchSize;
   final int maxParallelSequences;
+  final List<int> maxSeqValues;
+  final String csvOutPath;
 
   const _BenchmarkOptions({
     required this.showHelp,
@@ -338,6 +446,8 @@ class _BenchmarkOptions {
     required this.batchSize,
     required this.microBatchSize,
     required this.maxParallelSequences,
+    required this.maxSeqValues,
+    required this.csvOutPath,
   });
 
   List<String> resolveInputs() {
@@ -424,6 +534,22 @@ class _BenchmarkOptions {
       exit(64);
     }
 
+    final sweep = _parseBool(map['max-seq-sweep'], fallback: false);
+    if (!sweep &&
+        (map.containsKey('max-seq-values') || map.containsKey('csv-out'))) {
+      stderr.writeln('--max-seq-values and --csv-out require --max-seq-sweep.');
+      exit(64);
+    }
+    if (sweep &&
+        (mode != 'both' ||
+            map.containsKey('max-seq') ||
+            map.containsKey('json-out'))) {
+      stderr.writeln(
+        'The sweep requires --mode both and cannot use --max-seq or --json-out.',
+      );
+      exit(64);
+    }
+
     return _BenchmarkOptions(
       showHelp: showHelp,
       modelPath: modelPath,
@@ -431,8 +557,8 @@ class _BenchmarkOptions {
       inputValues: multi['input'] ?? const <String>[],
       inputsFile: map['inputs-file'],
       inputCount: _parseInt(map['input-count'], fallback: 8),
-      runs: _parseInt(map['runs'], fallback: 8),
-      warmup: _parseInt(map['warmup'], fallback: 2),
+      runs: _parseInt(map['runs'], fallback: sweep ? 5 : 8),
+      warmup: _parseInt(map['warmup'], fallback: sweep ? 1 : 2),
       jsonOutPath: map['json-out'],
       normalize: _parseBool(map['normalize'], fallback: true),
       contextSize: _parseInt(map['ctx-size'], fallback: 4096),
@@ -443,7 +569,32 @@ class _BenchmarkOptions {
       batchSize: _parseInt(map['batch-size'], fallback: 0),
       microBatchSize: _parseInt(map['ubatch-size'], fallback: 0),
       maxParallelSequences: _parseInt(map['max-seq'], fallback: 0),
+      maxSeqValues: sweep
+          ? _parseMaxSeqValues(map['max-seq-values'])
+          : const [],
+      csvOutPath: map['csv-out'] ?? 'embedding_speedup_sweep.csv',
     );
+  }
+
+  static List<int> _parseMaxSeqValues(String? value) {
+    if (value == null || value.trim().isEmpty) return const [1, 2, 4, 8];
+
+    final values = <int>[];
+    for (final field in value.split(',')) {
+      final trimmed = field.trim();
+      if (trimmed.isEmpty) continue;
+      final parsed = int.tryParse(trimmed);
+      if (parsed == null || parsed <= 0) {
+        stderr.writeln('--max-seq-values must contain positive integers only.');
+        exit(64);
+      }
+      values.add(parsed);
+    }
+    if (values.isEmpty) {
+      stderr.writeln('Empty --max-seq-values list');
+      exit(64);
+    }
+    return values;
   }
 
   static int _parseInt(String? value, {required int fallback}) {

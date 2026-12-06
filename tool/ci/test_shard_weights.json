@@ -140,7 +140,6 @@
     "test/integration/state_persistence_test.dart": 816,
     "test/integration/stop_sequences_test.dart": 2442,
     "test/integration/thinking_budget_grammar_test.dart": 1718,
-    "test/integration/windows_ggml_registry_qualification_test.dart": 0,
     "test/integration/windows_ggml_registry_test.dart": 0,
     "test/unit/backends/backend_load_signature_test.dart": 328,
     "test/unit/backends/backend_test.dart": 255,
@@ -642,7 +641,6 @@
     "test/unit/tooling/verify_image_e2e_evidence_test.dart": 5269,
     "test/unit/tooling/verify_release_docs_companion_core_constraint_test.dart": 10372,
     "test/unit/tooling/verify_release_docs_companion_pins_test.dart": 4736,
-    "test/unit/tooling/windows_registry_qualification_test.dart": 27384,
     "test/unit/tooling/without_app_nap_script_test.dart": 325,
     "test/unit/web_setup/web_bridge_setup_test.dart": 491
   },
@@ -761,7 +759,6 @@
     "test/integration/state_identity_test.dart": 0,
     "test/integration/state_persistence_test.dart": 0,
     "test/integration/stop_sequences_test.dart": 0,
-    "test/integration/windows_ggml_registry_qualification_test.dart": 0,
     "test/integration/windows_ggml_registry_test.dart": 0,
     "test/unit/backends/backend_load_signature_test.dart": 0,
     "test/unit/backends/backend_test.dart": 4913,
@@ -1223,7 +1220,6 @@
     "test/unit/tooling/verify_image_e2e_evidence_test.dart": 0,
     "test/unit/tooling/verify_release_docs_companion_core_constraint_test.dart": 0,
     "test/unit/tooling/verify_release_docs_companion_pins_test.dart": 0,
-    "test/unit/tooling/windows_registry_qualification_test.dart": 0,
     "test/unit/web_setup/web_bridge_setup_test.dart": 0
   },
   "macos": {
@@ -1370,7 +1366,6 @@
     "test/integration/state_persistence_test.dart": 1317,
     "test/integration/stop_sequences_test.dart": 3781,
     "test/integration/thinking_budget_grammar_test.dart": 2730,
-    "test/integration/windows_ggml_registry_qualification_test.dart": 0,
     "test/integration/windows_ggml_registry_test.dart": 0,
     "test/unit/backends/backend_load_signature_test.dart": 464,
     "test/unit/backends/backend_test.dart": 351,
@@ -1879,7 +1874,6 @@
     "test/unit/tooling/verify_image_e2e_evidence_test.dart": 6299,
     "test/unit/tooling/verify_release_docs_companion_core_constraint_test.dart": 4312,
     "test/unit/tooling/verify_release_docs_companion_pins_test.dart": 10400,
-    "test/unit/tooling/windows_registry_qualification_test.dart": 22868,
     "test/unit/tooling/without_app_nap_script_test.dart": 424,
     "test/unit/web_setup/web_bridge_setup_test.dart": 837
   },
@@ -2027,7 +2021,6 @@
     "test/integration/state_persistence_test.dart": 1542,
     "test/integration/stop_sequences_test.dart": 3190,
     "test/integration/thinking_budget_grammar_test.dart": 2485,
-    "test/integration/windows_ggml_registry_qualification_test.dart": 0,
     "test/integration/windows_ggml_registry_test.dart": 312,
     "test/unit/backends/backend_load_signature_test.dart": 293,
     "test/unit/backends/backend_test.dart": 206,
@@ -2536,7 +2529,6 @@
     "test/unit/tooling/verify_image_e2e_evidence_test.dart": 5312,
     "test/unit/tooling/verify_release_docs_companion_core_constraint_test.dart": 9417,
     "test/unit/tooling/verify_release_docs_companion_pins_test.dart": 4762,
-    "test/unit/tooling/windows_registry_qualification_test.dart": 19484,
     "test/unit/tooling/without_app_nap_script_test.dart": 117,
     "test/unit/web_setup/web_bridge_setup_test.dart": 575
   }

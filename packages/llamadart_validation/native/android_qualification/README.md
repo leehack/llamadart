@@ -207,9 +207,8 @@ placement, correct effective geometry, functional success or release readiness.
 
 ## Android full/compact consumer release smoke
 
-`integration_test/android_consumer_profile_test.dart` closes the automation gap
-in `doc/android_runtime_smoke_test_plan.md`; it does not reuse the A35 Vulkan
-qualification as CPU-profile evidence. It exercises only the unmodified public
+`integration_test/android_consumer_profile_test.dart` validates the full and
+compact CPU profiles through the unmodified public
 `LlamaEngine(LlamaBackend())` path. There is no native control, library-path
 override or injected service/factory. The issue diagnostic above retains its
 native/public controls. `full` and `compact` refer to consumer hook packaging,

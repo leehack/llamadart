@@ -52,7 +52,10 @@ const Map<String, String> _studioSourceFiles = {
       '.md | SKILL | skills/ @180688e9',
 };
 
+const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
+
 const Map<String, String> _ciToolFiles = {
+  'tool/release/stage_companion_package.dart': _stagingToolEvidence,
   'tool/ci/check_format.dart': 'listSync @feb48d85',
   'packages/genkit_llamadart/.github/check_docs.py':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
@@ -68,8 +71,6 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
       '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @198838ff',
-  'test/ci/test_stage_genkit_package.py':
-      '.md | CHANGELOG | README | SKILL | doc/ | glob | skills/ @ffef4101',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -79,7 +80,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @489e3078',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @5b99125e',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
   'tool/git/merge_only_proof.dart': 'git diff | git show @07b1e7ca',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
@@ -101,8 +102,6 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @a2a62ce8',
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
-  'tool/release/stage_genkit_package.py':
-      '.md | CHANGELOG | README | glob @94b9f4a1',
   'tool/release/verify_release_candidate.sh': 'git show @207af554',
   'tool/testing/carry_readiness_evidence.dart': 'git cat-file @92eec982',
   'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
@@ -264,17 +263,6 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       'test/integration/stable_diffusion_runtime_hook_test.dart':
           'listSync @0942ac9a',
-    },
-    gate: 'local-only',
-  ),
-  'test/integration/windows_ggml_registry_qualification_test.dart': (
-    reason:
-        'Its PowerShell scripts list the runtime and export roots of a qualification run, not the checkout Markdown.',
-    evidence: {
-      'test/fixtures/windows_ggml_registry_qualification/qualification.ps1':
-          'Get-ChildItem | cp -r @274425d8',
-      'test/fixtures/windows_ggml_registry_qualification/runtime.ps1':
-          'Get-ChildItem @4ee619a9',
     },
     gate: 'local-only',
   ),
@@ -477,8 +465,9 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'test/unit/tooling/companion_package_contents_test.dart':
-          '.md | CHANGELOG | README @d0593d3e',
+          '.md | CHANGELOG | README | SKILL | doc/ | skills/ @301b9236',
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
       'tool/testing/release_metadata_readiness.dart':
           '.md | CHANGELOG | README | website/ @c59cbcee',
@@ -490,6 +479,7 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {
       ..._studioSourceFiles,
       ..._releaseToolFiles,
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
     },
     gate: null,

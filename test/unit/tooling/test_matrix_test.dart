@@ -15,6 +15,60 @@ void main() {
       ? 'python'
       : 'python3';
 
+  test(
+    'embedding sweep matrix command reaches sweep option validation',
+    () async {
+      final row = testMatrixRows.singleWhere(
+        (item) => item.id == 'native-embedding-sweep',
+      );
+      final arguments = row.command
+          .split(' ')
+          .skip(1)
+          .map((arg) => arg == '<model.gguf>' ? 'unused.gguf' : arg)
+          .toList();
+      expect(
+        arguments,
+        contains('tool/testing/native_embedding_benchmark.dart'),
+      );
+
+      final result = await Process.run(Platform.resolvedExecutable, [
+        ...arguments,
+        '--max-seq-values',
+        '1,0',
+      ]);
+      expect(result.exitCode, 64, reason: '${result.stdout}\n${result.stderr}');
+      expect(
+        result.stderr,
+        contains('--max-seq-values must contain positive integers'),
+      );
+    },
+  );
+
+  test('embedding sweep runner uses the consolidated benchmark', () async {
+    final result = await runLocalE2e(
+      [
+        '--scenario',
+        'native-embedding-sweep',
+        '--model-path',
+        '/local/model.gguf',
+        '--dry-run',
+      ],
+      projectRoot: '/repo',
+      displayShell: LocalE2eDisplayShell.posix,
+    );
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      contains(
+        'native_embedding_benchmark.dart --model /local/model.gguf --max-seq-sweep',
+      ),
+    );
+    expect(
+      result.stdout,
+      contains('--csv-out /repo/build/embedding_speedup_sweep.csv'),
+    );
+  });
+
   test('OpenVINO NPU row renders the three process controls', () async {
     final row = testMatrixRows.singleWhere(
       (item) => item.id == 'openvino-npu-smoke',

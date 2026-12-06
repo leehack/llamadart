@@ -113,7 +113,6 @@ TOOLS_STATIC = {
     'tool/native/fixtures/litert_lm_v019_owner_release.json',
     'tool/native/fixtures/v0.16.0-native.2-manifest.json',
     'tool/testing/native_embedding_benchmark.dart',
-    'tool/testing/native_embedding_sweep.dart',
     'tool/testing/native_inference_benchmark.dart',
     'tool/testing/playwright_chat_app_benchmark.py',
     'tool/testing/playwright_web_single_thread_core.py',
@@ -157,7 +156,6 @@ TOOLS_ALL_HOST_VM = {
     'tool/release/pub_content_limits.dart',
     'tool/release/pub_dev_api.dart',
     'tool/release/stage_companion_package.dart',
-    'tool/release/stage_genkit_package.py',
     'tool/testing/litert_text_history_web_e2e.py',
     'tool/testing/llama_cpp_speculative_benchmark.dart',
     'tool/testing/playwright_chat_app_microphone_lifecycle.py',
@@ -284,7 +282,7 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
             jobs.update(('analyze', 'test-linux-coverage'))
             macos_native = True
             windows_native = True
-            if path == 'tool/release/stage_genkit_package.py':
+            if path == 'tool/release/stage_companion_package.dart':
                 jobs.add('genkit')
         elif path in BRIDGE_PIN_INPUTS:
             jobs.update(('analyze', 'test-linux-coverage', 'test-web'))
