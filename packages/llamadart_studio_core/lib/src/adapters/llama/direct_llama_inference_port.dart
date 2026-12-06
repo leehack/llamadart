@@ -1179,6 +1179,8 @@ class DirectLlamaInferencePort
       generatedTokens += recoveryTokens;
     }
 
+    // A Stop during diagnostics cannot cancel generation that already ended.
+    final cancelled = _cancelRequested;
     stopwatch.stop();
     final perf = await _safePerf();
     if (perf != null) {
@@ -1189,9 +1191,7 @@ class DirectLlamaInferencePort
     }
 
     final finalText = textBuffer.toString();
-    if (!_cancelRequested &&
-        !preserveLimitedReasoning &&
-        finalText.trim().isEmpty) {
+    if (!cancelled && !preserveLimitedReasoning && finalText.trim().isEmpty) {
       throw LlamaInferenceException(
         reachedTokenLimit
             ? 'The model reached a generation limit before producing a visible '
@@ -1221,7 +1221,7 @@ class DirectLlamaInferencePort
     // LiteRT-LM reports only the latest generation, so a multi-pass turn
     // cannot use this sample for its turn-wide metrics.
     final completedSinglePass =
-        !_cancelRequested && round == 0 && !needsReasoningRecovery;
+        !cancelled && round == 0 && !needsReasoningRecovery;
     var hasRuntimeTokenCount =
         completedSinglePass && hasReportedCompletionTokens;
     if (completedSinglePass &&
@@ -1246,7 +1246,7 @@ class DirectLlamaInferencePort
         thinkingText: thinkingBuffer.isEmpty ? null : thinkingBuffer.toString(),
         thinkingDurationMs: thinkingDuration,
         toolInvocations: List<StudioToolInvocation>.unmodifiable(invocations),
-        transcript: _cancelRequested
+        transcript: cancelled
             ? const <StudioTurnTranscriptEntry>[]
             : List<StudioTurnTranscriptEntry>.unmodifiable(transcript),
         structuredJsonValid: jsonValid,
@@ -1263,7 +1263,7 @@ class DirectLlamaInferencePort
           backendLabel: snapshot.backendName,
           requestedComputeDevice: loadReport?.requestedDevice,
           appliedComputeDevice: loadReport?.device,
-          npuPlacementSummary: _cancelRequested
+          npuPlacementSummary: cancelled
               ? null
               : loadReport?.liteRtLmNpuPlacement,
         ),
