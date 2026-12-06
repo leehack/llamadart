@@ -59,6 +59,27 @@ void main() {
       });
     });
 
+    test('keeps both Kimi K3 calls without parallel tool calls', () {
+      String weatherCall(int index, String city) =>
+          '<|open|>call tool="getWeather" index="$index"<|sep|>'
+          '<|open|>argument key="city" type="string"<|sep|>'
+          '$city<|close|>argument<|sep|><|close|>call<|sep|>';
+
+      final calls = service.parseToolCallsForDisplay(
+        streamedContent:
+            '<|open|>response<|sep|><|close|>response<|sep|>'
+            '<|open|>tools<|sep|>${weatherCall(1, 'London')}'
+            '${weatherCall(2, 'Paris')}<|close|>tools<|sep|>'
+            '<|close|>message<|sep|>',
+        detectedChatFormat: ChatFormat.kimiK3,
+      );
+
+      expect(calls.map((call) => call.arguments), [
+        {'city': 'London'},
+        {'city': 'Paris'},
+      ]);
+    });
+
     test('normalizes Gemma 4 channel reasoning into text and thinking', () {
       final normalized = service.normalizeAssistantOutput(
         streamedContent: '<|channel>thought\nplan first<channel|>Final answer.',
