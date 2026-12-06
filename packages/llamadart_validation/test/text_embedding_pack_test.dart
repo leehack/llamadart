@@ -78,12 +78,21 @@ void main() {
     expect(text.isEmbedding, isFalse);
     expect(media.isEmbedding, isTrue);
     expect(media.caseIds, contains('E01.capabilities'));
-    expect(catalogDeclaresCase('X02.matryoshka', 24), isFalse);
-    expect(() => text.catalogForVersion(24), throwsFormatException);
-    expect(
-      media.catalogForVersion(24)['fixtures'],
-      isNot(contains('text_embedding_profiles')),
-    );
+    for (final version in [24, 25]) {
+      for (final id in text.caseIds.skip(1)) {
+        expect(catalogDeclaresCase(id, version), isFalse, reason: id);
+      }
+      expect(() => text.catalogForVersion(version), throwsFormatException);
+      final catalog = media.catalogForVersion(version);
+      expect(catalog['features'], isNot(contains('text_embedding_profiles')));
+      expect(catalog['fixtures'], isNot(contains('text_embedding_profiles')));
+    }
+    for (final id in text.caseIds.skip(1)) {
+      expect(catalogDeclaresCase(id, 26), isTrue, reason: id);
+    }
+    final catalog = text.catalogForVersion(26);
+    expect(catalog['features'], contains('text_embedding_profiles'));
+    expect(catalog['fixtures'], contains('text_embedding_profiles'));
     expect(text.effectiveConfig['matryoshka_case_timeout_ms'], 300000);
   });
 

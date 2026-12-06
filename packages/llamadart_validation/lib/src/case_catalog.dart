@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 25;
+const int validationCatalogVersion = 26;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -37,7 +37,7 @@ const catalogTwentyFourFeatures = {
 };
 
 /// Catalog version that introduced the LoRA and text embedding profiles.
-const loraAndTextEmbeddingCatalogVersion = 25;
+const loraAndTextEmbeddingCatalogVersion = 26;
 
 /// Feature selectors introduced by the LoRA and text embedding catalog.
 const loraAndTextEmbeddingFeatures = {'lora', 'text_embedding_profiles'};
@@ -182,14 +182,25 @@ const coreValidationCases = [
   ValidationCaseDefinition('C03.raw', ['text'], ['raw']),
   ValidationCaseDefinition('C04.hello', ['text'], ['hello']),
   ValidationCaseDefinition('C04.arithmetic', ['text'], ['arithmetic']),
-  ValidationCaseDefinition('C06.history', ['history'], ['history']),
+  ValidationCaseDefinition('C06.history', ['history'], ['history'], version: 2),
   ValidationCaseDefinition(
     'C06.history.public_system_wire',
     ['history'],
     ['history'],
+    version: 2,
   ),
-  ValidationCaseDefinition('C06.history.no_system', ['history'], ['history']),
-  ValidationCaseDefinition('C06.history.combined', ['history'], ['history']),
+  ValidationCaseDefinition(
+    'C06.history.no_system',
+    ['history'],
+    ['history'],
+    version: 2,
+  ),
+  ValidationCaseDefinition(
+    'C06.history.combined',
+    ['history'],
+    ['history'],
+    version: 2,
+  ),
   ValidationCaseDefinition(
     'C08.cancel',
     ['streaming', 'lifecycle'],
@@ -357,6 +368,15 @@ ValidationCaseDefinition validationCase(
   }
   if (!catalogDeclaresCase(id, catalogVersion)) {
     throw FormatException('Catalog $catalogVersion does not declare $id');
+  }
+  if (catalogVersion < 25) {
+    switch (id) {
+      case 'C06.history':
+      case 'C06.history.public_system_wire':
+      case 'C06.history.no_system':
+      case 'C06.history.combined':
+        return ValidationCaseDefinition(id, ['history'], ['history']);
+    }
   }
   if (catalogVersion < 22 &&
       samplerControlValidationCases.any(

@@ -2813,7 +2813,7 @@ on `clock-gguf-cpu`, which answers `Cedar17` for `cedar17`; the unchanged
 `chat-gguf-cpu` profile fails it the same way. These runs are diagnostic, not
 qualification.
 
-## Catalog 25: LoRA and text embedding profiles
+## Catalog 26: LoRA and text embedding profiles
 
 The focused CPU profiles select their pack and the standard public load check.
 Earlier catalogs retain their existing fixtures and case inventory.

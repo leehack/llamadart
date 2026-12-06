@@ -641,7 +641,8 @@ class ValidationProfile {
               (key) => overrides?.containsKey(key) == true,
             ))) {
       throw const ValidationProfileException(
-        'LoRA and text embedding selections require catalog 25 or newer',
+        'LoRA and text embedding selections require catalog '
+        '$loraAndTextEmbeddingCatalogVersion or newer',
       );
     }
     if (version < 24 &&

@@ -249,9 +249,23 @@ void main() {
           .map((row) => row['omission_reason']),
       everyElement('litert_lora_unsupported'),
     );
-    expect(catalogDeclaresCase('L03.guards', 24), isFalse);
-    expect(() => gguf.catalogForVersion(24), throwsFormatException);
     final tiny = readProfile('tiny-gguf-cpu');
+    expect(validationCatalogVersion, 26);
+    for (final version in [24, 25]) {
+      for (final id in gguf.caseIds.skip(1)) {
+        expect(catalogDeclaresCase(id, version), isFalse, reason: id);
+      }
+      expect(() => gguf.catalogForVersion(version), throwsFormatException);
+      expect(() => litert.catalogForVersion(version), throwsFormatException);
+      final catalog = tiny.catalogForVersion(version);
+      expect(catalog['features'], isNot(contains('lora')));
+      expect(catalog['fixtures'], isNot(contains('lora')));
+    }
+    for (final id in gguf.caseIds.skip(1)) {
+      expect(catalogDeclaresCase(id, 26), isTrue, reason: id);
+    }
+    expect(gguf.catalogForVersion(26)['features'], contains('lora'));
+    expect(gguf.catalogForVersion(26)['fixtures'], contains('lora'));
     expect(
       jsonHash(tiny.effectiveConfig),
       '9c5c0f5a1d6b39dbe91404162dd889857fac031104505e35cd13bdd67233211c',

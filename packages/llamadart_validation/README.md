@@ -158,9 +158,14 @@ Qwen3.5 0.8B CPU with a locked `strftime_now` template. Each runs only on the
 profile that focuses it. See the
 [Catalog 24 case contracts](../../doc/cross_platform_validation.md#catalog-24-diagnostics-template-clock-and-speculative-decoding).
 
+Catalog 25 upgrades `C06.history` and its public system wire, no-system, and
+combined controls to case version 2. All four compare the entire trimmed reply
+to the expected token, ignoring capitalization. Earlier catalogs retain case
+version 1 for declared history cases and preserve their recorded verdicts.
+
 ## LoRA and text embedding profiles
 
-Catalog 25 adds focused CPU profiles for LoRA and projector-free text
+Catalog 26 adds focused CPU profiles for LoRA and projector-free text
 embeddings. The Stories15M MoE profile verifies the locked adapter before use
 and checks output and next-token scores across scale changes, removal and
 clearing. The LiteRT-LM CPU profile checks that runtime refusal preserves the
@@ -168,7 +173,7 @@ loaded model and load-time refusal requires a plain reload. The EmbeddingGemma-2
 BF16 profile checks task formatting, raw and batch parity, normalization,
 retrieval at four Matryoshka widths and typed guards. All three use two CPU
 threads. See the
-[Catalog 25 runbook](../../doc/cross_platform_validation.md#catalog-25-lora-and-text-embedding-profiles).
+[Catalog 26 runbook](../../doc/cross_platform_validation.md#catalog-26-lora-and-text-embedding-profiles).
 
 ## Running validation
 
