@@ -232,6 +232,77 @@ void main() {
     }
   });
 
+  test('LiteRT routing profiles lock a focused two-thread CPU chat model', () {
+    final qwen3 = profiles['litert-qwen3-routing-cpu.json'];
+    final gemma4 = profiles['litert-gemma4-routing-cpu.json'];
+    expect(qwen3, isNotNull);
+    expect(gemma4, isNotNull);
+    for (final profile in [qwen3!, gemma4!]) {
+      expect(_violations(profile, schema), isEmpty);
+      expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+    }
+    for (final (name, profile) in [('qwen3', qwen3), ('gemma4', gemma4)]) {
+      for (final (label, bad) in <(String, Map<String, dynamic>)>[
+        ('gpu', {...profile, 'backend': 'gpu'}),
+        ('four threads', {...profile, 'threads': 4}),
+        ('default threads', {...profile}..remove('threads')),
+        ('quick selection', {...profile, 'selection': 'quick'}),
+        (
+          'raw model',
+          {
+            ...profile,
+            'model': {...profile['model'] as Map, 'kind': 'raw'},
+          },
+        ),
+        (
+          'fixture override',
+          {
+            ...profile,
+            'fixtures': {'litert_bundle_routing': {}},
+          },
+        ),
+        ('native C API', {...profile, 'execution_path': 'native_c_api'}),
+        ('history controls', {...profile, 'history_controls': true}),
+        (
+          'extra feature',
+          {
+            ...profile,
+            'focus_features': [...profile['focus_features'] as List, 'unicode'],
+          },
+        ),
+        (
+          'bundle feature dropped',
+          {
+            ...profile,
+            'focus_features': ['litert_qwen3_thinking_switch'],
+          },
+        ),
+      ]) {
+        expect(_violations(bad, schema), isNotEmpty, reason: '$name $label');
+        expect(
+          () => ValidationProfile.fromJson(bad),
+          throwsFormatException,
+          reason: '$name $label',
+        );
+      }
+    }
+    final onlyGemma = {
+      ...gemma4,
+      'focus_features': [
+        'litert_bundle_routing',
+        'litert_qwen3_thinking_switch',
+      ],
+    };
+    expect(_violations(onlyGemma, schema), isEmpty);
+    expect(() => ValidationProfile.fromJson(onlyGemma), returnsNormally);
+    final qwenOnly = {
+      ...qwen3,
+      'focus_features': ['litert_qwen3_thinking_switch'],
+    };
+    expect(_violations(qwenOnly, schema), isNotEmpty);
+    expect(() => ValidationProfile.fromJson(qwenOnly), throwsFormatException);
+  });
+
   test('text embedding uses a focused CPU GGUF model without a projector', () {
     final text = profiles['text-embedder-gguf-cpu.json'];
     final multimodal = profiles['embedding-gguf-cpu.json']!;
@@ -416,6 +487,7 @@ void main() {
                   'multimodal_chat',
                   ...catalogTwentyFourFeatures,
                   ...loraAndTextEmbeddingFeatures,
+                  ...litertRoutingFeatures,
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

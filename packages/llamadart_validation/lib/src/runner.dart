@@ -11,6 +11,7 @@ import 'case_catalog.dart';
 import 'diagnostics_evidence.dart';
 import 'embedding_backend.dart';
 import 'inflight_evidence.dart';
+import 'litert_routing_evidence.dart';
 import 'lora_evidence.dart';
 import 'manifest.dart';
 import 'multimodal_chat_evidence.dart';
@@ -31,6 +32,7 @@ import 'tool_result_media_evidence.dart';
 part 'decision_runner.dart';
 part 'diagnostics_runner.dart';
 part 'embedding_runner.dart';
+part 'litert_routing_runner.dart';
 part 'lora_runner.dart';
 part 'multimodal_chat_runner.dart';
 part 'sampler_runner.dart';
@@ -97,6 +99,7 @@ class PublicValidationEngine
     with
         _PublicDecisionValidation,
         _PublicDiagnosticsValidation,
+        _PublicLiteRtRoutingValidation,
         _PublicMultimodalChatValidation,
         _PublicStructuredValidation,
         _PublicSamplerValidation,
@@ -124,6 +127,7 @@ class PublicValidationEngine
   final String? decisionHead;
   @override
   final String? decisionConfig;
+  @override
   final LlamaEngine Function()? _engineFactory;
   @override
   final _stateObserver = _StateObserver();
@@ -204,13 +208,19 @@ class PublicValidationEngine
     await _decisions?.dispose();
     _decisions = null;
     await closeClockEngine();
+    await _routingEngine?.dispose();
+    _routingEngine = null;
     await _engine.dispose();
     _disposed = true;
     _lastNpuTurnId = null;
   }
 
   @override
-  void cancel() => _engine.cancelGeneration();
+  void cancel() {
+    _engine.cancelGeneration();
+    _routingEngine?.cancelGeneration();
+  }
+
   @override
   Future<List<int>> tokenize(String text) =>
       _engine.tokenize(text, addSpecial: false);
@@ -667,6 +677,7 @@ class ValidationRunner {
     this.embeddingAssets,
     this.multimodalChatAudio,
     this.stateWorkspaceFactory,
+    this.bundleAliasWorkspaceFactory,
     this.loraGuardPaths,
   });
 
@@ -677,6 +688,10 @@ class ValidationRunner {
 
   /// Host storage is optional; its absence leaves storage cases incomplete.
   final Future<StateValidationWorkspace> Function()? stateWorkspaceFactory;
+
+  /// Host storage for filename aliases; its absence leaves routing cases
+  /// incomplete.
+  final Future<BundleAliasWorkspace> Function()? bundleAliasWorkspaceFactory;
 
   /// Host-created missing and corrupt GGUF paths for LoRA refusal probes.
   final ({String missing, String corrupt})? loraGuardPaths;
@@ -708,6 +723,10 @@ class ValidationRunner {
       return Duration(
         milliseconds: multimodalChatFixture['case_timeout_ms'] as int,
       );
+    }
+    if (id.startsWith('R') &&
+        profile.focusFeatures.any(litertRoutingFeatures.contains)) {
+      return const Duration(milliseconds: litertRoutingCaseTimeoutMs);
     }
     if (profile.isTextEmbedding && id == 'X02.matryoshka') {
       return Duration(
@@ -1522,6 +1541,7 @@ class ValidationRunner {
     if (id.startsWith('F')) return _speculativeCase(id, location);
     if (id.startsWith('L')) return _loraCase(id, location);
     if (id.startsWith('X')) return _textEmbeddingCase(id);
+    if (id.startsWith('R')) return _litertRoutingCase(id, location);
     if (profile.nativeReference &&
         [
           'C02.generate',

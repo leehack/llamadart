@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'case_catalog.dart';
 import 'diagnostics_evidence.dart';
 import 'inflight_evidence.dart';
+import 'litert_routing_evidence.dart';
 import 'lora_evidence.dart';
 import 'manifest.dart';
 import 'multimodal_chat_evidence.dart';
@@ -326,6 +327,7 @@ class ValidationReport {
         'F' => validSpeculativeCaseEvidence,
         'L' => validLoraCaseEvidence,
         'X' => validTextEmbeddingCaseEvidence,
+        'R' => validLitertRoutingCaseEvidence,
         _ => null,
       };
       if (profile != null &&
@@ -348,11 +350,11 @@ class ValidationReport {
                     .firstOrNull ??
                 const {},
           )) {
-        problems.add(
-          id.startsWith('L') || id.startsWith('X')
-              ? 'Invalid LoRA or text embedding case evidence: $id'
-              : 'Invalid catalog 24 case evidence: $id',
-        );
+        problems.add(switch (id[0]) {
+          'L' || 'X' => 'Invalid LoRA or text embedding case evidence: $id',
+          'R' => 'Invalid LiteRT-LM routing case evidence: $id',
+          _ => 'Invalid catalog 24 case evidence: $id',
+        });
       }
       if (profile?.isEmbedding == true &&
           (manifest['environment'] as Map?)?['web'] == true &&

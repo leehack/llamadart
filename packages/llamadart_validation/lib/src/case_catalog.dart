@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 26;
+const int validationCatalogVersion = 27;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -27,6 +27,8 @@ const validationFeatures = {
   'speculative_decoding': 1,
   'lora': 1,
   'text_embedding_profiles': 1,
+  'litert_qwen3_thinking_switch': 1,
+  'litert_bundle_routing': 1,
 };
 
 /// Feature selectors that catalogs before 24 do not declare.
@@ -41,6 +43,15 @@ const loraAndTextEmbeddingCatalogVersion = 26;
 
 /// Feature selectors introduced by the LoRA and text embedding catalog.
 const loraAndTextEmbeddingFeatures = {'lora', 'text_embedding_profiles'};
+
+/// Catalog version that introduced the native LiteRT-LM routing packs.
+const litertRoutingCatalogVersion = 27;
+
+/// Feature selectors introduced by the LiteRT-LM routing catalog.
+const litertRoutingFeatures = {
+  'litert_qwen3_thinking_switch',
+  'litert_bundle_routing',
+};
 
 /// Feature selectors that catalogs before 8 do not declare.
 const catalogEightFeatures = {'structured_output'};
@@ -136,6 +147,8 @@ const validationFixtures = <String, Map<String, Object>>{
   'speculative_decoding': speculativeDecodingFixture,
   'lora': loraValidationFixture,
   'text_embedding_profiles': textEmbeddingValidationFixture,
+  'litert_qwen3_thinking_switch': litertQwen3ThinkingSwitchFixture,
+  'litert_bundle_routing': litertBundleRoutingFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -305,6 +318,7 @@ const extendedValidationCases = [
   ...samplerVariantValidationCases,
   ...catalogTwentyFourValidationCases,
   ...loraAndTextEmbeddingCases,
+  ...litertRoutingCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -325,7 +339,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    loraAndTextEmbeddingCases.any((definition) => definition.id == id)
+    litertRoutingCases.any((definition) => definition.id == id)
+    ? catalogVersion >= litertRoutingCatalogVersion
+    : loraAndTextEmbeddingCases.any((definition) => definition.id == id)
     ? catalogVersion >= loraAndTextEmbeddingCatalogVersion
     : catalogTwentyFourValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 24
@@ -1579,5 +1595,45 @@ const loraAndTextEmbeddingCases = [
     'X03.guards',
     ['text_embedding_profiles'],
     ['text_embedding_profiles'],
+  ),
+];
+
+/// Wall-clock budget for one routing case, which loads the bundle once per
+/// trial under a distinct filename.
+const litertRoutingCaseTimeoutMs = 180000;
+
+/// Renamed Qwen3 trials: the same prompt with thinking off and on.
+const litertQwen3ThinkingSwitchFixture = <String, Object>{
+  'alias': 'download.litertlm',
+  'prompt': 'What is 3 + 4? Reply with only the number.',
+  'answer_pattern': r'^(?:3 \+ 4 = )?7[.!]?$',
+  'max_tokens': 512,
+  'case_timeout_ms': litertRoutingCaseTimeoutMs,
+};
+
+/// Filenames and prompts of the bundle model-type routing trials.
+const litertBundleRoutingFixture = <String, Object>{
+  'generic_alias': 'download.litertlm',
+  'filename_alias': 'Qwen3-0.6B-conflict.litertlm',
+  'declared_family_alias': 'gemma-4-conflict.litertlm',
+  'gemma_prompt': 'What is 2+2? Think briefly, then answer with the number.',
+  'gemma_answer': '4',
+  'qwen3_prompt': 'What is 3 + 4? Reply with only the number.',
+  'qwen3_answer_pattern': r'^(?:3 \+ 4 = )?7[.!]?$',
+  'max_tokens': 512,
+  'case_timeout_ms': litertRoutingCaseTimeoutMs,
+};
+
+/// Cases added by the two native LiteRT-LM routing packs.
+const litertRoutingCases = [
+  ValidationCaseDefinition(
+    'R01.renamed_qwen3_thinking',
+    ['litert_qwen3_thinking_switch'],
+    ['litert_qwen3_thinking_switch'],
+  ),
+  ValidationCaseDefinition(
+    'R02.bundle_model_type_routing',
+    ['litert_bundle_routing'],
+    ['litert_bundle_routing'],
   ),
 ];

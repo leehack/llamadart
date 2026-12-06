@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "litert-gemma4-routing-cpu",
+  "runtime": "litert",
+  "backend": "cpu",
+  "model": {
+    "kind": "chat",
+    "filename": "gemma-4-E2B-it.litertlm",
+    "revision": "6b78abd019e61a1ca4cbe3b212d2c9ce8ff38a94",
+    "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/6b78abd019e61a1ca4cbe3b212d2c9ce8ff38a94/gemma-4-E2B-it.litertlm",
+    "sha256": "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+    "bytes": 2588147712
+  },
+  "selection": "focused",
+  "context_size": 1024,
+  "threads": 2,
+  "max_tokens": 32,
+  "focus_features": [
+    "litert_bundle_routing"
+  ]
+}

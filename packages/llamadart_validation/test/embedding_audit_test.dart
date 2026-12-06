@@ -154,6 +154,11 @@ void main() {
               throwsFormatException,
             );
           }
+        } else if (profile.focusFeatures.any(litertRoutingFeatures.contains)) {
+          expect(
+            profile.effectiveConfig,
+            containsPair('litert_routing_case_timeout_ms', 180000),
+          );
         } else if (profile.focusFeatures.any(
           loraAndTextEmbeddingFeatures.contains,
         )) {
