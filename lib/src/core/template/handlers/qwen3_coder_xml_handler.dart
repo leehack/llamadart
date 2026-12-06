@@ -5,6 +5,7 @@ import '../../grammar/json_schema_converter.dart';
 import '../../models/chat/chat_message.dart';
 import '../../models/chat/chat_role.dart';
 import '../../models/chat/chat_template_result.dart';
+import '../../models/chat/content_part.dart';
 import '../../models/inference/tool_choice.dart';
 import '../../models/tools/tool_definition.dart';
 import '../chat_format.dart';
@@ -74,6 +75,9 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
     final parallelToolCalls =
         metadata[internalParallelToolCallsMetadataKey] == 'true';
     final toolChoiceRequired = toolChoice == ToolChoice.required.name;
+    // Under ToolChoice.none the template gets the tools only to render tool
+    // references; as in llama.cpp, no call is allowed.
+    if (toolChoice == ToolChoice.none.name) tools = null;
     // llama.cpp takes no thought from a reply to a template without one, and
     // its first call may then leave out `<tool_call>`, as Qwen3-Coder does.
     // llamadart takes such a call only for a required call, so that another
@@ -177,6 +181,82 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       // dinja reports some template faults as Errors, such as `//` by zero or
       // an empty list index, where llama.cpp's probe catches the template
       // error and keeps the line break.
+      return false;
+    }
+  }
+
+  /// Whether [templateSource] renders deferred tools: it leaves a tool with
+  /// `defer_loading` out of a request without references, and writes it,
+  /// without the `tool_reference` part, where a tool result references it.
+  ///
+  /// Like [_closesThoughtCompactly], the probe uses the default clock and
+  /// omits the request's `chat_template_kwargs`; a template that fails to
+  /// render the probe does not render deferred tools.
+  bool rendersDeferredTools(
+    String templateSource,
+    Map<String, String> metadata,
+  ) {
+    const marker = 'llamadart-deferred-tool-probe';
+    const call = LlamaToolCallContent(
+      id: 'c0',
+      name: 'a',
+      arguments: {},
+      rawJson: '{}',
+    );
+    const tools = [
+      ToolDefinition(name: 'a', description: 'x', parameters: []),
+      ToolDefinition(
+        name: 'b',
+        description: marker,
+        parameters: [],
+        deferLoading: true,
+      ),
+    ];
+    final probeMetadata = {...metadata}
+      ..remove(internalChatTemplateKwargsMetadataKey)
+      ..remove(internalTemplateNowMetadataKey);
+    String probe(Template template, {required bool reference}) =>
+        renderTemplate(
+          template,
+          metadata: probeMetadata,
+          context: {
+            'messages': templateMessages([
+              const LlamaChatMessage.fromText(
+                role: LlamaChatRole.user,
+                text: 'x',
+              ),
+              if (reference) ...const [
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.assistant,
+                  content: [call],
+                ),
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.tool,
+                  content: [
+                    LlamaToolResultContent(
+                      id: 'c0',
+                      name: 'a',
+                      result: null,
+                      toolReferences: ['b'],
+                    ),
+                  ],
+                ),
+              ],
+            ], templateSource: templateSource),
+            'tools': tools.map((tool) => tool.toJson()).toList(),
+            'add_generation_prompt': false,
+            'enable_thinking': false,
+            'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
+            'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
+          },
+        );
+    try {
+      final template = Template(templateSource);
+      final revealed = probe(template, reference: true);
+      return !probe(template, reference: false).contains(marker) &&
+          revealed.contains(marker) &&
+          !revealed.contains('tool_reference');
+    } on Object {
       return false;
     }
   }

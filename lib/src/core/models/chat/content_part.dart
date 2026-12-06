@@ -225,12 +225,29 @@ class LlamaToolResultContent extends LlamaContentPart {
   /// thinking part is rejected before rendering.
   final List<LlamaContentPart> content;
 
+  /// Names of request tools this result reveals, such as the tools a
+  /// `tool_search` tool found.
+  ///
+  /// Each name must be a tool of the request, usually one with
+  /// `ToolDefinition.deferLoading`. The template writes its definition into
+  /// the tool turn after [result] and [content], as llama.cpp's server
+  /// renders `tool_reference` parts at the end of a `tool` message's
+  /// `content`; references cannot sit between text parts. LFM3 lists
+  /// adjacent references in one `<additional_tools>` block, and its template
+  /// throws a `LlamaInferenceException` for a name that is not a request
+  /// tool. Only templates that render tool references take a non-empty list;
+  /// others, and runtimes that apply their own template such as LiteRT-LM,
+  /// throw [LlamaUnsupportedException]. Under `ToolChoice.none` the template
+  /// still gets the request tools, so references replay without a grammar.
+  final List<String> toolReferences;
+
   /// Creates a tool result content part.
   const LlamaToolResultContent({
     required this.name,
     required this.result,
     this.id,
     this.content = const <LlamaContentPart>[],
+    this.toolReferences = const <String>[],
   });
 
   @override
@@ -238,7 +255,7 @@ class LlamaToolResultContent extends LlamaContentPart {
     return {
       'type': 'tool_result', // Internal use?
       'tool_call_id': id,
-      'content': content.isEmpty
+      'content': content.isEmpty && toolReferences.isEmpty
           ? result.toString()
           : toolResultContentJson(this),
     };

@@ -11,6 +11,7 @@ import '../../core/models/inference/embedding.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
+import '../../core/models/chat/tool_result_parts.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
@@ -412,6 +413,11 @@ class LiteRtLmBackend
     String? targetLangCode,
     DateTime? templateNow,
   }) {
+    try {
+      rejectDeferredTools('LiteRT-LM', tools, messages);
+    } on LlamaException catch (error, stackTrace) {
+      return Stream.error(error, stackTrace);
+    }
     final nativeTools = tools
         ?.map((tool) => tool.toJson())
         .toList(growable: false);

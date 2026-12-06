@@ -1732,6 +1732,95 @@ void main() {
     }
   });
 
+  test('native chat refuses deferred tools before the worker', () async {
+    final worker = _FakeLiteRtLmWorker(
+      tokenizeResponse: const <int>[],
+      detokenizeResponse: '',
+      generationChunks: const [
+        [111, 107],
+      ],
+    );
+    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+    const user = LlamaChatMessage.fromText(
+      role: LlamaChatRole.user,
+      text: 'hello',
+    );
+    ToolDefinition weather({bool deferLoading = false}) => ToolDefinition(
+      name: 'get_weather',
+      description: 'Get weather',
+      parameters: const [],
+      deferLoading: deferLoading,
+    );
+    Future<List<List<int>>> generate(
+      List<LlamaChatMessage> messages,
+      List<ToolDefinition> tools,
+    ) => backend
+        .generateChat(7, messages, const GenerationParams(), tools: tools)
+        .toList();
+
+    try {
+      for (final request in [
+        () => generate(const [user], [weather(deferLoading: true)]),
+        () => generate(
+          [
+            user,
+            const LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                api.LlamaToolCallContent(
+                  name: 'get_weather',
+                  arguments: {},
+                  rawJson: '{}',
+                ),
+              ],
+            ),
+            const LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                api.LlamaToolResultContent(
+                  name: 'get_weather',
+                  result: 'x',
+                  toolReferences: ['get_weather'],
+                ),
+              ],
+            ),
+          ],
+          [weather()],
+        ),
+      ]) {
+        await expectLater(
+          request(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ToolDefinition.deferLoading'),
+                contains('unsupported by LiteRT-LM,'),
+              ),
+            ),
+          ),
+        );
+      }
+      expect(worker.requests.whereType<LiteRtLmGenerateChatRequest>(), isEmpty);
+
+      expect(await generate(const [user], [weather()]), [
+        [111, 107],
+      ]);
+      final request = worker.requests
+          .whereType<LiteRtLmGenerateChatRequest>()
+          .single;
+      expect(request.tools?.single['function'], {
+        'name': 'get_weather',
+        'description': 'Get weather',
+        'parameters': {'type': 'object', 'properties': <String, Object?>{}},
+      });
+    } finally {
+      await backend.dispose();
+      worker.close();
+    }
+  });
+
   test('streams native chat token bytes from the LiteRT-LM worker', () async {
     final worker = _FakeLiteRtLmWorker(
       tokenizeResponse: const <int>[],

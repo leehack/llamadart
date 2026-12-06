@@ -844,12 +844,14 @@ Map<String, dynamic> _argumentsOf(LlamaToolCallContent call) {
 
 LlamaToolResultContent _toolResult(LlamaToolCallContent call, Object? result) =>
     switch (result) {
-      LlamaToolOutput(:final output, :final content) => LlamaToolResultContent(
-        id: call.id,
-        name: call.name,
-        result: output,
-        content: content,
-      ),
+      LlamaToolOutput(:final output, :final content, :final toolReferences) =>
+        LlamaToolResultContent(
+          id: call.id,
+          name: call.name,
+          result: output,
+          content: content,
+          toolReferences: toolReferences,
+        ),
       _ => LlamaToolResultContent(id: call.id, name: call.name, result: result),
     };
 

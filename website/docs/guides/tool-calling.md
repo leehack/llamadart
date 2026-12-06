@@ -532,9 +532,49 @@ text, and the reply keeps it and everything after it, and the grammar takes it
 as text. llama-server instead scans for that tag, ends the content there and
 constrains the call.
 
-LFM3 replays ordinary tool results inside `<tool_response>`. The Dart API
-does not support LFM3 deferred tool definitions (`defer_loading`) or
-references (`tool_reference`).
+LFM3 replays ordinary tool results inside `<tool_response>`.
+
+### Deferred tools
+
+LFM3's template can keep a tool out of the prompt until a tool result
+reveals it, as llama-server does with `defer_loading` and `tool_reference`.
+Set `deferLoading: true` on the `ToolDefinition`, and name the tools a result
+reveals in `LlamaToolResultContent.toolReferences`, or return them from a
+handler as `LlamaToolOutput.toolReferences`:
+
+```dart
+final tools = [
+  ToolDefinition(
+    name: 'tool_search',
+    description: 'Search for tools',
+    parameters: [ToolParam.string('query', required: true)],
+    handler: (params) async =>
+        const LlamaToolOutput(toolReferences: ['buy']),
+  ),
+  ToolDefinition(
+    name: 'buy',
+    description: 'Buy an item',
+    parameters: [ToolParam.string('id', required: true)],
+    deferLoading: true,
+    handler: (params) async => 'ok',
+  ),
+];
+```
+
+The template writes each referenced tool's definition in an
+`<additional_tools>` block of that tool turn, after the result text and its
+`content`; references cannot sit between text parts. Send every deferred tool
+with every request: the template throws `LlamaInferenceException` for a
+reference to a tool the request does not declare. The model can call a
+deferred tool before it is revealed, because the grammar and parser take
+every request tool, as in llama-server. With `ToolChoice.none`, a request
+whose history holds references still passes the tools to the template, so the
+references render, with no grammar.
+
+Only chat templates that render both take them. The engine checks by
+rendering a probe request; LFM3's template passes. Other templates (the
+LFM3-Audio GGUF template included), requests without a template, and
+LiteRT-LM throw `LlamaUnsupportedException`.
 
 `required` may name a property that `properties` does not declare: the
 grammar requires that key, with a value matching `additionalProperties` (any

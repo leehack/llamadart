@@ -114,6 +114,93 @@ void main() {
     );
   });
 
+  test('toolResultContentJson puts tool references last', () {
+    expect(
+      toolResultContentJson(
+        const LlamaToolResultContent(
+          name: 'tool_search',
+          result: 'Found',
+          content: [LlamaTextContent('note')],
+          toolReferences: ['buy', 'sell'],
+        ),
+      ),
+      [
+        {'type': 'text', 'text': 'Found'},
+        {'type': 'text', 'text': 'note'},
+        {'type': 'tool_reference', 'name': 'buy'},
+        {'type': 'tool_reference', 'name': 'sell'},
+      ],
+    );
+  });
+
+  test('toolResultWithMediaMarkers keeps tool references', () {
+    final flattened = toolResultWithMediaMarkers(
+      const LlamaToolResultContent(
+        name: 't',
+        result: null,
+        content: [_image],
+        toolReferences: ['buy'],
+      ),
+      _marker,
+    );
+    expect(flattened.result, _marker);
+    expect(flattened.toolReferences, ['buy']);
+  });
+
+  group('deferred tools', () {
+    const deferred = ToolDefinition(
+      name: 'buy',
+      description: 'Buy',
+      parameters: [],
+      deferLoading: true,
+    );
+    const plain = ToolDefinition(name: 'a', description: 'A', parameters: []);
+    final referencing = [
+      _tool(
+        const LlamaToolResultContent(
+          name: 'a',
+          result: null,
+          toolReferences: ['buy'],
+        ),
+      ),
+    ];
+    final ordinary = [
+      _tool(const LlamaToolResultContent(name: 'a', result: 'x')),
+    ];
+
+    test('usesDeferredTools reads tool flags and result references', () {
+      expect(carriesToolReferences(referencing), isTrue);
+      expect(carriesToolReferences(ordinary), isFalse);
+      expect(usesDeferredTools(const [plain, deferred], ordinary), isTrue);
+      expect(usesDeferredTools(null, referencing), isTrue);
+      expect(usesDeferredTools(const [plain], ordinary), isFalse);
+      // References alone are not tool-result content.
+      expect(carriesToolResultContent(referencing), isFalse);
+    });
+
+    test('rejectDeferredTools names the runtime and the capability', () {
+      rejectDeferredTools('R', const [plain], ordinary);
+      for (final (tools, messages) in [
+        (const [deferred], ordinary),
+        (null, referencing),
+      ]) {
+        expect(
+          () => rejectDeferredTools('R', tools, messages),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ToolDefinition.deferLoading'),
+                contains('unsupported by R'),
+              ),
+            ),
+          ),
+        );
+      }
+    });
+  });
+
   test('toolResultText keeps strings and encodes other results', () {
     expect(
       toolResultText(const LlamaToolResultContent(name: 't', result: 'x')),

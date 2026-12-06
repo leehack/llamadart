@@ -246,6 +246,29 @@ void main() {
       expect(msg.content, '{"ok":true}front camera');
     });
 
+    test('tool result with references is array content', () {
+      const msg = LlamaChatMessage.withContent(
+        role: LlamaChatRole.tool,
+        content: [
+          LlamaToolResultContent(
+            id: 'c0',
+            name: 'tool_search',
+            result: 'Found',
+            toolReferences: ['buy'],
+          ),
+        ],
+      );
+      expect(msg.toJson(), {
+        'role': 'tool',
+        'tool_call_id': 'c0',
+        'name': 'tool_search',
+        'content': [
+          {'type': 'text', 'text': 'Found'},
+          {'type': 'tool_reference', 'name': 'buy'},
+        ],
+      });
+    });
+
     test('tool message with several results lists every result', () {
       const msg = LlamaChatMessage.withContent(
         role: LlamaChatRole.tool,

@@ -35,6 +35,62 @@ void main() {
       });
     });
 
+    test('toJson writes defer_loading in function only when set', () {
+      final schema = {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+        },
+      };
+      for (final (tool, deferred) in [
+        (
+          ToolDefinition(
+            name: 'buy',
+            description: 'Buy',
+            parameters: [ToolParam.string('id')],
+          ),
+          false,
+        ),
+        (
+          ToolDefinition(
+            name: 'buy',
+            description: 'Buy',
+            parameters: [ToolParam.string('id')],
+            deferLoading: true,
+          ),
+          true,
+        ),
+        (
+          ToolDefinition.fromJsonSchema(
+            name: 'buy',
+            description: 'Buy',
+            schema: schema,
+          ),
+          false,
+        ),
+        (
+          ToolDefinition.fromJsonSchema(
+            name: 'buy',
+            description: 'Buy',
+            schema: schema,
+            deferLoading: true,
+          ),
+          true,
+        ),
+      ]) {
+        expect(tool.deferLoading, deferred);
+        expect(tool.toJson(), {
+          'type': 'function',
+          'function': {
+            'name': 'buy',
+            'description': 'Buy',
+            'parameters': tool.toJsonSchema(),
+            if (deferred) 'defer_loading': true,
+          },
+        });
+      }
+    });
+
     test('ToolDefinition invoke', () async {
       final tool = ToolDefinition(
         name: 'greet',

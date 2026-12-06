@@ -14,6 +14,7 @@ import '../../core/engine/engine_observer.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/completion_chunk.dart';
+import '../../core/models/chat/tool_result_parts.dart';
 import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/tools/tool_definition.dart';
 import '../../core/cache_policy.dart';
@@ -2075,6 +2076,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
         '$_runtime needs a final user text or tool result message.',
       );
     }
+    rejectDeferredTools(_runtime, null, messages);
     final wire = <Map<String, Object?>>[];
     var carriesTools = false;
     for (final message in messages) {
@@ -2207,6 +2209,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
           'language or template-clock controls. Use the model defaults.',
         );
       }
+      rejectDeferredTools(_runtime, tools, messages);
       // As on native LiteRT-LM, ToolChoice.none declares no tools.
       declarations = toolChoice == ToolChoice.none
           ? const []

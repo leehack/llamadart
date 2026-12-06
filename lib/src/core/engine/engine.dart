@@ -2206,6 +2206,13 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               'JSON result without content.',
             );
           }
+          if (plan.usesNativeChatGeneration) {
+            rejectDeferredTools(
+              'backends that take chat messages natively, such as LiteRT-LM',
+              effectiveTools,
+              messages,
+            );
+          }
 
           // Generate raw tokens with grammar constraint. Backends that can consume
           // structured chat natively may receive the original messages/tools, while

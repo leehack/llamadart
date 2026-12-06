@@ -1,0 +1,126 @@
+{
+  "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "model": {
+    "repo": "LiquidAI/LFM3-1.7B-GGUF",
+    "revision": "cd0c74c5",
+    "file": "LFM3-1.7B-Q4_K_M.gguf",
+    "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
+  },
+  "server": "llama-server -t 2 -tb 2 -c 4096 -np 1 --jinja (CPU)",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "tool_search",
+        "description": "Search for tools",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "buy",
+        "description": "Buy an item",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "qty": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "qty"
+          ]
+        },
+        "defer_loading": true
+      }
+    }
+  ],
+  "sampling": {
+    "temperature": 0,
+    "seed": 1,
+    "max_tokens": 128,
+    "cache_prompt": false
+  },
+  "steps": [
+    {
+      "name": "search",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy 2 of the item with id blue. If you have no tool for buying, search for one with tool_search."
+        }
+      ],
+      "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</tools><|im_end|>\n<|im_start|>user\nBuy 2 of the item with id blue. If you have no tool for buying, search for one with tool_search.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "tool_search",
+          "arguments": {
+            "query": "buy item id blue"
+          }
+        }
+      ]
+    },
+    {
+      "name": "after-reference",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy 2 of the item with id blue. If you have no tool for buying, search for one with tool_search."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\":\"buy item id blue\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n</tools><|im_end|>\n<|im_start|>user\nBuy 2 of the item with id blue. If you have no tool for buying, search for one with tool_search.<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy item id blue\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}, \"required\": [\"id\", \"qty\"]}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "tool_search",
+          "arguments": {
+            "query": "buy item id blue qty 2"
+          }
+        }
+      ]
+    }
+  ]
+}

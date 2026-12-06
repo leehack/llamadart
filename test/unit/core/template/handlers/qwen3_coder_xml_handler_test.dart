@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
+import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
@@ -19,6 +22,7 @@ void main() {
   _enumGrammarTests();
   _stringOrIntegerValueTests();
   _valueEndCollisionTests();
+  _deferredToolTests();
 
   test('keeps a template-closed thought with no trailing newline', () {
     final rendered = Qwen3CoderXmlHandler().render(
@@ -510,4 +514,182 @@ void _valueEndCollisionTests() {
 
 Future<Object?> _noop(_) async {
   return 'ok';
+}
+
+/// A Qwen XML template with LFM3's deferred-tool rendering, small enough to
+/// run on every platform; the LFM3 file itself is tested against llama.cpp
+/// in test/integration/core/engine/lfm3_deferred_tools_upstream_test.dart.
+const _deferringTemplate = r"""
+{#- <tool_call> <function=name> <parameter=name> -#}
+{%- set ns = namespace(names=[]) -%}
+{%- for tool in tools or [] -%}
+  {%- if not tool.function.defer_loading -%}
+    {%- set ns.names = ns.names + [tool.function.description] -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- if ns.names -%}<tools>{{ ns.names | join(',') }}</tools>{%- endif -%}
+{%- for message in messages -%}
+  {%- if message.role == 'tool' -%}
+    <tool_response>
+    {%- if message.content is string -%}{{ message.content }}
+    {%- else -%}
+      {%- for item in message.content -%}
+        {%- if item.type == 'tool_reference' -%}
+          <additional_tools>
+          {%- for tool in tools or [] -%}
+            {%- if tool.function.name == item.name -%}{{ tool.function.description }}{%- endif -%}
+          {%- endfor -%}
+          </additional_tools>
+        {%- else -%}{{ item.text }}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endif -%}
+    </tool_response>
+  {%- elif message.tool_calls -%}
+    {%- for call in message.tool_calls -%}
+      <tool_call><function={{ call.function.name }}></function></tool_call>
+    {%- endfor -%}
+  {%- else -%}{{ message.role }}:{{ message.content }}
+  {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}<|im_start|>assistant
+{% endif -%}
+""";
+
+void _deferredToolTests() {
+  group('deferred tools', () {
+    const search = ToolDefinition(
+      name: 'tool_search',
+      description: 'Search',
+      parameters: [],
+    );
+    const buy = ToolDefinition(
+      name: 'buy',
+      description: 'Buy',
+      parameters: [],
+      deferLoading: true,
+    );
+    const user = LlamaChatMessage.fromText(
+      role: LlamaChatRole.user,
+      text: 'Buy',
+    );
+    const referencing = [
+      user,
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.assistant,
+        content: [
+          LlamaToolCallContent(
+            id: 'c0',
+            name: 'tool_search',
+            arguments: {},
+            rawJson: '{}',
+          ),
+        ],
+      ),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.tool,
+        content: [
+          LlamaToolResultContent(
+            id: 'c0',
+            name: 'tool_search',
+            result: 'Found',
+            toolReferences: ['buy'],
+          ),
+        ],
+      ),
+    ];
+
+    test('the probe admits a template that renders references', () {
+      final handler = Qwen3CoderXmlHandler();
+      expect(handler.rendersDeferredTools(_deferringTemplate, const {}), true);
+      // Lists deferred tools with the others.
+      expect(
+        handler.rendersDeferredTools(
+          _deferringTemplate.replaceFirst(
+            'not tool.function.defer_loading',
+            'true',
+          ),
+          const {},
+        ),
+        isFalse,
+      );
+      // Writes the reference part itself.
+      expect(
+        handler.rendersDeferredTools(
+          _deferringTemplate.replaceFirst(
+            "item.type == 'tool_reference'",
+            'false',
+          ),
+          const {},
+        ),
+        isFalse,
+      );
+      expect(
+        handler.rendersDeferredTools('{{ raise_exception("no") }}', const {}),
+        isFalse,
+      );
+      expect(handler.rendersDeferredTools('{% if %}', const {}), isFalse);
+    });
+
+    test('a deferred tool is callable but left out of the prompt', () {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: _deferringTemplate,
+        messages: const [user],
+        metadata: const {},
+        tools: const [search, buy],
+        enableThinking: false,
+      );
+      expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+      expect(rendered.prompt, startsWith('<tools>Search</tools>user:'));
+      expect(
+        GbnfRecognizer(
+          rendered.grammar!,
+        ).accepts('<tool_call>\n<function=buy>\n</function>\n</tool_call>'),
+        isTrue,
+      );
+    });
+
+    for (final choice in ToolChoice.values) {
+      test('a reference renders after the result under ${choice.name}', () {
+        final rendered = ChatTemplateEngine.render(
+          templateSource: _deferringTemplate,
+          messages: referencing,
+          metadata: const {},
+          tools: const [search, buy],
+          toolChoice: choice,
+          enableThinking: false,
+        );
+        expect(
+          rendered.prompt,
+          contains(
+            '<tool_response>Found<additional_tools>Buy</additional_tools>'
+            '</tool_response>',
+          ),
+        );
+        expect(rendered.grammar == null, choice == ToolChoice.none);
+      });
+    }
+
+    test('a template without the probe refuses both', () {
+      final unsupported = _deferringTemplate.replaceFirst(
+        "item.type == 'tool_reference'",
+        'false',
+      );
+      for (final (tools, messages) in [
+        (const [search, buy], const [user]),
+        (const [search], referencing),
+      ]) {
+        expect(
+          () => ChatTemplateEngine.render(
+            templateSource: unsupported,
+            messages: messages,
+            metadata: const {},
+            tools: tools,
+            enableThinking: false,
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+    });
+  });
 }

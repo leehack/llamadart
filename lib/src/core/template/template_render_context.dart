@@ -328,16 +328,19 @@ class TemplateRenderContext {
   /// [result] as template `content`: its result text, or with text-only
   /// `content`, the text parts llama.cpp keeps typed, joined by a newline
   /// for a template that reads only string content.
+  ///
+  /// With `toolReferences`, the typed parts whatever the template's string
+  /// content capability: a template reads references only from a list.
   static Object _toolResultContent(
     LlamaToolResultContent result, {
     required bool stringContentOnly,
   }) {
-    if (result.content.isEmpty) {
+    if (result.content.isEmpty && result.toolReferences.isEmpty) {
       final value = result.result;
       return value is String ? value : jsonEncode(value);
     }
     final parts = toolResultContentJson(result);
-    if (!stringContentOnly) return parts;
+    if (!stringContentOnly || result.toolReferences.isNotEmpty) return parts;
     final text = ContentTextBuffer();
     for (final part in parts) {
       text.addText(part['text'] as String);

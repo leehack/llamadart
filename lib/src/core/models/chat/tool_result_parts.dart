@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../engine/engine_capabilities.dart';
 import '../../exceptions.dart';
+import '../tools/tool_definition.dart';
 import '../tools/tool_output.dart';
 import 'chat_message.dart';
 import 'content_part.dart';
@@ -26,13 +27,46 @@ String toolResultText(LlamaToolResultContent result) {
 
 /// [result] as an OpenAI-style content array, the shape llama.cpp's server
 /// takes in a `tool` message: its `result` as a text part unless it is
-/// `null`, then each part of its `content`.
+/// `null`, then each part of its `content`, then a `tool_reference` part per
+/// name in its `toolReferences`.
 List<Map<String, dynamic>> toolResultContentJson(
   LlamaToolResultContent result,
 ) => [
   if (result.result != null) {'type': 'text', 'text': toolResultText(result)},
   for (final part in result.content) part.toJson(),
+  for (final name in result.toolReferences)
+    {'type': 'tool_reference', 'name': name},
 ];
+
+/// Whether a tool in [tools] is deferred or a tool result in [messages] has
+/// `toolReferences`.
+bool usesDeferredTools(
+  List<ToolDefinition>? tools,
+  List<LlamaChatMessage> messages,
+) =>
+    (tools?.any((tool) => tool.deferLoading) ?? false) ||
+    carriesToolReferences(messages);
+
+/// Throws [LlamaUnsupportedException] when [tools] or [messages] use
+/// deferred tools, which [runtime] does not render.
+void rejectDeferredTools(
+  String runtime,
+  List<ToolDefinition>? tools,
+  List<LlamaChatMessage> messages,
+) {
+  if (!usesDeferredTools(tools, messages)) return;
+  throw LlamaUnsupportedException(
+    'Deferred tools (ToolDefinition.deferLoading and '
+    'LlamaToolResultContent.toolReferences) are unsupported by $runtime, '
+    'which applies its own chat template. Declare the tools without '
+    'deferLoading, or use a llama.cpp chat template that renders them, such '
+    'as LFM3.',
+  );
+}
+
+/// Whether a tool result in [messages] has `toolReferences`.
+bool carriesToolReferences(List<LlamaChatMessage> messages) =>
+    _toolResults(messages).any((result) => result.toolReferences.isNotEmpty);
 
 /// The parts of [message] in prompt order, each tool result followed by the
 /// parts of its `content`.
@@ -135,6 +169,7 @@ LlamaToolResultContent toolResultWithMediaMarkers(
     id: result.id,
     name: result.name,
     result: text.toString(),
+    toolReferences: result.toolReferences,
   );
 }
 

@@ -1245,6 +1245,92 @@ void main() {
       expect(prompts, 0);
     });
 
+    test('the backend SPI rejects deferred tools', () async {
+      var prompts = 0;
+      _installFakeEngine(
+        textHistory: true,
+        toolDeclarations: true,
+        chunks: [_messageChunk('ok')],
+        onPrompt: (_) => prompts++,
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      final model = await backend.modelLoadFromUrl(
+        'model.litertlm',
+        const ModelParams(),
+      );
+      final context = await backend.contextCreate(model, const ModelParams());
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'hi',
+      );
+      api.ToolDefinition search({bool deferLoading = false}) =>
+          api.ToolDefinition(
+            name: 'get_weather',
+            description: 'Weather',
+            parameters: const [],
+            deferLoading: deferLoading,
+          );
+      Future<List<List<int>>> generate(
+        List<LlamaChatMessage> messages,
+        List<api.ToolDefinition> tools,
+      ) => (backend as spi.BackendNativeChatGeneration)
+          .generateChat(
+            context,
+            messages,
+            const GenerationParams(),
+            tools: tools,
+          )
+          .toList();
+
+      for (final request in [
+        () => generate(const [user], [search(deferLoading: true)]),
+        () => generate(
+          const [
+            user,
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                LlamaToolCallContent(
+                  name: 'get_weather',
+                  arguments: {},
+                  rawJson: '{}',
+                ),
+              ],
+            ),
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  name: 'get_weather',
+                  result: 'x',
+                  toolReferences: ['get_weather'],
+                ),
+              ],
+            ),
+          ],
+          [search()],
+        ),
+      ]) {
+        await expectLater(
+          request(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ToolDefinition.deferLoading'),
+                contains('LiteRT-LM Web'),
+              ),
+            ),
+          ),
+        );
+      }
+      expect(prompts, 0);
+      await generate(const [user], [search()]);
+      expect(prompts, 1);
+    });
+
     test('automatic tool loops stay refused while tools are supported but the '
         'runtime reports no token counts', () async {
       var prompts = 0;

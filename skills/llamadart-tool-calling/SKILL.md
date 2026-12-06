@@ -203,9 +203,12 @@ description: >-
   `ToolChoice.required`, leave room in `maxTokens`, and the Qwen3-Coder
   template's first call may leave out `<tool_call>` and start at
   `<function=name>`. With `ToolChoice.auto` that tag is text.
-- LFM3 replays ordinary tool results inside `<tool_response>`. Dart does not
-  support its deferred tool definitions (`defer_loading`) or
-  references (`tool_reference`).
+- LFM3 replays ordinary tool results inside `<tool_response>`. Its template
+  takes deferred tools: `ToolDefinition(deferLoading: true)` stays out of the
+  prompt until a result names it in `LlamaToolResultContent.toolReferences`
+  (or a handler's `LlamaToolOutput.toolReferences`), which render after the
+  result text. Send every deferred tool on every request. Other templates and
+  LiteRT-LM throw `LlamaUnsupportedException`.
 - Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
   Auto scans for the invoke token and required mode needs a declared function.
   Parsing follows llama.cpp on three points: without `parallelToolCalls` only

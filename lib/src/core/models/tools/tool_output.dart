@@ -4,9 +4,9 @@ import '../chat/content_part.dart';
 /// tool-loop callback to return.
 ///
 /// `ChatSession.completeWithTools` and `sendWithTools` store it as a
-/// [LlamaToolResultContent] with [output] as its `result` and [content] as
-/// its `content`; see that class for which parts and runtimes are
-/// supported. Any other return value is stored as the `result` unchanged.
+/// [LlamaToolResultContent] with [output] as its `result`, [content] as its
+/// `content` and [toolReferences] as its `toolReferences`; see that class for
+/// which parts and runtimes are supported. Any other return value is stored as the `result` unchanged.
 ///
 /// ```dart
 /// final cameraTool = ToolDefinition(
@@ -24,6 +24,7 @@ final class LlamaToolOutput {
   const LlamaToolOutput({
     this.output,
     this.content = const <LlamaContentPart>[],
+    this.toolReferences = const <String>[],
   });
 
   /// The tool's text or JSON-compatible result, rendered before [content];
@@ -32,4 +33,8 @@ final class LlamaToolOutput {
 
   /// Text and media parts that follow [output] in the tool turn, in order.
   final List<LlamaContentPart> content;
+
+  /// Names of deferred request tools the result reveals to the model; see
+  /// [LlamaToolResultContent.toolReferences].
+  final List<String> toolReferences;
 }
