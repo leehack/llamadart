@@ -1061,12 +1061,22 @@ case "$1:$2:$#" in
     case "$FAIL_BATCH" in
       tree-exit) echo hit >> "$SHIM_LOG"; exit 128 ;;
       tree-record) echo hit >> "$SHIM_LOG"; printf 'bad record\0'; exit 0 ;;
+      tree-short)
+        echo hit >> "$SHIM_LOG"
+        exec "$REAL_GIT" ls-tree -z "$3" -- "$5"
+        ;;
     esac
     ;;
   cat-file:--batch:2)
     case "$FAIL_BATCH" in
       cat-exit) echo hit >> "$SHIM_LOG"; exit 128 ;;
       cat-record) echo hit >> "$SHIM_LOG"; printf 'bad header\n'; exit 0 ;;
+      cat-short)
+        echo hit >> "$SHIM_LOG"
+        IFS= read -r request
+        printf '%s\n' "$request" | "$REAL_GIT" "$@"
+        exit $?
+        ;;
     esac
     while IFS= read -r request; do
       printf '%s\n' "$request" >> "$SHIM_INPUT"
@@ -1096,8 +1106,10 @@ exec "$REAL_GIT" "$@"
       for (final fault in [
         'tree-exit',
         'tree-record',
+        'tree-short',
         'cat-exit',
         'cat-record',
+        'cat-short',
         'show-exit',
         'show-order',
         'normal',
@@ -1143,15 +1155,90 @@ exec "$REAL_GIT" "$@"
   );
 
   test(
-    'recovery falls back before reporting the first companion error',
+    'a timed-out blob batch does not wait for a helper holding its pipes',
+    () async {
+      final invalid = repo.prep(
+        edits: {_root: 'no headings\n', _docs: '## not a release\n'},
+      );
+      final tool = File(
+        'tool/testing/check_released_changelog_sections.dart',
+      ).absolute.path;
+      final shim = repo.root.createTempSync('git-shim-');
+      final event = File('${shim.path}/event')
+        ..writeAsStringSync(
+          jsonEncode({
+            'pull_request': {
+              'base': {'sha': repo.base, 'ref': 'main'},
+              'head': {
+                'sha': invalid,
+                'ref': 'release/prep-1.2.4',
+                'repo': {'full_name': _repoName},
+              },
+            },
+          }),
+        );
+      final helper = File('${shim.path}/helper-pid');
+      final git = File('${shim.path}/git')
+        ..writeAsStringSync(r'''#!/bin/sh
+case "$1:$2:$#" in
+  cat-file:--batch:2)
+    sleep 300 &
+    echo $! > "$SHIM_HELPER"
+    exec sleep 300
+    ;;
+esac
+exec "$REAL_GIT" "$@"
+''');
+      expect(Process.runSync('chmod', ['+x', git.path]).exitCode, 0);
+      final realGit = Process.runSync('/bin/sh', ['-c', 'command -v git']);
+      expect(realGit.exitCode, 0);
+      final checker = await Process.start(
+        Platform.resolvedExecutable,
+        [tool],
+        workingDirectory: repo.root.path,
+        environment: {
+          'PATH': '${shim.path}:${Platform.environment['PATH']}',
+          'REAL_GIT': (realGit.stdout as String).trim(),
+          'SHIM_HELPER': helper.path,
+          'GITHUB_EVENT_NAME': 'pull_request',
+          'GITHUB_EVENT_PATH': event.path,
+          'GITHUB_REPOSITORY': _repoName,
+        },
+      );
+      addTearDown(() {
+        checker.kill(ProcessSignal.sigkill);
+        if (helper.existsSync()) {
+          Process.killPid(
+            int.parse(helper.readAsStringSync().trim()),
+            ProcessSignal.sigkill,
+          );
+        }
+      });
+      final stdout = utf8.decodeStream(checker.stdout);
+      final stderr = utf8.decodeStream(checker.stderr);
+      final exitCode = await checker.exitCode.timeout(
+        const Duration(seconds: 40),
+        onTimeout: () => -1,
+      );
+      expect(helper.existsSync(), isTrue);
+      expect(exitCode, 1, reason: 'the checker is still waiting on the helper');
+      expect(await stdout, 'Core release prep: true\n');
+      expect(await stderr, '$_root: Changelog has no release headings.\n');
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+    skip: Platform.isWindows ? 'Uses a POSIX Git executable shim.' : false,
+  );
+
+  test(
+    'recovery replays companion reads when the batched listing is unusable',
     () async {
       final fixture = _RecoveryFixture(
         repo,
         publishedEdits: {
           for (final name in ['a', 'z'])
             'packages/$name/darwin/$name/Package.swift': '// Package\n',
-          for (final name in ['a', 'z'])
-            'packages/$name/pubspec.yaml': 'invalid\n',
+          'packages/a/pubspec.yaml': 'name: a\nversion: 1.2.2\n',
+          'packages/z/pubspec.yaml': 'invalid\n',
         },
       );
       final head = fixture.recovery();
@@ -1189,11 +1276,28 @@ esac
 ''');
       final git = File('${shim.path}/git')
         ..writeAsStringSync(r'''#!/bin/sh
+case "$1:$2:$4:$5:$#" in
+  ls-tree:-z:--:packages/*:6)
+    case "$FAIL_BATCH" in
+      companion-exit) echo hit >> "$SHIM_LOG"; exit 128 ;;
+      companion-record) echo hit >> "$SHIM_LOG"; printf 'unframed\0'; exit 0 ;;
+      companion-empty) echo hit >> "$SHIM_LOG"; exit 0 ;;
+      companion-partial)
+        echo hit >> "$SHIM_LOG"
+        exec "$REAL_GIT" ls-tree -z "$3" -- "$6"
+        ;;
+      *) echo batch >> "$SHIM_LOG" ;;
+    esac
+    ;;
+esac
 case "$1:$2:$3" in
   ls-tree:-z:-r)
     case "$FAIL_BATCH" in
-      recursive-exit) echo hit >> "$SHIM_LOG"; exit 128 ;;
-      recursive-record) echo hit >> "$SHIM_LOG"; printf 'unframed\0'; exit 0 ;;
+      recursive-empty) echo hit >> "$SHIM_LOG"; exit 0 ;;
+      recursive-partial)
+        echo hit >> "$SHIM_LOG"
+        exec "$REAL_GIT" ls-tree -z -r "$4" -- packages/z
+        ;;
     esac
     ;;
   rev-parse:*^'{tree}':*^'{tree}')
@@ -1216,10 +1320,15 @@ exec "$REAL_GIT" "$@"
         'tool/testing/check_released_changelog_sections.dart',
       ).absolute.path;
       for (final fault in [
-        'recursive-exit',
-        'recursive-record',
+        'companion-exit',
+        'companion-record',
+        'companion-empty',
+        'companion-partial',
+        'recursive-empty',
+        'recursive-partial',
         'tree-id-exit',
         'tree-id-record',
+        'normal',
       ]) {
         final log = File('${shim.path}/$fault');
         final result = await Process.run(
@@ -1242,12 +1351,18 @@ exec "$REAL_GIT" "$@"
             ]),
           },
         );
-        expect(log.readAsLinesSync(), contains('hit'), reason: fault);
+        expect(
+          log.readAsLinesSync(),
+          fault.startsWith('recursive')
+              ? isNot(contains('hit'))
+              : contains(fault == 'normal' ? 'batch' : 'hit'),
+          reason: fault,
+        );
         expect(result.exitCode, 1, reason: fault);
         expect(result.stdout, 'Core release prep: false\n', reason: fault);
         expect(
           result.stderr,
-          'Cannot determine publication identity for packages/a/pubspec.yaml.\n',
+          'Cannot determine publication identity for packages/z/pubspec.yaml.\n',
           reason: fault,
         );
       }

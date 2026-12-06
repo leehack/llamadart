@@ -176,19 +176,8 @@ class _Git {
 
   String blob(String sha, String path) => run(['show', '$sha:$path']);
 
-  Map<String, _TreeEntry>? _list(
-    String sha,
-    List<String> paths, {
-    required bool recursive,
-  }) {
-    final output = _probe([
-      'ls-tree',
-      '-z',
-      if (recursive) '-r',
-      sha,
-      '--',
-      ...paths,
-    ]);
+  Map<String, _TreeEntry>? _list(String sha, List<String> paths) {
+    final output = _probe(['ls-tree', '-z', sha, '--', ...paths]);
     if (output == null) return null;
     final rows = output.split('\x00');
     if (rows.removeLast().isNotEmpty) return null;
@@ -199,22 +188,17 @@ class _Git {
       final fields = _treeRow.firstMatch(row.substring(0, tab));
       final path = row.substring(tab + 1);
       if (fields == null ||
-          (recursive
-              ? path != paths.single && !path.startsWith('${paths.single}/')
-              : !paths.contains(path)) ||
+          !paths.contains(path) ||
           entries.containsKey(path)) {
         return null;
       }
       entries[path] = (mode: fields[1]!, type: fields[2]!, id: fields[3]!);
     }
-    return recursive || entries.length == paths.length ? entries : null;
+    return entries.length == paths.length ? entries : null;
   }
 
   _TreeRead entries(String sha, List<String> paths) =>
-      _TreeRead(this, sha, _list(sha, paths, recursive: false));
-
-  Map<String, _TreeEntry>? packageEntries(String sha) =>
-      _list(sha, ['packages'], recursive: true);
+      _TreeRead(this, sha, _list(sha, paths));
 
   String? _probe(List<String> args) {
     try {
@@ -321,27 +305,45 @@ class _Git {
       await process.stdin.close();
     }
 
+    // Helpers that inherit Git's pipes can keep them open after Git is killed,
+    // so a timeout must cancel the reads instead of waiting for EOF.
+    final subscriptions = <StreamSubscription<List<int>>>[];
+    Future<void> drain(Stream<List<int>> stream, void Function(List<int>) add) {
+      final done = Completer<void>();
+      subscriptions.add(
+        stream.listen(
+          add,
+          onDone: done.complete,
+          onError: done.completeError,
+          cancelOnError: true,
+        ),
+      );
+      return done.future;
+    }
+
+    final output = BytesBuilder(copy: false);
+    var diagnostics = false;
     final results = (
       process.exitCode,
-      process.stdout
-          .fold(
-            BytesBuilder(copy: false),
-            (buffer, bytes) => buffer..add(bytes),
-          )
-          .then((buffer) => buffer.takeBytes()),
-      process.stderr.fold(false, (seen, bytes) => seen || bytes.isNotEmpty),
+      drain(process.stdout, output.add),
+      drain(process.stderr, (bytes) => diagnostics |= bytes.isNotEmpty),
       send(),
     ).wait;
     try {
-      final (exit, bytes, diagnostics, _) = await results.timeout(
+      final (exit, _, _, _) = await results.timeout(
         const Duration(seconds: 10),
       );
-      return exit == 0 && !diagnostics ? bytes : null;
+      return exit == 0 && !diagnostics ? output.takeBytes() : null;
     } on TimeoutException {
       process.kill(ProcessSignal.sigkill);
-      await results.then<void>((_) {}, onError: (Object _) {});
+      for (final subscription in subscriptions) {
+        unawaited(subscription.cancel().then<void>((_) {}, onError: (_) {}));
+      }
+      unawaited(results.then<void>((_) {}, onError: (Object _) {}));
       return null;
     } on Exception {
+      return null;
+    } on ParallelWaitError<Object?, Object?> {
       return null;
     }
   }
@@ -1074,12 +1076,9 @@ Future<void> _requireUnpublished(
 }
 
 Map<String, String> _companionVersions(_Git git, String sha) {
-  final listed = git.packageEntries(sha);
-  final paths =
-      listed?.keys ??
-      git
-          .run(['ls-tree', '-r', '--name-only', '-z', sha, '--', 'packages'])
-          .split('\x00');
+  final paths = git
+      .run(['ls-tree', '-r', '--name-only', '-z', sha, '--', 'packages'])
+      .split('\x00');
   final names = <String>{};
   for (final path in paths) {
     final parts = path.split('/');
@@ -1099,16 +1098,21 @@ Map<String, String> _companionVersions(_Git git, String sha) {
       names.add(parts[1]);
     }
   }
+  final validName = RegExp(r'^[a-z][a-z0-9_]*$');
+  final listed = [
+    for (final name in names)
+      if (validName.hasMatch(name)) 'packages/$name/pubspec.yaml',
+  ];
+  final tree = listed.isEmpty ? null : git.entries(sha, listed);
   final found = <String, String>{};
   for (final name in names) {
     final pubspec = 'packages/$name/pubspec.yaml';
-    final validName = RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name);
-    final entry =
-        (validName ? (listed?[pubspec]) : null) ?? git.entry(sha, pubspec);
+    final valid = validName.hasMatch(name);
+    final entry = valid ? tree!.entry(pubspec) : git.entry(sha, pubspec);
     final version = entry?.mode == '100644'
         ? _versionFromPubspec(git.blob(sha, pubspec), name)
         : null;
-    if (!validName || version == null) {
+    if (!valid || version == null) {
       throw FormatException(
         'Cannot determine publication identity for $pubspec.',
       );
