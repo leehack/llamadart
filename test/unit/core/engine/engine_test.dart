@@ -1146,9 +1146,9 @@ class JsonSchemaThinkingMockBackend extends JsonSchemaMockBackend
   }
 }
 
-class _LoadReportingBackend extends MockLlamaBackend
+class _LoadReportingBackend extends PerformanceCounterBackend
     implements BackendLoadReporting {
-  _LoadReportingBackend(this.report);
+  _LoadReportingBackend(this.report) : super(nativeChat: true);
 
   final LlamaLoadReport report;
   int? reportContext;
@@ -4860,6 +4860,61 @@ void main() {
         expect(await reportingEngine.getLoadReport(), isNull);
       },
     );
+
+    test('an early cancelled chat clears the previous NPU placement', () async {
+      const report = LlamaLoadReport(
+        runtime: LlamaRuntime.liteRtLm,
+        requestedDevice: ComputeDevice.npu,
+        device: ComputeDevice.npu,
+        backendName: 'LiteRT-LM',
+        gpuLayers: 0,
+        contextSize: 2048,
+        threads: null,
+        threadsBatch: null,
+        liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+          compatibility: LiteRtLmNpuCompatibility.compatible,
+          engine: LiteRtLmNpuEnginePlacement.admitted,
+          turn: LiteRtLmNpuTurnPlacement.participated,
+          turnId: 1,
+        ),
+      );
+      final reportingBackend = _LoadReportingBackend(report);
+      final reportingEngine = LlamaEngine(reportingBackend);
+      addTearDown(reportingEngine.dispose);
+      await reportingEngine.loadModel('gemma.litertlm');
+      const messages = [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+      ];
+
+      await reportingEngine.create(messages).drain<void>();
+      expect(await reportingEngine.getLoadReport(), same(report));
+      final cancelled = reportingEngine.create(messages).drain<void>();
+      reportingEngine.cancelGeneration();
+      await cancelled;
+      expect(reportingBackend.nativeGenerateChatCalls, 1);
+      final placement =
+          (await reportingEngine.getLoadReport())!.liteRtLmNpuPlacement!;
+      expect(placement.compatibility, LiteRtLmNpuCompatibility.compatible);
+      expect(placement.engine, LiteRtLmNpuEnginePlacement.admitted);
+      expect(placement.turn, LiteRtLmNpuTurnPlacement.none);
+      expect(placement.turnId, isNull);
+
+      final hold = Completer<void>();
+      reportingBackend.hold = hold.future;
+      final running = reportingEngine.create(messages).drain<void>();
+      try {
+        while (reportingBackend.generations < 2) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        final overlapping = reportingEngine.create(messages).listen((_) {});
+        await overlapping.cancel();
+        expect(await reportingEngine.getLoadReport(), same(report));
+      } finally {
+        hold.complete();
+        await running;
+      }
+      expect(await reportingEngine.getLoadReport(), same(report));
+    });
 
     test('a loaded backend without load reporting returns null', () async {
       await engine.loadModel('qwen-test.gguf');

@@ -337,6 +337,8 @@ engine. It has no batch thread count. For explicit NPU, read
 `LlamaLoadReport.liteRtLmNpuPlacement` for compilation and turn evidence. An
 `admitted` engine compiled at least one NPU partition for the primary text
 model. A `participated` turn observed NPU execution in a successful send.
+`turnId` increases with each native send attempt within the loaded context.
+A request that ends before the send reports `turn: none` and `turnId: null`.
 A turn can use other devices for some work, including vision or audio. Until
 admission is established, the load report includes `devicePlacementUnverified`.
 Call `probeLiteRtLmNpuDispatch()` before downloading an NPU model to check the

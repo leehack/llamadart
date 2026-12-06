@@ -14,14 +14,20 @@ final class LiteRtLmLegacyServiceClient
     int? Function(int)? resolveVisualTokenBudget,
     String? Function()? probeTextLora,
     LiteRtLmTurnUsage? Function()? readLastTurnUsage,
+    void Function()? clearNpuTurnPlacement,
+    void Function(int)? seedNpuTurnIdFloor,
   }) : _resolveVisualTokenBudget = resolveVisualTokenBudget,
        _probeTextLora = probeTextLora,
-       _readLastTurnUsage = readLastTurnUsage;
+       _readLastTurnUsage = readLastTurnUsage,
+       _clearNpuTurnPlacement = clearNpuTurnPlacement,
+       _seedNpuTurnIdFloor = seedNpuTurnIdFloor;
 
   final LiteRtLmRuntimeClient _client;
   final int? Function(int)? _resolveVisualTokenBudget;
   final String? Function()? _probeTextLora;
   final LiteRtLmTurnUsage? Function()? _readLastTurnUsage;
+  final void Function()? _clearNpuTurnPlacement;
+  final void Function(int)? _seedNpuTurnIdFloor;
 
   @override
   void configureResponseThinkingTags({
@@ -59,6 +65,11 @@ final class LiteRtLmLegacyServiceClient
   LiteRtLmTurnUsage? get lastTurnUsage => _readLastTurnUsage?.call();
   @override
   LiteRtLmNpuPlacementReport? get npuPlacement => _client.npuPlacement;
+  @override
+  void clearNpuTurnPlacement() => _clearNpuTurnPlacement?.call();
+  @override
+  void seedNpuTurnIdFloor(int lastTurnId) =>
+      _seedNpuTurnIdFloor?.call(lastTurnId);
   @override
   LiteRtLmNativeSettlement get nativeSettlement => _client.nativeSettlement;
   @override

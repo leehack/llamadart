@@ -8923,6 +8923,62 @@ void main() {
     },
   );
 
+  for (final chat in [false, true]) {
+    for (final exit in [
+      'conversation setup cancellation',
+      'zero-token request',
+    ]) {
+      test('pre-send $exit clears NPU placement (chat: $chat)', () async {
+        const admitted = api.LiteRtLmNpuPlacementReport(
+          compatibility: api.LiteRtLmNpuCompatibility.compatible,
+          engine: api.LiteRtLmNpuEnginePlacement.admitted,
+        );
+        final client = _FakeLiteRtLmRuntimeClient()..npuPlacement = admitted;
+        final service = _NpuLoadReportService(() => client);
+        addTearDown(service.dispose);
+        const params = ModelParams(
+          liteRtLmBackend: LiteRtLmBackendPreference.npu,
+        );
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        Stream<List<int>> generate(String prompt, GenerationParams params) =>
+            chat
+            ? service.generateChat(context, [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: prompt,
+                ),
+              ], params)
+            : service.generate(context, prompt, params);
+        final first = generate('first', const GenerationParams()).toList();
+        await client.generateStarted.future;
+        client.npuPlacement = const api.LiteRtLmNpuPlacementReport(
+          compatibility: api.LiteRtLmNpuCompatibility.compatible,
+          engine: api.LiteRtLmNpuEnginePlacement.admitted,
+          turn: api.LiteRtLmNpuTurnPlacement.participated,
+          turnId: 1,
+        );
+        client.generated.add('answer');
+        await client.generated.close();
+        expect(await first, isNotEmpty);
+
+        if (exit == 'conversation setup cancellation') {
+          client.onCreateConversation = service.cancelGeneration;
+        }
+        final next = exit == 'zero-token request'
+            ? const GenerationParams(maxTokens: 0)
+            : const GenerationParams();
+        expect(await generate('second', next).toList(), isEmpty);
+        expect(client.generateCount, 1);
+        final placement = service.getLoadReport(context)!.liteRtLmNpuPlacement!;
+        expect(placement.compatibility, admitted.compatibility);
+        expect(placement.engine, admitted.engine);
+        expect(placement.turn, api.LiteRtLmNpuTurnPlacement.none);
+        expect(placement.turnId, isNull);
+      });
+    }
+  }
+
   for (final (participates, chat) in [
     (false, false),
     (true, false),
