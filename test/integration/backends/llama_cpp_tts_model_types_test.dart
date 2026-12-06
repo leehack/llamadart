@@ -129,6 +129,26 @@ void main() {
       );
     });
 
+    test('does not name Multilingual when a stricter wrapper refuses Turbo '
+        'on one sequence', () {
+      h.reportedType = _chatterbox;
+      h.reportedCapabilities = _voiceCapability;
+      h.nativeRefusesSingleSequenceChatterbox = true;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isFalse);
+      expect(
+        capabilities.reason,
+        allOf(
+          contains('refused Chatterbox speech output'),
+          contains('this context has 1'),
+          isNot(contains('Multilingual decodes')),
+        ),
+      );
+      expect(h.projectorInfoCalls, 0);
+    });
+
     test('accepts Chatterbox Multilingual with its guidance sequence', () {
       h.reportedType = _chatterbox;
       h.reportedCapabilities = _languageCapability | _voiceCapability;
@@ -595,6 +615,7 @@ class _Harness {
   bool withoutStreamingExport = false;
   bool withoutContextProbe = false;
   bool nativeRefusesAnyContext = false;
+  bool nativeRefusesSingleSequenceChatterbox = false;
   bool contextProbeThrows = false;
   List<int>? sampleTotals;
   int stepIndex = 0;
@@ -797,7 +818,7 @@ class _Harness {
                   nativeRefusesAnyContext ||
                   (reportedType == _lfm3 && model != ttsModel) ||
                   (reportedType == _chatterbox &&
-                      multilingual &&
+                      (multilingual || nativeRefusesSingleSequenceChatterbox) &&
                       sequences < 2);
               if (status != 0 || !refused) return status;
               // The native probe keeps the type of a refused context and
