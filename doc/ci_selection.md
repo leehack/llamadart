@@ -259,9 +259,11 @@ file counts as the median suite until the weights are refreshed
 (`doc/testing_matrix.md`, "Test timing and shards"). Windows keeps tooling and
 runtime suites in separate processes: a tooling suite's `dart run` child cannot
 replace `.dart_tool/lib` DLLs a native suite in the same process holds open.
-Stale weights only unbalance shards; they cannot drop or repeat a file. A shard
-count is the length of its matrix, which `ci_workflow_selection_test.dart`
-checks against the selector call. VM shards keep `-j 1 --exclude-tags
+Stale weights only unbalance shards; they cannot drop or repeat a file.
+A suite deletion can leave its weight in place until the timing source is
+refreshed with reports that omit the suite. A shard count is the length of its
+matrix, which `ci_workflow_selection_test.dart` checks against the selector call.
+VM shards keep `-j 1 --exclude-tags
 local-only` and their own LiteRT-LM temp canary.
 Each Linux VM shard has a 45-minute timeout with coverage and 30 minutes otherwise.
 Coverage is collected after merge only: it doubles the Linux VM time. The

@@ -1,3 +1,5 @@
+import 'manifest.dart';
+
 /// Runtime lock for new builds of the legacy dispatch-probe profiles.
 const npuRuntimeTag = '0.17.0-6';
 const npuLiteRtRevision = '9fe5be45564c868408e6514c8aabb83e211a0911';
@@ -14,7 +16,9 @@ String npuEvidenceKind(Map target) {
   return switch (target['evidence']) {
     dispatchProbe => dispatchProbe,
     placementAbi1 => placementAbi1,
-    _ => throw const FormatException('Unknown NPU evidence kind'),
+    _ => throw const ValidationProfileException(
+      'Unknown NPU npu_target.evidence',
+    ),
   };
 }
 
@@ -23,7 +27,7 @@ String npuModelDelivery(Map target) {
   return switch (target['model_delivery']) {
     apkAsset => apkAsset,
     appPrivateStage => appPrivateStage,
-    _ => throw const FormatException('Unknown NPU model delivery'),
+    _ => throw const ValidationProfileException('Unknown NPU model delivery'),
   };
 }
 
@@ -39,8 +43,8 @@ Map _placementKitLock(Map target) {
       ).hasMatch(lock['dispatch_source_sha256'] as String) ||
       lock['dispatch_source_bytes'] is! int ||
       (lock['dispatch_source_bytes'] as int) < 1) {
-    throw const FormatException(
-      'placement_abi_1 requires a valid NPU kit_lock',
+    throw const ValidationProfileException(
+      'placement_abi_1 requires a valid npu_target.kit_lock',
     );
   }
   return lock;

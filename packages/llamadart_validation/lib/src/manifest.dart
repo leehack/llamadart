@@ -34,31 +34,40 @@ Object? freezeJson(Object? value) => value is Map
 String jsonHash(Object? value) =>
     sha256.convert(utf8.encode(canonicalJson(value))).toString();
 
+/// A profile rejection whose [message] names the offending field but never
+/// carries a profile-supplied value, so reports may surface it verbatim.
+class ValidationProfileException extends FormatException {
+  /// Creates a rejection; [message] must not interpolate profile values.
+  const ValidationProfileException(super.message);
+}
+
 /// Locked model and inference selection shared by every host adapter.
 class ValidationProfile {
   /// Validates an immutable model/profile manifest before use.
   ValidationProfile.fromJson(Map<String, dynamic> input)
     : data = freezeJson(jsonDecode(jsonEncode(input))) as Map<String, dynamic> {
     if (data['schema_version'] != 1) {
-      throw const FormatException('Unsupported validation schema_version');
+      throw const ValidationProfileException(
+        'Unsupported validation schema_version',
+      );
     }
     if (!RegExp(r'^[a-z][a-z0-9-]{0,63}$').hasMatch(id)) {
-      throw const FormatException('Invalid profile id');
+      throw const ValidationProfileException('Invalid profile id');
     }
     if (!const ['gguf', 'litert'].contains(runtime)) {
-      throw const FormatException('runtime must be gguf or litert');
+      throw const ValidationProfileException('runtime must be gguf or litert');
     }
     final validBackends = runtime == 'litert'
         ? ['cpu', 'gpu', 'npu', 'auto']
         : [...GpuBackend.values.map((value) => value.name), 'webgpu'];
     if (!validBackends.contains(backend)) {
-      throw FormatException('Invalid $runtime backend: $backend');
+      throw ValidationProfileException('Invalid $runtime backend');
     }
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(modelHash) ||
         !RegExp(
           r'^[0-9a-f]{40}$',
         ).hasMatch(model['revision'] as String? ?? '')) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Model requires SHA256 and immutable revision',
       );
     }
@@ -67,12 +76,16 @@ class ValidationProfile {
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         !uri.path.contains('/${model['revision']}/')) {
-      throw const FormatException('Use a public, immutable HTTPS model URL');
+      throw const ValidationProfileException(
+        'Use a public, immutable HTTPS model URL',
+      );
     }
     if (!filename.endsWith(runtime == 'gguf' ? '.gguf' : '.litertlm') ||
         !RegExp(r'^[a-zA-Z0-9_.-]+$').hasMatch(filename) ||
         (model['bytes'] as int) <= 0) {
-      throw const FormatException('Invalid model filename, format or size');
+      throw const ValidationProfileException(
+        'Invalid model filename, format or size',
+      );
     }
     if (!const [
       'raw',
@@ -80,7 +93,7 @@ class ValidationProfile {
       'decision',
       'embedding',
     ].contains(model['kind'])) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Model kind must be raw, chat, decision or embedding',
       );
     }
@@ -91,7 +104,7 @@ class ValidationProfile {
                 data.containsKey('fixtures') ||
                 data['history_controls'] == true ||
                 data['execution_path'] == 'native_c_api'))) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'A decision model needs a decision head lock and a quick public GGUF '
         'profile without fixture overrides',
       );
@@ -103,7 +116,7 @@ class ValidationProfile {
           !_isArtifact(decision['head'], '.safetensors') ||
           (decision.containsKey('config') &&
               !_isArtifact(decision['config'], '.json'))) {
-        throw const FormatException(
+        throw const ValidationProfileException(
           'Decision head and config need immutable HTTPS locks',
         );
       }
@@ -118,7 +131,7 @@ class ValidationProfile {
                 nativeReference ||
                 contextSize != 2048 ||
                 threads != 4))) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Embedding pack requires a quick native CPU/Metal GGUF profile, context 2048, four threads and no overrides',
       );
     }
@@ -130,7 +143,7 @@ class ValidationProfile {
           embedding['case_timeout_ms'] != 300000 ||
           !_isArtifact(embedding['projector'], '.gguf') ||
           embedding['projector']['revision'] != model['revision']) {
-        throw const FormatException(
+        throw const ValidationProfileException(
           'Embedding pack requires a matching immutable GGUF projector lock and case_timeout_ms 300000',
         );
       }
@@ -141,7 +154,9 @@ class ValidationProfile {
         maxTokens > 512 ||
         threads < 1 ||
         threads > 32) {
-      throw const FormatException('Profile exceeds bounded core limits');
+      throw const ValidationProfileException(
+        'Profile exceeds bounded core limits',
+      );
     }
     final reloadTimeout = data['engine_create_case_timeout_ms'];
     if (data.containsKey('engine_create_case_timeout_ms') &&
@@ -150,13 +165,13 @@ class ValidationProfile {
             reloadTimeout > 180000 ||
             runtime != 'litert' ||
             (backend != 'gpu' && backend != 'cpu'))) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'engine_create_case_timeout_ms requires a LiteRT CPU or GPU profile and an '
         'integer from 60000 to 180000',
       );
     }
     if (!const ['quick', 'focused', 'release'].contains(selection)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'selection must be quick, focused or release',
       );
     }
@@ -166,7 +181,7 @@ class ValidationProfile {
         focus.toSet().length != focus.length ||
         (selection != 'focused' && data.containsKey('focus_features')) ||
         (selection == 'focused') != focus.isNotEmpty) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Only focused selection requires a nonempty unique focus_features list '
         'of catalog feature IDs',
       );
@@ -180,7 +195,7 @@ class ValidationProfile {
                 nativeReference ||
                 !_isArtifact(data['projector'], '.gguf') ||
                 data['projector']['revision'] != model['revision']))) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Chat media needs a native CPU/Metal GGUF chat profile with a matching '
         'immutable projector lock and the tool_result_media or multimodal_chat focus',
       );
@@ -192,7 +207,7 @@ class ValidationProfile {
             maxTokens != 24 ||
             threads != 4 ||
             enableThinking)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Multimodal chat needs a dedicated CPU profile with context 4096, '
         '24 output tokens, four threads and thinking disabled',
       );
@@ -232,16 +247,16 @@ class ValidationProfile {
                         validationFixtures[entry.key]![field.key] is! String,
                   ),
             ))) {
-      throw const FormatException('Invalid core fixture override');
+      throw const ValidationProfileException('Invalid core fixture override');
     }
     for (final key in ['enable_thinking', 'history_controls']) {
       if (data.containsKey(key) && data[key] is! bool) {
-        throw FormatException('$key must be a boolean');
+        throw ValidationProfileException('$key must be a boolean');
       }
     }
     if (data['history_controls'] == true &&
         (runtime != 'litert' || backend != 'cpu' || !isChat)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Optional history controls require a LiteRT CPU chat profile',
       );
     }
@@ -250,7 +265,7 @@ class ValidationProfile {
           'native_c_api',
         ].contains(data['execution_path'] ?? 'public_api') ||
         (nativeReference && backend != 'npu')) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Native C API controls require an explicit NPU profile',
       );
     }
@@ -259,12 +274,14 @@ class ValidationProfile {
       if (npuEvidence == npu_policy.placementAbi1) {
         npu_policy.npuLockedRuntimeTag(data['npu_target'] as Map);
         if (nativeReference) {
-          throw const FormatException('placement_abi_1 requires public_api');
+          throw const ValidationProfileException(
+            'placement_abi_1 requires public_api',
+          );
         }
       }
     }
     if (nativeReference && !enableThinking) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Native C API controls currently require thinking enabled',
       );
     }
@@ -559,14 +576,14 @@ class ValidationProfile {
   Map<String, dynamic> catalogForVersion(int version) {
     validationCase('C11.batching', catalogVersion: version);
     if ((isDecision || isEmbedding) && version < 5) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Decision and embedding cases require catalog version 5 or newer',
       );
     }
     if (version == 1 &&
         (focusFeatures.contains('batching') ||
             (data['fixtures'] as Map?)?.containsKey('batching') == true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Batching selection requires catalog version 2',
       );
     }
@@ -579,42 +596,44 @@ class ValidationProfile {
     }
     if (version < 22 &&
         overrides?.containsKey('sampler_control_discrimination') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Sampler control discrimination fixture requires catalog 22',
       );
     }
     if (version < 21 &&
         overrides?.containsKey('dry_breaker_discrimination') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'DRY breaker discrimination fixture requires catalog 21',
       );
     }
     if (version < 20 &&
         overrides?.containsKey('mirostat_v1_sampling') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Mirostat v1 sampling fixture requires catalog 20',
       );
     }
     if (version < 19 && overrides?.containsKey('sampler_variants') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Sampler variant fixtures require catalog 19',
       );
     }
     if (version < 18 &&
         overrides?.containsKey('extended_sampler_controls') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Extended sampler fixtures require catalog 18',
       );
     }
     if (version < 16 &&
         (overrides?.containsKey('native_sampler_tokens') == true ||
             overrides?.containsKey('generated_token_logprobs') == true)) {
-      throw const FormatException('Sampler token fixtures require catalog 16');
+      throw const ValidationProfileException(
+        'Sampler token fixtures require catalog 16',
+      );
     }
     if (version < 17 &&
         (isMultimodalChat ||
             overrides?.containsKey('multimodal_chat') == true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Multimodal chat selection or fixture requires catalog version 17',
       );
     }
@@ -622,7 +641,7 @@ class ValidationProfile {
         (focusFeatures.contains('sampler_controls') ||
             (data['fixtures'] as Map?)?.containsKey('sampler_controls') ==
                 true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Sampler-control selection or fixture requires catalog version 15',
       );
     }
@@ -630,7 +649,7 @@ class ValidationProfile {
         (focusFeatures.contains('next_token_scoring') ||
             (data['fixtures'] as Map?)?.containsKey('next_token_scoring') ==
                 true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Next-token scoring selection or fixture requires catalog version 13',
       );
     }
@@ -638,7 +657,7 @@ class ValidationProfile {
         (focusFeatures.contains('tool_result_media') ||
             (data['fixtures'] as Map?)?.containsKey('tool_result_media') ==
                 true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Tool-result media selection or fixture requires catalog version 12',
       );
     }
@@ -646,31 +665,31 @@ class ValidationProfile {
         (focusFeatures.contains('state_persistence') ||
             (data['fixtures'] as Map?)?.containsKey('state_persistence') ==
                 true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'State selection or fixture requires catalog version 11',
       );
     }
     if (version < 9 &&
         (focusFeatures.contains('tokenization') ||
             (data['fixtures'] as Map?)?.containsKey('tokenization') == true)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Tokenization selection or fixture requires catalog version 9',
       );
     }
     if (version < 8 && focusFeatures.any(catalogEightFeatures.contains)) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Structured-output selection requires catalog version 8',
       );
     }
     if (version < 6 &&
         (data['fixtures'] as Map?)?.containsKey('inflight') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'In-flight fixture requires catalog version 6',
       );
     }
     if (version < 5 &&
         (data['fixtures'] as Map?)?.containsKey('invalid_grammar') == true) {
-      throw const FormatException(
+      throw const ValidationProfileException(
         'Invalid grammar fixture requires catalog version 5',
       );
     }

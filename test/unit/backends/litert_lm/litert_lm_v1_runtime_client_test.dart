@@ -611,6 +611,48 @@ void main() {
       );
     },
   );
+  Future<void> completeTurn(LiteRtLmV1RuntimeClient adapter) async {
+    final output = adapter
+        .generateMessageJson('{"role":"user","content":"first"}')
+        .toList();
+    emit('{"role":"assistant","content":"ok"}', finalChunk: true);
+    await output;
+    expect(adapter.lastTurnUsage, isNotNull);
+  }
+
+  test('a new turn clears the previous turn usage', () async {
+    final adapter = client();
+    await initialize(adapter);
+    adapter.createConversation();
+    await completeTurn(adapter);
+
+    final failed = adapter
+        .generateMessageJson('{"role":"user","content":"second"}')
+        .toList();
+    expect(adapter.lastTurnUsage, isNull);
+    emit(null, finalChunk: true, reason: 5);
+    await expectLater(failed, throwsA(isA<LlamaModelException>()));
+    expect(adapter.lastTurnUsage, isNull);
+
+    adapter.createConversation();
+    await completeTurn(adapter);
+    expect(
+      () => adapter.generateMessageJson('not-json'),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+    expect(adapter.lastTurnUsage, isNull);
+  });
+
+  test('a new conversation clears the previous turn usage', () async {
+    final adapter = client();
+    await initialize(adapter);
+    adapter.createConversation();
+    await completeTurn(adapter);
+
+    adapter.createConversation();
+
+    expect(adapter.lastTurnUsage, isNull);
+  });
   test('a cancelled turn with lost copies reports no counters', () async {
     final adapter = client();
     await initialize(adapter);
