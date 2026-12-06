@@ -478,6 +478,7 @@ void main() {
         contains('https://github.com/leehack/llamadart/issues/2613'),
         contains('https://github.com/leehack/llamadart/issues/2647'),
         contains('LiteRT-LM Web uses filename matching only'),
+        contains('is refused by these profiles'),
         contains('litert_lm_renamed_gemma4_e2e_test.dart'),
       ),
     );

@@ -775,7 +775,7 @@ void main() {
         for (var i = 0; i < count; i++) {
           final problems = problemsAfter(profile, (events) {
             final trial = (caseRecord(events, id)['trials'] as List)[i] as Map;
-            trial['unvalidated'] = trial.remove('finish_reason');
+            trial['unvalidated'] = trial.remove('chat_template_sha256');
           });
           expect(problems, contains('$_message: $id'), reason: '$id $i');
         }
