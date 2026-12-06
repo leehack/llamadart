@@ -111,6 +111,26 @@ void main() {
     expect(mirror.getField(#setCancelFlag).reflectee, isNull);
   });
 
+  test('the context-aware probe export is optional', () {
+    final requested = <String>[];
+    final api = _load((name) {
+      requested.add(name);
+      if (name == 'llama_dart_tts_get_info_for_context') {
+        throw ArgumentError('optional export absent');
+      }
+      return version.nativeFunction;
+    });
+    expect(api, isNotNull);
+    expect(requested, contains('llama_dart_tts_get_info_for_context'));
+    expect(reflect(api).getField(#getInfoForContext).reflectee, isNull);
+    expect(reflect(api).getField(#hasModelTypeOptIn).reflectee, isTrue);
+  });
+
+  test('the context-aware probe export is bound when present', () {
+    final api = _load((_) => version.nativeFunction);
+    expect(reflect(api).getField(#getInfoForContext).reflectee, isNotNull);
+  });
+
   test('the streaming export is optional', () {
     final api = _load((name) {
       if (name == 'llama_dart_tts_start_streaming') {

@@ -24,6 +24,10 @@ class _TtsApi {
   final _TtsInitExtDart? initExt;
   final _TtsStartWithVoiceDart? startWithVoice;
 
+  // Context-aware capability probe (llamadart-native v1.1.1-1). Older wrappers
+  // lack it and the core checks the context itself.
+  final _TtsGetInfoForContextDart? getInfoForContext;
+
   // Streamed PCM (llamadart-native v1.0.0-1). Older wrappers lack it; the
   // per-model capability bit then does not matter.
   final _TtsStartStreamingDart? startStreaming;
@@ -52,6 +56,7 @@ class _TtsApi {
     required this.getInfoExt,
     required this.initExt,
     required this.startWithVoice,
+    required this.getInfoForContext,
     required this.startStreaming,
     required this.getVoiceCount,
     required this.getVoiceName,
@@ -141,6 +146,11 @@ class _TtsApi {
             ? symbol('llama_dart_tts_start_with_voice')
                   .cast<NativeFunction<_TtsStartWithVoiceNative>>()
                   .asFunction<_TtsStartWithVoiceDart>()
+            : null,
+        getInfoForContext: has('llama_dart_tts_get_info_for_context')
+            ? symbol('llama_dart_tts_get_info_for_context')
+                  .cast<NativeFunction<_TtsGetInfoForContextNative>>()
+                  .asFunction<_TtsGetInfoForContextDart>()
             : null,
         startStreaming: has('llama_dart_tts_start_streaming')
             ? symbol('llama_dart_tts_start_streaming')

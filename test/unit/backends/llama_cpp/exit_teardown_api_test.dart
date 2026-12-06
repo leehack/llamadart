@@ -1113,6 +1113,77 @@ void main() {
   });
 
   for (final isWindows in [false, true]) {
+    test('ttsGetInfoForContext refuses free-only objects before the probe and '
+        'marks its objects free-only after a caught exception (Windows rule: '
+        '$isWindows)', () {
+      final exports = _RecordingExports();
+      addTearDown(exports.close);
+      final barrier = FakeNativeBarrier();
+      addTearDown(barrier.clear);
+      final calls = LlamaCppObjectCalls.tracked(
+        ExitTeardownApi.tryResolve(isWindows: false, symbol: exports.symbol)!,
+        barrier: barrier.api,
+        isWindows: isWindows,
+      );
+      final model = Pointer<llama_model>.fromAddress(0x6010);
+      final context = Pointer<llama_context>.fromAddress(0x6020);
+      final projector = Pointer<mtmd_context>.fromAddress(0x6030);
+      final info = calloc<llama_dart_tts_info>();
+      addTearDown(() => calloc.free(info));
+      var probes = 0;
+      var status = llama_dart_tts_status.LLAMA_DART_TTS_STATUS_OK.value;
+      int probe() => calls.ttsGetInfoForContext(
+        context: context,
+        model: model,
+        projector: projector,
+        acceptedModelTypes: 0x3e,
+        outInfo: info,
+        getInfo: (c, p, mask, out) {
+          probes++;
+          expect((c, p, mask, out), (context, projector, 0x3e, info));
+          return status;
+        },
+      );
+
+      expect(probe(), status);
+      status = llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UPSTREAM_ERROR.value;
+      expect(probe(), status, reason: 'no caught exception');
+      calls.failures.ensureUsable(context, 'context');
+
+      barrier.catchException('tts boom');
+      expect(
+        probe,
+        throwsA(
+          isA<LlamaTextToSpeechException>().having(
+            (e) => e.message,
+            'message',
+            contains('llama_dart_tts_get_info_for_context'),
+          ),
+        ),
+      );
+      barrier.clear();
+      final unusable = throwsA(isA<LlamaStateException>());
+      expect(() => calls.failures.ensureUsable(context, 'context'), unusable);
+      expect(
+        () => calls.failures.ensureUsable(projector, 'projector'),
+        unusable,
+      );
+      if (isWindows) {
+        expect(() => calls.failures.ensureUsable(model, 'model'), unusable);
+      } else {
+        calls.failures.ensureUsable(model, 'model');
+      }
+
+      expect(probe, unusable);
+      expect(probes, 3);
+
+      calls.failures.forget(context);
+      calls.failures.forget(projector);
+      calls.failures.forget(model);
+    });
+  }
+
+  for (final isWindows in [false, true]) {
     test(
       'asrStreamInit holds at session stage and UPSTREAM_ERROR marks objects free-only (Windows rule: $isWindows)',
       () {
