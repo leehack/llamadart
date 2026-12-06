@@ -32,8 +32,19 @@ const _legacyAttributes = """
 """;
 
 class _Repo {
-  _Repo({bool activated = true}) {
-    git(['init', '-q', '-b', 'main']);
+  _Repo.seed({bool activated = true}) : root = _directory() {
+    final template = root.createTempSync('empty-template-');
+    try {
+      git(['init', '-q', '-b', 'main', '--template=${template.path}']);
+    } finally {
+      template.deleteSync();
+    }
+    file('.git/config').writeAsStringSync('''
+[core]
+  fsync = none
+[gc]
+  auto = 0
+''', mode: FileMode.append);
     base = commit({
       _root: '# Releases\n\n$_published',
       _docs: _published,
@@ -52,7 +63,33 @@ class _Repo {
     }
   }
 
-  final root = Directory.systemTemp.createTempSync('clact2-policy-');
+  _Repo.copyFrom(_Repo seed) : root = _directory(), base = seed.base {
+    for (final entry in seed.root.listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      final destination =
+          '${root.path}${entry.path.substring(seed.root.path.length)}';
+      switch (entry) {
+        case Directory():
+          Directory(destination).createSync(recursive: true);
+        case File():
+          File(destination).parent.createSync(recursive: true);
+          entry.copySync(destination);
+        default:
+          throw StateError('Unexpected fixture entry: ${entry.path}');
+      }
+    }
+  }
+
+  static Directory _directory() {
+    final directory = Directory.systemTemp.createTempSync('clact2-policy-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    return directory;
+  }
+
+  static final _commitSha = RegExp(r'^[0-9a-f]{40}$');
+  final Directory root;
   late String base;
 
   String git(List<String> args) {
@@ -73,6 +110,15 @@ class _Repo {
 
   File file(String name) => File('${root.path}/$name');
 
+  String _readHeadSha() {
+    var head = file('.git/HEAD').readAsStringSync().trim();
+    if (head.startsWith('ref: ')) {
+      final ref = file('.git/${head.substring(5)}');
+      if (ref.existsSync()) head = ref.readAsStringSync().trim();
+    }
+    return _commitSha.hasMatch(head) ? head : git(['rev-parse', 'HEAD']);
+  }
+
   String commit(Map<String, String> changes) {
     for (final entry in changes.entries) {
       file(entry.key)
@@ -81,7 +127,7 @@ class _Repo {
     }
     git(['add', '-A']);
     git(['commit', '-qm', 'Fixture', '--allow-empty']);
-    return git(['rev-parse', 'HEAD']);
+    return _readHeadSha();
   }
 
   String prep({
@@ -185,6 +231,7 @@ class _RecoveryFixture {
   late final String before;
   late final String prep;
   String get path => 'tool/release/recoveries/$prep.json';
+  final _proposedMerges = <(String, String), String>{};
 
   void tag(String name, String sha) {
     repo.git([
@@ -273,16 +320,19 @@ class _RecoveryFixture {
     baseRef: baseRef,
     proposedMerge:
         proposedMerge ??
-        repo.git([
-          'commit-tree',
-          '$head^{tree}',
-          '-p',
-          eventBase ?? repo.base,
-          '-p',
-          head,
-          '-m',
-          'Proposed recovery',
-        ]),
+        _proposedMerges.putIfAbsent(
+          (head, eventBase ?? repo.base),
+          () => repo.git([
+            'commit-tree',
+            '$head^{tree}',
+            '-p',
+            eventBase ?? repo.base,
+            '-p',
+            head,
+            '-m',
+            'Proposed recovery',
+          ]),
+        ),
     lookup: (endpoint, {required paginate}) async {
       if (endpoint == 'repos/$_repoName/pulls/42') {
         expect(paginate, isFalse);
@@ -320,8 +370,27 @@ class _RecoveryFixture {
 
 void main() {
   late _Repo repo;
-  setUp(() => repo = _Repo());
-  tearDown(() => repo.root.deleteSync(recursive: true));
+  late _Repo seed;
+
+  setUpAll(() {
+    seed = _Repo.seed();
+    final seedRefs = seed.git(['show-ref', '--head']);
+    addTearDown(() {
+      expect(seed.git(['show-ref', '--head']), seedRefs, reason: 'Seed refs');
+      expect(
+        seed.git(['status', '--porcelain']),
+        isEmpty,
+        reason: 'Seed status',
+      );
+    });
+    final probe = _Repo.copyFrom(seed);
+    expect(probe._readHeadSha(), probe.git(['rev-parse', 'HEAD']));
+    probe.git(['pack-refs', '--all']);
+    expect(probe._readHeadSha(), probe.git(['rev-parse', 'HEAD']));
+    probe.git(['checkout', '--detach', 'HEAD']);
+    expect(probe._readHeadSha(), probe.git(['rev-parse', 'HEAD']));
+  });
+  setUp(() => repo = _Repo.copyFrom(seed));
 
   test(
     'an exact unpublished prep recovery preserves ordinary main work',
@@ -435,7 +504,18 @@ void main() {
     };
     expect(await fixture.check(fixture.recovery()), isEmpty);
     for (final entry in variants.entries) {
-      final head = fixture.recovery(recordContents: entry.value);
+      repo.file(fixture.path).writeAsStringSync(entry.value);
+      repo.git(['add', '--', fixture.path]);
+      // Each candidate must introduce the record and reverse the prep
+      // relative to the original event base.
+      final head = repo.git([
+        'commit-tree',
+        repo.git(['write-tree']),
+        '-p',
+        repo.base,
+        '-m',
+        'Fixture',
+      ]);
       expect(await fixture.check(head), [
         contains('Invalid canonical'),
       ], reason: entry.key);
@@ -1216,8 +1296,7 @@ void main() {
   );
 
   test('event accepts exactly one migration against its pinned main', () async {
-    final legacy = _Repo(activated: false);
-    addTearDown(() => legacy.root.deleteSync(recursive: true));
+    final legacy = _Repo.seed(activated: false);
     final expected = {
       _root: '# Releases\n\n$_published',
       _docs: 'This page keeps the current and previous minor.\n\n$_published',
