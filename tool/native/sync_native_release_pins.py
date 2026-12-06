@@ -990,28 +990,27 @@ def main() -> int:
             )
             pending_writes[llama_cpp_package_swift_path] = swift_text
             package_root = companion_package_root(llama_cpp_package_swift_path)
-            bump_companion = (
-                args.bump_companion_versions and swift_text != original_swift_text
+            next_companion_version = (
+                next_tagged_companion_patch(repo_root, package_root)
+                if swift_text != original_swift_text
+                else None
             )
             companion_version = update_companion_package_metadata(
                 pending_writes,
                 package_root,
                 args.llamadart_native_repo,
                 resolved_llama_cpp_tag,
-                bump_version=bump_companion,
+                bump_version=(
+                    args.bump_companion_versions and next_companion_version is not None
+                ),
+                next_version=next_companion_version,
             )
             project_doc_dependency_versions[package_root.name] = companion_version
-            if swift_text != original_swift_text:
+            if next_companion_version is not None:
                 pins_text = replace_one(
                     pins_text,
                     r"const llamaCppAppleCompanionVersion = '[^']+';",
-                    "const llamaCppAppleCompanionVersion = '"
-                    + (
-                        companion_version
-                        if bump_companion
-                        else bump_patch_version(companion_version)
-                    )
-                    + "';",
+                    f"const llamaCppAppleCompanionVersion = '{next_companion_version}';",
                     "native pins Apple llama.cpp companion version",
                 )
         update_llama_cpp_project_docs(
@@ -3509,9 +3508,14 @@ def refresh_llama_cpp_apple_checksum(source: str, tag: str, checksum: str) -> st
             raise ReleaseError("Same-tag Apple llama.cpp checksum changed; requalify the contract")
         return source
     checksums[tag] = checksum
-    rendered = "\n" + "".join(
-        f"  '{key}':\n      '{value}',\n" for key, value in checksums.items()
-    )
+    lines = [""]
+    for key, value in checksums.items():
+        entry = f"  '{key}': '{value}',"
+        if len(entry) <= 80:
+            lines.append(entry)
+        else:
+            lines.extend((f"  '{key}':", f"      '{value}',"))
+    rendered = "\n".join(lines) + "\n"
     return source[:match.start(1)] + rendered + source[match.end(1):]
 
 
@@ -4756,6 +4760,7 @@ def update_companion_package_metadata(
     tag: str,
     *,
     bump_version: bool,
+    next_version: str | None = None,
 ) -> str:
     pubspec_path = package_root / "pubspec.yaml"
     readme_path = package_root / "README.md"
@@ -4769,13 +4774,14 @@ def update_companion_package_metadata(
 
     pubspec_text = pubspec_path.read_text(encoding="utf-8")
     current_version = companion_pubspec_version(pubspec_text, pubspec_path)
-    next_version = (
-        bump_patch_version(current_version) if bump_version else current_version
+    version = (
+        (next_version or bump_patch_version(current_version))
+        if bump_version else current_version
     )
     if bump_version:
         pending_writes[pubspec_path] = replace_pubspec_version(
             pubspec_text,
-            next_version,
+            version,
             pubspec_path,
         )
 
@@ -4789,7 +4795,7 @@ def update_companion_package_metadata(
     readme_text = replace_readme_dependency_version(
         readme_text,
         package_root.name,
-        next_version,
+        version,
     )
     pending_writes[readme_path] = readme_text
 
@@ -4797,7 +4803,7 @@ def update_companion_package_metadata(
         changelog_text = changelog_path.read_text(encoding="utf-8")
         pending_writes[changelog_path] = prepend_companion_changelog_release(
             changelog_text,
-            next_version,
+            version,
             f"- Updated Apple SwiftPM native pin to `{repo}@{tag}`.",
             repo,
         )
@@ -4809,7 +4815,7 @@ def update_companion_package_metadata(
             repo,
         )
 
-    return next_version
+    return version
 
 
 def update_llama_cpp_project_docs(
@@ -4921,6 +4927,33 @@ def companion_pubspec_version(pubspec_text: str, pubspec_path: Path) -> str:
 def bump_patch_version(version: str) -> str:
     major, minor, patch = version.split(".")
     return f"{major}.{minor}.{int(patch) + 1}"
+
+
+def next_tagged_companion_patch(repo_root: Path, package_root: Path) -> str:
+    pubspec = package_root / "pubspec.yaml"
+    if not pubspec.exists():
+        raise ReleaseError(f"Missing companion package pubspec {pubspec}")
+    version = companion_pubspec_version(pubspec.read_text(encoding="utf-8"), pubspec)
+    series, patch = version.rsplit(".", 1)
+    prefix = f"{package_root.name}-v{series}."
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo_root), "tag", "--list", f"{prefix}*"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ReleaseError(
+            f"Could not list {package_root.name} release tags; fetch the full tag history"
+        ) from error
+    published_patch = re.compile(re.escape(prefix) + r"(0|[1-9][0-9]*)")
+    latest = int(patch)
+    for tag in result.stdout.splitlines():
+        match = published_patch.fullmatch(tag)
+        if match:
+            latest = max(latest, int(match.group(1)))
+    return f"{series}.{latest + 1}"
 
 
 def replace_pubspec_version(

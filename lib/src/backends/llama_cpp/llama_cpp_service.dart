@@ -4565,10 +4565,12 @@ class LlamaCppService {
       vocabSize: 0,
       suppressedTokens: const <int>[],
     );
+    final contextPointer = Pointer<llama_context>.fromAddress(contextAddress);
     final ctxWrapper = _LlamaContextWrapper(
-      Pointer<llama_context>.fromAddress(contextAddress),
+      contextPointer,
       modelWrapper,
       calls,
+      sequenceCapacity: calls.contextSequenceCapacity(contextPointer),
     );
     _models[modelHandle] = modelWrapper;
     _contexts[contextHandle] = ctxWrapper;
@@ -5227,9 +5229,10 @@ class LlamaCppService {
       throw Exception("Failed to create context");
     }
 
+    final sequenceCapacity = _calls.contextSequenceCapacity(ctxPtr);
     if (parallelGenerationSlots > 1 &&
         (llama_n_seq_max(ctxPtr) < parallelGenerationSlots ||
-            _calls.contextSequenceCapacity(ctxPtr) >= llama_n_ctx(ctxPtr) ||
+            sequenceCapacity >= llama_n_ctx(ctxPtr) ||
             llama_n_batch(ctxPtr) < parallelGenerationSlots)) {
       IsolateShutdownReleases.current.release(ctxPtr);
       _calls.freeContext(ctxPtr);
@@ -5244,6 +5247,7 @@ class LlamaCppService {
       ctxPtr,
       model,
       _calls,
+      sequenceCapacity: sequenceCapacity,
       parallelGenerationSlots: parallelGenerationSlots,
       qwen35VulkanRestricted: qwen35VulkanRestricted,
       promptMicroBatchLimit:
@@ -11573,12 +11577,10 @@ class LlamaCppService {
     return GpuBackend.auto;
   }
 
-  /// Returns the per-sequence context capacity for [contextHandle].
-  int getContextSize(int contextHandle) {
-    final ctx = _contexts[contextHandle];
-    if (ctx == null) return 0;
-    return _calls.contextSequenceCapacity(ctx.pointer);
-  }
+  /// Returns the per-sequence context capacity for [contextHandle], also
+  /// after a llama.cpp exception leaves the context unusable.
+  int getContextSize(int contextHandle) =>
+      _contexts[contextHandle]?.sequenceCapacity ?? 0;
 
   /// Token counts of the last generation on [contextHandle], or null when
   /// no such context exists.
@@ -13496,6 +13498,10 @@ class _LlamaContextWrapper {
   // ignore: unused_field
   final _LlamaModelWrapper? _modelKeepAlive;
   final List<_LlamaSequenceState> _sequences;
+
+  /// Per-sequence capacity read at creation, so it stays readable after a
+  /// llama.cpp exception makes the context unusable.
+  final int sequenceCapacity;
   _SequenceScheduler? scheduler;
 
   _LlamaSequenceState get primarySequence => _sequences.first;
@@ -13545,6 +13551,7 @@ class _LlamaContextWrapper {
     this.pointer,
     this._modelKeepAlive,
     this._calls, {
+    required this.sequenceCapacity,
     this.promptMicroBatchLimit,
     this.qwen35VulkanRestricted = false,
     int parallelGenerationSlots = 1,

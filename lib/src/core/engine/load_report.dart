@@ -79,6 +79,10 @@ final class LlamaLoadReport {
   final int gpuLayers;
 
   /// The context size in tokens, or null when unavailable.
+  ///
+  /// A llama.cpp context partitioned by sequence (`ModelParams.kvUnified:
+  /// false` with `ModelParams.maxParallelSequences` above 1) reports the
+  /// per-sequence capacity, not the total KV cache size.
   final int? contextSize;
 
   /// The applied generation thread count, or null when the runtime chose it
