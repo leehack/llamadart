@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:meta/meta.dart';
+
 import '../exceptions.dart';
 import '../grammar/tool_grammar_generator.dart' as grammar;
 import '../llama_logger.dart';
@@ -333,6 +335,12 @@ class ChatTemplateEngine {
               message.parts.any((part) => part is LlamaToolResultContent),
         );
 
+    // Unless the handler renders media itself, no template gets a media part:
+    // each becomes the media marker in the message text, as llama.cpp renders
+    // it. Templates that also read string content take it through
+    // renderWithMultimodalContent. Templates that read only typed parts (e.g.
+    // SmolVLM's `message['content'][0]['type']`) get it in a text part.
+    // Tool-result media are already marker text in their result.
     final handlesMultimodalRendering = handler.handlesMultimodalRendering;
     final hasMediaParts = effectiveMessages.any(
       (message) => message.parts.any(
@@ -345,6 +353,12 @@ class ChatTemplateEngine {
     if (hasMediaParts &&
         (handlesMultimodalRendering ||
             (caps.supportsTypedContent && caps.supportsStringContent))) {
+      LlamaLogger.instance.debug(
+        handlesMultimodalRendering
+            ? 'ChatTemplateEngine: Using the handler multimodal rendering'
+            : 'ChatTemplateEngine: Using multimodal content format '
+                  'for template that accesses content as list',
+      );
       var rendered = _renderTemplate(
         templateName,
         retryWithToolResultsAsUser: retryWithToolResultsAsUser,
@@ -714,7 +728,8 @@ class ChatTemplateEngine {
   /// opens the thought, before a `</seed:think>` in a reply that does not.
   ///
   /// Output that a PEG [parser] cannot parse, or that is nested too deeply to
-  /// parse, throws [LlamaInferenceException].
+  /// parse, throws [LlamaInferenceException]. A PEG format parsed without
+  /// [parser] throws [LlamaArgumentException].
   ///
   /// When [tools] has a `ToolDefinition.fromJsonSchema` tool, a final parse also
   /// throws [LlamaInferenceException] for a call to an undeclared name, for a
@@ -1428,3 +1443,22 @@ String renderPlainChatTemplatePrompt({
   mediaMarker: mediaMarker,
   plainTemplate: true,
 ).prompt;
+
+/// [ChatTemplateEngine]'s tool and response-format grammar step for a
+/// [result] that [handler] rendered.
+@visibleForTesting
+LlamaChatTemplateResult applyChatTemplateGrammar(
+  LlamaChatTemplateResult result, {
+  required ChatTemplateHandler handler,
+  List<ToolDefinition>? tools,
+  ToolChoice toolChoice = ToolChoice.auto,
+  Map<String, dynamic>? responseSchema,
+  bool enableThinking = true,
+}) => ChatTemplateEngine._applyGrammar(
+  result,
+  tools,
+  toolChoice,
+  responseSchema,
+  handler: handler,
+  enableThinking: enableThinking,
+);

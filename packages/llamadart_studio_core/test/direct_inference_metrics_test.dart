@@ -559,7 +559,12 @@ void main() {
         if (event is StudioTextDeltaEvent) port.cancelGeneration();
         return event;
       }).toList();
-      expect(_metrics(stopped).npuPlacementSummary, isNull);
+      final stoppedResult = stopped
+          .whereType<StudioTurnCompletedEvent>()
+          .single
+          .result;
+      expect(stoppedResult.transcript, isEmpty);
+      expect(stoppedResult.metrics.npuPlacementSummary, isNull);
 
       backend.npuTurn = null;
       await port.loadModel(
@@ -617,6 +622,64 @@ void main() {
       expect(legacy.generatedTokens, 2);
     },
   );
+
+  test('unknown serialized turn placement decodes to none', () {
+    final metrics = StudioTurnMetrics.fromJson(const {
+      'npuPlacementSummary': {
+        'compatibility': 'compatible',
+        'engine': 'admitted',
+        'turn': 'futurePlacement',
+      },
+    });
+
+    expect(metrics.npuPlacementSummary?.turn, LiteRtLmNpuTurnPlacement.none);
+  });
+
+  for (final pausePerf in [true, false]) {
+    test(
+      'Stop during ${pausePerf ? 'performance' : 'load-report'} diagnostics keeps the completed turn',
+      () async {
+        final backend = _LoadReportingBackend(evalMs: 800)
+          ..npuTurn = LiteRtLmNpuTurnPlacement.participated;
+        final (port, assets) = await createPort(backend);
+        await port.loadModel(assets: assets, settings: _settings, isWeb: false);
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        Future<void> pauseDiagnostics() {
+          entered.complete();
+          return release.future;
+        }
+
+        if (pausePerf) {
+          backend.onPostTurnPerf = pauseDiagnostics;
+        } else {
+          backend.onPostTurnProbe = pauseDiagnostics;
+        }
+
+        final events = port.streamTurn(greeting('')).toList();
+        try {
+          await entered.future.timeout(const Duration(seconds: 5));
+          port.cancelGeneration();
+        } finally {
+          release.complete();
+        }
+
+        final result = (await events)
+            .whereType<StudioTurnCompletedEvent>()
+            .single
+            .result;
+        expect(result.text, _answer.join());
+        expect(result.transcript, hasLength(1));
+        expect(result.transcript.single.role, StudioRole.assistant);
+        expect(result.transcript.single.text, _answer.join());
+        expect(
+          result.metrics.npuPlacementSummary?.turn,
+          LiteRtLmNpuTurnPlacement.participated,
+        );
+        expect(result.metrics.hasRuntimeTokenCount, isTrue);
+      },
+    );
+  }
 
   test(
     'refreshes the provisional load report when the first turn settles',
@@ -718,13 +781,19 @@ void main() {
     );
   }
 
-  test('LiteRT-LM keeps chunk metrics across tool rounds', () async {
-    final backend = _MetricsBackend(
+  test('LiteRT-LM persists final placement across tool rounds', () async {
+    final backend = _LoadReportingBackend(
+      evalMs: 800,
       outputs: [
         ['Inspecting files. ', '<|tool_call>call:read{}<tool_call|>'],
         _answer,
       ],
-    );
+    )..npuTurn = LiteRtLmNpuTurnPlacement.pending;
+    backend.onPostTurnProbe = () {
+      if (backend.runs == 2) {
+        backend.npuTurn = LiteRtLmNpuTurnPlacement.cpuFallback;
+      }
+    };
     final events = await runTurn(
       backend,
       tool: ToolDefinition(
@@ -737,6 +806,26 @@ void main() {
     expect(backend.runs, 2);
     expect(events.whereType<StudioToolInvocationEvent>(), hasLength(2));
     _expectChunkMetrics(events, 4);
+
+    final result = events.whereType<StudioTurnCompletedEvent>().single.result;
+    final now = DateTime.utc(2026);
+    final conversation = StudioConversation.create(id: 'tool-turn', now: now)
+        .appendChild(
+          parentId: null,
+          message: StudioMessage(
+            id: 'assistant',
+            role: StudioRole.assistant,
+            text: result.text,
+            metrics: result.metrics,
+            createdAt: now,
+          ),
+        );
+    const codec = StudioConversationCodec();
+    final restored = codec.decodeJson(codec.encodeJson(conversation));
+    expect(
+      restored.nodes.single.metrics!.npuPlacementSummary?.turn,
+      LiteRtLmNpuTurnPlacement.cpuFallback,
+    );
   });
 
   test('per-round usage does not certify a multi-round turn', () async {
@@ -928,8 +1017,11 @@ class _RecoveryBackend extends _MetricsBackend
 
 class _LoadReportingBackend extends _MetricsBackend
     implements BackendLoadReporting {
-  _LoadReportingBackend({this.failProbe = false})
-    : super(evalMs: null, outputs: List.filled(6, _answer));
+  _LoadReportingBackend({
+    this.failProbe = false,
+    super.evalMs = null,
+    List<List<String>>? outputs,
+  }) : super(outputs: outputs ?? List.filled(6, _answer));
 
   final bool failProbe;
   int probes = 0;
@@ -937,7 +1029,16 @@ class _LoadReportingBackend extends _MetricsBackend
   bool failGeneration = false;
   LiteRtLmNpuTurnPlacement? npuTurn;
   ComputeDevice? _requestedDevice;
-  void Function()? onPostTurnProbe;
+  FutureOr<void> Function()? onPostTurnPerf;
+  FutureOr<void> Function()? onPostTurnProbe;
+
+  @override
+  Future<BackendPerfContextData?> getPerformanceContext(
+    int contextHandle,
+  ) async {
+    if (runs > 0) await onPostTurnPerf?.call();
+    return super.getPerformanceContext(contextHandle);
+  }
 
   @override
   Future<int> modelLoad(String path, ModelParams params) {
@@ -968,7 +1069,7 @@ class _LoadReportingBackend extends _MetricsBackend
         ? ComputeDevice.npu
         : _requestedDevice ?? ComputeDevice.auto;
     final provisional = runs == 0;
-    if (!provisional) onPostTurnProbe?.call();
+    if (!provisional) await onPostTurnProbe?.call();
     if (requested != ComputeDevice.auto) {
       return LlamaLoadReport(
         runtime: runtime,

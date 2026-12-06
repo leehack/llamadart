@@ -29,6 +29,76 @@ const _cpu = ModelParams(
 );
 
 void main() {
+  test('partitioned KV splitting groups consecutive sequence IDs', () {
+    const cases = [
+      (
+        [1, 0],
+        [
+          [1],
+          [0],
+        ],
+      ),
+      (
+        [0, 1],
+        [
+          [0, 1],
+        ],
+      ),
+      (
+        [0, 2, 1],
+        [
+          [0, 1],
+          [2],
+        ],
+      ),
+      (
+        [0, 1, 2],
+        [
+          [0, 1, 2],
+        ],
+      ),
+      (
+        [1, 2],
+        [
+          [1, 2],
+        ],
+      ),
+      (
+        [0, 2],
+        [
+          [0],
+          [2],
+        ],
+      ),
+      (
+        [3, 2, 0],
+        [
+          [3],
+          [2],
+          [0],
+        ],
+      ),
+      (
+        [0, 2, 3],
+        [
+          [0],
+          [2, 3],
+        ],
+      ),
+    ];
+    for (final (rows, expected) in cases) {
+      expect(
+        _splitEqualSequential(rows, nUbatch: rows.length),
+        expected,
+        reason: 'decode rows $rows',
+      );
+    }
+  });
+
+  group('parallel scheduler', _testScheduler);
+}
+
+void _testScheduler() {
   late RecordingExitTeardown recorder;
   late FakeNativeBarrier barrier;
   late LlamaCppService service;
@@ -137,6 +207,32 @@ void main() {
       expect(recorder.decodedSequenceIds.last, [1]);
     },
   );
+
+  test('prefers an empty slot when no prompt prefix matches', () async {
+    final context = service.createParallelContext(model, _cpu, 2);
+    final worker = await _Worker.start(service);
+    final reuse = _greedy.copyWith(reusePromptPrefix: true, maxTokens: 1);
+    final warmPrompt = [1, 42, 43];
+    await worker
+        .generate(context, '', tokenIds: warmPrompt, params: reuse)
+        .done;
+    expect(recorder.decodedSequenceIds.first.first, 0);
+
+    final unrelatedStart = recorder.decodedSequenceIds.length;
+    await worker
+        .generate(context, '', tokenIds: [2, 70, 71], params: reuse)
+        .done;
+    expect(recorder.decodedSequenceIds[unrelatedStart].first, 1);
+
+    final next = worker.generate(
+      context,
+      '',
+      tokenIds: [...warmPrompt, 44],
+      params: reuse,
+    );
+    final result = await next.done;
+    expect(result.generationUsage!.cachedPromptTokens, warmPrompt.length);
+  });
 
   test(
     'reads log-probabilities from each sequence alongside its bytes',
@@ -750,10 +846,59 @@ void main() {
     }
   }
 
+  test('orders decode rows after the first of two slots finishes', () async {
+    final context = service.createParallelContext(model, _cpu, 2);
+    final config = recorder.contextConfigs.single;
+    expect(config.kvUnified, isFalse);
+    final serialContext = service.createContext(
+      model,
+      _cpu.copyWith(maxParallelSequences: 2, kvUnified: false),
+    );
+    final worker = await _Worker.start(service);
+    final bParams = _greedy.copyWith(maxTokens: 24);
+    final cParams = _greedy.copyWith(maxTokens: 16);
+    final serialB = worker.generate(
+      serialContext,
+      _prompts[1],
+      params: bParams,
+    );
+    await serialB.done;
+    final serialC = worker.generate(
+      serialContext,
+      _prompts[2],
+      params: cParams,
+    );
+    await serialC.done;
+
+    final a = worker.generate(
+      context,
+      _prompts[0],
+      params: _greedy.copyWith(maxTokens: 4),
+    );
+    final b = worker.generate(context, _prompts[1], params: bParams);
+    await a.done;
+    final afterA = recorder.decodedSequenceIds.length;
+    final c = worker.generate(context, _prompts[2], params: cParams);
+    await Future.wait([b.done, c.done]);
+
+    final coBatches = recorder.decodedSequenceIds
+        .skip(afterA)
+        .where((rows) => rows.toSet().length > 1);
+    expect(coBatches, isNotEmpty);
+    for (final rows in coBatches) {
+      expect(rows, [0, 1]);
+      expect(_splitEqualSequential(rows, nUbatch: config.nUbatch), [
+        [0, 1],
+      ]);
+    }
+    expect([b.bytes, c.bytes], [serialB.bytes, serialC.bytes]);
+  });
+
   test(
     'cancelling one stream and admitting a late replacement preserves survivors',
     () async {
       final context = service.createParallelContext(model, _cpu, 3);
+      final config = recorder.contextConfigs.single;
       final worker = await _Worker.start(service);
       final params = _greedy.copyWith(temp: 0.8, seed: 321);
       final serial = <List<int>>[];
@@ -768,6 +913,7 @@ void main() {
 
       await Future.wait([a.firstToken, b.firstToken, c.firstToken]);
       b.cancel();
+      final afterLate = recorder.decodedSequenceIds.length;
       final late = worker.generate(context, _prompts[1], params: params);
       final done = await Future.wait([a.done, b.done, c.done, late.done]);
       expect(done[1].generationLimit, isNull);
@@ -775,9 +921,97 @@ void main() {
         done[1].generationUsage!.completionTokens,
         lessThan(params.maxTokens),
       );
+      final threeWay = recorder.decodedSequenceIds
+          .skip(afterLate)
+          .where((rows) => rows.toSet().length == 3);
+      expect(threeWay, isNotEmpty);
+      for (final rows in threeWay) {
+        expect(rows, [0, 1, 2]);
+        expect(_splitEqualSequential(rows, nUbatch: config.nUbatch), [
+          [0, 1, 2],
+        ]);
+      }
+      for (final rows in recorder.decodedSequenceIds.where(
+        (rows) => rows.toSet().length > 1,
+      )) {
+        for (var i = 1; i < rows.length; i++) {
+          expect(rows[i - 1], lessThan(rows[i]), reason: 'decode rows $rows');
+        }
+      }
       expect([a.bytes, late.bytes, c.bytes], serial);
     },
   );
+
+  test('keeps prompt ingestion in admission order across slots', () async {
+    final context = service.createParallelContext(
+      model,
+      _cpu.copyWith(batchSize: 8, microBatchSize: 4),
+      2,
+    );
+    final worker = await _Worker.start(service);
+    final reuse = _greedy.copyWith(reusePromptPrefix: true);
+    final warmup = reuse.copyWith(maxTokens: 1);
+    final p0 = [1, 42, 43, 44];
+    final p1 = [1, 70, 71, 72];
+    await Future.wait([
+      worker.generate(context, '', tokenIds: p0, params: warmup).done,
+      worker.generate(context, '', tokenIds: p1, params: warmup).done,
+    ]);
+
+    final start = recorder.decodedSequenceIds.length;
+    final params = reuse.copyWith(maxTokens: 8);
+    final first = worker.generate(
+      context,
+      '',
+      tokenIds: [...p1, 80, 81, 82, 83, 84, 85],
+      params: params,
+    );
+    final second = worker.generate(
+      context,
+      '',
+      tokenIds: [...p0, 90, 91, 92, 93, 94, 95],
+      params: params,
+    );
+    final done = await Future.wait([first.done, second.done]);
+    expect(done.map((result) => result.generationUsage!.cachedPromptTokens), [
+      p1.length,
+      p0.length,
+    ]);
+
+    final batches = recorder.decodedSequenceIds.skip(start);
+    final promptChunks = batches.where(
+      (rows) => rows.length > 1 && rows.toSet().length == 1,
+    );
+    expect(promptChunks.take(2), [
+      [1, 1, 1, 1],
+      [1, 1],
+    ]);
+    final coBatches = batches.where((rows) => rows.toSet().length > 1);
+    expect(coBatches, isNotEmpty);
+    expect(coBatches, everyElement([0, 1]));
+  });
+}
+
+// Mirrors llama.cpp's sequential split for one decode row per sequence.
+List<List<int>> _splitEqualSequential(
+  List<int> seqIds, {
+  required int nUbatch,
+}) {
+  assert(seqIds.length <= nUbatch);
+  final unused = seqIds.toList();
+  final batches = <List<int>>[];
+  while (unused.isNotEmpty) {
+    final batch = [unused.removeAt(0)];
+    for (var i = 0; i < unused.length;) {
+      if (unused[i] == batch.last + 1) {
+        batch.add(unused.removeAt(i));
+      } else {
+        i++;
+      }
+    }
+    batches.add(batch);
+  }
+  return batches;
 }
 
 const _greedy = GenerationParams(

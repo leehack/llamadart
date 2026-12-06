@@ -88,5 +88,29 @@ void main() {
         expect(partial.content, isEmpty);
       }
     });
+
+    test('$name logs that the handler renders the media', () {
+      final logs = <String>[];
+      LlamaLogger.instance.setLevel(LlamaLogLevel.debug);
+      LlamaLogger.instance.setHandler((record) => logs.add(record.message));
+      addTearDown(() {
+        LlamaLogger.instance.setHandler(null);
+        LlamaLogger.instance.setLevel(LlamaLogLevel.none);
+      });
+      ChatTemplateEngine.render(
+        templateSource: template,
+        messages: const [
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [LlamaImageContent(path: 'fixture.png')],
+          ),
+        ],
+        metadata: const {},
+      );
+      expect(
+        logs,
+        contains('ChatTemplateEngine: Using the handler multimodal rendering'),
+      );
+    });
   }
 }

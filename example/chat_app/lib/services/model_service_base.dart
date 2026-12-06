@@ -154,6 +154,12 @@ abstract class WebCachePrefetchModelService {
   Future<bool> supportsWebCachePrefetch();
 }
 
+abstract interface class WebCacheBridgeReadinessService {
+  bool get hasDeferredWebCacheBridgeScan;
+
+  Future<bool> waitForDeferredWebCacheBridgeReady();
+}
+
 class ModelAssetCacheState {
   final ModelAssetRole role;
   final String label;

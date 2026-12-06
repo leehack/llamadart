@@ -2,15 +2,18 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
+import 'package:llamadart/src/core/template/handlers/generic_handler.dart';
 import 'package:llamadart/src/core/template/template_caps.dart';
 import 'package:llamadart/src/core/template/template_render_context.dart';
 import 'package:test/test.dart';
@@ -408,6 +411,53 @@ void main() {
         expect(disabled.thinkingForcedOpen, isFalse);
       },
     );
+
+    test('logs the multimodal content format for a typed-list template', () {
+      final logs = <String>[];
+      LlamaLogger.instance.setLevel(LlamaLogLevel.debug);
+      LlamaLogger.instance.setHandler((record) => logs.add(record.message));
+      addTearDown(() {
+        LlamaLogger.instance.setHandler(null);
+        LlamaLogger.instance.setLevel(LlamaLogLevel.none);
+      });
+      const logLine =
+          'ChatTemplateEngine: Using multimodal content format '
+          'for template that accesses content as list';
+      List<String> render(String template) {
+        logs.clear();
+        ChatTemplateEngine.render(
+          templateSource: template,
+          messages: [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                const LlamaTextContent('look'),
+                LlamaImageContent(
+                  bytes: Uint8List.fromList([0]),
+                  width: 1,
+                  height: 1,
+                ),
+              ],
+            ),
+          ],
+          metadata: const {},
+        );
+        return logs;
+      }
+
+      expect(
+        render(
+          '{% for m in messages %}{% if m.content is string %}'
+          '{{ m.content }}{% else %}{% for p in m.content %}'
+          '{{ p.text }}{% endfor %}{% endif %}{% endfor %}',
+        ),
+        contains(logLine),
+      );
+      expect(
+        render('{% for m in messages %}{{ m.content }}{% endfor %}'),
+        isNot(contains(logLine)),
+      );
+    });
 
     test('every template gets the resolved enable_thinking', () {
       const template =
@@ -2458,6 +2508,54 @@ void main() {
       );
     });
   });
+
+  group('response grammar over a lazy tool grammar', () {
+    const lazyToolResult = LlamaChatTemplateResult(
+      prompt: 'prompt',
+      grammar: 'root ::= "<call>"',
+      grammarLazy: true,
+      grammarTriggers: [GrammarTrigger(type: 0, value: '<call>')],
+    );
+    const schema = {'type': 'object'};
+
+    test("a handler's response grammar applies eagerly", () {
+      final result = applyChatTemplateGrammar(
+        lazyToolResult,
+        handler: _ResponseGrammarHandler('root ::= "{}"'),
+        responseSchema: schema,
+      );
+      expect(result.grammar, 'root ::= "{}"');
+      expect(result.grammarLazy, isFalse);
+      expect(result.grammarTriggers, isEmpty);
+    });
+
+    test('the default response grammar keeps the lazy triggers', () {
+      final result = applyChatTemplateGrammar(
+        lazyToolResult,
+        handler: _ResponseGrammarHandler(null),
+        responseSchema: schema,
+      );
+      expect(result.grammar, isNot(lazyToolResult.grammar));
+      expect(result.grammarLazy, isTrue);
+      expect(result.grammarTriggers.map((trigger) => trigger.value), [
+        '<call>',
+      ]);
+    });
+  });
+}
+
+class _ResponseGrammarHandler extends GenericHandler {
+  _ResponseGrammarHandler(this.responseGrammar);
+
+  final String? responseGrammar;
+
+  @override
+  String? buildResponseFormatGrammar(
+    Map<String, dynamic> responseSchema, {
+    required bool enableThinking,
+    required bool thinkingForcedOpen,
+    required String prompt,
+  }) => responseGrammar;
 }
 
 int _mediaPlaceholderCount(String prompt) {

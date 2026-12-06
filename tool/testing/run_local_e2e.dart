@@ -6,7 +6,6 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:llamadart/src/core/cache_policy.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
 import 'package:path/path.dart' as p;
 
@@ -3745,6 +3744,48 @@ Future<ProcessResult> runLocalE2eForegroundStep(
   }
 }
 
+final _safariProbeAuthority = RegExp(
+  r'^https?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::([0-9]{1,5}))?(?=[/?]|$)',
+  caseSensitive: false,
+);
+final _forbiddenSafariProbeUrlCharacter = RegExp(r'[^!-~]|[@#\\]');
+final _overlongSafariProbeIpv6Group = RegExp(r'[0-9A-Fa-f]{5,}');
+final _paddedSafariProbeIpv4Octet = RegExp(r'[:.]0[0-9]+(?=\.|\])');
+
+bool _isAllowedSafariCacheProbeUrl(String value) {
+  // Match the original text so URI normalization cannot hide a forbidden
+  // character or turn an encoded query into an allowlisted one.
+  if (_forbiddenSafariProbeUrlCharacter.hasMatch(value)) return false;
+  final authority = _safariProbeAuthority.firstMatch(value);
+  if (authority == null) return false;
+  final host = authority[1]!;
+  if (host.startsWith('[')) {
+    if (_overlongSafariProbeIpv6Group.hasMatch(host) ||
+        (host.contains('.') && _paddedSafariProbeIpv4Octet.hasMatch(host))) {
+      return false;
+    }
+    // The Dart parser keeps the decision independent of the host OS.
+    try {
+      Uri.parseIPv6Address(host.substring(1, host.length - 1));
+    } on FormatException {
+      return false;
+    } on ArgumentError {
+      // Too many IPv6 groups around "::" can trigger a RangeError.
+      return false;
+    }
+  }
+  if (authority[2] case final port?) {
+    final number = int.parse(port);
+    if (number < 1 || number > 65535) return false;
+  }
+  final queryStart = value.indexOf('?', authority.end);
+  return queryStart < 0 ||
+      const {
+        'download=true',
+        'download=1',
+      }.contains(value.substring(queryStart + 1).toLowerCase());
+}
+
 Future<LocalE2eResult> runLocalE2e(
   List<String> args, {
   String? projectRoot,
@@ -3951,17 +3992,13 @@ Future<LocalE2eResult> runLocalE2e(
     }
     if (bothUrls) {
       for (final value in urls) {
-        final url = Uri.tryParse(value!);
-        if (url == null ||
-            (url.scheme != 'http' && url.scheme != 'https') ||
-            url.host.isEmpty ||
-            url.userInfo.isNotEmpty ||
-            hasPersistentCacheSensitiveUrlParts(value)) {
+        if (!_isAllowedSafariCacheProbeUrl(value!)) {
           return const LocalE2eResult(
             64,
             stderr:
                 'Safari cache probe URLs must be public HTTP(S) URLs '
-                'without credentials.\n',
+                'without credentials or fragments. The only allowed query '
+                'is ?download=true or ?download=1.\n',
           );
         }
       }

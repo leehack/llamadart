@@ -809,11 +809,13 @@ Map<String, dynamic> _defaultArgumentsNormalizer(
 Map<String, dynamic> normalizeFallbackToolArguments(
   Map<String, dynamic> arguments, {
   bool Function(String name)? preserveWrapper,
+  bool decodeStringWrapper = false,
 }) {
   final normalized = <String, dynamic>{...arguments};
   final wrappedArguments = _unwrapArgumentContainer(
     normalized,
     preserveWrapper,
+    decodeStringWrapper,
   );
   if (wrappedArguments != null) {
     normalized
@@ -826,6 +828,7 @@ Map<String, dynamic> normalizeFallbackToolArguments(
 Map<String, dynamic>? _unwrapArgumentContainer(
   Map<String, dynamic> arguments,
   bool Function(String name)? preserveWrapper,
+  bool decodeStringWrapper,
 ) {
   const wrapperKeys = <String>{'arguments', 'parameters', 'params', 'input'};
   if (arguments.length != 1) {
@@ -838,7 +841,11 @@ Map<String, dynamic>? _unwrapArgumentContainer(
     return null;
   }
 
-  return ToolCallParsingUtils.coerceMap(entry.value);
+  final value = entry.value;
+  if (decodeStringWrapper && value is String) {
+    return ToolCallParsingUtils.decodeJsonObject(value);
+  }
+  return ToolCallParsingUtils.coerceMap(value);
 }
 
 /// Normalizes noisy tool aliases to canonical names where possible.

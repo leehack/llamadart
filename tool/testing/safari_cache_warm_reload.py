@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import platform
@@ -27,6 +28,14 @@ BUILD = Path("build/web_safari_cache_warm_reload")
 FIXTURE = Path("test/e2e/webgpu/fixtures/safari_cache_warm_reload.html")
 PHASES = ("cold", "warm-direct", "warm-worker")
 ARTIFACTS = ("model", "mmproj")
+REMOTE_AUTHORITY = re.compile(
+    r"^https?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::([0-9]{1,5}))?(?=[/?]|$)",
+    re.IGNORECASE,
+)
+REMOTE_URL_POLICY = (
+    "public HTTP(S) URL without credentials or fragments. "
+    "The only allowed query is ?download=true or ?download=1."
+)
 
 
 def utc_now():
@@ -41,17 +50,41 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def validate_remote_url(kind, remote_url):
+    """Validate the raw URL and return its path."""
+    error = f"{kind} URL must be a {REMOTE_URL_POLICY}"
+    # Keep the decision on the raw text, as in run_local_e2e.dart.
+    if re.search(r"[^!-~]|[@#\\]", remote_url):
+        raise ValueError(error)
+    authority = REMOTE_AUTHORITY.match(remote_url)
+    if authority is None:
+        raise ValueError(error)
+    host, port = authority.groups()
+    if host.startswith("["):
+        if re.search(r"[0-9A-Fa-f]{5,}", host):
+            raise ValueError(error)
+        if "." in host and re.search(r"[:.]0[0-9]+(?=\.|\])", host):
+            raise ValueError(error)
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            raise ValueError(error) from None
+    if port is not None and not 1 <= int(port) <= 65535:
+        raise ValueError(error)
+    path, separator, query = remote_url[authority.end():].partition("?")
+    if separator and query.lower() not in ("download=true", "download=1"):
+        raise ValueError(error)
+    return path
+
+
 def stage_artifact(kind, local_path, remote_url, staging):
-    if remote_url:
-        source = urlsplit(remote_url)
-        if source.scheme not in ("http", "https") or not source.hostname or source.username is not None:
-            raise ValueError(f"{kind} URL must be public HTTP(S) without credentials")
-        name = Path(unquote(source.path)).name
+    if remote_url is not None:
+        name = Path(unquote(validate_remote_url(kind, remote_url))).name
         path = staging / f"{kind}.gguf"
         try:
             with urlopen(remote_url, timeout=120) as response, path.open("wb") as output:
                 shutil.copyfileobj(response, output)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise ValueError(f"{kind} download failed ({type(error).__name__})") from None
     else:
         path = Path(local_path).resolve()
@@ -359,7 +392,7 @@ def main():
     for kind in ARTIFACTS:
         options = parser.add_mutually_exclusive_group(required=True)
         options.add_argument(f"--{kind}-path")
-        options.add_argument(f"--{kind}-url")
+        options.add_argument(f"--{kind}-url", help=f"Use a {REMOTE_URL_POLICY}")
     parser.add_argument("--backend", choices=("cpu", "webgpu"), default="cpu")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=7358, type=int)
@@ -371,6 +404,13 @@ def main():
     args = parser.parse_args()
     if bool(args.tls_cert) != bool(args.tls_key):
         parser.error("--tls-cert and --tls-key must be supplied together")
+
+    try:
+        for kind in ARTIFACTS:
+            if (remote_url := getattr(args, f"{kind}_url")) is not None:
+                validate_remote_url(kind, remote_url)
+    except ValueError as error:
+        parser.exit(1, f"Safari cache probe: {error}\n")
 
     with tempfile.TemporaryDirectory(prefix="safari-cache-") as temporary:
         try:

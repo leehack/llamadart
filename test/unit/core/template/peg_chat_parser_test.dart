@@ -117,13 +117,28 @@ void main() {
       expect(result.toolCalls, isEmpty);
     });
 
-    test('throws when parser is missing for PEG formats', () {
-      expect(
-        () =>
-            ChatTemplateEngine.parse(ChatFormat.pegNative.index, 'raw-output'),
-        throwsA(isA<StateError>()),
-      );
-    });
+    for (final (format, name) in [
+      (ChatFormat.pegSimple, 'peg-simple'),
+      (ChatFormat.pegNative, 'peg-native'),
+      (ChatFormat.pegConstructed, 'peg-constructed'),
+    ]) {
+      test('throws LlamaArgumentException without a $name parser', () {
+        for (final parser in [null, ' ']) {
+          expect(
+            () => ChatTemplateEngine.parse(
+              format.index,
+              'raw-output',
+              parser: parser,
+            ),
+            throwsA(
+              isA<LlamaArgumentException>()
+                  .having((e) => e.name, 'name', 'parser')
+                  .having((e) => e.message, 'message', contains(name)),
+            ),
+          );
+        }
+      });
+    }
 
     group('with a Ministral ToolChoice.required parser', () {
       String requiredParser() => MinistralHandler()
@@ -210,14 +225,15 @@ void main() {
       });
     });
 
-    test('rethrows parse failures for partial PEG parse', () {
+    test('throws LlamaArgumentException for a partial parse without a '
+        'parser', () {
       expect(
         () => ChatTemplateEngine.parse(
           ChatFormat.pegNative.index,
           'partial-output',
           isPartial: true,
         ),
-        throwsA(isA<StateError>()),
+        throwsA(isA<LlamaArgumentException>()),
       );
     });
   });

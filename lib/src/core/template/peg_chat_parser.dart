@@ -44,7 +44,8 @@ class PegChatParser {
   /// [emptyPartialArguments] matches formats that report a prefix as soon as
   /// a partial reply contains a complete tool key.
   ///
-  /// Throws [LlamaInferenceException] when [output] does not match [parser].
+  /// Throws [LlamaArgumentException] when [parser] is blank, and
+  /// [LlamaInferenceException] when [output] does not match [parser].
   static ChatParseResult parse({
     required String parser,
     required ChatFormat format,
@@ -55,7 +56,11 @@ class PegChatParser {
     String emptyPartialArguments = '',
   }) {
     if (parser.trim().isEmpty) {
-      throw StateError('Missing PEG parser definition.');
+      throw LlamaArgumentException(
+        'Parsing ${_formatName(format)} output needs the PEG parser that '
+        'rendering returned in LlamaChatTemplateResult.parser.',
+        name: 'parser',
+      );
     }
 
     final arena = _arenaCache.putIfAbsent(

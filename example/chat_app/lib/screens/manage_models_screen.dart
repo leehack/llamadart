@@ -88,6 +88,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
   String? _modelsDir;
   String? _activatingModel;
   bool _showModelLibrary = true;
+  bool _bridgeReadyRescanScheduled = false;
   bool _modelParametersExpanded = false;
   bool _inferenceParametersExpanded = false;
   bool _advancedExpanded = false;
@@ -253,6 +254,22 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     if (mounted) {
       setState(() {});
       _focusRequestedModel();
+      _scheduleDeferredBridgeCacheRescan();
+    }
+  }
+
+  void _scheduleDeferredBridgeCacheRescan() {
+    if (_bridgeReadyRescanScheduled) return;
+    if (_modelService case final WebCacheBridgeReadinessService service
+        when service.hasDeferredWebCacheBridgeScan) {
+      _bridgeReadyRescanScheduled = true;
+      unawaited(
+        service.waitForDeferredWebCacheBridgeReady().then((ready) async {
+          if (!ready || !mounted) return;
+          await _refreshDownloadedModelState();
+          if (mounted) setState(() {});
+        }),
+      );
     }
   }
 
@@ -482,6 +499,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     await _refreshDownloadedModelState(cacheModels: <DownloadableModel>[model]);
     if (mounted) {
       setState(() {});
+      _scheduleDeferredBridgeCacheRescan();
     }
 
     await _saveCustomModels();

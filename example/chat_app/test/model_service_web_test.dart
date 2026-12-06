@@ -1,6 +1,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -43,6 +44,17 @@ void _hideCacheStorage() {
   });
 }
 
+Completer<JSAny?> _holdBridgeReadiness() {
+  final readiness = Completer<JSAny?>();
+  const key = '__llamadartBridgeReadyPromise';
+  globalContext.setProperty(key.toJS, readiness.future.toJS);
+  addTearDown(() {
+    globalContext.delete(key.toJS);
+    if (!readiness.isCompleted) readiness.complete();
+  });
+  return readiness;
+}
+
 void main() {
   const name = 'llamadart-webgpu-model-cache-v1';
   const profile = DownloadableModel(
@@ -56,7 +68,7 @@ void main() {
     supportsVision: true,
   );
   const markersKey = 'web_cached_models';
-  final service = ModelServiceWeb();
+  late ModelServiceWeb service;
   late JSFunction constructor;
   late Set<String> committed;
   late List<String> queries;
@@ -67,6 +79,7 @@ void main() {
   late bool emptyResponse;
 
   setUp(() async {
+    service = ModelServiceWeb();
     await window.caches.delete(name).toDart;
     SharedPreferences.setMockInitialValues({});
     committed = {};
@@ -160,6 +173,93 @@ void main() {
     expect(queries, [profile.url, profile.mmprojUrl]);
     expect(creates, 1);
     expect(disposals, 1);
+  });
+
+  test(
+    'a scan does not wait for a missing bridge without Cache Storage',
+    () async {
+      _hideCacheStorage();
+      globalContext.delete('LlamaWebGpuBridge'.toJS);
+      _holdBridgeReadiness();
+      final prefs = await SharedPreferences.getInstance();
+      final keys = [
+        profile.modelSourceFor(web: true).cacheKey,
+        profile.multimodalProjectorSourceFor(web: true)!.cacheKey,
+      ];
+      await prefs.setStringList(markersKey, keys);
+      const prompt = Duration(seconds: 2);
+
+      expect(
+        await service.getDownloadedModels([profile]).timeout(prompt),
+        isEmpty,
+      );
+      expect(
+        (await service.getModelCacheState(profile).timeout(prompt)).isReady,
+        isFalse,
+      );
+      expect(prefs.getStringList(markersKey), unorderedEquals(keys));
+      expect(creates, 0);
+      expect(service.hasDeferredWebCacheBridgeScan, isTrue);
+    },
+  );
+
+  test('a late bridge makes deferred OPFS results available', () async {
+    _hideCacheStorage();
+    globalContext.delete('LlamaWebGpuBridge'.toJS);
+    final readiness = _holdBridgeReadiness();
+    committed.addAll([profile.url, profile.mmprojUrl!]);
+
+    expect(await service.getDownloadedModels([profile]), isEmpty);
+    expect(creates, 0);
+    expect(service.hasDeferredWebCacheBridgeScan, isTrue);
+    final ready = service.waitForDeferredWebCacheBridgeReady();
+    expect(service.hasDeferredWebCacheBridgeScan, isFalse);
+    expect(await service.waitForDeferredWebCacheBridgeReady(), isFalse);
+
+    globalContext.setProperty('LlamaWebGpuBridge'.toJS, constructor);
+    readiness.complete();
+
+    expect(await ready.timeout(const Duration(seconds: 2)), isTrue);
+    expect(await service.getDownloadedModels([profile]), {profile.filename});
+    expect(queries, [profile.url, profile.mmprojUrl]);
+    expect(creates, 1);
+    expect(disposals, 1);
+  });
+
+  test('a scan does not defer when bridge loading has failed', () async {
+    _hideCacheStorage();
+    globalContext.delete('LlamaWebGpuBridge'.toJS);
+    const errorKey = '__llamadartBridgeLoadError';
+    globalContext.setProperty(errorKey.toJS, 'fixture import failed'.toJS);
+    addTearDown(() => globalContext.delete(errorKey.toJS));
+
+    expect(await service.getDownloadedModels([profile]), isEmpty);
+    expect(service.hasDeferredWebCacheBridgeScan, isFalse);
+    expect(await service.waitForDeferredWebCacheBridgeReady(), isFalse);
+  });
+
+  test('a later scan cannot clear a pending bridge rescan', () async {
+    _hideCacheStorage();
+    globalContext.delete('LlamaWebGpuBridge'.toJS);
+    _holdBridgeReadiness();
+    committed.addAll([profile.url, profile.mmprojUrl!]);
+
+    expect(await service.getDownloadedModels([profile]), isEmpty);
+    globalContext.setProperty('LlamaWebGpuBridge'.toJS, constructor);
+    expect((await service.getModelCacheState(profile)).isReady, isTrue);
+
+    expect(service.hasDeferredWebCacheBridgeScan, isTrue);
+    expect(await service.waitForDeferredWebCacheBridgeReady(), isTrue);
+  });
+
+  test('a deferred readiness wait can time out without the promise', () async {
+    _hideCacheStorage();
+    globalContext.delete('LlamaWebGpuBridge'.toJS);
+    service = ModelServiceWeb(bridgeReadyTimeout: Duration.zero);
+
+    expect(await service.getDownloadedModels([profile]), isEmpty);
+    expect(service.hasDeferredWebCacheBridgeScan, isTrue);
+    expect(await service.waitForDeferredWebCacheBridgeReady(), isFalse);
   });
 
   test('a legacy bridge without Cache Storage preserves markers', () async {
