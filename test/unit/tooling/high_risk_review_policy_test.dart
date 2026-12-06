@@ -175,6 +175,13 @@ void main() {
         expect(workflow, contains('exit 1'));
         expect(workflow, isNot(contains('|| true')));
         expect(workflow, isNot(contains('PRIVATE_KEY')));
+        expect(
+          runbook,
+          contains(
+            'Allow pull_request_target for the high-risk readiness advisory',
+          ),
+        );
+        expect(runbook, contains('startup_failure'));
         expect(runbook, contains('manual repository-local review'));
         expect(
           runbook,
