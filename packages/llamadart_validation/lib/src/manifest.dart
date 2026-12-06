@@ -216,6 +216,7 @@ class ValidationProfile {
                         'mirostat_v1_sampling',
                         'dry_breaker_discrimination',
                         'sampler_control_discrimination',
+                        'min_p_threshold_discrimination',
                         'generated_token_logprobs',
                         'multimodal_chat',
                       }.contains(entry.key) &&
@@ -486,6 +487,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < 23) resolved.remove('min_p_threshold_discrimination');
     if (version < 22) resolved.remove('sampler_control_discrimination');
     if (version < 21) resolved.remove('dry_breaker_discrimination');
     if (version < 20) resolved.remove('mirostat_v1_sampling');
@@ -569,6 +571,12 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < 23 &&
+        overrides?.containsKey('min_p_threshold_discrimination') == true) {
+      throw const FormatException(
+        'Min-P threshold discrimination fixture requires catalog 23',
+      );
+    }
     if (version < 22 &&
         overrides?.containsKey('sampler_control_discrimination') == true) {
       throw const FormatException(
