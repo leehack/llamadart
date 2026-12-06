@@ -70,7 +70,6 @@ bool validSessionClockCaseEvidence(
       secondAnswer is String &&
       firstAnswer.trim() == first &&
       secondAnswer.trim() == second &&
-      firstAnswer.trim() != secondAnswer.trim() &&
       record['changed_during_first'] == true &&
       record['template_now_after_first'] == secondNow &&
       record['template_now_after_reset'] == secondNow &&

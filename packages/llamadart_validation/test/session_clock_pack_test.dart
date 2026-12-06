@@ -196,6 +196,19 @@ void main() {
     );
   });
 
+  test(
+    'importer rejects a clock change made outside the first request',
+    () async {
+      final events = (jsonDecode(jsonEncode(await runClock())) as List)
+          .cast<Map<String, dynamic>>();
+      record(events)['changed_during_first'] = false;
+      expect(
+        report(events).problems,
+        contains('Invalid catalog 24 case evidence: K01.template_clock'),
+      );
+    },
+  );
+
   test('oracle accepts only the sealed native CPU configuration', () {
     final selected = profile();
     expect(
