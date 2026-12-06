@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'lora_pack_test.dart'
     show RecordingCpuEngine, readProfile, caseRecord, importEvents;
+import 'validation_test.dart' show FakeEngine;
 
 typedef _Reply = ({String content, String thinking});
 
@@ -379,6 +380,29 @@ void main() {
   });
 
   test(
+    'an engine without the routing boundary leaves routing NOT_RUN',
+    () async {
+      final workspaceLog = <String>[];
+      final events = <Map<String, dynamic>>[];
+      final profile = readProfile(_gemma4);
+      await ValidationRunner(
+        profile: profile,
+        engine: FakeEngine(),
+        bundleAliasWorkspaceFactory: () async => _Workspace(workspaceLog),
+        emit: (event) async => events.add(event),
+      ).run(
+        '/models/${profile.filename}',
+        runId: 'routing-test',
+        environment: {},
+      );
+      final record = caseRecord(events, 'R02.bundle_model_type_routing');
+      expect(record['status'], 'NOT_RUN');
+      expect(record['reason'], 'litert_routing_host_unavailable');
+      expect(workspaceLog, isEmpty);
+    },
+  );
+
+  test(
     'Gemma 4 trials separate declared routing from a retained filename',
     () async {
       final harness = _Harness();
@@ -742,6 +766,38 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    test('every trial rejects a renamed key behind the same key count', () {
+      for (final (profile, id) in cases) {
+        final count =
+            (caseRecord(baseline[profile]!, id)['trials'] as List).length;
+        for (var i = 0; i < count; i++) {
+          final problems = problemsAfter(profile, (events) {
+            final trial = (caseRecord(events, id)['trials'] as List)[i] as Map;
+            trial['unvalidated'] = trial.remove('finish_reason');
+          });
+          expect(problems, contains('$_message: $id'), reason: '$id $i');
+        }
+      }
+    });
+
+    test('R01 rejects one malformed hash shared by both override trials', () {
+      for (final hash in ['not-a-hash', 'A' * 64, 'a' * 63]) {
+        final problems = problemsAfter(_qwen3, (events) {
+          final trials =
+              caseRecord(events, 'R01.renamed_qwen3_thinking')['trials']
+                  as List;
+          for (final index in [1, 2]) {
+            (trials[index] as Map)['chat_template_sha256'] = hash;
+          }
+        });
+        expect(
+          problems,
+          contains('$_message: R01.renamed_qwen3_thinking'),
+          reason: hash,
+        );
+      }
     });
 
     test('R01 rejects override trials that used different templates', () {
