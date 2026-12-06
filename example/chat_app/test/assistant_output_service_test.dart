@@ -32,30 +32,174 @@ void main() {
     });
 
     group('single-call recovery', () {
-      const twoCalls =
+      final weatherTool = ToolDefinition(
+        name: 'getWeather',
+        description: 'Gets the weather.',
+        parameters: [ToolParam.string('city', required: true)],
+      );
+
+      LlamaChatTemplateResult render(
+        String templateSource, {
+        required bool parallel,
+      }) => ChatTemplateEngine.render(
+        templateSource: templateSource,
+        messages: const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Weather?'),
+        ],
+        metadata: const {},
+        tools: [weatherTool],
+        parallelToolCalls: parallel,
+      );
+
+      List<String?> recoveredCities({
+        required ChatFormat format,
+        required String templateSource,
+        required String output,
+        required bool parallel,
+      }) {
+        final rendered = render(templateSource, parallel: parallel);
+        expect(rendered.format, format.index);
+        return service
+            .parseToolCallsForDisplay(
+              streamedContent: output,
+              detectedChatFormat: format,
+              rendered: rendered,
+              tools: [weatherTool],
+            )
+            .map((call) => call.arguments['city'] as String?)
+            .toList();
+      }
+
+      const inklingTemplate =
+          '<|message_user|><|content_image|>{{ messages[0]["content"] }}';
+      const twoInklingCalls =
           '<|message_model|>getWeather<|content_invoke_tool_json|>'
           '{"name":"getWeather","args":{"city":"London"}}<|end_message|>'
           '<|message_model|>getWeather<|content_invoke_tool_json|>'
           '{"name":"getWeather","args":{"city":"Paris"}}<|end_message|>';
 
       test('keeps the first Inkling call unless parallel calls are on', () {
-        final single = service.parseToolCallsForDisplay(
-          streamedContent: twoCalls,
-          detectedChatFormat: ChatFormat.inkling,
-        );
-        expect(single.map((call) => call.arguments), [
-          {'city': 'London'},
-        ]);
+        for (final (parallel, cities) in [
+          (false, ['London']),
+          (true, ['London', 'Paris']),
+        ]) {
+          expect(
+            recoveredCities(
+              format: ChatFormat.inkling,
+              templateSource: inklingTemplate,
+              output: twoInklingCalls,
+              parallel: parallel,
+            ),
+            cities,
+            reason: 'parallel: $parallel',
+          );
+        }
+      });
 
-        final parallel = service.parseToolCallsForDisplay(
-          streamedContent: twoCalls,
-          detectedChatFormat: ChatFormat.inkling,
-          parallelToolCalls: true,
+      const qwen3CoderTemplate =
+          '<tool_call><function><function=x><parameters><parameter=y>'
+          '{{ messages[0]["content"] }}';
+      String qwen3CoderCall(String city) =>
+          '<tool_call>\n<function=getWeather>\n'
+          '<parameter=city>\n$city\n</parameter>\n</function>\n</tool_call>';
+
+      test('keeps the first Qwen3-Coder call unless parallel calls are on', () {
+        for (final (parallel, cities) in [
+          (false, ['London']),
+          (true, ['London', 'Paris']),
+        ]) {
+          expect(
+            recoveredCities(
+              format: ChatFormat.qwen3CoderXml,
+              templateSource: qwen3CoderTemplate,
+              output: '${qwen3CoderCall('London')}\n${qwen3CoderCall('Paris')}',
+              parallel: parallel,
+            ),
+            cities,
+            reason: 'parallel: $parallel',
+          );
+        }
+      });
+
+      const ling3Template =
+          '<role>ASSISTANT</role><arg_key>{{ messages[0]["content"] }}';
+      String ling3Call(String city) =>
+          '<tool_call>getWeather\n<arg_key>city</arg_key>\n'
+          '<arg_value>$city</arg_value>\n</tool_call>';
+
+      test('recovers one Ling 3 call, or two when parallel calls are on', () {
+        for (final (parallel, cities) in [
+          (false, ['London']),
+          (true, ['London', 'Paris']),
+        ]) {
+          expect(
+            recoveredCities(
+              format: ChatFormat.ling3,
+              templateSource: ling3Template,
+              output: '${ling3Call('London')}${ling3Call('Paris')}',
+              parallel: parallel,
+            ),
+            cities,
+            reason: 'parallel: $parallel',
+          );
+        }
+      });
+
+      test('gives Ling 3 the declared tools when there is no render', () {
+        final output = '${ling3Call('London')}${ling3Call('Paris')}';
+        List<String?> recover({List<ToolDefinition>? tools}) => service
+            .parseToolCallsForDisplay(
+              streamedContent: output,
+              detectedChatFormat: ChatFormat.ling3,
+              tools: tools,
+            )
+            .map((call) => call.arguments['city'] as String?)
+            .toList();
+
+        expect(recover(), isEmpty);
+        expect(recover(tools: [weatherTool]), ['London', 'Paris']);
+      });
+
+      test('keeps one Ministral 3 call without parallel calls', () {
+        String call(String city) =>
+            '[TOOL_CALLS]getWeather[ARGS]{"city":"$city"}';
+        for (final (parallel, cities) in [
+          (false, ['London']),
+          (true, ['London', 'Paris']),
+        ]) {
+          expect(
+            recoveredCities(
+              format: ChatFormat.ministral,
+              templateSource:
+                  '[SYSTEM_PROMPT][TOOL_CALLS][ARGS]{{ messages[0]["content"] }}',
+              output: '${call('London')}${call('Paris')}',
+              parallel: parallel,
+            ),
+            cities,
+            reason: 'parallel: $parallel',
+          );
+        }
+      });
+
+      test('keeps both Kimi K3 calls without parallel calls', () {
+        String call(int index, String city) =>
+            '<|open|>call tool="getWeather" index="$index"<|sep|>'
+            '<|open|>argument key="city" type="string"<|sep|>'
+            '$city<|close|>argument<|sep|><|close|>call<|sep|>';
+
+        expect(
+          recoveredCities(
+            format: ChatFormat.kimiK3,
+            templateSource:
+                '<|open|><|close|><|end_of_msg|>{{ messages[0]["content"] }}',
+            output:
+                '<|open|>response<|sep|><|close|>response<|sep|>'
+                '<|open|>tools<|sep|>${call(1, 'London')}${call(2, 'Paris')}'
+                '<|close|>tools<|sep|><|close|>message<|sep|>',
+            parallel: false,
+          ),
+          ['London', 'Paris'],
         );
-        expect(parallel.map((call) => call.arguments), [
-          {'city': 'London'},
-          {'city': 'Paris'},
-        ]);
       });
     });
 

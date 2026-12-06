@@ -1875,6 +1875,48 @@ class ChatProvider extends ChangeNotifier {
     return kwargs;
   }
 
+  // The render holds the request's single-call rule and tool schemas, which
+  // the raw-output fallback needs to match the session's parse.
+  Future<LlamaChatTemplateResult?> _renderTurnTemplate(
+    ChatSession session,
+    List<ToolDefinition>? tools,
+  ) async {
+    if (tools == null || tools.isEmpty) {
+      return null;
+    }
+
+    final history = session.history;
+    final requestHistory =
+        history.isNotEmpty && history.last.role == LlamaChatRole.assistant
+        ? history.sublist(0, history.length - 1)
+        : history;
+    final systemPrompt = session.systemPrompt;
+    try {
+      return await _chatService.engine.chatTemplate(
+        [
+          if (systemPrompt != null && systemPrompt.isNotEmpty)
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.system,
+              text: systemPrompt,
+            ),
+          ...requestHistory.where(
+            (message) => message.role != LlamaChatRole.system,
+          ),
+        ],
+        tools: tools,
+        toolChoice: ToolChoice.auto,
+        parallelToolCalls: _requestParallelToolCalls,
+        enableThinking: _usesLiteRtLmWebThinkingDefaults
+            ? true
+            : _settings.thinkingEnabled,
+        chatTemplateKwargs: _thinkingTemplateKwargs(),
+        includeTokenCount: false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   String? _sessionSystemPrompt() {
     if (!_settings.toolsEnabled) {
       return null;
@@ -2228,7 +2270,8 @@ class ChatProvider extends ChangeNotifier {
           toolCalls = _assistantOutputService.parseToolCallsForDisplay(
             streamedContent: fullResponse,
             detectedChatFormat: _detectedChatFormat,
-            parallelToolCalls: _requestParallelToolCalls,
+            rendered: await _renderTurnTemplate(context.session, toolsForTurn),
+            tools: toolsForTurn,
           );
         }
 

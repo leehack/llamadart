@@ -1878,32 +1878,63 @@ void main() {
       );
     });
 
-    test('continues with one call from a two-call Inkling reply', () async {
-      final engine = _InklingTwoCallTextEngine();
-      final customProvider = ChatProvider(
-        chatService: MockChatService(engine: engine),
-        settingsService: mockSettingsService,
-        initialSettings: const ChatSettings(modelPath: 'test_model.gguf'),
-      );
+    for (final (name, template, callText)
+        in <(String, String, String Function(String))>[
+          (
+            'Inkling',
+            '<|message_user|><|content_image|>',
+            (city) =>
+                '<|message_model|>getWeather<|content_invoke_tool_json|>'
+                '{"name":"getWeather","args":{"city":"$city"}}<|end_message|>',
+          ),
+          (
+            'Qwen3-Coder',
+            '<tool_call><function><function=x><parameters><parameter=y>',
+            (city) =>
+                '<tool_call>\n<function=getWeather>\n'
+                '<parameter=city>\n$city\n</parameter>\n</function>\n'
+                '</tool_call>\n',
+          ),
+          (
+            'Ling 3',
+            '<role>ASSISTANT</role><arg_key>',
+            (city) =>
+                '<tool_call>getWeather\n<arg_key>city</arg_key>\n'
+                '<arg_value>$city</arg_value>\n</tool_call>',
+          ),
+        ]) {
+      test('continues with one call from a two-call $name reply', () async {
+        final engine = _TwoCallTextEngine(
+          chatTemplateSource: template,
+          callText: callText,
+        );
+        final customProvider = ChatProvider(
+          chatService: MockChatService(engine: engine),
+          settingsService: mockSettingsService,
+          initialSettings: const ChatSettings(modelPath: 'test_model.gguf'),
+        );
 
-      await customProvider.loadModel();
-      customProvider.updateToolsEnabled(true);
-      customProvider.resetToolDeclarations();
+        await customProvider.loadModel();
+        customProvider.updateToolsEnabled(true);
+        customProvider.resetToolDeclarations();
 
-      await customProvider.sendMessage('weather in london and paris');
+        await customProvider.sendMessage('weather in london and paris');
 
-      final assistant = customProvider.messages.firstWhere((m) => m.isToolCall);
-      final toolCalls = assistant.parts!
-          .whereType<LlamaToolCallContent>()
-          .toList(growable: false);
-      expect(toolCalls, hasLength(1));
-      expect(toolCalls.single.arguments, equals({'city': 'London'}));
-      expect(
-        assistant.parts!.whereType<LlamaToolResultContent>(),
-        hasLength(1),
-      );
-      expect(engine.createCallCount, 2);
-    });
+        final assistant = customProvider.messages.firstWhere(
+          (m) => m.isToolCall,
+        );
+        final toolCalls = assistant.parts!
+            .whereType<LlamaToolCallContent>()
+            .toList(growable: false);
+        expect(toolCalls, hasLength(1));
+        expect(toolCalls.single.arguments, equals({'city': 'London'}));
+        expect(
+          assistant.parts!.whereType<LlamaToolResultContent>(),
+          hasLength(1),
+        );
+        expect(engine.createCallCount, 2);
+      });
+    }
 
     test(
       'parses FunctionGemma tool-call text into structured tool parts',
@@ -3440,12 +3471,51 @@ class _RecordingModelService
   Future<void> deleteModel(String modelsDir, DownloadableModel model) async {}
 }
 
-class _InklingTwoCallTextEngine extends MockLlamaEngine {
+mixin _RendersChatTemplate on MockLlamaEngine {
+  String get chatTemplateSource;
+
+  @override
+  Future<LlamaChatTemplateResult> chatTemplate(
+    List<LlamaChatMessage> messages, {
+    bool addAssistant = true,
+    Map<String, dynamic>? jsonSchema,
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? customTemplate,
+    String? sourceLangCode,
+    String? targetLangCode,
+    bool includeTokenCount = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) async => ChatTemplateEngine.render(
+    templateSource: chatTemplateSource,
+    messages: messages,
+    metadata: const {},
+    addAssistant: addAssistant,
+    tools: tools,
+    toolChoice: toolChoice,
+    parallelToolCalls: parallelToolCalls,
+    enableThinking: enableThinking,
+  );
+}
+
+class _TwoCallTextEngine extends MockLlamaEngine with _RendersChatTemplate {
+  @override
+  final String chatTemplateSource;
+  final String Function(String city) callText;
   int createCallCount = 0;
+
+  _TwoCallTextEngine({
+    required this.chatTemplateSource,
+    required this.callText,
+  });
 
   @override
   Future<Map<String, String>> getMetadata() async => {
-    'tokenizer.chat_template': '<|message_user|><|content_image|>',
+    'tokenizer.chat_template': chatTemplateSource,
   };
 
   @override
@@ -3463,11 +3533,8 @@ class _InklingTwoCallTextEngine extends MockLlamaEngine {
     DateTime? templateNow,
   }) async* {
     createCallCount++;
-    const call =
-        '<|message_model|>getWeather<|content_invoke_tool_json|>'
-        '{"name":"getWeather","args":{"city":"%s"}}<|end_message|>';
     yield LlamaCompletionChunk(
-      id: 'inkling-$createCallCount',
+      id: 'two-call-$createCallCount',
       object: 'chat.completion.chunk',
       created: 1,
       model: 'mock-model',
@@ -3477,8 +3544,7 @@ class _InklingTwoCallTextEngine extends MockLlamaEngine {
           delta: LlamaCompletionChunkDelta(
             content: createCallCount > 1
                 ? 'London is showing the simulated forecast.'
-                : call.replaceFirst('%s', 'London') +
-                      call.replaceFirst('%s', 'Paris'),
+                : callText('London') + callText('Paris'),
           ),
         ),
       ],
@@ -3486,12 +3552,16 @@ class _InklingTwoCallTextEngine extends MockLlamaEngine {
   }
 }
 
-class _FunctionGemmaRawCallTextEngine extends MockLlamaEngine {
+class _FunctionGemmaRawCallTextEngine extends MockLlamaEngine
+    with _RendersChatTemplate {
   int createCallCount = 0;
 
   @override
+  String get chatTemplateSource => '<start_function_declaration>';
+
+  @override
   Future<Map<String, String>> getMetadata() async => {
-    'tokenizer.chat_template': '<start_function_declaration>',
+    'tokenizer.chat_template': chatTemplateSource,
   };
 
   @override

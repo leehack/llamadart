@@ -69,7 +69,8 @@ class AssistantOutputService {
   List<LlamaToolCallContent> parseToolCallsForDisplay({
     required String streamedContent,
     required ChatFormat? detectedChatFormat,
-    bool parallelToolCalls = false,
+    LlamaChatTemplateResult? rendered,
+    List<ToolDefinition>? tools,
   }) {
     if (streamedContent.trim().isEmpty) {
       return const <LlamaToolCallContent>[];
@@ -78,11 +79,20 @@ class AssistantOutputService {
     final parseFormat = _resolveParseFormat(detectedChatFormat);
 
     try {
-      final parsed = ChatTemplateEngine.parse(
-        parseFormat.index,
-        streamedContent,
-        parseToolCalls: true,
-      );
+      // Only the render carries the request's single-call rule, so a parse
+      // without it keeps every complete call.
+      final parsed = rendered == null
+          ? ChatTemplateEngine.parse(
+              parseFormat.index,
+              streamedContent,
+              parseToolCalls: true,
+              tools: tools,
+            )
+          : ChatTemplateEngine.parseRendered(
+              rendered,
+              streamedContent,
+              tools: tools,
+            );
 
       if (!parsed.hasToolCalls) {
         return const <LlamaToolCallContent>[];
@@ -110,10 +120,7 @@ class AssistantOutputService {
         );
       }
 
-      return _keepsOnlyFirstCall(parseFormat, parallelToolCalls) &&
-              calls.length > 1
-          ? calls.sublist(0, 1)
-          : calls;
+      return calls;
     } catch (_) {
       return const <LlamaToolCallContent>[];
     }
@@ -157,11 +164,6 @@ class AssistantOutputService {
 
     return badges;
   }
-
-  // The format-only parse cannot see the render's single-call mark, so this
-  // mirrors the session for Inkling; other formats keep every complete call.
-  bool _keepsOnlyFirstCall(ChatFormat format, bool parallelToolCalls) =>
-      !parallelToolCalls && format == ChatFormat.inkling;
 
   ChatFormat _resolveParseFormat(ChatFormat? detectedChatFormat) {
     return detectedChatFormat == ChatFormat.contentOnly
