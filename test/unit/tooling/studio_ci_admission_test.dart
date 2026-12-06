@@ -276,4 +276,46 @@ void main() {
     expect(step.containsKey('if'), isFalse);
     expect(step.containsKey('continue-on-error'), isFalse);
   });
+
+  test(
+    'Studio admission executes the Android Tensor notice verifier tests',
+    () {
+      final workflow =
+          loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+      final job = (workflow['jobs'] as Map)['studio'] as Map;
+      expect(job['if'], "needs.changes.outputs.studio == 'true'");
+      final steps = (job['steps'] as List).cast<Map>();
+      final step = steps.singleWhere(
+        (step) =>
+            '${step['run']}'.trim() == 'gradle test --console=plain' &&
+            step['working-directory'] ==
+                'packages/llamadart_studio/android/buildSrc',
+      );
+      expect(step.containsKey('if'), isFalse);
+      expect(step.containsKey('continue-on-error'), isFalse);
+      final java = steps.singleWhere(
+        (step) => '${step['uses']}'.startsWith('actions/setup-java@'),
+      );
+      expect(java['with']['java-version'], '17');
+      final gradle = steps.singleWhere(
+        (step) => '${step['uses']}'.startsWith('gradle/actions/setup-gradle@'),
+      );
+      expect(
+        gradle['with']['gradle-version'],
+        r'${{ steps.gradle.outputs.version }}',
+      );
+      final version = steps.singleWhere((step) => step['id'] == 'gradle');
+      expect(
+        '${version['run']}',
+        contains('android/gradle/wrapper/gradle-wrapper.properties'),
+      );
+      expect(steps.indexOf(version), lessThan(steps.indexOf(gradle)));
+      expect(steps.indexOf(java), lessThan(steps.indexOf(step)));
+      expect(steps.indexOf(gradle), lessThan(steps.indexOf(step)));
+      for (final setup in [version, java, gradle]) {
+        expect(setup.containsKey('if'), isFalse);
+        expect(setup.containsKey('continue-on-error'), isFalse);
+      }
+    },
+  );
 }
