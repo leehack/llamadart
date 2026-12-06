@@ -85,11 +85,13 @@ void main() {
       );
       final contextClass =
           owner.declarations[private('_LlamaContextWrapper')] as ClassMirror;
-      final context = contextClass.newInstance(Symbol.empty, [
-        Pointer<llama_context>.fromAddress(0x40),
-        null,
-        calls,
-      ]).reflectee;
+      final context = contextClass
+          .newInstance(
+            Symbol.empty,
+            [Pointer<llama_context>.fromAddress(0x40), null, calls],
+            {#sequenceCapacity: 0},
+          )
+          .reflectee;
       final LlamaContentPart part = switch (failure) {
         'image path' => LlamaImageContent(path: 'image.png'),
         'image bytes' => LlamaImageContent(bytes: Uint8List.fromList([1, 2])),
