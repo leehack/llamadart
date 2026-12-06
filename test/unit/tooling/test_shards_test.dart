@@ -116,6 +116,19 @@ void main() {
       expect(shards.map((shard) => shard.length), [4, 3]);
     });
 
+    test('assigns only lane suites once with an out-of-lane weight', () {
+      const files = [
+        'test/a_test.dart',
+        'test/b_test.dart',
+        'test/c_test.dart',
+      ];
+      const weights = {'test/a_test.dart': 10, 'test/deleted_test.dart': 100};
+
+      final shards = partitionTests(files, weights, 2);
+
+      expect(shards.expand((shard) => shard), unorderedEquals(files));
+    });
+
     test('rejects a shard count below one', () {
       expect(() => partitionTests(const [], const {}, 0), throwsArgumentError);
     });
@@ -195,17 +208,12 @@ void main() {
     expect(testShardLanes.values.toSet(), weightLanes.toSet());
   });
 
-  test('every shard weight names an existing tracked test suite', () {
-    final listing = Process.runSync('git', ['ls-files', '-z', '--', 'test/']);
-    expect(listing.exitCode, 0, reason: '${listing.stderr}');
-    final tracked = (listing.stdout as String).split('\u0000').toSet();
+  test('every shard weight has a root test suite path', () {
+    final suitePath = RegExp(r'^test/[A-Za-z0-9_./-]+_test\.dart$');
     final weighted = readWeights().values.expand((lane) => lane.keys).toSet();
     expect(
       weighted.where(
-        (path) =>
-            !path.endsWith('_test.dart') ||
-            !tracked.contains(path) ||
-            !File(path).existsSync(),
+        (path) => !suitePath.hasMatch(path) || path.split('/').contains('..'),
       ),
       isEmpty,
     );

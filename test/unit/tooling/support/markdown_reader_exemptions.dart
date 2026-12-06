@@ -584,11 +584,6 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
-  'test/unit/tooling/test_shards_test.dart': (
-    reason: 'Lists tracked paths under test/ to validate shard weight keys.',
-    evidence: {'test/unit/tooling/test_shards_test.dart': 'ls-files @7f8d7c7b'},
-    gate: null,
-  ),
   'test/unit/tooling/validation_android_java_home_test.dart': (
     reason: _validationTooling,
     evidence: {
