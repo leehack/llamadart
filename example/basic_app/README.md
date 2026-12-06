@@ -71,6 +71,7 @@ if (placement?.turn == LiteRtLmNpuTurnPlacement.participated) {
 ```
 
 A request that ends before native send reports `turn: none` and `turnId: null`.
+A rejected overlapping request leaves the active turn and its ID visible.
 
 This requires NPU placement ABI 1 from litert-lm-native `v0.20.0-1` or newer,
 a compatible Android arm64 device and model, and one vendor dispatcher in the

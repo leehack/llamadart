@@ -21,7 +21,10 @@ modalities and speculative strategies before offering them.
 - Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
   Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.
-  Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission, `turnId`, and final placement. A request ending before native send reports `turn: none` and `turnId: null`. On Tensor G6, call `probeLiteRtLmNpuDispatch()`
+  Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission, `turnId`, and final placement.
+  A request ending before native send reports `turn: none` and `turnId: null`.
+  A rejected overlapping request leaves the active turn and its ID visible.
+  On Tensor G6, call `probeLiteRtLmNpuDispatch()`
   to check placement ABI and dispatch delivery before download; with Google's Tensor dispatcher, the probe also rejects Android API
   levels below 36 and `BP2A` builds. Load the compiled Gemma 4 E2B bundle with `LiteRtLmModelParams(device: ComputeDevice.npu)`.
   For a dispatcher in a separate readable SplitCompat directory, set the same `dispatchLibDir` on the probe and model params.

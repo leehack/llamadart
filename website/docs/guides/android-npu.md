@@ -223,6 +223,7 @@ Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after each turn.
 Within a loaded context, `turnId` increases with each native send attempt.
 A request that ends before the send, including an early cancel, clears the
 turn to `none` and the ID to `null` while preserving engine admission.
+A rejected overlapping request leaves the active turn and its ID visible.
 
 | Observation | Meaning |
 | --- | --- |
