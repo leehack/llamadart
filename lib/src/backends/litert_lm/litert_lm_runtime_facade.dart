@@ -74,6 +74,9 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
         client._runtime.resolveDefaultVisualTokenBudget(preferred),
     probeTextLora: () => client._runtime.textLoraUnsupportedReason,
     readLastTurnUsage: () => client._runtime.lastTurnUsage,
+    clearNpuTurnPlacement: () =>
+        client._selected?.clearReportedNpuTurnPlacement(),
+    seedNpuTurnIdFloor: client._seedNpuTurnIdFloor,
   );
 }
 
@@ -99,6 +102,12 @@ class LiteRtLmRuntimeClient {
   final String? _facadeLibraryPath;
   LiteRtLmRuntimeClientContract? _selected;
   _LegacyLiteRtLmRuntimeClient? _libraryOwner;
+  int _npuTurnIdFloor = 0;
+
+  void _seedNpuTurnIdFloor(int lastTurnId) {
+    if (lastTurnId > _npuTurnIdFloor) _npuTurnIdFloor = lastTurnId;
+    _selected?.seedReportedNpuTurnIdFloor(_npuTurnIdFloor);
+  }
 
   LiteRtLmRuntimeClientContract get _runtime => _selected ??= _selectRuntime();
 
@@ -134,6 +143,7 @@ class LiteRtLmRuntimeClient {
       client = LiteRtLmLegacyServiceClient(owner);
     }
 
+    client.seedReportedNpuTurnIdFloor(_npuTurnIdFloor);
     client.configureResponseThinkingTags(startTag: _startTag, endTag: _endTag);
     return client;
   }

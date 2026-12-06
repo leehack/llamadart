@@ -2465,7 +2465,7 @@ void main() {
   });
 
   test(
-    'rejected LiteRT overlap preserves the running request counters',
+    'rejected LiteRT overlap preserves counters and NPU placement',
     () async {
       final service = _CounterRunService();
       final backend = LiteRtLmBackend(
@@ -2488,6 +2488,9 @@ void main() {
       run.finish();
       await active.done;
       expect((await backend.getPerformanceContext(1))?.evalTokens, 7);
+      final placement = (await backend.getLoadReport(1))!.liteRtLmNpuPlacement!;
+      expect(placement.turn, api.LiteRtLmNpuTurnPlacement.participated);
+      expect(placement.turnId, 1);
     },
   );
 
@@ -2520,6 +2523,20 @@ void main() {
       run.finish();
       await active.done;
       expect(await lookup, isNull);
+      final placement = (await backend.getLoadReport(1))!.liteRtLmNpuPlacement!;
+      expect(placement.engine, api.LiteRtLmNpuEnginePlacement.admitted);
+      expect(placement.turn, api.LiteRtLmNpuTurnPlacement.none);
+      expect(placement.turnId, isNull);
+      expect(service.runs, hasLength(1));
+
+      final recovery = _CollectedGeneration(
+        backend.generate(1, 'recovery', const GenerationParams()),
+      );
+      (await service.started(1)).finish();
+      await recovery.done;
+      final recovered = (await backend.getLoadReport(1))!.liteRtLmNpuPlacement!;
+      expect(recovered.turn, api.LiteRtLmNpuTurnPlacement.participated);
+      expect(recovered.turnId, 2);
     },
   );
 
@@ -3865,6 +3882,24 @@ class _CounterRunService extends _CancellableRunService {
 
   @override
   BackendPerfContextData? getPerformanceContext(int contextHandle) => metrics;
+
+  @override
+  api.LlamaLoadReport getLoadReport(int contextHandle) => api.LlamaLoadReport(
+    runtime: api.LlamaRuntime.liteRtLm,
+    requestedDevice: api.ComputeDevice.npu,
+    device: api.ComputeDevice.npu,
+    backendName: 'LiteRT-LM npu',
+    gpuLayers: 0,
+    contextSize: contextHandle,
+    threads: null,
+    threadsBatch: null,
+    liteRtLmNpuPlacement: api.LiteRtLmNpuPlacementReport(
+      compatibility: api.LiteRtLmNpuCompatibility.compatible,
+      engine: api.LiteRtLmNpuEnginePlacement.admitted,
+      turn: api.LiteRtLmNpuTurnPlacement.participated,
+      turnId: runs.length,
+    ),
+  );
 
   static const _completedMetrics = BackendPerfContextData(
     loadMs: 1,

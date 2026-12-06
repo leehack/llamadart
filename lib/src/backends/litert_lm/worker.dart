@@ -304,6 +304,7 @@ void runLiteRtLmWorkerForTesting(
             try {
               if (generationCancelRequested) {
                 service.resetPerformanceMetrics();
+                service.resetNpuTurnPlacement();
                 message.sendPort.send(LiteRtLmDoneResponse());
                 return;
               }
@@ -339,6 +340,7 @@ void runLiteRtLmWorkerForTesting(
             try {
               if (generationCancelRequested) {
                 service.resetPerformanceMetrics();
+                service.resetNpuTurnPlacement();
                 message.sendPort.send(LiteRtLmDoneResponse());
                 return;
               }

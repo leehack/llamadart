@@ -5,6 +5,7 @@ import 'dart:isolate';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/json_schema_chat_request.dart';
 import '../../core/engine/load_report.dart';
+import '../../core/engine/load_report_internal.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/llama_logger.dart';
@@ -63,6 +64,7 @@ class LiteRtLmBackend
   _WorkerGeneration? _runningGeneration;
   _QueuedGeneration? _queuedGeneration;
   final Set<int> _stalePerformanceContexts = {};
+  final Set<int> _staleNpuPlacementContexts = {};
   final Map<ReceivePort, Completer<Object?>> _pendingRequests = {};
   final Duration _embeddingTimeout;
   final Duration _workerStartupTimeout;
@@ -298,6 +300,7 @@ class LiteRtLmBackend
       throw _unsettledWorkerError();
     }
     if (_sendPort == null) {
+      _staleNpuPlacementContexts.clear();
       _isReady = false;
       _jsonSchemaAdmitted = false;
       _jsonSchemaEpoch++;
@@ -313,6 +316,7 @@ class LiteRtLmBackend
       _stopWorker();
       throw _unsettledWorkerError();
     }
+    _staleNpuPlacementContexts.clear();
     _isReady = false;
     _jsonSchemaAdmitted = false;
     _jsonSchemaEpoch++;
@@ -356,6 +360,7 @@ class LiteRtLmBackend
       );
       _embeddingContext = null;
       _stalePerformanceContexts.remove(contextHandle);
+      _staleNpuPlacementContexts.remove(contextHandle);
     } on TimeoutException {
       _nativeSettlementUnverified = true;
       _stopWorker();
@@ -559,6 +564,7 @@ class LiteRtLmBackend
       closed = true;
       if (admitted && !requestSent) {
         _stalePerformanceContexts.add(contextHandle);
+        _staleNpuPlacementContexts.add(contextHandle);
       }
       if (!controller.isClosed) {
         if (error != null) {
@@ -625,6 +631,7 @@ class LiteRtLmBackend
           sendPort.send(buildRequest(port.sendPort));
           requestSent = true;
           _stalePerformanceContexts.remove(contextHandle);
+          _staleNpuPlacementContexts.remove(contextHandle);
         } catch (error, stackTrace) {
           if (!closed && !controller.isClosed) {
             controller.addError(error, stackTrace);
@@ -792,10 +799,13 @@ class LiteRtLmBackend
     final response = await _sendRequest(
       (port) => LiteRtLmLoadReportRequest(port, contextHandle),
     );
-    return _expect<LiteRtLmLoadReportResponse>(
+    final report = _expect<LiteRtLmLoadReportResponse>(
       response,
       'load configuration lookup',
     ).report;
+    return report != null && _staleNpuPlacementContexts.contains(contextHandle)
+        ? withoutNpuTurnPlacement(report)
+        : report;
   }
 
   @override
@@ -1216,6 +1226,7 @@ class LiteRtLmBackend
     }
     _pendingRequests.clear();
     _stalePerformanceContexts.clear();
+    _staleNpuPlacementContexts.clear();
     _embeddingEngine = false;
     _embeddingContext = null;
     _workerGeneration += 1;
