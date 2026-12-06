@@ -435,7 +435,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: 'Lists .github/workflows, which holds YAML.',
     evidence: {
       'test/unit/tooling/checkout_workflow_contract_test.dart':
-          'listSync @77d437ee',
+          'listSync @47e766a7',
     },
     gate: null,
   ),
