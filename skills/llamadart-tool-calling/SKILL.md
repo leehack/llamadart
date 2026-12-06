@@ -206,6 +206,14 @@ description: >-
   references (`tool_reference`).
 - Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
   Auto scans for the invoke token and required mode needs a declared function.
+  Parsing follows llama.cpp on three points: without `parallelToolCalls` only
+  the first call is returned, a call whose `args` is not a JSON object gets
+  `{}`, and output outside the message blocks (prose without markers) is
+  dropped. Dart keeps text blocks after a call as content, which llama.cpp
+  drops. The first-call limit holds in the engine and session paths and in
+  `ChatTemplateEngine.parseRendered` with the original render;
+  `ChatTemplateEngine.parse(format, ...)` on external output returns every call,
+  so use `parseRendered` there.
   Return ordinary text or JSON results in `LlamaToolResultContent.result`.
   Typed tool-result content is unavailable in Dart. llamadart intentionally
   leaves Inkling’s `reasoning_format: none` output mode unsupported so thinking

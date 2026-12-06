@@ -186,28 +186,41 @@ class InklingHandler extends ChatTemplateHandler {
       },
     );
     if (splitMedia != null) prompt = splitMedia(prompt);
-    return LlamaChatTemplateResult(
-      prompt: prompt,
-      format: format.index,
-      grammar: _callGrammar(
-        tools,
-        required:
-            metadata[internalToolChoiceMetadataKey] == ToolChoice.required.name,
-        parallel: metadata[internalParallelToolCallsMetadataKey] == 'true',
-        prefilled: addAssistant && prompt.endsWith(_model),
+    final parallel = metadata[internalParallelToolCallsMetadataKey] == 'true';
+    return withSingleToolCall(
+      LlamaChatTemplateResult(
+        prompt: prompt,
+        format: format.index,
+        grammar: _callGrammar(
+          tools,
+          required:
+              metadata[internalToolChoiceMetadataKey] ==
+              ToolChoice.required.name,
+          parallel: parallel,
+          prefilled: addAssistant && prompt.endsWith(_model),
+        ),
+        grammarLazy: false,
+        additionalStops: additionalStops,
+        preservedTokens: preservedTokens,
       ),
-      grammarLazy: false,
-      additionalStops: additionalStops,
-      preservedTokens: preservedTokens,
+      single: tools != null && tools.isNotEmpty && !parallel,
     );
   }
 
+  /// Parses [output] as llama.cpp's Inkling parser does, except that text
+  /// blocks after a tool call stay content.
+  ///
+  /// With [singleToolCall], as for a request without parallel tool calls, only
+  /// the first call is returned; later calls are dropped. A call whose `args`
+  /// is not a JSON object keeps its name and takes `{}` as arguments. Output
+  /// outside the blocks, such as prose without block markers, is dropped.
   @override
   ChatParseResult parse(
     String output, {
     bool isPartial = false,
     bool parseToolCalls = true,
     bool thinkingForcedOpen = false,
+    bool singleToolCall = false,
   }) {
     final content = StringBuffer();
     final reasoning = StringBuffer();
@@ -242,22 +255,11 @@ class InklingHandler extends ChatTemplateHandler {
         if (invoke >= 0 && (nextHeader < 0 || invoke < nextHeader)) {
           final tool = _readTool(output, invoke + _invoke.length, calls.length);
           if (tool != null) {
-            calls.add(tool.call);
+            if (!singleToolCall || calls.isEmpty) calls.add(tool.call);
             cursor = tool.end;
             continue;
           }
-          break;
         }
-      }
-      // Until the first headerless block is identified, its body may still be
-      // the name that precedes an Inkling 1 call.
-      if (!isPartial &&
-          !hasHeader &&
-          cursor == 0 &&
-          !preservedTokens.any(
-            (token) => token.startsWith(output) || output.startsWith(token),
-          )) {
-        content.write(output);
       }
       break;
     }
@@ -288,7 +290,9 @@ class InklingHandler extends ChatTemplateHandler {
       call: ToolCallParsingUtils.createFunctionToolCall(
         index: index,
         name: name,
-        arguments: output.substring(members.end, args.end),
+        arguments: output.startsWith('{', members.end)
+            ? output.substring(members.end, args.end)
+            : '{}',
         assignFallbackId: false,
       ),
       end: end.end,

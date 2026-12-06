@@ -767,7 +767,13 @@ void main() {
       await expectLater(
         describe(),
         throwsA(
-          _caught<LlamaInferenceException>('the mtmd bitmap constructor'),
+          isA<LlamaInferenceException>()
+              .having(
+                (error) => error.message,
+                'message',
+                contains('Could not decode audio part 0'),
+              )
+              .having((error) => error.details, 'details', isNull),
         ),
       );
 
@@ -804,8 +810,8 @@ void main() {
       expect(await describe(), BackendGenerationLimit.maxTokens);
     });
 
-    test('builds a bitmap of each media source through its own barrier '
-        'constructor', () async {
+    test('passes files and encoded bytes through the guarded buffer '
+        'constructor and samples through the audio constructor', () async {
       attach();
       final audioPath = '${dir.path}/clip.wav';
       File(audioPath).writeAsBytesSync(const [1, 2, 3]);
@@ -813,7 +819,7 @@ void main() {
       for (final (part, constructor) in [
         (
           LlamaAudioContent(path: audioPath),
-          'llama_dart_mtmd_bitmap_init_from_file',
+          'llama_dart_mtmd_bitmap_init_from_buf',
         ),
         (
           LlamaAudioContent(bytes: Uint8List.fromList(const [1, 2, 3])),
@@ -842,6 +848,28 @@ void main() {
         ]);
       }
     });
+
+    test(
+      'passes the complete file length to the guarded buffer constructor',
+      () async {
+        attach();
+        const fileLength = 1024 * 1024 + 17;
+        final audioFile = File('${dir.path}/clip.wav')
+          ..writeAsBytesSync(Uint8List(fileLength));
+
+        expect(
+          await _generate(
+            service,
+            context,
+            '<__media__>',
+            _greedy,
+            parts: [LlamaAudioContent(path: audioFile.path)],
+          ),
+          BackendGenerationLimit.maxTokens,
+        );
+        expect(barrier.mtmdBufferLengths, [fileLength]);
+      },
+    );
 
     test('a media evaluation that throws is a typed error, and the context '
         'and the projector are unusable', () async {

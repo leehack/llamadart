@@ -511,20 +511,6 @@ typedef _MtmdInputChunksFreeNative = Void Function(Pointer<mtmd_input_chunks>);
 typedef _MtmdInputChunksFreeDart = void Function(Pointer<mtmd_input_chunks>);
 typedef _MtmdHelperInitOptDefaultNative = mtmd_helper_init_opt Function();
 typedef _MtmdHelperInitOptDefaultDart = mtmd_helper_init_opt Function();
-typedef _MtmdHelperBitmapInitFromFileNative =
-    mtmd_helper_bitmap_wrapper Function(
-      Pointer<mtmd_context>,
-      Pointer<Char>,
-      Bool,
-      mtmd_helper_init_opt,
-    );
-typedef _MtmdHelperBitmapInitFromFileDart =
-    mtmd_helper_bitmap_wrapper Function(
-      Pointer<mtmd_context>,
-      Pointer<Char>,
-      bool,
-      mtmd_helper_init_opt,
-    );
 typedef _MtmdHelperBitmapInitFromBufNative =
     mtmd_helper_bitmap_wrapper Function(
       Pointer<mtmd_context>,

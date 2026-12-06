@@ -188,6 +188,10 @@ does not by itself provide a transcript contract. For typed transcription, see
 ## Tuning notes
 
 - Start with smaller images or audio inputs before changing backend settings.
+- Native llama.cpp reports a `LlamaInferenceException` for a missing,
+  unreadable, empty, or undecodable image or audio file. The error identifies
+  the failed part without exposing its local path. Check the file and its
+  encoding, then retry the request.
 - The example chat app caps picked image inputs to a `384px` max edge before
   staging them, but direct `LlamaImageContent(...)` usage does not resize media
   for you.

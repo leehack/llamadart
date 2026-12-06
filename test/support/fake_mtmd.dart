@@ -98,13 +98,6 @@ final class FakeMtmd {
       #inputChunksInit: () => Pointer<mtmd_input_chunks>.fromAddress(0x10),
       #inputChunksFree: (Pointer<mtmd_input_chunks> _) {},
       #helperInitOptDefault: () => Struct.create<mtmd_helper_init_opt>(),
-      #helperBitmapInitFromFile:
-          (
-            Pointer<mtmd_context> _,
-            Pointer<Char> _,
-            bool _,
-            mtmd_helper_init_opt _,
-          ) => encodedBitmap(),
       #helperBitmapInitFromBuf:
           (
             Pointer<mtmd_context> _,
