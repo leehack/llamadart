@@ -97,7 +97,10 @@ void main() {
             for (final tools in const [false, true]) {
               final reason =
                   '${format.name} $stops batch: $batch tools: $tools';
-              final streamed = await _chat(format, chunks, tools: tools);
+              final input = format == ChatFormat.inkling
+                  ? ['<|content_text|>', ...chunks]
+                  : chunks;
+              final streamed = await _chat(format, input, tools: tools);
               expect(_content(streamed), expected, reason: reason);
               expect(
                 streamed.last.choices.single.finishReason,
@@ -107,7 +110,7 @@ void main() {
               expect(
                 ChatTemplateEngine.parse(
                   format.index,
-                  chunks.join(),
+                  input.join(),
                   parseToolCalls: tools,
                 ).content,
                 expected,
