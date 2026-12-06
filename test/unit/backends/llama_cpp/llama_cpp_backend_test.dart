@@ -2693,6 +2693,109 @@ void main() {
       },
     );
 
+    for (final cancelFirst in [true, false]) {
+      final order = cancelFirst ? 'before' : 'after';
+      test(
+        'cancel $order dispose during a push completes and frees the flag once',
+        () async {
+          final service = _GatedPushAsrWorkerService();
+          addTearDown(service.release);
+          final boot = ReceivePort();
+          runLlamaWorkerForTesting(
+            boot.sendPort,
+            service,
+            exitOnDispose: false,
+          );
+          final workerPort = await boot.first as SendPort;
+          boot.close();
+
+          final cancelAllocator = _RecordingAllocator();
+          addTearDown(cancelAllocator.release);
+          final backend = NativeLlamaBackend(
+            initialSendPort: workerPort,
+            cancelFlagAllocator: cancelAllocator,
+          );
+          addTearDown(backend.dispose);
+
+          final session = await backend.startAsrStreamSession(1, 2);
+          final updatesDone = expectLater(session.updates, emitsDone);
+          final push = session.pushAudio(Float32List(10));
+          await service.pushStarted.future;
+
+          final Future<void> cancel;
+          final Future<void> dispose;
+          if (cancelFirst) {
+            cancel = session.cancel();
+            dispose = backend.dispose();
+          } else {
+            dispose = backend.dispose();
+            cancel = session.cancel();
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          expect(cancelAllocator.freed, isEmpty);
+          expect(service.disposeCalls, 0);
+
+          service.release();
+          await push;
+          await cancel;
+          await dispose;
+          await updatesDone;
+
+          expect(service.disposeCalls, 1);
+          expect(cancelAllocator.allocated, hasLength(1));
+          expect(cancelAllocator.freed, cancelAllocator.allocated);
+        },
+      );
+    }
+
+    test(
+      'frees the flag once when the worker refuses a cancel while disposing',
+      () async {
+        final receivePort = ReceivePort();
+        AsrStreamCancelRequest? heldCancel;
+        late final StreamSubscription<dynamic> sub;
+        sub = receivePort.listen((message) {
+          switch (message) {
+            case AsrStreamStartRequest():
+              message.sendPort.send(
+                AsrStreamStartedResponse(message.sessionId),
+              );
+            case AsrStreamCancelRequest():
+              heldCancel = message;
+            case DisposeRequest():
+              heldCancel!.sendPort.send(
+                ErrorResponse(
+                  'The llama.cpp worker is disposing.',
+                  kind: WorkerErrorKind.state,
+                ),
+              );
+              message.sendPort.send(null);
+          }
+        });
+        addTearDown(() async {
+          await sub.cancel();
+          receivePort.close();
+        });
+
+        final cancelAllocator = _RecordingAllocator();
+        addTearDown(cancelAllocator.release);
+        final backend = NativeLlamaBackend(
+          initialSendPort: receivePort.sendPort,
+          cancelFlagAllocator: cancelAllocator,
+        );
+        addTearDown(backend.dispose);
+
+        final session = await backend.startAsrStreamSession(1, 2);
+        final cancel = session.cancel();
+        await backend.dispose();
+        await cancel;
+
+        expect(heldCancel, isNotNull);
+        expect(cancelAllocator.allocated, hasLength(1));
+        expect(cancelAllocator.freed, cancelAllocator.allocated);
+      },
+    );
+
     test(
       'refuses public stateSaveFile/stateLoadFile during live ASR and surfaces targeted free cancellation on SpeechToTextEngine stream',
       () async {
@@ -2891,6 +2994,30 @@ class _PublicAsrWorkerFakeService extends _LoggingLlamaCppService {
     }
     return const <int>[1, 2];
   }
+}
+
+class _GatedPushAsrWorkerService extends _PublicAsrWorkerFakeService {
+  final Completer<void> pushStarted = Completer<void>();
+  final Completer<void> _pushRelease = Completer<void>();
+  int disposeCalls = 0;
+
+  void release() {
+    if (!_pushRelease.isCompleted) _pushRelease.complete();
+  }
+
+  @override
+  Future<int> pushAsrPcm(
+    int sessionId,
+    int sampleOffset,
+    Float32List samples,
+  ) async {
+    pushStarted.complete();
+    await _pushRelease.future;
+    return sampleOffset + samples.length;
+  }
+
+  @override
+  void dispose() => disposeCalls++;
 }
 
 void _asrExitWorkerEntry(SendPort initialSendPort) {
