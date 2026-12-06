@@ -7959,8 +7959,9 @@ class LlamaCppService {
     llama_context_params modelParams,
     Pointer<Int8> cancelToken, {
     required String? chatMediaMarker,
-    Allocator allocator = calloc,
+    Allocator? allocator,
   }) {
+    final scratchAllocator = allocator ?? calloc;
     int initialTokens = 0;
     int? evaluatedTokens;
     _withTokenizedMultimodalPrompt(
@@ -7969,9 +7970,10 @@ class LlamaCppService {
       prompt,
       mediaParts,
       chatMediaMarker: chatMediaMarker,
-      allocator: allocator,
+      allocator: scratchAllocator,
+      fileAllocator: allocator ?? malloc,
       useChunks: (chunks) {
-        final newPast = allocator<llama_pos>();
+        final newPast = scratchAllocator<llama_pos>();
         try {
           final unguardedChunkEvalApi = _mtmdChunkEvalApi();
           final exitTeardown = _mtmdExitTeardown;
@@ -8033,7 +8035,7 @@ class LlamaCppService {
             );
           }
         } finally {
-          allocator.free(newPast);
+          scratchAllocator.free(newPast);
         }
       },
     );
@@ -8102,6 +8104,7 @@ class LlamaCppService {
     required String? chatMediaMarker,
     required T Function(Pointer<mtmd_input_chunks>) useChunks,
     Allocator allocator = calloc,
+    Allocator fileAllocator = malloc,
   }) {
     _calls.failures.ensureUsable(mmCtx, 'This multimodal projector');
     // Zeroed, so the cleanup of a part that failed skips the slots after it.
@@ -8114,69 +8117,53 @@ class LlamaCppService {
       chunks = _mtmdInputChunksInit();
       for (int i = 0; i < mediaParts.length; i++) {
         final p = mediaParts[i];
-        if (p is LlamaImageContent) {
-          if (p.path != null) {
-            final pathPtr = p.path!.toNativeUtf8(allocator: allocator);
-            try {
-              bitmaps[i] = _mtmdHelperBitmapInitFromFile(mmCtx, pathPtr.cast());
-            } finally {
-              allocator.free(pathPtr);
-            }
-          } else if (p.bytes != null) {
-            final dataPtr = allocator<Uint8>(p.bytes!.length);
-            try {
-              dataPtr.asTypedList(p.bytes!.length).setAll(0, p.bytes!);
-              bitmaps[i] = _mtmdHelperBitmapInitFromBuf(
-                mmCtx,
-                dataPtr.cast(),
-                p.bytes!.length,
-              );
-            } finally {
-              allocator.free(dataPtr);
-            }
+        final (path, bytes, modality) = switch (p) {
+          LlamaImageContent() => (p.path, p.bytes, 'image'),
+          LlamaAudioContent() => (p.path, p.bytes, 'audio'),
+          _ => (null, null, 'media'),
+        };
+        if (path != null) {
+          bitmaps[i] = _loadMtmdMediaFile(
+            mmCtx,
+            path,
+            modality,
+            i,
+            fileAllocator,
+          );
+        } else if (bytes != null) {
+          final data = allocator<Uint8>(bytes.length);
+          try {
+            data.asTypedList(bytes.length).setAll(0, bytes);
+            bitmaps[i] = _mtmdHelperBitmapInitFromBuf(
+              mmCtx,
+              data.cast(),
+              bytes.length,
+            );
+          } finally {
+            allocator.free(data);
           }
-        } else if (p is LlamaAudioContent) {
-          if (p.path != null) {
-            final pathPtr = p.path!.toNativeUtf8(allocator: allocator);
-            try {
-              bitmaps[i] = _mtmdHelperBitmapInitFromFile(mmCtx, pathPtr.cast());
-            } finally {
-              allocator.free(pathPtr);
-            }
-          } else if (p.bytes != null) {
-            final dataPtr = allocator<Uint8>(p.bytes!.length);
-            try {
-              dataPtr.asTypedList(p.bytes!.length).setAll(0, p.bytes!);
-              bitmaps[i] = _mtmdHelperBitmapInitFromBuf(
-                mmCtx,
-                dataPtr.cast(),
-                p.bytes!.length,
-              );
-            } finally {
-              allocator.free(dataPtr);
-            }
-          } else if (p.samples != null) {
-            final dataPtr = allocator<Float>(p.samples!.length);
-            try {
-              dataPtr.asTypedList(p.samples!.length).setAll(0, p.samples!);
-              bitmaps[i] = _mtmdBitmapInitFromAudio(
-                p.samples!.length,
-                dataPtr.cast(),
-              );
-            } finally {
-              allocator.free(dataPtr);
-            }
+        } else if (p is LlamaAudioContent && p.samples != null) {
+          final samples = p.samples!;
+          final data = allocator<Float>(samples.length);
+          try {
+            data.asTypedList(samples.length).setAll(0, samples);
+            bitmaps[i] = _mtmdBitmapInitFromAudio(samples.length, data);
+          } finally {
+            allocator.free(data);
           }
         }
 
         if (bitmaps[i] == nullptr) {
+          final message =
+              'Could not decode $modality part $i. Provide a '
+              'valid $modality input in a format supported by this projector.';
           _calls.failures.throwIfCaught(
             'the mtmd bitmap constructor',
-            LlamaInferenceException.new,
+            (_, [_]) => LlamaInferenceException(message),
             windowsFreeOnly: [mmCtx],
           );
           throw _missingEncoderFor(mmCtx, [p]) ??
-              Exception("Failed to load media part $i");
+              LlamaInferenceException(message);
         }
       }
 
@@ -11142,39 +11129,75 @@ class LlamaCppService {
     fallback.inputChunksFree(chunks);
   }
 
-  Pointer<mtmd_bitmap> _mtmdHelperBitmapInitFromFile(
+  Pointer<mtmd_bitmap> _loadMtmdMediaFile(
     Pointer<mtmd_context> ctx,
-    Pointer<Char> pathPtr,
+    String path,
+    String modality,
+    int index,
+    Allocator allocator,
   ) {
-    _requireAdmittedRuntime('Multimodal input');
-    final barrier = _mtmdBarrier;
-    if (barrier != null) return barrier.mtmdBitmapInitFromFile(ctx, pathPtr);
-    if (!_mtmdPrimarySymbolsUnavailable) {
+    Pointer<Uint8> data = nullptr;
+    try {
+      final int length;
       try {
-        return mtmd_helper_bitmap_init_from_file(
-          ctx,
-          pathPtr,
-          false,
-          mtmd_helper_init_opt_default(),
-        ).bitmap;
-      } on ArgumentError {
-        _mtmdPrimarySymbolsUnavailable = true;
+        final file = File(path).openSync();
+        try {
+          length = file.lengthSync();
+          if (length == 0) {
+            throw LlamaInferenceException(
+              'The $modality file is empty (part $index). Provide a non-empty '
+              '$modality file.',
+            );
+          }
+
+          try {
+            // A 32-bit allocator's size_t cannot represent this file size.
+            if (sizeOf<Size>() == 4 && length > 0xFFFFFFFF) {
+              throw ArgumentError.value(length);
+            }
+            data = allocator<Uint8>(length);
+            // Bound each Dart I/O request without limiting the file size.
+            const chunkSize = 1024 * 1024;
+            var offset = 0;
+            while (offset < length) {
+              final count = math.min(chunkSize, length - offset);
+              final read = file.readIntoSync(
+                (data + offset).asTypedList(count),
+              );
+              if (read == 0) {
+                throw LlamaInferenceException(
+                  'The $modality file ended before all its bytes could be read '
+                  '(part $index). Finish writing the file before retrying.',
+                );
+              }
+              offset += read;
+            }
+          } on Object catch (error) {
+            if (error is! ArgumentError && error is! OutOfMemoryError) rethrow;
+            throw LlamaInferenceException(
+              'Could not allocate or read $length bytes for $modality part '
+              '$index. Try a smaller $modality file.',
+            );
+          }
+        } finally {
+          file.closeSync();
+        }
+      } on PathNotFoundException {
+        throw LlamaInferenceException(
+          'The $modality file was not found (part $index). Check the file '
+          'path and try again.',
+        );
+      } on FileSystemException {
+        throw LlamaInferenceException(
+          'The $modality file could not be read (part $index). Check that it '
+          'is a readable file and try again.',
+        );
       }
+      // The file-based mtmd helper includes the full path in native logs.
+      return _mtmdHelperBitmapInitFromBuf(ctx, data.cast(), length);
+    } finally {
+      if (data != nullptr) allocator.free(data);
     }
-    final fallback = _resolveMtmdFallbackApi();
-    if (fallback == null) {
-      throw LlamaUnsupportedException(
-        _mtmdUnavailableMessage('mtmd_helper_bitmap_init_from_file'),
-      );
-    }
-    return fallback
-        .helperBitmapInitFromFile(
-          ctx,
-          pathPtr,
-          false,
-          fallback.helperInitOptDefault(),
-        )
-        .bitmap;
   }
 
   Pointer<mtmd_bitmap> _mtmdHelperBitmapInitFromBuf(

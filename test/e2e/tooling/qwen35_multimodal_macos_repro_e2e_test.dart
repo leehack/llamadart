@@ -104,6 +104,8 @@ Future<void> _runScenario({
       preferredBackend: backend,
       gpuLayers: gpuLayers,
       contextSize: contextSize,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
     );
 
     stdout.writeln('Loading model...');

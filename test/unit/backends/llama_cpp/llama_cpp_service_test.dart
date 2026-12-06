@@ -10160,10 +10160,6 @@ void main() {
     test('reports each mtmd generation call without mtmd as unsupported', () {
       final calls = <String, (String, List<Object?>)>{
         'mtmd_input_chunks_init': ('_mtmdInputChunksInit', []),
-        'mtmd_helper_bitmap_init_from_file': (
-          '_mtmdHelperBitmapInitFromFile',
-          [nullptr, nullptr],
-        ),
         'mtmd_helper_bitmap_init_from_buf': (
           '_mtmdHelperBitmapInitFromBuf',
           [nullptr, nullptr, 0],

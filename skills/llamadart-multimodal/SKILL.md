@@ -56,6 +56,9 @@ speculative strategies before offering them.
 - Always check before sending media to a GGUF model. With no projector loaded,
   image or audio parts throw `LlamaUnsupportedException` on llama.cpp, native
   and WebGPU; on native so does input the loaded projector cannot encode.
+- Native llama.cpp reports missing, unreadable, empty, or undecodable media
+  files with a `LlamaInferenceException` that identifies the part without
+  exposing its local path. Check the file and its encoding before retrying.
 - Put media in a message with
   `LlamaChatMessage.withContent(role: ..., content: [...])`, or pass the parts
   to `ChatSession.create`. Place media before the text that refers to it.
