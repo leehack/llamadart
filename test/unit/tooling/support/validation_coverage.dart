@@ -319,6 +319,24 @@ List<String> coverageErrors(
     for (final caseId in ids.where((id) => !selectedCases.contains(id))) {
       errors.add('$id: no declared profile selects $caseId');
     }
+    final family = switch (id) {
+      'speech_capabilities' => [
+        for (final pack in speechCapabilityCaseForPack.keys)
+          'assets/speech/$pack.json',
+      ],
+      'image_capabilities' => [
+        for (final profile in imageCapabilityProfileBackends.keys)
+          'assets/image_profiles/$profile.json',
+      ],
+      _ => null,
+    };
+    final listed = [
+      for (final profile in profiles) p.posix.normalize('$profile'),
+    ];
+    if (family != null &&
+        (listed..sort()).join('\n') != (family..sort()).join('\n')) {
+      errors.add('$id: profiles must be exactly ${family.join(', ')}');
+    }
   }
   final mapped = <String>{};
   final exemptionIds = <String>{};

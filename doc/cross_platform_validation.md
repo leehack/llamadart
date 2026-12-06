@@ -2905,7 +2905,7 @@ extra, malformed or different value fails the case.
 | `A01.stt_capabilities` | `assets/speech/litert-asr.json` | The dedicated Moonshine Tiny recognizer reports `LiteRT-LM ASR CPU` with float PCM streaming input, partial results, input backpressure and cancellation; a second recognizer reports the disposed snapshot. |
 | `A02.tts_capabilities` | `assets/speech/tts.json` | `TextToSpeechEngine.attach` with `Qwen3TtsAdapter` reports the pinned snapshot on a fresh unloaded `LlamaEngine` (backend `Native auto`), on the loaded Qwen3-TTS model (24 kHz mono, ten languages, speaker reference, incremental audio, no predefined voices) and after the synthesizer is disposed. |
 | `I01.capabilities` | `image-sdxs-cpu`, `image-sdxs-metal` | `ImageGenerationEngine.checkRuntime` before load (`MTL0`, devices `MTL0`, `BLAS`, `CPU`, runtime version `unknown`), the loaded engine (`CPU` or `MTL0`, model `SDXS (512-DS)`) and the disposed engine match the macOS arm64 pins. |
-| `I02.generate` | `image-sdxs-cpu`, `image-sdxs-metal` | One-step 512x512 euler/discrete generations with seeds 42, 42 and 7 each return one RGB image with at least 4,096 colors and a PNG; the repeated seed gives identical pixels and the other seed different pixels. |
+| `I02.generate` | `image-sdxs-cpu`, `image-sdxs-metal` | One-step 512x512 euler/discrete generations on the engine that reports the profile's loaded backend, with `ImageGenerationResult.seed` 42, 42 and 7, each return one image whose PNG decodes to 512x512 8-bit RGB with at least 4,096 colors; the repeated seed gives identical decoded pixels and the other seed different pixels. |
 
 ```sh
 dart run tool/testing/validation.dart speech --pack stt --backend cpu --out <new-directory>
@@ -2918,7 +2918,11 @@ dart run tool/testing/validation.dart speech --pack litert-asr --backend cpu --m
 `bin/image.dart` verifies the locked checkpoint (`--model`, or a cached or
 downloaded copy) and writes `image-results.json` and the three PNGs. Both CLIs
 re-read the written report and exit 1 when a capability case is missing or does
-not verify again. Recorded runs are JIT diagnostics on macOS arm64, not
+not verify again. Re-verification takes the backend from the profile ID
+(`image-sdxs-cpu` loads `CPU`, `image-sdxs-metal` loads `MTL0`) and decodes the
+written PNGs. A speech report must carry its pack's lock, digest and verified
+artifact preparation, a backend the pack admits (`litert-asr` is CPU only) and,
+for GGUF packs, a runtime observation naming the backend the engine reported. Recorded runs are JIT diagnostics on macOS arm64, not
 qualification: no locked model reports timestamps, confidence, diarization,
 language detection or hints, output backpressure, predefined voices or an
 incremental-audio refusal, so those members are checked only at their pinned

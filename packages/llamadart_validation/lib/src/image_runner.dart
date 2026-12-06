@@ -73,8 +73,8 @@ class PublicImageValidationAdapter implements ImageValidationAdapter {
 /// `I01.capabilities` records the runtime snapshot before load, the loaded
 /// engine's and the disposed engine's; [imageCapabilityProblems] must find
 /// none. `I02.generate` runs the [imageGenerationFixture] seeds and
-/// [imageGenerationProblems] must find none. The result is diagnostic and
-/// never qualified.
+/// [imageGenerationProblems] must find none in its records and PNGs. The
+/// result is diagnostic and never qualified.
 Future<Map<String, Object?>> runImageValidation(
   ImageValidationAdapter adapter, {
   required Map<String, dynamic> profile,
@@ -86,6 +86,7 @@ Future<Map<String, Object?>> runImageValidation(
     throw ArgumentError('Profile selects no image capability case');
   }
   final checks = <Map<String, Object?>>[];
+  final pngs = <Uint8List>[];
   final snapshots = <String, Object?>{};
   Future<bool> check(
     String id,
@@ -124,64 +125,66 @@ Future<Map<String, Object?>> runImageValidation(
   if (loaded) {
     await check('I02.generate', () async {
       final fixture = imageGenerationFixture;
-      final request = {
-        for (final key in [
-          'prompt',
-          'width',
-          'height',
-          'steps',
-          'guidance_scale',
-          'sampler',
-          'scheduler',
-        ])
-          key: fixture[key],
-      };
+      final engineBackendName = (await adapter.capabilities()).backendName;
+      Map<String, Object?>? requestRecord;
       final runs = <Map<String, Object?>>[];
       for (final (index, seed) in (fixture['seeds']! as List<int>).indexed) {
-        final watch = Stopwatch()..start();
-        final result = await adapter.generate(
-          ImageGenerationRequest(
-            prompt: fixture['prompt']! as String,
-            width: fixture['width']! as int,
-            height: fixture['height']! as int,
-            steps: fixture['steps']! as int,
-            guidanceScale: fixture['guidance_scale']! as double,
-            seed: seed,
-            sampler: ImageGenerationSampler.values.byName(
-              fixture['sampler']! as String,
-            ),
-            scheduler: ImageGenerationScheduler.values.byName(
-              fixture['scheduler']! as String,
-            ),
+        final request = ImageGenerationRequest(
+          prompt: fixture['prompt']! as String,
+          width: fixture['width']! as int,
+          height: fixture['height']! as int,
+          steps: fixture['steps']! as int,
+          guidanceScale: fixture['guidance_scale']! as double,
+          seed: seed,
+          sampler: ImageGenerationSampler.values.byName(
+            fixture['sampler']! as String,
+          ),
+          scheduler: ImageGenerationScheduler.values.byName(
+            fixture['scheduler']! as String,
           ),
         );
+        requestRecord ??= {
+          'prompt': request.prompt,
+          'width': request.width,
+          'height': request.height,
+          'steps': request.steps,
+          'guidance_scale': request.guidanceScale,
+          'sampler': request.sampler?.name,
+          'scheduler': request.scheduler?.name,
+        };
+        final watch = Stopwatch()..start();
+        final result = await adapter.generate(request);
         final elapsed = watch.elapsedMicroseconds / 1000;
         final image = result.images.first;
         final png = image.toPng();
+        pngs.add(png);
         await savePng?.call(index, png);
-        final colors = <int>{};
-        for (var i = 0; i + 2 < image.pixels.length; i += image.channels) {
-          colors.add(
-            image.pixels[i] << 16 |
-                image.pixels[i + 1] << 8 |
-                image.pixels[i + 2],
-          );
-        }
         runs.add({
-          'seed': seed,
+          // The seed the engine reports it generated with, not the request's.
+          'seed': result.seed,
           'images': result.images.length,
           'width': image.width,
           'height': image.height,
           'channels': image.channels,
           'pixel_sha256': sha256.convert(image.pixels).toString(),
-          'distinct_colors': colors.length,
+          'distinct_colors': image.channels == 3
+              ? distinctRgbColors(image.pixels)
+              : 0,
           'png_sha256': sha256.convert(png).toString(),
           'png_bytes': png.length,
           'elapsed_ms': elapsed,
         });
       }
-      final evidence = <String, Object?>{'request': request, 'runs': runs};
-      final problems = imageGenerationProblems(evidence);
+      final evidence = <String, Object?>{
+        'request': requestRecord,
+        'engine_backend_name': engineBackendName,
+        'runs': runs,
+      };
+      final problems = imageGenerationProblems(
+        evidence,
+        backend: backend,
+        pngs: pngs,
+      );
       return {
         ...evidence,
         'problems': problems,
@@ -230,6 +233,6 @@ Future<Map<String, Object?>> runImageValidation(
   };
   report['functional_pass'] =
       checks.every((entry) => entry['status'] == 'PASS') &&
-      verifyImageCapabilityJournal(report).isEmpty;
+      verifyImageCapabilityJournal(report, pngs: pngs).isEmpty;
   return report;
 }

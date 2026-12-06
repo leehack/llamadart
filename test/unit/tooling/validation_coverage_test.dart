@@ -691,6 +691,48 @@ void main() {
         reason: profile,
       );
     }
+    // Each pinned family member must be listed once; a duplicate cannot
+    // stand in for another backend or recognizer.
+    const imageFamily =
+        'image_capabilities: profiles must be exactly '
+        'assets/image_profiles/image-sdxs-cpu.json, '
+        'assets/image_profiles/image-sdxs-metal.json';
+    const speechFamily =
+        'speech_capabilities: profiles must be exactly '
+        'assets/speech/litert-asr.json, assets/speech/stt.json, '
+        'assets/speech/tts.json';
+    expect(
+      errorsWith('image_capabilities', [
+        'assets/image_profiles/image-sdxs-cpu.json',
+        'assets/image_profiles/image-sdxs-cpu.json',
+      ]),
+      [imageFamily],
+    );
+    expect(
+      errorsWith('image_capabilities', [
+        'assets/image_profiles/image-sdxs-cpu.json',
+      ]),
+      [imageFamily],
+    );
+    expect(
+      errorsWith('speech_capabilities', [
+        'assets/speech/stt.json',
+        'assets/speech/stt.json',
+        'assets/speech/tts.json',
+      ]),
+      [speechFamily],
+    );
+    expect(
+      errorsWith('speech_capabilities', [
+        'assets/speech/stt.json',
+        'assets/speech/tts.json',
+      ]),
+      [speechFamily],
+    );
+    expect(imageCapabilityProfileBackends.keys, [
+      'image-sdxs-cpu',
+      'image-sdxs-metal',
+    ]);
     expect(
       errorsWith('lora', [
         'assets/profiles/lora-gguf-cpu.json',
@@ -765,6 +807,14 @@ void main() {
           (
             'assets/image_profiles/image-sdxs-metal.json',
             (data) => data['id'] = 'image-sdxs-cpu',
+          ),
+          (
+            'assets/image_profiles/image-sdxs-metal.json',
+            (data) => data['backend'] = 'cpu',
+          ),
+          (
+            'assets/image_profiles/image-sdxs-cpu.json',
+            (data) => data['backend'] = 'metal',
           ),
         ]) {
       final original = File(

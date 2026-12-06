@@ -66,17 +66,22 @@ const imageGenerationFixture = <String, Object>{
   'min_distinct_colors': 4096,
 };
 
+/// The locked SDXS capability profiles and the backend each one must load.
+const imageCapabilityProfileBackends = {
+  'image-sdxs-cpu': 'cpu',
+  'image-sdxs-metal': 'metal',
+};
+
 /// The cases an image [profile] selects: both for a locked SDXS
-/// text-to-image profile on a pinned backend, none otherwise (including the
+/// text-to-image profile on its pinned backend, none otherwise (including the
 /// settings-comparison profiles).
 List<String> imageProfileCaseIds(Map<dynamic, dynamic> profile) {
   final model = profile['model'];
-  final backends = imageCapabilityFixture['loaded_backend_names']! as Map;
   final selected =
       profile['schema_version'] == 1 &&
       profile['runtime'] == 'stable_diffusion' &&
       !profile.containsKey('suite') &&
-      backends.containsKey(profile['backend']) &&
+      imageCapabilityProfileBackends[profile['id']] == profile['backend'] &&
       model is Map &&
       model['kind'] == 'image' &&
       model['sha256'] == imageCapabilityFixture['model_sha256'] &&

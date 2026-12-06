@@ -28,7 +28,7 @@ Future<void> main(List<String> args) async {
       throw ArgumentError('--pack must be stt or tts');
     }
     final backend = GpuBackend.values.byName(options['backend'] ?? 'cpu');
-    if (!['cpu', 'metal', 'vulkan', 'cuda', 'opencl'].contains(backend.name)) {
+    if (!speechCapabilityBackends[pack]!.contains(backend.name)) {
       throw ArgumentError('Select an explicit supported native backend');
     }
     requireValidationRuntimeEnvironment();
@@ -162,6 +162,7 @@ Future<void> main(List<String> args) async {
     stdout.writeln('Speech report: ${report.path}');
     final capabilityProblems = verifySpeechCapabilityJournal(
       jsonDecode(await report.readAsString()) as Map<String, Object?>,
+      lock: lock,
     );
     for (final problem in capabilityProblems) {
       stderr.writeln('Speech capability evidence: $problem');

@@ -1,5 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:image/image.dart' as img;
 import 'package:llamadart/llamadart.dart';
 
 import 'image_catalog.dart';
@@ -108,11 +111,54 @@ List<String> imageCapabilityProblems(
 
 final _sha256 = RegExp(r'^[0-9a-f]{64}$');
 
-/// Problems with a recorded `I02.generate` check: each seeded run must
-/// return one image of the requested size, the repeated seed the same
-/// pixels, the other seed different pixels, and each image at least
-/// `min_distinct_colors` colors and a PNG.
-List<String> imageGenerationProblems(Map<String, Object?> evidence) {
+/// The size and 8-bit RGB pixels of [png], or null when it is not a
+/// decodable non-palette 8-bit RGB PNG.
+({int width, int height, Uint8List rgb})? decodeRgbPng(Uint8List png) {
+  final img.Image? image;
+  try {
+    image = img.decodePng(png);
+  } catch (_) {
+    return null;
+  }
+  if (image == null ||
+      image.hasPalette ||
+      image.numChannels != 3 ||
+      image.format != img.Format.uint8) {
+    return null;
+  }
+  return (
+    width: image.width,
+    height: image.height,
+    rgb: image.getBytes(order: img.ChannelOrder.rgb),
+  );
+}
+
+/// The number of distinct RGB colors in packed 3-channel [pixels].
+int distinctRgbColors(Uint8List pixels) {
+  final seen = Uint32List(1 << 19);
+  var count = 0;
+  for (var i = 0; i + 2 < pixels.length; i += 3) {
+    final color = pixels[i] << 16 | pixels[i + 1] << 8 | pixels[i + 2];
+    final bit = 1 << (color & 31);
+    if (seen[color >> 5] & bit == 0) {
+      seen[color >> 5] |= bit;
+      count++;
+    }
+  }
+  return count;
+}
+
+/// Problems with a recorded `I02.generate` check on [backend], verified
+/// against the generated [pngs] in run order: the engine must report the
+/// loaded backend and each pinned seed, each run one image whose PNG decodes
+/// to the requested 8-bit RGB size with the recorded pixel digest and color
+/// count (at least `min_distinct_colors`), the repeated seed the same decoded
+/// pixels and the other seed different ones.
+List<String> imageGenerationProblems(
+  Map<String, Object?> evidence, {
+  required String backend,
+  required List<Uint8List> pngs,
+}) {
   final problems = <String>[];
   final fixture = imageGenerationFixture;
   if (!_sameJson(evidence['request'], {
@@ -129,10 +175,18 @@ List<String> imageGenerationProblems(Map<String, Object?> evidence) {
   })) {
     problems.add('Generation request differs');
   }
+  final loadedNames = imageCapabilityFixture['loaded_backend_names']! as Map;
+  final engineName = evidence['engine_backend_name'];
+  if (engineName is! String || engineName != loadedNames[backend]) {
+    problems.add('Generation engine backend differs');
+  }
   final runs = evidence['runs'];
   final seeds = fixture['seeds']! as List;
   if (runs is! List || runs.length != seeds.length) {
     return [...problems, 'Generation runs differ'];
+  }
+  if (pngs.length != seeds.length) {
+    return [...problems, 'Generated PNGs differ'];
   }
   final hashes = <String>[];
   for (var index = 0; index < runs.length; index++) {
@@ -165,6 +219,20 @@ List<String> imageGenerationProblems(Map<String, Object?> evidence) {
       problems.add('Run $index differs');
       continue;
     }
+    final file = pngs[index];
+    if (file.length != pngBytes || sha256.convert(file).toString() != png) {
+      problems.add('Run $index PNG differs');
+      continue;
+    }
+    final decoded = decodeRgbPng(file);
+    if (decoded == null ||
+        decoded.width != fixture['width'] ||
+        decoded.height != fixture['height'] ||
+        sha256.convert(decoded.rgb).toString() != pixels ||
+        distinctRgbColors(decoded.rgb) != colors) {
+      problems.add('Run $index decoded pixels differ');
+      continue;
+    }
     hashes.add(pixels);
   }
   if (hashes.length == seeds.length &&
@@ -181,19 +249,25 @@ Map<String, Object?>? _check(Object? checks, String id) {
   return matches.length == 1 ? Map.from(matches.single) : null;
 }
 
-/// Problems with a written `image-results.json`: both cases must be recorded
-/// once, pass, and verify again here for its profile's backend and host.
-List<String> verifyImageCapabilityJournal(Map<String, Object?> report) {
-  final backend = report['backend'];
+/// Problems with a written `image-results.json` and its generated [pngs]:
+/// both cases must be recorded once, pass, and verify again here for the
+/// backend [imageCapabilityProfileBackends] pins to its profile and its host.
+List<String> verifyImageCapabilityJournal(
+  Map<String, Object?> report, {
+  required List<Uint8List> pngs,
+}) {
   final host = report['host'];
   final profile = report['profile'];
-  if (backend is! String || host is! String || profile is! Map) {
-    return ['Image journal names no profile, backend or host'];
+  final backend = profile is Map
+      ? imageCapabilityProfileBackends[profile['id']]
+      : null;
+  if (host is! String || profile is! Map || backend == null) {
+    return ['Image journal names no locked profile or host'];
   }
   final problems = <String>[];
   if (report['kind'] != 'image_capability_validation' ||
       report['catalog_version'] != imageCapabilityCatalogVersion ||
-      profile['backend'] != backend ||
+      report['backend'] != backend ||
       !_sameJson(imageProfileCaseIds(profile), [
         for (final definition in imageCapabilityCases) definition.id,
       ])) {
@@ -205,7 +279,11 @@ List<String> verifyImageCapabilityJournal(Map<String, Object?> report) {
       (Map<String, Object?> check) =>
           imageCapabilityProblems(check, backend: backend, host: host),
     ),
-    ('I02.generate', imageGenerationProblems),
+    (
+      'I02.generate',
+      (Map<String, Object?> check) =>
+          imageGenerationProblems(check, backend: backend, pngs: pngs),
+    ),
   ]) {
     final check = _check(report['checks'], id);
     if (check == null) {

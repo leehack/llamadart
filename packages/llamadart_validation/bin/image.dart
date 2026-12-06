@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -124,8 +125,15 @@ Future<void> main(List<String> args) async {
       '${const JsonEncoder.withIndent('  ').convert(result)}\n',
     );
     stdout.writeln('Image report: ${report.path}');
+    final pngs = <Uint8List>[];
+    for (var index = 0; ; index++) {
+      final png = File(p.join(out.path, 'image-$index.png'));
+      if (!png.existsSync()) break;
+      pngs.add(await png.readAsBytes());
+    }
     final problems = verifyImageCapabilityJournal(
       jsonDecode(await report.readAsString()) as Map<String, Object?>,
+      pngs: pngs,
     );
     for (final problem in problems) {
       stderr.writeln('Image capability evidence: $problem');

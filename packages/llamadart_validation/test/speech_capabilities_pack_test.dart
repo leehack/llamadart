@@ -36,6 +36,58 @@ Map<String, Object?> evidence(String pack, {String backend = 'cpu'}) {
   });
 }
 
+/// The decoded `assets/speech/` lock of [pack].
+Map<String, Object?> lockOf(String pack) =>
+    jsonDecode(File('assets/speech/$pack.json').readAsStringSync())
+        as Map<String, Object?>;
+
+/// [report] inside the envelope the speech CLI of [pack] writes on [backend].
+Map<String, Object?> journal(
+  Map<String, Object?> report,
+  String pack, {
+  String backend = 'cpu',
+}) {
+  final lock = lockOf(pack);
+  return copy({
+    ...report,
+    'pack': pack,
+    pack == 'litert-asr' ? 'backend' : 'requested_backend': backend,
+    'model_lock': lock,
+    'model_lock_hash': jsonHash(lock),
+    'preparation': {
+      for (final name in speechLockedArtifacts[pack]!)
+        name: {
+          'sha256': (lock[name]! as Map)['sha256'],
+          'bytes': (lock[name]! as Map)['bytes'],
+          'verified': true,
+        },
+    },
+    if (pack != 'litert-asr')
+      'runtime_observations': {
+        'backend_name': speechLoadedBackendNames[backend] ?? 'Vulkan0',
+        'resolved_gpu_layers': backend == 'cpu' ? 0 : 99,
+      },
+  });
+}
+
+/// A recorded journal of [pack] on [backend] from the runner.
+Future<Map<String, Object?>> recordedJournal(
+  String pack, {
+  String backend = 'cpu',
+}) async => journal(
+  await runSpeechValidation(
+    CapabilitySpeech(
+      pack,
+      evidence(pack, backend: backend),
+      capabilityBackend: backend,
+    ),
+    checkCapabilities: true,
+    footprintBytes: () => 1,
+  ),
+  pack,
+  backend: backend,
+);
+
 /// A valid JSON value of the same type as [value] that differs from it.
 Object? wellFormedWrong(Object? value) => switch (value) {
   bool() => !value,
@@ -72,11 +124,15 @@ class SnapshotRecognizer implements SpeechToTextEngine {
 
 /// A fake speech adapter that reports [snapshots] as its capabilities.
 class CapabilitySpeech extends FakeSpeech implements SpeechCapabilityAdapter {
-  CapabilitySpeech(this.capabilityPack, this.capabilities);
+  CapabilitySpeech(
+    this.capabilityPack,
+    this.capabilities, {
+    this.capabilityBackend = 'cpu',
+  });
   @override
   final String capabilityPack;
   @override
-  String get capabilityBackend => 'cpu';
+  final String capabilityBackend;
   final Map<String, Object?> capabilities;
   @override
   Future<Map<String, Object?>> executeCapabilities() async {
@@ -642,7 +698,8 @@ void main() {
       expect(adapter.calls.take(3), ['load', 'capabilities', 'execute']);
       expect(
         verifySpeechCapabilityJournal(
-          copy({...report, 'pack': 'tts', 'requested_backend': 'cpu'}),
+          journal(report, 'tts'),
+          lock: lockOf('tts'),
         ),
         isEmpty,
       );
@@ -695,19 +752,43 @@ void main() {
     },
   );
 
+  test('the pack contracts pin backends and locked artifacts', () {
+    expect(speechCapabilityBackends, {
+      'stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+      'tts': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+      'litert-asr': ['cpu'],
+    });
+    expect(speechLockedArtifacts, {
+      'stt': ['model', 'projector'],
+      'tts': ['model', 'projector'],
+      'litert-asr': ['model', 'tokenizer'],
+    });
+    for (final pack in speechCapabilityCaseForPack.keys) {
+      final lock = lockOf(pack);
+      expect(lock['pack'], pack);
+      for (final name in speechLockedArtifacts[pack]!) {
+        expect((lock[name]! as Map)['sha256'], matches(r'^[0-9a-f]{64}$'));
+      }
+    }
+    expect(lockOf('litert-asr')['backend'], 'cpu');
+  });
+
   test(
     'journal re-verification rejects tampered capability verdicts',
     () async {
-      final report = copy({
-        ...await runSpeechValidation(
-          CapabilitySpeech('stt', evidence('stt')),
-          checkCapabilities: true,
-          footprintBytes: () => 1,
-        ),
-        'pack': 'stt',
-        'requested_backend': 'cpu',
-      });
-      expect(verifySpeechCapabilityJournal(report), isEmpty);
+      final report = await recordedJournal('stt');
+      final lock = lockOf('stt');
+      expect(verifySpeechCapabilityJournal(report, lock: lock), isEmpty);
+      for (final backend in ['metal', 'vulkan']) {
+        expect(
+          verifySpeechCapabilityJournal(
+            await recordedJournal('tts', backend: backend),
+            lock: lockOf('tts'),
+          ),
+          isEmpty,
+          reason: backend,
+        );
+      }
       Map<String, Object?> caseOf(Map<String, Object?> journal) =>
           (journal['checks']! as List).cast<Map<String, Object?>>().singleWhere(
             (entry) => entry['id'] == 'A01.stt_capabilities',
@@ -746,22 +827,161 @@ void main() {
         final tampered = copy(report);
         change(tampered);
         expect(
-          verifySpeechCapabilityJournal(tampered),
+          verifySpeechCapabilityJournal(tampered, lock: lock),
           isNotEmpty,
           reason: label,
         );
       }
-      // The dedicated CLI records `backend` instead of `requested_backend`.
-      final dedicated = copy({
-        ...await runSpeechValidation(
-          CapabilitySpeech('litert-asr', evidence('litert-asr')),
-          checkCapabilities: true,
-          footprintBytes: () => 1,
-        ),
-        'pack': 'litert-asr',
-        'backend': 'cpu',
-      });
-      expect(verifySpeechCapabilityJournal(dedicated), isEmpty);
+
+      void rejects(
+        Map<String, Object?> genuine,
+        void Function(Map<String, Object?>) change,
+        String problem, {
+        Map<String, Object?>? lock,
+      }) {
+        final tampered = copy(genuine);
+        change(tampered);
+        expect(
+          verifySpeechCapabilityJournal(
+            tampered,
+            lock: lock ?? lockOf('${genuine['pack']}'),
+          ),
+          contains(problem),
+          reason: problem,
+        );
+      }
+
+      // The journal must carry its own pack's lock.
+      final tts = await recordedJournal('tts');
+      rejects(
+        report,
+        (journal) => journal
+          ..['model_lock'] = tts['model_lock']
+          ..['model_lock_hash'] = tts['model_lock_hash'],
+        'Speech journal model lock differs',
+      );
+      rejects(
+        report,
+        (journal) => journal
+          ..remove('model_lock')
+          ..remove('model_lock_hash'),
+        'Speech journal model lock differs',
+      );
+      rejects(
+        report,
+        (journal) => journal['model_lock_hash'] = '0' * 64,
+        'Speech journal model lock differs',
+      );
+      rejects(
+        report,
+        (journal) => (journal['model_lock']! as Map)['revision'] = 'x',
+        'Speech journal model lock differs',
+      );
+      rejects(
+        report,
+        (_) {},
+        'Speech journal model lock differs',
+        lock: lockOf('tts'),
+      );
+      // An STT journal claiming the TTS lock and preparation consistently.
+      rejects(
+        report,
+        (journal) => journal
+          ..['model_lock'] = tts['model_lock']
+          ..['model_lock_hash'] = tts['model_lock_hash']
+          ..['preparation'] = tts['preparation'],
+        'Speech journal model lock differs',
+        lock: lockOf('tts'),
+      );
+      // Each locked artifact must have been prepared and verified.
+      for (final name in ['model', 'projector']) {
+        for (final (field, forged) in <(String, Object?)>[
+          ('sha256', (lockOf('tts')['model']! as Map)['sha256']),
+          ('bytes', 1),
+          ('verified', false),
+        ]) {
+          rejects(
+            report,
+            (journal) =>
+                ((journal['preparation']! as Map)[name] as Map)[field] = forged,
+            'Prepared $name differs from the lock',
+          );
+        }
+        rejects(
+          report,
+          (journal) => (journal['preparation']! as Map).remove(name),
+          'Prepared $name differs from the lock',
+        );
+      }
+      rejects(
+        report,
+        (journal) => journal.remove('preparation'),
+        'Prepared model differs from the lock',
+      );
+      // The runtime must have observed the backend the case reports.
+      final metal = await recordedJournal('stt', backend: 'metal');
+      rejects(report, (journal) {
+        journal['requested_backend'] = 'metal';
+        caseOf(journal).addAll(copy(caseOf(metal)));
+      }, 'Runtime observation differs from the engine backend');
+      rejects(
+        report,
+        (journal) => journal.remove('runtime_observations'),
+        'Runtime observation differs from the engine backend',
+      );
+      rejects(
+        report,
+        (journal) =>
+            (journal['runtime_observations']! as Map)['resolved_gpu_layers'] =
+                99,
+        'Runtime observation differs from the engine backend',
+      );
+      rejects(
+        metal,
+        (journal) =>
+            (journal['runtime_observations']! as Map)['backend_name'] = 'CPU',
+        'Runtime observation differs from the engine backend',
+      );
+      rejects(
+        report,
+        (journal) => journal['backend'] = 'cpu',
+        'Speech backend cpu is not admitted for stt',
+      );
+      rejects(report, (journal) {
+        journal['requested_backend'] = 'webgpu';
+        caseOf(journal)['backend'] = 'webgpu';
+      }, 'Speech backend webgpu is not admitted for stt');
+
+      // The dedicated CLI records `backend` instead of `requested_backend`,
+      // and runs only on its locked CPU backend.
+      final dedicated = await recordedJournal('litert-asr');
+      expect(
+        verifySpeechCapabilityJournal(dedicated, lock: lockOf('litert-asr')),
+        isEmpty,
+      );
+      rejects(dedicated, (journal) {
+        journal['backend'] = 'metal';
+        (journal['checks']! as List).cast<Map>().singleWhere(
+          (entry) => entry['id'] == 'A01.stt_capabilities',
+        )['backend'] = 'metal';
+      }, 'Speech backend metal is not admitted for litert-asr');
+      rejects(
+        dedicated,
+        (journal) => journal['requested_backend'] = 'cpu',
+        'Speech backend cpu is not admitted for litert-asr',
+      );
+      rejects(
+        dedicated,
+        (journal) => (journal['preparation']! as Map).remove('tokenizer'),
+        'Prepared tokenizer differs from the lock',
+      );
+      rejects(
+        dedicated,
+        (journal) => journal
+          ..['model_lock'] = report['model_lock']
+          ..['model_lock_hash'] = report['model_lock_hash'],
+        'Speech journal model lock differs',
+      );
     },
   );
 

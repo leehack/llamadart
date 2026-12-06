@@ -200,8 +200,8 @@ model loads, the check records every `SpeechToTextCapabilities` or
 `TextToSpeechCapabilities` member for a fresh unloaded `LlamaEngine` (GGUF
 packs), the loaded model and the disposed speech engine, and compares each with
 the pinned snapshot in `lib/src/speech_catalog.dart`. The speech CLIs re-read
-the written `speech-results.json` and exit 1 when the case is missing or does
-not verify again.
+the written `speech-results.json` against the pack's `assets/speech/` lock and
+exit 1 when the case is missing or does not verify again.
 
 Image capability catalog 1 runs the locked SDXS `image-sdxs-cpu` and
 `image-sdxs-metal` profiles on the host with `bin/image.dart`.
@@ -209,8 +209,9 @@ Image capability catalog 1 runs the locked SDXS `image-sdxs-cpu` and
 the loaded engine and the disposed engine against the pinned values in
 `lib/src/image_catalog.dart`; the device list and runtime version are pinned
 for macOS arm64 only, so other hosts fail it until their values are recorded.
-`I02.generate` generates 512x512 images with seeds 42, 42 and 7, and requires
-identical pixels for the repeated seed and different pixels for the other. The
+`I02.generate` generates 512x512 images with seeds 42, 42 and 7, records the
+seed each result reports, and requires each written PNG to decode to the
+recorded pixels, identical for the repeated seed and different for the other. The
 package bundles the opt-in `stable_diffusion` runtime for this runner. See the
 [speech and image capability runbook](../../doc/cross_platform_validation.md#speech-and-image-capability-packs).
 

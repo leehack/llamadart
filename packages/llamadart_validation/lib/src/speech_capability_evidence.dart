@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:llamadart/llamadart.dart';
 
+import 'manifest.dart' show jsonHash;
 import 'speech_catalog.dart';
 
 List<String> _sortedNames(Iterable<Enum> values) =>
@@ -135,29 +136,67 @@ List<String> speechCapabilityProblems(
   return problems;
 }
 
-/// Problems with the capability case of a written `speech-results.json`:
-/// the pack's case must be recorded once, pass, and verify again here.
-List<String> verifySpeechCapabilityJournal(Map<String, Object?> report) {
+/// Problems with the capability case of a written `speech-results.json`
+/// whose pack is locked by [lock], the decoded `assets/speech/` file: the
+/// journal must carry that lock and its digest, the verified preparation of
+/// each locked artifact and a backend [speechCapabilityBackends] admits for
+/// the pack. A GGUF journal's runtime observation must name the backend the
+/// engine reported in the case, with no offloaded layers on the CPU. The
+/// pack's case must be recorded once, pass, and verify again here.
+List<String> verifySpeechCapabilityJournal(
+  Map<String, Object?> report, {
+  required Map<String, Object?> lock,
+}) {
   final pack = report['pack'];
-  final backend = report['requested_backend'] ?? report['backend'];
   final caseId = speechCapabilityCaseForPack[pack];
+  final dedicated = pack == 'litert-asr';
+  final backend = report[dedicated ? 'backend' : 'requested_backend'];
   if (pack is! String || backend is! String || caseId == null) {
     return ['Speech journal names no capability pack or backend'];
+  }
+  final problems = <String>[];
+  if (lock['pack'] != pack ||
+      !_sameJson(report['model_lock'], lock) ||
+      report['model_lock_hash'] != jsonHash(lock)) {
+    problems.add('Speech journal model lock differs');
+  }
+  final preparation = report['preparation'];
+  for (final name in speechLockedArtifacts[pack]!) {
+    final locked = lock[name];
+    final prepared = preparation is Map ? preparation[name] : null;
+    if (locked is! Map ||
+        prepared is! Map ||
+        prepared['verified'] != true ||
+        prepared['sha256'] != locked['sha256'] ||
+        prepared['bytes'] != locked['bytes']) {
+      problems.add('Prepared $name differs from the lock');
+    }
+  }
+  if (!speechCapabilityBackends[pack]!.contains(backend) ||
+      report.containsKey(dedicated ? 'requested_backend' : 'backend')) {
+    problems.add('Speech backend $backend is not admitted for $pack');
   }
   final checks = report['checks'];
   final matches = checks is List
       ? checks.whereType<Map>().where((check) => check['id'] == caseId)
       : const <Map>[];
-  if (matches.length != 1) return ['Capability case $caseId is not recorded'];
+  if (matches.length != 1) {
+    return [...problems, 'Capability case $caseId is not recorded'];
+  }
   final check = Map<String, Object?>.from(matches.single);
-  final problems = speechCapabilityProblems(
-    check,
-    pack: pack,
-    backend: backend,
-  );
+  if (!dedicated) {
+    final observed = report['runtime_observations'];
+    if (observed is! Map ||
+        observed['backend_name'] != check['engine_backend_name'] ||
+        (backend == 'cpu' && observed['resolved_gpu_layers'] != 0)) {
+      problems.add('Runtime observation differs from the engine backend');
+    }
+  }
+  final found = speechCapabilityProblems(check, pack: pack, backend: backend);
+  problems.addAll(found);
   if (check['status'] != 'PASS' ||
       check['predicate_passed'] != true ||
-      !_sameJson(check['problems'], problems)) {
+      !_sameJson(check['problems'], found)) {
     problems.add('Recorded capability verdict differs');
   }
   return problems;

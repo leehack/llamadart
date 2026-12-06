@@ -26,6 +26,21 @@ const speechCapabilityCaseForPack = {
   'tts': 'A02.tts_capabilities',
 };
 
+/// The backends each locked speech pack's CLI admits; the dedicated
+/// LiteRT-LM recognizer runs only on its locked CPU backend.
+const speechCapabilityBackends = {
+  'stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+  'tts': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+  'litert-asr': ['cpu'],
+};
+
+/// The locked artifacts whose preparation a speech pack's journal records.
+const speechLockedArtifacts = {
+  'stt': ['model', 'projector'],
+  'tts': ['model', 'projector'],
+  'litert-asr': ['model', 'tokenizer'],
+};
+
 /// Every public `SpeechToTextCapabilities` member, as the coverage inventory
 /// names it.
 const sttCapabilityFields = [
