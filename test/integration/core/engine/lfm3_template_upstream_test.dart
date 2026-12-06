@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
@@ -281,5 +282,139 @@ void main() {
         expect(streamed, direct);
       },
     );
+  });
+
+  group('JSON Schema tools', () {
+    final fixture =
+        jsonDecode(File('test/fixtures/lfm3_upstream.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final rows = (fixture['schema_tools'] as List).cast<Map<String, dynamic>>();
+
+    // The factory subset excludes these keywords on every format.
+    const factoryKeywords = {
+      's08-ref': r'$defs',
+      's09-pattern': 'pattern',
+      's10-numeric-bounds': 'minimum',
+      's11-oneof': 'oneOf',
+      's12-allof': 'allOf',
+    };
+
+    Map<String, dynamic> function(Map<String, dynamic> row) =>
+        ((row['tools'] as List).single as Map<String, dynamic>)['function']
+            as Map<String, dynamic>;
+
+    ToolDefinition schemaTool(Map<String, dynamic> row) {
+      final fn = function(row);
+      return ToolDefinition.fromJsonSchema(
+        name: fn['name'] as String,
+        description: fn['description'] as String,
+        schema: (fn['parameters'] as Map).cast<String, dynamic>(),
+      );
+    }
+
+    ToolChoice choiceOf(Map<String, dynamic> row) =>
+        ToolChoice.values.byName(row['tool_choice'] as String);
+
+    // llama.cpp 1579b025 admits all 30 rows with an eager grammar; llamadart
+    // refuses every Qwen XML JSON Schema tool before generation on purpose:
+    // canonical tools fail the turn on a malformed or schema-violating call,
+    // which llama.cpp's Qwen XML parser accepts.
+    test('the fixture records 15 shapes in auto and required', () {
+      expect(rows, hasLength(30));
+      for (final row in rows) {
+        expect(row['has_grammar'], isTrue, reason: row['name'] as String);
+        expect(row['grammar_lazy'], isFalse, reason: row['name'] as String);
+      }
+    });
+
+    for (final row in rows) {
+      final name = row['name'] as String;
+      final keyword = factoryKeywords.entries
+          .where((entry) => name.startsWith(entry.key))
+          .map((entry) => entry.value)
+          .singleOrNull;
+      test('refuses $name before generation', () {
+        expect(
+          () => ChatTemplateEngine.render(
+            templateSource: source,
+            messages: const [user],
+            metadata: metadata,
+            tools: [schemaTool(row)],
+            toolChoice: choiceOf(row),
+            enableThinking: false,
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.toString(),
+              'message',
+              contains(
+                keyword == null
+                    ? 'not qualified for ChatFormat.qwen3CoderXml'
+                    : 'keyword "$keyword"',
+              ),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('ToolChoice.none renders a schema tool without a grammar', () {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: source,
+        messages: const [user],
+        metadata: metadata,
+        tools: [schemaTool(rows.first)],
+        toolChoice: ToolChoice.none,
+        enableThinking: false,
+      );
+      expect(rendered.grammar, isNull);
+      expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+    });
+
+    for (final row in rows.where(
+      (row) => (row['name'] as String).startsWith('s01-'),
+    )) {
+      final choice = choiceOf(row);
+      test('ToolParam form of s01 follows llama.cpp in ${choice.name}', () {
+        final replies = (row['replies'] as List).cast<Map<String, dynamic>>();
+        final toolParam = ToolDefinition(
+          name: 't',
+          description: 'T',
+          parameters: [
+            ToolParam.string('city', required: true),
+            ToolParam.integer('days'),
+            ToolParam.boolean('metric'),
+          ],
+        );
+        final rendered = ChatTemplateEngine.render(
+          templateSource: source,
+          messages: const [user],
+          metadata: metadata,
+          tools: [toolParam],
+          toolChoice: choice,
+          enableThinking: false,
+        );
+        expect(rendered.grammarLazy, row['grammar_lazy']);
+        final grammar = GbnfRecognizer(rendered.grammar!);
+        for (final reply in replies) {
+          final text = reply['reply'] as String;
+          expect(grammar.accepts(text), reply['grammar_accepts'], reason: text);
+        }
+
+        final accepted = replies.firstWhere(
+          (reply) => reply['grammar_accepts'] == true,
+        );
+        final parsed = ChatTemplateEngine.parseRendered(
+          rendered,
+          accepted['reply'] as String,
+          parseToolCalls: true,
+          tools: [toolParam],
+        );
+        final recorded = (accepted['tool_calls'] as List).cast<Map>().single;
+        final call = parsed.toolCalls.single.function!;
+        expect(call.name, recorded['name']);
+        expect(jsonDecode(call.arguments!), recorded['arguments']);
+      });
+    }
   });
 }

@@ -205,7 +205,8 @@ description: >-
   `<function=name>`. With `ToolChoice.auto` that tag is text.
 - LFM3 replays ordinary tool results inside `<tool_response>`. Dart does not
   support its deferred tool definitions (`defer_loading`) or
-  references (`tool_reference`).
+  references (`tool_reference`), and rejects `ToolDefinition.fromJsonSchema`
+  tools on it, as on every Qwen XML template: declare them with `ToolParam`.
 - Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
   Auto scans for the invoke token and required mode needs a declared function.
   Parsing follows llama.cpp on three points: without `parallelToolCalls` only

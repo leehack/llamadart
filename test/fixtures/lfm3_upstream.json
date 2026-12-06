@@ -12,5 +12,2205 @@
     "supports_tool_calls": true,
     "supports_tools": true,
     "supports_typed_content": true
-  }
+  },
+  "schema_tools": [
+    {
+      "name": "s01-closed-scalars-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "days": {
+                  "type": "integer"
+                },
+                "metric": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n<parameter=metric>\ntrue\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris",
+                "days": 3,
+                "metric": true
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\nthree\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=other>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s01-closed-scalars-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "days": {
+                  "type": "integer"
+                },
+                "metric": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n<parameter=metric>\ntrue\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris",
+                "days": 3,
+                "metric": true
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\nthree\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=other>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s02-nested-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "opts": {
+                  "type": "object",
+                  "properties": {
+                    "k": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "k"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "tags"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=tags>\n[\"a\",\"b\"]\n</parameter>\n<parameter=opts>\n{\"k\":\"v\"}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "tags": [
+                  "a",
+                  "b"
+                ],
+                "opts": {
+                  "k": "v"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=tags>\na\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=tags>\n[\"a\"]\n</parameter>\n<parameter=opts>\n{\"z\":1}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "tags": [
+                  "a"
+                ],
+                "opts": {
+                  "z": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s02-nested-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "opts": {
+                  "type": "object",
+                  "properties": {
+                    "k": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "k"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "tags"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=tags>\n[\"a\",\"b\"]\n</parameter>\n<parameter=opts>\n{\"k\":\"v\"}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "tags": [
+                  "a",
+                  "b"
+                ],
+                "opts": {
+                  "k": "v"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=tags>\na\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=tags>\n[\"a\"]\n</parameter>\n<parameter=opts>\n{\"z\":1}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "tags": [
+                  "a"
+                ],
+                "opts": {
+                  "z": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s03-enums-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "c",
+                    "f"
+                  ]
+                },
+                "level": {
+                  "enum": [
+                    1,
+                    2
+                  ]
+                },
+                "mode": {
+                  "enum": [
+                    "a",
+                    1
+                  ]
+                },
+                "fixed": {
+                  "const": "x"
+                }
+              },
+              "required": [
+                "unit"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nc\n</parameter>\n<parameter=level>\n2\n</parameter>\n<parameter=mode>\na\n</parameter>\n<parameter=fixed>\nx\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "c",
+                "level": 2,
+                "mode": "a",
+                "fixed": "x"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nk\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "k"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nc\n</parameter>\n<parameter=level>\n3\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "c",
+                "level": 3
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nc\n</parameter>\n<parameter=mode>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "c",
+                "mode": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s03-enums-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "c",
+                    "f"
+                  ]
+                },
+                "level": {
+                  "enum": [
+                    1,
+                    2
+                  ]
+                },
+                "mode": {
+                  "enum": [
+                    "a",
+                    1
+                  ]
+                },
+                "fixed": {
+                  "const": "x"
+                }
+              },
+              "required": [
+                "unit"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nc\n</parameter>\n<parameter=level>\n2\n</parameter>\n<parameter=mode>\na\n</parameter>\n<parameter=fixed>\nx\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "c",
+                "level": 2,
+                "mode": "a",
+                "fixed": "x"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nk\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "k"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nc\n</parameter>\n<parameter=level>\n3\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "c",
+                "level": 3
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=unit>\nc\n</parameter>\n<parameter=mode>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "unit": "c",
+                "mode": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s04-anyof-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "either": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=value>\nnull\n</parameter>\n<parameter=either>\n7\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "value": null,
+                "either": 7
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=value>\n1\n</parameter>\n<parameter=either>\nseven\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "value": 1,
+                "either": "seven"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=value>\nx\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s04-anyof-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "either": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=value>\nnull\n</parameter>\n<parameter=either>\n7\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "value": null,
+                "either": 7
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=value>\n1\n</parameter>\n<parameter=either>\nseven\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "value": 1,
+                "either": "seven"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=value>\nx\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s05-open-object-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "additionalProperties": true
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=other>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s05-open-object-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "additionalProperties": true
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=other>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s06-open-default-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=other>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s06-open-default-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=other>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s07-bounds-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "minItems": 1,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\nabcd\n</parameter>\n<parameter=items>\n[1,2]\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "abcd",
+                "items": [
+                  1,
+                  2
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\nabcde\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "abcde"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\na\n</parameter>\n<parameter=items>\n[1,2,3]\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "a",
+                "items": [
+                  1,
+                  2,
+                  3
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\na\n</parameter>\n<parameter=items>\n[]\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "a",
+                "items": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s07-bounds-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "minItems": 1,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\nabcd\n</parameter>\n<parameter=items>\n[1,2]\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "abcd",
+                "items": [
+                  1,
+                  2
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\nabcde\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "abcde"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\na\n</parameter>\n<parameter=items>\n[1,2,3]\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "a",
+                "items": [
+                  1,
+                  2,
+                  3
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=name>\na\n</parameter>\n<parameter=items>\n[]\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "name": "a",
+                "items": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s08-ref-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/point"
+                }
+              },
+              "required": [
+                "point"
+              ],
+              "$defs": {
+                "point": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "x"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=point>\n{\"x\":1}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "point": {
+                  "x": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=point>\n{\"x\":\"a\"}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "point": {
+                  "x": "a"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s08-ref-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "point": {
+                  "$ref": "#/$defs/point"
+                }
+              },
+              "required": [
+                "point"
+              ],
+              "$defs": {
+                "point": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "x"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=point>\n{\"x\":1}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "point": {
+                  "x": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=point>\n{\"x\":\"a\"}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "point": {
+                  "x": "a"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s09-pattern-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                }
+              },
+              "required": [
+                "code"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=code>\nAB\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "code": "AB"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=code>\nabc\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "code": "abc"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s09-pattern-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                }
+              },
+              "required": [
+                "code"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=code>\nAB\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "code": "AB"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=code>\nabc\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "code": "abc"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s10-numeric-bounds-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "n"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=n>\n3\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "n": 3
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=n>\n9\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "n": 9
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s10-numeric-bounds-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "n"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=n>\n3\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "n": 3
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=n>\n9\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "n": 9
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s11-oneof-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "v": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "v"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "v": 1
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\ntrue\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "v": true
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\nx\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s11-oneof-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "v": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "v"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "v": 1
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\ntrue\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "v": true
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\nx\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s12-allof-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "v": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "a": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "b": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "v"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\n{\"a\":1,\"b\":2}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "v": {
+                  "a": 1,
+                  "b": 2
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s12-allof-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "v": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "a": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "b": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "v"
+              ]
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=v>\n{\"a\":1,\"b\":2}\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "v": {
+                  "a": 1,
+                  "b": 2
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "s13-required-undeclared-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city",
+                "extra"
+              ],
+              "additionalProperties": true
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=extra>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s13-required-undeclared-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city",
+                "extra"
+              ],
+              "additionalProperties": true
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {
+                "city": "Paris"
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=city>\nParis\n</parameter>\n<parameter=extra>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s14-no-properties-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {}
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s14-no-properties-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {}
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    },
+    {
+      "name": "s15-empty-open-auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {}
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "s15-empty-open-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Go"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "t",
+            "description": "T",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "generation_prompt": "<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=t>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "t",
+              "arguments": {}
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=t>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "parse_error": true
+        }
+      ]
+    }
+  ]
 }

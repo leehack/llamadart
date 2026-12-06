@@ -534,7 +534,11 @@ constrains the call.
 
 LFM3 replays ordinary tool results inside `<tool_response>`. The Dart API
 does not support LFM3 deferred tool definitions (`defer_loading`) or
-references (`tool_reference`).
+references (`tool_reference`). `ToolDefinition.fromJsonSchema` tools are
+rejected before generation on every Qwen XML template, LFM3 included, with
+`LlamaUnsupportedException`; llama-server accepts any JSON Schema
+`parameters` there. Declare LFM3 tools with `ToolParam`, which the grammar and
+parser handle as llama-server does.
 
 `required` may name a property that `properties` does not declare: the
 grammar requires that key, with a value matching `additionalProperties` (any
