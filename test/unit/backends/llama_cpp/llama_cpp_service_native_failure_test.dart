@@ -849,6 +849,28 @@ void main() {
       }
     });
 
+    test(
+      'passes the complete file length to the guarded buffer constructor',
+      () async {
+        attach();
+        const fileLength = 1024 * 1024 + 17;
+        final audioFile = File('${dir.path}/clip.wav')
+          ..writeAsBytesSync(Uint8List(fileLength));
+
+        expect(
+          await _generate(
+            service,
+            context,
+            '<__media__>',
+            _greedy,
+            parts: [LlamaAudioContent(path: audioFile.path)],
+          ),
+          BackendGenerationLimit.maxTokens,
+        );
+        expect(barrier.mtmdBufferLengths, [fileLength]);
+      },
+    );
+
     test('a media evaluation that throws is a typed error, and the context '
         'and the projector are unusable', () async {
       attach();

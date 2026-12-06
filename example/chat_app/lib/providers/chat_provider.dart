@@ -108,6 +108,11 @@ class ChatProvider extends ChangeNotifier {
   );
   static const int _multimodalMaxImageEdge = 384;
   static const int _webTextToSpeechMaxFrames = 96;
+  static final _mediaLoadErrorPrefix = RegExp(
+    r'^(?:Could not decode (?<decodeModality>audio|image) part \d+\.|'
+    r'The (?:audio|image) file (?:was not found|could not be read|is empty|'
+    r'ended before all its bytes could be read) \(part \d+\)\.)',
+  );
 
   /// The maximum microphone recording length before automatic transcription.
   ///
@@ -1645,6 +1650,19 @@ class ChatProvider extends ChangeNotifier {
     return raw;
   }
 
+  String? _mediaLoadErrorMessage(Object error) {
+    if (error is! LlamaInferenceException) return null;
+    final match = _mediaLoadErrorPrefix.firstMatch(error.message);
+    if (match == null) return null;
+
+    final message = _redactPotentiallySensitiveUrls(error.message);
+    if (match.namedGroup('decodeModality') == 'audio') {
+      return '$message Voice-note containers like `.m4a` can fail here. '
+          'Try converting the clip to `.wav` and retrying.';
+    }
+    return message;
+  }
+
   void clearConversation() {
     unawaited(_cancelAndAwaitAudioRecording());
     final wasSynthesizingSpeech = _isSynthesizingSpeech;
@@ -2073,7 +2091,6 @@ class ChatProvider extends ChangeNotifier {
     final toolsForTurn = turnTools ?? _toolsForTurn();
     var appliedGeneratedTokenDeltas = 0;
     var hasMediaPartsInTurn = false;
-    var hasAudioPartsInTurn = false;
     var isCpuMultimodalTurn = false;
     var pendingToolCalls = const <LlamaToolCallContent>[];
     var toolCallsCutOff = false;
@@ -2102,7 +2119,6 @@ class ChatProvider extends ChangeNotifier {
       hasMediaPartsInTurn = chatParts.any(
         (part) => part is LlamaImageContent || part is LlamaAudioContent,
       );
-      hasAudioPartsInTurn = chatParts.any((part) => part is LlamaAudioContent);
       final resolvedGpuLayers = _runtimeGpuLayers;
       final runtimeLooksCpu = resolvedGpuLayers != null
           ? resolvedGpuLayers <= 0
@@ -2360,20 +2376,8 @@ class ChatProvider extends ChangeNotifier {
             isInfo: true,
           ),
         );
-      } else if (errorText.contains('Failed to load media part')) {
-        _messages.add(
-          ChatMessage(
-            text: hasAudioPartsInTurn
-                ? 'Audio preprocessing failed before the prompt reached the model. '
-                      'The current native mtmd path is strict about input formats; '
-                      'WAV/PCM is the safest option, while voice-note containers like '
-                      '`.m4a` often fail here. Try converting the clip to `.wav` and retrying.'
-                : 'Media preprocessing failed before the prompt reached the model. '
-                      'Try a different file or reload the matching mmproj and retry.',
-            isUser: false,
-            isInfo: true,
-          ),
-        );
+      } else if (_mediaLoadErrorMessage(e) case final String message) {
+        _messages.add(ChatMessage(text: message, isUser: false, isInfo: true));
       } else if (errorText.contains('Multimodal prompt evaluation failed') ||
           errorText.contains('produced no logits for sampling')) {
         _messages.add(

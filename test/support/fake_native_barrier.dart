@@ -48,6 +48,8 @@ final class FakeNativeBarrier {
   /// Native names of the calls made so far, in order.
   final List<String> calls = <String>[];
 
+  final List<int> mtmdBufferLengths = [];
+
   /// The arguments of each `llama_dart_sampler_init_dry` call so far.
   final List<
     ({
@@ -209,10 +211,12 @@ final class FakeNativeBarrier {
         _succeeds('llama_dart_mtmd_bitmap_init_from_audio')
         ? object.cast()
         : nullptr,
-    mtmdBitmapInitFromBuf: (ctx, data, length) =>
-        _succeeds('llama_dart_mtmd_bitmap_init_from_buf')
-        ? object.cast()
-        : nullptr,
+    mtmdBitmapInitFromBuf: (ctx, data, length) {
+      mtmdBufferLengths.add(length);
+      return _succeeds('llama_dart_mtmd_bitmap_init_from_buf')
+          ? object.cast()
+          : nullptr;
+    },
     mtmdBitmapInitFromFile: (ctx, path) =>
         _succeeds('llama_dart_mtmd_bitmap_init_from_file')
         ? object.cast()
