@@ -777,7 +777,7 @@ void main() {
       final ChatParseResult open;
       try {
         open = ChatTemplateEngine.parse(index, output, parseToolCalls: false);
-      } on StateError {
+      } on LlamaArgumentException {
         // PEG formats parse only with the parser their render returns.
         expect(keepsTags, isFalse, reason: registration.format.name);
         continue;
@@ -814,7 +814,7 @@ void main() {
             output,
             parseToolCalls: false,
           );
-        } on StateError {
+        } on LlamaArgumentException {
           // PEG formats parse only with the parser their render returns.
           expect(takesLeadingOnly, isFalse, reason: name);
           continue;
@@ -889,7 +889,7 @@ void main() {
               parser: closed.parser,
             ).reasoningContent ==
             'Plan';
-      } on StateError {
+      } on LlamaArgumentException {
         // PEG formats parse only with the parser their render returns.
         expect(handlerClosed, isFalse, reason: format.name);
         expect(thoughtClosedForThinkingOffOf(closed), isFalse);

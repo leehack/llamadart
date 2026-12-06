@@ -142,6 +142,7 @@ void main() {
       tools: tools,
       enableThinking: false,
     );
+    expect(rendered.format, ChatFormat.qwen3CoderXml.index);
     expect(
       rendered.prompt,
       endsWith(
@@ -164,6 +165,12 @@ void main() {
         enableThinking: false,
       );
       expect(rendered.grammarLazy, choice == ToolChoice.auto);
+      expect(
+        rendered.grammarTriggers.map(
+          (trigger) => (trigger.type, trigger.value),
+        ),
+        choice == ToolChoice.auto ? [(0, '<tool_call>')] : isEmpty,
+      );
       final grammar = GbnfRecognizer(rendered.grammar!);
       expect(grammar.accepts(xmlCall), isTrue);
       expect(

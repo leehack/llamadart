@@ -50,4 +50,46 @@ void main() {
       'weather',
     );
   });
+
+  test('parses with the declared tools when no parser is given', () {
+    final format = ChatTemplateEngine.detectFormat(source);
+    final tools = [
+      ToolDefinition(
+        name: 'weather',
+        description: 'Find weather',
+        parameters: [ToolParam.string('city', required: true)],
+      ),
+    ];
+    final rendered = ChatTemplateEngine.render(
+      templateSource: source,
+      messages: [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+      ],
+      metadata: const {},
+      tools: tools,
+    );
+    ChatParseResult parse(String output, {String? parser}) =>
+        ChatTemplateEngine.parse(
+          format.index,
+          output,
+          tools: tools,
+          parser: parser,
+        );
+
+    const declared = '<|tools_prefix|>[{"weather":{"city":"Paris"}}]';
+    const undeclared = '<|tools_prefix|>[{"clock":{"city":"Paris"}}]';
+    expect(parse(declared).toolCalls.single.function?.name, 'weather');
+    expect(
+      ChatTemplateEngine.parse(
+        format.index,
+        undeclared,
+      ).toolCalls.single.function?.name,
+      'clock',
+    );
+    final withoutParser = parse(undeclared);
+    final withParser = parse(undeclared, parser: rendered.parser);
+    expect(withoutParser.toolCalls, isEmpty);
+    expect(withoutParser.content, withParser.content);
+    expect(withParser.toolCalls, isEmpty);
+  });
 }
