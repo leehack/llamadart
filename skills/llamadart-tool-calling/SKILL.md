@@ -13,7 +13,10 @@ description: >-
 
 - For the Apertus v1.5 template use `ToolChoice.required` when a call is
   mandatory, and set `parallelToolCalls: true` to permit multiple calls in
-  one reply. A complete tool array can end before its `<|tools_suffix|>` token.
+  the first `<|tools_prefix|>` envelope. A complete tool array can end before
+  its `<|tools_suffix|>` token. The parser extracts only that envelope and the
+  leading thought block per assistant turn. Additional envelopes and thought
+  blocks remain literal text in `content`, as in [llama.cpp at `1579b025`](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/common/parsers/apertus.cpp#L100-L140).
 
 - At a backend-reported length cutoff, LFM `chunk.partialToolCalls` and collected
   `reply.partialToolCalls` hold raw named-call diagnostics from an unfinished

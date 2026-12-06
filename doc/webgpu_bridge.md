@@ -115,8 +115,8 @@ tag commit `3454d9ff6df763eb4cb94563a1b4a3296f26efe5`, bridge source
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
-The bridge artifact predates native wrapper rebuild `v1.1.0-6`. Both pins
-use the same upstream llama.cpp commit.
+The bridge manifest records native release `v1.1.1` as its build source.
+The native rebuild manifest records the same upstream llama.cpp commit.
 
 The loaded core must report literal `thinkingBudgetMultiEnd: true` for a
 template-derived XML budget. Direct and worker generation receive the ordered
