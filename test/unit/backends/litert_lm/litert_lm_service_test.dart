@@ -85,14 +85,7 @@ void main() {
         params,
       );
     });
-    tearDown(() async {
-      final unused = client.generateCount == 0
-          ? client.generated.stream.drain<void>()
-          : null;
-      await client.generated.close();
-      await unused;
-      service.dispose();
-    });
+    tearDown(() => service.dispose());
     test(
       'constructs a model provider before admitting and sends a per-request schema',
       () async {
@@ -318,11 +311,6 @@ void main() {
             final active = fallsBack ? cpu : gpu;
             expect(active.lastBackend, fallsBack ? 'cpu' : 'gpu');
             expect(active.lastJsonSchemaConfig, isTrue);
-            for (final c in clients) {
-              final unused = c.generated.stream.drain<void>();
-              await c.generated.close();
-              await unused;
-            }
           },
         );
       }
@@ -439,12 +427,6 @@ void main() {
     ];
     late _FakeLiteRtLmRuntimeClient client;
     late LiteRtLmService service;
-    final clients = <_FakeLiteRtLmRuntimeClient>[];
-    _FakeLiteRtLmRuntimeClient track(_FakeLiteRtLmRuntimeClient created) {
-      clients.add(created);
-      return created;
-    }
-
     Future<int> load(
       String name, {
       ModelParams modelParams = params,
@@ -452,12 +434,10 @@ void main() {
       int? modelType,
       bool reportsUsage = false,
     }) async {
-      client = track(
-        _FakeLiteRtLmRuntimeClient()
-          ..jsonSchemaSupport = true
-          ..jsonSchemaThinking = true
-          ..finishReason = LiteRtLmFinishReason.stop,
-      );
+      client = _FakeLiteRtLmRuntimeClient()
+        ..jsonSchemaSupport = true
+        ..jsonSchemaThinking = true
+        ..finishReason = LiteRtLmFinishReason.stop;
       service = LiteRtLmService(
         clientFactory: reportsUsage ? null : () => client,
         runtimeClientFactory: reportsUsage
@@ -499,25 +479,7 @@ void main() {
       return stream;
     }
 
-    tearDown(() async {
-      try {
-        for (final created in clients) {
-          // A single-subscription close completes only once a listener drains.
-          final unused = created.generateCount == 0
-              ? created.generated.stream.drain<void>()
-              : null;
-          await created.generated.close().timeout(
-            const Duration(seconds: 5),
-            onTimeout: () =>
-                fail('a fake generated stream close never completed'),
-          );
-          await unused;
-        }
-      } finally {
-        clients.clear();
-        service.dispose();
-      }
-    });
+    tearDown(() => service.dispose());
 
     test('Gemma 4 renders its bundle template and may think', () async {
       final context = await load('gemma-4-E2B-it.litertlm');
@@ -557,12 +519,11 @@ void main() {
         'client', () async {
       final context = await load('gemma-4-E2B-it.litertlm');
       await service.prepareJsonSchemaChat();
-      _FakeLiteRtLmRuntimeClient fresh() => client = track(
-        _FakeLiteRtLmRuntimeClient()
-          ..jsonSchemaSupport = true
-          ..jsonSchemaThinking = true
-          ..finishReason = LiteRtLmFinishReason.stop,
-      );
+      _FakeLiteRtLmRuntimeClient fresh() =>
+          client = _FakeLiteRtLmRuntimeClient()
+            ..jsonSchemaSupport = true
+            ..jsonSchemaThinking = true
+            ..finishReason = LiteRtLmFinishReason.stop;
       final imageClient = fresh();
       final image = service.generateChat(context, [
         LlamaChatMessage.withContent(
@@ -748,12 +709,10 @@ void main() {
     });
 
     test('cancelling while the runtime starts generates nothing', () async {
-      client = track(
-        _FakeLiteRtLmRuntimeClient(blockInitialize: true)
-          ..jsonSchemaSupport = true
-          ..finishReason = LiteRtLmFinishReason.stop
-          ..turnUsage = _turnUsage,
-      );
+      client = _FakeLiteRtLmRuntimeClient(blockInitialize: true)
+        ..jsonSchemaSupport = true
+        ..finishReason = LiteRtLmFinishReason.stop
+        ..turnUsage = _turnUsage;
       service = LiteRtLmService(
         runtimeClientFactory: () => _usageReporting(client),
         jsonSchemaQualifiedBackends: () => {'cpu', 'gpu'},
@@ -1194,7 +1153,7 @@ void main() {
 
     Future<String?> send(String prompt) async {
       await load();
-      client.generated = StreamController<String>()..add('ok');
+      client.resetGenerated().add('ok');
       unawaited(client.generated.close());
       await service!
           .generate(context!, prompt, const GenerationParams(maxTokens: 8))
@@ -1231,7 +1190,7 @@ void main() {
         int context,
         String prompt,
       ) async {
-        fake.generated = StreamController<String>()..add('ok');
+        fake.resetGenerated().add('ok');
         unawaited(fake.generated.close());
         await service
             .generate(context, prompt, const GenerationParams(maxTokens: 8))
@@ -1376,7 +1335,7 @@ void main() {
       int context, {
       Object? sendError,
     }) async {
-      client.generated = StreamController<String>();
+      client.resetGenerated();
       if (sendError == null) {
         client.generated.add('Hello');
       } else {
@@ -1394,7 +1353,7 @@ void main() {
       int context, {
       Object? sendError,
     }) async {
-      client.generated = StreamController<String>();
+      client.resetGenerated();
       if (sendError == null) {
         client.generated.add('Hello');
       } else {
@@ -1738,7 +1697,7 @@ void main() {
         final context = service.createContext(model, params);
         const prompt =
             '<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n';
-        client.generated = StreamController<String>()..add('Hi');
+        client.resetGenerated().add('Hi');
         unawaited(client.generated.close());
 
         await service
@@ -1833,7 +1792,7 @@ void main() {
       try {
         final model = await service.loadModel(modelFile.path, params);
         final context = service.createContext(model, params);
-        client.generated = StreamController<String>()
+        client.resetGenerated()
           ..add('Hello')
           ..addError(failure);
         unawaited(client.generated.close());
@@ -6134,7 +6093,7 @@ void main() {
       client.generated.add('ok');
       await client.generated.close();
       expect(await chunks, [utf8.encode('ok')]);
-      client.generated = StreamController<String>();
+      client.resetGenerated();
     }
 
     test('keeps the vision engine while the history holds the image', () async {
@@ -6983,17 +6942,18 @@ void main() {
         const ModelParams(preferredBackend: GpuBackend.cpu),
       );
 
-      final subscription = service
+      final done = service
           .generate(
             contextHandle,
             'hello',
             const GenerationParams(maxTokens: 7),
           )
-          .listen((_) {});
+          .drain<void>();
 
       await fakeClient.generateStarted.future;
+      await fakeClient.generated.close();
+      await done;
       expect(fakeClient.lastSpeculativeDecoding, isFalse);
-      unawaited(subscription.cancel());
     } finally {
       service.dispose();
     }
@@ -7013,7 +6973,7 @@ void main() {
         const ModelParams(preferredBackend: GpuBackend.cpu),
       );
 
-      final subscription = service
+      final done = service
           .generate(
             contextHandle,
             'hello',
@@ -7022,11 +6982,12 @@ void main() {
               speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(),
             ),
           )
-          .listen((_) {});
+          .drain<void>();
 
       await fakeClient.generateStarted.future;
+      await fakeClient.generated.close();
+      await done;
       expect(fakeClient.lastSpeculativeDecoding, isTrue);
-      unawaited(subscription.cancel());
     } finally {
       service.dispose();
     }
@@ -7141,16 +7102,7 @@ void main() {
       context = service.createContext(model, params);
     });
 
-    tearDown(() async {
-      for (final client in [firstClient, nextClient]) {
-        final unused = client.generateCount == 0
-            ? client.generated.stream.drain<void>()
-            : null;
-        await client.generated.close();
-        await unused;
-      }
-      service.dispose();
-    });
+    tearDown(() => service.dispose());
 
     for (final explicitCancel in [false, true]) {
       test('recreates a settled cancelled image engine on its next use '
@@ -7181,7 +7133,7 @@ void main() {
         expect(nextClient.lastSeed, 9);
         expect(service.getContextSize(context), 768);
 
-        nextClient.generated = StreamController<String>();
+        nextClient.resetGenerated();
         await finish(generate(), nextClient);
         expect(nextClient.disposeCount, 0);
         expect(nextClient.generateCount, 2);
@@ -7200,7 +7152,7 @@ void main() {
         await firstClient.generated.close();
         await done;
         firstClient
-          ..generated = StreamController<String>()
+          ..resetGenerated()
           ..finishReason = LiteRtLmFinishReason.stop;
         await finish(generate(modality: modality), firstClient);
         expect(firstClient.disposeCount, 0);
@@ -7239,10 +7191,7 @@ void main() {
       'subscription cancellation retains the engine until final drain',
       () async {
         final drain = Completer<void>();
-        final unused = firstClient.generated.stream.drain<void>();
-        await firstClient.generated.close();
-        await unused;
-        firstClient.generated = StreamController<String>(
+        firstClient.resetGenerated(
           onCancel: () async {
             await drain.future;
             firstClient
@@ -7416,7 +7365,7 @@ void main() {
           await first;
           expect(service.lastGenerationLimit, BackendGenerationLimit.maxTokens);
 
-          client.generated = StreamController<String>();
+          client.resetGenerated();
           final second = expectLater(
             generate(service, context).drain<void>(),
             throwsA(isA<StateError>()),
@@ -8210,21 +8159,12 @@ void main() {
     late List<bool> inspections;
     late List<String> scannedDirectories;
 
-    _FakeLiteRtLmRuntimeClient createClient() {
-      final client = _FakeLiteRtLmRuntimeClient()
-        ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
-          compatibility: api.LiteRtLmNpuCompatibility.compatible,
-          engine: api.LiteRtLmNpuEnginePlacement.admitted,
-        );
-      addTearDown(() async {
-        if (!client.generated.isClosed) {
-          final drained = client.generated.stream.drain<void>();
-          await client.generated.close();
-          await drained;
-        }
-      });
-      return client;
-    }
+    _FakeLiteRtLmRuntimeClient createClient() =>
+        _FakeLiteRtLmRuntimeClient()
+          ..npuPlacement = const api.LiteRtLmNpuPlacementReport(
+            compatibility: api.LiteRtLmNpuCompatibility.compatible,
+            engine: api.LiteRtLmNpuEnginePlacement.admitted,
+          );
 
     setUp(() {
       client = createClient();
@@ -8611,14 +8551,7 @@ void main() {
           },
         ),
       );
-      addTearDown(() async {
-        runtime.dispose();
-        if (!client.generated.isClosed) {
-          final drained = client.generated.stream.drain<void>();
-          await client.generated.close();
-          await drained;
-        }
-      });
+      addTearDown(runtime.dispose);
       return runtime;
     }
 
@@ -9650,7 +9583,7 @@ void main() {
       await fakeClient.generated.close();
       await first;
 
-      fakeClient.generated = StreamController<String>();
+      fakeClient.resetGenerated();
       final second = service
           .generate(
             contextHandle,
@@ -10940,11 +10873,14 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   _FakeLiteRtLmRuntimeClient({
     bool blockInitialize = false,
     this.initializeError,
-  }) : _initializeBlocker = blockInitialize ? Completer<void>() : null;
+  }) : _initializeBlocker = blockInitialize ? Completer<void>() : null {
+    resetGenerated();
+  }
 
   final Completer<void> initializeStarted = Completer<void>();
   final Completer<void> generateStarted = Completer<void>();
-  StreamController<String> generated = StreamController<String>();
+  late StreamController<String> _generated;
+  StreamController<String> get generated => _generated;
   Stream<String> Function(Stream<String>)? wrapGeneratedStream;
   final Completer<void>? _initializeBlocker;
   final Object? initializeError;
@@ -11023,6 +10959,31 @@ class _FakeLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   Object? cancelError;
   int disposeCount = 0;
   Object? disposeError;
+
+  StreamController<String> resetGenerated({
+    FutureOr<void> Function()? onCancel,
+  }) {
+    var listened = false;
+    final controller = StreamController<String>(
+      onListen: () {
+        listened = true;
+      },
+      onCancel: onCancel,
+    );
+    addTearDown(() async {
+      // Closing an unused single-subscription controller needs a listener.
+      final drained = listened
+          ? null
+          : controller.stream.handleError((Object _) {}).drain<void>();
+      await controller.close().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => fail('a fake generated stream close never completed'),
+      );
+      await drained;
+    });
+    _generated = controller;
+    return controller;
+  }
 
   @override
   void configureResponseThinkingTags({
