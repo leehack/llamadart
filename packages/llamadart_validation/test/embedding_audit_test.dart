@@ -91,6 +91,14 @@ const oldHashes = <String, String>{
       "35e2f644c19d7727ba4cdb6ae02fd4f3bc8e2fe5eca7ca89515e9410a90b9f56",
   "decision-gguf-webgpu.json":
       "40d0ba6b84a6ae4006d48c4e76b42ba0d8a5e669814d1fa74088d6b4ec806288",
+  "diagnostics-gguf-cpu.json":
+      "08dabd93c7617a1dfa914532ac66613ebbdfc595cd30c5feac93d585f7fb827d",
+  "clock-gguf-cpu.json":
+      "8293b764f6b0cedafecf2d5529d0d21c99f751f3287a644e6921bfdc2d2fe714",
+  "speculative-gguf-cpu.json":
+      "c3d31bd58798010ec2461220d13048e0c4891e7b3272cdae6b353204d7d79385",
+  "speculative-litert-cpu.json":
+      "66466fe27fadeb047906645b56f0312bfcefd1a184049b2a8750f0ff31fe46f3",
 };
 
 void main() {

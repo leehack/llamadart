@@ -2775,6 +2775,44 @@ output must differ from it for at least one seed. A runtime that applies the
 requested 0.2 as 0.4 therefore fails G02. Catalog 22 receipts import under
 their version 2 contract. G03–G05 are unchanged.
 
+## Catalog 24: diagnostics, template clock and speculative decoding
+
+Catalog 24 adds three packs for [#1196](https://github.com/leehack/llamadart/issues/1196).
+Each case runs only on the profile that focuses its feature; other profiles
+omit it as `outside_locked_<feature>_profile`. Catalogs 1–23 neither declare
+the cases nor accept the new selections and fixtures.
+
+| Case | Profile | Required proof |
+| --- | --- | --- |
+| `O01.load_report` | `diagnostics-gguf-cpu` | `getLoadReport` reports llama.cpp on CPU with 0 GPU layers, context 256, 2 threads and 2 batch threads, and agrees with `getBackendName`, `getContextSize`, `getResolvedGpuLayers`, `runtime`, and `getAvailableBackends`. VRAM, GPU device, file type and metadata getters return well-formed values; `chatTemplate` renders the fixed message with a token count. |
+| `O02.observers_and_usage` | `diagnostics-gguf-cpu` | A raw stream (`rawGenerationUsage`), a `generateTask` (`TextGenerationCompletion.usage`) and a recovery stream report the same prompt and 8 completion tokens, with `total == prompt + completion`. A `create` reports chat usage. Each request produces exactly one observer record whose usage matches. A cancelled task ends cancelled with no completed usage; an invalid grammar fails with a typed `LlamaException`, null usage and the same error type on its observer record. |
+| `O03.perf_counters` | `diagnostics-gguf-cpu` | Two bounded requests with different prompt lengths report `getPerformanceContext` prompt and eval counters equal to their own usage. A cancelled request reports at least 1 and fewer than 128 eval tokens. Timings are finite and non-negative. |
+| `O04.capabilities_and_metadata` | `diagnostics-gguf-cpu` | Before unload and after reload, `capabilities` is supported on llama.cpp under the diagnosed backend name, with the same speculative strategies as the deprecated `backendGenerationCapabilities`. While unloaded it is unsupported with a reason, no backend name or runtime, and no strategies. A request completes after reload. |
+| `K01.template_clock` | `clock-gguf-cpu` | The locked ChatML template renders `strftime_now('%Y-%m-%d')`. A `TemplateTimeChatSession` at 2024-02-29 UTC answers `2024-02-29` although `templateNow` changes to 2026-07-04 at its first delta; `reset()` clears the history and keeps 2026-07-04, and the next turn answers `2026-07-04`. A session without `templateNow` answers the current local or UTC date. |
+| `F01.capability` | both speculative profiles | Native CPU reports `ngramSimple` and `draftSimple`. LiteRT-LM Qwen3-0.6B reports no strategy, refuses `ngramSimple` with `LlamaUnsupportedException`, then completes a plain request. |
+| `F02.ngram` | `speculative-gguf-cpu` | Greedy output with `ngramSimple(ngramSizeN: 2, ngramSizeM: 4)` matches the greedy baseline, drafts and accepts tokens, and the baseline drafts none. Upstream's default sizes draft nothing for this prompt. |
+| `F03.draft_model` | `speculative-gguf-cpu` | `draftSimple` with the target model as its own draft (`draftTokenMax: 2`) matches the baseline and drafts and accepts tokens. |
+| `F04.guards` | `speculative-gguf-cpu` | MTP without `loadMtp` throws `LlamaUnsupportedException` and a missing draft model throws `LlamaModelException`; the next request matches the baseline. |
+
+K01 loads the model again in a separate engine with the fixture template as
+`LlamaCppModelParams.chatTemplate` and disposes it after the case, so the
+profile's other chat cases keep the model's own template. The diagnostics,
+clock and speculative requests use their own greedy sampler (temperature 0,
+seed 1, top-K 1, repeat penalty 1) rather than the profile's.
+
+```sh
+dart run tool/testing/validation.dart local --profile diagnostics-gguf-cpu
+dart run tool/testing/validation.dart local --profile clock-gguf-cpu
+dart run tool/testing/validation.dart local --profile speculative-gguf-cpu
+dart run tool/testing/validation.dart local --profile speculative-litert-cpu
+```
+
+On macOS arm64 CPU, unsealed `dart run` diagnostic runs passed every O, K and
+F case. The other selected cases passed too, except quick-core `C06.history`
+on `clock-gguf-cpu`, which answers `Cedar17` for `cedar17`; the unchanged
+`chat-gguf-cpu` profile fails it the same way. These runs are diagnostic, not
+qualification.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |

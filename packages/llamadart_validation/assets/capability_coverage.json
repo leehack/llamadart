@@ -213,6 +213,43 @@
         "assets/profiles/state-gguf-cpu.json"
       ],
       "notes": "Catalog 14 adds raw source/fresh-target identity to the bounded CPU Stories15M state profile. Mapping is contract coverage, not qualification of another model, platform, sampler/RNG checkpoint or exact continuation. Web persistence does not imply native build identity support."
+    },
+    {
+      "id": "diagnostics",
+      "notes": "Catalog 24 binds the native CPU Stories15M applied load report and diagnostic getters, operation observers, per-request usage of raw streams, tasks and chat, per-request performance counters, and engine capabilities before and after unload. Model-free VM and Chrome tests cover rawGenerationUsage and TextGenerationCompletion.usage on clean completion, cancellation and failure. Native LiteRT-LM usage ABI, worker transport and Web refusal are covered by compiled fixtures and VM/Chrome tests (https://github.com/leehack/llamadart/issues/2349). Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests, and the S24 compiled service fixture verifies that a CPU thread count reaches only CPU. Host service, worker and engine tests cover injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats of the load report (https://github.com/leehack/llamadart/issues/2421). A mapping is not qualification of GPU, LiteRT-LM, Web or other devices.",
+      "cases": [
+        "O01.load_report",
+        "O02.observers_and_usage",
+        "O03.perf_counters",
+        "O04.capabilities_and_metadata"
+      ],
+      "profiles": [
+        "assets/profiles/diagnostics-gguf-cpu.json"
+      ]
+    },
+    {
+      "id": "session_clock",
+      "notes": "Catalog 24 binds TemplateTimeChatSession on native CPU Qwen3.5 0.8B with a locked ChatML strftime_now template: two explicit UTC clocks, a mid-request change that affects only the next request, reset retention and the wall clock. Production-path VM and Chrome tests cover strftime_now rendering, request snapshots, context trimming, structured output, tool loops and compatibility with existing ChatSession implementations. Runtime-owned LiteRT-LM templates retain their runtime clock. A mapping is not qualification of other models, runtimes or Web.",
+      "cases": [
+        "K01.template_clock"
+      ],
+      "profiles": [
+        "assets/profiles/clock-gguf-cpu.json"
+      ]
+    },
+    {
+      "id": "speculative_decoding",
+      "notes": "Catalog 24 binds native CPU Stories15M greedy parity for ngramSimple (locked n=2, m=4) and a self-drafting draftSimple model with drafted and accepted tokens, typed refusals for MTP without loadMtp and a missing draft model with recovery, and the LiteRT-LM CPU Qwen3-0.6B capability refusal of a bundle without a drafter. MTP, EAGLE-3, DFlash, DSpark and LiliCorr drafts, draft memory controls and speedup are not exercised; the gemma4-mtp-smoke and llama-cpp-speculative-benchmark rows stay local-only, and LlamaSpeculativeDecodingUnsupportedException covers failed native session initialization. The local-only litert-lm-web-speculative scenario covers drafter admission and plain and speculative WebGPU turns against the pinned JS runtime, with bundle and browser identity (https://github.com/leehack/llamadart/issues/1156). Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes; device evidence for the lift is recorded on the issue, not by a pack (https://github.com/leehack/llamadart/issues/948). A mapping is not qualification of other models, GPU or Web.",
+      "cases": [
+        "F01.capability",
+        "F02.ngram",
+        "F03.draft_model",
+        "F04.guards"
+      ],
+      "profiles": [
+        "assets/profiles/speculative-gguf-cpu.json",
+        "assets/profiles/speculative-litert-cpu.json"
+      ]
     }
   ],
   "mappings": [
@@ -284,7 +321,7 @@
       ],
       "exemption": {
         "id": "desktop-setup-report",
-        "reason": "This pre-load desktop report has no model/backend probe and cannot qualify native loading or inference. VM production-path tests cover host publication selectors, bounded package version origin, privacy and actual CLI JSON/argument behavior; common model and unsupported Web paths run in Chrome. A versioned diagnostics pack remains separate from model capability validation (#861) and cross-platform qualification (#1196).",
+        "reason": "This pre-load desktop report has no model/backend probe and cannot qualify native loading or inference. VM production-path tests cover host publication selectors, bounded package version origin, privacy and actual CLI JSON/argument behavior; common model and unsupported Web paths run in Chrome. A versioned diagnostics pack remains separate from model capability validation (#861) and cross-platform qualification (#514).",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },
@@ -313,11 +350,7 @@
       "surfaces": [
         "matrix:Deterministic session template time"
       ],
-      "exemption": {
-        "id": "session-template-clock",
-        "reason": "The history pack does not assert template clock semantics. Production-path VM and Chrome tests cover real strftime_now rendering, request snapshots, context trimming, structured output, tool loops and compatibility with existing ChatSession implementations and application extensions. Runtime-owned LiteRT-LM templates retain their runtime clock. A versioned clock scenario remains tracked separately.",
-        "issue": "https://github.com/leehack/llamadart/issues/1196"
-      }
+      "pack": "session_clock"
     },
     {
       "surfaces": [
@@ -370,12 +403,9 @@
     },
     {
       "surfaces": [
-        "api:LlamaEngine.backend",
         "api:LlamaEngine.backendGenerationCapabilities",
         "api:LlamaEngine.capabilities",
         "api:LlamaEngine.chatTemplate",
-        "api:LlamaEngine.configureLogging",
-        "api:LlamaEngine.dartLogLevel",
         "api:LlamaEngine.getAvailableBackends",
         "api:LlamaEngine.getBackendName",
         "api:LlamaEngine.getContextSize",
@@ -387,17 +417,9 @@
         "api:LlamaEngine.getVramInfo",
         "api:LlamaEngine.isGpuSupported",
         "api:LlamaEngine.listGpuDevices",
-        "api:LlamaEngine.modelDownloadManager",
-        "api:LlamaEngine.modelResolver",
-        "api:LlamaEngine.nativeLogLevel",
         "api:LlamaEngine.observers",
         "api:LlamaEngine.runtime",
-        "api:LlamaEngine.setDartLogLevel",
-        "api:LlamaEngine.setLogLevel",
-        "api:LlamaEngine.setNativeLogLevel",
-        "api:hasPersistentCacheSensitiveUrlParts",
         "api:rawGenerationUsage",
-        "api:resolveModelContextBatchSizes",
         "capability:EngineCapabilities.backendName",
         "capability:EngineCapabilities.isSupported",
         "capability:EngineCapabilities.unsupportedReason",
@@ -408,10 +430,26 @@
         "matrix:Operation observers",
         "matrix:Per-request usage"
       ],
+      "pack": "diagnostics"
+    },
+    {
+      "surfaces": [
+        "api:LlamaEngine.backend",
+        "api:LlamaEngine.configureLogging",
+        "api:LlamaEngine.dartLogLevel",
+        "api:LlamaEngine.modelDownloadManager",
+        "api:LlamaEngine.modelResolver",
+        "api:LlamaEngine.nativeLogLevel",
+        "api:LlamaEngine.setDartLogLevel",
+        "api:LlamaEngine.setLogLevel",
+        "api:LlamaEngine.setNativeLogLevel",
+        "api:hasPersistentCacheSensitiveUrlParts",
+        "api:resolveModelContextBatchSizes"
+      ],
       "exemption": {
-        "id": "configuration-and-diagnostics",
-        "reason": "Administrative/configuration, compatibility or diagnostic surface has existing unit/integration coverage but no dedicated feature-pack contract. Model-free VM and Chrome tests exercise rawGenerationUsage and TextGenerationCompletion.usage, including clean backend completion, cancellation and failure. Native LiteRT-LM usage ABI, worker transport and Web refusal are covered by compiled fixtures and VM/Chrome tests (https://github.com/leehack/llamadart/issues/2349). Native LiteRT-LM backendName after the ComputeDevice.auto CPU retry of a failed GPU engine (#1034) is covered by service and worker integration tests. The S24 compiled service fixture verifies that a CPU thread count reaches only CPU and that incompatible explicit tuning fails before engine creation. Host service, worker and engine tests cover the applied load report, including injected Vulkan guards and deferred LiteRT-LM fallback and NPU caveats (https://github.com/leehack/llamadart/issues/2421). Inventory is not a claim of model/device qualification.",
-        "issue": "https://github.com/leehack/llamadart/issues/1196"
+        "id": "administrative-and-pure-helpers",
+        "reason": "Pure synchronous helpers (hasPersistentCacheSensitiveUrlParts, resolveModelContextBatchSizes), dependency-injection accessors (backend, modelDownloadManager, modelResolver) and Dart/native log-level setters and getters perform no model load or inference. Deterministic VM and Chrome unit tests cover them; a model-backed validation pack adds no behavioral signal, so this exemption is permanent by design. Runtime diagnostics stay tracked on the same diagnostics issue.",
+        "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },
     {
@@ -420,8 +458,8 @@
       ],
       "exemption": {
         "id": "image-memory-estimation",
-        "issue": "https://github.com/leehack/llamadart/issues/1196",
-        "reason": "Model-free engine tests cover estimates and typed LlamaImageMemoryException refusals (#2547, #2569). verifyImageSettingsEvidence tests also cover legacy schema-v1 refusal receipts. Linux CPU estimate calibration and cross-device memory checks, including Vulkan (#1024), still need a versioned validation pack."
+        "issue": "https://github.com/leehack/llamadart/issues/1024",
+        "reason": "estimateImageGenerationMemoryBytes is a pure model-free arithmetic estimator (weightBytes * 1.25 + 512 MiB, RangeError for negative input), so a standalone model pack adds no signal and this exemption is permanent by design. Model-free engine tests cover estimates and typed LlamaImageMemoryException refusals (#2547, #2569), and verifyImageSettingsEvidence tests cover legacy schema-v1 refusal receipts. Linux CPU estimate calibration and cross-device memory checks, including Vulkan, remain tracked on #1024."
       }
     },
     {
@@ -585,11 +623,7 @@
         "capability:LlamaEngineCapabilities.speculativeDecodingStrategies",
         "matrix:Speculative decoding"
       ],
-      "exemption": {
-        "id": "speculative-decoding",
-        "reason": "The local-only litert-lm-web-speculative scenario covers drafter admission and plain and speculative WebGPU turns against the pinned JS runtime, with bundle and browser identity. See https://github.com/leehack/llamadart/issues/1156. Draft/MTP/ngram strategies need a dedicated pack with target/draft output and memory controls; ordinary text generation is insufficient. The native refusal uses LlamaSpeculativeDecodingUnsupportedException. The gemma4-mtp-smoke and llama-cpp-speculative-benchmark rows are local-only. Model-free recording tests cover the native qwen35 Android Vulkan #948 restriction, which applies only to llama.cpp runtimes older than ggml 0.28.0 (bundled runtimes lift it), and the lift on newer runtimes. Device evidence for the lift is recorded on the issue, not by a pack. https://github.com/leehack/llamadart/issues/948",
-        "issue": "https://github.com/leehack/llamadart/issues/1196"
-      }
+      "pack": "speculative_decoding"
     },
     {
       "surfaces": [

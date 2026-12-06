@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 23;
+const int validationCatalogVersion = 24;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -22,6 +22,16 @@ const validationFeatures = {
   'next_token_scoring': 1,
   'sampler_controls': 1,
   'multimodal_chat': 1,
+  'diagnostics': 1,
+  'session_clock': 1,
+  'speculative_decoding': 1,
+};
+
+/// Feature selectors that catalogs before 24 do not declare.
+const catalogTwentyFourFeatures = {
+  'diagnostics',
+  'session_clock',
+  'speculative_decoding',
 };
 
 /// Feature selectors that catalogs before 8 do not declare.
@@ -113,6 +123,9 @@ const validationFixtures = <String, Map<String, Object>>{
   'dry_breaker_discrimination': dryBreakerDiscriminationFixture,
   'sampler_control_discrimination': samplerControlDiscriminationFixture,
   'min_p_threshold_discrimination': minPThresholdDiscriminationFixture,
+  'diagnostics': diagnosticsFixture,
+  'session_clock': sessionClockFixture,
+  'speculative_decoding': speculativeDecodingFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -269,6 +282,7 @@ const extendedValidationCases = [
   ...multimodalChatValidationCases,
   ...extendedSamplerValidationCases,
   ...samplerVariantValidationCases,
+  ...catalogTwentyFourValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -289,7 +303,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    samplerVariantValidationCases.any((definition) => definition.id == id)
+    catalogTwentyFourValidationCases.any((definition) => definition.id == id)
+    ? catalogVersion >= 24
+    : samplerVariantValidationCases.any((definition) => definition.id == id)
     ? catalogVersion >= 19
     : isExtendedSamplerCase(id)
     ? catalogVersion >= 18
@@ -1363,5 +1379,96 @@ const multimodalChatValidationCases = [
     'V03.projector',
     ['multimodal_chat'],
     ['multimodal_chat'],
+  ),
+];
+
+/// Raw prompts and limits for the native diagnostics pack on Stories15M.
+/// The two bounded prompts tokenize to different lengths, so per-request
+/// performance counters cannot repeat the first request's values.
+const diagnosticsFixture = <String, Object>{
+  'prompt': 'Once upon a time',
+  'max_tokens': 8,
+  'second_prompt':
+      'Once upon a time, there was a little girl named Lily. She loved to',
+  'second_max_tokens': 12,
+  'cancel_max_tokens': 128,
+  'chat_message': 'Say hello.',
+  'invalid_grammar': 'root ::= "unterminated',
+};
+
+/// Locked ChatML template whose system turn renders `strftime_now`, and two
+/// explicit UTC template clocks a deterministic answer must follow.
+const sessionClockFixture = <String, Object>{
+  'template':
+      "<|im_start|>system\nToday's date is {{ strftime_now('%Y-%m-%d') }}."
+      '<|im_end|>\n{% for message in messages %}<|im_start|>'
+      '{{ message.role }}\n{{ message.content }}<|im_end|>\n{% endfor %}'
+      '{% if add_generation_prompt %}<|im_start|>assistant\n<think>\n\n'
+      '</think>\n\n{% endif %}',
+  'question':
+      "What is today's date? Reply with only the date in YYYY-MM-DD format.",
+  'first_now': '2024-02-29T12:00:00.000Z',
+  'first_expected': '2024-02-29',
+  'second_now': '2026-07-04T12:00:00.000Z',
+  'second_expected': '2026-07-04',
+  'max_tokens': 24,
+};
+
+/// Greedy repetitive Stories15M prompt; upstream's default n-gram sizes
+/// propose no draft for it, so the n-gram case locks smaller sizes.
+const speculativeDecodingFixture = <String, Object>{
+  'prompt':
+      'Lily said, "I like the red ball. I like the red ball. I like the red '
+      'ball. I like the red ball.',
+  'max_tokens': 24,
+  'sampler': 'temp 0, seed 1, top_k 1, repeat penalty 1',
+  'ngram_size_n': 2,
+  'ngram_size_m': 4,
+  'draft_token_max': 2,
+};
+
+/// Diagnostics, template-clock and speculative obligations of catalog 24,
+/// selected only by profiles that focus their feature.
+const catalogTwentyFourValidationCases = [
+  ValidationCaseDefinition('O01.load_report', ['diagnostics'], ['diagnostics']),
+  ValidationCaseDefinition(
+    'O02.observers_and_usage',
+    ['diagnostics'],
+    ['diagnostics'],
+  ),
+  ValidationCaseDefinition(
+    'O03.perf_counters',
+    ['diagnostics'],
+    ['diagnostics'],
+  ),
+  ValidationCaseDefinition(
+    'O04.capabilities_and_metadata',
+    ['diagnostics'],
+    ['diagnostics'],
+  ),
+  ValidationCaseDefinition(
+    'K01.template_clock',
+    ['session_clock'],
+    ['session_clock'],
+  ),
+  ValidationCaseDefinition(
+    'F01.capability',
+    ['speculative_decoding'],
+    ['speculative_decoding'],
+  ),
+  ValidationCaseDefinition(
+    'F02.ngram',
+    ['speculative_decoding'],
+    ['speculative_decoding'],
+  ),
+  ValidationCaseDefinition(
+    'F03.draft_model',
+    ['speculative_decoding'],
+    ['speculative_decoding'],
+  ),
+  ValidationCaseDefinition(
+    'F04.guards',
+    ['speculative_decoding'],
+    ['speculative_decoding'],
   ),
 ];

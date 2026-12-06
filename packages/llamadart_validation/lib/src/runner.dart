@@ -8,6 +8,7 @@ import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 
 import 'case_catalog.dart';
+import 'diagnostics_evidence.dart';
 import 'embedding_backend.dart';
 import 'inflight_evidence.dart';
 import 'manifest.dart';
@@ -17,16 +18,21 @@ import 'npu_profile_policy.dart';
 import 'runtime_environment.dart';
 import 'sampler_evidence.dart';
 import 'scoring_evidence.dart';
+import 'session_clock_evidence.dart';
+import 'speculative_evidence.dart';
 import 'state_evidence.dart';
 import 'structured_output_evidence.dart';
 import 'tokenization_evidence.dart';
 import 'tool_result_media_evidence.dart';
 
 part 'decision_runner.dart';
+part 'diagnostics_runner.dart';
 part 'embedding_runner.dart';
 part 'multimodal_chat_runner.dart';
 part 'sampler_runner.dart';
 part 'scoring_runner.dart';
+part 'session_clock_runner.dart';
+part 'speculative_runner.dart';
 part 'state_runner.dart';
 part 'structured_runner.dart';
 part 'tokenization_runner.dart';
@@ -85,9 +91,12 @@ abstract interface class ValidationEngine {
 class PublicValidationEngine
     with
         _PublicDecisionValidation,
+        _PublicDiagnosticsValidation,
         _PublicMultimodalChatValidation,
         _PublicStructuredValidation,
         _PublicSamplerValidation,
+        _PublicSessionClockValidation,
+        _PublicSpeculativeValidation,
         _PublicStateValidation,
         _PublicToolResultMediaValidation
     implements ValidationEngine, TokenCountValidationEngine {
@@ -111,12 +120,18 @@ class PublicValidationEngine
   final LlamaEngine Function()? _engineFactory;
   @override
   final _stateObserver = _StateObserver();
+  @override
+  final _diagnosticsObserver = _DiagnosticsObserver();
   bool _recordStateUsage = false;
+  bool _recordDiagnostics = false;
   LlamaEngine _createEngine() =>
       _engineFactory?.call() ??
       LlamaEngine(
         LlamaBackend(),
-        observers: _recordStateUsage ? [_stateObserver] : const [],
+        observers: [
+          if (_recordStateUsage) _stateObserver,
+          if (_recordDiagnostics) _diagnosticsObserver,
+        ],
       );
   @override
   late LlamaEngine _engine = _createEngine();
@@ -128,6 +143,7 @@ class PublicValidationEngine
   Future<void> load(String location, ValidationProfile profile) async {
     requireValidationRuntimeEnvironment();
     _recordStateUsage = profile.focusFeatures.contains('state_persistence');
+    _recordDiagnostics = profile.focusFeatures.contains('diagnostics');
     profile.requireRunnable(verifiedAndroidNpuHost: npu != null, web: isWeb);
     if (profile.backend == 'npu' &&
         profile.npuEvidence == dispatchProbe &&
@@ -168,6 +184,7 @@ class PublicValidationEngine
   Future<void> dispose() async {
     await _decisions?.dispose();
     _decisions = null;
+    await closeClockEngine();
     await _engine.dispose();
     _disposed = true;
   }
@@ -1454,6 +1471,9 @@ class ValidationRunner {
     if (id.startsWith('T')) return _tokenizationCase(id);
     if (id.startsWith('M')) return _toolResultMediaCase(id);
     if (id.startsWith('V')) return _multimodalChatCase(id);
+    if (id.startsWith('O')) return _diagnosticsCase(id, location);
+    if (id.startsWith('K')) return _sessionClockCase(id, location);
+    if (id.startsWith('F')) return _speculativeCase(id, location);
     if (profile.nativeReference &&
         [
           'C02.generate',
