@@ -6,8 +6,10 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
-YamlMap workflow(String name) =>
-    loadYaml(File('.github/workflows/$name.yml').readAsStringSync()) as YamlMap;
+String workflowSource(String name) =>
+    File('.github/workflows/$name.yml').readAsStringSync();
+
+YamlMap workflow(String name) => loadYaml(workflowSource(name)) as YamlMap;
 
 Iterable<File> workflowFiles() => Directory('.github/workflows')
     .listSync()
@@ -43,6 +45,56 @@ void main() {
       });
     },
   );
+
+  test('trusted PR advisory shell steps cannot fetch or check out PR code', () {
+    final config = workflow('high_risk_readiness');
+    final codeSelection = RegExp(
+      r'\bgit\s+(?:checkout|clone|fetch|pull|switch)\b|'
+      r'\brefs/pull/|\bFETCH_HEAD\b|\bgithub\.event\.pull_request\.head\.sha\b',
+      caseSensitive: false,
+    );
+    for (final job in (config['jobs'] as YamlMap).values) {
+      for (final step in (job['steps'] as YamlList? ?? [])) {
+        if (step['run'] case final String script) {
+          expect(
+            script,
+            isNot(matches(codeSelection)),
+            reason: '${step['name']}',
+          );
+        }
+      }
+    }
+  });
+
+  test('trusted PR advisory jobs cannot widen workflow permissions', () {
+    final config = workflow('high_risk_readiness');
+    final inherited = config['permissions'] as YamlMap;
+    for (final job in (config['jobs'] as YamlMap).entries) {
+      final override = job.value['permissions'];
+      if (override == null) continue;
+      expect(override, isA<YamlMap>(), reason: '${job.key} permissions');
+      expect(
+        (override as YamlMap).entries.every(
+          (grant) =>
+              grant.value == 'none' || inherited[grant.key] == grant.value,
+        ),
+        isTrue,
+        reason: '${job.key} permissions must stay within $inherited',
+      );
+    }
+  });
+
+  test('trusted PR advisory does not reference the secrets context', () {
+    final secretReference = RegExp(
+      r'\bsecrets\s*(?:\.|\[)',
+      caseSensitive: false,
+    );
+    expect(
+      secretReference.hasMatch(workflowSource('high_risk_readiness')),
+      isFalse,
+      reason: 'the advisory may not use the secrets context',
+    );
+  });
 
   test('only the readiness advisory uses pull_request_target', () {
     const event = 'pull_request_target';
