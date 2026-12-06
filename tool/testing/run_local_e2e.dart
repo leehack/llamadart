@@ -3769,6 +3769,9 @@ bool _isAllowedSafariCacheProbeUrl(String value) {
       Uri.parseIPv6Address(host.substring(1, host.length - 1));
     } on FormatException {
       return false;
+    } on ArgumentError {
+      // Too many IPv6 groups around "::" can trigger a RangeError.
+      return false;
     }
   }
   if (authority[2] case final port?) {

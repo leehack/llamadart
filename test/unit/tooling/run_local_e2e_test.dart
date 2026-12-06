@@ -34,6 +34,8 @@ void main() {
       'http://[::ffff:127.00.0.1]/model.gguf': false,
       'http://[::ffff:127.0.0.01]/model.gguf': false,
       'http://[2001::1::2]/model.gguf': false,
+      'https://[1:2:3:4:5:6:7::8]/m': false,
+      'https://[DCEC:8:EbEb:528E:2:ec2f:a5::B]/m': false,
       'http://[::1]extra/model.gguf': false,
       '$hf/Qwen3.5-0.8B-Q4_K_M.gguf?download=true': true,
       '$hf/mmproj-F16.gguf?DOWNLOAD=TRUE': true,
