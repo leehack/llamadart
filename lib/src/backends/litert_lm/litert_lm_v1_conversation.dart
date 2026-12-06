@@ -273,6 +273,13 @@ final class LiteRtLmV1Conversation {
     Map<String, Object?> message, {
     LiteRtLmV1TurnSettings? settings,
     Map<String, Object?>? extraContext,
+  }) => _sendMessage(message, settings: settings, extraContext: extraContext);
+
+  LiteRtLmV1Turn _sendMessage(
+    Map<String, Object?> message, {
+    LiteRtLmV1TurnSettings? settings,
+    Map<String, Object?>? extraContext,
+    void Function()? onNpuSend,
   }) {
     _requireReadyForSend();
     LiteRtLmV1ConversationSettings._jsonValue(
@@ -291,7 +298,12 @@ final class LiteRtLmV1Conversation {
       );
       context = jsonEncode(extraContext);
     }
-    return _sendEncoded(encoded, settings, extraContext: context);
+    return _sendEncoded(
+      encoded,
+      settings,
+      extraContext: context,
+      onNpuSend: onNpuSend,
+    );
   }
 
   void _requireReadyForSend() {
@@ -306,6 +318,7 @@ final class LiteRtLmV1Conversation {
     String encoded,
     LiteRtLmV1TurnSettings? settings, {
     String? extraContext,
+    void Function()? onNpuSend,
   }) {
     if (settings?.jsonSchema != null && !_schemaEnabled) {
       throw LlamaUnsupportedException(
@@ -318,7 +331,12 @@ final class LiteRtLmV1Conversation {
       final turn = LiteRtLmV1Turn._(this);
       _turn = turn;
       try {
-        turn._start(encoded, args, extraContext: extraContext);
+        turn._start(
+          encoded,
+          args,
+          extraContext: extraContext,
+          onNpuSend: onNpuSend,
+        );
         return turn;
       } on Object {
         _turn = null;
@@ -415,7 +433,12 @@ final class LiteRtLmV1Turn {
   /// cancellation is a terminal reason, never permission to reuse its handle.
   Future<LiteRtLmFinishReason> get done => _done.future;
 
-  void _start(String message, Pointer<Void> args, {String? extraContext}) {
+  void _start(
+    String message,
+    Pointer<Void> args, {
+    String? extraContext,
+    void Function()? onNpuSend,
+  }) {
     _message = message.toNativeUtf8(allocator: calloc);
     _callback = NativeCallable<_OwnedCallbackN>.listener(_onChunk);
     final out = calloc<Pointer<NativeFunction<_ChunkCallbackN>>>();
@@ -432,7 +455,7 @@ final class LiteRtLmV1Turn {
       // Read the thread-local error on this same thread before any other call.
       try {
         _conversation._runtime._check(
-          _send(args, out.value),
+          _send(args, out.value, onNpuSend: onNpuSend),
           'conversation_send_message_stream',
         );
       } on LlamaModelException catch (error, stackTrace) {
@@ -451,8 +474,9 @@ final class LiteRtLmV1Turn {
 
   int _send(
     Pointer<Void> args,
-    Pointer<NativeFunction<_ChunkCallbackN>> callback,
-  ) {
+    Pointer<NativeFunction<_ChunkCallbackN>> callback, {
+    void Function()? onNpuSend,
+  }) {
     final runtime = _conversation._runtime;
     if (runtime._activeNpuPlacement != null) {
       final library = runtime._library;
@@ -470,6 +494,7 @@ final class LiteRtLmV1Turn {
       final send = library.lookupFunction<_NpuStreamSendN, _NpuStreamSendD>(
         liteRtLmNpuSendStreamSymbol,
       );
+      onNpuSend?.call();
       return send(
         _npuTurn.value,
         _conversation._handle,

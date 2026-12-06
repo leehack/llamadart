@@ -197,7 +197,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   compatible bundle. Set `LiteRtLmModelParams(device: ComputeDevice.npu)` to
   discover the extracted directory on first use. A custom runtime needs
   litert-lm-native `v0.20.0-1` or newer with placement ABI 1. Inspect
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement`. For opt-in
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for `turnId` and
+  placement. Requests that end before native send report `turn: none` and
+  `turnId: null`. For opt-in
   llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
   `hexagon` sidecar from `llamadart-native v1.1.1` or later, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass

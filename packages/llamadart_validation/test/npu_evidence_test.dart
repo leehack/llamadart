@@ -339,6 +339,8 @@ void main() {
           engine: 'admitted',
           turn: turn,
           cancelRequested: cancelled,
+          turnId: 2,
+          previousTurnId: 1,
         );
         expect(
           evidence['verified'],
@@ -440,6 +442,90 @@ void main() {
 
     earlyCancel['uncancelled_control'] = {...control, 'npu_placement': null};
     expect(grade()['verified'], isFalse);
+  });
+
+  test('schema v2 requires fresh placement for the early-cancel case', () {
+    final (manifest, cases) = _placementFixture('npu-tensor-g6');
+    manifest['schema_version'] = 2;
+    manifest['catalog'] = {'version': validationCatalogVersion};
+
+    int? last;
+    Map<String, dynamic> placement(String turn, int? id, int? previous) => {
+      'schema_version': 2,
+      'abi': 1,
+      'compatibility': 'compatible',
+      'engine': 'admitted',
+      'turn': turn,
+      'turn_id': id,
+      'previous_turn_id': previous,
+    };
+    Map<String, dynamic> generation() {
+      final previous = last;
+      last = (last ?? 0) + 1;
+      return {
+        'cancel_requested': false,
+        'npu_placement': placement('participated', last, previous),
+      };
+    }
+
+    final early = <String, dynamic>{
+      'cancel_requested': true,
+      'cancel_on_listen': true,
+      'chunks': 0,
+    };
+    final control = <String, dynamic>{};
+    cases.insert(
+      cases.indexWhere((record) => record['case_id'] == 'C09.reload'),
+      {
+        'case_id': 'C08.cancel.early',
+        'status': 'PASS',
+        'cancelled': early,
+        'uncancelled_control': control,
+      },
+    );
+    int? previous;
+    for (final record in cases) {
+      final id = record['case_id'];
+      if (id == 'C08.cancel.early') {
+        previous = last;
+        early['npu_placement'] = placement('none', null, previous);
+        control.addAll(generation());
+        continue;
+      }
+      if (id == 'C09.reload' || id == 'C12.recovery') last = null;
+      if (id == 'C08.cancel') record['uncancelled_control'] = generation();
+      record.addAll(generation());
+      if (id == 'C08.cancel') record['recovery'] = generation();
+    }
+    Map<String, dynamic> grade() => inspectPlacement(manifest, cases, null);
+    expect(grade()['verified'], isTrue);
+    expect(grade()['proven_generations'], 15);
+    early['npu_placement'] = placement('participated', previous, previous);
+    expect(grade()['verified'], isFalse, reason: 'stale cancelled turn');
+    early['npu_placement'] = placement('participated', null, previous);
+    expect(grade()['verified'], isFalse, reason: 'missing cancelled turn ID');
+    early['npu_placement'] = placement('none', null, previous)
+      ..['schema_version'] = 1;
+    expect(grade()['verified'], isFalse, reason: 'mixed schemas');
+    early['npu_placement'] = placement('none', null, previous);
+    control['npu_placement'] = placement('participated', previous, null);
+    expect(grade()['verified'], isFalse, reason: 'duplicate control turn ID');
+  });
+
+  test('schema v2 rejects a nonadvancing or missing send ID', () {
+    for (final id in [null, 0, 1, 2]) {
+      final report = npuPlacementEvidence(
+        compatibility: 'compatible',
+        engine: 'admitted',
+        turn: 'participated',
+        turnId: id,
+        previousTurnId: 2,
+        cancelRequested: true,
+        allowAbsentOnEarlyCancel: true,
+      );
+      expect(report['consistent'], false, reason: 'turn ID $id');
+      expect(report['verified'], false, reason: 'turn ID $id');
+    }
   });
 
   test('NPU evidence kinds cannot stand in for each other', () {

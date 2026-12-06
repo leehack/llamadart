@@ -36,6 +36,8 @@ final class LiteRtLmV1RuntimeClient
   bool _disposed = false;
   LiteRtLmFinishReason? _lastFinishReason;
   LiteRtLmTurnUsage? _lastTurnUsage;
+  int _nextNpuTurnId = 0;
+  int? _npuTurnId;
   LiteRtLmNpuTurnPlacement _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
   String _startTag = legacy.LiteRtLmChannelAssembler.gemma4ThinkingStartTag;
   String _endTag = legacy.LiteRtLmChannelAssembler.gemma4ThinkingEndTag;
@@ -150,7 +152,23 @@ final class LiteRtLmV1RuntimeClient
       compatibility: admission.compatibility,
       engine: admission.engine,
       turn: _npuTurnPlacement,
+      turnId: _npuTurnId,
     );
+  }
+
+  @override
+  void clearNpuTurnPlacement() {
+    if (_activeTurn == null) _clearNpuTurnPlacement();
+  }
+
+  void _clearNpuTurnPlacement() {
+    _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
+    _npuTurnId = null;
+  }
+
+  @override
+  void seedNpuTurnIdFloor(int lastTurnId) {
+    if (lastTurnId > _nextNpuTurnId) _nextNpuTurnId = lastTurnId;
   }
 
   @override
@@ -323,7 +341,7 @@ final class LiteRtLmV1RuntimeClient
         _runtime._lastNpuPreflight = liteRtLmNpuDispatchRefusalPlacement(
           report,
         );
-        _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
+        _clearNpuTurnPlacement();
         throw LlamaUnsupportedException(report.unsupportedReason!);
       }
       dispatchLibDir = report.dispatchLibDir;
@@ -353,7 +371,7 @@ final class LiteRtLmV1RuntimeClient
         stackTrace,
       );
     }
-    _npuTurnPlacement = LiteRtLmNpuTurnPlacement.none;
+    _clearNpuTurnPlacement();
     await _runtime.loadConfiguredAsync(modelPath, options);
     _backend = options.backend;
     _outputTokens = outputTokens;
@@ -390,6 +408,7 @@ final class LiteRtLmV1RuntimeClient
     bool jsonSchemaConstraints = false,
   }) {
     _lastTurnUsage = null;
+    clearNpuTurnPlacement();
     _live();
     if (loraPath != null) {
       throw LlamaUnsupportedException(
@@ -518,6 +537,7 @@ final class LiteRtLmV1RuntimeClient
     String? jsonSchema,
   }) {
     _lastTurnUsage = null;
+    clearNpuTurnPlacement();
     final conversation = _current;
     Object? message;
     try {
@@ -530,15 +550,20 @@ final class LiteRtLmV1RuntimeClient
     }
     _lastFinishReason = null;
     final npu = _runtime._activeNpuPlacement;
-    if (npu != null && _activeTurn == null) {
-      _runtime._lastNpuPreflight = npu;
-      _npuTurnPlacement = LiteRtLmNpuTurnPlacement.pending;
-    }
+    int? turnId;
     final LiteRtLmV1Turn turn;
     try {
-      turn = conversation.sendMessage(
+      turn = conversation._sendMessage(
         message,
         extraContext: extraContext,
+        onNpuSend: npu == null
+            ? null
+            : () {
+                _runtime._lastNpuPreflight = npu;
+                turnId = ++_nextNpuTurnId;
+                _npuTurnId = turnId;
+                _npuTurnPlacement = LiteRtLmNpuTurnPlacement.pending;
+              },
         settings: LiteRtLmV1TurnSettings(
           maxOutputTokens: maxOutputTokens ?? _outputTokens,
           visualTokenBudget: visualTokenBudget,
@@ -549,7 +574,7 @@ final class LiteRtLmV1RuntimeClient
         ),
       );
     } on Object {
-      if (npu != null && _activeTurn == null) {
+      if (turnId != null) {
         _npuTurnPlacement = LiteRtLmNpuTurnPlacement.aborted;
       }
       rethrow;
@@ -612,7 +637,7 @@ final class LiteRtLmV1RuntimeClient
       if (isLatestTurn) {
         _lastFinishReason = supportsFinishReasons ? turn.finishReason : null;
         _activeTurn = null;
-        if (npu != null) {
+        if (turnId != null && _npuTurnId == turnId) {
           _npuTurnPlacement =
               turn._npuPlacement ?? LiteRtLmNpuTurnPlacement.pending;
         }
