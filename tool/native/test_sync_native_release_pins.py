@@ -52,6 +52,41 @@ DEVELOPMENT_TAG = "gba8249987394"
 SIGNED_URL = "https://objects.example.invalid/asset?token=super-secret"
 
 
+def _seed_companion_release_tags(repo_root: Path, package_root: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo_root), *args],
+            check=True,
+            capture_output=True,
+            env={
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Release fixture",
+                "GIT_AUTHOR_EMAIL": "fixture@example.com",
+                "GIT_COMMITTER_NAME": "Release fixture",
+                "GIT_COMMITTER_EMAIL": "fixture@example.com",
+            },
+        )
+
+    git("init", "-q", "-b", "main")
+    pubspec = package_root / "pubspec.yaml"
+    pubspec_text = pubspec.read_text(encoding="utf-8")
+    for patch in (0, 1, 9, 10):
+        version = f"0.25.{patch}"
+        pubspec.write_text(
+            pins.replace_pubspec_version(pubspec_text, version, pubspec),
+            encoding="utf-8",
+        )
+        git("add", str(pubspec))
+        git("commit", "-qm", f"Companion version {version}")
+        if patch == 0:
+            git("switch", "-qc", "release/0.25.x")
+        else:
+            git("tag", f"{package_root.name}-v{version}")
+    git("switch", "-q", "main")
+    git("tag", f"{package_root.name}-v0.24.90")
+    git("tag", "another_companion-v0.25.90")
+
+
 class _FakeResponse:
     def __init__(
         self, payload: bytes = b"", read_error: BaseException | None = None
@@ -1487,8 +1522,8 @@ class LiteRtCompanionTemplateSyncTest(unittest.TestCase):
             "const liteRtLmReleaseTag = 'v0.18.1-4';", pin_path.read_text(),
         ))
 
-    def sync(self, root: Path, *, dry_run: bool = False) -> str:
-        argv = ["sync", "--repo-root", str(root), "--litert-lm-tag", "v0.19.0"]
+    def sync(self, root: Path, *extra: str, dry_run: bool = False) -> str:
+        argv = ["sync", "--repo-root", str(root), "--litert-lm-tag", "v0.19.0", *extra]
         if dry_run:
             argv.append("--dry-run")
         output = io.StringIO()
@@ -1499,6 +1534,18 @@ class LiteRtCompanionTemplateSyncTest(unittest.TestCase):
         ), patch.object(pins, "write_github_output"), patch("sys.stdout", output):
             self.assertEqual(pins.main(), 0)
         return output.getvalue()
+
+    def test_companion_bump_skips_patches_tagged_on_release_branch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.stage(root)
+            package_root = root / "packages/llamadart_litert_lm_flutter"
+            _seed_companion_release_tags(root, package_root)
+
+            self.sync(root, "--bump-companion-versions")
+
+            pubspec = package_root / "pubspec.yaml"
+            self.assertIn("version: 0.25.11\n", pubspec.read_text(encoding="utf-8"))
 
     def test_ordinary_sync_updates_hook_from_rendered_seven_target_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -4499,6 +4546,7 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
 
     def test_a_bumped_companion_version_is_a_non_nullable_const(self) -> None:
         self.add_companion()
+        subprocess.run(["git", "init", "-q", str(self.repo_root)], check=True)
         manifest, release = _sd_fixture("v0.3.0", SD_BUNDLES, xcframework=True)
         result = self.run_sync(
             "v0.3.0", manifest, release, "--bump-companion-versions"
@@ -4508,6 +4556,23 @@ class StableDiffusionPinSyncTest(unittest.TestCase):
         self.assertRegex(
             self.pins.read_text(encoding="utf-8"),
             r"\nconst stableDiffusionAppleCompanionVersion = '[^']+';",
+        )
+
+    def test_companion_bump_skips_patches_tagged_on_release_branch(self) -> None:
+        package_root = self.add_companion()
+        _seed_companion_release_tags(self.repo_root, package_root)
+        manifest, release = _sd_fixture("v0.3.0", SD_BUNDLES, xcframework=True)
+
+        result = self.run_sync(
+            "v0.3.0", manifest, release, "--bump-companion-versions"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pubspec = package_root / "pubspec.yaml"
+        self.assertIn("version: 0.25.11\n", pubspec.read_text(encoding="utf-8"))
+        self.assertIn(
+            "const stableDiffusionAppleCompanionVersion = '0.25.11';",
+            self.pins.read_text(encoding="utf-8"),
         )
 
     def test_pins_the_companion_xcframework_from_the_manifest(self) -> None:
@@ -4751,9 +4816,11 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             (self.repo_root / self.COMPANION / "pubspec.yaml").read_text(),
             self.repo_root / self.COMPANION / "pubspec.yaml",
         )
+        series, patch = version.rsplit(".", 1)
+        next_version = f"{series}.{int(patch) + 1}"
         for extra, pubspec_version in (
             ((), version),
-            (("--bump-companion-versions",), pins.bump_patch_version(version)),
+            (("--bump-companion-versions",), next_version),
         ):
             with self.subTest(extra=extra):
                 self.make_repo()
@@ -4785,8 +4852,7 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 self.assertIn(f"'{target}':\n      '{checksum}',", text)
                 self.assertNotIn(f"'{current}':", text)
                 self.assertIn(
-                    "const llamaCppAppleCompanionVersion = "
-                    f"'{pins.bump_patch_version(version)}';",
+                    f"const llamaCppAppleCompanionVersion = '{next_version}';",
                     text,
                 )
                 self.assertIn(
@@ -4834,41 +4900,12 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         return f"{upstream}-{build + 1}"
 
     def test_pin_move_skips_companion_patches_from_release_branches(self) -> None:
-        def git(*args: str) -> None:
-            subprocess.run(
-                ["git", "-C", str(self.repo_root), *args],
-                check=True,
-                capture_output=True,
-                env={
-                    **os.environ,
-                    "GIT_AUTHOR_NAME": "Release fixture",
-                    "GIT_AUTHOR_EMAIL": "fixture@example.com",
-                    "GIT_COMMITTER_NAME": "Release fixture",
-                    "GIT_COMMITTER_EMAIL": "fixture@example.com",
-                },
-            )
-
         for extra in ((), ("--bump-companion-versions",)):
             with self.subTest(extra=extra):
                 self.make_repo()
-                pubspec = self.repo_root / self.COMPANION / "pubspec.yaml"
-                pubspec_text = pins.replace_pubspec_version(
-                    pubspec.read_text(encoding="utf-8"), "0.25.0", pubspec
-                )
-                pubspec.write_text(pubspec_text, encoding="utf-8")
-                git("add", ".")
-                git("commit", "-qm", "Main companion source")
-                git("switch", "-qc", "release/0.25.x")
-                for version in ("0.25.1", "0.25.9", "0.25.10"):
-                    pubspec.write_text(
-                        pins.replace_pubspec_version(pubspec_text, version, pubspec),
-                        encoding="utf-8",
-                    )
-                    git("commit", "-qam", f"Release companion {version}")
-                    git("tag", f"llamadart_llama_cpp_flutter-v{version}")
-                git("switch", "-q", "main")
-                git("tag", "llamadart_llama_cpp_flutter-v0.24.90")
-                git("tag", "llamadart_litert_lm_flutter-v0.25.90")
+                package_root = self.repo_root / self.COMPANION
+                _seed_companion_release_tags(self.repo_root, package_root)
+                pubspec = package_root / "pubspec.yaml"
                 result = self.run_sync(self.next_wrapper_tag(), *extra)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(

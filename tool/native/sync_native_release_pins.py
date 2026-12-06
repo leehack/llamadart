@@ -1000,6 +1000,7 @@ def main() -> int:
                 package_root,
                 args.llamadart_native_repo,
                 resolved_llama_cpp_tag,
+                repo_root=repo_root,
                 bump_version=(
                     args.bump_companion_versions and next_companion_version is not None
                 ),
@@ -1168,6 +1169,7 @@ def main() -> int:
                     package_root,
                     args.litert_lm_native_repo,
                     resolved_litert_lm_tag,
+                    repo_root=repo_root,
                     bump_version=(
                         args.bump_companion_versions
                         and swift_text != original_swift_text
@@ -1277,6 +1279,7 @@ def main() -> int:
                 package_root,
                 args.stable_diffusion_native_repo,
                 resolved_stable_diffusion_tag,
+                repo_root=repo_root,
                 bump_version=(
                     args.bump_companion_versions
                     and swift_text != original_swift_text
@@ -4759,6 +4762,7 @@ def update_companion_package_metadata(
     repo: str,
     tag: str,
     *,
+    repo_root: Path,
     bump_version: bool,
     next_version: str | None = None,
 ) -> str:
@@ -4775,8 +4779,9 @@ def update_companion_package_metadata(
     pubspec_text = pubspec_path.read_text(encoding="utf-8")
     current_version = companion_pubspec_version(pubspec_text, pubspec_path)
     version = (
-        (next_version or bump_patch_version(current_version))
-        if bump_version else current_version
+        (next_version or next_tagged_companion_patch(repo_root, package_root))
+        if bump_version
+        else current_version
     )
     if bump_version:
         pending_writes[pubspec_path] = replace_pubspec_version(
@@ -4922,11 +4927,6 @@ def companion_pubspec_version(pubspec_text: str, pubspec_path: Path) -> str:
     if not match:
         raise ReleaseError(f"Could not read semver version from {pubspec_path}")
     return match.group(1)
-
-
-def bump_patch_version(version: str) -> str:
-    major, minor, patch = version.split(".")
-    return f"{major}.{minor}.{int(patch) + 1}"
 
 
 def next_tagged_companion_patch(repo_root: Path, package_root: Path) -> str:
