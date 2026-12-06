@@ -360,6 +360,26 @@ void main() {
     },
   );
 
+  test(
+    'import rejects a LiteRT load-time refusal without a ready reload',
+    () async {
+      final events = await _loraEvents(_LoraEngine(liteRt: true));
+      final loadTime = caseRecord(events, 'L03.guards')['load_time'] as Map;
+      expect(importEvents(events).problems, isEmpty);
+
+      loadTime['ready_after_reload'] = false;
+      expect(
+        importEvents(events).problems,
+        contains('Invalid LoRA or text embedding case evidence: L03.guards'),
+      );
+      loadTime.remove('ready_after_reload');
+      expect(
+        importEvents(events).problems,
+        contains('Invalid LoRA or text embedding case evidence: L03.guards'),
+      );
+    },
+  );
+
   test('a timed-out LoRA generation does not start token scoring', () async {
     final gate = Completer<void>();
     final engine = _LoraEngine()..generationGate = gate.future;
