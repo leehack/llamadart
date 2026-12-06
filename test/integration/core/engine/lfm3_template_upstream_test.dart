@@ -23,8 +23,9 @@ import '../../../support/gbnf_recognizer.dart';
 typedef ParsedReply = (String content, String reasoning);
 
 void main() {
-  final source = File('test/fixtures/llama_cpp_templates/LFM3.jinja')
-      .readAsStringSync();
+  final source = File(
+    'test/fixtures/llama_cpp_templates/LFM3.jinja',
+  ).readAsStringSync();
   final tools = [
     ToolDefinition(
       name: 'special_function',
@@ -285,9 +286,9 @@ void main() {
   });
 
   group('JSON Schema tools', () {
-    final fixture = jsonDecode(
-      File('test/fixtures/lfm3_upstream.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    final fixture =
+        jsonDecode(File('test/fixtures/lfm3_upstream.json').readAsStringSync())
+            as Map<String, dynamic>;
     final rows = (fixture['schema_tools'] as List).cast<Map<String, dynamic>>();
 
     // The factory subset excludes these keywords on every format.
