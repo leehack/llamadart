@@ -2757,6 +2757,15 @@ CPU and keep the journal with the report. Seeded comparisons apply within a
 single host. G05 covers explicit raw-prompt tags. Template-derived tags,
 accelerators and other models require separate evidence.
 
+The locked sequences still hold on native `v1.1.1-1`
+([#2754](https://github.com/leehack/llamadart/issues/2754)), so nothing was
+re-locked. On macOS arm64, an unsealed Catalog 22 local run at `1702e157fd`
+passed all 32 assertions. A sealed Catalog 23 desktop bundle built from
+`a45c4c9173` qualified 32/32 with the same G03/G04 token sequences and G05
+prefixes (catalog hash
+`b128f46d873dac14283f693257e1bd1a56243c7d6080b610a8f482bde742e70c`, journal
+SHA-256 `0fcca8cc72e84115e278730db7d4d1806acd66b9a85624bf4aa1ad9fc571a0c6`).
+
 ## Catalog 23: Min-P threshold discrimination
 
 Catalog 23 upgrades `G02.min_p` to case version 3
