@@ -260,7 +260,7 @@ void main() {
         fake.completionOption('grammar'),
         contains('<function=get_weather>'),
       );
-      expect(fake.completionOption('grammarLazy'), choice == ToolChoice.auto);
+      expect(fake.completionOption('grammarLazy'), isFalse);
       expect(fake.completionOption('thinkingBudget'), {
         ...xmlWireBudget,
         'grammarReplayEndIndex': 2,

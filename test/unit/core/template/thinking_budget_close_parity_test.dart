@@ -175,6 +175,26 @@ void main() {
 
       expect(_naturalEnds(budget), ['\n</think>', '</think>', '<tool_call>']);
     });
+
+    // Each probe expression fails in the Dart template engine with an error
+    // that is not an Exception, where llama.cpp's probe catches the template
+    // error and keeps the line break, and never runs in the actual render.
+    const probeFailures = {
+      'an empty list index': '{{ messages[1:].pop() }}',
+      'a list operation on a keys view':
+          '{% set keys = messages[0].keys() %}{% set unused = keys.append(1) %}'
+          "{{ raise_exception('probe cannot infer the close') }}",
+    };
+    for (final MapEntry(:key, :value) in probeFailures.entries) {
+      test('$key in the probe keeps the line break', () {
+        final budget = closeOf(
+          '$tags$turns{% if add_generation_prompt %}<|im_start|>assistant\n'
+          '<think>{% else %}$value<think></think>{% endif %}',
+        );
+
+        expect(_naturalEnds(budget), ['\n</think>', '</think>', '<tool_call>']);
+      });
+    }
   });
 }
 

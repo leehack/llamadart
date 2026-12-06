@@ -169,11 +169,10 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
         shared++;
       }
       return withPrompt.substring(shared).endsWith('<think></think>');
-    } on Exception {
-      return false;
-    } on UnsupportedError {
-      // dinja raises this for `//` by zero, where llama.cpp's probe catches the
-      // template error and keeps the line break.
+    } on Object {
+      // dinja reports some template faults as Errors, such as `//` by zero or
+      // an empty list index, where llama.cpp's probe catches the template
+      // error and keeps the line break.
       return false;
     }
   }
