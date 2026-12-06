@@ -163,6 +163,15 @@ class SelectionTest(unittest.TestCase):
                 # The root Linux VM shards run markdown_test_suites_test.dart.
                 self.assertTrue(ci.expected_jobs(plan)['test-linux-vm'])
 
+    def test_markdown_suite_inventory_selects_its_consumers(self):
+        path = 'tool/ci/markdown_test_suites.txt'
+        jobs = {'analyze', 'test-linux-coverage', 'test-other-os'}
+        for pull_request in (True, False):
+            with self.subTest(pull_request=pull_request):
+                plan = ci.select([path], pull_request=pull_request)
+                self.assert_narrow_plan(plan, jobs, macos=True, windows=True)
+                self.assertTrue(ci.expected_jobs(plan)['markdown-free-tests'])
+
     def test_tool_workflow_inputs_and_unknown_paths_stay_full(self):
         paths = (
             'tool/prepare_workspace.dart',

@@ -31,8 +31,9 @@ CORE_JOBS = (
 # merges their coverage, which runs after merge (push and manual runs).
 SHARD_JOBS = {'test-linux-vm': 'test-linux-coverage'}
 MARKDOWN_FREE_JOB = 'markdown-free-tests'
+MARKDOWN_TEST_INVENTORY = 'tool/ci/markdown_test_suites.txt'
 MARKDOWN_FREE_INPUTS = (
-    'tool/ci/markdown_test_suites.txt',
+    MARKDOWN_TEST_INVENTORY,
     'tool/ci/test_shards.dart',
     'test/unit/tooling/markdown_test_suites_test.dart',
     'test/unit/tooling/support/markdown_readers.dart',
@@ -247,10 +248,12 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
         full('manual, missing or unavailable change inventory')
         jobs.add('artifact-contract')
     for path in paths:
-        if path == LOCAL_E2E_RUNNER:
-            jobs.update(('analyze', 'test-linux-coverage', 'web-chat-contract'))
+        if path in (LOCAL_E2E_RUNNER, MARKDOWN_TEST_INVENTORY):
+            jobs.update(('analyze', 'test-linux-coverage'))
             macos_native = True
             windows_native = True
+            if path == LOCAL_E2E_RUNNER:
+                jobs.add('web-chat-contract')
         elif path.startswith(('.github/workflows/', '.github/actions/', 'tool/ci/', 'test/ci/')):
             full('workflow or selector change')
             jobs.add('artifact-contract')

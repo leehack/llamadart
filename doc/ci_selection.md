@@ -24,6 +24,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Listed shell scripts exercised by POSIX root suites, including the release candidate verifier and Genkit release helpers | Root static checks, Linux VM tests and macOS native shards | None |
 | Listed tooling inputs read by host VM suites, including `tool/litert_lm_templates/gemma4.jinja` and the core and companion release checks | Root static checks, Linux VM tests and macOS and Windows native shards. The shared package stager also runs Genkit. | None |
 | Local E2E runner (`tool/testing/run_local_e2e.dart`) | Root static checks, Linux VM tests, macOS and Windows native shards, and Web Chat Contract | None |
+| Markdown suite inventory (`tool/ci/markdown_test_suites.txt`) | Root static checks, Linux VM tests, macOS and Windows native shards, and Markdown-Free Tests | None |
 | Bridge tag checker | Root static checks, Linux VM tests, Chrome and macOS and Windows native shards | None |
 | Bridge asset fetch script | Bridge tag checker lanes, Web Chat Contract and Example Package Tests | All targets. The existing PR deferrals still apply. |
 | Genkit or Model Store package | Affected package checks and root Linux VM tests | None |
