@@ -2040,6 +2040,111 @@ void main() {
       }
     });
 
+    for (final routed in [false, true]) {
+      test('chat sends the declarations toJson returned when called '
+          '(routed: $routed)', () async {
+        final worker = newWorker();
+        final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(
+          routed ? NativeAutoBackend(liteRtLmFactory: () => direct) : direct,
+        );
+        try {
+          await engine.loadModel(
+            modelFile.path,
+            modelParams: const ModelParams(device: api.ComputeDevice.cpu),
+          );
+          final backend = engine.backend as BackendNativeChatGeneration;
+          final retained = _RetainedDeclaration();
+          final chat = backend.generateChat(
+            7,
+            const [user],
+            const GenerationParams(),
+            tools: [retained],
+          );
+          retained.markDeferred();
+          expect(await chat.toList(), hasLength(1));
+          final sent = worker.requests
+              .whereType<LiteRtLmGenerateChatRequest>()
+              .single
+              .tools;
+          expect(jsonEncode(sent), isNot(contains('defer_loading')));
+
+          final start = worker.requests.length;
+          await expectLater(
+            backend
+                .generateChat(
+                  7,
+                  const [user],
+                  const GenerationParams(),
+                  tools: [
+                    _RetainedDeclaration()..encoded['defer_loading'] = true,
+                  ],
+                )
+                .toList(),
+            deferred,
+          );
+          expect(worker.requests.skip(start), isEmpty);
+        } finally {
+          await engine.dispose();
+          worker.close();
+        }
+      });
+
+      test('raw generation and the JSON Schema SPI refuse references before '
+          'any worker request (routed: $routed)', () async {
+        final worker = newWorker();
+        final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(
+          routed ? NativeAutoBackend(liteRtLmFactory: () => direct) : direct,
+        );
+        try {
+          await engine.loadModel(
+            modelFile.path,
+            modelParams: const ModelParams(device: api.ComputeDevice.cpu),
+          );
+          final start = worker.requests.length;
+          await expectLater(
+            engine
+                .generate(
+                  'hi',
+                  parts: const [reference],
+                  params: const GenerationParams(topLogprobs: 1),
+                )
+                .toList(),
+            deferred,
+          );
+          const messages = [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [reference],
+            ),
+          ];
+          expect(
+            () => direct.generateChatWithJsonSchema(
+              7,
+              messages,
+              const GenerationParams(),
+              jsonSchema: const {'type': 'object'},
+            ),
+            deferred,
+          );
+          expect(
+            () => direct.generateChatWithJsonSchemaAndThinking(
+              7,
+              messages,
+              const GenerationParams(),
+              jsonSchema: const {'type': 'object'},
+            ),
+            deferred,
+          );
+          expect(worker.requests.skip(start), isEmpty);
+        } finally {
+          await engine.dispose();
+          worker.close();
+        }
+      });
+    }
+
     test('a tool loop refuses references a handler returns', () async {
       final worker = _FakeLiteRtLmWorker(
         tokenizeResponse: const [],
@@ -3960,6 +4065,26 @@ String _expectedAutoLiteRtLmBackend() {
     return 'gpu';
   }
   return 'cpu';
+}
+
+/// A tool that keeps the map its [toJson] returns, as an override may.
+final class _RetainedDeclaration extends ToolDefinition {
+  _RetainedDeclaration()
+    : super(name: 'buy', description: 'Buy an item', parameters: const []);
+
+  late final Map<String, dynamic> encoded = super.toJson();
+  bool _deferred = false;
+
+  @override
+  bool get deferLoading => _deferred;
+
+  void markDeferred() {
+    _deferred = true;
+    (encoded['function'] as Map<String, dynamic>)['defer_loading'] = true;
+  }
+
+  @override
+  Map<String, dynamic> toJson() => encoded;
 }
 
 class _FakeLiteRtLmWorker {

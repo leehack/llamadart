@@ -85,6 +85,26 @@ final class _LegacyWebNative extends WebAutoBackend with _NativeChatOverride {
   _LegacyWebNative() : super(liteRtLmFactory: LiteRtLmBackend.new);
 }
 
+/// A tool that keeps the map its [toJson] returns, as an override may.
+final class _RetainedDeclaration extends api.ToolDefinition {
+  _RetainedDeclaration()
+    : super(name: 'buy', description: 'Buy an item', parameters: const []);
+
+  late final Map<String, dynamic> encoded = super.toJson();
+  bool _deferred = false;
+
+  @override
+  bool get deferLoading => _deferred;
+
+  void markDeferred() {
+    _deferred = true;
+    (encoded['function'] as Map<String, dynamic>)['defer_loading'] = true;
+  }
+
+  @override
+  Map<String, dynamic> toJson() => encoded;
+}
+
 void main() {
   test('embedding engine names the CPU a deprecated preferred backend selects '
       'before I/O', () async {
@@ -1423,6 +1443,60 @@ void main() {
       }
       expect(prompts, 0);
       await generate(const [user], [search()]);
+      expect(prompts, 1);
+    });
+
+    test('the backend SPI sends the declarations toJson returned when '
+        'called', () async {
+      var prompts = 0;
+      final prefaces = <Object?>[];
+      _installFakeEngine(
+        textHistory: true,
+        toolDeclarations: true,
+        chunks: [_messageChunk('ok')],
+        onPrompt: (_) => prompts++,
+        onCreateConversation: (config) =>
+            prefaces.add(config.getProperty<JSAny?>('preface'.toJS)?.dartify()),
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      final model = await backend.modelLoadFromUrl(
+        'model.litertlm',
+        const ModelParams(),
+      );
+      final context = await backend.contextCreate(model, const ModelParams());
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'hi',
+      );
+      Stream<List<int>> generate(api.ToolDefinition tool) =>
+          (backend as spi.BackendNativeChatGeneration).generateChat(
+            context,
+            const [user],
+            const GenerationParams(),
+            tools: [tool],
+          );
+
+      final retained = _RetainedDeclaration();
+      final chat = generate(retained);
+      retained.markDeferred();
+      expect(await chat.toList(), hasLength(1));
+      expect(prompts, 1);
+      expect(jsonEncode(prefaces), contains('"name":"buy"'));
+      expect(jsonEncode(prefaces), isNot(contains('defer_loading')));
+
+      await expectLater(
+        generate(
+          _RetainedDeclaration()..encoded['defer_loading'] = true,
+        ).toList(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('ToolDefinition.deferLoading'),
+          ),
+        ),
+      );
       expect(prompts, 1);
     });
 

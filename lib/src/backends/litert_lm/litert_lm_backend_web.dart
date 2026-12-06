@@ -540,6 +540,11 @@ class LiteRtLmBackend
       return;
     }
 
+    rejectLiteRtLmDeferredToolJson(
+      tools: tools,
+      messages: history,
+      runtime: 'LiteRT-LM Web',
+    );
     final conversation = await engine
         .createConversation(
           _createConversationConfig(params, history: history, tools: tools),
@@ -2219,10 +2224,10 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
       // As on native LiteRT-LM, ToolChoice.none declares no tools.
       declarations = toolChoice == ToolChoice.none
           ? const []
-          : [
-              for (final tool in tools ?? const <ToolDefinition>[])
-                tool.toJson(),
-            ];
+          : liteRtLmToolDeclarations(
+              tools ?? const <ToolDefinition>[],
+              runtime: _runtime,
+            );
       if (declarations.isNotEmpty && !supportsToolCalling) {
         throw _toolsUnavailable();
       }

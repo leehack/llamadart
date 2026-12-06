@@ -96,12 +96,32 @@ void main() {
         () => rejectLiteRtLmDeferredToolMessageJson(jsonEncode(message)),
         refused,
       );
+      final escaped = jsonEncode(
+        message,
+      ).replaceFirst('tool_reference', r'tool\u005freference');
+      expect(jsonDecode(escaped), message);
+      expect(() => rejectLiteRtLmDeferredToolMessageJson(escaped), refused);
     }
     expect(
       () => rejectLiteRtLmDeferredToolJson(
         messages: [reference],
         runtime: 'LiteRT-LM Web',
       ),
+      refusedBy('LiteRT-LM Web'),
+    );
+  });
+
+  test('copies declarations before checking them', () {
+    final retained = _RetainedDeclaration();
+    final declarations = liteRtLmToolDeclarations([retained]);
+    expect(declarations, [retained.toJson()]);
+    retained.markDeferred();
+    expect(declarations.single['function'], isNot(contains('defer_loading')));
+    expect(() => liteRtLmToolDeclarations([retained]), refused);
+    expect(
+      () => liteRtLmToolDeclarations([
+        _RetainedDeclaration()..encoded['defer_loading'] = false,
+      ], runtime: 'LiteRT-LM Web'),
       refusedBy('LiteRT-LM Web'),
     );
   });
@@ -125,4 +145,18 @@ void main() {
     rejectLiteRtLmDeferredToolMessageJson(jsonEncode(mention));
     rejectLiteRtLmDeferredToolMessageJson('{"content": "tool_reference"');
   });
+}
+
+/// A tool that keeps the map its [toJson] returns, as an override may.
+final class _RetainedDeclaration extends ToolDefinition {
+  _RetainedDeclaration()
+    : super(name: 'buy', description: 'Buy', parameters: const []);
+
+  late final Map<String, dynamic> encoded = super.toJson();
+
+  void markDeferred() =>
+      (encoded['function'] as Map<String, dynamic>)['defer_loading'] = true;
+
+  @override
+  Map<String, dynamic> toJson() => encoded;
 }

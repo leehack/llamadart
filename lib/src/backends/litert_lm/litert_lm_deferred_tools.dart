@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../core/models/chat/tool_result_parts.dart';
+import '../../core/models/tools/tool_definition.dart';
 
 /// Throws `LlamaUnsupportedException` when LiteRT-LM [tools] or [messages]
 /// in their JSON form use deferred tools: a `defer_loading` key in a tool or
@@ -33,9 +34,29 @@ void rejectLiteRtLmDeferredToolJson({
   }
 }
 
+/// Owned JSON copies of the `toJson()` of [tools], refused as
+/// [rejectLiteRtLmDeferredToolJson] refuses them.
+///
+/// `ToolDefinition.toJson` can be overridden to return a map the tool keeps
+/// and changes later. The copies are what is checked and what the runtime
+/// gets, so a later change to that map reaches neither.
+List<Map<String, dynamic>> liteRtLmToolDeclarations(
+  Iterable<ToolDefinition> tools, {
+  String runtime = 'LiteRT-LM',
+}) {
+  final declarations = [
+    for (final tool in tools)
+      jsonDecode(jsonEncode(tool.toJson())) as Map<String, dynamic>,
+  ];
+  rejectLiteRtLmDeferredToolJson(tools: declarations, runtime: runtime);
+  return List.unmodifiable(declarations);
+}
+
 /// As [rejectLiteRtLmDeferredToolJson] for one encoded message.
+///
+/// The decoded message is checked, so every JSON spelling of a part type,
+/// `\u` escapes included, is refused as the runtime would read it.
 void rejectLiteRtLmDeferredToolMessageJson(String messageJson) {
-  if (!messageJson.contains('tool_reference')) return;
   final Object? message;
   try {
     message = jsonDecode(messageJson);

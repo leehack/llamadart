@@ -2896,6 +2896,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final requestEpoch = _modelEpoch;
     var reachedBackend = false;
     try {
+      // Before the capability requests below.
+      rejectDeferredToolsOnRuntime(runtime, null, const [], parts: parts);
       final candidate = backend;
       if (infill != null) {
         final supported =

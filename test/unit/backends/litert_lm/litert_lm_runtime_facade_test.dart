@@ -527,6 +527,10 @@ void main() {
         ),
       ],
     ).toJson();
+    // The same message, with the part type spelled with a JSON escape.
+    final escapedReference = jsonEncode(
+      reference,
+    ).replaceFirst('tool_reference', r'tool\u005freference');
 
     test('are refused before a library is opened', () {
       final client = LiteRtLmRuntimeClient(
@@ -546,6 +550,7 @@ void main() {
       );
       expect(() => client.createConversation(messages: [reference]), refused);
       expect(() => client.generateMessageJson(jsonEncode(reference)), refused);
+      expect(() => client.generateMessageJson(escapedReference), refused);
       expect(() => client.renderMessageToString(reference), refused);
     });
 
@@ -567,6 +572,7 @@ void main() {
           () => client.generateMessageJson(jsonEncode(reference)),
           refused,
         );
+        expect(() => client.generateMessageJson(escapedReference), refused);
       });
     }
 

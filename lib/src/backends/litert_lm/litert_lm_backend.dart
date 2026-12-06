@@ -414,14 +414,13 @@ class LiteRtLmBackend
     String? targetLangCode,
     DateTime? templateNow,
   }) {
+    final List<Map<String, dynamic>>? nativeTools;
     try {
       rejectDeferredTools('LiteRT-LM', tools, messages);
+      nativeTools = tools == null ? null : liteRtLmToolDeclarations(tools);
     } on LlamaException catch (error, stackTrace) {
       return Stream.error(error, stackTrace);
     }
-    final nativeTools = tools
-        ?.map((tool) => tool.toJson())
-        .toList(growable: false);
     return _generateOnWorker(
       contextHandle,
       (sendPort) => LiteRtLmGenerateChatRequest(
@@ -517,6 +516,7 @@ class LiteRtLmBackend
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? templateNow,
   }) {
+    rejectDeferredTools('LiteRT-LM', null, messages);
     validateJsonSchemaChatRequest(
       messages,
       params,
@@ -1160,14 +1160,15 @@ class LiteRtLmBackend
   ///
   /// Every request built from caller data passes through here on its way to
   /// `SendPort.send`, which copies it: the worker gets what was checked,
-  /// whatever the caller changed since the call. Tool declarations are
-  /// checked where [generateChat] encodes them.
+  /// whatever the caller changed since the call. Tool declarations are the
+  /// owned copies [generateChat] made.
   static LiteRtLmWorkerRequest _withoutDeferredTools(
     LiteRtLmWorkerRequest request,
   ) {
     switch (request) {
-      case LiteRtLmGenerateChatRequest(:final messages):
+      case LiteRtLmGenerateChatRequest(:final messages, :final tools):
         rejectDeferredTools('LiteRT-LM', null, messages);
+        rejectLiteRtLmDeferredToolJson(tools: tools);
       case LiteRtLmGenerateRequest(:final parts):
         rejectDeferredTools('LiteRT-LM', null, const [], parts: parts);
       case LiteRtLmChatTemplateRequest(:final messages):
