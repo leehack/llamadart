@@ -72,6 +72,20 @@ typedef _TtsGetInfoExtNative =
     Int32 Function(Pointer<mtmd_context>, Uint32, Pointer<llama_dart_tts_info>);
 typedef _TtsGetInfoExtDart =
     int Function(Pointer<mtmd_context>, int, Pointer<llama_dart_tts_info>);
+typedef _TtsGetInfoForContextNative =
+    Int32 Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      Uint32,
+      Pointer<llama_dart_tts_info>,
+    );
+typedef _TtsGetInfoForContextDart =
+    int Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      int,
+      Pointer<llama_dart_tts_info>,
+    );
 typedef _TtsInitExtNative =
     Pointer<llama_dart_tts> Function(
       Pointer<llama_context>,
@@ -945,6 +959,14 @@ Pointer<NativeType> _ttsAssetSymbol(
         : Native.addressOf<NativeFunction<_TtsGetInfoExtNative>>(
             _primaryTtsGetInfoExt,
           ),
+  'llama_dart_tts_get_info_for_context' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsGetInfoForContextNative>>(
+            _wrapperTtsGetInfoForContext,
+          )
+        : Native.addressOf<NativeFunction<_TtsGetInfoForContextNative>>(
+            _primaryTtsGetInfoForContext,
+          ),
   'llama_dart_tts_init_ext' =>
     isWindows
         ? Native.addressOf<NativeFunction<_TtsInitExtNative>>(
@@ -1110,6 +1132,17 @@ external int _primaryTtsSupportedModelTypes();
   symbol: 'llama_dart_tts_get_info_ext',
 )
 external int _primaryTtsGetInfoExt(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<llama_dart_tts_info> info,
+);
+
+@Native<_TtsGetInfoForContextNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_get_info_for_context',
+)
+external int _primaryTtsGetInfoForContext(
+  Pointer<llama_context> llama,
   Pointer<mtmd_context> mtmd,
   int acceptedTypes,
   Pointer<llama_dart_tts_info> info,
@@ -1293,6 +1326,17 @@ external int _wrapperTtsSupportedModelTypes();
   symbol: 'llama_dart_tts_get_info_ext',
 )
 external int _wrapperTtsGetInfoExt(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<llama_dart_tts_info> info,
+);
+
+@Native<_TtsGetInfoForContextNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_get_info_for_context',
+)
+external int _wrapperTtsGetInfoForContext(
+  Pointer<llama_context> llama,
   Pointer<mtmd_context> mtmd,
   int acceptedTypes,
   Pointer<llama_dart_tts_info> info,

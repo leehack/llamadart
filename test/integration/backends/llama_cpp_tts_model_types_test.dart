@@ -200,6 +200,128 @@ void main() {
     });
   });
 
+  group('the context-aware capability probe', () {
+    test('probes the loaded context with the accepted mask', () {
+      h.runtimeTypes = 0x3e;
+      h.reportedType = _soprano;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+      expect(h.contextProbes, hasLength(1));
+      expect(h.contextProbes.single.mask, 0x3e);
+      expect(h.contextProbes.single.llama, isNot(0));
+      expect(h.projectorInfoCalls, 0);
+      expect(h.legacyInfoCalls, 0);
+    });
+
+    test('accepts LFM3-Audio with its tts template', () {
+      h.reportedType = _lfm3;
+      h.model = h.ttsModel;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+      expect(capabilities.model, BackendTextToSpeechModel.lfm3Audio);
+      expect(h.projectorInfoCalls, 0);
+    });
+
+    test('explains a missing tts template the native probe refused', () {
+      h.reportedType = _lfm3;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isFalse);
+      expect(capabilities.reason, contains('no `tts` chat template'));
+      expect(h.contextProbes, hasLength(1));
+      expect(h.projectorInfoCalls, 1);
+    });
+
+    for (final sequences in [1, 2]) {
+      test('agrees with Chatterbox Multilingual on $sequences sequence(s)', () {
+        h.reportedType = _chatterbox;
+        h.reportedCapabilities = _languageCapability;
+        h.sequences = sequences;
+
+        final capabilities = h.capabilities();
+
+        expect(h.contextProbes, hasLength(1));
+        expect(capabilities.isSupported, sequences == 2);
+        if (sequences == 1) {
+          expect(
+            capabilities.reason,
+            allOf(
+              contains('maxParallelSequences of at least 2'),
+              contains('this context has 1'),
+            ),
+          );
+        }
+      });
+    }
+
+    test('reports a refusal the Dart checks cannot attribute', () {
+      h.reportedType = _soprano;
+      h.nativeRefusesAnyContext = true;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isFalse);
+      expect(
+        capabilities.reason,
+        contains('refused Soprano speech output for this context'),
+      );
+    });
+
+    test('keeps the projector message for an unsupported projector', () {
+      h.reportedType = 0;
+      h.infoStatus =
+          llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED.value;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isFalse);
+      expect(
+        capabilities.reason,
+        contains('does not expose supported audio generation'),
+      );
+    });
+
+    group('on a wrapper without the export', () {
+      setUp(() => h.withoutContextProbe = true);
+
+      test('probes the projector only', () {
+        h.reportedType = _soprano;
+
+        final capabilities = h.capabilities();
+
+        expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+        expect(h.contextProbes, isEmpty);
+        expect(h.projectorInfoCalls, 1);
+        expect(h.legacyInfoCalls, 0);
+      });
+
+      test('still checks the tts template itself', () {
+        h.reportedType = _lfm3;
+
+        final capabilities = h.capabilities();
+
+        expect(capabilities.isSupported, isFalse);
+        expect(capabilities.reason, contains('no `tts` chat template'));
+        expect(h.projectorInfoCalls, 1);
+      });
+
+      test('still checks the Chatterbox Multilingual sequences itself', () {
+        h.reportedType = _chatterbox;
+        h.reportedCapabilities = _languageCapability;
+
+        final capabilities = h.capabilities();
+
+        expect(capabilities.isSupported, isFalse);
+        expect(capabilities.reason, contains('this context has 1'));
+      });
+    });
+  });
+
   group('a runtime without the model-type opt-in', () {
     setUp(() => h.withoutOptIn = true);
 
@@ -389,6 +511,8 @@ class _Harness {
 
   bool withoutOptIn = false;
   bool withoutStreamingExport = false;
+  bool withoutContextProbe = false;
+  bool nativeRefusesAnyContext = false;
   List<int>? sampleTotals;
   int stepIndex = 0;
   final streamingStarts = <String?>[];
@@ -400,6 +524,8 @@ class _Harness {
   int infoStatus = 0;
   List<String>? voices = const [];
   int legacyInfoCalls = 0;
+  int projectorInfoCalls = 0;
+  final contextProbes = <({int llama, int mask})>[];
   int legacyInitCalls = 0;
   int legacyStartCalls = 0;
   final acceptedMasks = <int>[];
@@ -517,6 +643,7 @@ class _Harness {
         #getInfoExt,
         #initExt,
         #startWithVoice,
+        #getInfoForContext,
         #getVoiceCount,
         #getVoiceName,
       ]) {
@@ -543,9 +670,33 @@ class _Harness {
             int mask,
             Pointer<llama_dart_tts_info> info,
           ) {
+            projectorInfoCalls++;
             acceptedMasks.add(mask);
             return fillInfo(info);
           };
+      fields[#getInfoForContext] = withoutContextProbe
+          ? null
+          : (
+              Pointer<llama_context> llama,
+              Pointer<mtmd_context> mtmd,
+              int mask,
+              Pointer<llama_dart_tts_info> info,
+            ) {
+              contextProbes.add((llama: llama.address, mask: mask));
+              acceptedMasks.add(mask);
+              final status = fillInfo(info);
+              final unsupported =
+                  llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED.value;
+              final multilingual =
+                  reportedCapabilities & _languageCapability != 0;
+              final refused =
+                  nativeRefusesAnyContext ||
+                  (reportedType == _lfm3 && model != ttsModel) ||
+                  (reportedType == _chatterbox &&
+                      multilingual &&
+                      sequences < 2);
+              return status == 0 && refused ? unsupported : status;
+            };
       fields[#initExt] =
           (
             Pointer<llama_context> c,

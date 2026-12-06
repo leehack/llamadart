@@ -952,10 +952,12 @@ Release prep bumps the matching companion to a core floor of `0.26.0`.
 
 The `v1.1.1-1` wrapper rebuild keeps the same upstream commit and adds
 `llama_dart_speculative_init_ext`, `llama_dart_model_get_eog_tokens` and
-`llama_dart_tts_get_info_for_context`. The core probes the first two and
-falls back to the original speculative initializer and vocabulary walk on a
-wrapper without them. The TTS context probe remains deferred
-([#2776](https://github.com/leehack/llamadart/issues/2776)).
+`llama_dart_tts_get_info_for_context`. The core probes all three. On a wrapper
+without them it falls back to the original speculative initializer, the
+vocabulary walk and the projector-only `llama_dart_tts_get_info_ext` with its
+own LFM3-Audio template and Chatterbox Multilingual sequence checks. With the
+context-aware probe, a refusal re-reads the projector alone so the core can
+still name the cause.
 The live ASR migration to extended batches is internal to the wrapper.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple

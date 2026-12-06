@@ -12507,11 +12507,33 @@ class LlamaCppService {
     try {
       info.ref.struct_size = sizeOf<llama_dart_tts_info>();
       final getInfoExt = api.hasModelTypeOptIn ? api.getInfoExt : null;
-      final status = llama_dart_tts_status.fromValue(
-        getInfoExt != null
+      final getInfoForContext = api.hasModelTypeOptIn
+          ? api.getInfoForContext
+          : null;
+      var status = llama_dart_tts_status.fromValue(
+        getInfoForContext != null
+            ? getInfoForContext(
+                _contexts[contextHandle]!.pointer,
+                mtmd,
+                acceptedTypes,
+                info,
+              )
+            : getInfoExt != null
             ? getInfoExt(mtmd, acceptedTypes, info)
             : api.getInfo(mtmd, info),
       );
+      // The context-aware probe reports a refused context as UNSUPPORTED
+      // without naming the cause. Re-read the projector alone so the checks
+      // below can explain it.
+      var refusedByContext = false;
+      if (getInfoForContext != null &&
+          getInfoExt != null &&
+          status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED) {
+        refusedByContext = true;
+        status = llama_dart_tts_status.fromValue(
+          getInfoExt(mtmd, acceptedTypes, info),
+        );
+      }
       if (status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED) {
         return BackendTextToSpeechCapabilities(
           isSupported: false,
@@ -12524,7 +12546,9 @@ class LlamaCppService {
       _throwForTtsStatus(
         status,
         operation: 'Text-to-speech capability probe',
-        barrierCall: getInfoExt != null
+        barrierCall: getInfoForContext != null
+            ? 'llama_dart_tts_get_info_for_context'
+            : getInfoExt != null
             ? 'llama_dart_tts_get_info_ext'
             : 'llama_dart_tts_get_info',
       );
@@ -12565,6 +12589,14 @@ class LlamaCppService {
               'The loaded model has no `tts` chat template, which LFM3-Audio '
               'speech output needs. Load the LFM3-Audio or LFM3-Omni model '
               'that matches this projector.',
+        );
+      }
+      if (refusedByContext) {
+        return BackendTextToSpeechCapabilities(
+          isSupported: false,
+          unsupportedReason:
+              'The native runtime refused ${_ttsModelName(model)} speech '
+              'output for this context and projector.',
         );
       }
       final supportsVoice = has(
