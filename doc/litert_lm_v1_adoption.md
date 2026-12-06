@@ -168,29 +168,6 @@ Consumer preparation is checked against upstream
 - Owner ASR ABI/layout admission is a separate contract from the core C API
   version. Its model and audio-quality qualification remains independent.
 
-## Actual service qualification
-
-The `litert-lm-v1-service` local-only scenario accepts an explicit library path,
-model path and both expected SHA256 digests. Run its `--dry-run` first, then the
-same command without that flag only when the model-job owner schedules it:
-
-```bash
-LITERT_LM_V1_LIBRARY=<qualified-libLiteRtLm> \
-LITERT_LM_V1_LIBRARY_SHA256=<64-hex-digest> \
-LITERT_LM_V1_MODEL_SHA256=<64-hex-digest> \
-dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-service \
-  --model-path <Qwen3-0.6B.litertlm> --backend cpu --dry-run
-```
-
-It compiles an owned child from a clean checkout, binds its executable and source
-revision/tree to the receipt, verifies input bytes, and requests CPU with two
-threads and an isolated cache. Chat must return exactly `4`; cancellation must
-begin after actual output and finish with the native cancelled cause; reloading
-the same service must return `4` again. A process deadline bounds unsafe retained
-work. Logs and the receipt go under `.dart_tool/litert_lm_v1_service/`, or the
-external `LITERT_LM_V1_LOG_DIR`. This is a qualification tool, not public v1
-selection, and does not claim the remaining feature families or other devices.
-
 ## Independent ASR dispatch
 
 `createLiteRtLmSpeechToTextDriverWithRuntime` in the IO implementation is an
@@ -210,15 +187,9 @@ creation engine is deleted; it can settle and dispose independently of a text
 client. Calls remain synchronous inside the existing worker and cancellation is
 cooperative between windows, as in the owner contract.
 
-For a scheduled real ASR check, use `litert-lm-v1-asr-smoke` from the local E2E
-runner with explicit library/model/tokenizer/audio SHA256 values. Its dry-run
-prints the exact command. The wrapper requires a clean committed checkout,
-compiles an owned AOT child, verifies all four input digests before native
-loading, requests CPU/two threads, and injects the v1 driver into the existing
-public streaming/task/cancellation smoke. It captures source/executable identity,
-stdout/native stderr and a receipt in a unique temporary evidence directory.
-Only its owned child is killed at the four-minute deadline. A successful fixture
-or owner C++ smoke does not replace this actual Dart worker/model qualification.
+For public-path worker qualification, use `litert-lm-v1-public-speech`.
+Use `litert-lm-asr-smoke` for the ordinary Dart ASR stream, task and
+cancellation smoke.
 
 ## Asynchronous engine ownership
 
@@ -357,19 +328,12 @@ libraries or weakened completeness. These historical checks do not grant final
 integration CI/audit or publication approval after the head changes. Other
 platform gates and supported-device execution remain independent.
 
-## Internal JSON Schema qualification
+## Public JSON Schema qualification
 
-The maintained `litert-lm-v1-json-schema` local-only scenario binds the published
-CPU Qwen profile, exact candidate library and source/child bytes. It checks a
-fixed conflicting plain control, Unicode/typed constrained output with thinking
-disabled, ordinary followup, real cancellation, reuse and reload. The later
-maintained default-public Qwen CPU test passed fourteen observations at
-`a47e6ff2`, covering conflicting controls, objects, enums, scalars, const, history,
-cancellation/reuse and length. This acceptance adds no new Unicode-key, reload,
-GPU or other-platform claim. Public v1 selection is already enabled; scenario
-source or compiled fixtures alone never qualify a model. See
-`doc/testing_matrix.md`.
-
+The default public Qwen CPU test passed fourteen observations at `a47e6ff2`,
+covering conflicting controls, objects, enums, scalars, const, history,
+cancellation, reuse and length. Use `litert-lm-json-schema` for this maintained
+local scenario.
 
 ## Actual image-chat qualification
 
@@ -415,62 +379,3 @@ Output was a raw reasoning channel truncated at the 32-token cap, so this proves
 utility API, metric and reuse behavior, not a completed semantic answer or
 calibrated performance. The new campaign source still needs landing and final
 integration.
-
-## Actual thinking qualification
-
-`litert-lm-v1-thinking-budget` is a separate local-only preparation scenario for
-the maintained `gemma4-litert-cpu` bundle (SHA256 `181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c`).
-It preserves the existing generation-controls train prompt, deterministic
-sampler and reasoning oracle: unbounded reasoning exceeds 24 tokens, budget 12
-allows at most 14 tokenized reasoning tokens and requires nonempty final content.
-Every send uses one fixed total output cap of 1536 tokens. This is a separately
-reviewed prospective run: the earlier candidate and legacy 768-token baseline
-failures remain failed evidence. There is no automatic cap escalation.
-Completed generations must report a native stop and settled work. Unbounded
-bytes must match before and after the bounded turn, cancellation and reload.
-Cancellation requires actual output and a native cancelled cause. A separate
-client refuses an explicit budget under false context, then proves bounded reuse.
-Before direct client initialization, the qualifier creates and write-probes a
-private cache under its existing scratch directory. The outer scratch owner
-retains that cache until the owned child exits, including unsettled cleanup.
-
-Native finish and settlement observations belong to the exact client/engine
-epoch recorded by successful native creation. A harmless tokenizer call forces
-lazy initialization before capturing each turn's owner; capability probes never
-select it. Unknown finish evidence from a new owner cannot borrow a disposed
-client's earlier stop result. Engine replacement during a turn is refused.
-
-The scenario requires core and manifest SHA256 inputs. The manifest is a JSON
-array of every adjacent runtime dylib, each with basename `name`, positive
-`bytes` and lowercase `sha256`; optional metadata is ignored. All files must
-remain within the core directory. The child verifies each payload before loading
-and records dependency graphs, actual dyld-loaded runtime paths, effective
-status-checked sampler values, marker token IDs, emitted assembled UTF-8 bytes,
-native metrics/finish causes and native stderr before checking the oracles.
-Before every service send, a delegating observer captures the actual native
-rendering, UTF-8 bytes, hash and native token IDs with and without start tokens,
-plus conversation settings after successful production status checks. The first
-baseline must match the preserved legacy native render byte-for-byte and by hash
-before generation; this prospective gate does not assert parity of the old failed
-candidate run. Later stages retain their prescribed inputs. Per-send
-settings remain labelled requested until the turn succeeds; no native sampler
-readback is claimed. Input metrics sum all prefill work, including native KV-cache
-refills after reasoning removal, so they are not the initial prompt-token count.
-Assembled output bytes are not represented as raw native response JSON.
-
-Run the dry-run below first. Execute only after the model-job owner admits the
-clean frozen source, exact runtime payload manifest and fixture identity. The
-outer test compiles and hashes an owned child, captures logs in a unique run
-directory and kills only that child at 600 seconds. No automatic retry or prompt
-selection is performed. This qualifies CPU budget enforcement and lifecycle,
-not train-answer accuracy, other models/backends or public v1 activation.
-
-```bash
-LITERT_LM_V1_LIBRARY=<candidate-libLiteRtLm.dylib> \
-LITERT_LM_V1_LIBRARY_SHA256=<sha256> \
-LITERT_LM_V1_RUNTIME_MANIFEST=<runtime-payloads.json> \
-LITERT_LM_V1_RUNTIME_MANIFEST_SHA256=<sha256> \
-LITERT_LM_V1_MODEL_SHA256=181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c \
-dart run tool/testing/run_local_e2e.dart --scenario litert-lm-v1-thinking-budget \
-  --model-path <gemma-4-E2B-it.litertlm> --backend cpu --dry-run
-```

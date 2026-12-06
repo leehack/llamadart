@@ -519,12 +519,6 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {..._studioSourceFiles, ..._ciToolFiles},
     gate: null,
   ),
-  'test/unit/tooling/litert_lm_v1_schema_qualification_test.dart': (
-    reason:
-        'Only reads the JSON CPU profile and renders dry-run plans; it does not execute validation or read Markdown.',
-    evidence: {..._studioSourceFiles, ..._ciToolFiles},
-    gate: null,
-  ),
   'test/unit/tooling/native_default_consumer_qualification_test.dart': (
     reason:
         'Runs the qualification driver against a fixture core in a temp directory with git faked.',
@@ -588,6 +582,11 @@ const Map<String, Exemption> suiteExemptions = {
       'tool/native/test_sync_stable_diffusion_bindings.py':
           'glob | listdir @91842abd',
     },
+    gate: null,
+  ),
+  'test/unit/tooling/test_shards_test.dart': (
+    reason: 'Lists tracked paths under test/ to validate shard weight keys.',
+    evidence: {'test/unit/tooling/test_shards_test.dart': 'ls-files @7f8d7c7b'},
     gate: null,
   ),
   'test/unit/tooling/validation_android_java_home_test.dart': (

@@ -64,35 +64,6 @@ void main() {
   }
 
   test(
-    'the multimodal regression gate serves the web build with the Dart server',
-    () async {
-      final web = Directory(
-        p.join(root.path, 'example', 'chat_app', 'build', 'web'),
-      )..createSync(recursive: true);
-      File(p.join(web.path, 'index.html')).writeAsStringSync('');
-
-      final calls =
-          await run('tool/testing/run_webgpu_multimodal_regression_gate.sh', {
-            'LLAMADART_SKIP_WEB_BUILD': '1',
-            'PLAYWRIGHT_PYTHON': python,
-            'PLAYWRIGHT_GATE_PORT': '7411',
-          });
-
-      expect(
-        calls.first,
-        'dart ${p.join(root.path, 'tool', 'testing', 'serve_static_with_headers.dart')} '
-        '--port 7411 --directory ${web.path}',
-      );
-      expect(calls.skip(1), [
-        startsWith('python ${p.join(root.path, 'tool', 'testing')}'),
-        startsWith('python ${p.join(root.path, 'tool', 'testing')}'),
-      ]);
-      expect(calls.skip(1), everyElement(contains(' http://127.0.0.1:7411 ')));
-    },
-    skip: Platform.isWindows ? 'requires a POSIX Bash runtime' : false,
-  );
-
-  test(
     'the fair Web benchmark serves the repository with the Dart server',
     () async {
       _writeExecutable(
