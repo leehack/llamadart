@@ -10,9 +10,29 @@ import 'package:web/web.dart' show URL, document;
 import '../models/downloadable_model.dart';
 import 'model_service_base.dart';
 
-class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
+class ModelServiceWeb
+    implements
+        ModelService,
+        WebCachePrefetchModelService,
+        WebCacheBridgeReadinessService {
   static const String _downloadedModelsKey = 'web_cached_models';
   static const String _modelCacheName = 'llamadart-webgpu-model-cache-v1';
+
+  ModelServiceWeb({Duration bridgeReadyTimeout = const Duration(seconds: 30)})
+    : _bridgeReadyTimeout = bridgeReadyTimeout;
+
+  final Duration _bridgeReadyTimeout;
+  bool _deferredBridgeCacheScan = false;
+
+  @override
+  bool get hasDeferredWebCacheBridgeScan => _deferredBridgeCacheScan;
+
+  @override
+  Future<bool> waitForDeferredWebCacheBridgeReady() async {
+    if (!_deferredBridgeCacheScan) return false;
+    _deferredBridgeCacheScan = false;
+    return _awaitBridgeReady();
+  }
 
   @override
   Future<String> getModelsDirectory() async => 'browser-cache';
@@ -305,9 +325,17 @@ class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
       (source) => _persistentCacheUrl(source.url) != null,
     );
     final cache = hasCacheableSource ? await _openModelCache() : null;
-    final bridge = hasCacheableSource && await _awaitBridgeReady()
-        ? _tryCreateBridge()
-        : null;
+    _WebModelCacheBridge? bridge;
+    if (hasCacheableSource) {
+      if (cache == null) {
+        bridge = _tryCreateBridge();
+        if (bridge == null && _bridgeLoadError() == null) {
+          _deferredBridgeCacheScan = true;
+        }
+      } else if (await _awaitBridgeReady()) {
+        bridge = _tryCreateBridge();
+      }
+    }
     try {
       return await scan(
         (source) => _isRemoteAssetInCache(
@@ -433,11 +461,9 @@ class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
   /// Awaits the bridge-readiness signal published by `web/index.html`.
   ///
   /// Returns true once the `LlamaWebGpuBridge` global is available, false if it
-  /// failed to load or did not become ready within [timeout]. Falls back to
+  /// failed to load or the wait timed out. Falls back to
   /// polling for older `index.html` builds without the readiness promise.
-  Future<bool> _awaitBridgeReady({
-    Duration timeout = const Duration(seconds: 30),
-  }) async {
+  Future<bool> _awaitBridgeReady() async {
     if (globalContext.has('LlamaWebGpuBridge')) {
       return true;
     }
@@ -446,13 +472,13 @@ class ModelServiceWeb implements ModelService, WebCachePrefetchModelService {
     );
     if (promise != null && promise.isA<JSPromise>()) {
       try {
-        await (promise as JSPromise).toDart.timeout(timeout);
+        await (promise as JSPromise).toDart.timeout(_bridgeReadyTimeout);
       } catch (_) {
         // Rejected or timed out; the global check below is authoritative.
       }
       return globalContext.has('LlamaWebGpuBridge');
     }
-    final deadline = DateTime.now().add(timeout);
+    final deadline = DateTime.now().add(_bridgeReadyTimeout);
     while (DateTime.now().isBefore(deadline)) {
       if (globalContext.has('LlamaWebGpuBridge')) {
         return true;

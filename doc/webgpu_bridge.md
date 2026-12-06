@@ -431,7 +431,8 @@ web backend load options).
   load can retry from the network when a part is missing or damaged.
   With assets `v0.1.96+`, the query also recognizes models the worker stored
   in the origin private file system (OPFS). The chat app can recognize those
-  entries even when Cache Storage is unavailable.
+  entries even when Cache Storage is unavailable. If the bridge is still
+  loading, the scan returns immediately and runs again once the bridge is ready.
 - For the same assets, projector loads pass the original resolved URL and
   use the prefetch cache name. Only HTTP(S) URLs without credential-sensitive
   parts are eligible. Cache policy checks the URL resolved by the browser.
