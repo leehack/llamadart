@@ -64,6 +64,9 @@ class ClockSession implements ValidationClockSession {
       deferred?.complete();
       await Future<void>.delayed(Duration.zero);
     }
+    final queued = engine.queuedJob;
+    engine.queuedJob = null;
+    await queued?.call();
     final early = templateNow;
     beforeListen?.call();
     final captured = fault == 'early_capture' ? early : templateNow;
@@ -88,6 +91,24 @@ class ClockSession implements ValidationClockSession {
         );
         journal.generation(templateNow);
       });
+    }
+    if (fault == 'queued_budget' && engine.clockRequests == 0) {
+      // Work turn one queues, as an `onMessageAdded` callback can, for the
+      // session's next request to run.
+      engine.queuedJob = () => journal.budget<String>(
+        templateNow,
+        () async => '${_prompt(templateNow!)} QUEUED-BY-TURN-ONE',
+        (p) => p,
+      );
+    }
+    if (closeCallbackModes.contains(fault) && engine.clockRequests == 0) {
+      // A callback turn one submits that calls the engine from outside
+      // every request when it completes.
+      final now = templateNow;
+      engine.callback = () => Zone.root.run(() => journal.generation(now));
+    }
+    if (fault == 'callback_before_snapshot' && engine.clockRequests == 2) {
+      engine.callback!();
     }
     if (fault == 'late_budget' && engine.clockRequests == 0) {
       // A budget started after decoding that settles only once the next
@@ -129,6 +150,11 @@ class ClockSession implements ValidationClockSession {
     );
   });
 }
+
+const closeCallbackModes = {
+  'callback_before_snapshot',
+  'callback_during_close',
+};
 
 const handoffModes = {'pre_stream', 'pre_timer', 'pre_port', 'root_zone'};
 
@@ -188,6 +214,8 @@ class ClockEngine extends harness.FakeEngine
   final journal = SessionClockJournal();
   Completer<String>? lateBudget;
   Completer<void>? deferredContextSize;
+  Future<void> Function()? queuedJob;
+  void Function()? callback;
   var clockRequests = 0;
   String? openedLocation;
   String? openedTemplate;
@@ -207,7 +235,10 @@ class ClockEngine extends harness.FakeEngine
   }
 
   @override
-  Future<void> closeClockEngine() async => closed++;
+  Future<void> closeClockEngine() async {
+    if (fault == 'callback_during_close') callback!();
+    closed++;
+  }
 
   @override
   int get unattributedClockCalls => journal.unattributed;
@@ -415,6 +446,43 @@ void main() {
         'generation',
       ]);
       expect(record(events)['unattributed_calls'], 2);
+    });
+  }
+
+  test('a budget turn one queues for turn two fails K01', () async {
+    final events = await runClock(fault: 'queued_budget');
+    final second = record(events)['second_renders'] as List;
+    expect(second.map((r) => r['kind']), ['budget', 'budget', 'generation']);
+    expect(second.first['prompt'], contains('QUEUED-BY-TURN-ONE'));
+    expect(record(events)['unattributed_calls'], 0);
+    expect(record(events)['status'], 'FAIL');
+    expect(report(events).qualified, false);
+  });
+
+  test('importer rejects a turn with more than one budget', () async {
+    final complete = jsonEncode(await runClock());
+    for (final turn in ['first_renders', 'second_renders', 'wall_renders']) {
+      final events = (jsonDecode(complete) as List)
+          .cast<Map<String, dynamic>>();
+      final renders = record(events)[turn] as List;
+      renders.insert(0, {...renders.first as Map});
+      expect(
+        report(events).problems,
+        contains('Invalid catalog 24 case evidence: K01.template_clock'),
+        reason: turn,
+      );
+    }
+  });
+
+  for (final mode in closeCallbackModes) {
+    test('a turn-one callback completing via $mode fails K01', () async {
+      final clock = ClockEngine();
+      final events = await runClock(fault: mode, clock: clock);
+      expect(clock.closed, 1);
+      expect(clock.journal.unattributed, 1);
+      expect(record(events)['unattributed_calls'], 1);
+      expect(record(events)['status'], 'FAIL');
+      expect(report(events).qualified, false);
     });
   }
 

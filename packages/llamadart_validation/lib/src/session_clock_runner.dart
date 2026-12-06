@@ -15,7 +15,10 @@ abstract interface class SessionClockValidationEngine {
   ValidationClockSession clockSession(DateTime? templateNow);
 
   /// Public clock-engine calls made after the first send began that belong
-  /// to no request's journal.
+  /// to no request's journal. Read after [closeClockEngine] completes, so a
+  /// call made during teardown counts; once closed it reports the last
+  /// clock engine's count. K01 instruments only this engine: public calls on
+  /// any other engine instance or isolate are outside its accounting.
   int get unattributedClockCalls;
 
   /// Disposes the clock engine, if open.
@@ -96,6 +99,7 @@ final class _PublicClockSession implements ValidationClockSession {
 
 mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
   SessionClockLlamaEngine? _clockEngine;
+  SessionClockJournal? _clockJournal;
 
   SessionClockLlamaEngine get _openClockEngine =>
       _clockEngine ?? (throw StateError('Clock engine is not open'));
@@ -108,6 +112,7 @@ mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
   ) async {
     await closeClockEngine();
     final engine = _clockEngine = SessionClockLlamaEngine();
+    _clockJournal = engine.journal;
     await engine.setModel(
       LlamaModel(ModelSource.parse(location)),
       params: profile.loadParams.copyWith(chatTemplate: template),
@@ -119,7 +124,9 @@ mixin _PublicSessionClockValidation implements SessionClockValidationEngine {
       _PublicClockSession(_openClockEngine, templateNow);
 
   @override
-  int get unattributedClockCalls => _openClockEngine.journal.unattributed;
+  int get unattributedClockCalls =>
+      (_clockJournal ?? (throw StateError('Clock engine was never opened')))
+          .unattributed;
 
   @override
   Future<void> closeClockEngine() async {
@@ -174,6 +181,7 @@ extension _SessionClockValidation on ValidationRunner {
     } finally {
       await adapter.closeClockEngine();
     }
+    evidence['unattributed_calls'] = adapter.unattributedClockCalls;
     return {
       ...evidence,
       'status':
@@ -239,7 +247,6 @@ extension _SessionClockValidation on ValidationRunner {
     final after = DateTime.now();
     evidence['wall'] = wall.text;
     evidence['wall_renders'] = wall.renders;
-    evidence['unattributed_calls'] = adapter.unattributedClockCalls;
     evidence['wall_candidates'] = {
       for (final time in [before, after]) ...[
         _calendarDate(time),

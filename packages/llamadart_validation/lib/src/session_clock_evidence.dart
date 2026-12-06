@@ -25,11 +25,13 @@ bool expectedSessionClockProfile(
 bool _date(Object? value) =>
     value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
 
-/// Every journal entry of one request records [now], in call order: at least
+/// Every journal entry of one request records [now], in call order: exactly
 /// one budget render, whose prompt shows [date] and not [other] when given,
 /// then the one `create` call. A budget after `create` means the request
-/// decoded a prompt its context preparation never sized. A missing
-/// `template_now` is not the wall turn's explicit null.
+/// decoded a prompt its context preparation never sized. A second budget is
+/// work the turn did not need, such as a render an earlier turn's callback
+/// queued for this one. A missing `template_now` is not the wall turn's
+/// explicit null.
 bool _rendersAt(Object? renders, String? now, {String? date, String? other}) {
   if (renders is! List) return false;
   var budget = 0;
@@ -56,7 +58,7 @@ bool _rendersAt(Object? renders, String? now, {String? date, String? other}) {
         return false;
     }
   }
-  return budget > 0 && generation == 1;
+  return budget == 1 && generation == 1;
 }
 
 /// Reconstructs the template-clock proof from raw observations. This detects
