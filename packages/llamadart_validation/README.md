@@ -18,7 +18,7 @@ dart test -p vm test/unit/tooling/validation_coverage_test.dart
 CI rejects missing/stale/duplicate mappings, invented cases, missing profiles
 and cases that no declared profile selects. Exemptions need a concrete reason
 and a GitHub issue. The test prints the current gap inventory; do not maintain
-a second copied list. LoRA still needs dedicated pack work.
+a second copied list.
 Speech/image profiles exist, while their individual reported capability
 contracts remain explicitly exempt pending case-ID bindings.
 
@@ -162,6 +162,18 @@ Catalog 25 upgrades `C06.history` and its public system wire, no-system, and
 combined controls to case version 2. All four compare the entire trimmed reply
 to the expected token, ignoring capitalization. Earlier catalogs retain case
 version 1 for declared history cases and preserve their recorded verdicts.
+
+## LoRA and text embedding profiles
+
+Catalog 26 adds focused CPU profiles for LoRA and projector-free text
+embeddings. The Stories15M MoE profile verifies the locked adapter before use
+and checks output and next-token scores across scale changes, removal and
+clearing. The LiteRT-LM CPU profile checks that runtime refusal preserves the
+loaded model and load-time refusal requires a plain reload. The EmbeddingGemma-2
+BF16 profile checks task formatting, raw and batch parity, normalization,
+retrieval at four Matryoshka widths and typed guards. All three use two CPU
+threads. See the
+[Catalog 26 runbook](../../doc/cross_platform_validation.md#catalog-26-lora-and-text-embedding-profiles).
 
 ## Running validation
 

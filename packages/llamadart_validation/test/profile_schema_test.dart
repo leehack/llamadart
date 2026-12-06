@@ -18,6 +18,7 @@ const _enforcedKeywords = {
   'additionalProperties',
   'minProperties',
   'items',
+  'contains',
   'minItems',
   'uniqueItems',
   'allOf',
@@ -119,6 +120,10 @@ List<String> _violations(
     }
   }
   if (value is List) {
+    if (schema['contains'] case final Map contains
+        when !value.any((item) => _violations(item, contains.cast()).isEmpty)) {
+      out.add('$path: no item matches contains');
+    }
     if (schema['minItems'] case final int minimum when value.length < minimum) {
       out.add('$path: fewer than $minimum items');
     }
@@ -204,6 +209,47 @@ void main() {
     for (final entry in profiles.entries) {
       expect(_violations(entry.value, schema), isEmpty, reason: entry.key);
       expect(() => ValidationProfile.fromJson(entry.value), returnsNormally);
+    }
+  });
+
+  test('LoRA profiles require the adapter only for GGUF', () {
+    final gguf = profiles['lora-gguf-cpu.json'];
+    final litert = profiles['lora-litert-cpu.json'];
+    expect(gguf, isNotNull);
+    expect(litert, isNotNull);
+    final adapter = gguf!['lora'];
+    expect(adapter, isA<Map>());
+    for (final profile in [gguf, litert!]) {
+      expect(_violations(profile, schema), isEmpty);
+      expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+    }
+    for (final bad in [
+      {...gguf}..remove('lora'),
+      {...litert, 'lora': adapter},
+    ]) {
+      expect(_violations(bad, schema), isNotEmpty);
+      expect(() => ValidationProfile.fromJson(bad), throwsFormatException);
+    }
+  });
+
+  test('text embedding uses a focused CPU GGUF model without a projector', () {
+    final text = profiles['text-embedder-gguf-cpu.json'];
+    final multimodal = profiles['embedding-gguf-cpu.json']!;
+    expect(text, isNotNull);
+    expect(text, isNot(contains('embedding')));
+    expect(_violations(text, schema), isEmpty);
+    expect(() => ValidationProfile.fromJson(text!), returnsNormally);
+    for (final bad in [
+      {...text!, 'embedding': multimodal['embedding']},
+      {...text, 'backend': 'metal'},
+      {
+        ...text,
+        'focus_features': ['text_embedding_profiles', 'unicode'],
+      },
+      {...multimodal}..remove('embedding'),
+    ]) {
+      expect(_violations(bad, schema), isNotEmpty);
+      expect(() => ValidationProfile.fromJson(bad), throwsFormatException);
     }
   });
 
@@ -369,6 +415,7 @@ void main() {
                   'tool_result_media',
                   'multimodal_chat',
                   ...catalogTwentyFourFeatures,
+                  ...loraAndTextEmbeddingFeatures,
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

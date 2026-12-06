@@ -2813,6 +2813,39 @@ on `clock-gguf-cpu`, which answers `Cedar17` for `cedar17`; the unchanged
 `chat-gguf-cpu` profile fails it the same way. These runs are diagnostic, not
 qualification.
 
+## Catalog 26: LoRA and text embedding profiles
+
+The focused CPU profiles select their pack and the standard public load check.
+Earlier catalogs retain their existing fixtures and case inventory.
+
+| Case | Profile | Required observation |
+| --- | --- | --- |
+| `L01.apply_and_scale` | `lora-gguf-cpu` | On locked Stories15M MoE Q8_0, the adapter at scale 1 changes the greedy continuation and top-eight next-token scores. Scale 0 restores both exactly, and scale 1 repeats the adapted result. |
+| `L02.remove_and_clear` | `lora-gguf-cpu` | Each of `removeLoraSource`, deprecated `removeLora` and `clearLoras` restores the baseline after a verified adapted continuation. The deprecated removal follows deprecated `setLora`. |
+| `L03.guards` | Both LoRA profiles | GGUF rejects a missing file and a corrupt GGUF adapter with `LlamaModelException` and repeats the baseline. LiteRT-LM rejects both runtime requests with `LlamaUnsupportedException` and repeats `hello` without reloading. The load-time refusal leaves the engine unloaded, and a plain reload restores `hello`. |
+| `X01.raw_and_profile` | `text-embedder-gguf-cpu` | On locked EmbeddingGemma-2 BF16, the raw helper exposes its default getters and matches public engine embeddings within 1e-6 for both single and batch requests. A search-task query matches explicitly prefixed prepared text and differs from the unprefixed output. |
+| `X02.matryoshka` | `text-embedder-gguf-cpu` | Single and batch vectors agree within 1e-6 at 768, 512, 256 and 128 dimensions. Each unnormalized vector matches the full vector's leading slice. Normalized vectors have unit norm within 1e-5 and retrieve all four reference documents at every width. The fixed corpus case has a 300-second deadline. |
+| `X03.guards` | `text-embedder-gguf-cpu` | Invalid dimensions, raw-profile dimension selection and raw-profile task/document inputs throw `LlamaUnsupportedException`. A valid query repeats after the refusals. |
+
+```sh
+dart run tool/testing/validation.dart local --profile lora-gguf-cpu
+dart run tool/testing/validation.dart local --profile lora-litert-cpu
+dart run tool/testing/validation.dart local --profile text-embedder-gguf-cpu
+```
+
+The CLI verifies the LoRA adapter's SHA-256 and byte size before copying
+its preparation evidence into the manifest. To reuse verified local adapter
+bytes, invoke the package CLI with `--lora <path>` and the appropriate profile.
+File journals retain the vectors used by the importer to recompute the text
+embedding assertions. The projector-backed multimodal embedding profiles keep
+their existing cases.
+
+These local runs exercise the locked artifacts and CPU path. LiteRT-LM LoRA
+support is tracked in [#99](https://github.com/leehack/litert-lm-native/issues/99)
+and [#264](https://github.com/leehack/litert-lm-native/issues/264). GPU, Web,
+other adapter pairs, media and quantized embedding models require separate
+qualification.
+
 ## Android Vulkan embedding performance (#1304)
 
 | Evidence | Device | Runtime | Model | Result |

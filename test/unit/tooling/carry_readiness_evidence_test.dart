@@ -126,6 +126,89 @@ void main() {
     },
   );
 
+  test('36 a failed self-evaluation refuses before the push', () async {
+    fixture.rewriteEvidence(
+      (evidence) => evidence['independent_audit']['decision'] = 'rejected',
+    );
+    final result = await fixture.run('refresh');
+    expect(result.exitStatus, 1);
+    expect(result.message, contains('audit decision'));
+    expect(fixture.pushCalls, 0);
+    expect(fixture.remoteHead, fixture.a);
+    expect(fixture.evidenceRoot.listSync(), hasLength(1));
+  });
+
+  for (final (name, change) in <(String, void Function(_Fixture))>[
+    ('head', (fixture) => fixture.afterPushHead = 'f' * 40),
+    ('base', (fixture) => fixture.afterPushBase = 'e' * 40),
+    ('author', (fixture) => fixture.afterPushAuthor = 'someone-else'),
+  ]) {
+    test('37 a changed $name after the push is reported', () async {
+      change(fixture);
+      final result = await fixture.run('refresh');
+      expect(result.exitStatus, 1);
+      expect(result.message, startsWith('The guarded push succeeded.'));
+      expect(result.message, contains('different head, base or author'));
+      expect(fixture.pushCalls, 1);
+      expect(fixture.evidenceRoot.listSync(), hasLength(1));
+    });
+  }
+
+  test('38 refresh refuses fork PR branches but rebind accepts them', () async {
+    fixture.headRepository = 'someone/llamadart';
+    final refresh = await fixture.run('refresh');
+    expect(refresh.exitStatus, 1);
+    expect(refresh.message, contains('Refresh requires a PR branch'));
+    expect(fixture.pushCalls, 0);
+
+    fixture.prepareExternalRefresh();
+    final rebind = await fixture.run('rebind');
+    expect(rebind.exitStatus, 2, reason: rebind.message);
+  });
+
+  test('39 a fetched PR head must match the observed head', () async {
+    fixture.hideLocalHead = true;
+    fixture.git(['push', 'origin', '${fixture.m}:refs/pull/419/head']);
+    final result = await fixture.run('refresh');
+    expect(result.exitStatus, 1);
+    expect(result.message, contains('changed when it was fetched'));
+    expect(fixture.pushCalls, 0);
+  });
+
+  test('40 both commands require a main checkout', () async {
+    fixture.git(['checkout', '-q', 'topic']);
+    for (final command in ['refresh', 'rebind']) {
+      final result = await fixture.run(command);
+      expect(result.exitStatus, 1);
+      expect(result.message, contains('main checkout'));
+    }
+    expect(fixture.pushCalls, 0);
+    expect(fixture.evidenceRoot.listSync(), hasLength(1));
+  });
+
+  test('41 origin must fetch from the repository', () async {
+    fixture.originUrl = 'https://github.com/someone/llamadart.git';
+    for (final command in ['refresh', 'rebind']) {
+      final result = await fixture.run(command);
+      expect(result.exitStatus, 1);
+      expect(result.message, contains('origin must fetch from'));
+    }
+    expect(fixture.pushCalls, 0);
+  });
+
+  test('42 refresh requires exactly the repository push URL', () async {
+    for (final url in [
+      'https://github.com/someone/llamadart.git',
+      '$_originUrl\n$_originUrl',
+    ]) {
+      fixture.pushUrl = url;
+      final result = await fixture.run('refresh');
+      expect(result.exitStatus, 1);
+      expect(result.message, contains('one push URL'));
+    }
+    expect(fixture.pushCalls, 0);
+  });
+
   test('35 the writer only uses SafePrHeadUpdate', () {
     final source = File(
       'tool/testing/carry_readiness_evidence.dart',
@@ -135,6 +218,7 @@ void main() {
   });
 }
 
+const _originUrl = 'https://github.com/leehack/llamadart.git';
 const _source = 'lib/src/backends/example_backend.dart';
 const _test = 'test/unit/backends/example_backend_test.dart';
 
@@ -177,6 +261,13 @@ class _Fixture {
   String? observedBase;
   String branchRef = 'topic';
   bool unresolved = false;
+  String headRepository = 'leehack/llamadart';
+  String originUrl = _originUrl;
+  String pushUrl = _originUrl;
+  bool hideLocalHead = false;
+  String? afterPushHead;
+  String? afterPushBase;
+  String? afterPushAuthor;
   final commandCalls = <List<String>>[];
   int pushCalls = 0;
   int guardedPushCalls = 0;
@@ -229,6 +320,14 @@ class _Fixture {
     return n;
   }
 
+  void rewriteEvidence(void Function(Map<String, dynamic>) change) {
+    final file = File('${input.path}/readiness.json');
+    final evidence =
+        jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    change(evidence);
+    file.writeAsStringSync(jsonEncode(evidence));
+  }
+
   File outputFile(String n, String name) =>
       File('${evidenceRoot.path}/pr-419-readiness-${n.substring(0, 8)}/$name');
 
@@ -241,14 +340,10 @@ class _Fixture {
         gitRunner: (args, {workingDirectory, input}) {
           commandCalls.add(args);
           if (args.take(2).join(' ') == 'remote get-url') {
-            return Future.value(
-              ProcessResult(
-                0,
-                0,
-                'https://github.com/leehack/llamadart.git\n',
-                '',
-              ),
-            );
+            return Future.value(ProcessResult(0, 0, '$originUrl\n', ''));
+          }
+          if (hideLocalHead && args.take(2).join(' ') == 'cat-file -t') {
+            return Future.value(ProcessResult(0, 128, '', ''));
           }
           return runProofGit(
             args,
@@ -258,14 +353,7 @@ class _Fixture {
         },
         writerGitRunner: (args, {workingDirectory}) {
           if (args.contains('get-url')) {
-            return Future.value(
-              ProcessResult(
-                0,
-                0,
-                'https://github.com/leehack/llamadart.git\n',
-                '',
-              ),
-            );
+            return Future.value(ProcessResult(0, 0, '$pushUrl\n', ''));
           }
           if (args.contains('push')) {
             pushCalls++;
@@ -276,7 +364,8 @@ class _Fixture {
           return Process.run('git', args, workingDirectory: workingDirectory);
         },
         ghRunner: (args, {workingDirectory}) async {
-          final tip = remoteHead;
+          final afterPush = pushCalls > 0;
+          final tip = (afterPush ? afterPushHead : null) ?? remoteHead;
           final Object output;
           if (args.contains('graphql')) {
             output = {
@@ -300,14 +389,19 @@ class _Fixture {
               'head': {
                 'sha': tip,
                 'ref': branchRef,
-                'repo': {'full_name': 'leehack/llamadart'},
+                'repo': {'full_name': headRepository},
               },
               'base': {
-                'sha': observedBase ?? (tip == a ? b : m),
+                'sha':
+                    (afterPush ? afterPushBase : null) ??
+                    observedBase ??
+                    (remoteHead == a ? b : m),
                 'ref': 'main',
                 'repo': {'full_name': 'leehack/llamadart'},
               },
-              'user': {'login': 'contributor'},
+              'user': {
+                'login': (afterPush ? afterPushAuthor : null) ?? 'contributor',
+              },
             };
           }
           return ProcessResult(0, 0, jsonEncode(output), '');

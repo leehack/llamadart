@@ -12507,29 +12507,47 @@ class LlamaCppService {
     try {
       info.ref.struct_size = sizeOf<llama_dart_tts_info>();
       final getInfoExt = api.hasModelTypeOptIn ? api.getInfoExt : null;
+      final getInfoForContext = api.hasModelTypeOptIn
+          ? api.getInfoForContext
+          : null;
       final status = llama_dart_tts_status.fromValue(
-        getInfoExt != null
+        getInfoForContext != null
+            ? _calls.ttsGetInfoForContext(
+                context: _contexts[contextHandle]!.pointer,
+                model: _models[_contextToModel[contextHandle]]!.pointer,
+                projector: mtmd,
+                acceptedModelTypes: acceptedTypes,
+                outInfo: info,
+                getInfo: getInfoForContext,
+              )
+            : getInfoExt != null
             ? getInfoExt(mtmd, acceptedTypes, info)
             : api.getInfo(mtmd, info),
       );
       if (status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED) {
+        // The context-aware probe still reports the projector's model type
+        // when it refuses the context.
+        final refusedModel = getInfoForContext != null
+            ? _acceptedTtsModel(info.ref.model_type, acceptedTypes)
+            : null;
         return BackendTextToSpeechCapabilities(
           isSupported: false,
-          unsupportedReason: _ttsUnsupportedProjectorMessage(
-            api,
-            acceptedTypes,
-          ),
+          unsupportedReason: refusedModel != null
+              ? _ttsContextRefusalReason(contextHandle, refusedModel)
+              : _ttsUnsupportedProjectorMessage(api, acceptedTypes),
         );
       }
       _throwForTtsStatus(
         status,
         operation: 'Text-to-speech capability probe',
-        barrierCall: getInfoExt != null
+        barrierCall: getInfoForContext != null
+            ? null
+            : getInfoExt != null
             ? 'llama_dart_tts_get_info_ext'
             : 'llama_dart_tts_get_info',
       );
-      final model = _backendTtsModels[info.ref.model_type];
-      if (model == null || acceptedTypes & (1 << info.ref.model_type) == 0) {
+      final model = _acceptedTtsModel(info.ref.model_type, acceptedTypes);
+      if (model == null) {
         return BackendTextToSpeechCapabilities(
           isSupported: false,
           unsupportedReason: _ttsUnsupportedProjectorMessage(
@@ -12549,11 +12567,9 @@ class LlamaCppService {
         if (sequences < 2) {
           return BackendTextToSpeechCapabilities(
             isSupported: false,
-            unsupportedReason:
-                'Chatterbox Multilingual decodes a second sequence for '
-                'classifier-free guidance, so its context needs '
-                'ModelParams.maxParallelSequences of at least 2; this '
-                'context has $sequences.',
+            unsupportedReason: _chatterboxMultilingualSequencesReason(
+              sequences,
+            ),
           );
         }
       }
@@ -12561,10 +12577,7 @@ class LlamaCppService {
           !_modelHasTtsTemplate(contextHandle)) {
         return const BackendTextToSpeechCapabilities(
           isSupported: false,
-          unsupportedReason:
-              'The loaded model has no `tts` chat template, which LFM3-Audio '
-              'speech output needs. Load the LFM3-Audio or LFM3-Omni model '
-              'that matches this projector.',
+          unsupportedReason: _lfm3TtsTemplateMissingReason,
         );
       }
       final supportsVoice = has(
@@ -12592,6 +12605,51 @@ class LlamaCppService {
       malloc.free(info);
     }
   }
+
+  BackendTextToSpeechModel? _acceptedTtsModel(
+    int modelType,
+    int acceptedTypes,
+  ) {
+    final model = _backendTtsModels[modelType];
+    return model == null || acceptedTypes & (1 << modelType) == 0
+        ? null
+        : model;
+  }
+
+  /// Names the cause of a refusal from `llama_dart_tts_get_info_for_context`,
+  /// which zeroes the capabilities of a refused context.
+  String _ttsContextRefusalReason(
+    int contextHandle,
+    BackendTextToSpeechModel model,
+  ) {
+    // A refused context reports no capabilities, so Turbo and Multilingual
+    // share model type 4 here; the sequence limit stays conditional.
+    if (model == BackendTextToSpeechModel.chatterbox) {
+      final sequences = llama_n_seq_max(_contexts[contextHandle]!.pointer);
+      if (sequences < 2) {
+        return 'The native runtime refused Chatterbox speech output for this '
+            'context. Chatterbox Multilingual would need '
+            'ModelParams.maxParallelSequences of at least 2; this context has '
+            '$sequences.';
+      }
+    }
+    if (model == BackendTextToSpeechModel.lfm3Audio &&
+        !_modelHasTtsTemplate(contextHandle)) {
+      return _lfm3TtsTemplateMissingReason;
+    }
+    return 'The native runtime refused ${_ttsModelName(model)} speech output '
+        'for this context and projector.';
+  }
+
+  static String _chatterboxMultilingualSequencesReason(int sequences) =>
+      'Chatterbox Multilingual decodes a second sequence for classifier-free '
+      'guidance, so its context needs ModelParams.maxParallelSequences of at '
+      'least 2; this context has $sequences.';
+
+  static const _lfm3TtsTemplateMissingReason =
+      'The loaded model has no `tts` chat template, which LFM3-Audio speech '
+      'output needs. Load the LFM3-Audio or LFM3-Omni model that matches this '
+      'projector.';
 
   static final int _ttsCapabilityStreamingPcm =
       llama_dart_tts_capability.LLAMA_DART_TTS_CAPABILITY_STREAMING_PCM.value;

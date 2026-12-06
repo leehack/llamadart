@@ -154,6 +154,23 @@ void main() {
               throwsFormatException,
             );
           }
+        } else if (profile.focusFeatures.any(
+          loraAndTextEmbeddingFeatures.contains,
+        )) {
+          if (profile.isTextEmbedding) {
+            expect(
+              profile.effectiveConfig['matryoshka_case_timeout_ms'],
+              300000,
+            );
+          } else {
+            expect(
+              profile.effectiveConfig,
+              containsPair(
+                'lora_adapter_sha256',
+                profile.loraAdapter?['sha256'],
+              ),
+            );
+          }
         } else if (profile.focusFeatures.contains('state_persistence')) {
           expect(
             jsonHash(profile.effectiveConfig),

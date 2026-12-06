@@ -28,6 +28,7 @@ Future<ProcessResult> runProofGit(
   String? workingDirectory,
   List<int>? input,
 }) async {
+  final nullDevice = Platform.isWindows ? 'NUL' : '/dev/null';
   final environment = Map<String, String>.of(Platform.environment)
     ..removeWhere(
       (key, _) =>
@@ -38,8 +39,10 @@ Future<ProcessResult> runProofGit(
           key == 'GIT_DIFF_OPTS',
     )
     ..addAll({
-      'GIT_CONFIG_GLOBAL': Platform.isWindows ? 'NUL' : '/dev/null',
+      'GIT_CONFIG_GLOBAL': nullDevice,
       'GIT_CONFIG_NOSYSTEM': '1',
+      // --no-replace-objects leaves grafts, which rewrite parents the same way.
+      'GIT_GRAFT_FILE': nullDevice,
     });
   final command = ['--no-replace-objects', ...args];
   if (input == null) {

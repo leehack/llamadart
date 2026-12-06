@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/backend.dart';
@@ -11,6 +11,7 @@ import 'case_catalog.dart';
 import 'diagnostics_evidence.dart';
 import 'embedding_backend.dart';
 import 'inflight_evidence.dart';
+import 'lora_evidence.dart';
 import 'manifest.dart';
 import 'multimodal_chat_evidence.dart';
 import 'npu_evidence.dart';
@@ -23,12 +24,14 @@ import 'session_clock_journal.dart';
 import 'speculative_evidence.dart';
 import 'state_evidence.dart';
 import 'structured_output_evidence.dart';
+import 'text_embedding_evidence.dart';
 import 'tokenization_evidence.dart';
 import 'tool_result_media_evidence.dart';
 
 part 'decision_runner.dart';
 part 'diagnostics_runner.dart';
 part 'embedding_runner.dart';
+part 'lora_runner.dart';
 part 'multimodal_chat_runner.dart';
 part 'sampler_runner.dart';
 part 'scoring_runner.dart';
@@ -36,6 +39,7 @@ part 'session_clock_runner.dart';
 part 'speculative_runner.dart';
 part 'state_runner.dart';
 part 'structured_runner.dart';
+part 'text_embedding_runner.dart';
 part 'tokenization_runner.dart';
 part 'tool_result_media_runner.dart';
 
@@ -110,10 +114,12 @@ class PublicValidationEngine
     this.decisionHead,
     this.decisionConfig,
     this.projector,
+    this.loraPath,
   }) : _engineFactory = engineFactory;
   final NpuDispatchHost? npu;
   @override
   final String? projector;
+  final String? loraPath;
   @override
   final String? decisionHead;
   @override
@@ -156,6 +162,12 @@ class PublicValidationEngine
       throw LlamaUnsupportedException(
         'Profile ${profile.id} locks a media projector that this host did '
         'not prepare; run it with validation.dart local.',
+      );
+    }
+    if (profile.loraAdapter != null && loraPath == null) {
+      throw LlamaUnsupportedException(
+        'This host has not prepared the profile’s locked LoRA adapter. '
+        'Use validation.dart local.',
       );
     }
     if (_disposed) {
@@ -655,6 +667,7 @@ class ValidationRunner {
     this.embeddingAssets,
     this.multimodalChatAudio,
     this.stateWorkspaceFactory,
+    this.loraGuardPaths,
   });
 
   final ValidationProfile profile;
@@ -664,6 +677,9 @@ class ValidationRunner {
 
   /// Host storage is optional; its absence leaves storage cases incomplete.
   final Future<StateValidationWorkspace> Function()? stateWorkspaceFactory;
+
+  /// Host-created missing and corrupt GGUF paths for LoRA refusal probes.
+  final ({String missing, String corrupt})? loraGuardPaths;
   Map<String, dynamic> _structuredEnvironment = const {};
   Map<String, dynamic> _structuredPreparation = const {};
 
@@ -691,6 +707,12 @@ class ValidationRunner {
     if (profile.isMultimodalChat && id.startsWith('V')) {
       return Duration(
         milliseconds: multimodalChatFixture['case_timeout_ms'] as int,
+      );
+    }
+    if (profile.isTextEmbedding && id == 'X02.matryoshka') {
+      return Duration(
+        milliseconds:
+            textEmbeddingValidationFixture['matryoshka_timeout_ms'] as int,
       );
     }
     return profile.embeddingCaseTimeout ??
@@ -1498,6 +1520,8 @@ class ValidationRunner {
     if (id.startsWith('O')) return _diagnosticsCase(id, location);
     if (id.startsWith('K')) return _sessionClockCase(id, location);
     if (id.startsWith('F')) return _speculativeCase(id, location);
+    if (id.startsWith('L')) return _loraCase(id, location);
+    if (id.startsWith('X')) return _textEmbeddingCase(id);
     if (profile.nativeReference &&
         [
           'C02.generate',

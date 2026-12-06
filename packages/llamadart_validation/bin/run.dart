@@ -19,6 +19,7 @@ Future<void> main(List<String> args) async {
       'profile-file',
       'model',
       'projector',
+      'lora',
       'cache',
       'out',
       'run-id',
@@ -30,7 +31,7 @@ Future<void> main(List<String> args) async {
         p.join(File.fromUri(Platform.script).parent.parent.path, 'assets');
     if (options.containsKey('help')) {
       stdout.writeln(
-        'llamadart-validate --profile <id> [--model <verified-file>] '
+        'llamadart-validate --profile <id> [--model <verified-file>] [--lora <verified-file>] '
         '[--out <new-directory>] [--cache <directory>] [--assets <directory>] '
         '[--native-log <captured-stderr-path>]\n'
         '--list lists bundled profiles. --profile-file loads an explicit locked manifest.',
@@ -60,6 +61,7 @@ Future<void> main(List<String> args) async {
       'profile-file',
       'model',
       'projector',
+      'lora',
       'cache',
       'out',
       'environment-file',
@@ -111,6 +113,14 @@ Future<void> main(List<String> args) async {
           )
           as Map<String, dynamic>,
     );
+    if (options.containsKey('lora') && profile.loraAdapter == null) {
+      throw const FormatException(
+        '--lora requires a profile with an adapter lock',
+      );
+    }
+    if (options.containsKey('projector') && profile.isTextEmbedding) {
+      throw const FormatException('Text embedding profiles use no projector');
+    }
     final runId =
         options['run-id'] ??
         'local-${DateTime.now().toUtc().microsecondsSinceEpoch}';
@@ -119,6 +129,7 @@ Future<void> main(List<String> args) async {
           p.join(launchDirectory, '.dart_tool', 'validation', 'runs', runId),
     );
     final journal = FileValidationJournal(directory);
+    Directory? loraGuards;
     try {
       final cache = Directory(
         options['cache'] ??
@@ -130,6 +141,14 @@ Future<void> main(List<String> args) async {
         suppliedPath: options['model'],
         onProgress: journal.emitPreparation,
       );
+      final lora = profile.loraAdapter == null
+          ? null
+          : await prepareLoraAdapter(
+              profile,
+              cache,
+              suppliedPath: options['lora'],
+              onProgress: journal.emitPreparation,
+            );
       final projector = profile.isEmbedding
           ? await prepareEmbeddingProjector(
               profile,
@@ -163,6 +182,18 @@ Future<void> main(List<String> args) async {
             ? 'release'
             : 'jit',
       };
+      ({String missing, String corrupt})? loraGuardPaths;
+      if (profile.focusFeatures.contains('lora')) {
+        loraGuards = await Directory.systemTemp.createTemp(
+          'llamadart-validation-lora-',
+        );
+        final corrupt = File(p.join(loraGuards.path, 'corrupt.gguf'));
+        await corrupt.writeAsString('invalid GGUF content', flush: true);
+        loraGuardPaths = (
+          missing: p.join(loraGuards.path, 'missing.gguf'),
+          corrupt: corrupt.path,
+        );
+      }
       final runner = ValidationRunner(
         profile: profile,
         engine: profile.isEmbedding
@@ -171,9 +202,11 @@ Future<void> main(List<String> args) async {
                 decisionHead: decision?.head,
                 decisionConfig: decision?.config,
                 projector: chatProjector?.path,
+                loraPath: lora?.path,
               ),
         emit: journal.emit,
         stateWorkspaceFactory: IoStateValidationWorkspace.create,
+        loraGuardPaths: loraGuardPaths,
         embeddingAssets: profile.isEmbedding
             ? {
                 for (final name
@@ -213,6 +246,7 @@ Future<void> main(List<String> args) async {
           preparation: {
             ...prepared.evidence,
             ...?decision?.evidence,
+            if (lora != null) 'lora': lora.evidence,
             if (projector != null) 'embedding_projector': projector.evidence,
             if (chatProjector != null) 'projector': chatProjector.evidence,
           },
@@ -227,7 +261,11 @@ Future<void> main(List<String> args) async {
       });
       rethrow;
     } finally {
-      journal.close();
+      try {
+        await loraGuards?.delete(recursive: true);
+      } finally {
+        journal.close();
+      }
       await stderr.flush();
       final report = writeRunReports(
         directory,

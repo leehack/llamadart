@@ -61,6 +61,45 @@ void main() {
     profile = ValidationProfile.fromJson(json);
   });
   tearDown(() => cache.deleteSync(recursive: true));
+  test(
+    'adapter preparation verifies its own digest and writes its artifact label',
+    () async {
+      final adapter = await File(
+        '${cache.path}/adapter.gguf',
+      ).writeAsString('adapter');
+      final profile = ValidationProfile.fromJson(
+        jsonDecode(
+              File('assets/profiles/lora-gguf-cpu.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>,
+      );
+      final lock = {
+        ...profile.loraAdapter!,
+        'sha256': sha256.convert(await adapter.readAsBytes()).toString(),
+        'bytes': 7,
+      };
+      final localProfile = ValidationProfile.fromJson({
+        ...profile.data,
+        'lora': lock,
+      });
+      final progress = <Map<String, dynamic>>[];
+      final result = await prepareLoraAdapter(
+        localProfile,
+        cache,
+        suppliedPath: adapter.path,
+        onProgress: (event) async => progress.add(event),
+      );
+      expect(result.path, adapter.path);
+      expect(result.evidence, containsPair('sha256', lock['sha256']));
+      expect(progress.map((event) => event['artifact']), everyElement('lora'));
+      await adapter.writeAsString('corrupt');
+      await expectLater(
+        prepareLoraAdapter(localProfile, cache, suppliedPath: adapter.path),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('verified cache hit never downloads again', () async {
     var calls = 0;
     final first = await prepareModel(

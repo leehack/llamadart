@@ -32,6 +32,54 @@ Map exemptionFor(String surface) {
 void main() {
   final root = Directory.current;
 
+  test('LoRA and text embedding profiles have executable pack mappings', () {
+    final packs = (registry()['packs'] as List).cast<Map>();
+    final lora = packs.singleWhere((pack) => pack['id'] == 'lora');
+    expect(lora['cases'], [
+      'L01.apply_and_scale',
+      'L02.remove_and_clear',
+      'L03.guards',
+    ]);
+    expect(lora['profiles'], [
+      'assets/profiles/lora-gguf-cpu.json',
+      'assets/profiles/lora-litert-cpu.json',
+    ]);
+    for (final surface in [
+      'api:LlamaEngine.clearLoras',
+      'api:LlamaEngine.removeLora',
+      'api:LlamaEngine.removeLoraSource',
+      'api:LlamaEngine.setLora',
+      'api:LlamaEngine.setLoraSource',
+      'matrix:LoRA',
+    ]) {
+      expect(packFor(surface), 'lora', reason: surface);
+    }
+
+    final textEmbedding = packs.singleWhere(
+      (pack) => pack['id'] == 'text_embedding_profiles',
+    );
+    expect(textEmbedding['cases'], [
+      'X01.raw_and_profile',
+      'X02.matryoshka',
+      'X03.guards',
+    ]);
+    expect(textEmbedding['profiles'], [
+      'assets/profiles/text-embedder-gguf-cpu.json',
+    ]);
+    for (final surface in [
+      'api:LlamaTextEmbedder.new',
+      'api:LlamaTextEmbedder.engine',
+      'api:LlamaTextEmbedder.profile',
+      'api:LlamaTextEmbedder.dimensions',
+      'api:LlamaTextEmbedder.normalize',
+      'api:LlamaTextEmbedder.embed',
+      'api:LlamaTextEmbedder.embedBatch',
+      'matrix:Text task helpers and Matryoshka',
+    ]) {
+      expect(packFor(surface), 'text_embedding_profiles', reason: surface);
+    }
+  });
+
   test('GPU placement evidence identifies the measured PowerVR devices', () {
     final mappings = (registry()['mappings'] as List).cast<Map>();
     final mapping = mappings.singleWhere(

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "lora-gguf-cpu",
+  "runtime": "gguf",
+  "backend": "cpu",
+  "model": {
+    "filename": "stories15M_MOE-Q8_0.gguf",
+    "revision": "b6dd737497465570b5f5e962dbc9d9454ed1e0eb",
+    "url": "https://huggingface.co/ggml-org/stories15M_MOE/resolve/b6dd737497465570b5f5e962dbc9d9454ed1e0eb/stories15M_MOE-Q8_0.gguf",
+    "sha256": "c7aa6863f9a4b3cdf19716e2c95622dcbd3bd06989324bf1ac8e60486ef8e881",
+    "bytes": 39390272,
+    "id": "stories15m-moe-q8-0",
+    "kind": "raw",
+    "quantization": "Q8_0"
+  },
+  "selection": "focused",
+  "context_size": 2048,
+  "threads": 2,
+  "max_tokens": 24,
+  "focus_features": [
+    "lora"
+  ],
+  "lora": {
+    "filename": "moe_shakespeare15M.gguf",
+    "revision": "b6dd737497465570b5f5e962dbc9d9454ed1e0eb",
+    "url": "https://huggingface.co/ggml-org/stories15M_MOE/resolve/b6dd737497465570b5f5e962dbc9d9454ed1e0eb/moe_shakespeare15M.gguf",
+    "sha256": "d1e0617d7e10de960639d18a4620ec8c6bb56343f45692830d3634a1a3e1fe1a",
+    "bytes": 16364896
+  }
+}

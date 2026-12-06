@@ -249,6 +249,10 @@ for the calling thread (`llama_dart_last_error`) and returns a failure value.
   `asrStreamReadText`, `asrStreamFree`), hold returned stream handles at
   `ShutdownStage.session`, and mark `[stream, context, projector]` (plus the
   model on Windows) free-only on barrier exceptions.
+  The context-aware TTS capability probe
+  (`llama_dart_tts_get_info_for_context`) goes through
+  `LlamaCppObjectCalls.ttsGetInfoForContext` and marks `[context, projector]`
+  (plus the model on Windows) free-only the same way.
 - The native contract leaves a llama or mtmd context in no defined state
   after a call on it caught an exception, and on Windows every object of the
   call, a model included. `NativeCallFailures` records those objects by
@@ -553,8 +557,11 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   injected registry and injected facts. No default-CI test reads a real
   Vulkan device.
 - No test forces an exception through speculative decoding, the
-  reasoning-budget sampler or TTS: those functions are resolved inside the
-  service and have no stand-in.
+  reasoning-budget sampler or TTS synthesis: those functions are resolved
+  inside the service and have no stand-in. The TTS capability probe is the
+  exception: `exit_teardown_api_test.dart` and
+  `test/integration/backends/llama_cpp_tts_model_types_test.dart` pin its
+  free-only admission and the objects a caught exception leaves free-only.
 - Two cases of the service test do not run in default CI. The restore and
   replay of a rejected draft needs a model whose memory cannot drop a tail:
   set `LLAMADART_LFM2_MODEL` to an LFM2 GGUF. The decision head's device
