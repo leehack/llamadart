@@ -10,9 +10,12 @@ import 'package:ffi/ffi.dart';
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:test/test.dart';
 
+import '../../support/fake_native_barrier.dart';
 import '../../support/synthetic_embedding_gguf.dart';
 
 const _params = ModelParams(
@@ -234,7 +237,7 @@ void main() {
       expect(capabilities.isSupported, isFalse);
       expect(capabilities.reason, contains('no `tts` chat template'));
       expect(h.contextProbes, hasLength(1));
-      expect(h.projectorInfoCalls, 1);
+      expect(h.projectorInfoCalls, 0);
     });
 
     for (final sequences in [1, 2]) {
@@ -246,6 +249,7 @@ void main() {
         final capabilities = h.capabilities();
 
         expect(h.contextProbes, hasLength(1));
+        expect(h.projectorInfoCalls, 0);
         expect(capabilities.isSupported, sequences == 2);
         if (sequences == 1) {
           expect(
@@ -270,6 +274,83 @@ void main() {
         capabilities.reason,
         contains('refused Soprano speech output for this context'),
       );
+      expect(h.projectorInfoCalls, 0);
+    });
+
+    test('refuses a context an earlier exception left free-only without '
+        'probing it', () {
+      h.reportedType = _soprano;
+      h.barrier.catchException('decode boom');
+      expect(
+        () => h.failures.throwIfCaught(
+          'llama_decode',
+          LlamaInferenceException.new,
+          freeOnly: [h.contextPointer()],
+        ),
+        throwsA(isA<LlamaInferenceException>()),
+      );
+      h.barrier.clear();
+
+      expect(h.capabilities, throwsA(isA<LlamaStateException>()));
+      expect(h.contextProbes, isEmpty);
+      expect(h.projectorInfoCalls, 0);
+    });
+
+    for (final windowsRule in [false, true]) {
+      test('a probe that catches an exception leaves its objects free-only '
+          '(Windows rule: $windowsRule)', () {
+        h.dispose();
+        h = _Harness(windowsRule: windowsRule);
+        h.reportedType = _soprano;
+        h.contextProbeThrows = true;
+
+        expect(
+          h.capabilities,
+          throwsA(
+            isA<LlamaTextToSpeechException>().having(
+              (e) => e.details,
+              'details',
+              'probe boom',
+            ),
+          ),
+        );
+        h.barrier.clear();
+        h.contextProbeThrows = false;
+
+        expect(h.capabilities, throwsA(isA<LlamaStateException>()));
+        expect(h.contextProbes, hasLength(1));
+        expect(h.projectorInfoCalls, 0);
+        final unusable = throwsA(isA<LlamaStateException>());
+        expect(
+          () => h.failures.ensureUsable(h.contextPointer(), 'context'),
+          unusable,
+        );
+        expect(
+          () => h.failures.ensureUsable(h.projectorPointer, 'projector'),
+          unusable,
+        );
+        if (windowsRule) {
+          expect(
+            () => h.failures.ensureUsable(h.modelPointer(), 'model'),
+            unusable,
+          );
+        } else {
+          h.failures.ensureUsable(h.modelPointer(), 'model');
+        }
+      });
+    }
+
+    test('a failure without a caught exception leaves the context usable', () {
+      h.reportedType = _soprano;
+      h.infoStatus =
+          llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UPSTREAM_ERROR.value;
+
+      expect(h.capabilities, throwsA(isA<LlamaTextToSpeechException>()));
+
+      h.infoStatus = 0;
+      final capabilities = h.capabilities();
+      expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+      expect(h.contextProbes, hasLength(2));
     });
 
     test('keeps the projector message for an unsupported projector', () {
@@ -498,7 +579,8 @@ extension on BackendTextToSpeechCapabilities {
 
 class _Harness {
   final directory = Directory.systemTemp.createTempSync('tts_model_types_');
-  final service = LlamaCppService()..initializeBackend();
+  final FakeNativeBarrier barrier;
+  final LlamaCppService service;
   final flag = calloc<Int8>();
   late final int plainModel;
   late final int ttsModel;
@@ -513,6 +595,7 @@ class _Harness {
   bool withoutStreamingExport = false;
   bool withoutContextProbe = false;
   bool nativeRefusesAnyContext = false;
+  bool contextProbeThrows = false;
   List<int>? sampleTotals;
   int stepIndex = 0;
   final streamingStarts = <String?>[];
@@ -534,7 +617,22 @@ class _Harness {
 
   Symbol symbol(String name) => MirrorSystem.getSymbol(name, library);
 
-  _Harness() {
+  _Harness({bool windowsRule = false})
+    : this._(
+        FakeNativeBarrier(
+          real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+        ),
+        windowsRule,
+      );
+
+  _Harness._(this.barrier, bool windowsRule)
+    : service = LlamaCppService(
+        objectCalls: LlamaCppObjectCalls.tracked(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+          barrier: barrier.api,
+          isWindows: windowsRule,
+        ),
+      )..initializeBackend() {
     final plainPath = '${directory.path}/model.gguf';
     writeSyntheticLlamaGguf(plainPath);
     plainModel = service.loadModel(plainPath, _params);
@@ -684,6 +782,12 @@ class _Harness {
             ) {
               contextProbes.add((llama: llama.address, mask: mask));
               acceptedMasks.add(mask);
+              if (contextProbeThrows) {
+                barrier.catchException('probe boom');
+                return llama_dart_tts_status
+                    .LLAMA_DART_TTS_STATUS_UPSTREAM_ERROR
+                    .value;
+              }
               final status = fillInfo(info);
               final unsupported =
                   llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED.value;
@@ -695,7 +799,13 @@ class _Harness {
                   (reportedType == _chatterbox &&
                       multilingual &&
                       sequences < 2);
-              return status == 0 && refused ? unsupported : status;
+              if (status != 0 || !refused) return status;
+              // The native probe keeps the type of a refused context and
+              // zeroes the rest.
+              info.ref.capabilities = 0;
+              info.ref.sample_rate = 0;
+              info.ref.channels = 0;
+              return unsupported;
             };
       fields[#initExt] =
           (
@@ -756,6 +866,23 @@ class _Harness {
     );
   }
 
+  NativeCallFailures get failures =>
+      (mirror.getField(symbol('_calls')).reflectee as LlamaCppObjectCalls)
+          .failures;
+
+  Pointer<llama_context> contextPointer() {
+    final wrappers = mirror.getField(symbol('_contexts')).reflectee as Map;
+    return (wrappers[_context()] as dynamic).pointer as Pointer<llama_context>;
+  }
+
+  Pointer<llama_model> modelPointer() {
+    final wrappers = mirror.getField(symbol('_models')).reflectee as Map;
+    return (wrappers[model] as dynamic).pointer as Pointer<llama_model>;
+  }
+
+  Pointer<mtmd_context> get projectorPointer =>
+      projectors[900 + model] as Pointer<mtmd_context>;
+
   BackendTextToSpeechCapabilities capabilities() {
     final context = _context();
     _installApi();
@@ -788,6 +915,7 @@ class _Harness {
       modelProjectors.remove(model);
     }
     service.dispose();
+    barrier.dispose();
     calloc.free(flag);
     directory.deleteSync(recursive: true);
   }

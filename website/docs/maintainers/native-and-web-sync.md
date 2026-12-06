@@ -955,9 +955,12 @@ The `v1.1.1-1` wrapper rebuild keeps the same upstream commit and adds
 `llama_dart_tts_get_info_for_context`. The core probes all three. On a wrapper
 without them it falls back to the original speculative initializer, the
 vocabulary walk and the projector-only `llama_dart_tts_get_info_ext` with its
-own LFM3-Audio template and Chatterbox Multilingual sequence checks. With the
-context-aware probe, a refusal re-reads the projector alone so the core can
-still name the cause.
+own LFM3-Audio template and Chatterbox Multilingual sequence checks. The
+context-aware probe goes through `LlamaCppObjectCalls`: it refuses a context,
+model or projector an earlier exception left free-only, and a caught exception
+leaves the context and projector (and the model on Windows) free-only. A
+refusal names its cause from the model type the probe still reports, with no
+further projector read.
 The live ASR migration to extended batches is internal to the wrapper.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple

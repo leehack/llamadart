@@ -902,6 +902,38 @@ final class LlamaCppObjectCalls {
     return status;
   }
 
+  /// Probes native text-to-speech support for [context] and [projector]
+  /// through `llama_dart_tts_get_info_for_context`.
+  int ttsGetInfoForContext({
+    required Pointer<llama_context> context,
+    required Pointer<llama_model> model,
+    required Pointer<mtmd_context> projector,
+    required int acceptedModelTypes,
+    required Pointer<llama_dart_tts_info> outInfo,
+    required int Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      int,
+      Pointer<llama_dart_tts_info>,
+    )
+    getInfo,
+  }) {
+    failures.ensureUsable(model, 'This text-to-speech model');
+    failures.ensureUsable(context, 'This text-to-speech context');
+    failures.ensureUsable(projector, 'This multimodal projector');
+    final status = getInfo(context, projector, acceptedModelTypes, outInfo);
+    if (status ==
+        llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UPSTREAM_ERROR.value) {
+      failures.throwIfCaught(
+        'llama_dart_tts_get_info_for_context',
+        LlamaTextToSpeechException.new,
+        freeOnly: [context, projector],
+        windowsFreeOnly: [model],
+      );
+    }
+    return status;
+  }
+
   /// Initializes a live ASR stream and registers it at [ShutdownStage.session].
   Pointer<llama_dart_asr_stream> asrStreamInit({
     required Pointer<llama_context> context,

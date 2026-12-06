@@ -12510,50 +12510,44 @@ class LlamaCppService {
       final getInfoForContext = api.hasModelTypeOptIn
           ? api.getInfoForContext
           : null;
-      var status = llama_dart_tts_status.fromValue(
+      final status = llama_dart_tts_status.fromValue(
         getInfoForContext != null
-            ? getInfoForContext(
-                _contexts[contextHandle]!.pointer,
-                mtmd,
-                acceptedTypes,
-                info,
+            ? _calls.ttsGetInfoForContext(
+                context: _contexts[contextHandle]!.pointer,
+                model: _models[_contextToModel[contextHandle]]!.pointer,
+                projector: mtmd,
+                acceptedModelTypes: acceptedTypes,
+                outInfo: info,
+                getInfo: getInfoForContext,
               )
             : getInfoExt != null
             ? getInfoExt(mtmd, acceptedTypes, info)
             : api.getInfo(mtmd, info),
       );
-      // The context-aware probe reports a refused context as UNSUPPORTED
-      // without naming the cause. Re-read the projector alone so the checks
-      // below can explain it.
-      var refusedByContext = false;
-      if (getInfoForContext != null &&
-          getInfoExt != null &&
-          status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED) {
-        refusedByContext = true;
-        status = llama_dart_tts_status.fromValue(
-          getInfoExt(mtmd, acceptedTypes, info),
-        );
-      }
       if (status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED) {
+        // The context-aware probe still reports the projector's model type
+        // when it refuses the context.
+        final refusedModel = getInfoForContext != null
+            ? _acceptedTtsModel(info.ref.model_type, acceptedTypes)
+            : null;
         return BackendTextToSpeechCapabilities(
           isSupported: false,
-          unsupportedReason: _ttsUnsupportedProjectorMessage(
-            api,
-            acceptedTypes,
-          ),
+          unsupportedReason: refusedModel != null
+              ? _ttsContextRefusalReason(contextHandle, refusedModel)
+              : _ttsUnsupportedProjectorMessage(api, acceptedTypes),
         );
       }
       _throwForTtsStatus(
         status,
         operation: 'Text-to-speech capability probe',
         barrierCall: getInfoForContext != null
-            ? 'llama_dart_tts_get_info_for_context'
+            ? null
             : getInfoExt != null
             ? 'llama_dart_tts_get_info_ext'
             : 'llama_dart_tts_get_info',
       );
-      final model = _backendTtsModels[info.ref.model_type];
-      if (model == null || acceptedTypes & (1 << info.ref.model_type) == 0) {
+      final model = _acceptedTtsModel(info.ref.model_type, acceptedTypes);
+      if (model == null) {
         return BackendTextToSpeechCapabilities(
           isSupported: false,
           unsupportedReason: _ttsUnsupportedProjectorMessage(
@@ -12573,11 +12567,9 @@ class LlamaCppService {
         if (sequences < 2) {
           return BackendTextToSpeechCapabilities(
             isSupported: false,
-            unsupportedReason:
-                'Chatterbox Multilingual decodes a second sequence for '
-                'classifier-free guidance, so its context needs '
-                'ModelParams.maxParallelSequences of at least 2; this '
-                'context has $sequences.',
+            unsupportedReason: _chatterboxMultilingualSequencesReason(
+              sequences,
+            ),
           );
         }
       }
@@ -12585,18 +12577,7 @@ class LlamaCppService {
           !_modelHasTtsTemplate(contextHandle)) {
         return const BackendTextToSpeechCapabilities(
           isSupported: false,
-          unsupportedReason:
-              'The loaded model has no `tts` chat template, which LFM3-Audio '
-              'speech output needs. Load the LFM3-Audio or LFM3-Omni model '
-              'that matches this projector.',
-        );
-      }
-      if (refusedByContext) {
-        return BackendTextToSpeechCapabilities(
-          isSupported: false,
-          unsupportedReason:
-              'The native runtime refused ${_ttsModelName(model)} speech '
-              'output for this context and projector.',
+          unsupportedReason: _lfm3TtsTemplateMissingReason,
         );
       }
       final supportsVoice = has(
@@ -12624,6 +12605,48 @@ class LlamaCppService {
       malloc.free(info);
     }
   }
+
+  BackendTextToSpeechModel? _acceptedTtsModel(
+    int modelType,
+    int acceptedTypes,
+  ) {
+    final model = _backendTtsModels[modelType];
+    return model == null || acceptedTypes & (1 << modelType) == 0
+        ? null
+        : model;
+  }
+
+  /// Names the cause of a refusal from `llama_dart_tts_get_info_for_context`,
+  /// which zeroes the capabilities of a refused context.
+  String _ttsContextRefusalReason(
+    int contextHandle,
+    BackendTextToSpeechModel model,
+  ) {
+    // Turbo has no context requirement, so a refused Chatterbox context with
+    // fewer than two sequences is Multilingual.
+    if (model == BackendTextToSpeechModel.chatterbox) {
+      final sequences = llama_n_seq_max(_contexts[contextHandle]!.pointer);
+      if (sequences < 2) {
+        return _chatterboxMultilingualSequencesReason(sequences);
+      }
+    }
+    if (model == BackendTextToSpeechModel.lfm3Audio &&
+        !_modelHasTtsTemplate(contextHandle)) {
+      return _lfm3TtsTemplateMissingReason;
+    }
+    return 'The native runtime refused ${_ttsModelName(model)} speech output '
+        'for this context and projector.';
+  }
+
+  static String _chatterboxMultilingualSequencesReason(int sequences) =>
+      'Chatterbox Multilingual decodes a second sequence for classifier-free '
+      'guidance, so its context needs ModelParams.maxParallelSequences of at '
+      'least 2; this context has $sequences.';
+
+  static const _lfm3TtsTemplateMissingReason =
+      'The loaded model has no `tts` chat template, which LFM3-Audio speech '
+      'output needs. Load the LFM3-Audio or LFM3-Omni model that matches this '
+      'projector.';
 
   static final int _ttsCapabilityStreamingPcm =
       llama_dart_tts_capability.LLAMA_DART_TTS_CAPABILITY_STREAMING_PCM.value;
