@@ -1,5 +1,6 @@
 #!/usr/bin/env dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -194,6 +195,7 @@ class MergeOnlyProof {
       _reject(MergeOnlyFailure.parentChain, 'No merge-only refresh to prove.');
     }
     final chain = <(String, String)>[];
+    final parentBatch = await git.firstParentBatch(head, _maxSteps + 1);
     var cursor = head;
     while (cursor != auditedHead) {
       if (chain.length >= _maxSteps) {
@@ -202,7 +204,7 @@ class MergeOnlyProof {
           'The refresh chain exceeds $_maxSteps commits.',
         );
       }
-      final parents = await git.parents(cursor);
+      final parents = parentBatch[cursor] ?? await git.parents(cursor);
       if (parents.length != 2) {
         _reject(
           MergeOnlyFailure.parentChain,
@@ -215,12 +217,16 @@ class MergeOnlyProof {
 
     var a = auditedHead;
     var b = auditedBase;
+    ({Set<String> paths, String? patch})? carriedPr;
     final steps = <MergeOnlyStep>[];
     for (final (n, m) in chain.reversed) {
-      final mergeBases = await git.run(
-        ['merge-base', '--all', a, m],
-        allowedExits: const {0, 1},
-      );
+      final (readMergeBases, readHistory) = await (
+        _deferError(
+          git.run(['merge-base', '--all', a, m], allowedExits: const {0, 1}),
+        ),
+        _deferError(git.text(['rev-list', '--first-parent', m])),
+      ).wait;
+      final mergeBases = readMergeBases();
       if (mergeBases.exitCode != 0 ||
           (mergeBases.stdout as String).trim() != b) {
         _reject(
@@ -234,7 +240,7 @@ class MergeOnlyProof {
           'The base did not advance at $n.',
         );
       }
-      final history = await git.text(['rev-list', '--first-parent', m]);
+      final history = readHistory();
       if (!const LineSplitter().convert(history).contains(b)) {
         _reject(
           MergeOnlyFailure.mainHistory,
@@ -253,26 +259,50 @@ class MergeOnlyProof {
         n,
         MergeOnlyFailure.mergeTree,
       );
-      final prPaths = await git.changed(b, a);
-      final mainPaths = await git.changed(b, m);
-      if (!mainPaths.containsAll(await git.changed(a, n))) {
+      final carried = carriedPr;
+      final (readPrPaths, readMainPaths, readFromPr, readFromMain) = await (
+        _deferError(
+          carried == null ? git.changed(b, a) : Future.value(carried.paths),
+        ),
+        _deferError(git.changed(b, m)),
+        _deferError(git.changed(a, n)),
+        _deferError(git.changed(m, n)),
+      ).wait;
+      final prPaths = readPrPaths();
+      final mainPaths = readMainPaths();
+      if (!mainPaths.containsAll(readFromPr())) {
         _reject(
           MergeOnlyFailure.changedPaths,
           '$n changes paths relative to its PR parent outside the main delta.',
         );
       }
-      if (!prPaths.containsAll(await git.changed(m, n))) {
+      final fromMain = readFromMain();
+      if (!prPaths.containsAll(fromMain)) {
         _reject(
           MergeOnlyFailure.changedPaths,
           '$n changes paths relative to its main parent outside the PR delta.',
         );
       }
-      final prPatch = await git.patchId(b, a);
-      if (prPatch != await git.patchId(m, n)) {
+      final (
+        readPrPatch,
+        readNewPrPatch,
+        readMainPatch,
+        readNewMainPatch,
+      ) = await (
+        _deferError(
+          carried == null ? git.patchId(b, a) : Future.value(carried.patch),
+        ),
+        _deferError(git.patchId(m, n)),
+        _deferError(git.patchId(b, m)),
+        _deferError(git.patchId(a, n)),
+      ).wait;
+      final prPatch = readPrPatch();
+      final newPrPatch = readNewPrPatch();
+      if (prPatch != newPrPatch) {
         _reject(MergeOnlyFailure.prPatch, 'The PR patch ID changed at $n.');
       }
-      final mainPatch = await git.patchId(b, m);
-      if (mainPatch != await git.patchId(a, n)) {
+      final mainPatch = readMainPatch();
+      if (mainPatch != readNewMainPatch()) {
         _reject(MergeOnlyFailure.mainPatch, 'The main patch ID changed at $n.');
       }
       steps.add(
@@ -288,6 +318,7 @@ class MergeOnlyProof {
           ),
         ),
       );
+      carriedPr = (paths: fromMain, patch: newPrPatch);
       a = n;
       b = m;
     }
@@ -423,6 +454,45 @@ class _ProofGit {
     return value.isEmpty ? const [] : value.split(' ');
   }
 
+  Future<Map<String, List<String>>> firstParentBatch(
+    String head,
+    int limit,
+  ) async {
+    try {
+      final history = await text([
+        'rev-list',
+        '--first-parent',
+        '--parents',
+        '--max-count=$limit',
+        head,
+      ]);
+      final parents = <String, List<String>>{};
+      for (final line in const LineSplitter().convert(history)) {
+        final fields = line.split(' ');
+        if (!fields.every(isValidCommitSha) ||
+            parents.containsKey(fields.first)) {
+          return const {};
+        }
+        parents[fields.first] = fields.sublist(1);
+      }
+      if (!parents.containsKey(head)) return const {};
+      // Git show can fail or emit signature text under repository-local config.
+      final shown = await text([
+        'show',
+        '-s',
+        '--no-walk=unsorted',
+        '--format=%H% P',
+        ...parents.keys,
+      ]);
+      return shown == history ? parents : const {};
+    } on _ProofRejection {
+      // The original walk reports the failing command and preserves S1 order.
+      return const {};
+    } on ProcessException {
+      return const {};
+    }
+  }
+
   Future<String> requireMergeTree(
     String head,
     String base,
@@ -437,6 +507,7 @@ class _ProofGit {
       _reject(failure, 'Git reports merge conflicts for $head and $base.');
     }
     final tree = (merged.stdout as String).trim();
+    // merge-tree can write the very object rev-parse needs to read.
     if (tree != await text(['rev-parse', '$actual^{tree}'])) {
       _reject(failure, '$actual does not have the clean merge tree.');
     }
@@ -492,6 +563,16 @@ class _ProofGit {
       );
     }
     return id;
+  }
+}
+
+// Wait for concurrent Git calls to settle, then surface errors in proof order.
+Future<T Function()> _deferError<T>(Future<T> result) async {
+  try {
+    final value = await result;
+    return () => value;
+  } catch (error, stack) {
+    return () => Error.throwWithStackTrace(error, stack);
   }
 }
 
