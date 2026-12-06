@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
@@ -32,7 +33,9 @@ _Reply _reply(String name, bool thinking) {
 bool _gemmaRun = false;
 Map<String, String> _routed = const {};
 
-const _gemma4Template = 'fake Gemma 4 bundle template';
+final _gemma4Template = File(
+  'test/fixtures/litert_gemma4_bundle_template.jinja',
+).readAsStringSync();
 
 Map<String, String> _family(String name) {
   final gemma4 =
@@ -650,10 +653,24 @@ void main() {
           set(trial, 'routed_eos_token', null),
       'routed template missing': (trial) =>
           set(trial, 'routed_template_sha256', null),
-      'routed template wrong': (trial) =>
-          trial['routed_template_sha256'] ==
-              litertQwen3ThinkingSwitchFixture['template_sha256'] &&
+      'routed template wrong but well formed': (trial) =>
           set(trial, 'routed_template_sha256', '0' * 64),
+      'routed template of the other family': (trial) => set(
+        trial,
+        'routed_template_sha256',
+        trial['routed_template_sha256'] ==
+                litertBundleRoutingFixture['gemma4_template_sha256']
+            ? litertBundleRoutingFixture['qwen3_template_sha256']
+            : litertBundleRoutingFixture['gemma4_template_sha256'],
+      ),
+      'routed template one digit off': (trial) {
+        final digest = trial['routed_template_sha256'] as String;
+        return set(
+          trial,
+          'routed_template_sha256',
+          '${digest.substring(0, 63)}${digest.endsWith('0') ? '1' : '0'}',
+        );
+      },
       'routed template malformed': (trial) =>
           set(trial, 'routed_template_sha256', 'A' * 64),
       'template hash malformed': (trial) =>
@@ -871,6 +888,13 @@ void main() {
         litertQwen3ThinkingSwitchFixture['template_sha256'],
         litertQwen3ThinkingSwitchFixture['template_sha256'],
       ]);
+    });
+
+    test('the Gemma 4 digest is that of the locked bundle template', () {
+      expect(
+        litertBundleRoutingFixture['gemma4_template_sha256'],
+        sha256.convert(utf8.encode(_gemma4Template)).toString(),
+      );
     });
 
     test('the routing fixtures pin one Qwen3 template digest', () {

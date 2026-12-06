@@ -1628,6 +1628,8 @@ const litertBundleRoutingFixture = <String, Object>{
   'qwen3_template_sha256':
       '0fbe9462e1efb65c3da12ff86266009baa149262cf14283173eadd2e51cb75c3',
   'gemma4_eos_token': '<turn|>',
+  'gemma4_template_sha256':
+      '02b3091acf53c0b722e3db0c7a1b4980363edcc2d85549dafa339ff5dbfff629',
   'max_tokens': 512,
   'case_timeout_ms': litertRoutingCaseTimeoutMs,
 };

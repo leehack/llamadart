@@ -295,6 +295,23 @@ void main() {
     };
     expect(_violations(onlyGemma, schema), isEmpty);
     expect(() => ValidationProfile.fromJson(onlyGemma), returnsNormally);
+    for (final order in [
+      ['litert_bundle_routing', 'litert_qwen3_thinking_switch'],
+      ['litert_qwen3_thinking_switch', 'litert_bundle_routing'],
+    ]) {
+      final reordered = {...qwen3, 'focus_features': order};
+      expect(_violations(reordered, schema), isEmpty, reason: '$order');
+      expect(ValidationProfile.fromJson(reordered).focusFeatures, [
+        'litert_bundle_routing',
+        'litert_qwen3_thinking_switch',
+      ], reason: '$order');
+    }
+    final duplicated = {
+      ...qwen3,
+      'focus_features': ['litert_bundle_routing', 'litert_bundle_routing'],
+    };
+    expect(_violations(duplicated, schema), isNotEmpty);
+    expect(() => ValidationProfile.fromJson(duplicated), throwsFormatException);
     final qwenOnly = {
       ...qwen3,
       'focus_features': ['litert_qwen3_thinking_switch'],

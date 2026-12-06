@@ -5,7 +5,6 @@ const _qwen3ModelHash =
     'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108';
 const _gemma4ModelHash =
     '181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c';
-final _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 const _trialKeys = {
   'id',
   'alias',
@@ -35,7 +34,7 @@ class LiteRtRoutingTrial {
     required this.reasons,
     required this.answer,
     required this.eosToken,
-    this.routedTemplateSha256,
+    required this.routedTemplateSha256,
   });
 
   /// Stable name in the journal.
@@ -65,10 +64,8 @@ class LiteRtRoutingTrial {
   /// End-of-turn token of the family the loaded engine reports as selected.
   final String eosToken;
 
-  /// SHA-256 of the chat template the loaded engine reports as selected, or
-  /// null when the bundle's own template is selected: then any reported
-  /// template digest is accepted but one must exist.
-  final String? routedTemplateSha256;
+  /// SHA-256 of the chat template the loaded engine reports as selected.
+  final String routedTemplateSha256;
 }
 
 /// Trials the locked profile runs for case [id]; empty for any other pair.
@@ -147,7 +144,7 @@ List<LiteRtRoutingTrial> litertRoutingTrials(
         reasons: reasons,
         answer: answer,
         eosToken: fixture['${family}_eos_token'] as String,
-        routedTemplateSha256: fixture['${family}_template_sha256'] as String?,
+        routedTemplateSha256: fixture['${family}_template_sha256'] as String,
       ),
   ];
 }
@@ -185,13 +182,8 @@ bool _trialMatches(Object? value, LiteRtRoutingTrial spec) {
       value['backend_name'] != 'LiteRT-LM cpu' ||
       value['ready'] != true ||
       value['finish_reason'] != 'stop' ||
-      value['routed_eos_token'] != spec.eosToken) {
-    return false;
-  }
-  final routed = value['routed_template_sha256'];
-  if (spec.routedTemplateSha256 case final expected?) {
-    if (routed != expected) return false;
-  } else if (routed is! String || !_sha256Pattern.hasMatch(routed)) {
+      value['routed_eos_token'] != spec.eosToken ||
+      value['routed_template_sha256'] != spec.routedTemplateSha256) {
     return false;
   }
   final content = value['content'];

@@ -1097,10 +1097,14 @@
         "then": {
           "properties": {
             "focus_features": {
-              "const": [
-                "litert_bundle_routing",
-                "litert_qwen3_thinking_switch"
-              ]
+              "minItems": 2,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "litert_bundle_routing",
+                  "litert_qwen3_thinking_switch"
+                ]
+              }
             }
           }
         },
