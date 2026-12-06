@@ -61,7 +61,7 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
   var disposeCalls = 0;
   var generated = 0;
   var wrongArithmetic = false;
-  var wrongHistory = false;
+  String? historyOutput;
   final requests = <Map<String, dynamic>>[];
   var ignoresCancellation = false;
   String? cancellationFault;
@@ -265,9 +265,7 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
           ? 'corrupted'
           : history != null ||
                 prompt.contains(profile.fixtureText('history', 'user'))
-          ? wrongHistory
-                ? '77777777777777777777777777777777'
-                : profile.fixtureText('history', 'expected')
+          ? historyOutput ?? profile.fixtureText('history', 'expected')
           : prompt.contains('3 + 4')
           ? wrongArithmetic
                 ? '2'
@@ -1430,7 +1428,7 @@ void main() {
 
         final failed = await run(
           FakeEngine()
-            ..wrongHistory = true
+            ..historyOutput = 'cedar18'
             ..backendName = native
                 ? 'LiteRT-LM NPU direct C API'
                 : 'LiteRT-LM CPU',
@@ -1446,6 +1444,41 @@ void main() {
       },
     );
   }
+
+  test(
+    'C06 history recall ignores case but the history controls do not',
+    () async {
+      final selected = ValidationProfile.fromJson(
+        profile().toJson()..['history_controls'] = true,
+      );
+      expect(validationCase('C06.history', catalogVersion: 24).version, 1);
+      for (final (output, status) in [
+        ('Cedar17', 'PASS'),
+        ('cedar18', 'FAIL'),
+      ]) {
+        final result = await run(
+          FakeEngine()..historyOutput = output,
+          selected: selected,
+        );
+        expect(
+          result.report.cases.singleWhere((c) => c['case_id'] == 'C06.history'),
+          allOf(
+            containsPair('status', status),
+            containsPair('case_version', 2),
+          ),
+          reason: output,
+        );
+        expect(
+          result.report.cases
+              .where((c) => (c['case_id'] as String).startsWith('C06.history.'))
+              .map((c) => c['status']),
+          ['FAIL', 'FAIL', 'FAIL'],
+          reason: output,
+        );
+      }
+    },
+  );
+
   test('WebGPU chat profiles load every layer on WebGPU and run only on the '
       'Web host', () async {
     for (final (id, cpu) in [('chat-gguf-webgpu', 'chat-gguf-cpu')]) {

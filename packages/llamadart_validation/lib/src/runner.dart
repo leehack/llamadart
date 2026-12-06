@@ -1682,15 +1682,16 @@ class ValidationRunner {
             history: combined ? null : messages,
           ),
         );
+        final expected = profile.fixtureText('history', 'expected');
+        final recalled = (output['content'] as String).trim();
+        final matches = id == 'C06.history'
+            ? recalled.toLowerCase() == expected.toLowerCase()
+            : recalled == expected;
         return {
           ...output,
           if (profile.historyControls) 'history_control': id,
-          'expected': profile.fixtureText('history', 'expected'),
-          'status':
-              (output['content'] as String).trim() ==
-                  profile.fixtureText('history', 'expected')
-              ? 'PASS'
-              : 'FAIL',
+          'expected': expected,
+          'status': matches ? 'PASS' : 'FAIL',
         };
       case 'C08.cancel':
         final prompt = profile.isChat

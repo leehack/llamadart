@@ -158,6 +158,11 @@ Qwen3.5 0.8B CPU with a locked `strftime_now` template. Each runs only on the
 profile that focuses it. See the
 [Catalog 24 case contracts](../../doc/cross_platform_validation.md#catalog-24-diagnostics-template-clock-and-speculative-decoding).
 
+Catalog 25 upgrades `C06.history` to case version 2. It compares the entire
+trimmed reply to the expected token, ignoring capitalization. The three
+history controls still require an exact case match. Earlier receipts retain
+their recorded verdicts.
+
 ## Running validation
 
 Start from the repository root:

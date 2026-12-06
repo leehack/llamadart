@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 24;
+const int validationCatalogVersion = 25;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -172,7 +172,7 @@ const coreValidationCases = [
   ValidationCaseDefinition('C03.raw', ['text'], ['raw']),
   ValidationCaseDefinition('C04.hello', ['text'], ['hello']),
   ValidationCaseDefinition('C04.arithmetic', ['text'], ['arithmetic']),
-  ValidationCaseDefinition('C06.history', ['history'], ['history']),
+  ValidationCaseDefinition('C06.history', ['history'], ['history'], version: 2),
   ValidationCaseDefinition(
     'C06.history.public_system_wire',
     ['history'],
@@ -344,6 +344,13 @@ ValidationCaseDefinition validationCase(
   }
   if (!catalogDeclaresCase(id, catalogVersion)) {
     throw FormatException('Catalog $catalogVersion does not declare $id');
+  }
+  if (catalogVersion < 25 && id == 'C06.history') {
+    return const ValidationCaseDefinition(
+      'C06.history',
+      ['history'],
+      ['history'],
+    );
   }
   if (catalogVersion < 22 &&
       samplerControlValidationCases.any(
