@@ -1205,6 +1205,7 @@ class SelectionTest(unittest.TestCase):
             plan = json.loads(result.stdout)
             self.assertTrue(plan['jobs']['test-linux-coverage'])
             self.assertFalse(plan['coverage'])
+            self.assertTrue(plan['markdown-free'])
             self.assertEqual(plan['desktops'], list(ci.DESKTOPS))
             self.assertIn('coverage=false', output.read_text())
 
@@ -1223,7 +1224,7 @@ class SelectionTest(unittest.TestCase):
             written = dict(line.split('=', 1) for line in output.read_text().splitlines())
             self.assertEqual(written['web-chat-contract'], 'true')
             for key in ('studio-macos', 'companion-job', 'macos-validation-memory', 'apple-cache',
-                        'linux-package-checks'):
+                        'linux-package-checks', 'markdown-free'):
                 with self.subTest(key=key):
                     self.assertEqual(written.get(key), 'true')
             self.assertEqual(written.get('validation-harness-windows'), 'false')
@@ -1234,6 +1235,13 @@ class SelectionTest(unittest.TestCase):
 
 
 class AggregateTest(unittest.TestCase):
+    def test_plan_requires_a_boolean_markdown_free_selection(self):
+        plan = ci.select(['lib/llamadart.dart'])
+        del plan['markdown-free']
+        for invalid in (plan, {**plan, 'markdown-free': 'true'}):
+            with self.assertRaisesRegex(ValueError, 'markdown-free selection must be boolean'):
+                ci.validate_plan(invalid)
+
     def test_dartpad_core_result_requires_both_selected_example_guards(self):
         plan = ci.select(['example/dartpad_gguf/lib/main.dart'], pull_request=True)
         selected_jobs = {'changes', 'analyze', 'example-packages', 'markdown-tests'}
@@ -1295,20 +1303,35 @@ class AggregateTest(unittest.TestCase):
             del needs['test-linux-vm']
             self.assertTrue(ci.aggregate(plan, needs), paths)
 
-    def test_markdown_free_job_follows_linux_vm_selection(self):
+    def test_markdown_free_job_selection_and_aggregate_results(self):
         job = 'markdown-free-tests'
-        for paths, selected in (
-            (['lib/llamadart.dart'], True),
-            (['.github/actions/prepare-llama-cpp-templates/action.yml'], True),
-            (['tool/testing/llama_cpp_templates.ref'], True),
-            (['README.md'], False),
+        guard_inputs = (
+            'tool/ci/markdown_test_suites.txt',
+            'tool/ci/test_shards.dart',
+            'test/unit/tooling/markdown_test_suites_test.dart',
+            'test/unit/tooling/support/markdown_readers.dart',
+            'test/unit/tooling/support/markdown_reader_exemptions.dart',
+            'tool/ci/select_jobs.py',
+            '.github/workflows/ci.yml',
+        )
+        for paths, pull_request, force_full, selected in (
+            (['lib/llamadart.dart'], True, False, False),
+            (['lib/llamadart.dart'], False, False, True),
+            (['lib/llamadart.dart'], True, True, True),
+            (['tool/ci/test_shard_weights.json'], True, False, False),
+            (['tool/testing/llama_cpp_templates.ref'], True, False, False),
+            (['README.md'], True, False, False),
+            (['README.md'], False, False, False),
+            ([], True, False, True),
+            *(([path], True, False, True) for path in guard_inputs),
         ):
-            with self.subTest(paths=paths):
-                plan = ci.select(paths, pull_request=True)
-                self.assertIs(ci.expected_jobs(plan)[job], selected)
-                self.assertFalse(ci.expected_jobs(plan)['test-linux-coverage'])
+            with self.subTest(paths=paths, pull_request=pull_request, force_full=force_full):
+                plan = ci.select(paths, pull_request=pull_request, force_full=force_full)
+                self.assertIs(plan['markdown-free'], selected)
                 needs = successful_needs(plan)
+                needs[job]['result'] = 'success' if selected else 'skipped'
                 self.assertEqual(ci.aggregate(plan, needs), [])
+                self.assertIs(ci.expected_jobs(plan)[job], selected)
                 wrong = 'skipped' if selected else 'success'
                 needs[job]['result'] = wrong
                 self.assertEqual(ci.aggregate(plan, needs),
@@ -1459,11 +1482,13 @@ class MainMacosLaneTest(unittest.TestCase):
         self.write('README.md')
         self.commit('older runtime selection belongs in the Mac lane')
         main = self.select()
+        self.assertIn('markdown-free=true', (self.root / 'github-output').read_text().splitlines())
         release = self.select(ref='refs/heads/release/0.21.x')
         self.assertEqual(main['test-other-os-matrix'], list(ci.WINDOWS_SHARDS))
         self.assertEqual(main['desktops'], ['ubuntu-24.04', 'windows-2022'])
         self.assertEqual(main['apps'], list(ci.APPS))
         self.assertTrue(main['coverage'])
+        self.assertTrue(main['markdown-free'])
         self.assertTrue(main['jobs']['web-chat-contract'])
         self.assertTrue(main['jobs']['studio'])
         self.assertFalse(ci.companion_job_selected(main))
@@ -1478,6 +1503,9 @@ class MainMacosLaneTest(unittest.TestCase):
             if not bundle:
                 self.assertEqual(needs['companion-packages']['result'], 'skipped')
                 self.assertEqual(needs['studio-macos']['result'], 'skipped')
+                needs['markdown-free-tests']['result'] = 'failure'
+                self.assertEqual(ci.aggregate(main, needs),
+                                 ['markdown-free-tests: selected=True, result=failure'])
 
     def test_cumulative_macos_selection_replays_both_pushes_through_a_merge(self):
         path = 'packages/llamadart_studio/lib/transient.dart'
@@ -1527,6 +1555,7 @@ class MainMacosLaneTest(unittest.TestCase):
                 self.assertEqual(len(plan['companions']), len(ci.COMPANIONS))
                 self.assertEqual(plan['apps'], [])
                 self.assertFalse(plan['coverage'])
+                self.assertFalse(plan['markdown-free'])
 
     def test_successful_same_head_needs_no_repeat_macos_jobs(self):
         previous = self.run_at(self.base)

@@ -11,7 +11,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 |---|---|---|
 | Documentation (including `MIGRATION.md`), website, docs tooling | Docs build/tool tests plus version and bridge-pin checks | None |
 | Any path | Adds `Markdown Tests`, unless the Linux VM tests are selected | None |
-| Any path that selects Linux VM tests | Also runs `Markdown-Free Tests` against root suites outside the Markdown inventory | None |
+| A Linux VM selection on a push, manual run or guard-input PR | Also runs `Markdown-Free Tests` against root suites outside the Markdown inventory | None |
 | Published skills, Dartdoc options, `docker/`, Dependabot configuration | Root static checks and Markdown Tests | None |
 | PR description template | Markdown Tests (template and release-note contracts) | None |
 | Root `.dockerignore` | Markdown Tests | None |
@@ -140,7 +140,8 @@ interpolated prefixes; a directory literal beside a script name or glob (and
 resolves to no file becomes an `unresolved` token, so a missing or generated
 dependency fails closed. The file universe is
 `git ls-files --cached --others --exclude-standard`, so ignored and generated
-paths, and links that point nowhere, are not followed.
+paths, and links that point nowhere, are not followed. Discovery follows
+only directives in evidence tables (see the exemption contract).
 
 **What counts as evidence.** A file's tokens are names of Markdown or of a
 Markdown directory (`.md`, `README`, `doc/`, `website/`, `skills/`, ...),
@@ -167,8 +168,19 @@ outside `test/` and runs its suites, then deletes those files and runs the same
 suites again. This checks dependencies on both content and file presence.
 The job prepares the pinned llama.cpp chat templates, the tiny GGUF model
 (`LLAMADART_TEST_MODELS_DIR`) and the conditional Node warmup used by
-`Test Linux VM`. The Linux and Web aggregate requires the job to pass
-whenever Linux VM tests are selected.
+`Test Linux VM`. On a PR, the job runs if the diff changes any of these guard
+inputs or if the change inventory is unavailable, invalid or empty:
+
+- `tool/ci/markdown_test_suites.txt` or `tool/ci/test_shards.dart`
+- `test/unit/tooling/markdown_test_suites_test.dart`,
+  `test/unit/tooling/support/markdown_readers.dart` or
+  `test/unit/tooling/support/markdown_reader_exemptions.dart`
+- `tool/ci/select_jobs.py` or `.github/workflows/ci.yml`, which route and run
+  the job
+
+The Linux and Web aggregate requires selected shards to pass and unselected
+shards to report skipped. To run both passes on a branch before merge,
+dispatch `gh workflow run ci.yml --ref <branch>`.
 
 The proof covers exercised Linux paths. Suites gated by `local-only`,
 other-host paths and reads from Git objects such as `git show HEAD:README.md`
@@ -192,6 +204,15 @@ are outside that proof ([#1670](https://github.com/leehack/llamadart/issues/1670
   from every suite's evidence, so claim only what holds for every caller. The
   file must exist, be reached by some suite, and still carry exactly the
   recorded tokens.
+- Discovery follows import, export and part directives in an evidence table
+  (`evidenceTables`). The table records paths and tokens from other files.
+  The inventory test parses each table and allows only directives, typedefs and
+  top-level `const` variables. This keeps runtime reads out of table declarations.
+  A reference to the table, such as a selector guard input, adds no discovery
+  edges for those recorded paths. Directives discovery cannot follow, such as
+  SDK or external package imports, add an `imports` token. Every evidence
+  table is a `Markdown-Free Tests` guard input, so a PR that edits one runs
+  both passes.
 - An unresolved import, an unreadable file, or an unclassified suite with
   evidence is a problem. Nothing is skipped silently.
 - A host OS is no gate: the job runs on Linux only. A suite that can use
@@ -284,6 +305,11 @@ matrix, and the aggregate rejects any selected matrix result other than
 `success`. Shard by whole files: most of the Chrome lane is dart2js compiling
 each suite, and on the VM each suite's load and coverage collection would
 repeat under `dart test --total-shards`.
+
+On a push to `main` that selects Linux VM tests, `Markdown-Free Tests` runs
+both passes. A failure fails the Linux and Web aggregate and blocks that
+push's chat app deploy. A Markdown dependency missed by static discovery can
+therefore surface after merge on a PR that leaves the guard inputs untouched.
 
 Shards add jobs against the account's concurrent-job cap (20 jobs, 5 of them
 macOS, shared with `llamadart-native`), so counts are set so that no shard
