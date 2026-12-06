@@ -1069,13 +1069,15 @@ class GenerationParams {
   /// exponent for long repeats, but the resulting penalty can still overflow
   /// and set the logit to negative infinity. `llama-server` suggests 0.8.
   ///
-  /// DRY runs after the penalties and before the other samplers. It cannot
-  /// be combined with a grammar (including one from tools or a response
-  /// format) or a [thinkingBudget]: the penalty can leave no valid
-  /// candidate. With token bans or runtime suppression, settings that can
-  /// exhaust the remaining finite candidates throw `LlamaArgumentException`
-  /// before decoding. Sampler setup scans the vocabulary once for the
-  /// breakers, so it adds a small cost to each request that enables DRY.
+  /// DRY runs after the penalties and before a grammar (including one from
+  /// tools or a response format), a [thinkingBudget] and the other samplers.
+  /// With token bans or runtime suppression, settings that can exhaust the
+  /// remaining finite candidates throw `LlamaArgumentException` before
+  /// decoding. A grammar or thinking budget can leave one valid token, so
+  /// settings whose penalty for it can overflow, including after temperature
+  /// scaling, throw the same exception; the default DRY settings pass. Sampler
+  /// setup scans the vocabulary once for the breakers, so it adds a small
+  /// cost to each request that enables DRY.
   final double dryMultiplier;
 
   /// Base of the exponential DRY penalty, from 1 to 100. The default is 1.75.

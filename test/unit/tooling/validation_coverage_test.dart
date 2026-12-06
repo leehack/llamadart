@@ -185,6 +185,19 @@ void main() {
       expect(mapping['pack'], 'sampler_controls', reason: surface);
       expect(mapping['exemption'], isNull, reason: surface);
     }
+    final dry = (data['mappings'] as List).cast<Map>().singleWhere(
+      (entry) => (entry['surfaces'] as List).any(
+        (surface) => (surface as String).startsWith('matrix:dryMultiplier'),
+      ),
+    );
+    expect(
+      dry['notes'],
+      allOf(contains('gemma4-grammar-sampling'), contains('thinking budget')),
+    );
+    expect(
+      testMatrixRows.map((row) => row.id),
+      contains('gemma4-grammar-sampling'),
+    );
   });
 
   test('the registry note names the models and backends the native JSON '
