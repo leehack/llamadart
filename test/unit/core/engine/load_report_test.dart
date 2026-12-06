@@ -37,6 +37,19 @@ void main() {
     );
   });
 
+  test('NPU turn identity is positive and appears when supplied', () {
+    expect(
+      const LiteRtLmNpuPlacementReport(turnId: 7).toString(),
+      endsWith('turn: none, turnId: 7)'),
+    );
+    for (final invalid in [0, -1]) {
+      expect(
+        () => LiteRtLmNpuPlacementReport(turnId: invalid),
+        throwsA(isA<AssertionError>()),
+      );
+    }
+  });
+
   test('toString includes NPU placement evidence', () {
     const report = LlamaLoadReport(
       runtime: LlamaRuntime.liteRtLm,

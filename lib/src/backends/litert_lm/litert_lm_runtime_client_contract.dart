@@ -186,6 +186,12 @@ abstract interface class LiteRtLmRuntimeClientContract {
 abstract interface class LiteRtLmNpuPlacementClient {
   /// The latest preflight and send observation for an NPU request.
   LiteRtLmNpuPlacementReport? get npuPlacement;
+
+  /// Clears a settled turn observation before another request.
+  void clearNpuTurnPlacement();
+
+  /// Preserves monotonic send identities across clients in the same context.
+  void seedNpuTurnIdFloor(int lastTurnId);
 }
 
 /// Optional progress bound to a single generation stream, including when its
@@ -200,7 +206,7 @@ final class LiteRtLmNpuTurnProgressStream extends StreamView<String> {
   bool get npuTurnParticipating => _participating();
 }
 
-/// Reads placement from clients that implement the optional observation.
+/// Manages placement for clients with the optional observation.
 extension LiteRtLmRuntimePlacement on LiteRtLmRuntimeClientContract {
   /// Null for clients without placement evidence.
   LiteRtLmNpuPlacementReport? get reportedNpuPlacement {
@@ -208,5 +214,21 @@ extension LiteRtLmRuntimePlacement on LiteRtLmRuntimeClientContract {
     return client is LiteRtLmNpuPlacementClient
         ? (client as LiteRtLmNpuPlacementClient).npuPlacement
         : null;
+  }
+
+  /// Invalidates the reported turn without forcing native discovery.
+  void clearReportedNpuTurnPlacement() {
+    final client = this;
+    if (client is LiteRtLmNpuPlacementClient) {
+      (client as LiteRtLmNpuPlacementClient).clearNpuTurnPlacement();
+    }
+  }
+
+  /// Carries the previous context-local send identity to a replacement client.
+  void seedReportedNpuTurnIdFloor(int lastTurnId) {
+    final client = this;
+    if (client is LiteRtLmNpuPlacementClient) {
+      (client as LiteRtLmNpuPlacementClient).seedNpuTurnIdFloor(lastTurnId);
+    }
   }
 }

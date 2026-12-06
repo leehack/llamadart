@@ -564,6 +564,24 @@ Map<String, dynamic> _inspectLiteRtGpu(
   };
 }
 
+Iterable<int?> _npuPlacementSchemas(Object? value) sync* {
+  if (value is Map) {
+    for (final entry in value.entries) {
+      if (entry.key == 'npu_placement') {
+        final placement = entry.value;
+        final schema = placement is Map ? placement['schema_version'] : null;
+        yield schema is int ? schema : null;
+      } else {
+        yield* _npuPlacementSchemas(entry.value);
+      }
+    }
+  } else if (value is List) {
+    for (final item in value) {
+      yield* _npuPlacementSchemas(item);
+    }
+  }
+}
+
 Map<String, dynamic> _inspectNpu(
   Map<String, dynamic> manifest,
   List<Map<String, dynamic>> cases,
@@ -635,11 +653,34 @@ Map<String, dynamic> _inspectNpu(
     ].contains(id),
   );
   final usesPlacement = npuEvidenceKind(target) == placementAbi1;
+  final schemas = usesPlacement
+      ? _npuPlacementSchemas(cases).toSet()
+      : const <int?>{};
+  final schemaVersion = schemas.length == 1 ? schemas.single : null;
+  if (usesPlacement && schemaVersion != 1 && schemaVersion != 2) {
+    return {
+      ...result,
+      'reason': 'NPU placement records must use one supported schema version',
+    };
+  }
+  final usesTurnIds = schemaVersion == 2;
+  int? lastTurnId;
+  final seenTurnIds = <int>{};
   final records = {for (final record in cases) record['case_id']: record};
   var valid = identitiesMatch;
   var proven = 0;
   List<int>? previous;
   for (final id in expected) {
+    if (usesTurnIds &&
+        const {
+          'C09.reload',
+          'C09.reload.second',
+          'C12.guards',
+          'C12.recovery',
+        }.contains(id)) {
+      lastTurnId = null;
+      seenTurnIds.clear();
+    }
     final record = records[id];
     if (record == null) {
       valid = false;
@@ -652,8 +693,9 @@ Map<String, dynamic> _inspectNpu(
         record['recovery'],
       ],
       'C10.stop' => [record['control'], record['stopped'], record['recovery']],
-      // Early cancellation can leave the previous turn's placement visible.
+      // Schema 1 cannot associate the cancelled snapshot with the request.
       'C08.cancel.early' when usesPlacement => [
+        if (usesTurnIds) record['cancelled'],
         switch (record['uncancelled_control']) {
           final Map control && {'cancel_requested': false} => control,
           _ => null,
@@ -687,7 +729,7 @@ Map<String, dynamic> _inspectNpu(
       if (usesPlacement) {
         final evidence = generation is Map ? generation['npu_placement'] : null;
         if (evidence is! Map ||
-            evidence['schema_version'] != 1 ||
+            evidence['schema_version'] != schemaVersion ||
             evidence['abi'] != 1 ||
             evidence['compatibility'] is! String ||
             evidence['engine'] is! String ||
@@ -695,14 +737,49 @@ Map<String, dynamic> _inspectNpu(
           valid = false;
           continue;
         }
+        int? turnId;
+        var effectivePrevious = lastTurnId;
+        if (usesTurnIds) {
+          final recordedTurnId = evidence['turn_id'];
+          final recordedPrevious = evidence['previous_turn_id'];
+          if (!evidence.containsKey('turn_id') ||
+              !evidence.containsKey('previous_turn_id') ||
+              recordedTurnId != null && recordedTurnId is! int ||
+              recordedPrevious != null && recordedPrevious is! int ||
+              recordedTurnId is int && seenTurnIds.contains(recordedTurnId)) {
+            valid = false;
+            continue;
+          }
+          turnId = recordedTurnId as int?;
+          if (recordedPrevious is int &&
+              recordedPrevious > (effectivePrevious ?? 0)) {
+            effectivePrevious = recordedPrevious;
+          }
+        }
+        final output = generation as Map;
         final checked = npuPlacementEvidence(
           compatibility: evidence['compatibility'] as String,
           engine: evidence['engine'] as String,
           turn: evidence['turn'] as String,
-          cancelRequested: (generation as Map)['cancel_requested'] == true,
+          cancelRequested: output['cancel_requested'] == true,
+          schemaVersion: schemaVersion as int,
+          turnId: turnId,
+          previousTurnId: effectivePrevious,
+          allowAbsentOnEarlyCancel:
+              id == 'C08.cancel.early' &&
+              identical(generation, record['cancelled']) &&
+              output['cancel_on_listen'] == true &&
+              output['chunks'] == 0,
         );
+        if (checked['consistent'] != true) {
+          valid = false;
+          continue;
+        }
+        if (turnId != null) {
+          seenTurnIds.add(turnId);
+          lastTurnId = turnId;
+        }
         if (checked['verified'] == true) proven++;
-        if (checked['consistent'] != true) valid = false;
         continue;
       }
       final evidence = generation is Map ? generation['npu_execution'] : null;

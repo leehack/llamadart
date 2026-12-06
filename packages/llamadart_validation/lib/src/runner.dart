@@ -139,6 +139,7 @@ class PublicValidationEngine
   @override
   bool get isWeb => const bool.fromEnvironment('dart.library.js_interop');
   bool _disposed = false;
+  int? _lastNpuTurnId;
 
   @override
   Future<void> load(String location, ValidationProfile profile) async {
@@ -177,10 +178,15 @@ class PublicValidationEngine
     if (!_engine.isReady) {
       throw StateError('setModel returned without readiness');
     }
+    _lastNpuTurnId = null;
   }
 
   @override
-  Future<void> unload() => _engine.unloadModel();
+  Future<void> unload() async {
+    await _engine.unloadModel();
+    _lastNpuTurnId = null;
+  }
+
   @override
   Future<void> dispose() async {
     await _decisions?.dispose();
@@ -188,6 +194,7 @@ class PublicValidationEngine
     await closeClockEngine();
     await _engine.dispose();
     _disposed = true;
+    _lastNpuTurnId = null;
   }
 
   @override
@@ -410,6 +417,17 @@ class PublicValidationEngine
         monitor,
       _ => null,
     };
+    final usesPlacement =
+        profile.backend == 'npu' && profile.npuEvidence == placementAbi1;
+    int? previousTurnId;
+    if (usesPlacement && collectMetrics) {
+      final beforeTurnId =
+          (await _engine.getLoadReport())?.liteRtLmNpuPlacement?.turnId;
+      previousTurnId = _lastNpuTurnId;
+      if (beforeTurnId != null && beforeTurnId > (previousTurnId ?? 0)) {
+        previousTurnId = beforeTurnId;
+      }
+    }
     final npuBefore = monitor?.snapshot();
     final watch = Stopwatch()..start();
     void requestCancel() {
@@ -523,11 +541,13 @@ class PublicValidationEngine
     }
     watch.stop();
     final npuAfter = monitor?.snapshot();
-    final usesPlacement =
-        profile.backend == 'npu' && profile.npuEvidence == placementAbi1;
     final npuPlacement = usesPlacement
         ? (await _engine.getLoadReport())?.liteRtLmNpuPlacement
         : null;
+    final turnId = npuPlacement?.turnId;
+    if (collectMetrics && turnId != null && turnId > (_lastNpuTurnId ?? 0)) {
+      _lastNpuTurnId = turnId;
+    }
     // Tokenization and diagnostic reads occur after the timed region.
     int? estimatedTokens;
     BackendPerfContextData? perf;
@@ -559,6 +579,9 @@ class PublicValidationEngine
           engine: npuPlacement?.engine.name ?? 'unknown',
           turn: npuPlacement?.turn.name ?? 'none',
           cancelRequested: cancelUs != null,
+          turnId: turnId,
+          previousTurnId: previousTurnId,
+          allowAbsentOnEarlyCancel: cancelOnListen && chunks == 0,
         ),
       'content': text.toString(),
       'thinking': thinking.toString(),

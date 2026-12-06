@@ -64,7 +64,8 @@ final class LiteRtLmNpuPlacementReport {
     this.compatibility = LiteRtLmNpuCompatibility.unknown,
     this.engine = LiteRtLmNpuEnginePlacement.unknown,
     this.turn = LiteRtLmNpuTurnPlacement.none,
-  });
+    this.turnId,
+  }) : assert(turnId == null || turnId > 0);
 
   /// Compatibility determined by the native preflight.
   final LiteRtLmNpuCompatibility compatibility;
@@ -75,8 +76,15 @@ final class LiteRtLmNpuPlacementReport {
   /// Latest send's execution evidence for this engine.
   final LiteRtLmNpuTurnPlacement turn;
 
+  /// Positive, increasing identifier of the native send that produced [turn].
+  ///
+  /// Null when no send was attempted for the latest request or when the
+  /// runtime does not report send identities.
+  final int? turnId;
+
   @override
   String toString() =>
       'LiteRtLmNpuPlacementReport(compatibility: ${compatibility.name}, '
-      'engine: ${engine.name}, turn: ${turn.name})';
+      'engine: ${engine.name}, turn: ${turn.name}'
+      '${turnId == null ? '' : ', turnId: $turnId'})';
 }
