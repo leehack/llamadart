@@ -19,6 +19,7 @@ import 'runtime_environment.dart';
 import 'sampler_evidence.dart';
 import 'scoring_evidence.dart';
 import 'session_clock_evidence.dart';
+import 'session_clock_journal.dart';
 import 'speculative_evidence.dart';
 import 'state_evidence.dart';
 import 'structured_output_evidence.dart';

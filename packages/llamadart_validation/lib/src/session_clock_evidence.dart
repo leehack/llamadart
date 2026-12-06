@@ -25,16 +25,20 @@ bool expectedSessionClockProfile(
 bool _date(Object? value) =>
     value is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
 
-/// Every render of one request used [now], in call order: at least one budget
-/// render, whose prompt shows [date] and not [other] when given, then the one
-/// generation render. A budget after generation means the request decoded a
-/// prompt its context preparation never sized.
+/// Every journal entry of one request records [now], in call order: at least
+/// one budget render, whose prompt shows [date] and not [other] when given,
+/// then the one `create` call. A budget after `create` means the request
+/// decoded a prompt its context preparation never sized. A missing
+/// `template_now` is not the wall turn's explicit null.
 bool _rendersAt(Object? renders, String? now, {String? date, String? other}) {
   if (renders is! List) return false;
   var budget = 0;
   var generation = 0;
   for (final render in renders) {
-    if (render is! Map || render['template_now'] != now || generation > 0) {
+    if (render is! Map ||
+        !render.containsKey('template_now') ||
+        render['template_now'] != now ||
+        generation > 0) {
       return false;
     }
     switch (render['kind']) {

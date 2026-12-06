@@ -25,12 +25,14 @@ abstract interface class ValidationClockSession {
   int get historyLength;
   void reset();
 
-  /// Sends [question] and returns the reply with every template render the
-  /// request made, in call order: `budget` renders size its prompt and the one
-  /// `generation` render is the prompt it decodes. Each holds its
-  /// `template_now`, and a budget render its `prompt`. [beforeListen] runs after the request is
-  /// created and before its stream is listened to; [onContextPreparation]
-  /// runs once, when the request reads the context size to budget its prompt.
+  /// Sends [question] and returns the reply with the request's journal, in
+  /// call order: each public `chatTemplate` budget render, with its prompt,
+  /// and the one public `LlamaEngine.create` call the session delegated to,
+  /// as `generation`. Each entry holds its `template_now`. The journal proves
+  /// one `create` per turn, not how many times the engine rendered or decoded
+  /// inside it. [beforeListen] runs after the request is created and before
+  /// its stream is listened to; [onContextPreparation] runs once, when the
+  /// request reads the context size to budget its prompt.
   Future<({String text, List<Map<String, Object?>> renders})> send(
     String question, {
     required int maxTokens,
@@ -45,7 +47,7 @@ final class _ClockLlamaEngine extends LlamaEngine {
   _ClockLlamaEngine() : super(LlamaBackend());
 
   void Function()? beforeContextSize;
-  List<Map<String, Object?>>? renders;
+  final journal = SessionClockJournal();
 
   @override
   Future<int> getContextSize() {
@@ -71,31 +73,29 @@ final class _ClockLlamaEngine extends LlamaEngine {
     bool includeTokenCount = true,
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? templateNow,
-  }) async {
+  }) {
     if (jsonSchema != null ||
         sourceLangCode != null ||
         targetLangCode != null) {
       throw ArgumentError('The clock engine takes no deprecated arguments');
     }
-    final result = await super.chatTemplate(
-      messages,
-      addAssistant: addAssistant,
-      tools: tools,
-      toolChoice: toolChoice,
-      parallelToolCalls: parallelToolCalls,
-      enableThinking: enableThinking,
-      responseFormat: responseFormat,
-      customTemplate: customTemplate,
-      includeTokenCount: includeTokenCount,
-      chatTemplateKwargs: chatTemplateKwargs,
-      templateNow: templateNow,
+    return journal.budget(
+      templateNow,
+      () => super.chatTemplate(
+        messages,
+        addAssistant: addAssistant,
+        tools: tools,
+        toolChoice: toolChoice,
+        parallelToolCalls: parallelToolCalls,
+        enableThinking: enableThinking,
+        responseFormat: responseFormat,
+        customTemplate: customTemplate,
+        includeTokenCount: includeTokenCount,
+        chatTemplateKwargs: chatTemplateKwargs,
+        templateNow: templateNow,
+      ),
+      (result) => result.prompt,
     );
-    renders?.add({
-      'kind': 'budget',
-      'template_now': templateNow?.toIso8601String(),
-      'prompt': result.prompt,
-    });
-    return result;
   }
 
   @override
@@ -115,10 +115,7 @@ final class _ClockLlamaEngine extends LlamaEngine {
     if (sourceLangCode != null || targetLangCode != null) {
       throw ArgumentError('The clock engine takes no deprecated arguments');
     }
-    renders?.add({
-      'kind': 'generation',
-      'template_now': templateNow?.toIso8601String(),
-    });
+    journal.generation(templateNow);
     return super.create(
       messages,
       params: params,
@@ -154,7 +151,7 @@ final class _PublicClockSession implements ValidationClockSession {
     void Function()? beforeListen,
     void Function()? onContextPreparation,
   }) async {
-    final renders = _engine.renders = [];
+    final renders = _engine.journal.open();
     _engine.beforeContextSize = onContextPreparation;
     try {
       final reply = _session.create(
@@ -172,7 +169,7 @@ final class _PublicClockSession implements ValidationClockSession {
       return (text: (await reply.collect()).text, renders: renders);
     } finally {
       _engine.beforeContextSize = null;
-      _engine.renders = null;
+      _engine.journal.close();
     }
   }
 }

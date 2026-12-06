@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/session_clock_evidence.dart';
+import 'package:llamadart_validation/src/session_clock_journal.dart';
 import 'package:test/test.dart';
 
 import 'validation_test.dart' as harness;
@@ -21,13 +23,17 @@ ValidationProfile profile([String id = 'clock-gguf-cpu']) =>
 
 String _date(DateTime time) => time.toIso8601String().substring(0, 10);
 
+String _prompt(DateTime time) =>
+    "<|im_start|>system\nToday's date is ${_date(time)}.";
+
 /// A session that answers with the date its template rendered; [fault]
 /// breaks one template-clock contract.
 class ClockSession implements ValidationClockSession {
-  ClockSession(this.templateNow, this.fault);
+  ClockSession(this.templateNow, this.fault, this.engine);
   @override
   DateTime? templateNow;
   final String? fault;
+  final ClockEngine engine;
   var turns = 0;
   @override
   int get historyLength => turns * 2;
@@ -44,6 +50,14 @@ class ClockSession implements ValidationClockSession {
     void Function()? beforeListen,
     void Function()? onContextPreparation,
   }) async {
+    final journal = engine.journal;
+    final renders = journal.open();
+    final late = engine.lateBudget;
+    if (late != null) {
+      engine.lateBudget = null;
+      late.complete(_prompt(templateNow!));
+      await Future<void>.delayed(Duration.zero);
+    }
     final early = templateNow;
     beforeListen?.call();
     final captured = fault == 'early_capture' ? early : templateNow;
@@ -52,16 +66,23 @@ class ClockSession implements ValidationClockSession {
     DateTime? render(String leak) => fault == leak ? templateNow : captured;
     final budget = render('budget_live');
     final generation = render('leak');
+    await journal.budget<String>(
+      budget,
+      () async => _prompt(budget ?? wall),
+      (p) => p,
+    );
+    journal.generation(generation);
+    if (fault == 'late_budget' && engine.clockRequests == 0) {
+      // A budget started after decoding that settles only once the next
+      // request has opened its journal.
+      final pending = engine.lateBudget = Completer<String>();
+      unawaited(
+        journal.budget<String>(templateNow, () => pending.future, (p) => p),
+      );
+    }
     turns++;
-    final renders = [
-      {
-        'kind': 'budget',
-        'template_now': budget?.toIso8601String(),
-        'prompt':
-            "<|im_start|>system\nToday's date is ${_date(budget ?? wall)}.",
-      },
-      {'kind': 'generation', 'template_now': generation?.toIso8601String()},
-    ];
+    engine.clockRequests++;
+    journal.close();
     return (
       text: _date(generation ?? wall),
       renders: fault == 'generation_first'
@@ -78,6 +99,9 @@ class ClockEngine extends harness.FakeEngine
   }
 
   String? fault;
+  final journal = SessionClockJournal();
+  Completer<String>? lateBudget;
+  var clockRequests = 0;
   String? openedLocation;
   String? openedTemplate;
   var closed = 0;
@@ -100,7 +124,7 @@ class ClockEngine extends harness.FakeEngine
 
   @override
   ValidationClockSession clockSession(DateTime? templateNow) =>
-      ClockSession(templateNow, fault);
+      ClockSession(templateNow, fault, this);
 }
 
 Future<List<Map<String, dynamic>>> runClock({
@@ -194,6 +218,21 @@ void main() {
     }
   });
 
+  test('a budget that settles after the next request opened stays in its own '
+      'request', () async {
+    final events = await runClock(fault: 'late_budget');
+    final first = record(events)['first_renders'] as List;
+    expect(first.map((r) => r['kind']), ['budget', 'generation', 'budget']);
+    expect(first.last['template_now'], '2026-07-04T12:00:00.000Z');
+    expect(first.last['prompt'], contains('2026-07-04'));
+    expect((record(events)['second_renders'] as List).map((r) => r['kind']), [
+      'budget',
+      'generation',
+    ]);
+    expect(record(events)['status'], 'FAIL');
+    expect(report(events).qualified, false);
+  });
+
   test('a host without the adapter leaves K01 NOT_RUN', () async {
     final events = await runClock(adapter: false);
     expect(record(events)['status'], 'NOT_RUN');
@@ -238,6 +277,41 @@ void main() {
         contains('Invalid catalog 24 case evidence: K01.template_clock'),
         reason: turn,
       );
+    }
+  });
+
+  test('importer requires every render to record its template clock', () async {
+    final complete = jsonEncode(await runClock());
+    for (final (turn, value, valid) in [
+      ('first_renders', null, false),
+      ('wall_renders', null, true),
+    ]) {
+      for (final absent in [true, false]) {
+        for (final kind in ['budget', 'generation']) {
+          final events = (jsonDecode(complete) as List)
+              .cast<Map<String, dynamic>>();
+          final render =
+              (record(events)[turn] as List).firstWhere(
+                    (r) => r['kind'] == kind,
+                  )
+                  as Map;
+          if (absent) {
+            render.remove('template_now');
+          } else {
+            render['template_now'] = value;
+          }
+          final reason = '$turn $kind ${absent ? 'absent' : 'null'}';
+          expect(
+            report(events).problems,
+            !absent && valid
+                ? isEmpty
+                : contains(
+                    'Invalid catalog 24 case evidence: K01.template_clock',
+                  ),
+            reason: reason,
+          );
+        }
+      }
     }
   });
 
