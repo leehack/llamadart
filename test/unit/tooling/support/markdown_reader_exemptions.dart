@@ -90,7 +90,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/native/test_native_header_archive.py': 'copytree | listdir @e67f9a50',
   'tool/native/test_sync_native_headers_and_bindings.py': 'glob @5c5c2a7e',
   'tool/native/test_sync_native_release_pins.py':
-      '.md | CHANGELOG | README | copytree | find | git archive | glob | listdir | website/ @614dc5c1',
+      '.md | CHANGELOG | README | copytree | find | git archive | glob | listdir | website/ @d556941e',
   'tool/native/test_sync_stable_diffusion_bindings.py':
       'glob | listdir @91842abd',
   'tool/prepare_workspace.dart': 'listSync @df152aa5',
