@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/diagnostics/web_setup_report.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_navigator_gpu.dart';
@@ -233,6 +233,94 @@ void main() {
     expect(report.toJson()['bridge'], containsPair('global', 'present'));
     expect(report.toJson()['bridge'], containsPair('load_error', 'none'));
     expect(report.toText(), isNot(contains('BRIDGE_LOAD_ERROR')));
+  });
+
+  group('loaded bridge version', () {
+    Future<LlamaWebSetupReport> collectWith(
+      JSAny? version, {
+      JSFunction? getter,
+    }) async {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.missing));
+      var sideEffects = 0;
+      void blocked() {
+        sideEffects++;
+        throw StateError('unexpected side effect');
+      }
+
+      final bridge = blocked.toJS;
+      if (version != null || getter != null) {
+        _define(bridge, 'version', version, getter: getter);
+      }
+      _define(globalContext, 'fetch', blocked.toJS);
+      _define(globalContext, 'LlamaWebGpuBridge', bridge);
+      final report = await collectLlamaWebSetupReport();
+      expect(sideEffects, 0);
+      return report;
+    }
+
+    for (final version in [expectedWebBridgeAssetsTag, 'v0.1.96', 'b8123']) {
+      test('reads the static version $version without a bridge', () async {
+        final report = await collectWith(version.toJS);
+        expect(report.loadedVersion, version);
+        expect(report.expectedReleaseTag, expectedWebBridgeAssetsTag);
+        expect(
+          report.toJson()['bridge'],
+          containsPair('loaded_version', version),
+        );
+      });
+    }
+
+    test('reads a static version getter like the published bridge', () async {
+      final report = await collectWith(
+        null,
+        getter: (() => expectedWebBridgeAssetsTag.toJS).toJS,
+      );
+      expect(report.loadedVersion, expectedWebBridgeAssetsTag);
+    });
+
+    test('reports a legacy bridge without the static as unknown', () async {
+      final report = await collectWith(null);
+      expect(report.bridgeGlobal, 'present');
+      expect(report.loadedVersion, 'unknown');
+    });
+
+    test('reports a missing bridge version as unknown', () async {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.missing));
+      _define(globalContext, 'LlamaWebGpuBridge', null);
+      final report = await collectLlamaWebSetupReport();
+      expect(report.loadedVersion, 'unknown');
+    });
+
+    for (final version in <JSAny>[
+      'v1.2.3-2'.toJS,
+      'v01.2.3'.toJS,
+      ''.toJS,
+      97.toJS,
+      true.toJS,
+      JSObject(),
+    ]) {
+      test('reports malformed version $version as unknown', () async {
+        final report = await collectWith(version);
+        expect(report.loadedVersion, 'unknown');
+      });
+    }
+
+    test('reports a throwing version getter as unknown', () async {
+      JSString failingGetter() => throw StateError('getter failure');
+      final report = await collectWith(null, getter: failingGetter.toJS);
+      expect(report.loadedVersion, 'unknown');
+    });
+
+    test('never echoes a secret-bearing version', () async {
+      const canary = 'CANARY_SECRET';
+      final report = await collectWith(
+        'https://private.example/$expectedWebBridgeAssetsTag?token=$canary'
+            .toJS,
+      );
+      expect(report.loadedVersion, 'unknown');
+      expect(jsonEncode(report.toJson()), isNot(contains(canary)));
+      expect(report.toText(), isNot(contains(canary)));
+    });
   });
 
   test(

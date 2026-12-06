@@ -13,6 +13,7 @@ void main() {
     bool? f16 = true,
     bool bridge = true,
     bool loadError = false,
+    Object? bridgeVersion,
     Map<String, Object?> capabilities = const {
       'supportsCorePreflight': true,
       'supportsJsBackedModelStaging': true,
@@ -28,6 +29,7 @@ void main() {
     shaderF16: f16,
     bridgePresent: bridge,
     bridgeLoadErrorPresent: loadError,
+    bridgeVersion: bridgeVersion,
     capabilities: capabilities,
     overrides: overrides,
     limits: limits,
@@ -105,6 +107,79 @@ void main() {
     ]);
     expect((output['observations'] as Map).values, everyElement('not_checked'));
     expect((output['remediation'] as List).single.keys, ['code', 'hint']);
+  });
+
+  test('loaded bridge version stays separate from the expected tag', () {
+    for (final (version, loaded) in [
+      (expectedWebBridgeAssetsTag, expectedWebBridgeAssetsTag),
+      ('v0.1.96', 'v0.1.96'),
+      ('v10.0.0', 'v10.0.0'),
+      ('b8123', 'b8123'),
+      ('b0', 'b0'),
+      ('v9007199254740991.0.0', 'v9007199254740991.0.0'),
+      ('b9007199254740991', 'b9007199254740991'),
+    ]) {
+      final setup = report(bridgeVersion: version);
+      expect(setup.loadedVersion, loaded);
+      expect(setup.expectedReleaseTag, expectedWebBridgeAssetsTag);
+      final bridge = setup.toJson()['bridge'] as Map;
+      expect(bridge['expected_release_tag'], expectedWebBridgeAssetsTag);
+      expect(bridge['loaded_version'], loaded);
+      expect(
+        setup.toText(),
+        contains(
+          'Bridge: expected $expectedWebBridgeAssetsTag; loaded $loaded;',
+        ),
+      );
+    }
+  });
+
+  test('missing, legacy and malformed bridge versions are unknown', () {
+    for (final version in <Object?>[
+      null,
+      '',
+      1.23,
+      true,
+      'unversioned/local',
+      '1.2.3',
+      'v0.1',
+      'v1.2.3.1',
+      'v1.2.3-2',
+      'v01.2.3',
+      'v1.02.3',
+      'b0123',
+      'b',
+      'V1.2.3',
+      ' v1.2.3',
+      'v1.2.3\n',
+      'v9007199254740992.0.0',
+      'v0.0.${'1' * 17}',
+      'b${'9' * 16}',
+      'v0.1.${'1' * 200}',
+    ]) {
+      final setup = report(bridgeVersion: version);
+      expect(setup.loadedVersion, 'unknown', reason: '$version');
+      expect(
+        setup.toJson()['bridge'],
+        containsPair('loaded_version', 'unknown'),
+      );
+      expect(setup.toText(), contains('loaded unknown;'));
+    }
+  });
+
+  test('secret-bearing bridge versions are never echoed', () {
+    const canary = 'CANARY_SECRET';
+    for (final version in [
+      'v1.2.3?token=$canary',
+      'https://private.example/$canary/v1.2.3',
+      'v1.2.3 Bearer $canary',
+      'b8123#$canary',
+    ]) {
+      final setup = report(bridgeVersion: version);
+      expect(setup.loadedVersion, 'unknown');
+      expect(jsonEncode(setup.toJson()), isNot(contains(canary)));
+      expect(setup.toText(), isNot(contains(canary)));
+    }
   });
 
   test('report fields and all JSON collections are deeply immutable', () {

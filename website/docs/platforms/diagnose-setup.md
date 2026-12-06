@@ -94,8 +94,14 @@ page can post shared Wasm memory. It probes the browser's default WebGPU
 adapter, `shader-f16` and four bounded adapter limits. The adapter request has
 a two-second deadline. On timeout, the report records `adapter: error` and
 includes the other observations. Missing limits are `null` in JSON. The bridge
-section shows the expected release tag, static capability flags and whether
-bootstrap recorded an error. The loaded version is `unknown`.
+section shows the expected release tag, the loaded bridge version, static
+capability flags and whether bootstrap recorded an error. The loaded version
+comes from the `LlamaWebGpuBridge.version` static (bridge `v0.1.97+`)
+and identifies only the JavaScript wrapper. It is `unknown` when the bridge is
+absent, predates the static, was built without release metadata, or reports a
+value other than `vMAJOR.MINOR.PATCH` or `bNNNN`. A loaded version that differs
+from the expected release tag means the page serves a different bridge release
+than this package pins.
 
 The fallback posture describes browser prerequisites. An unavailable adapter
 or missing `shader-f16` indicates WebAssembly CPU fallback under automatic
