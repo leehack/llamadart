@@ -115,6 +115,31 @@ void main() {
     }
   });
 
+  test('request kwargs do not change the probe of the stock LFM3 template', () {
+    final source = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+    final withKwargs = ChatTemplateEngine.render(
+      templateSource: source,
+      messages: _messages,
+      metadata: const {},
+      chatTemplateKwargs: const {
+        'tools': [
+          {'type': 'function', 'function': null},
+        ],
+      },
+    );
+    final budget = _planBudget(withKwargs);
+
+    expect(_naturalEnds(budget), ['</think>', '<tool_call>']);
+    expect('${budget.forcedMessage ?? ''}${budget.endTag}', '</think>');
+    expect(
+      withKwargs.prompt,
+      '<|im_start|><|im_start|>user\nhello<|im_end|>\n'
+      '<|im_start|>assistant\n<think>',
+    );
+  });
+
   group('compact close of a synthetic Qwen XML template', () {
     ThinkingBudget closeOf(String template, {bool thinking = true}) {
       final result = ChatTemplateEngine.render(
