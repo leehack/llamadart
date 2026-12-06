@@ -1,0 +1,16 @@
+{
+  "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+  "template_sha256": "f45005c50cd2a97329722bf3a2dee9f16c04cdf825a589b280fb7e99e6827818",
+  "chat_template_caps": {
+    "supports_object_arguments": true,
+    "supports_parallel_tool_calls": true,
+    "supports_preserve_reasoning": true,
+    "supports_reasoning_effort": false,
+    "supports_string_content": true,
+    "supports_system_role": true,
+    "supports_tool_calls": true,
+    "supports_tools": true,
+    "supports_typed_content": true
+  }
+}
