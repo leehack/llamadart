@@ -607,10 +607,10 @@ fallbacks. Objects with `patternProperties`, `unevaluatedProperties`, or
 `propertyNames` keep their keys. When `patternProperties` is present, values
 without an explicit property declaration keep their original shape. A wrapper
 name such as `arguments` or `input` stays as an argument in a closed root only
-when a property or pattern declares the name. The filter does not resolve
-`anyOf` or `oneOf` branches, including nullable closed objects declared inside
-them. Open objects and legacy `ToolParam` objects retain extra keys during
-parsing.
+when a property or pattern declares the name. Inside `anyOf` or `oneOf`, the
+filter applies the one branch that can describe an object, such as a nullable
+closed object, and keeps every key when more than one branch could apply. Open
+objects and legacy `ToolParam` objects retain extra keys during parsing.
 
 ### Tool results on templates without a tool role
 

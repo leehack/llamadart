@@ -43,6 +43,12 @@ class _SchemaTool extends ToolDefinition {
   Map<String, dynamic> toJsonSchema() => schema;
 }
 
+_SchemaTool _alternativeTool(Map<String, dynamic> alternatives) => _SchemaTool({
+  'type': 'object',
+  'properties': {'options': alternatives},
+  'additionalProperties': false,
+});
+
 class _GemmaBackend extends MockLlamaBackend {
   _GemmaBackend(this.template);
 
@@ -251,6 +257,116 @@ void main() {
           'input': {'keep': 'root'},
         },
       ),
+      for (final keyword in ['anyOf', 'oneOf']) ...[
+        (
+          'nullable closed object in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {'type': 'null'},
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+        (
+          'null value for a nullable object in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {'type': 'null'},
+            ],
+          }),
+          {'options': null},
+          {'options': null},
+        ),
+        (
+          'one object branch among other types in $keyword',
+          _alternativeTool({
+            keyword: [
+              {'type': 'string'},
+              {'type': 'array', 'items': closedItem},
+              closedItem,
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root'},
+          },
+        ),
+        (
+          'nullable closed object in array items in $keyword',
+          _SchemaTool({
+            'type': 'object',
+            'properties': {
+              'items': {
+                'type': 'array',
+                'items': {
+                  keyword: [
+                    closedItem,
+                    {'type': 'null'},
+                  ],
+                },
+              },
+            },
+            'additionalProperties': false,
+          }),
+          {
+            'items': [
+              {'keep': 'array', 'extra': 1},
+              null,
+            ],
+          },
+          {
+            'items': [
+              {'keep': 'array'},
+              null,
+            ],
+          },
+        ),
+        (
+          'object branches with different keys in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {
+                'type': 'object',
+                'properties': {
+                  'other': {'type': 'string'},
+                },
+                'additionalProperties': false,
+              },
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'other': 'branch', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root', 'other': 'branch', 'extra': 1},
+          },
+        ),
+        (
+          'unresolved reference branch in $keyword',
+          _alternativeTool({
+            keyword: [
+              closedItem,
+              {r'$ref': '#/definitions/other'},
+            ],
+          }),
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+          {
+            'options': {'keep': 'root', 'extra': 1},
+          },
+        ),
+      ],
       (
         'declared wrapper',
         wrapper,

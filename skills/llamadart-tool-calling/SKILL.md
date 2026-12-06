@@ -222,7 +222,9 @@ description: >-
   their keys. When `patternProperties` is present, values without an
   explicit property declaration keep their original shape. A wrapper name
   stays as an argument in a closed root only when a property or pattern
-  declares the name. The filter does not resolve `anyOf` or `oneOf` branches.
+  declares the name. Inside `anyOf` or `oneOf`, the filter applies the one
+  branch that can describe an object, such as a nullable closed object, and
+  keeps every key when more than one branch could apply.
   Open and legacy `ToolParam` objects retain extra keys during parsing.
 - Gemma 4 loose-JSON and function-call-syntax fallbacks only accept calls
   whose name matches a declared tool. A standalone function call needs a

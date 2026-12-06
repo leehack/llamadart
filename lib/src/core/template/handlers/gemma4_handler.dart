@@ -648,6 +648,10 @@ class Gemma4Handler extends ChatTemplateHandler
   void _removeUndeclaredArguments(Object? value, Object? schema) {
     if (schema is! Map) return;
     if (value is Map<String, dynamic>) {
+      for (final keyword in const ['anyOf', 'oneOf']) {
+        final branch = _soleObjectBranch(schema[keyword]);
+        if (branch != null) _removeUndeclaredArguments(value, branch);
+      }
       final properties = schema['properties'];
       final declared = properties is Map ? properties : const {};
       final additional = schema['additionalProperties'];
@@ -669,6 +673,26 @@ class Gemma4Handler extends ChatTemplateHandler
         _removeUndeclaredArguments(item, schema['items']);
       }
     }
+  }
+
+  /// Returns the only alternative that can describe an object value.
+  ///
+  /// Another alternative that may also accept an object, including an
+  /// unresolved one, leaves the applicable key policy ambiguous.
+  Object? _soleObjectBranch(Object? alternatives) {
+    if (alternatives is! List) return null;
+    Object? candidate;
+    var count = 0;
+    for (final alternative in alternatives) {
+      if (alternative is Map) {
+        final type = alternative['type'];
+        if (type is String && type != 'object') continue;
+        if (type is List && !type.contains('object')) continue;
+      }
+      candidate = alternative;
+      count++;
+    }
+    return count == 1 ? candidate : null;
   }
 
   bool _matchesPatternProperty(Object? patterns, String key) {
