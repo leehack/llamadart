@@ -107,6 +107,18 @@
         "</think>",
         "<tool_call>"
       ]
+    },
+    {
+      "name": "the no-generation render divides by zero for the probe's one message",
+      "base_template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+      "tail": "{%- if enable_thinking -%}{{- \"<|im_start|>assistant\\n<think>\" -}}{%- else -%}{%- if not add_generation_prompt -%}{{- 1 // (messages | length - 1) -}}{%- endif -%}{{- \"<think></think>\" -}}{%- endif -%}",
+      "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+      "thinking_start_tag": "<think>",
+      "thinking_end_tags": [
+        "\n</think>",
+        "</think>",
+        "<tool_call>"
+      ]
     }
   ],
   "server_emissions": {

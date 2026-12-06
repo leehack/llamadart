@@ -136,7 +136,8 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   /// only what the generation prompt adds, the tail of a render with one short
   /// user message that a render without the generation prompt lacks, so a
   /// thought the template writes into the turn itself does not count. A
-  /// template that cannot render that message keeps the line break.
+  /// template that cannot render that message, or fails arithmetic on it, keeps
+  /// the line break.
   bool _closesThoughtCompactly(
     Template template,
     String templateSource,
@@ -169,6 +170,10 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       }
       return withPrompt.substring(shared).endsWith('<think></think>');
     } on Exception {
+      return false;
+    } on UnsupportedError {
+      // dinja raises this for `//` by zero, where llama.cpp's probe catches the
+      // template error and keeps the line break.
       return false;
     }
   }
