@@ -124,7 +124,7 @@ then fails to load in the browser, the generated bootstrap sets
 
 ### Image generation assets
 
-Bridge `v0.1.98` and later publish a separate worker-only image generation
+The pinned bridge assets include a separate worker-only image generation
 entry. `dart run llamadart:web_setup --image` vendors it next to the chat
 assets, with the same manifest check: `llama_webgpu_image_bridge.js`, its
 worker and `.d.ts`, and the stable-diffusion.cpp core `sd_webgpu_core.js` and

@@ -505,8 +505,9 @@ void main() {
   });
 
   group('image generation opt-in', () {
+    const version = '9.9.9';
     final Uri npmBase = Uri.parse(
-      'https://cdn.jsdelivr.net/npm/llama-web-bridge@9.9.9/dist/',
+      'https://cdn.jsdelivr.net/npm/llama-web-bridge@$version/dist/',
     );
 
     setUp(() {
@@ -564,8 +565,9 @@ void main() {
       await runSetup(includeImage: true);
 
       final Uri gh = release.pin.baseUri;
+      const version = '0.1.50';
       final Uri npm = Uri.parse(
-        'https://cdn.jsdelivr.net/npm/llama-web-bridge@0.1.50/dist/',
+        'https://cdn.jsdelivr.net/npm/llama-web-bridge@$version/dist/',
       );
       expect(release.urls, <Uri>[
         gh.resolve('manifest.json'),
@@ -782,11 +784,14 @@ void main() {
 
       final WebBridgePin official = _FakeRelease(
         repository: webBridgeAssetsRepository,
-        tag: 'v0.1.98',
+        tag: webBridgeAssetsTag,
       ).pin;
       expect(
         official.imageBaseUri,
-        Uri.parse('https://cdn.jsdelivr.net/npm/llama-web-bridge@0.1.98/dist/'),
+        Uri.parse(
+          'https://cdn.jsdelivr.net/npm/llama-web-bridge@'
+          '${webBridgeAssetsTag.substring(1)}/dist/',
+        ),
       );
     });
   });
