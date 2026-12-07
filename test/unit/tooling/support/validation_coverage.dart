@@ -229,6 +229,7 @@ List<String> coverageErrors(
   final cases = validationCases(root);
   final packs = <String>{};
   final packCases = <String, Set<String>>{};
+  final packBackends = <String, Set<String>>{};
   for (final raw in registry['packs'] as List) {
     final pack = raw as Map;
     final id = pack['id'] as String;
@@ -238,6 +239,7 @@ List<String> coverageErrors(
     final profiles = pack['profiles'] as List;
     if (ids.isEmpty || profiles.isEmpty) errors.add('Empty pack: $id');
     final selectedCases = <String>{};
+    final backends = packBackends[id] = <String>{};
     for (final caseId in ids) {
       if (!(cases[caseId]?.contains(id) ?? false)) {
         errors.add('$id: unknown, unimplemented or mismatched case $caseId');
@@ -307,8 +309,14 @@ List<String> coverageErrors(
             errors.add('$id: profile has a different model kind $profile');
           }
           try {
-            selectedCases.addAll(
-              ValidationProfile.fromJson(data.cast<String, dynamic>()).caseIds,
+            final profile = ValidationProfile.fromJson(
+              data.cast<String, dynamic>(),
+            );
+            selectedCases.addAll(profile.caseIds);
+            backends.add(
+              profile.chatProjector == null
+                  ? profile.backend
+                  : '${profile.backend}+projector',
             );
           } on FormatException catch (error) {
             errors.add('$id: invalid profile $profile: ${error.message}');
@@ -337,6 +345,9 @@ List<String> coverageErrors(
         (listed..sort()).join('\n') != (family..sort()).join('\n')) {
       errors.add('$id: profiles must be exactly ${family.join(', ')}');
     }
+    if (family == null && listed.toSet().length != listed.length) {
+      errors.add('$id: duplicate profile');
+    }
   }
   final mapped = <String>{};
   final exemptionIds = <String>{};
@@ -352,7 +363,9 @@ List<String> coverageErrors(
         errors.add('Unknown pack: ${mapping['pack']}');
       }
       for (final key in keys.cast<String>()) {
-        final error = _capabilityBindingError(key, mapping['pack'], packCases);
+        final error =
+            _capabilityBindingError(key, mapping['pack'], packCases) ??
+            _webRowBindingError(key, mapping['pack'], packBackends);
         if (error != null) errors.add(error);
       }
     } else if (exemption is! Map ||
@@ -409,6 +422,34 @@ String? _capabilityBindingError(
       pack != binding.pack ||
       !(packCases[binding.pack]?.contains(binding.caseId) ?? false)) {
     return '$key is not recorded by $pack';
+  }
+  return null;
+}
+
+/// Web runtime columns bound to a pack and the profile backend that runs them:
+/// LiteRT-LM Web CPU history and tools, and WebGPU tool-result images.
+const webRowProfileBackends = {
+  'capability:LlamaEngineCapabilities.supportsMultiTurnChat': (
+    pack: 'history',
+    backend: 'web_cpu',
+  ),
+  'matrix:Multi-turn ChatSession': (pack: 'history', backend: 'web_cpu'),
+  'matrix:Tool calling': (pack: 'tools', backend: 'web_cpu'),
+  'matrix:Tool-result media': (pack: 'tools', backend: 'webgpu+projector'),
+};
+
+/// Why a pack mapping of a Web runtime row is not run by a profile on its
+/// backend, or null when it is or [key] is another kind of surface.
+String? _webRowBindingError(
+  String key,
+  Object? pack,
+  Map<String, Set<String>> packBackends,
+) {
+  final binding = webRowProfileBackends[key];
+  if (binding == null) return null;
+  if (pack != binding.pack ||
+      !(packBackends[binding.pack]?.contains(binding.backend) ?? false)) {
+    return '$key needs a ${binding.backend} profile in ${binding.pack}';
   }
   return null;
 }

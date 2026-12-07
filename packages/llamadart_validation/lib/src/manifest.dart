@@ -58,7 +58,7 @@ class ValidationProfile {
       throw const ValidationProfileException('runtime must be gguf or litert');
     }
     final validBackends = runtime == 'litert'
-        ? ['cpu', 'gpu', 'npu', 'auto']
+        ? ['cpu', 'gpu', 'npu', 'auto', 'web_cpu']
         : [...GpuBackend.values.map((value) => value.name), 'webgpu'];
     if (!validBackends.contains(backend)) {
       throw ValidationProfileException('Invalid $runtime backend');
@@ -179,11 +179,12 @@ class ValidationProfile {
         (reloadTimeout is! int ||
             reloadTimeout < 60000 ||
             reloadTimeout > 180000 ||
-            runtime != 'litert' ||
-            (backend != 'gpu' && backend != 'cpu'))) {
+            !(runtime == 'litert'
+                ? backend == 'gpu' || backend == 'cpu'
+                : backend == 'webgpu' && data.containsKey('projector')))) {
       throw const ValidationProfileException(
-        'engine_create_case_timeout_ms requires a LiteRT CPU or GPU profile and an '
-        'integer from 60000 to 180000',
+        'engine_create_case_timeout_ms requires a LiteRT CPU or GPU profile or '
+        'a WebGPU media profile and an integer from 60000 to 180000',
       );
     }
     if (!const ['quick', 'focused', 'release'].contains(selection)) {
@@ -233,18 +234,36 @@ class ValidationProfile {
         'with two threads and no overrides',
       );
     }
+    if (backend == 'web_cpu' &&
+        (!isChat ||
+            selection != 'focused' ||
+            focusFeatures.join(',') != 'history,tools' ||
+            data['enable_thinking'] != true ||
+            data.containsKey('threads') ||
+            data['history_controls'] == true ||
+            nativeReference)) {
+      throw const ValidationProfileException(
+        'LiteRT-LM Web CPU needs a focused history and tools chat profile '
+        'with thinking enabled and no thread count',
+      );
+    }
     if (data.containsKey('projector') !=
             (focusFeatures.contains('tool_result_media') || isMultimodalChat) ||
         (data.containsKey('projector') &&
             (runtime != 'gguf' ||
-                !['cpu', 'metal'].contains(backend) ||
+                ![
+                  'cpu',
+                  'metal',
+                  if (!isMultimodalChat) 'webgpu',
+                ].contains(backend) ||
                 !isChat ||
                 nativeReference ||
                 !_isArtifact(data['projector'], '.gguf') ||
                 data['projector']['revision'] != model['revision']))) {
       throw const ValidationProfileException(
         'Chat media needs a native CPU/Metal GGUF chat profile with a matching '
-        'immutable projector lock and the tool_result_media or multimodal_chat focus',
+        'immutable projector lock and the tool_result_media or multimodal_chat '
+        'focus; WebGPU admits tool_result_media only',
       );
     }
     if (isMultimodalChat &&
@@ -391,6 +410,12 @@ class ValidationProfile {
   Map<String, dynamic>? get toolResultProjector =>
       isMultimodalChat ? null : chatProjector;
 
+  /// Whether this is a catalog 28 Web pack profile: LiteRT-LM Web CPU history
+  /// and tools, or WebGPU tool-result media. Their load cases record the
+  /// public capability report, which the importer pins.
+  bool get isWebPackProfile =>
+      backend == 'web_cpu' || (backend == 'webgpu' && chatProjector != null);
+
   /// Locked decision head and optional config, keyed `head` and `config`.
   Map<String, dynamic> get decisionArtifacts =>
       data['decision'] as Map<String, dynamic>? ?? const {};
@@ -480,6 +505,8 @@ class ValidationProfile {
           'C01.load',
           for (final definition in embeddingValidationCases) definition.id,
         ]
+      : backend == 'web_cpu'
+      ? ['C01.load', 'C06.history', 'C09.reload', 'C12.recovery']
       : isMultimodalChat ||
             isTextEmbedding ||
             focusFeatures.contains('lora') ||
@@ -661,6 +688,12 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < webProfileCatalogVersion && isWebPackProfile) {
+      throw const ValidationProfileException(
+        'LiteRT-LM Web CPU and WebGPU tool-result media profiles require '
+        'catalog $webProfileCatalogVersion or newer',
+      );
+    }
     if (version < litertRoutingCatalogVersion &&
         (focusFeatures.any(litertRoutingFeatures.contains) ||
             litertRoutingFeatures.any(
@@ -1002,6 +1035,13 @@ class ValidationProfile {
         ].contains(id)) {
       return 'outside_native_reference_scope';
     }
+    if (backend == 'web_cpu') {
+      return switch (id) {
+        'C02.unicode' => 'litert_web_tokenize_unsupported',
+        'C12.grammar' => 'litert_grammar_unsupported',
+        _ => 'outside_litert_web_history_tools_scope',
+      };
+    }
     if (runtime == 'litert' &&
         const ['C08.cancel.restart', 'C08.overlap'].contains(id)) {
       return 'litert_restart_contract_undefined';
@@ -1014,7 +1054,7 @@ class ValidationProfile {
 
   /// Accelerator evidence is mandatory for an explicit accelerator selection.
   bool get requiresAcceleratorProof =>
-      !['cpu', 'auto', 'blas'].contains(backend);
+      !['cpu', 'auto', 'blas', 'web_cpu'].contains(backend);
 
   /// NPU candidates require the installed Android host to verify the kit first.
   /// `webgpu` profiles run only on the [web] host, which runs decision
@@ -1036,7 +1076,7 @@ class ValidationProfile {
         'the locked projector and synthetic media. Use validation.dart local.',
       );
     }
-    if (toolResultProjector != null && web) {
+    if (toolResultProjector != null && web && backend != 'webgpu') {
       throw LlamaUnsupportedException(
         'Tool-result media pack runs only on native desktop: the Web host '
         'does not prepare the locked vision projector.',
@@ -1060,6 +1100,11 @@ class ValidationProfile {
         'Embedding pack Web artifact/reference adapter is unqualified; keep Web NOT_RUN.',
       );
     }
+    if (backend == 'web_cpu' && !web) {
+      throw LlamaUnsupportedException(
+        'The web_cpu backend runs only in the Web validation host.',
+      );
+    }
     if (backend == 'webgpu' && !web) {
       throw LlamaUnsupportedException(
         'The webgpu backend runs only in the Web validation host.',
@@ -1077,10 +1122,14 @@ class ValidationProfile {
 
   /// Configuration actually passed to the public model loader.
   ModelParams get loadParams {
-    final device = runtime == 'litert'
+    final device = backend == 'web_cpu'
+        ? ComputeDevice.cpu
+        : runtime == 'litert'
         ? ComputeDevice.values.byName(backend)
         : ComputeDevice.auto;
-    final gpuLayers = backend == 'cpu' ? 0 : ModelParams.maxGpuLayers;
+    final gpuLayers = backend == 'cpu' || backend == 'web_cpu'
+        ? 0
+        : ModelParams.maxGpuLayers;
     if (runtime == 'litert') {
       return LiteRtLmModelParams(
         contextSize: contextSize,
@@ -1090,7 +1139,9 @@ class ValidationProfile {
             ? GpuBackend.cpu
             : GpuBackend.auto,
         // LiteRT-LM rejects a thread count for any backend but CPU.
-        numberOfThreads: device == ComputeDevice.cpu ? threads : 0,
+        numberOfThreads: device == ComputeDevice.cpu && backend != 'web_cpu'
+            ? threads
+            : 0,
       );
     }
     return LlamaCppModelParams(
@@ -1143,7 +1194,7 @@ class ValidationProfile {
       'state_micro_batch_size': 8,
     },
     'context_size': contextSize,
-    'threads': threads,
+    'threads': backend == 'web_cpu' ? 0 : threads,
     'batch_threads': runtime == 'litert' ? 0 : threads,
     'backend': backend,
     'gpu_layers_hint': loadParams.gpuLayers,
