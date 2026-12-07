@@ -1,4 +1,5 @@
 import '../models/model_source.dart';
+import 'image_lora.dart';
 import 'local_image_set_model.dart';
 
 /// Runtime role of an image-model file.
@@ -127,12 +128,36 @@ class ImageGenerationModel {
   /// The other files.
   final List<ImageModelComponent> components;
 
+  /// Largest accepted number of [loras].
+  static const int maxLoras = 8;
+
+  /// LoRA adapters that requests can apply by id, in the order they apply.
+  ///
+  /// They load with the model, so a generation never downloads one. A
+  /// `LoraImageGenerationRequest` applies the ones it names, in this order
+  /// whatever the request's order; any other request generates without
+  /// adapters, as a model without [loras] does. Every
+  /// adapter a request names must change the model: one that does not (it
+  /// cannot be read, has no LoRA tensors, or matches no weight of the model,
+  /// such as a LoRA of another model family) fails the generation with a
+  /// `LlamaImageLoraException` naming its id, where stable-diffusion.cpp
+  /// would warn and generate without it.
+  ///
+  /// The supported recipe is an SD 1.x checkpoint with its embedded full VAE
+  /// and no other component, on Linux x64 with `ComputeDevice.cpu` or a
+  /// Vulkan GPU, with plain LoRA adapters (`lora_up`/`lora_down` or
+  /// `lora_A`/`lora_B` tensors; not LoHa or LoKr), at most [maxLoras], with
+  /// unique ids and files. `ImageGenerationEngine.load` refuses anything
+  /// else with a `LlamaUnsupportedException` before the native load.
+  final List<ImageLoraAdapter> loras;
+
   /// Creates a model from its main [source] and other [components]. Set
   /// [role] only when the header check cannot classify [source].
   const ImageGenerationModel(
     this.source, {
     this.role,
     this.components = const <ImageModelComponent>[],
+    this.loras = const <ImageLoraAdapter>[],
   });
 }
 

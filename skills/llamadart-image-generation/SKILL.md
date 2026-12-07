@@ -24,7 +24,8 @@ description: >-
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
   FLUX.1 Kontext reference editing uses `ReferenceImageEditingRequest`.
-  LoRA has no public image-generation API.
+  A bounded LoRA recipe applies adapters through `LoraImageGenerationRequest`
+  with an SD 1.x full-VAE checkpoint on Linux x64 CPU or Vulkan.
 - The app must bundle the runtime (about 40 to 70 MB per target); it is never
   included by default. In the app's `pubspec.yaml`:
 
@@ -104,6 +105,18 @@ description: >-
   is finite in [0, 2], default 0.9; 0 adds nothing. The ControlNet stays
   loaded until dispose; ordinary requests ignore it. A failed ControlNet pass
   fails the task with `LlamaInferenceException`.
+- For LoRA adapters, list them at load in `ImageGenerationModel(loras:
+  [ImageLoraAdapter(ModelSource..., id: 'lcm')])` and check
+  `(await engine.capabilities).supportsLoras`. Only an SD 1.x checkpoint with
+  embedded full VAE and no other component loads them, on Linux x64 with
+  `ComputeDevice.cpu` or a Vulkan GPU, at most eight plain LoRAs (no LoHa or
+  LoKr); anything else throws `LlamaUnsupportedException` at load
+  (`doc/image_lora.md`). Apply them per request with
+  `LoraImageGenerationRequest(prompt: ..., loras: [ImageLoraWeight('lcm',
+  1)])`; they apply in the model's order, ordinary requests apply none, an
+  unknown or repeated id or a non-finite scale throws
+  `LlamaImageGenerationException`. An adapter that changes nothing fails the
+  task with `LlamaImageLoraException` (`loraId`); the model stays loaded.
 - For a hires fix, check `(await engine.capabilities).supportsHiresFix` and
   pass `HiresFixImageGenerationRequest(prompt: ..., width: 512, height: 512,
   hiresFix: ImageHiresFix.scale(1.5, steps: 10, denoisingStrength: 0.55))`.

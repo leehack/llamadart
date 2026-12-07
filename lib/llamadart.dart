@@ -92,6 +92,7 @@ export 'src/core/image/image_generation_engine.dart'
         estimateImageGenerationMemoryBytes;
 export 'src/core/image/image_generation_events.dart';
 export 'src/core/image/image_generation_model.dart';
+export 'src/core/image/image_lora.dart';
 export 'src/core/image/image_model_params.dart';
 export 'src/core/image/image_model_placement.dart';
 export 'src/core/image/image_editing_request.dart'

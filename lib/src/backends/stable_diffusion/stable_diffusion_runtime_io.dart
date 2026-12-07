@@ -41,6 +41,10 @@ abstract interface class StableDiffusionNativeApi {
 
   /// Whether the runtime enforces the intrinsic tiny-decoder v1 contract.
   bool supportsIntrinsicTinyDecoderV1();
+
+  /// Whether the runtime exports the required-LoRA call and the error log
+  /// that names a refused adapter.
+  bool supportsRequiredLorasV1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
@@ -48,6 +52,9 @@ String stableDiffusionHostOperatingSystem() => Platform.operatingSystem;
 
 /// Whether this is a macOS x86_64 process, Rosetta included.
 bool stableDiffusionHostIsMacosX64() => Abi.current() == Abi.macosX64;
+
+/// Whether this is a Linux x86_64 process.
+bool stableDiffusionHostIsLinuxX64() => Abi.current() == Abi.linuxX64;
 
 /// ABIs stable-diffusion-native publishes a runtime for. `Abi.iosArm64` covers
 /// both the device and the arm64 simulator archive; `Abi.iosX64` is the x86_64
@@ -188,6 +195,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       loadsFp8AsF16OnMetal: api.loadsFp8AsF16OnMetal(),
       splitsGraphsOnMetal: api.splitsGraphsOnMetal(),
       supportsIntrinsicTinyDecoderV1: api.supportsIntrinsicTinyDecoderV1(),
+      supportsRequiredLorasV1: api.supportsRequiredLorasV1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -417,6 +425,12 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
   @override
   bool supportsIntrinsicTinyDecoderV1() =>
       resolveCalls()?.newContextIntrinsicTinyV1 != null;
+
+  @override
+  bool supportsRequiredLorasV1() {
+    final calls = resolveCalls();
+    return calls?.generateImageRequiredLorasV1 != null && calls?.log != null;
+  }
 
   static String _string(Pointer<Char> value) =>
       value == nullptr ? '' : value.cast<Utf8>().toDartString();

@@ -907,8 +907,8 @@ ImageModelRole _detectedRole(
   }
   final what = switch (classification.kind) {
     ImageModelFileKind.lora =>
-      'a LoRA adapter, which image generation does '
-          'not load yet',
+      'a LoRA adapter, which loads through ImageGenerationModel.loras, '
+          'not as a component',
     ImageModelFileKind.upscaler =>
       'an upscaler, which image generation does '
           'not load',

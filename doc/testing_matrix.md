@@ -1593,6 +1593,15 @@ reload, with optional exact direct-C references. See
 [the fixture, gates and provenance](image_controlnet.md). No GPU/device,
 SD 2.x/SDXL or Diffusers-layout ControlNet qualification is inferred.
 
+### Bounded LoRA adapters
+
+`image-lora` runs the maintained local-only SD 1.x full-VAE checkpoint plus
+LoRA recipe on Linux x64 CPU or Vulkan (`LLAMADART_LORA_DEVICE=cpu` or `gpu`):
+effect and scale, no adapter carried into later requests, two adapters, a
+refused adapter that changes nothing, cancellation/reuse and reload. See
+[the recipe and measurements](image_lora.md). No other family, host or
+device is inferred.
+
 ### Bounded hires fix
 
 `image-hires-fix` runs the maintained local-only two-pass latent hires fix

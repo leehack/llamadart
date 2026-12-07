@@ -128,6 +128,21 @@ class LlamaEmbeddingInputTooLongException extends LlamaInferenceException {
   final int? actualTokens;
 }
 
+/// An image generation that failed because a LoRA adapter it named would
+/// have changed nothing: stable-diffusion.cpp could not read the adapter,
+/// found no LoRA tensors in it, or matched none of them to a weight of the
+/// model. stable-diffusion.cpp itself would warn and generate without it.
+///
+/// No image is returned and the engine stays usable.
+class LlamaImageLoraException extends LlamaInferenceException {
+  /// The `ImageLoraAdapter.id` of the adapter that changed nothing, or `null`
+  /// when the runtime did not say which.
+  final String? loraId;
+
+  /// Creates a new [LlamaImageLoraException].
+  LlamaImageLoraException(super.message, {this.loraId});
+}
+
 /// Exception thrown when a backend cannot initialize its runtime.
 class LlamaBackendInitializationException extends LlamaException {
   /// Creates a new [LlamaBackendInitializationException].

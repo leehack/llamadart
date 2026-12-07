@@ -70,6 +70,13 @@ final class ImageGenerationSessionConfig {
   /// across model refreshes, including load-time and refresh-time probes.
   final bool requiresIntrinsicTinyDecoderV1;
 
+  /// Local LoRA adapter files by id, in the order they apply.
+  final Map<String, String> loras;
+
+  /// Header, runtime, host and device evidence for the bounded SD 1.x LoRA
+  /// recipe.
+  final bool loraRecipeVerified;
+
   /// Creates a session configuration.
   const ImageGenerationSessionConfig({
     required this.files,
@@ -87,6 +94,8 @@ final class ImageGenerationSessionConfig {
     this.flashAttention = false,
     this.vaeDirectConvolution = false,
     this.requiresIntrinsicTinyDecoderV1 = false,
+    this.loras = const <String, String>{},
+    this.loraRecipeVerified = false,
   });
 }
 
@@ -159,6 +168,10 @@ final class ImageGenerationSessionRequest {
   /// How the model uses [references], otherwise unused.
   final ImageReferenceEditingRecipe? referenceRecipe;
 
+  /// LoRA adapters to apply, in the order they apply, each of which must
+  /// change the model; empty to generate without adapters.
+  final List<ImageGenerationSessionLora> loras;
+
   /// Creates resolved generation parameters.
   const ImageGenerationSessionRequest({
     required this.prompt,
@@ -183,6 +196,26 @@ final class ImageGenerationSessionRequest {
     this.hiresFix,
     this.references,
     this.referenceRecipe,
+    this.loras = const <ImageGenerationSessionLora>[],
+  });
+}
+
+/// One LoRA adapter of a native generation.
+final class ImageGenerationSessionLora {
+  /// The adapter's `ImageLoraAdapter.id`.
+  final String id;
+
+  /// Local path of the adapter file.
+  final String path;
+
+  /// Multiplier the adapter applies with.
+  final double scale;
+
+  /// Creates a resolved adapter.
+  const ImageGenerationSessionLora({
+    required this.id,
+    required this.path,
+    required this.scale,
   });
 }
 
@@ -291,6 +324,13 @@ abstract interface class ImageRequestCheckSession {
   void checkRequest(ImageGenerationSessionRequest request);
 }
 
+/// Optional active-session capability for the bounded LoRA recipe.
+abstract interface class ImageLoraSession {
+  /// Whether this loaded session can apply LoRA adapters and fail a
+  /// generation whose adapter changes nothing.
+  bool get supportsLoras;
+}
+
 /// A loaded native image-generation context.
 abstract interface class ImageGenerationSession {
   /// Model family the runtime detected, such as `SD 2.x`.
@@ -324,6 +364,9 @@ abstract interface class ImageGenerationDriver {
 
   /// Whether the process is a macOS x86_64 process, Rosetta included.
   bool get isMacosX64;
+
+  /// Whether the process is a Linux x86_64 process.
+  bool get isLinuxX64;
 
   /// Probes the stable_diffusion runtime without loading a model or blocking
   /// the calling isolate: on native platforms it runs in a short-lived

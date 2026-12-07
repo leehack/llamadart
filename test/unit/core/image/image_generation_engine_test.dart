@@ -24,6 +24,10 @@ const _sd15 = '/models/sd15.safetensors';
 const _sd2Base = '/models/sd2-context.safetensors';
 const _canny = '/models/control_sd15_canny.safetensors';
 const _diffusersCanny = '/models/diffusers_canny.safetensors';
+const _lcm = '/models/lcm-lora.safetensors';
+const _style = '/models/style-lora.safetensors';
+const _loha = '/models/loha.safetensors';
+const _sdxsFile = '/models/sdxs.gguf';
 const _gib = 1 << 30;
 
 ModelSource _local(String path) => ModelSource.path(path);
@@ -1394,6 +1398,292 @@ void main() {
         );
         await engine.dispose();
       }
+    });
+  });
+
+  group('LoRA adapters', () {
+    ImageGenerationModel loraModel({
+      String base = _sd15,
+      List<ImageLoraAdapter>? loras,
+      List<ImageModelComponent> components = const [],
+    }) => ImageGenerationModel(
+      _local(base),
+      components: components,
+      loras:
+          loras ??
+          [
+            ImageLoraAdapter(_local(_lcm), id: 'lcm'),
+            ImageLoraAdapter(_local(_style), id: 'style'),
+          ],
+    );
+    LoraImageGenerationRequest request(List<ImageLoraWeight> loras) =>
+        LoraImageGenerationRequest(prompt: 'an apple', loras: loras, steps: 4);
+
+    void linuxCpu() {
+      driver
+        ..operatingSystem = 'linux'
+        ..isLinuxX64 = true
+        ..status = _available('CPU\tHost CPU\n');
+      driver.session.modelVersion = 'SD 1.x';
+    }
+
+    setUp(linuxCpu);
+
+    test('load the adapters with the model; requests apply them in the '
+        "model's order, and other requests apply none", () async {
+      final engine = await load(
+        loraModel(),
+        params: const ImageModelParams(device: ComputeDevice.cpu),
+      );
+      final config = driver.started.single;
+      expect(config.files, {'model': _sd15});
+      expect(config.loras, {'lcm': _lcm, 'style': _style});
+      expect(config.loras.keys, ['lcm', 'style']);
+      expect(config.loraRecipeVerified, isTrue);
+      expect((await engine.capabilities).supportsLoras, isTrue);
+
+      await engine.generateImage(
+        request(const [
+          ImageLoraWeight('style', .25),
+          ImageLoraWeight('lcm', 1),
+        ]),
+      );
+      final mapped = driver.session.requests.last.loras;
+      expect(
+        [for (final l in mapped) (l.id, l.path, l.scale)],
+        [('lcm', _lcm, 1.0), ('style', _style, .25)],
+      );
+      await engine.generateImage(request(const [ImageLoraWeight('style', 0)]));
+      expect(
+        [for (final l in driver.session.requests.last.loras) (l.id, l.scale)],
+        [('style', 0.0)],
+      );
+      await engine.generateImage(request(const []));
+      expect(driver.session.requests.last.loras, isEmpty);
+      await engine.generateImage(const ImageGenerationRequest(prompt: 'plain'));
+      expect(driver.session.requests.last.loras, isEmpty);
+      await engine.dispose();
+      expect((await engine.capabilities).supportsLoras, isFalse);
+    });
+
+    test('a Vulkan GPU is part of the recipe', () async {
+      driver.status = _available('Vulkan0\tNVIDIA\nCPU\tHost CPU\n');
+      final engine = await load(
+        loraModel(),
+        params: const ImageModelParams(device: ComputeDevice.gpu),
+      );
+      expect(driver.started.single.loraRecipeVerified, isTrue);
+      expect((await engine.capabilities).supportsLoras, isTrue);
+    });
+
+    test('a model without adapters does not verify the recipe', () async {
+      final engine = await load(loraModel(loras: const []));
+      expect(driver.started.single.loraRecipeVerified, isFalse);
+      expect(driver.started.single.loras, isEmpty);
+      expect((await engine.capabilities).supportsLoras, isFalse);
+      await expectLater(
+        engine.generateImage(request(const [ImageLoraWeight('lcm', 1)])),
+        throwsA(isA<LlamaImageGenerationException>()),
+      );
+      expect(driver.session.requests, isEmpty);
+    });
+
+    test('invalid adapter lists are refused before any file is read', () async {
+      final cases = <String, List<ImageLoraAdapter>>{
+        'empty id': [ImageLoraAdapter(_local(_lcm), id: ' ')],
+        'duplicate id': [
+          ImageLoraAdapter(_local(_lcm), id: 'a'),
+          ImageLoraAdapter(_local(_style), id: 'a'),
+        ],
+        'too many': [
+          for (var i = 0; i <= ImageGenerationModel.maxLoras; i++)
+            ImageLoraAdapter(_local(_lcm), id: 'a$i'),
+        ],
+      };
+      for (final MapEntry(key: name, value: loras) in cases.entries) {
+        driver.readPaths.clear();
+        await expectLater(
+          load(loraModel(loras: loras)),
+          throwsA(isA<LlamaImageGenerationException>()),
+          reason: name,
+        );
+        expect(driver.readPaths, isEmpty, reason: name);
+        expect(driver.started, isEmpty, reason: name);
+      }
+    });
+
+    test('adapter files that are not plain LoRAs, or one file twice, are '
+        'refused before the native load', () async {
+      final cases = <String, (List<ImageLoraAdapter>, Matcher)>{
+        'not a LoRA': (
+          [ImageLoraAdapter(_local(_taesd), id: 'taesd')],
+          isA<LlamaModelException>().having(
+            (e) => e.message,
+            'message',
+            contains("LoRA 'taesd' is not a LoRA adapter"),
+          ),
+        ),
+        'LoHa': (
+          [ImageLoraAdapter(_local(_loha), id: 'loha')],
+          isA<LlamaUnsupportedException>(),
+        ),
+        'same file': (
+          [
+            ImageLoraAdapter(_local(_lcm), id: 'a'),
+            ImageLoraAdapter(_local(_lcm), id: 'b'),
+          ],
+          isA<LlamaImageGenerationException>(),
+        ),
+        'missing file': (
+          [ImageLoraAdapter(_local('/models/none.safetensors'), id: 'none')],
+          isA<LlamaModelException>().having(
+            (e) => e.message,
+            'message',
+            contains("LoRA 'none'"),
+          ),
+        ),
+      };
+      for (final MapEntry(key: name, value: (loras, matcher))
+          in cases.entries) {
+        await expectLater(
+          load(loraModel(loras: loras)),
+          throwsA(matcher),
+          reason: name,
+        );
+        expect(driver.started, isEmpty, reason: name);
+      }
+    });
+
+    test('unqualified LoRA loads refuse before the native load', () async {
+      for (final kind in [
+        'macOS host',
+        'Linux arm64',
+        'Metal',
+        'old runtime',
+        'unqualified runtime',
+        'extra component',
+        'tiny decoder checkpoint',
+      ]) {
+        driver = _FakeDriver();
+        downloads = _FakeDownloads(driver);
+        debugImageGenerationDriverOverride = driver;
+        linuxCpu();
+        var base = _sd15;
+        var components = const <ImageModelComponent>[];
+        switch (kind) {
+          case 'macOS host':
+            driver
+              ..operatingSystem = 'macos'
+              ..isLinuxX64 = false;
+          case 'Linux arm64':
+            driver.isLinuxX64 = false;
+          case 'Metal':
+            driver.status = _available('MTL0\tApple M4\nCPU\tApple M4\n');
+          case 'old runtime':
+            driver.status = _available(
+              'CPU\tHost CPU\n',
+              supportsRequiredLorasV1: false,
+            );
+          case 'unqualified runtime':
+            driver.status = _available('CPU\tHost CPU\n', commit: 'abcdef0');
+          case 'extra component':
+            components = [ImageModelComponent.auto(_local(_taesd))];
+          case 'tiny decoder checkpoint':
+            base = _sdxsFile;
+        }
+        await expectLater(
+          load(
+            loraModel(base: base, components: components),
+            params: const ImageModelParams(device: ComputeDevice.auto),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+          reason: kind,
+        );
+        expect(driver.started, isEmpty, reason: kind);
+      }
+    });
+
+    test('a model that does not load as SD 1.x is freed and refused', () async {
+      driver.session
+        ..modelVersion = 'SD 2.x'
+        ..supportsLoras = true;
+      await expectLater(
+        load(loraModel()),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(driver.session.disposed, isTrue);
+    });
+
+    test(
+      'a session that cannot refuse an adapter is freed and refused',
+      () async {
+        driver.session.supportsLoras = false;
+        await expectLater(
+          load(loraModel()),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(driver.session.disposed, isTrue);
+      },
+    );
+
+    test('invalid request adapters are refused before a task starts', () async {
+      final engine = await load(loraModel());
+      for (final (name, loras) in [
+        ('unknown id', const [ImageLoraWeight('other', 1)]),
+        (
+          'id twice',
+          const [ImageLoraWeight('lcm', 1), ImageLoraWeight('lcm', .5)],
+        ),
+        ('NaN', const [ImageLoraWeight('lcm', double.nan)]),
+        ('infinite', const [ImageLoraWeight('lcm', double.infinity)]),
+      ]) {
+        await expectLater(
+          engine.generate(request(loras)),
+          throwsA(isA<LlamaImageGenerationException>()),
+          reason: name,
+        );
+      }
+      expect(driver.session.requests, isEmpty);
+      // The slot was never taken.
+      await engine.generateImage(request(const [ImageLoraWeight('lcm', 1)]));
+      expect(driver.session.requests, hasLength(1));
+    });
+
+    test(
+      'a session refusal reaches the task as LlamaImageLoraException',
+      () async {
+        final engine = await load(loraModel());
+        driver.session.error = LlamaImageLoraException('x', loraId: 'style');
+        await expectLater(
+          engine.generateImage(request(const [ImageLoraWeight('style', 1)])),
+          throwsA(
+            isA<LlamaImageLoraException>().having(
+              (e) => e.loraId,
+              'loraId',
+              'style',
+            ),
+          ),
+        );
+        await engine.generateImage(
+          const ImageGenerationRequest(prompt: 'next'),
+        );
+        expect(driver.session.requests.last.loras, isEmpty);
+      },
+    );
+
+    test('adapter files count toward the memory check', () async {
+      driver.budget = (bytes: (3 * _gib) + (100 << 20), source: 'test');
+      await expectLater(
+        load(
+          loraModel(),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+        ),
+        throwsA(isA<LlamaImageMemoryException>()),
+      );
+      await load(
+        loraModel(loras: const []),
+        params: const ImageModelParams(device: ComputeDevice.cpu),
+      );
     });
   });
 
@@ -4460,6 +4750,7 @@ StableDiffusionRuntimeStatus _available(
   bool loadsFp8AsF16OnMetal = false,
   bool supportsIntrinsicTinyDecoderV1 = true,
   bool splitsGraphsOnMetal = false,
+  bool supportsRequiredLorasV1 = true,
 }) => StableDiffusionRuntimeStatus.available(
   version: 'unknown',
   commit: commit,
@@ -4467,6 +4758,7 @@ StableDiffusionRuntimeStatus _available(
   loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
   supportsIntrinsicTinyDecoderV1: supportsIntrinsicTinyDecoderV1,
   splitsGraphsOnMetal: splitsGraphsOnMetal,
+  supportsRequiredLorasV1: supportsRequiredLorasV1,
 );
 
 final class _FakeDriver
@@ -4476,6 +4768,8 @@ final class _FakeDriver
   String operatingSystem = 'macos';
   @override
   bool isMacosX64 = false;
+  @override
+  bool isLinuxX64 = false;
 
   StableDiffusionRuntimeStatus status = _available(
     'MTL0\tApple M4\nBLAS\tAccelerate\nCPU\tApple M4\n',
@@ -4491,6 +4785,10 @@ final class _FakeDriver
     _sd2Base: 2 * _gib,
     _canny: 700 << 20,
     _diffusersCanny: 700 << 20,
+    _lcm: 128 << 20,
+    _style: 64 << 20,
+    _loha: 64 << 20,
+    _sdxsFile: 400 << 20,
   };
   final Map<String, Uint8List> headers = {
     _model: ImageModelHeaders.sdTurboCheckpoint,
@@ -4503,6 +4801,13 @@ final class _FakeDriver
     _sd2Base: ImageModelHeaders.sd15Checkpoint(contextWidth: 1024),
     _canny: ImageModelHeaders.sd15ControlNet(),
     _diffusersCanny: ImageModelHeaders.diffusersControlNet,
+    _sdxsFile: ImageModelHeaders.sdxsCheckpoint,
+    _lcm: ImageModelHeaders.lora,
+    _style: ImageModelHeaders.lora,
+    _loha: safetensorsHeader([
+      ('lora_unet_mid_block_attentions_0_proj_in.hada_w1_a', [4, 320]),
+      ('lora_unet_mid_block_attentions_0_proj_in.hada_w1_b', [320, 4]),
+    ]),
   };
   ImageGenerationMemoryBudget? budget;
   ImageGenerationMemoryBudget? slowerBudget;
@@ -4626,9 +4931,12 @@ final class _FakeSession
         ImageEditingSession,
         ImageControlNetSession,
         ImageHiresFixSession,
-        ImageReferenceEditingSession {
+        ImageReferenceEditingSession,
+        ImageLoraSession {
   @override
   bool supportsVaeTiling = true;
+  @override
+  bool supportsLoras = true;
   @override
   bool supportsHiresFix = true;
   @override

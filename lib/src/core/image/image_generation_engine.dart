@@ -26,6 +26,7 @@ import 'image_generation_progress.dart';
 import 'image_generation_request.dart';
 import 'image_generation_web_policy.dart';
 import 'image_hires_fix_request.dart';
+import 'image_lora.dart';
 import 'image_reference_editing_request.dart';
 import 'image_model_classifier.dart';
 import 'image_model_metal_preflight.dart';
@@ -93,6 +94,11 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// the same layout.
   final bool supportsReferenceImageEditing;
 
+  /// Whether the model loaded with `ImageGenerationModel.loras` and a
+  /// `LoraImageGenerationRequest` can apply them. False
+  /// before load, for a model without adapters, and after disposal.
+  final bool supportsLoras;
+
   /// Maximum concurrent generations: one per process.
   final int maxConcurrentTasks;
 
@@ -110,6 +116,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsControlNet = false,
     this.supportsHiresFix = false,
     this.supportsReferenceImageEditing = false,
+    this.supportsLoras = false,
     this.maxConcurrentTasks = 0,
   });
 }
@@ -558,6 +565,18 @@ class ImageGenerationEngine
         'Drop maxGpuMemoryGiB.',
       );
     }
+    final loras = model.loras;
+    if (loras.isNotEmpty) {
+      _checkLoraAdapters(loras);
+      if (model is LocalImageSetModel ||
+          model.components.isNotEmpty ||
+          !driver.isLinuxX64 ||
+          !(backendName == 'CPU' || _isVulkan(backendName)) ||
+          !_isQualifiedRuntime(runtime) ||
+          !runtime.supportsRequiredLorasV1) {
+        throw _unsupportedLoras(backendName);
+      }
+    }
     final localSet = model is LocalImageSetModel ? model : null;
     ({String indexPath, int totalBytes, String layoutSha256})? snapshot;
     final effectiveStore = store ?? ModelFileStore();
@@ -595,7 +614,11 @@ class ImageGenerationEngine
       snapshot == null ? model.source : ModelSource.path(snapshot.indexPath),
       for (final component in model.components) component.source,
     ];
-    if (sources.any((source) => source.format == ModelFormat.liteRtLm)) {
+    final loraSources = [for (final lora in loras) lora.source];
+    if ([
+      ...sources,
+      ...loraSources,
+    ].any((source) => source.format == ModelFormat.liteRtLm)) {
       throw LlamaUnsupportedException(
         'ImageGenerationEngine.load cannot load ModelFormat.liteRtLm files. '
         'Leave ModelSource.format unset for image models.',
@@ -609,19 +632,29 @@ class ImageGenerationEngine
       for (final (index, source) in sources.indexed)
         if (source.isLocal)
           index: snapshot?.totalBytes ?? _fileSize(driver, index, source.path!),
+      for (final (index, source) in loraSources.indexed)
+        if (source.isLocal)
+          sources.length + index: _loraFileSize(
+            driver,
+            loras[index].id,
+            source.path!,
+          ),
     };
 
     final List<String> paths;
+    final List<String> loraPaths;
     try {
-      paths = snapshot != null
+      final resolved = snapshot != null
           ? [snapshot.indexPath]
           : await driver.resolveFiles(
-              sources,
+              [...sources, ...loraSources],
               store: effectiveStore,
               download: download,
               onProgress: onProgress,
               knownSizes: knownSizes,
             );
+      paths = resolved.sublist(0, sources.length);
+      loraPaths = resolved.sublist(sources.length);
     } on LlamaModelException catch (error) {
       // The download manager names a local file by its path; image errors
       // name files by position. ModelLoadOptions.sha256 applies only to a
@@ -642,6 +675,8 @@ class ImageGenerationEngine
     }
 
     throwIfCancelled();
+    await _checkLoraFiles(driver, loras, loraPaths);
+    throwIfCancelled();
     // Container qualification covers text-to-image; decoder opt-ins need
     // independent evidence even though the snapshot has a full VAE.
     final assignment = snapshot != null
@@ -658,6 +693,17 @@ class ImageGenerationEngine
           ]);
     throwIfCancelled();
     if (isWeb) checkWebImageAssignment(assignment);
+    // Header proof of one SD checkpoint with its embedded full VAE; the
+    // native load then has to report SD 1.x.
+    final loraRecipeVerified =
+        loras.isNotEmpty &&
+        assignment.roles.length == 1 &&
+        assignment.roles.containsKey(ImageModelRole.checkpoint) &&
+        assignment.vaeTilingDecoderVerified &&
+        !assignment.decodesWithTinyAutoencoder;
+    if (loras.isNotEmpty && !loraRecipeVerified) {
+      throw _unsupportedLoras(backendName);
+    }
     final requiresIosTinyDecoder =
         driver.operatingSystem == 'ios' &&
         _isMetal(backendName) &&
@@ -737,6 +783,9 @@ class ImageGenerationEngine
           );
         }
       }
+    }
+    for (final (index, path) in loraPaths.indexed) {
+      weightBytes += _loraFileSize(driver, loras[index].id, path);
     }
     if (params.checkMemory) {
       final memoryDevice = switch (backendName) {
@@ -822,6 +871,10 @@ class ImageGenerationEngine
             (backendName == 'CPU' || _isMetal(backendName)),
         flashAttention: flashAttention,
         vaeDirectConvolution: vaeDirectConvolution,
+        loras: {
+          for (final (index, lora) in loras.indexed) lora.id: loraPaths[index],
+        },
+        loraRecipeVerified: loraRecipeVerified,
       );
       final session = await driver.start(config);
       // Retain a driver-boundary check in addition to the native context
@@ -839,6 +892,15 @@ class ImageGenerationEngine
           'The model did not load as the qualified SD 1.x ControlNet recipe: '
           'the runtime detected ${session.modelVersion.isEmpty ? 'no model family' : session.modelVersion} '
           'or does not report the loaded ControlNet and its errors.',
+        );
+      }
+      if (loras.isNotEmpty &&
+          (session.modelVersion != 'SD 1.x' || !_supportsLoras(session))) {
+        await session.dispose();
+        throw LlamaUnsupportedException(
+          'The model did not load as the qualified SD 1.x LoRA recipe: the '
+          'runtime detected ${session.modelVersion.isEmpty ? 'no model family' : session.modelVersion}, '
+          'or cannot fail a generation whose adapter changes nothing.',
         );
       }
       if (snapshot != null && session.modelVersion != 'SD 2.x') {
@@ -914,6 +976,10 @@ class ImageGenerationEngine
           _config.referenceEditingRecipeVerified &&
           _session.modelVersion == 'Flux' &&
           _supportsReferenceImageEditing(_session),
+      supportsLoras:
+          _config.loraRecipeVerified &&
+          _session.modelVersion == 'SD 1.x' &&
+          _supportsLoras(_session),
       maxConcurrentTasks: 1,
     );
   }
@@ -1016,9 +1082,17 @@ class ImageGenerationEngine
       referenceRecipe: request is ReferenceImageEditingRequest
           ? request.recipe
           : null,
+      loras: _resolveLoras(request),
     );
     if (_session case final ImageRequestCheckSession session) {
       session.checkRequest(resolved);
+    }
+    if (resolved.loras.isNotEmpty && !_supportsLoras(_session)) {
+      throw LlamaUnsupportedException(
+        'This image-generation backend does not report support for LoRA '
+        'adapters. Load the model with them on the pinned stable_diffusion '
+        'v0.4.0 runtime with the supported Linux x64 SD 1.x recipe.',
+      );
     }
     validateSeamlessImageGenerationRecipe(
       resolved,
@@ -1166,6 +1240,43 @@ class ImageGenerationEngine
   }
 
   /// [request] with the fallbacks applied, after checking that it can run.
+  /// The adapters [request] names, in the model's order, with their files.
+  List<ImageGenerationSessionLora> _resolveLoras(
+    ImageGenerationRequest request,
+  ) {
+    if (request is! LoraImageGenerationRequest) return const [];
+    final weights = request.loras;
+    if (weights.isEmpty) return const [];
+    final scales = <String, double>{};
+    for (final weight in weights) {
+      if (!_config.loras.containsKey(weight.id)) {
+        throw LlamaImageGenerationException(
+          "The request names the LoRA '${weight.id}', which the model did not "
+          'load. Add it to ImageGenerationModel.loras.',
+          weight.id,
+        );
+      }
+      if (!weight.scale.isFinite) {
+        throw LlamaImageGenerationException(
+          "The scale of LoRA '${weight.id}' must be a finite number.",
+          weight.scale,
+        );
+      }
+      if (scales.containsKey(weight.id)) {
+        throw LlamaImageGenerationException(
+          "The request names the LoRA '${weight.id}' twice.",
+          weight.id,
+        );
+      }
+      scales[weight.id] = weight.scale;
+    }
+    return [
+      for (final MapEntry(key: id, value: path) in _config.loras.entries)
+        if (scales[id] case final scale?)
+          ImageGenerationSessionLora(id: id, path: path, scale: scale),
+    ];
+  }
+
   ImageGenerationRequest _resolve(ImageGenerationRequest request) {
     if (_disposal != null) {
       throw LlamaStateException('The ImageGenerationEngine is disposed.');
@@ -1483,6 +1594,109 @@ class ImageGenerationEngine
   static bool _isGpu(String deviceName) {
     final name = deviceName.toLowerCase();
     return _gpuDevicePrefixes.any(name.startsWith);
+  }
+
+  static bool _isVulkan(String deviceName) =>
+      deviceName.toLowerCase().startsWith('vulkan');
+
+  static bool _supportsLoras(ImageGenerationSession session) =>
+      switch (session) {
+        ImageLoraSession lora => lora.supportsLoras,
+        _ => false,
+      };
+
+  static LlamaUnsupportedException _unsupportedLoras(String backendName) =>
+      LlamaUnsupportedException(
+        'LoRA adapters require the pinned stable_diffusion v0.4.0 runtime '
+        '(stable-diffusion-native v0.4.0-2 or later, which fails a '
+        'generation whose adapter changes nothing) on Linux x64 with '
+        'ComputeDevice.cpu or a Vulkan GPU, and exactly an SD 1.x checkpoint '
+        'with its embedded full VAE and no other component. This load runs '
+        'on $backendName. Other families, components, decoders, devices and '
+        'platforms are not qualified.',
+      );
+
+  /// Refuses an adapter list that no request could use as intended.
+  static void _checkLoraAdapters(List<ImageLoraAdapter> loras) {
+    if (loras.length > ImageGenerationModel.maxLoras) {
+      throw LlamaImageGenerationException(
+        'ImageGenerationModel.loras holds ${loras.length} adapters; at most '
+        '${ImageGenerationModel.maxLoras} are supported.',
+      );
+    }
+    final ids = <String>{};
+    for (final lora in loras) {
+      if (lora.id.trim().isEmpty) {
+        throw LlamaImageGenerationException(
+          'An ImageLoraAdapter id must not be empty.',
+        );
+      }
+      if (!ids.add(lora.id)) {
+        throw LlamaImageGenerationException(
+          "Two ImageLoraAdapters share the id '${lora.id}'; ids must be "
+          'unique within a model.',
+        );
+      }
+    }
+  }
+
+  static int _loraFileSize(
+    ImageGenerationDriver driver,
+    String id,
+    String path,
+  ) {
+    final size = path.trim().isEmpty ? null : driver.fileSize(path);
+    if (size == null) {
+      throw LlamaModelException(
+        "Image model file not found: no file at the local path of LoRA '$id'.",
+      );
+    }
+    return size;
+  }
+
+  /// Refuses adapter files that are not plain LoRAs, or that are one file
+  /// listed twice. Reads only the headers.
+  static Future<void> _checkLoraFiles(
+    ImageGenerationDriver driver,
+    List<ImageLoraAdapter> loras,
+    List<String> paths,
+  ) async {
+    final seen = <String, String>{};
+    for (final (index, path) in paths.indexed) {
+      final id = loras[index].id;
+      if (seen[path] case final other?) {
+        throw LlamaImageGenerationException(
+          "The LoRAs '$other' and '$id' are the same file; list it once.",
+        );
+      }
+      seen[path] = id;
+      final ImageModelFileHeader header;
+      try {
+        header = await readImageModelFileHeader(
+          (offset, length) => driver.readFileRange(path, offset, length),
+        );
+      } on FormatException {
+        throw LlamaModelException(
+          "LoRA '$id' is not a Safetensors or GGUF file whose header can be "
+          'read.',
+        );
+      }
+      if (classifyImageModelFile(header).kind != ImageModelFileKind.lora) {
+        throw LlamaModelException(
+          "LoRA '$id' is not a LoRA adapter: its header holds no LoRA tensor "
+          'names.',
+        );
+      }
+      if (header.tensors.any(
+        (tensor) =>
+            tensor.name.contains('hada_') || tensor.name.contains('lokr_'),
+      )) {
+        throw LlamaUnsupportedException(
+          "LoRA '$id' is a LoHa or LoKr adapter; only plain LoRA adapters "
+          '(lora_up/lora_down or lora_A/lora_B tensors) are qualified.',
+        );
+      }
+    }
   }
 
   static bool _isMetal(String deviceName) {

@@ -151,6 +151,9 @@ final class _IosDriver implements ImageGenerationDriver {
   ImageGenerationSessionConfig? config;
   @override
   bool get isMacosX64 => real.isMacosX64;
+
+  @override
+  bool get isLinuxX64 => real.isLinuxX64;
   @override
   String get operatingSystem => 'ios';
   @override

@@ -1,7 +1,7 @@
 ---
 title: Image generation advanced requests (Preview)
 sidebar_label: Advanced requests (Preview)
-description: Seamless textures, local checkpoint sets, image editing, ControlNet, hires fix and reference image editing with ImageGenerationEngine.
+description: Seamless textures, local checkpoint sets, image editing, ControlNet, LoRA adapters, hires fix and reference image editing with ImageGenerationEngine.
 ---
 
 Part of the [on-device image generation guide](./image-generation) (Preview). Each recipe is bounded to the models and platforms named in its section.
@@ -259,6 +259,57 @@ from the image. `strength` scales the ControlNet's residuals from 0 (none) to
 When the runtime reports that the ControlNet pass failed, the task fails with
 `LlamaInferenceException` instead of returning an image that ignored the
 control. Run `example/basic_app/bin/image_controlnet.dart` with local files.
+
+## LoRA adapters
+
+A LoRA adapter changes the model's weights for the requests that apply it,
+such as LCM-LoRA, which samples in four steps. Adapters load with the model,
+each under an id; a `LoraImageGenerationRequest` names the ones to apply and
+their scales. Other requests generate without them.
+
+```dart
+final engine = await ImageGenerationEngine.load(
+  ImageGenerationModel(
+    ModelSource.path('v1-5-pruned-emaonly.safetensors'),
+    loras: [
+      ImageLoraAdapter(
+        ModelSource.path('lcm-lora-sdv1-5.safetensors'),
+        id: 'lcm',
+      ),
+    ],
+  ),
+  params: const ImageModelParams(device: ComputeDevice.cpu),
+);
+if ((await engine.capabilities).supportsLoras) {
+  final result = await engine.generateImage(
+    const LoraImageGenerationRequest(
+      prompt: 'a red apple on a wooden table',
+      loras: [ImageLoraWeight('lcm', 1)],
+      steps: 4,
+      guidanceScale: 1,
+      sampler: ImageGenerationSampler.lcm,
+    ),
+  );
+}
+```
+
+The bounded recipe requires stable-diffusion-native `v0.4.0-2` (upstream
+`5dcfa79`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan GPU, and exactly
+an SD 1.x checkpoint with its embedded full VAE and no other component. At
+most eight adapters, each a plain LoRA (`lora_up`/`lora_down` or
+`lora_A`/`lora_B` tensors) in Safetensors or GGUF; LoHa and LoKr adapters,
+other families, components, platforms and devices throw
+`LlamaUnsupportedException` when the model loads. Qualified on SD 1.5
+`v1-5-pruned-emaonly` with `latent-consistency/lcm-lora-sdv1-5`.
+
+Adapters apply in the order of `ImageGenerationModel.loras`, whatever the
+request's order. A scale is any finite number; 0 applies an adapter with no
+effect. A request that names an id the model did not load, or an id twice,
+throws `LlamaImageGenerationException` before a task starts. An adapter that
+changes nothing, such as a LoRA for another model family, fails the task with
+`LlamaImageLoraException`, whose `loraId` names it when the runtime does; the
+model stays loaded. Run `example/basic_app/bin/image_lora.dart` with local
+files.
 
 ## Hires fix
 

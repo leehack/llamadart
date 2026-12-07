@@ -40,6 +40,11 @@ final class StableDiffusionRuntimeStatus {
   /// policy through every automatic model refresh.
   final bool supportsIntrinsicTinyDecoderV1;
 
+  /// Whether the runtime can fail a generation whose LoRA adapter changes
+  /// nothing (`StableDiffusionCalls.generateImageRequiredLorasV1`) and
+  /// records the error that names it.
+  final bool supportsRequiredLorasV1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -48,6 +53,7 @@ final class StableDiffusionRuntimeStatus {
     this.loadsFp8AsF16OnMetal = false,
     this.splitsGraphsOnMetal = false,
     this.supportsIntrinsicTinyDecoderV1 = false,
+    this.supportsRequiredLorasV1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -59,7 +65,8 @@ final class StableDiffusionRuntimeStatus {
       devices = const [],
       loadsFp8AsF16OnMetal = false,
       splitsGraphsOnMetal = false,
-      supportsIntrinsicTinyDecoderV1 = false;
+      supportsIntrinsicTinyDecoderV1 = false,
+      supportsRequiredLorasV1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

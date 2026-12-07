@@ -1688,6 +1688,37 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-lora',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify LoRA adapters with an SD 1.x full-VAE checkpoint on Linux '
+          'x64 CPU or Vulkan: effect and scale, no adapter carried into later '
+          'requests, two adapters, a refused adapter that changes nothing, '
+          'cancellation and reload; LLAMADART_SD15_LORA names the adapter and '
+          'LLAMADART_LORA_DEVICE (cpu, gpu) the device.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_lora_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_SD15_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                '${context.projectRoot}/build/image-lora',
+          },
+          description: 'Bounded SD 1.x LoRA Linux qualification',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-hires-fix',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -4446,6 +4477,19 @@ Future<LocalE2eResult> runLocalE2e(
       stderr:
           '--model-path <sd15-checkpoint> and LLAMADART_SD15_CONTROLNET are '
           'required for image-controlnet; see doc/image_controlnet.md.\n',
+    );
+  }
+  if (scenario.name == 'image-lora' &&
+      (parsed.modelPath == null ||
+          (environment ?? Platform.environment)['LLAMADART_SD15_LORA']
+                  ?.trim()
+                  .isNotEmpty !=
+              true)) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <sd15-checkpoint> and LLAMADART_SD15_LORA are '
+          'required for image-lora; see doc/image_lora.md.\n',
     );
   }
   if (scenario.name == 'image-reference-editing') {

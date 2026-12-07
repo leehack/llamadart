@@ -58,7 +58,8 @@ final class StableDiffusionImageWorker
         ImageEditingSession,
         ImageControlNetSession,
         ImageHiresFixSession,
-        ImageReferenceEditingSession {
+        ImageReferenceEditingSession,
+        ImageLoraSession {
   /// How often a running [generate] reads the recorded progress. A cancel
   /// that arrived before the runtime started generating is applied again at
   /// the same rate.
@@ -128,6 +129,15 @@ final class StableDiffusionImageWorker
   @override
   bool get supportsReferenceImageEditing =>
       _config.referenceEditingRecipeVerified && modelVersion == 'Flux';
+
+  /// Whether the load verified the LoRA recipe and the runtime can refuse an
+  /// adapter that changes nothing and say which one it was.
+  @override
+  bool get supportsLoras =>
+      _config.loraRecipeVerified &&
+      _calls.generateImageRequiredLorasV1 != null &&
+      _calls.log != null &&
+      modelVersion == 'SD 1.x';
 
   final bool _controlNetLoaded;
 
@@ -270,6 +280,15 @@ final class StableDiffusionImageWorker
     validateImageControlNetRecipe(request, _config, modelVersion);
     validateImageHiresFixRecipe(request, _config, modelVersion);
     validateImageReferenceEditingRecipe(request, _config, modelVersion);
+    if (request.loras.isNotEmpty && !supportsLoras) {
+      throw LlamaUnsupportedException(
+        'This image-generation worker cannot apply LoRA adapters: the load '
+        'did not verify the SD 1.x LoRA recipe, or the stable_diffusion '
+        'runtime cannot fail a generation whose adapter changes nothing '
+        '(stable-diffusion-native '
+        '${StableDiffusionCalls.requiredLorasNativeRelease} or later).',
+      );
+    }
     if (request.controlImage != null && !supportsControlNet) {
       throw LlamaUnsupportedException(
         'This image-generation worker cannot honor a ControlNet control image: '
@@ -327,6 +346,9 @@ final class StableDiffusionImageWorker
       if (reply.backendFailed) {
         _backendFailed = true;
         throw stableDiffusionBackendFailure();
+      }
+      if (reply.loraRefused) {
+        throw stableDiffusionLoraRefused(reply.refusedLora);
       }
       if (reply.controlNetFailed) {
         throw LlamaInferenceException(
@@ -599,6 +621,43 @@ LlamaInferenceException stableDiffusionBackendFailure() =>
       'ImageGenerationEngine and load the model again to recover.',
     );
 
+/// The error for a generation that failed because the LoRA adapter [id]
+/// (`null` when the runtime did not say which) changes nothing.
+LlamaImageLoraException stableDiffusionLoraRefused(
+  String? id,
+) => LlamaImageLoraException(
+  '${id == null ? 'A LoRA adapter of the request' : "The LoRA adapter '$id'"} '
+  'would change nothing, so no image was returned: stable-diffusion.cpp '
+  'could not read it, found no LoRA tensors in it, or matched none of '
+  'them to a weight of the model, as with a LoRA of another model '
+  'family. The model stays loaded.',
+  loraId: id,
+);
+
+/// The adapter of [loras] that [lastError] names as refused; `null` when it
+/// names none. The runtime ends a refusal message with the path, or quotes
+/// it, and appends ` --- <source>:<line>` to each message it records.
+String? stableDiffusionRefusedLora(
+  String lastError,
+  List<ImageGenerationSessionLora> loras,
+) {
+  for (final line in lastError.split('\n')) {
+    if (!line.contains('required LoRA')) continue;
+    for (final lora in loras) {
+      final named = RegExp(
+        '(: ${RegExp.escape(lora.path)}(?=\\s|\$))|'
+        "('${RegExp.escape(lora.path)}')",
+      );
+      if (named.hasMatch(line)) return lora.id;
+    }
+  }
+  return null;
+}
+
+/// Whether [lastError] shows that the required-LoRA call refused an adapter.
+bool stableDiffusionLoraRefusalLogged(String lastError) =>
+    lastError.contains('required LoRA');
+
 /// Whether [lastError], the errors the runtime logged during one call, show
 /// that ggml's Metal backend is in its error state: it enters it whenever a
 /// command buffer fails, logging the failure, and from then on refuses every
@@ -676,11 +735,15 @@ final class _Generated {
   final List<_ImagePayload>? images;
   final bool backendFailed;
   final bool controlNetFailed;
+  final bool loraRefused;
+  final String? refusedLora;
 
   const _Generated(
     this.images, {
     this.backendFailed = false,
     this.controlNetFailed = false,
+    this.loraRefused = false,
+    this.refusedLora,
   });
 }
 
@@ -712,7 +775,11 @@ void _workerMain(
     replies.send(_LoadFailure(_intrinsicTinyDecoderUnsupported()));
     return;
   }
-  final log = _WorkerLog(calls.log, logLevel, replies, config.files);
+  final log = _WorkerLog(calls.log, logLevel, replies, {
+    ...config.files,
+    for (final MapEntry(key: id, value: path) in config.loras.entries)
+      'LoRA $id': path,
+  });
 
   final context = _newContext(calls, config);
   if (context == nullptr) {
@@ -818,7 +885,12 @@ _Generated _generate(
 
     final imagesOut = arena<Pointer<sd.sd_image_t>>();
     final countOut = arena<Int>();
-    final ok = calls.generateImage(context, params, imagesOut, countOut);
+    // Every adapter must change the model: the plain call would warn and
+    // generate without one that does not.
+    final generate = request.loras.isEmpty
+        ? calls.generateImage
+        : calls.generateImageRequiredLorasV1!;
+    final ok = generate(context, params, imagesOut, countOut);
     // Older wrappers can return images after a failed Metal command buffer.
     // Read the calling thread's error window before any further native call,
     // asynchronous gap or pixel copy, independently of display logging.
@@ -828,6 +900,10 @@ _Generated _generate(
     final controlNetFailed =
         request.controlImage != null &&
         errors.contains('controlnet compute failed');
+    final loraRefused =
+        !ok &&
+        request.loras.isNotEmpty &&
+        stableDiffusionLoraRefusalLogged(errors);
     final images = imagesOut.value;
     final count = countOut.value;
     try {
@@ -836,6 +912,10 @@ _Generated _generate(
           null,
           backendFailed: backendFailed,
           controlNetFailed: controlNetFailed,
+          loraRefused: loraRefused,
+          refusedLora: loraRefused
+              ? stableDiffusionRefusedLora(errors, request.loras)
+              : null,
         );
       }
       return _Generated([

@@ -660,6 +660,53 @@ void main() {
     });
   });
 
+  test('LoRAs are written in order with their scales and paths, and a '
+      'request without them leaves none', () {
+    ImageGenerationSessionRequest request(
+      List<ImageGenerationSessionLora> loras,
+    ) => ImageGenerationSessionRequest(
+      prompt: 'an apple',
+      negativePrompt: '',
+      width: 64,
+      height: 64,
+      steps: 4,
+      guidanceScale: 1,
+      seed: 42,
+      count: 1,
+      loras: loras,
+    );
+    using((arena) {
+      final params = arena<sd.sd_img_gen_params_t>();
+      applyStableDiffusionGenerationParams(
+        params,
+        request(const [
+          ImageGenerationSessionLora(
+            id: 'a',
+            path: '/m/a.safetensors',
+            scale: 1,
+          ),
+          ImageGenerationSessionLora(id: 'b', path: '/m/b.gguf', scale: -.25),
+        ]),
+        arena,
+      );
+      expect(params.ref.lora_count, 2);
+      final loras = params.ref.loras;
+      expect(
+        [
+          for (var i = 0; i < 2; i++)
+            (loras[i].is_high_noise, loras[i].multiplier, _text(loras[i].path)),
+        ],
+        [(false, 1.0, '/m/a.safetensors'), (false, -.25, '/m/b.gguf')],
+      );
+    });
+    using((arena) {
+      final params = arena<sd.sd_img_gen_params_t>();
+      applyStableDiffusionGenerationParams(params, request(const []), arena);
+      expect(params.ref.loras, nullptr);
+      expect(params.ref.lora_count, 0);
+    });
+  });
+
   test('every reference recipe maps to its runtime preset', () {
     expect(
       {

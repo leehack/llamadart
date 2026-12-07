@@ -102,6 +102,7 @@ final class StableDiffusionCalls {
     this.graphSplit,
     this.loadsFp8AsF16OnMetal = false,
     this.newContextIntrinsicTinyV1,
+    this.generateImageRequiredLorasV1,
   });
 
   /// The oldest `stable-diffusion-native` release that exports the `sd_dart_`
@@ -156,6 +157,11 @@ final class StableDiffusionCalls {
   static const List<String> graphSplitSymbols = [
     'sd_dart_graph_split_threshold',
   ];
+
+  /// The first `stable-diffusion-native` release that exports
+  /// `sd_dart_generate_image_required_loras_v1`
+  /// ([generateImageRequiredLorasV1]).
+  static const String requiredLorasNativeRelease = 'v0.4.0-2';
 
   /// The first `stable-diffusion-native` release that loads FP8 weights a
   /// Metal backend computes with as F16 instead of aborting the process
@@ -255,6 +261,10 @@ final class StableDiffusionCalls {
       Native.addressOf<NativeFunction<_GenerateImageNative>>(
         sd.sd_dart_generate_image,
       ),
+    'sd_dart_generate_image_required_loras_v1' =>
+      Native.addressOf<NativeFunction<_GenerateImageNative>>(
+        sd.sd_dart_generate_image_required_loras_v1,
+      ),
     'sd_dart_cancel_generation' =>
       Native.addressOf<NativeFunction<_CancelGenerationNative>>(
         _cancelGeneration,
@@ -338,6 +348,11 @@ final class StableDiffusionCalls {
       generateImage: function<_GenerateImageNative>(
         'sd_dart_generate_image',
       ).asFunction(),
+      generateImageRequiredLorasV1: optional(
+        () => function<_GenerateImageNative>(
+          'sd_dart_generate_image_required_loras_v1',
+        ).asFunction(),
+      ),
       cancelGeneration: (context) =>
           cancelGeneration(context, sd.sd_cancel_mode_t.SD_CANCEL_ALL.value),
       exitFree: exitFree.asFunction(),
@@ -433,6 +448,19 @@ final class StableDiffusionCalls {
     Pointer<Int> countOut,
   )
   generateImage;
+
+  /// `sd_dart_generate_image_required_loras_v1`: [generateImage] that fails,
+  /// with no images, when one of the request's LoRA adapters changes no
+  /// model weight (it cannot be read, has no LoRA tensors, or matches no
+  /// weight), its path in `sd_dart_last_error`. `null` before
+  /// [requiredLorasNativeRelease].
+  final bool Function(
+    Pointer<sd.sd_ctx_t> context,
+    Pointer<sd.sd_img_gen_params_t> params,
+    Pointer<Pointer<sd.sd_image_t>> imagesOut,
+    Pointer<Int> countOut,
+  )?
+  generateImageRequiredLorasV1;
 
   /// `sd_dart_cancel_generation` with `SD_CANCEL_ALL`: callable from any
   /// thread while another generates, and does nothing for a context that was
