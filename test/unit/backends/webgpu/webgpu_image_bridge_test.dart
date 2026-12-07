@@ -45,7 +45,9 @@ void main() {
     test('names the assets and the tag that carries them', () async {
       await expectLater(
         WebGpuImageBridge.obtain(),
-        _unsupported(allOf(contains('web_setup --image'), contains('v0.1.98'))),
+        _unsupported(
+          allOf(contains('web_setup --image'), contains('v0.1.98+')),
+        ),
       );
     });
 

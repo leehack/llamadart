@@ -10,8 +10,8 @@ import '../../core/llama_logger.dart';
 import 'image_interop.dart';
 import 'webgpu_decision.dart' show webGpuBridgeErrorText;
 
-/// The first bridge assets release with the image generation entry.
-const String webGpuImageBridgeMinimumTag = 'v0.1.98';
+/// The bridge assets releases with the image generation entry (a floor).
+const String webGpuImageBridgeMinimumTag = 'v0.1.98+';
 
 /// The only `imageGenerationApiVersion` this llamadart speaks.
 const int webGpuImageBridgeApiVersion = 1;
@@ -208,7 +208,7 @@ final class WebGpuImageBridge {
         'The image generation bridge reports API version '
         '${_describe(version)}, but this llamadart supports version '
         '$webGpuImageBridgeApiVersion. Use the bridge assets '
-        '$webGpuImageBridgeMinimumTag or newer that match this llamadart '
+        '$webGpuImageBridgeMinimumTag that match this llamadart '
         '(dart run llamadart:web_setup --image).',
       );
     }
@@ -230,7 +230,7 @@ final class WebGpuImageBridge {
       throw LlamaUnsupportedException(
         'The image generation bridge lacks ${missing.join(', ')}, so its '
         'assets do not match this llamadart. Use the bridge assets '
-        '$webGpuImageBridgeMinimumTag or newer that match it '
+        '$webGpuImageBridgeMinimumTag that match it '
         '(dart run llamadart:web_setup --image).',
       );
     }
@@ -492,7 +492,7 @@ final class WebGpuImageBridge {
     if (moduleUrl == null) {
       throw LlamaUnsupportedException(
         'Image generation on the web needs the image bridge assets '
-        '($webGpuImageBridgeMinimumTag or newer): run '
+        '($webGpuImageBridgeMinimumTag): run '
         '`dart run llamadart:web_setup --image` so the page names them, or '
         'define window.LlamaWebGpuImageBridge. window.LlamaWebGpuImageBridge '
         'and window.__llamadartImageBridgeModuleUrl are both unset.',
@@ -515,7 +515,7 @@ final class WebGpuImageBridge {
       throw LlamaUnsupportedException(
         'The image generation bridge module does not export '
         'LlamaWebGpuImageBridge. Use the bridge assets '
-        '$webGpuImageBridgeMinimumTag or newer that match this llamadart '
+        '$webGpuImageBridgeMinimumTag that match this llamadart '
         '(dart run llamadart:web_setup --image).',
       );
     }
@@ -560,7 +560,7 @@ final class WebGpuImageBridge {
       LlamaUnsupportedException(
         'The image generation bridge answers in a shape this llamadart does '
         'not know: $what. Use the bridge assets '
-        '$webGpuImageBridgeMinimumTag or newer that match this llamadart '
+        '$webGpuImageBridgeMinimumTag that match this llamadart '
         '(dart run llamadart:web_setup --image).',
       );
 
