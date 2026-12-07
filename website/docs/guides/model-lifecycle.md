@@ -58,6 +58,25 @@ cancellation. Package-managed transfers stop at their next cancellation
 checkpoint. To free the model's memory and keep the engine, call
 `unloadModel()`; to load another model, call `setModel`.
 
+An engine moves through these states; `LlamaEngine.load` returns one
+already `Ready`, `dispose()` is final from any state, and a replacement that
+fails before the old model unloads leaves the old model `Ready`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unloaded: LlamaEngine(backend)
+    Unloaded --> Loading: setModel
+    Loading --> Ready: loaded
+    Loading --> Unloaded: load failed or cancelled
+    Ready --> Loading: setModel replaces
+    Ready --> Generating: create, generate
+    Generating --> Ready: done or cancelled
+    Ready --> Unloaded: unloadModel
+    Generating --> Unloaded: unloadModel
+    Ready --> Disposed: dispose
+    Disposed --> [*]
+```
+
 ## Shared engine ownership
 
 `LlamaEngine`, `DecisionEngine`, `ImageGenerationEngine`, `SpeechToTextEngine`
