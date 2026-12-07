@@ -622,21 +622,21 @@ LlamaInferenceException stableDiffusionBackendFailure() =>
     );
 
 /// The error for a generation that failed because the LoRA adapter [id]
-/// (`null` when the runtime did not say which) changes nothing.
+/// (`null` when the runtime did not say which) applied no tensor.
 LlamaImageLoraException stableDiffusionLoraRefused(
   String? id,
 ) => LlamaImageLoraException(
   '${id == null ? 'A LoRA adapter of the request' : "The LoRA adapter '$id'"} '
-  'would change nothing, so no image was returned: stable-diffusion.cpp '
-  'could not read it, found no LoRA tensors in it, or matched none of '
-  'them to a weight of the model, as with a LoRA of another model '
-  'family. The model stays loaded.',
+  'applied no tensor to the model, so no image was returned: '
+  'stable-diffusion.cpp could not read it, found no LoRA tensors in it, or '
+  'matched none of them to a weight of the model. The model stays loaded.',
   loraId: id,
 );
 
 /// The adapter of [loras] that [lastError] names as refused; `null` when it
 /// names none. The runtime ends a refusal message with the path, or quotes
-/// it, and appends ` --- <source>:<line>` to each message it records.
+/// it, and appends ` --- <source>:<line>` to each message it records; the
+/// path must end there, so `/m/a` does not match `/m/a b.safetensors`.
 String? stableDiffusionRefusedLora(
   String lastError,
   List<ImageGenerationSessionLora> loras,
@@ -645,7 +645,7 @@ String? stableDiffusionRefusedLora(
     if (!line.contains('required LoRA')) continue;
     for (final lora in loras) {
       final named = RegExp(
-        '(: ${RegExp.escape(lora.path)}(?=\\s|\$))|'
+        '(: ${RegExp.escape(lora.path)}(?= --- |\$))|'
         "('${RegExp.escape(lora.path)}')",
       );
       if (named.hasMatch(line)) return lora.id;

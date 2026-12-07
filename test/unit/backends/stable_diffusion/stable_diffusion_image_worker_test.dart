@@ -581,6 +581,32 @@ void main() {
           ),
           isNull,
         );
+        // A path that only starts another one, before a space, is not it.
+        const short = ImageGenerationSessionLora(
+          id: 'short',
+          path: '/models/my',
+          scale: 1,
+        );
+        const spaced = ImageGenerationSessionLora(
+          id: 'spaced',
+          path: '/models/my lora.safetensors',
+          scale: 1,
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: '
+            '/models/my lora.safetensors --- diffusion_engine.cpp:1914',
+            [short, spaced],
+          ),
+          'spaced',
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: /models/my',
+            [short, spaced],
+          ),
+          'short',
+        );
         expect(
           stableDiffusionRefusedLora(
             'required LoRA has no tensor for any model component: '

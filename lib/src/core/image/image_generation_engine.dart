@@ -1626,9 +1626,10 @@ class ImageGenerationEngine
     }
     final ids = <String>{};
     for (final lora in loras) {
-      if (lora.id.trim().isEmpty) {
+      if (lora.id.trim().isEmpty || lora.id != lora.id.trim()) {
         throw LlamaImageGenerationException(
-          'An ImageLoraAdapter id must not be empty.',
+          'An ImageLoraAdapter id must not be empty or start or end with '
+          "whitespace: '${lora.id}'.",
         );
       }
       if (!ids.add(lora.id)) {
@@ -1687,17 +1688,26 @@ class ImageGenerationEngine
           'names.',
         );
       }
-      if (header.tensors.any(
-        (tensor) =>
-            tensor.name.contains('hada_') || tensor.name.contains('lokr_'),
-      )) {
+      if (header.tensors.any((tensor) => _unqualifiedLoraTensor(tensor.name))) {
         throw LlamaUnsupportedException(
-          "LoRA '$id' is a LoHa or LoKr adapter; only plain LoRA adapters "
-          '(lora_up/lora_down or lora_A/lora_B tensors) are qualified.',
+          "LoRA '$id' is a LoHa, LoKr, DoRA, LoCon or full-difference "
+          'adapter; only plain LoRA adapters (lora_up/lora_down or '
+          'lora_A/lora_B tensors) are qualified.',
         );
       }
     }
   }
+
+  /// A tensor of an adapter kind outside the plain-LoRA recipe. The pinned
+  /// stable-diffusion.cpp reads LoHa, LoKr, LoCon (`lora_mid`) and full
+  /// differences (`.diff`) but none was measured, and it ignores DoRA's
+  /// `dora_scale`, which would apply the adapter without its magnitude.
+  static bool _unqualifiedLoraTensor(String name) =>
+      name.contains('hada_') ||
+      name.contains('lokr_') ||
+      name.contains('dora_scale') ||
+      name.contains('.lora_mid') ||
+      name.endsWith('.diff');
 
   static bool _isMetal(String deviceName) {
     final name = deviceName.toLowerCase();

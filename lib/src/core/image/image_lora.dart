@@ -47,8 +47,8 @@ final class LoraImageGenerationRequest extends ImageGenerationRequest {
   /// They apply in the model's `ImageGenerationModel.loras` order, whatever
   /// the order here. An id the model did not load, an id named twice or a
   /// scale that is not finite throws `LlamaImageGenerationException` before
-  /// a task starts. An adapter that changes nothing fails the task with
-  /// `LlamaImageLoraException`.
+  /// a task starts. An adapter that applies no tensor to the model fails
+  /// the task with `LlamaImageLoraException`.
   final List<ImageLoraWeight> loras;
 
   /// Creates a request that applies [loras].

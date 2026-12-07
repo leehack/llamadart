@@ -137,11 +137,16 @@ class ImageGenerationModel {
   /// `LoraImageGenerationRequest` applies the ones it names, in this order
   /// whatever the request's order; any other request generates without
   /// adapters, as a model without [loras] does. Every
-  /// adapter a request names must change the model: one that does not (it
-  /// cannot be read, has no LoRA tensors, or matches no weight of the model,
-  /// such as a LoRA of another model family) fails the generation with a
+  /// adapter a request names must apply at least one tensor to the model:
+  /// one that applies none (it cannot be read, has no LoRA tensors, or
+  /// matches no weight of the model) fails the generation with a
   /// `LlamaImageLoraException` naming its id, where stable-diffusion.cpp
-  /// would warn and generate without it.
+  /// would warn and generate without it. An adapter that matches only some
+  /// weights, as one made for another SD family can, applies them.
+  ///
+  /// With adapters the load reads several files, so `ModelLoadOptions.sha256`
+  /// (one file only) cannot be set; duplicate adapter files are found by
+  /// their path.
   ///
   /// The supported recipe is an SD 1.x checkpoint with its embedded full VAE
   /// and no other component, on Linux x64 with `ComputeDevice.cpu` or a

@@ -109,14 +109,15 @@ description: >-
   [ImageLoraAdapter(ModelSource..., id: 'lcm')])` and check
   `(await engine.capabilities).supportsLoras`. Only an SD 1.x checkpoint with
   embedded full VAE and no other component loads them, on Linux x64 with
-  `ComputeDevice.cpu` or a Vulkan GPU, at most eight plain LoRAs (no LoHa or
-  LoKr); anything else throws `LlamaUnsupportedException` at load
+  `ComputeDevice.cpu` or a Vulkan GPU, at most eight plain LoRAs (no LoHa,
+  LoKr, DoRA, LoCon or full-difference adapters); anything else throws `LlamaUnsupportedException` at load
   (`doc/image_lora.md`). Apply them per request with
   `LoraImageGenerationRequest(prompt: ..., loras: [ImageLoraWeight('lcm',
   1)])`; they apply in the model's order, ordinary requests apply none, an
   unknown or repeated id or a non-finite scale throws
-  `LlamaImageGenerationException`. An adapter that changes nothing fails the
-  task with `LlamaImageLoraException` (`loraId`); the model stays loaded.
+  `LlamaImageGenerationException`. An adapter that applies no tensor fails the
+  task with `LlamaImageLoraException` (`loraId`); the model stays loaded. One
+  that matches some weights (another SD family's) is applied, not refused.
 - For a hires fix, check `(await engine.capabilities).supportsHiresFix` and
   pass `HiresFixImageGenerationRequest(prompt: ..., width: 512, height: 512,
   hiresFix: ImageHiresFix.scale(1.5, steps: 10, denoisingStrength: 0.55))`.

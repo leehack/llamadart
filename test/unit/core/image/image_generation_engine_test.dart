@@ -28,6 +28,9 @@ const _lcm = '/models/lcm-lora.safetensors';
 const _style = '/models/style-lora.safetensors';
 const _loha = '/models/loha.safetensors';
 const _sdxsFile = '/models/sdxs.gguf';
+const _dora = '/models/dora.safetensors';
+const _locon = '/models/locon.safetensors';
+const _fullDiff = '/models/diff.safetensors';
 const _gib = 1 << 30;
 
 ModelSource _local(String path) => ModelSource.path(path);
@@ -1491,6 +1494,7 @@ void main() {
     test('invalid adapter lists are refused before any file is read', () async {
       final cases = <String, List<ImageLoraAdapter>>{
         'empty id': [ImageLoraAdapter(_local(_lcm), id: ' ')],
+        'padded id': [ImageLoraAdapter(_local(_lcm), id: 'lcm ')],
         'duplicate id': [
           ImageLoraAdapter(_local(_lcm), id: 'a'),
           ImageLoraAdapter(_local(_style), id: 'a'),
@@ -1525,6 +1529,18 @@ void main() {
         ),
         'LoHa': (
           [ImageLoraAdapter(_local(_loha), id: 'loha')],
+          isA<LlamaUnsupportedException>(),
+        ),
+        'DoRA': (
+          [ImageLoraAdapter(_local(_dora), id: 'dora')],
+          isA<LlamaUnsupportedException>(),
+        ),
+        'LoCon': (
+          [ImageLoraAdapter(_local(_locon), id: 'locon')],
+          isA<LlamaUnsupportedException>(),
+        ),
+        'full difference': (
+          [ImageLoraAdapter(_local(_fullDiff), id: 'diff')],
           isA<LlamaUnsupportedException>(),
         ),
         'same file': (
@@ -1668,6 +1684,17 @@ void main() {
           const ImageGenerationRequest(prompt: 'next'),
         );
         expect(driver.session.requests.last.loras, isEmpty);
+      },
+    );
+
+    test(
+      'adapters need more than one file, so a checksum is refused',
+      () async {
+        await expectLater(
+          load(loraModel(), download: ModelLoadOptions(sha256: 'a' * 64)),
+          throwsA(isA<LlamaException>()),
+        );
+        expect(driver.started, isEmpty);
       },
     );
 
@@ -4789,6 +4816,9 @@ final class _FakeDriver
     _style: 64 << 20,
     _loha: 64 << 20,
     _sdxsFile: 400 << 20,
+    _dora: 64 << 20,
+    _locon: 64 << 20,
+    _fullDiff: 64 << 20,
   };
   final Map<String, Uint8List> headers = {
     _model: ImageModelHeaders.sdTurboCheckpoint,
@@ -4802,6 +4832,21 @@ final class _FakeDriver
     _canny: ImageModelHeaders.sd15ControlNet(),
     _diffusersCanny: ImageModelHeaders.diffusersControlNet,
     _sdxsFile: ImageModelHeaders.sdxsCheckpoint,
+    _dora: safetensorsHeader([
+      ('lora_unet_mid_block_attentions_0_proj_in.lora_down.weight', [4, 320]),
+      ('lora_unet_mid_block_attentions_0_proj_in.lora_up.weight', [320, 4]),
+      ('lora_unet_mid_block_attentions_0_proj_in.dora_scale', [320, 1]),
+    ]),
+    _locon: safetensorsHeader([
+      ('lora_unet_mid_block_resnets_0_conv1.lora_down.weight', [4, 320]),
+      ('lora_unet_mid_block_resnets_0_conv1.lora_up.weight', [320, 4]),
+      ('lora_unet_mid_block_resnets_0_conv1.lora_mid.weight', [4, 4]),
+    ]),
+    _fullDiff: safetensorsHeader([
+      ('lora_unet_mid_block_attentions_0_proj_in.lora_down.weight', [4, 320]),
+      ('lora_unet_mid_block_attentions_0_proj_in.lora_up.weight', [320, 4]),
+      ('lora_unet_mid_block_attentions_0_proj_out.diff', [320, 320]),
+    ]),
     _lcm: ImageModelHeaders.lora,
     _style: ImageModelHeaders.lora,
     _loha: safetensorsHeader([
