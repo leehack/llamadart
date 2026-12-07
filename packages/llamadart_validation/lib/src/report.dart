@@ -18,6 +18,7 @@ import 'scoring_evidence.dart';
 import 'session_clock_evidence.dart';
 import 'speculative_evidence.dart';
 import 'state_evidence.dart';
+import 'web_profile_evidence.dart';
 
 /// Validates the event journal and produces all report formats from one source.
 class ValidationReport {
@@ -355,6 +356,17 @@ class ValidationReport {
           'R' => 'Invalid LiteRT-LM routing case evidence: $id',
           _ => 'Invalid catalog 24 case evidence: $id',
         });
+      }
+      if (profile != null &&
+          profile.isWebPackProfile &&
+          event['status'] == 'PASS' &&
+          !validWebPackCaseEvidence(
+            id,
+            event,
+            profile,
+            web: (manifest['environment'] as Map?)?['web'] == true,
+          )) {
+        problems.add('Invalid Web pack case evidence: $id');
       }
       if (profile?.isEmbedding == true &&
           (manifest['environment'] as Map?)?['web'] == true &&

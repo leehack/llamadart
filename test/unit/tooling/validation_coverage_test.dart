@@ -134,12 +134,20 @@ void main() {
     expect(mapping['exemption'], isNull);
   });
 
-  test('tool-result image coverage distinguishes native profiles and Web', () {
+  test('tool-result image coverage binds native profiles and WebGPU', () {
     final data = registry();
     final tools = (data['packs'] as List).cast<Map>().singleWhere(
       (entry) => entry['id'] == 'tools',
     );
     expect(tools['cases'], contains('M01.tool_result_image'));
+    expect(
+      tools['profiles'],
+      containsAll([
+        'assets/profiles/qwen3vl-gguf-cpu.json',
+        'assets/profiles/qwen3vl-gguf-metal.json',
+        'assets/profiles/qwen3vl-gguf-webgpu.json',
+      ]),
+    );
     final mappings = (data['mappings'] as List).cast<Map>();
     Map mappingFor(String surface) => mappings.singleWhere(
       (entry) => (entry['surfaces'] as List).contains(surface),
@@ -152,13 +160,108 @@ void main() {
       (row) => row.id == 'tool-result-audio-smoke',
     );
     expect(capability['notes'], contains(audioRow.id));
-    final exemption =
-        mappingFor('matrix:Tool-result media')['exemption'] as Map;
-    expect(exemption['id'], 'web-tool-result-image-profile');
+    final media = mappingFor('matrix:Tool-result media');
+    expect(media['pack'], 'tools');
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'web-tool-result-image',
     );
-    expect(exemption['reason'], contains(row.id));
+    expect(media['notes'], contains(row.id));
+  });
+
+  test('LiteRT-LM Web history and tool rows bind the Web CPU profile', () {
+    final data = registry();
+    final packs = (data['packs'] as List).cast<Map>();
+    for (final id in ['history', 'tools']) {
+      expect(
+        packs.singleWhere((pack) => pack['id'] == id)['profiles'],
+        contains('assets/profiles/chat-litert-web-cpu.json'),
+        reason: id,
+      );
+    }
+    expect(
+      packFor('capability:LlamaEngineCapabilities.supportsMultiTurnChat'),
+      'history',
+    );
+    expect(packFor('matrix:Multi-turn ChatSession'), 'history');
+    expect(packFor('matrix:Tool calling'), 'tools');
+    final exemptions = {
+      for (final mapping in (data['mappings'] as List).cast<Map>())
+        if (mapping['exemption'] case final Map exemption)
+          exemption['id'] as String,
+    };
+    expect(
+      exemptions,
+      isNot(
+        anyOf(
+          contains('litert-web-text-history-profile'),
+          contains('litert-web-tool-calling-profile'),
+          contains('web-tool-result-image-profile'),
+        ),
+      ),
+    );
+  });
+
+  test('Web rows need a profile on their backend in the bound pack', () {
+    for (final (pack, profile, surface) in [
+      (
+        'history',
+        'assets/profiles/chat-litert-web-cpu.json',
+        'matrix:Multi-turn ChatSession',
+      ),
+      (
+        'history',
+        'assets/profiles/chat-litert-web-cpu.json',
+        'capability:LlamaEngineCapabilities.supportsMultiTurnChat',
+      ),
+      (
+        'tools',
+        'assets/profiles/chat-litert-web-cpu.json',
+        'matrix:Tool calling',
+      ),
+      (
+        'tools',
+        'assets/profiles/qwen3vl-gguf-webgpu.json',
+        'matrix:Tool-result media',
+      ),
+    ]) {
+      final data = registry();
+      final entry = (data['packs'] as List).cast<Map>().singleWhere(
+        (entry) => entry['id'] == pack,
+      );
+      entry['profiles'] = [
+        for (final listed in entry['profiles'] as List)
+          if (listed != profile) listed,
+      ];
+      expect(
+        coverageErrors(root, data, validationSurfaces(root)),
+        contains(startsWith(surface)),
+        reason: '$pack without $profile',
+      );
+    }
+    final data = registry();
+    final mapping = (data['mappings'] as List).cast<Map>().singleWhere(
+      (entry) => (entry['surfaces'] as List).contains('matrix:Tool calling'),
+    );
+    mapping['pack'] = 'history';
+    expect(
+      coverageErrors(root, data, validationSurfaces(root)),
+      contains('matrix:Tool calling needs a web_cpu profile in tools'),
+    );
+  });
+
+  test('a pack lists each profile once', () {
+    final data = registry();
+    final tools = (data['packs'] as List).cast<Map>().singleWhere(
+      (entry) => entry['id'] == 'tools',
+    );
+    tools['profiles'] = [
+      ...tools['profiles'] as List,
+      'assets/profiles/chat-litert-web-cpu.json',
+    ];
+    expect(
+      coverageErrors(root, data, validationSurfaces(root)),
+      contains('tools: duplicate profile'),
+    );
   });
 
   test('extended native samplers and DRY map to the locked CPU pack', () {

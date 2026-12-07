@@ -181,6 +181,20 @@ void main() {
             jsonHash(profile.effectiveConfig),
             'ac23acfcd1bf0dd301b7332e2aadb75dfe7fda177f7b19959efd98c51dc89409',
           );
+        } else if (profile.isWebPackProfile) {
+          final create =
+              profile.engineCreateCaseTimeout ?? const Duration(seconds: 60);
+          for (final id in profile.caseIds) {
+            final extended =
+                id == 'C01.load' ||
+                ValidationRunner.engineReloadCaseIds.contains(id);
+            expect(
+              runner.caseDeadline(id),
+              extended ? create : const Duration(seconds: 60),
+              reason: '${profile.id} $id',
+            );
+            expect(runner.caseDeadline(id, firstUse: true), create);
+          }
         } else {
           oldCount++;
           expect(
