@@ -57,7 +57,7 @@ To pick a runtime and device, see
 
 ```yaml
 dependencies:
-  llamadart: ^0.25.0
+  llamadart: ^0.26.0
 ```
 
 Requires Dart SDK `>=3.10.7`. Flutter apps need Flutter `>=3.38.6`, iOS `16.4`
@@ -119,10 +119,10 @@ Companions share the core's `MAJOR.MINOR`; see
 
 ```yaml
 dependencies:
-  llamadart: ^0.25.0
-  llamadart_llama_cpp_flutter: ^0.25.0 # GGUF / llama.cpp
-  llamadart_litert_lm_flutter: ^0.25.0 # Apple .litertlm / LiteRT-LM targets
-  llamadart_stable_diffusion_flutter: ^0.25.0 # Apple image generation, opt-in
+  llamadart: ^0.26.0
+  llamadart_llama_cpp_flutter: ^0.26.0 # GGUF / llama.cpp
+  llamadart_litert_lm_flutter: ^0.26.0 # Apple .litertlm / LiteRT-LM targets
+  llamadart_stable_diffusion_flutter: ^0.26.0 # Apple image generation, opt-in
 ```
 
 **Web.** Run `dart run llamadart:web_setup` once to add the bridge assets; see

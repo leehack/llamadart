@@ -1,5 +1,6 @@
-## Unreleased
+## 0.26.0
 
+- Require core `0.26.x`.
 - Add pub.dev metadata: a description that names the XCFramework, topics `gguf`, `ios` and `macos`, a documentation link and the docs-site homepage. Reorganize the README under headings.
 - Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.1.1-1`.
 
