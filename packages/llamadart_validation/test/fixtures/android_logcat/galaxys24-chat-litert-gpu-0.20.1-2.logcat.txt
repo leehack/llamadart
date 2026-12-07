@@ -1,0 +1,137 @@
+--------- beginning of main
+12-07 09:33:35.221 20360 20374 I TestRunner: run started: 1 tests
+12-07 09:33:35.995 20360 20360 I flutter : 00:00 +0: shared validation: chat-litert-gpu
+12-07 09:33:43.075 20360 20360 I flutter : [2026-12-07T09:33:43.074680] [INFO] Loading model: Qwen3-0.6B.litertlm
+12-07 09:33:43.193 20360 20360 I flutter : [2026-12-07T09:33:43.192872] [INFO] Model Qwen3-0.6B.litertlm loaded from /data/user/0/com.example.llamadart_chat_example/files/validation/models/c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108/20360/Qwen3-0.6B.litertlm; native engine creation is deferred until the first generation or tokenizer call
+12-07 09:33:43.282 20360 20453 W native  : W0000 00:00:1796664823.282444   20453 litert_lm_loader.cc:580] TFLite model type: tf_lite_vision_encoder not found for backend constraints. Skipping.
+12-07 09:33:43.282 20360 20453 W native  : W0000 00:00:1796664823.282947   20453 litert_lm_loader.cc:580] TFLite model type: tf_lite_audio_encoder_hw not found for backend constraints. Skipping.
+12-07 09:33:43.282 20360 20456 W native  : W0000 00:00:1796664823.282494   20456 litert_lm_loader.cc:441] Section not found: SP_Tokenizer (tf_lite_prefill_decode)
+12-07 09:33:43.283 20360 20453 W native  : W0000 00:00:1796664823.282963   20453 litert_lm_loader.cc:598] TFLite model type: tf_lite_vision_encoder not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:33:43.283 20360 20456 W native  : W0000 00:00:1796664823.283016   20456 litert_lm_loader.cc:441] Section not found: SP_Tokenizer
+12-07 09:33:43.283 20360 20456 W native  : W0000 00:00:1796664823.283046   20456 litert_lm_loader.cc:441] Section not found: HF_Tokenizer_Zlib (tf_lite_prefill_decode)
+12-07 09:33:43.283 20360 20453 W native  : W0000 00:00:1796664823.283021   20453 litert_lm_loader.cc:598] TFLite model type: tf_lite_audio_encoder_hw not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:33:43.307 20360 20453 I litert  : [environment.cc:36] Creating LiteRT environment with options
+12-07 09:33:43.307 20360 20453 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a8535e0, name=LiteRT GPU
+12-07 09:33:43.307 20360 20453 I litert  : [gpu_registry.cc:121] Statically linked GPU accelerator registered.
+12-07 09:33:43.307 20360 20453 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a84ffa0, name=CpuAccelerator
+12-07 09:33:43.307 20360 20453 I litert  : [cpu_registry.cc:75] XNNPACK CPU accelerator registered.
+12-07 09:33:43.308 20360 20453 W native  : W0000 00:00:1796664823.308039   20453 litert_lm_loader.cc:441] Section not found: ExecutorMetadataProto
+12-07 09:33:43.309 20360 20453 I litert  : [compiled_model.cc:1178] Flatbuffer model initialized directly from incoming litert model.
+12-07 09:33:43.317 20360 20453 I tflite  : Initialized TensorFlow Lite runtime.
+12-07 09:33:43.403 20360 20453 I native  : I0000 00:00:1796664823.403304   20453 delegate_opencl.cc:704] options->hint_waiting_for_completion: false
+12-07 09:33:43.403 20360 20453 I native  : I0000 00:00:1796664823.403478   20453 delegate_opencl.cc:706] options->kernel_batch_size: 0
+12-07 09:33:43.468 20360 20453 I litert  : [environment.cc:47] Adding options to the existing LiteRT environment
+12-07 09:33:43.468 20360 20453 I litert  : [gpu_environment.cc:318] Created OpenCL device from provided device id and platform id.
+12-07 09:33:43.468 20360 20453 I litert  : [gpu_environment.cc:281] OpenCL device: name=QUALCOMM Adreno(TM) 750, vendor=QUALCOMM, type=GPU
+12-07 09:33:43.468 20360 20453 I litert  : [gpu_environment.cc:412] Reusing provided EGL environment.
+12-07 09:33:43.468 20360 20453 I litert  : [gpu_environment.h:174] Created LiteRT GpuEnvironment.
+12-07 09:33:43.468 20360 20453 I litert  : [environment.cc:47] Adding options to the existing LiteRT environment
+12-07 09:33:45.971 20360 20453 I native  : I0000 00:00:1796664825.971811   20453 delegate_kernel.cc:362] Total 113 external tensors are used for delegate inputs and outputs
+12-07 09:33:45.971 20360 20453 I native  : I0000 00:00:1796664825.971933   20453 delegate_kernel.cc:1038] Initializing OpenCL-based API from serialized data.
+12-07 09:33:46.658 20360 20453 I native  : I0000 00:00:1796664826.658098   20453 delegate_kernel.cc:362] Total 112 external tensors are used for delegate inputs and outputs
+12-07 09:33:46.658 20360 20453 I native  : I0000 00:00:1796664826.658228   20453 delegate_kernel.cc:1038] Initializing OpenCL-based API from serialized data.
+12-07 09:33:47.385 20360 20453 W native  : W0000 00:00:1796664827.385147   20453 litert_lm_loader.cc:441] Section not found: ExecutorMetadataProto
+12-07 09:33:49.385 20360 20453 I litert  : [environment.cc:36] Creating LiteRT environment with options
+12-07 09:33:49.385 20360 20453 W litert  : [npu_registry.cc:34] NPU accelerator could not be loaded and registered: kLiteRtStatusErrorNotFound.
+12-07 09:33:49.385 20360 20453 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a8561a0, name=LiteRT GPU
+12-07 09:33:49.385 20360 20453 I litert  : [gpu_registry.cc:121] Statically linked GPU accelerator registered.
+12-07 09:33:49.385 20360 20453 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a86d660, name=CpuAccelerator
+12-07 09:33:49.385 20360 20453 I litert  : [cpu_registry.cc:75] XNNPACK CPU accelerator registered.
+12-07 09:33:49.385 20360 20453 W native  : W0000 00:00:1796664829.385547   20453 litert_lm_loader.cc:580] TFLite model type: tf_lite_vision_encoder not found for backend constraints. Skipping.
+12-07 09:33:49.385 20360 20453 W native  : W0000 00:00:1796664829.385589   20453 litert_lm_loader.cc:580] TFLite model type: tf_lite_audio_encoder_hw not found for backend constraints. Skipping.
+12-07 09:33:49.385 20360 20453 W native  : W0000 00:00:1796664829.385595   20453 litert_lm_loader.cc:598] TFLite model type: tf_lite_vision_encoder not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:33:49.385 20360 20453 W native  : W0000 00:00:1796664829.385601   20453 litert_lm_loader.cc:598] TFLite model type: tf_lite_audio_encoder_hw not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:33:50.565 20360 20475 I native  : I0000 00:00:1796664830.564982   20475 llm_litert_compiled_model_executor.cc:1979] Sampler handles decode input: true (can_handle_input=true, decode_takes_tokens=true, speculative_decoding_off=true, local_mask_ok=true)
+12-07 09:33:50.565 20360 20475 I native  : I0000 00:00:1796664830.565122   20475 llm_litert_compiled_model_executor.cc:1985] Sampler will handle decode input tensors.
+12-07 09:33:50.626 20360 20475 I tflite  : Loaded OpenCL library with dlopen.
+12-07 09:34:35.300 20360 20360 I flutter : [2026-12-07T09:34:35.300441] [INFO] Unloading model...
+12-07 09:34:35.800 20360 20474 I litert  : [accelerator_registry.cc:43] DestroyAccelerator: ptr=0xb40000756a84ffa0, name=CpuAccelerator
+12-07 09:34:35.800 20360 20474 I litert  : [accelerator_registry.cc:43] DestroyAccelerator: ptr=0xb40000756a8535e0, name=LiteRT GPU
+12-07 09:34:35.843 20360 20360 I flutter : [2026-12-07T09:34:35.843610] [INFO] Model unloaded.
+12-07 09:34:35.857 20360 20360 I flutter : [2026-12-07T09:34:35.857411] [INFO] Loading model: Qwen3-0.6B.litertlm
+12-07 09:34:35.875 20360 20360 I flutter : [2026-12-07T09:34:35.875151] [INFO] Model Qwen3-0.6B.litertlm loaded from /data/user/0/com.example.llamadart_chat_example/files/validation/models/c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108/20360/Qwen3-0.6B.litertlm; native engine creation is deferred until the first generation or tokenizer call
+12-07 09:34:35.886 20360 20474 W native  : W0000 00:00:1796664875.886106   20474 litert_lm_loader.cc:580] TFLite model type: tf_lite_vision_encoder not found for backend constraints. Skipping.
+12-07 09:34:35.886 20360 20577 W native  : W0000 00:00:1796664875.886165   20577 litert_lm_loader.cc:441] Section not found: SP_Tokenizer (tf_lite_prefill_decode)
+12-07 09:34:35.886 20360 20474 W native  : W0000 00:00:1796664875.886187   20474 litert_lm_loader.cc:580] TFLite model type: tf_lite_audio_encoder_hw not found for backend constraints. Skipping.
+12-07 09:34:35.886 20360 20577 W native  : W0000 00:00:1796664875.886361   20577 litert_lm_loader.cc:441] Section not found: SP_Tokenizer
+12-07 09:34:35.886 20360 20474 W native  : W0000 00:00:1796664875.886460   20474 litert_lm_loader.cc:598] TFLite model type: tf_lite_vision_encoder not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:35.886 20360 20474 W native  : W0000 00:00:1796664875.886501   20474 litert_lm_loader.cc:598] TFLite model type: tf_lite_audio_encoder_hw not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:35.886 20360 20577 W native  : W0000 00:00:1796664875.886502   20577 litert_lm_loader.cc:441] Section not found: HF_Tokenizer_Zlib (tf_lite_prefill_decode)
+12-07 09:34:35.955 20360 20474 I litert  : [environment.cc:36] Creating LiteRT environment with options
+12-07 09:34:35.955 20360 20474 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a856360, name=LiteRT GPU
+12-07 09:34:35.955 20360 20474 I litert  : [gpu_registry.cc:121] Statically linked GPU accelerator registered.
+12-07 09:34:35.955 20360 20474 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a84ee90, name=CpuAccelerator
+12-07 09:34:35.955 20360 20474 I litert  : [cpu_registry.cc:75] XNNPACK CPU accelerator registered.
+12-07 09:34:35.955 20360 20474 W native  : W0000 00:00:1796664875.955763   20474 litert_lm_loader.cc:441] Section not found: ExecutorMetadataProto
+12-07 09:34:35.955 20360 20474 I litert  : [compiled_model.cc:1178] Flatbuffer model initialized directly from incoming litert model.
+12-07 09:34:35.972 20360 20474 I native  : I0000 00:00:1796664875.972246   20474 delegate_opencl.cc:704] options->hint_waiting_for_completion: false
+12-07 09:34:35.972 20360 20474 I native  : I0000 00:00:1796664875.972356   20474 delegate_opencl.cc:706] options->kernel_batch_size: 0
+12-07 09:34:35.979 20360 20474 I litert  : [environment.cc:47] Adding options to the existing LiteRT environment
+12-07 09:34:35.979 20360 20474 I litert  : [gpu_environment.cc:318] Created OpenCL device from provided device id and platform id.
+12-07 09:34:35.979 20360 20474 I litert  : [gpu_environment.cc:281] OpenCL device: name=QUALCOMM Adreno(TM) 750, vendor=QUALCOMM, type=GPU
+12-07 09:34:35.980 20360 20474 I litert  : [gpu_environment.cc:412] Reusing provided EGL environment.
+12-07 09:34:35.980 20360 20474 I litert  : [gpu_environment.h:174] Created LiteRT GpuEnvironment.
+12-07 09:34:35.980 20360 20474 I litert  : [environment.cc:47] Adding options to the existing LiteRT environment
+12-07 09:34:38.072 20360 20474 I native  : I0000 00:00:1796664878.072434   20474 delegate_kernel.cc:362] Total 113 external tensors are used for delegate inputs and outputs
+12-07 09:34:38.072 20360 20474 I native  : I0000 00:00:1796664878.072592   20474 delegate_kernel.cc:1038] Initializing OpenCL-based API from serialized data.
+12-07 09:34:38.139 20360 20474 I native  : I0000 00:00:1796664878.139835   20474 delegate_kernel.cc:925] Initialized InferenceContext from serialized data.
+12-07 09:34:38.193 20360 20474 I native  : I0000 00:00:1796664878.193345   20474 delegate_kernel.cc:362] Total 112 external tensors are used for delegate inputs and outputs
+12-07 09:34:38.193 20360 20474 I native  : I0000 00:00:1796664878.193431   20474 delegate_kernel.cc:1038] Initializing OpenCL-based API from serialized data.
+12-07 09:34:38.304 20360 20474 I native  : I0000 00:00:1796664878.303976   20474 delegate_kernel.cc:925] Initialized InferenceContext from serialized data.
+12-07 09:34:38.332 20360 20474 W native  : W0000 00:00:1796664878.332444   20474 litert_lm_loader.cc:441] Section not found: ExecutorMetadataProto
+12-07 09:34:39.379 20360 20474 W native  : W0000 00:00:1796664879.379656   20474 litert_lm_loader.cc:580] TFLite model type: tf_lite_vision_encoder not found for backend constraints. Skipping.
+12-07 09:34:39.379 20360 20474 W native  : W0000 00:00:1796664879.379792   20474 litert_lm_loader.cc:580] TFLite model type: tf_lite_audio_encoder_hw not found for backend constraints. Skipping.
+12-07 09:34:39.379 20360 20474 W native  : W0000 00:00:1796664879.379800   20474 litert_lm_loader.cc:598] TFLite model type: tf_lite_vision_encoder not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:39.379 20360 20474 W native  : W0000 00:00:1796664879.379806   20474 litert_lm_loader.cc:598] TFLite model type: tf_lite_audio_encoder_hw not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:40.487 20360 20580 I native  : I0000 00:00:1796664880.487354   20580 llm_litert_compiled_model_executor.cc:1979] Sampler handles decode input: true (can_handle_input=true, decode_takes_tokens=true, speculative_decoding_off=true, local_mask_ok=true)
+12-07 09:34:40.487 20360 20580 I native  : I0000 00:00:1796664880.487440   20580 llm_litert_compiled_model_executor.cc:1985] Sampler will handle decode input tensors.
+12-07 09:34:41.929 20360 20360 I flutter : [2026-12-07T09:34:41.929424] [INFO] Unloading model...
+12-07 09:34:42.413 20360 20474 I litert  : [accelerator_registry.cc:43] DestroyAccelerator: ptr=0xb40000756a84ee90, name=CpuAccelerator
+12-07 09:34:42.413 20360 20474 I litert  : [accelerator_registry.cc:43] DestroyAccelerator: ptr=0xb40000756a856360, name=LiteRT GPU
+12-07 09:34:42.452 20360 20360 I flutter : [2026-12-07T09:34:42.452115] [INFO] Model unloaded.
+12-07 09:34:42.472 20360 20360 I flutter : [2026-12-07T09:34:42.472808] [INFO] Loading model: Qwen3-0.6B.litertlm
+12-07 09:34:42.475 20360 20360 I flutter : [2026-12-07T09:34:42.475724] [INFO] Model Qwen3-0.6B.litertlm loaded from /data/user/0/com.example.llamadart_chat_example/files/validation/models/c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108/20360/Qwen3-0.6B.litertlm; native engine creation is deferred until the first generation or tokenizer call
+12-07 09:34:42.492 20360 20584 W native  : W0000 00:00:1796664882.492623   20584 litert_lm_loader.cc:580] TFLite model type: tf_lite_vision_encoder not found for backend constraints. Skipping.
+12-07 09:34:42.492 20360 20586 W native  : W0000 00:00:1796664882.492695   20586 litert_lm_loader.cc:441] Section not found: SP_Tokenizer (tf_lite_prefill_decode)
+12-07 09:34:42.492 20360 20584 W native  : W0000 00:00:1796664882.492723   20584 litert_lm_loader.cc:580] TFLite model type: tf_lite_audio_encoder_hw not found for backend constraints. Skipping.
+12-07 09:34:42.492 20360 20586 W native  : W0000 00:00:1796664882.492782   20586 litert_lm_loader.cc:441] Section not found: SP_Tokenizer
+12-07 09:34:42.492 20360 20586 W native  : W0000 00:00:1796664882.492854   20586 litert_lm_loader.cc:441] Section not found: HF_Tokenizer_Zlib (tf_lite_prefill_decode)
+12-07 09:34:42.492 20360 20584 W native  : W0000 00:00:1796664882.492820   20584 litert_lm_loader.cc:598] TFLite model type: tf_lite_vision_encoder not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:42.492 20360 20584 W native  : W0000 00:00:1796664882.492894   20584 litert_lm_loader.cc:598] TFLite model type: tf_lite_audio_encoder_hw not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:42.505 20360 20584 I litert  : [environment.cc:36] Creating LiteRT environment with options
+12-07 09:34:42.505 20360 20584 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a832100, name=LiteRT GPU
+12-07 09:34:42.505 20360 20584 I litert  : [gpu_registry.cc:121] Statically linked GPU accelerator registered.
+12-07 09:34:42.505 20360 20584 I litert  : [accelerator_registry.cc:54] RegisterAccelerator: ptr=0xb40000756a831ed0, name=CpuAccelerator
+12-07 09:34:42.505 20360 20584 I litert  : [cpu_registry.cc:75] XNNPACK CPU accelerator registered.
+12-07 09:34:42.505 20360 20584 W native  : W0000 00:00:1796664882.505732   20584 litert_lm_loader.cc:441] Section not found: ExecutorMetadataProto
+12-07 09:34:42.505 20360 20584 I litert  : [compiled_model.cc:1178] Flatbuffer model initialized directly from incoming litert model.
+12-07 09:34:42.515 20360 20584 I native  : I0000 00:00:1796664882.515814   20584 delegate_opencl.cc:704] options->hint_waiting_for_completion: false
+12-07 09:34:42.515 20360 20584 I native  : I0000 00:00:1796664882.515908   20584 delegate_opencl.cc:706] options->kernel_batch_size: 0
+12-07 09:34:42.532 20360 20584 I litert  : [environment.cc:47] Adding options to the existing LiteRT environment
+12-07 09:34:42.532 20360 20584 I litert  : [gpu_environment.cc:318] Created OpenCL device from provided device id and platform id.
+12-07 09:34:42.532 20360 20584 I litert  : [gpu_environment.cc:281] OpenCL device: name=QUALCOMM Adreno(TM) 750, vendor=QUALCOMM, type=GPU
+12-07 09:34:42.532 20360 20584 I litert  : [gpu_environment.cc:412] Reusing provided EGL environment.
+12-07 09:34:42.532 20360 20584 I litert  : [gpu_environment.h:174] Created LiteRT GpuEnvironment.
+12-07 09:34:42.532 20360 20584 I litert  : [environment.cc:47] Adding options to the existing LiteRT environment
+12-07 09:34:44.671 20360 20584 I native  : I0000 00:00:1796664884.671795   20584 delegate_kernel.cc:362] Total 113 external tensors are used for delegate inputs and outputs
+12-07 09:34:44.671 20360 20584 I native  : I0000 00:00:1796664884.671969   20584 delegate_kernel.cc:1038] Initializing OpenCL-based API from serialized data.
+12-07 09:34:44.721 20360 20584 I native  : I0000 00:00:1796664884.721720   20584 delegate_kernel.cc:925] Initialized InferenceContext from serialized data.
+12-07 09:34:44.780 20360 20584 I native  : I0000 00:00:1796664884.780048   20584 delegate_kernel.cc:362] Total 112 external tensors are used for delegate inputs and outputs
+12-07 09:34:44.780 20360 20584 I native  : I0000 00:00:1796664884.780136   20584 delegate_kernel.cc:1038] Initializing OpenCL-based API from serialized data.
+12-07 09:34:44.850 20360 20584 I native  : I0000 00:00:1796664884.850517   20584 delegate_kernel.cc:925] Initialized InferenceContext from serialized data.
+12-07 09:34:44.878 20360 20584 W native  : W0000 00:00:1796664884.878590   20584 litert_lm_loader.cc:441] Section not found: ExecutorMetadataProto
+12-07 09:34:45.446 20360 20584 W native  : W0000 00:00:1796664885.446394   20584 litert_lm_loader.cc:580] TFLite model type: tf_lite_vision_encoder not found for backend constraints. Skipping.
+12-07 09:34:45.446 20360 20584 W native  : W0000 00:00:1796664885.446450   20584 litert_lm_loader.cc:580] TFLite model type: tf_lite_audio_encoder_hw not found for backend constraints. Skipping.
+12-07 09:34:45.446 20360 20584 W native  : W0000 00:00:1796664885.446457   20584 litert_lm_loader.cc:598] TFLite model type: tf_lite_vision_encoder not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:45.446 20360 20584 W native  : W0000 00:00:1796664885.446463   20584 litert_lm_loader.cc:598] TFLite model type: tf_lite_audio_encoder_hw not found for prefer activation type. Use system's default backend activation type. System's default activation type for Text decoder is fp16. Vision encoder and audio encoder default is fp32.
+12-07 09:34:46.543 20360 20589 I native  : I0000 00:00:1796664886.543438   20589 llm_litert_compiled_model_executor.cc:1979] Sampler handles decode input: true (can_handle_input=true, decode_takes_tokens=true, speculative_decoding_off=true, local_mask_ok=true)
+12-07 09:34:46.543 20360 20589 I native  : I0000 00:00:1796664886.543508   20589 llm_litert_compiled_model_executor.cc:1985] Sampler will handle decode input tensors.
+12-07 09:34:57.549 20360 20360 I flutter : [2026-12-07T09:34:57.549604] [INFO] Unloading model...
+12-07 09:34:58.025 20360 20474 I litert  : [accelerator_registry.cc:43] DestroyAccelerator: ptr=0xb40000756a831ed0, name=CpuAccelerator
+12-07 09:34:58.025 20360 20474 I litert  : [accelerator_registry.cc:43] DestroyAccelerator: ptr=0xb40000756a832100, name=LiteRT GPU
+12-07 09:34:58.059 20360 20360 I flutter : [2026-12-07T09:34:58.059491] [INFO] Model unloaded.
+12-07 09:34:58.254 20360 20360 I flutter : 01:22 +1: (tearDownAll)
+12-07 09:34:58.284 20360 20374 I TestRunner: started: shared validation: chat-litert-gpu(com.example.llamadart_chat_example.MainActivityTest)
+12-07 09:34:58.285 20360 20360 I flutter : 01:22 +2: All tests passed!
+12-07 09:34:58.505 20360 20374 I TestRunner: finished: shared validation: chat-litert-gpu(com.example.llamadart_chat_example.MainActivityTest)
+12-07 09:34:58.510 20360 20374 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
