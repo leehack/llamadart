@@ -103,8 +103,9 @@ dart run tool/testing/run_local_e2e.dart --list
 dart run tool/testing/test_matrix.dart --list
 ```
 
-Keep public behavior, examples, README, website docs, support matrices, and
-changelog entries aligned. For non-trivial PRs, record the relevant testing
+Keep public behavior, examples, website docs, support matrices, and changelog
+entries aligned; the root README changes only as described in
+[Package READMEs](#package-readmes). For non-trivial PRs, record the relevant testing
 matrix rows and exact validation evidence in the PR body.
 
 ## Docs site
@@ -179,6 +180,46 @@ How changes reach GitHub Pages:
   `main` builds and deploys the current default branch to GitHub Pages,
   publishing `/docs/next/...` from `website/docs/` alongside existing
   snapshots.
+
+## Package READMEs
+
+The root `README.md` is the pub.dev landing page and the landing page of the
+API reference. It answers what llamadart is, what it can do, where it runs and
+how to start, then links here. Reference detail (options, model families,
+qualification results, platform caveats, troubleshooting) lives on this site.
+
+- A capability or platform change updates the guides, the
+  [support matrix](../platforms/support-matrix), examples and the PR
+  changelog. It edits `README.md` only when a row of the README's feature or
+  platform table, an install snippet or a runtime pin changes.
+- The README stays under 12 KiB and keeps a fixed list of `##` sections.
+  Raising the budget or changing the sections is a deliberate change in its
+  own reviewed PR.
+- Release tooling pins the install snippets, the bundled-runtimes table, the
+  LiteRT-LM source sentence, the build-hook override sentence and the native
+  tag-grammar phrases. Pin syncs rewrite them; do not reword them by hand.
+- A published README never changes. Link docs pages without a fragment where
+  you can, because every anchor a published README links to must keep working
+  (see "Published README compatibility" in the
+  [release workflow](release-workflow#published-readme-compatibility)).
+
+pub.dev renders GitHub-flavoured Markdown with sanitized HTML:
+
+- Tables, `<img>` with `width`, and `<p align="center">` render. Mermaid
+  fences, admonitions and GitHub alert blocks (`> [!NOTE]`) do not.
+- Links and images use absolute `https` URLs. Relative links resolve against
+  the repository and break for paths `.pubignore` leaves out of the archive.
+- README images load from GitHub's `main` branch, not from the package.
+  Put them under `website/web/img/readme/` and link
+  `https://raw.githubusercontent.com/leehack/llamadart/main/website/web/img/readme/<name>`.
+  Never rename or delete a file there: published READMEs point at it.
+- Use SVG on a solid light background with system fonts, so it reads in light
+  and dark themes, and check it at phone width.
+
+Docs diagrams show one idea each, with about 12 nodes at most. Put a
+one-sentence summary directly above each Mermaid diagram, because it renders
+client-side and a reader without JavaScript sees the source. Diagrams add to
+the prose; they do not replace it.
 
 ## Analytics and SEO maintenance
 

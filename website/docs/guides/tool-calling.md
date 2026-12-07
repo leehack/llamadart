@@ -570,9 +570,9 @@ every deferred tool
 with every request: the template throws `LlamaInferenceException` for a
 reference to a tool the request does not declare. The model can call a
 deferred tool before it is revealed, because the grammar and parser take
-every request tool, as in llama-server. With `ToolChoice.none`, a request
-whose history holds references still passes the tools to the template, so the
-references render, with no grammar. A request with deferred tools selects a
+every request tool, as in llama-server. Under `ToolChoice.none`, the
+template still gets every tool, so the listed tools and the references
+render, with no grammar. A request with deferred tools selects a
 GGUF's `tokenizer.chat_template.tool_use` under every `ToolChoice`, as
 llama.cpp does.
 
@@ -603,11 +603,10 @@ llama.cpp's `generate` applies no template and ignores references among its
 
 On every Qwen XML template, LFM3 included, a `ToolDefinition.fromJsonSchema`
 tool throws `LlamaUnsupportedException` at render under `ToolChoice.auto` and
-`required`. Under `ToolChoice.none` it renders with no grammar and its
-declaration left out of the prompt, unless a tool result in the history holds
-references: the template then gets every request tool, as described above,
-so it lists the tool, or, when it is deferred and referenced, writes its
-definition in that tool turn. The factory already rejects schemas using `$defs`,
+`required`. Under `ToolChoice.none` it renders with no grammar, and the
+template gets every request tool, as in llama-server: it lists the tool, or,
+when it is deferred and referenced, writes its definition in that tool turn.
+The factory already rejects schemas using `$defs`,
 `pattern`, numeric bounds, `oneOf` or `allOf`. llama-server built a grammar for
 all 15 schema shapes tested in `auto` and `required`, but not for every valid
 schema: it returned HTTP 500 for a tuple using `prefixItems` with `items:
@@ -755,7 +754,10 @@ Inkling and throws `LlamaUnsupportedException`.
 
 ## Tool choice semantics
 
-- `ToolChoice.none`: disable tool calls for that request.
+- `ToolChoice.none`: disable tool calls for that request. Qwen XML templates
+  (Qwen3-Coder, Qwen3.5/3.6, LFM3) still list the request's tools in the
+  prompt, with no grammar, as llama-server does; most other formats leave them
+  out.
 - `ToolChoice.auto`: model decides whether to call tools.
 - `ToolChoice.required`: model must emit tool calls. Where the format lets a
   thought or text precede them (Qwen3-Coder XML, Ling 3.0, Hermes after a

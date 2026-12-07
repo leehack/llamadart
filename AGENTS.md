@@ -118,8 +118,11 @@ dart test -p chrome --exclude-tags local-only
   shared runner's, so decoding can be tens of times slower. Tests of the
   default path keep it and inject `availableCores`
   (`llama_cpp_service_default_threads_test.dart`).
-- A public capability or platform-support change updates README, website
-  docs/support matrix, examples and the PR changelog section in the same PR.
+- A public capability or platform-support change updates the website docs,
+  support matrix, examples and the PR changelog section in the same PR.
+  `README.md` is the pub.dev landing page: change it only when a row of its
+  feature or platform table, an install snippet or a runtime pin changes
+  (`website/docs/maintainers/docs-site.md`, "Package READMEs").
 - Map public capability changes to a validation pack or a reasoned, issue-linked
   exemption in `packages/llamadart_validation/assets/capability_coverage.json`.
   Run `dart test -p vm test/unit/tooling/validation_coverage_test.dart`;

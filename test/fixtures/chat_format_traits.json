@@ -364,6 +364,7 @@
       "disabledByResponseSchema": false,
       "requiredKeepsLazyGrammar": false,
       "routesThroughGeneric": false,
+      "rendersDisabledToolDefinitions": true,
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false

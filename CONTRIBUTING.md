@@ -308,8 +308,11 @@ Every non-trivial pull request should explain:
 - **Unsupported paths**: combinations that are intentionally unavailable must
   fail loudly with clear errors, disabled UI, or documented fallback behavior.
   They must not appear to succeed silently.
-- **Docs and release notes**: README, website docs, examples, support matrices,
-  and the PR changelog section are updated when public behavior changes.
+- **Docs and release notes**: website docs, examples, support matrices, and
+  the PR changelog section are updated when public behavior changes. The root
+  `README.md` is the pub.dev landing page; change it only when a row of its
+  feature or platform table, an install snippet or a runtime pin changes (see
+  "Package READMEs" in `website/docs/maintainers/docs-site.md`).
 - **Regression coverage**: tests cover the original issue and important
   negative/version-skew paths where applicable.
 - **Security/privacy**: logs, errors, cache keys, metadata, and snapshots must
