@@ -24,6 +24,10 @@ const _readmes = <String, ({int bytes, List<String> sections})>{
       'License',
     ],
   ),
+  '../example/README.md': (
+    bytes: 8 * 1024,
+    sections: ['Runnable examples', 'More', 'License'],
+  ),
 };
 
 final _fence = RegExp(r'(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\2(?=\n|$)');
