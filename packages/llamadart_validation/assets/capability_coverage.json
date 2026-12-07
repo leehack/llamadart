@@ -1002,6 +1002,16 @@
     },
     {
       "surfaces": [
+        "matrix:Deferred tools (deferLoading, toolReferences)"
+      ],
+      "exemption": {
+        "id": "lfm3-deferred-tools",
+        "issue": "https://github.com/leehack/llamadart/issues/2694",
+        "reason": "Upstream fixtures from llama.cpp 1579b025 pin LFM3 prompts, template raises, grammar verdicts and parsed calls for deferred tools and tool references, and the local-only LLAMADART_LFM3_MODEL test matches llama-server prompts and greedy replies on LFM3-1.7B Q4_K_M. Template-gate, native-chat and LiteRT-LM refusal tests run on VM and Chrome. No validation-pack profile encodes multi-turn tool discovery, and LFM3-1.7B does not call a revealed tool at temperature 0 on llama-server either, so a pack would measure the model rather than the feature."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Incomplete tool diagnostics"
       ],
       "exemption": {

@@ -55,12 +55,23 @@ class ToolDefinition {
   /// the tool itself.
   final ToolHandler? handler;
 
+  /// Whether the prompt leaves the tool out until a tool result names it in
+  /// `LlamaToolResultContent.toolReferences`.
+  ///
+  /// The model can still call a deferred tool: the tool-call grammar and
+  /// parser take every request tool, as llama.cpp's do. Only chat templates
+  /// that render deferred tools take one, such as LFM3's; others, and
+  /// runtimes that apply their own template such as LiteRT-LM, throw
+  /// `LlamaUnsupportedException`. [toJson] writes it as `defer_loading`.
+  final bool deferLoading;
+
   /// Creates a new [ToolDefinition].
   const ToolDefinition({
     required this.name,
     required this.description,
     required this.parameters,
     this.handler,
+    this.deferLoading = false,
   });
 
   /// Creates a tool with an owned JSON Schema rather than parameter helpers.
@@ -86,11 +97,13 @@ class ToolDefinition {
     required String description,
     required Map<String, dynamic> schema,
     ToolHandler? handler,
+    bool deferLoading = false,
   }) => _JsonSchemaToolDefinition(
     name: name,
     description: description,
     schema: copyToolInputSchema(schema),
     handler: handler,
+    deferLoading: deferLoading,
   );
 
   /// Converts the tool's parameters to a JSON Schema object.
@@ -114,7 +127,8 @@ class ToolDefinition {
     };
   }
 
-  /// Converts the tool definition to an OpenAI-compatible JSON object.
+  /// Converts the tool definition to an OpenAI-compatible JSON object, with
+  /// `defer_loading: true` in `function` when [deferLoading] is set.
   Map<String, dynamic> toJson() {
     return {
       'type': 'function',
@@ -122,6 +136,7 @@ class ToolDefinition {
         'name': name,
         'description': description,
         'parameters': toJsonSchema(),
+        if (deferLoading) 'defer_loading': true,
       },
     };
   }
@@ -154,6 +169,7 @@ final class _JsonSchemaToolDefinition extends ToolDefinition {
     required super.description,
     required Map<String, dynamic> schema,
     super.handler,
+    super.deferLoading,
   }) : _schema = schema,
        super(parameters: const []);
   final Map<String, dynamic> _schema;

@@ -13,6 +13,7 @@ import '../models/chat/completion_chunk.dart';
 import '../models/chat/chat_role.dart';
 import '../models/chat/completion.dart';
 import '../models/chat/content_part.dart';
+import '../models/chat/tool_result_parts.dart';
 import '../models/inference/generation_params.dart';
 import '../models/inference/structured_output.dart';
 import '../models/inference/tool_choice.dart';
@@ -200,6 +201,13 @@ class ChatSession {
         TemplateTimeChatSession(:final templateNow) => templateNow,
         _ => null,
       };
+      // Before the backend requests that prepare the turn.
+      rejectDeferredToolsOnRuntime(
+        _engine.runtime,
+        tools,
+        _history,
+        parts: parts,
+      );
       if (_engine.backend is BackendJsonSchemaChatGeneration &&
           !ChatCompletionRequestPlanner.supportsGrammarConstraints(
             _engine.backend,

@@ -12,6 +12,22 @@ Map<String, dynamic> buildChatPrimitiveSchemas() {
       },
       'additionalProperties': true,
     },
+    'ToolReferencePart': <String, dynamic>{
+      'type': 'object',
+      'description':
+          'Reveals a `defer_loading` tool of the request to the model. Only '
+          'in the `content` array of a `role: "tool"` message, after any '
+          '`text` parts.',
+      'required': <String>['type', 'name'],
+      'properties': <String, dynamic>{
+        'type': <String, dynamic>{
+          'type': 'string',
+          'enum': <String>['tool_reference'],
+        },
+        'name': <String, dynamic>{'type': 'string', 'minLength': 1},
+      },
+      'additionalProperties': true,
+    },
     'ToolCallFunction': <String, dynamic>{
       'type': 'object',
       'required': <String>['name', 'arguments'],
@@ -61,7 +77,14 @@ Map<String, dynamic> buildChatPrimitiveSchemas() {
             <String, dynamic>{
               'type': 'array',
               'items': <String, dynamic>{
-                r'$ref': '#/components/schemas/ChatContentPart',
+                'oneOf': <dynamic>[
+                  <String, dynamic>{
+                    r'$ref': '#/components/schemas/ChatContentPart',
+                  },
+                  <String, dynamic>{
+                    r'$ref': '#/components/schemas/ToolReferencePart',
+                  },
+                ],
               },
             },
             <String, dynamic>{'type': 'null'},
@@ -118,6 +141,12 @@ Map<String, dynamic> buildChatPrimitiveSchemas() {
           'type': 'string',
           'enum': <String>['function'],
         },
+        'defer_loading': <String, dynamic>{
+          'type': 'boolean',
+          'description':
+              'Read when `function.defer_loading` is absent, as llama-server '
+              'does.',
+        },
         'function': <String, dynamic>{
           'type': 'object',
           'required': <String>['name'],
@@ -125,6 +154,12 @@ Map<String, dynamic> buildChatPrimitiveSchemas() {
             'name': <String, dynamic>{'type': 'string'},
             'description': <String, dynamic>{'type': 'string'},
             'parameters': <String, dynamic>{'type': 'object'},
+            'defer_loading': <String, dynamic>{
+              'type': 'boolean',
+              'description':
+                  'Leaves the tool out of the prompt until a tool message '
+                  'names it in a `tool_reference` part.',
+            },
           },
           'additionalProperties': true,
         },

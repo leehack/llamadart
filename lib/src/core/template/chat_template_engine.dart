@@ -163,8 +163,11 @@ class ChatTemplateEngine {
     var templateName =
         metadata[internalTemplateSourceNameMetadataKey] ?? 'templateSource';
 
+    // llama.cpp selects the tool_use variant for any request with tools; a
+    // request with deferred tools needs it even under ToolChoice.none.
+    final deferredTools = usesDeferredTools(tools, messages);
     if (!plainTemplate &&
-        allowToolCalls &&
+        (allowToolCalls || (hasTools && deferredTools)) &&
         metadata.containsKey('tokenizer.chat_template.tool_use')) {
       metadataTemplate = metadata['tokenizer.chat_template.tool_use'];
       templateName = "the model's tokenizer.chat_template.tool_use";
@@ -252,11 +255,29 @@ class ChatTemplateEngine {
     }
 
     final handler = handlerFor(effectiveFormat);
+    final hasToolReferences = carriesToolReferences(messages);
+    if (!plainTemplate &&
+        deferredTools &&
+        !(effectiveTemplate != null &&
+            handler is Qwen3CoderXmlHandler &&
+            handler.rendersDeferredTools(effectiveTemplate, metadata))) {
+      throw LlamaUnsupportedException(
+        'Deferred tools (ToolDefinition.deferLoading and '
+        'LlamaToolResultContent.toolReferences) are not supported by the '
+        'chat template from $templateName ($effectiveFormat). They need a '
+        'Qwen XML template that renders defer_loading tools and '
+        'tool_reference parts, such as LFM3.',
+      );
+    }
+    // A replayed tool reference needs the tool definitions even when calls
+    // are off, as llama.cpp passes them to the template under
+    // `tool_choice: none`.
     final templateTools =
         toolChoice == ToolChoice.none &&
-            chatFormatRegistration(
-              effectiveFormat,
-            ).traits.rendersDisabledToolDefinitions
+            (hasToolReferences ||
+                chatFormatRegistration(
+                  effectiveFormat,
+                ).traits.rendersDisabledToolDefinitions)
         ? tools
         : effectiveTools;
     final liteRtLmToolParts =

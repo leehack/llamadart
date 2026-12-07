@@ -244,7 +244,7 @@ class LlamaChatMessage {
       {
         'tool_call_id': result.id,
         'name': result.name,
-        'content': result.content.isEmpty
+        'content': result.content.isEmpty && result.toolReferences.isEmpty
             ? result.result
             : toolResultContentJson(result),
       };

@@ -5,8 +5,10 @@ import '../../grammar/json_schema_converter.dart';
 import '../../models/chat/chat_message.dart';
 import '../../models/chat/chat_role.dart';
 import '../../models/chat/chat_template_result.dart';
+import '../../models/chat/content_part.dart';
 import '../../models/inference/tool_choice.dart';
 import '../../models/tools/tool_definition.dart';
+import '../../models/tools/tool_param.dart';
 import '../chat_format.dart';
 import '../chat_parse_result.dart';
 import '../chat_template_handler.dart';
@@ -74,6 +76,9 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
     final parallelToolCalls =
         metadata[internalParallelToolCallsMetadataKey] == 'true';
     final toolChoiceRequired = toolChoice == ToolChoice.required.name;
+    // Under ToolChoice.none the template gets the tools only to render tool
+    // references; as in llama.cpp, no call is allowed.
+    if (toolChoice == ToolChoice.none.name) tools = null;
     // llama.cpp takes no thought from a reply to a template without one, and
     // its first call may then leave out `<tool_call>`, as Qwen3-Coder does.
     // llamadart takes such a call only for a required call, so that another
@@ -177,6 +182,198 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       // dinja reports some template faults as Errors, such as `//` by zero or
       // an empty list index, where llama.cpp's probe catches the template
       // error and keeps the line break.
+      return false;
+    }
+  }
+
+  /// Whether [templateSource] renders deferred tools as LFM3 does.
+  ///
+  /// The probe declares a listed tool and four deferred ones, each with a
+  /// name, description and parameter found nowhere else in it. Without
+  /// references the prompt must hold the name, description and parameter of
+  /// the first tool once and nothing of the others. With one tool result that
+  /// has text and references two of them, out of declaration order, and a
+  /// later result that references a third, the prompt must hold the name,
+  /// description and parameter of each referenced tool once, in that order
+  /// after the result text and inside its tool turn, nothing of the fourth,
+  /// the listed tool once, and neither `tool_reference` nor `defer_loading`.
+  /// A definition is inside its tool turn when neither the end of a turn
+  /// nor the start of another comes between the turn's start and the
+  /// definition; the probe reads both from how the template renders the
+  /// user turn and the tool turn.
+  ///
+  /// It is a probe of this one request, not a proof: for any other request
+  /// the template decides what the prompt holds, as it does in llama.cpp.
+  /// Like [_closesThoughtCompactly], it uses the default clock and omits the
+  /// request's `chat_template_kwargs`; a template that fails to render the
+  /// probe does not render deferred tools.
+  bool rendersDeferredTools(
+    String templateSource,
+    Map<String, String> metadata,
+  ) {
+    String marker(String tool, String field) =>
+        'llamadart_probe_${tool}_$field';
+    List<String> markers(String tool) => [
+      for (final field in const ['name', 'description', 'parameter'])
+        marker(tool, field),
+    ];
+    ToolDefinition tool(String id, {bool deferLoading = true}) =>
+        ToolDefinition(
+          name: marker(id, 'name'),
+          description: marker(id, 'description'),
+          parameters: [ToolParam.string(marker(id, 'parameter'))],
+          deferLoading: deferLoading,
+        );
+    final tools = [
+      tool('listed', deferLoading: false),
+      for (final id in const ['b', 'c', 'd', 'e']) tool(id),
+    ];
+    final firstUser = marker('user', '1');
+    final secondUser = marker('user', '2');
+    final resultText = marker('result', '1');
+    List<LlamaChatMessage> toolTurn(
+      String id,
+      Object? result,
+      List<String> references,
+    ) => [
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.assistant,
+        content: [
+          LlamaToolCallContent(
+            id: id,
+            name: marker('listed', 'name'),
+            arguments: const {},
+            rawJson: '{}',
+          ),
+        ],
+      ),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.tool,
+        content: [
+          LlamaToolResultContent(
+            id: id,
+            name: marker('listed', 'name'),
+            result: result,
+            toolReferences: [
+              for (final tool in references) marker(tool, 'name'),
+            ],
+          ),
+        ],
+      ),
+    ];
+    final probeMetadata = {...metadata}
+      ..remove(internalChatTemplateKwargsMetadataKey)
+      ..remove(internalTemplateNowMetadataKey);
+    String probe(Template template, {required bool references}) =>
+        renderTemplate(
+          template,
+          metadata: probeMetadata,
+          context: {
+            'messages': templateMessages([
+              LlamaChatMessage.fromText(
+                role: LlamaChatRole.user,
+                text: firstUser,
+              ),
+              if (references) ...[
+                ...toolTurn('c0', resultText, const ['c', 'b']),
+                const LlamaChatMessage.fromText(
+                  role: LlamaChatRole.assistant,
+                  text: 'x',
+                ),
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: secondUser,
+                ),
+                ...toolTurn('c1', null, const ['e']),
+              ],
+            ], templateSource: templateSource),
+            'tools': tools.map((tool) => tool.toJson()).toList(),
+            'add_generation_prompt': false,
+            'enable_thinking': false,
+            'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '<|im_start|>',
+            'eos_token': metadata['tokenizer.ggml.eos_token'] ?? '<|im_end|>',
+          },
+        );
+    // The offset of [text] where [prompt] holds it once, otherwise null.
+    int? once(String prompt, String text) {
+      final first = prompt.indexOf(text);
+      return first < 0 || prompt.indexOf(text, first + 1) >= 0 ? null : first;
+    }
+
+    bool absent(String prompt, Iterable<String> tools) =>
+        !tools.expand(markers).any(prompt.contains);
+    try {
+      final template = Template(templateSource);
+      final listed = markers('listed');
+      final unreferenced = probe(template, references: false);
+      if (listed.any((text) => once(unreferenced, text) == null) ||
+          !absent(unreferenced, const ['b', 'c', 'd', 'e']) ||
+          unreferenced.contains('defer_loading')) {
+        return false;
+      }
+      final revealed = probe(template, references: true);
+      // The calls also name the listed tool.
+      if (listed.skip(1).any((text) => once(revealed, text) == null) ||
+          !absent(revealed, const ['d']) ||
+          revealed.contains('defer_loading') ||
+          revealed.contains('tool_reference')) {
+        return false;
+      }
+      // Ascending offsets put every definition after the result text and in
+      // reference order.
+      final starts = <String, int>{};
+      final ends = <String, int>{};
+      var last = -1;
+      for (final (name, group) in [
+        ('user 1', [firstUser]),
+        ('result', [resultText]),
+        ('c', markers('c')),
+        ('b', markers('b')),
+        ('user 2', [secondUser]),
+        ('e', markers('e')),
+      ]) {
+        final offsets = [for (final text in group) once(revealed, text)];
+        if (offsets.contains(null)) return false;
+        final sorted = offsets.cast<int>().toList()..sort();
+        if (sorted.first <= last) return false;
+        starts[name] = sorted.first;
+        last = sorted.last;
+        ends[name] = last;
+      }
+
+      // The end of the user turn, and the start shared by the user and tool
+      // turns.
+      final userAt = unreferenced.indexOf(firstUser);
+      final turnEnd = unreferenced.substring(userAt + firstUser.length).trim();
+      if (turnEnd.isEmpty) return false;
+      String opening(String prompt, int at) {
+        final previousEnd = prompt.lastIndexOf(turnEnd, at);
+        return prompt.substring(
+          previousEnd < 0 ? 0 : previousEnd + turnEnd.length,
+          at,
+        );
+      }
+
+      final resultAt = starts['result']!;
+      final toolOpening = opening(revealed, resultAt).trim();
+      final userOpening = opening(unreferenced, userAt).trim();
+      var shared = 0;
+      while (shared < toolOpening.length &&
+          shared < userOpening.length &&
+          toolOpening[shared] == userOpening[shared]) {
+        shared++;
+      }
+      final turnStart = toolOpening.substring(0, shared).trim();
+      if (turnStart.isEmpty) return false;
+      bool inTurn(int from, int to) {
+        final between = revealed.substring(from, to);
+        return !between.contains(turnEnd) && !between.contains(turnStart);
+      }
+
+      final secondTool = revealed.lastIndexOf(toolOpening, starts['e']);
+      return inTurn(resultAt + resultText.length, ends['b']!) &&
+          inTurn(secondTool + toolOpening.length, ends['e']!);
+    } on Object {
       return false;
     }
   }

@@ -532,17 +532,87 @@ text, and the reply keeps it and everything after it, and the grammar takes it
 as text. llama-server instead scans for that tag, ends the content there and
 constrains the call.
 
-LFM3 replays ordinary tool results inside `<tool_response>`. The Dart API
-does not support LFM3 deferred tool definitions (`defer_loading`) or
-references (`tool_reference`). On every Qwen XML template, LFM3 included, a
-`ToolDefinition.fromJsonSchema` tool throws `LlamaUnsupportedException` at
-render under `ToolChoice.auto` and `required`. Under `ToolChoice.none` it
-renders with its declaration left out of the prompt and no grammar. The factory
-already rejects schemas using `$defs`, `pattern`, numeric bounds, `oneOf` or
-`allOf`. llama-server built a grammar for all 15 schema shapes tested in
-`auto` and `required`, but not for every valid schema: it returned HTTP 500 for
-a tuple using `prefixItems` with `items: false`. Declare LFM3 tools with
-`ToolParam`, which the grammar and parser handle as llama-server does.
+LFM3 replays ordinary tool results inside `<tool_response>`.
+
+### Deferred tools
+
+LFM3's template can keep a tool out of the prompt until a tool result
+reveals it, as llama-server does with `defer_loading` and `tool_reference`.
+Set `deferLoading: true` on the `ToolDefinition`, and name the tools a result
+reveals in `LlamaToolResultContent.toolReferences`, or return them from a
+handler as `LlamaToolOutput.toolReferences`:
+
+```dart
+final tools = [
+  ToolDefinition(
+    name: 'tool_search',
+    description: 'Search for tools',
+    parameters: [ToolParam.string('query', required: true)],
+    handler: (params) async =>
+        const LlamaToolOutput(toolReferences: ['buy']),
+  ),
+  ToolDefinition(
+    name: 'buy',
+    description: 'Buy an item',
+    parameters: [ToolParam.string('id', required: true)],
+    deferLoading: true,
+    handler: (params) async => 'ok',
+  ),
+];
+```
+
+The template writes each referenced tool's definition in an
+`<additional_tools>` block of that tool turn, after the result text and its
+`content`; references cannot sit between text parts. A result whose
+`content` holds an image or audio part renders as one text with media markers,
+and its references are ignored with a logged warning, as llama.cpp does. Send
+every deferred tool
+with every request: the template throws `LlamaInferenceException` for a
+reference to a tool the request does not declare. The model can call a
+deferred tool before it is revealed, because the grammar and parser take
+every request tool, as in llama-server. With `ToolChoice.none`, a request
+whose history holds references still passes the tools to the template, so the
+references render, with no grammar. A request with deferred tools selects a
+GGUF's `tokenizer.chat_template.tool_use` under every `ToolChoice`, as
+llama.cpp does.
+
+Only chat templates that render both take them. The engine checks by
+rendering one fixed probe history, without a generation prompt: without
+references the template must write the ordinary tool's name, description and
+parameters once and leave every deferred tool out; with references it must
+write the name, description and parameters of each referenced tool once,
+after the result text and in reference order, with no end of a turn or start
+of another between the tool turn and the definition, leave the unreferenced
+deferred tool out, and write neither `tool_reference` nor `defer_loading`.
+The probe reads where turns start and end from the template's own user and
+tool turns. It checks that one history, not every request: for any other
+request the template decides what the prompt holds, as in llama.cpp. LFM3's
+template passes. Other templates (the LFM3-Audio GGUF template included) and
+requests without a template throw `LlamaUnsupportedException`.
+
+LiteRT-LM, native or Web, applies its own chat template and throws
+`LlamaUnsupportedException` for deferred tools under every `ToolChoice`: in
+`create` and `chatTemplate`, in chat sessions and tool loops before any
+request to the runtime, for a reference among the `parts` of
+`LlamaEngine.generate` before any request to the runtime, and in
+`LiteRtLmRuntimeClient`, for a `defer_loading` key in a tool declaration or a
+`tool_reference` content part, read from the decoded JSON. The backends copy
+each `ToolDefinition.toJson()` when the call is made and send that copy.
+llama.cpp's `generate` applies no template and ignores references among its
+`parts`.
+
+On every Qwen XML template, LFM3 included, a `ToolDefinition.fromJsonSchema`
+tool throws `LlamaUnsupportedException` at render under `ToolChoice.auto` and
+`required`. Under `ToolChoice.none` it renders with no grammar and its
+declaration left out of the prompt, unless a tool result in the history holds
+references: the template then gets every request tool, as described above,
+so it lists the tool, or, when it is deferred and referenced, writes its
+definition in that tool turn. The factory already rejects schemas using `$defs`,
+`pattern`, numeric bounds, `oneOf` or `allOf`. llama-server built a grammar for
+all 15 schema shapes tested in `auto` and `required`, but not for every valid
+schema: it returned HTTP 500 for a tuple using `prefixItems` with `items:
+false`. Declare LFM3 tools with `ToolParam`, which the grammar and parser handle
+as llama-server does.
 
 `required` may name a property that `properties` does not declare: the
 grammar requires that key, with a value matching `additionalProperties` (any

@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
+import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
@@ -19,6 +22,7 @@ void main() {
   _enumGrammarTests();
   _stringOrIntegerValueTests();
   _valueEndCollisionTests();
+  _deferredToolTests();
 
   test('keeps a template-closed thought with no trailing newline', () {
     final rendered = Qwen3CoderXmlHandler().render(
@@ -510,4 +514,319 @@ void _valueEndCollisionTests() {
 
 Future<Object?> _noop(_) async {
   return 'ok';
+}
+
+/// A Qwen XML template with LFM3's deferred-tool rendering, small enough to
+/// run on every platform; the LFM3 file itself is tested against llama.cpp
+/// in test/integration/core/engine/lfm3_deferred_tools_upstream_test.dart.
+const _deferringTemplate = r"""
+{#- <tool_call> <function=name> <parameter=name> -#}
+{%- macro definition(fn) -%}
+  {{- {"name": fn.name, "description": fn.description, "parameters": fn.parameters} | tojson -}}
+{%- endmacro -%}
+{%- set ns = namespace(listed=[]) -%}
+{%- for tool in tools or [] -%}
+  {%- if not tool.function.defer_loading -%}
+    {%- set ns.listed = ns.listed + [definition(tool.function)] -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- if ns.listed -%}<|im_start|>system<tools>{{ ns.listed | join(',') }}</tools><|im_end|>{%- endif -%}
+{%- for message in messages -%}
+  <|im_start|>{{ message.role }}
+  {%- if message.role == 'tool' -%}
+    <tool_response>
+    {%- if message.content is string -%}{{ message.content }}
+    {%- else -%}
+      {%- for item in message.content -%}
+        {%- if item.type == 'tool_reference' -%}
+          <additional_tools>
+          {%- for tool in tools or [] -%}
+            {%- if tool.function.name == item.name -%}{{ definition(tool.function) }}{%- endif -%}
+          {%- endfor -%}
+          </additional_tools>
+        {%- else -%}{{ item.text }}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endif -%}
+    </tool_response>
+  {%- elif message.tool_calls -%}
+    {%- for call in message.tool_calls -%}
+      <tool_call><function={{ call.function.name }}></function></tool_call>
+    {%- endfor -%}
+  {%- else -%}:{{ message.content }}
+  {%- endif -%}
+  <|im_end|>
+{%- endfor -%}
+{%- if add_generation_prompt -%}<|im_start|>assistant
+{% endif -%}
+""";
+
+void _deferredToolTests() {
+  group('deferred tools', () {
+    const search = ToolDefinition(
+      name: 'tool_search',
+      description: 'Search',
+      parameters: [],
+    );
+    const buy = ToolDefinition(
+      name: 'buy',
+      description: 'Buy',
+      parameters: [],
+      deferLoading: true,
+    );
+    const user = LlamaChatMessage.fromText(
+      role: LlamaChatRole.user,
+      text: 'Buy',
+    );
+    const referencing = [
+      user,
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.assistant,
+        content: [
+          LlamaToolCallContent(
+            id: 'c0',
+            name: 'tool_search',
+            arguments: {},
+            rawJson: '{}',
+          ),
+        ],
+      ),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.tool,
+        content: [
+          LlamaToolResultContent(
+            id: 'c0',
+            name: 'tool_search',
+            result: 'Found',
+            toolReferences: ['buy'],
+          ),
+        ],
+      ),
+    ];
+
+    test('the probe admits a template that renders references', () {
+      final handler = Qwen3CoderXmlHandler();
+      expect(handler.rendersDeferredTools(_deferringTemplate, const {}), true);
+      expect(
+        handler.rendersDeferredTools('{{ raise_exception("no") }}', const {}),
+        isFalse,
+      );
+      expect(handler.rendersDeferredTools('{% if %}', const {}), isFalse);
+    });
+
+    const match = 'tool.function.name == item.name';
+    const reveal = '{{ definition(tool.function) }}';
+    const reference = "item.type == 'tool_reference' -%}";
+    const listed = 'not tool.function.defer_loading';
+    const others =
+        '{%- for other in tools -%}{%- if other.function.defer_loading and '
+        'other.function.name != item.name -%}';
+    for (final (fault, from, to) in [
+      ('lists deferred tools with the others', listed, 'true'),
+      ('lists no tool', listed, 'false'),
+      (
+        'lists deferred tools until a tool turn',
+        listed,
+        '$listed or messages | length == 1',
+      ),
+      (
+        'lists the listed tool only before a tool turn',
+        listed,
+        '$listed and messages | length == 1',
+      ),
+      (
+        'lists a tool once a result references one',
+        listed,
+        '$listed or messages | length > 1',
+      ),
+      ('does not read references', "item.type == 'tool_reference'", 'false'),
+      ('also writes the part type', reference, '$reference{{ item.type }}'),
+      (
+        'writes defer_loading',
+        '{{- {"name": fn.name,',
+        '{{- {"defer_loading": true, "name": fn.name,',
+      ),
+      ('reveals every deferred tool', match, 'tool.function.defer_loading'),
+      (
+        'reveals the last deferred tool',
+        '$match -%}',
+        'tool.function.defer_loading and loop.last -%}',
+      ),
+      (
+        'also reveals the tool at a fixed position',
+        match,
+        '$match or loop.index0 == 3',
+      ),
+      (
+        'reveals only the description',
+        reveal,
+        '{{ tool.function.description }}',
+      ),
+      ('reveals only the name', reveal, '{{ tool.function.name }}'),
+      (
+        'reveals no parameters',
+        reveal,
+        '{{ {"name": tool.function.name, "description": tool.function.description} | tojson }}',
+      ),
+      ('reveals a tool twice', reveal, '$reveal$reveal'),
+      (
+        'also names the unreferenced tools',
+        '$reveal{%- endif -%}',
+        '$reveal{%- endif -%}$others{{ other.function.name }}{%- endif -%}{%- endfor -%}',
+      ),
+      (
+        'also writes the unreferenced schemas',
+        '$reveal{%- endif -%}',
+        '$reveal{%- endif -%}$others{{ other.function.parameters | tojson }}{%- endif -%}{%- endfor -%}',
+      ),
+      (
+        'reveals only the first of adjacent references',
+        reference,
+        "item.type == 'tool_reference' and (loop.first or loop.previtem.type != 'tool_reference') -%}",
+      ),
+      (
+        'reveals only the last of adjacent references',
+        reference,
+        "item.type == 'tool_reference' and (loop.last or loop.nextitem.type != 'tool_reference') -%}",
+      ),
+      (
+        'reveals only without result text',
+        reference,
+        "item.type == 'tool_reference' and loop.first -%}",
+      ),
+      (
+        'reveals only in the last message',
+        "message.role == 'tool' -%}",
+        "message.role == 'tool' and loop.last -%}",
+      ),
+      (
+        'writes references before the result text',
+        'for item in message.content -%}',
+        'for item in message.content | reverse -%}',
+      ),
+      (
+        'reveals tools after the tool turn closes',
+        '<additional_tools>',
+        '</tool_response><|im_end|><|im_start|>assistant<additional_tools>',
+      ),
+      (
+        'reveals tools after closing the tool turn',
+        '<additional_tools>',
+        '<|im_end|><additional_tools>',
+      ),
+      (
+        'reveals tools in another turn',
+        '<additional_tools>',
+        '<|im_start|>assistant<additional_tools>',
+      ),
+      (
+        'reveals tools after closing a tool turn with result text',
+        '<additional_tools>',
+        '{%- if not loop.first -%}<|im_end|>{%- endif -%}<additional_tools>',
+      ),
+      (
+        'reveals tools after closing a tool turn without result text',
+        '<additional_tools>',
+        '{%- if loop.first -%}<|im_end|>{%- endif -%}<additional_tools>',
+      ),
+      (
+        'lists only the description of a listed tool',
+        'ns.listed + [definition(tool.function)]',
+        'ns.listed + [tool.function.description]',
+      ),
+      (
+        'lists a listed tool without its name',
+        'ns.listed + [definition(tool.function)]',
+        'ns.listed + [{"description": tool.function.description, '
+            '"parameters": tool.function.parameters} | tojson]',
+      ),
+      (
+        'lists a listed tool without its parameters',
+        'ns.listed + [definition(tool.function)]',
+        'ns.listed + [{"name": tool.function.name, '
+            '"description": tool.function.description} | tojson]',
+      ),
+    ]) {
+      test('the probe refuses a template that $fault', () {
+        expect(_deferringTemplate, contains(from));
+        expect(
+          Qwen3CoderXmlHandler().rendersDeferredTools(
+            _deferringTemplate.replaceFirst(from, to),
+            const {},
+          ),
+          isFalse,
+        );
+      });
+    }
+
+    test('a deferred tool is callable but left out of the prompt', () {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: _deferringTemplate,
+        messages: const [user],
+        metadata: const {},
+        tools: const [search, buy],
+        enableThinking: false,
+      );
+      expect(rendered.format, ChatFormat.qwen3CoderXml.index);
+      expect(
+        rendered.prompt,
+        startsWith(
+          '<|im_start|>system<tools>{"name": "tool_search", '
+          '"description": "Search", "parameters": {"type": "object", '
+          '"properties": {}}}</tools><|im_end|><|im_start|>user:',
+        ),
+      );
+      expect(rendered.prompt, isNot(contains('"buy"')));
+      expect(
+        GbnfRecognizer(
+          rendered.grammar!,
+        ).accepts('<tool_call>\n<function=buy>\n</function>\n</tool_call>'),
+        isTrue,
+      );
+    });
+
+    for (final choice in ToolChoice.values) {
+      test('a reference renders after the result under ${choice.name}', () {
+        final rendered = ChatTemplateEngine.render(
+          templateSource: _deferringTemplate,
+          messages: referencing,
+          metadata: const {},
+          tools: const [search, buy],
+          toolChoice: choice,
+          enableThinking: false,
+        );
+        expect(
+          rendered.prompt,
+          contains(
+            '<tool_response>Found<additional_tools>{"name": "buy", '
+            '"description": "Buy", "parameters": {"type": "object", '
+            '"properties": {}}}</additional_tools></tool_response>',
+          ),
+        );
+        expect(rendered.grammar == null, choice == ToolChoice.none);
+      });
+    }
+
+    test('a template without the probe refuses both', () {
+      final unsupported = _deferringTemplate.replaceFirst(
+        "item.type == 'tool_reference'",
+        'false',
+      );
+      for (final (tools, messages) in [
+        (const [search, buy], const [user]),
+        (const [search], referencing),
+      ]) {
+        expect(
+          () => ChatTemplateEngine.render(
+            templateSource: unsupported,
+            messages: messages,
+            metadata: const {},
+            tools: tools,
+            enableThinking: false,
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+    });
+  });
 }

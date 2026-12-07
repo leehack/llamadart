@@ -54,6 +54,22 @@ void main() {
     });
   });
 
+  test('LlamaToolResultContent serializes tool references as parts', () {
+    const references = LlamaToolResultContent(
+      id: 'c',
+      name: 'tool_search',
+      result: null,
+      toolReferences: ['buy'],
+    );
+    expect(references.toJson(), {
+      'type': 'tool_result',
+      'tool_call_id': 'c',
+      'content': [
+        {'type': 'tool_reference', 'name': 'buy'},
+      ],
+    });
+  });
+
   test('LlamaVideoContent requires a path or bytes', () {
     expect(() => LlamaVideoContent(), throwsArgumentError);
   });

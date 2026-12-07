@@ -203,14 +203,17 @@ description: >-
   `ToolChoice.required`, leave room in `maxTokens`, and the Qwen3-Coder
   template's first call may leave out `<tool_call>` and start at
   `<function=name>`. With `ToolChoice.auto` that tag is text.
-- LFM3 replays ordinary tool results inside `<tool_response>`. Dart does not
-  support its deferred tool definitions (`defer_loading`) or
-  references (`tool_reference`). On it, as on every Qwen XML template, a
-  `ToolDefinition.fromJsonSchema` tool throws `LlamaUnsupportedException` under
-  `ToolChoice.auto` and `required`, and under `none` renders with no
-  declaration and no grammar: declare tools with `ToolParam`. llama-server
-  built a grammar for the 15 schema shapes tested, but returned HTTP 500 for a
-  `prefixItems` tuple with `items: false`.
+- LFM3 replays ordinary tool results inside `<tool_response>`. Its template
+  takes deferred tools: `ToolDefinition(deferLoading: true)` stays out of the
+  prompt until a result names it in `LlamaToolResultContent.toolReferences`
+  (or a handler's `LlamaToolOutput.toolReferences`), which render after the
+  result text. Send every deferred tool on every request. Other templates and
+  LiteRT-LM throw `LlamaUnsupportedException`. On LFM3, as on every Qwen XML
+  template, a `ToolDefinition.fromJsonSchema` tool throws
+  `LlamaUnsupportedException` under `ToolChoice.auto` and `required`, and under
+  `none` renders with no declaration and no grammar: declare tools with
+  `ToolParam`. llama-server built a grammar for the 15 schema shapes tested,
+  but returned HTTP 500 for a `prefixItems` tuple with `items: false`.
 - Inkling uses `name` and `args` JSON blocks with legacy `ToolParam` tools.
   Auto scans for the invoke token and required mode needs a declared function.
   Parsing follows llama.cpp on three points: without `parallelToolCalls` only

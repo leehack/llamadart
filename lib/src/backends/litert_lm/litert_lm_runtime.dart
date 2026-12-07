@@ -16,6 +16,7 @@ import '../../core/models/inference/model_params.dart';
 import 'litert_lm_asr_types.dart';
 import 'litert_lm_blocking_call.dart';
 import 'litert_lm_c_api_version.dart';
+import 'litert_lm_deferred_tools.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_embedding_bindings.dart' as emb;
 import 'litert_lm_finish_reason.dart';

@@ -85,6 +85,26 @@ final class _LegacyWebNative extends WebAutoBackend with _NativeChatOverride {
   _LegacyWebNative() : super(liteRtLmFactory: LiteRtLmBackend.new);
 }
 
+/// A tool that keeps the map its [toJson] returns, as an override may.
+final class _RetainedDeclaration extends api.ToolDefinition {
+  _RetainedDeclaration()
+    : super(name: 'buy', description: 'Buy an item', parameters: const []);
+
+  late final Map<String, dynamic> encoded = super.toJson();
+  bool _deferred = false;
+
+  @override
+  bool get deferLoading => _deferred;
+
+  void markDeferred() {
+    _deferred = true;
+    (encoded['function'] as Map<String, dynamic>)['defer_loading'] = true;
+  }
+
+  @override
+  Map<String, dynamic> toJson() => encoded;
+}
+
 void main() {
   test('embedding engine names the CPU a deprecated preferred backend selects '
       'before I/O', () async {
@@ -1244,6 +1264,337 @@ void main() {
       );
       expect(prompts, 0);
     });
+
+    test('engine, sessions, tool loops and the SPI refuse deferred tools '
+        'before any prompt', () async {
+      var prompts = 0;
+      _installFakeEngine(
+        textHistory: true,
+        toolDeclarations: true,
+        chunks: [_messageChunk('ok')],
+        onPrompt: (_) => prompts++,
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('model.litertlm');
+      const tools = [
+        api.ToolDefinition(
+          name: 'buy',
+          description: 'Buy',
+          parameters: [],
+          deferLoading: true,
+        ),
+      ];
+      const reference = LlamaToolResultContent(
+        name: 'search',
+        result: null,
+        toolReferences: ['buy'],
+      );
+      final deferred = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('ToolDefinition.deferLoading'),
+            contains('unsupported by LiteRT-LM'),
+          ),
+        ),
+      );
+
+      await expectLater(
+        engine.generate('hi', parts: const [reference]).toList(),
+        deferred,
+      );
+      await expectLater(
+        api.ChatSession(engine).sendWithTools('hi', tools: tools),
+        deferred,
+      );
+      await expectLater(
+        api.ChatSession(
+          engine,
+        ).create(const [api.LlamaTextContent('hi')], tools: tools).toList(),
+        deferred,
+      );
+      for (final choice in api.ToolChoice.values) {
+        for (final parallel in [false, true]) {
+          await expectLater(
+            (backend as spi.BackendNativeChatGeneration)
+                .generateChat(
+                  1,
+                  const [
+                    LlamaChatMessage.fromText(
+                      role: LlamaChatRole.user,
+                      text: 'hi',
+                    ),
+                  ],
+                  const GenerationParams(),
+                  tools: tools,
+                  toolChoice: choice,
+                  parallelToolCalls: parallel,
+                )
+                .toList(),
+            deferred,
+            reason: '$choice $parallel',
+          );
+        }
+      }
+      await expectLater(
+        backend.applyChatTemplate(1, [
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [reference],
+          ).toJson(),
+        ]),
+        deferred,
+      );
+      expect(
+        await backend.applyChatTemplate(1, [
+          const LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'tool_reference',
+          ).toJson(),
+        ]),
+        'tool_reference',
+      );
+      expect(prompts, 0);
+    });
+
+    test('the backend SPI rejects deferred tools', () async {
+      var prompts = 0;
+      _installFakeEngine(
+        textHistory: true,
+        toolDeclarations: true,
+        chunks: [_messageChunk('ok')],
+        onPrompt: (_) => prompts++,
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      final model = await backend.modelLoadFromUrl(
+        'model.litertlm',
+        const ModelParams(),
+      );
+      final context = await backend.contextCreate(model, const ModelParams());
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'hi',
+      );
+      api.ToolDefinition search({bool deferLoading = false}) =>
+          api.ToolDefinition(
+            name: 'get_weather',
+            description: 'Weather',
+            parameters: const [],
+            deferLoading: deferLoading,
+          );
+      Future<List<List<int>>> generate(
+        List<LlamaChatMessage> messages,
+        List<api.ToolDefinition> tools,
+      ) => (backend as spi.BackendNativeChatGeneration)
+          .generateChat(
+            context,
+            messages,
+            const GenerationParams(),
+            tools: tools,
+          )
+          .toList();
+
+      for (final request in [
+        () => generate(const [user], [search(deferLoading: true)]),
+        () => generate(
+          const [
+            user,
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                LlamaToolCallContent(
+                  name: 'get_weather',
+                  arguments: {},
+                  rawJson: '{}',
+                ),
+              ],
+            ),
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  name: 'get_weather',
+                  result: 'x',
+                  toolReferences: ['get_weather'],
+                ),
+              ],
+            ),
+          ],
+          [search()],
+        ),
+      ]) {
+        await expectLater(
+          request(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ToolDefinition.deferLoading'),
+                contains('LiteRT-LM Web'),
+              ),
+            ),
+          ),
+        );
+      }
+      expect(prompts, 0);
+      await generate(const [user], [search()]);
+      expect(prompts, 1);
+    });
+
+    test('the backend SPI sends the declarations toJson returned when '
+        'called', () async {
+      var prompts = 0;
+      final prefaces = <Object?>[];
+      _installFakeEngine(
+        textHistory: true,
+        toolDeclarations: true,
+        chunks: [_messageChunk('ok')],
+        onPrompt: (_) => prompts++,
+        onCreateConversation: (config) =>
+            prefaces.add(config.getProperty<JSAny?>('preface'.toJS)?.dartify()),
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      final model = await backend.modelLoadFromUrl(
+        'model.litertlm',
+        const ModelParams(),
+      );
+      final context = await backend.contextCreate(model, const ModelParams());
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'hi',
+      );
+      Stream<List<int>> generate(api.ToolDefinition tool) =>
+          (backend as spi.BackendNativeChatGeneration).generateChat(
+            context,
+            const [user],
+            const GenerationParams(),
+            tools: [tool],
+          );
+
+      final retained = _RetainedDeclaration();
+      final chat = generate(retained);
+      retained.markDeferred();
+      expect(await chat.toList(), hasLength(1));
+      expect(prompts, 1);
+      expect(jsonEncode(prefaces), contains('"name":"buy"'));
+      expect(jsonEncode(prefaces), isNot(contains('defer_loading')));
+
+      await expectLater(
+        generate(
+          _RetainedDeclaration()..encoded['defer_loading'] = true,
+        ).toList(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('ToolDefinition.deferLoading'),
+          ),
+        ),
+      );
+      expect(prompts, 1);
+    });
+
+    for (final (name, spi.LlamaBackend Function() factory) in [
+      ('default factory', spi.LlamaBackend.new),
+      ('LiteRtLmBackend', LiteRtLmBackend.new),
+      ('LiteRtLmBackend.withTextHistory', LiteRtLmBackend.withTextHistory),
+      ('WebAutoBackend.withTextHistory', WebAutoBackend.withTextHistory),
+    ]) {
+      test('$name refuses deferred tools for every tool choice', () async {
+        var prompts = 0;
+        _installFakeEngine(
+          textHistory: true,
+          toolDeclarations: true,
+          chunks: [_messageChunk('ok')],
+          onPrompt: (_) => prompts++,
+        );
+        final engine = LlamaEngine(factory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        const user = LlamaChatMessage.fromText(
+          role: LlamaChatRole.user,
+          text: 'Buy',
+        );
+        const buy = api.ToolDefinition(
+          name: 'buy',
+          description: 'Buy one',
+          parameters: [],
+        );
+        const deferredBuy = api.ToolDefinition(
+          name: 'buy',
+          description: 'Buy one',
+          parameters: [],
+          deferLoading: true,
+        );
+        const referenceHistory = [
+          user,
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.assistant,
+            content: [
+              LlamaToolCallContent(
+                id: 'c0',
+                name: 'buy',
+                arguments: {},
+                rawJson: '{}',
+              ),
+            ],
+          ),
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(
+                id: 'c0',
+                name: 'buy',
+                result: null,
+                toolReferences: ['buy'],
+              ),
+            ],
+          ),
+        ];
+        final refused = throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('ToolDefinition.deferLoading'),
+              contains('unsupported by LiteRT-LM'),
+            ),
+          ),
+        );
+        for (final (messages, tools) in [
+          (const [user], const [deferredBuy]),
+          (referenceHistory, const [buy]),
+        ]) {
+          await expectLater(
+            engine.chatTemplate(messages, tools: tools),
+            refused,
+          );
+          for (final choice in api.ToolChoice.values) {
+            for (final parallel in [false, true]) {
+              await expectLater(
+                engine
+                    .create(
+                      messages,
+                      tools: tools,
+                      toolChoice: choice,
+                      parallelToolCalls: parallel,
+                    )
+                    .toList(),
+                refused,
+                reason: '$choice parallel: $parallel',
+              );
+            }
+          }
+        }
+        expect(prompts, 0);
+      });
+    }
 
     test('automatic tool loops stay refused while tools are supported but the '
         'runtime reports no token counts', () async {

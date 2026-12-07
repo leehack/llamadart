@@ -11,6 +11,7 @@ import '../../core/models/inference/embedding.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
+import '../../core/models/chat/tool_result_parts.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
@@ -19,6 +20,7 @@ import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/tools/tool_definition.dart';
 import '../../core/template/handlers/translate_gemma_handler.dart';
 import '../backend.dart';
+import 'litert_lm_deferred_tools.dart';
 import 'litert_lm_platform.dart';
 import 'litert_lm_embedding.dart';
 import 'worker.dart';
@@ -412,9 +414,13 @@ class LiteRtLmBackend
     String? targetLangCode,
     DateTime? templateNow,
   }) {
-    final nativeTools = tools
-        ?.map((tool) => tool.toJson())
-        .toList(growable: false);
+    final List<Map<String, dynamic>>? nativeTools;
+    try {
+      rejectDeferredTools('LiteRT-LM', tools, messages);
+      nativeTools = tools == null ? null : liteRtLmToolDeclarations(tools);
+    } on LlamaException catch (error, stackTrace) {
+      return Stream.error(error, stackTrace);
+    }
     return _generateOnWorker(
       contextHandle,
       (sendPort) => LiteRtLmGenerateChatRequest(
@@ -510,6 +516,7 @@ class LiteRtLmBackend
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? templateNow,
   }) {
+    rejectDeferredTools('LiteRT-LM', null, messages);
     validateJsonSchemaChatRequest(
       messages,
       params,
@@ -628,7 +635,7 @@ class LiteRtLmBackend
             _finishGeneration(current);
             return;
           }
-          sendPort.send(buildRequest(port.sendPort));
+          sendPort.send(_withoutDeferredTools(buildRequest(port.sendPort)));
           requestSent = true;
           _stalePerformanceContexts.remove(contextHandle);
           _staleNpuPlacementContexts.remove(contextHandle);
@@ -1149,6 +1156,28 @@ class LiteRtLmBackend
     }
   }
 
+  /// [request], unless it carries deferred tools.
+  ///
+  /// Every request built from caller data passes through here on its way to
+  /// `SendPort.send`, which copies it: the worker gets what was checked,
+  /// whatever the caller changed since the call. Tool declarations are the
+  /// owned copies [generateChat] made.
+  static LiteRtLmWorkerRequest _withoutDeferredTools(
+    LiteRtLmWorkerRequest request,
+  ) {
+    switch (request) {
+      case LiteRtLmGenerateChatRequest(:final messages, :final tools):
+        rejectDeferredTools('LiteRT-LM', null, messages);
+        rejectLiteRtLmDeferredToolJson(tools: tools);
+      case LiteRtLmGenerateRequest(:final parts):
+        rejectDeferredTools('LiteRT-LM', null, const [], parts: parts);
+      case LiteRtLmChatTemplateRequest(:final messages):
+        rejectLiteRtLmDeferredToolJson(messages: messages);
+      default:
+    }
+    return request;
+  }
+
   /// [teardownStartTimeout] bounds only the wait for the worker to start
   /// native teardown or answer; started teardown runs to completion.
   Future<Object?> _sendRequest(
@@ -1177,7 +1206,7 @@ class LiteRtLmBackend
       }
     });
     try {
-      sendPort.send(buildRequest(responsePort.sendPort));
+      sendPort.send(_withoutDeferredTools(buildRequest(responsePort.sendPort)));
       if (teardownStartTimeout != null) {
         await Future.any([
           teardownStarted.future,

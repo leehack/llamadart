@@ -46,7 +46,26 @@ LlamaChatMessage parseToolRoleMessage(
     );
   }
 
-  final content = readContentAsString(message['content']);
+  final rawContent = message['content'];
+  final references = rawContent is List
+      ? _toolReferencesIn(rawContent)
+      : const <String>[];
+  if (references.isNotEmpty) {
+    return LlamaChatMessage.withContent(
+      role: LlamaChatRole.tool,
+      content: <LlamaContentPart>[
+        LlamaToolResultContent(
+          id: toolCallId,
+          name: name,
+          result: null,
+          content: _textBeforeReferences(rawContent as List),
+          toolReferences: references,
+        ),
+      ],
+    );
+  }
+
+  final content = readContentAsString(rawContent);
 
   return LlamaChatMessage.withContent(
     role: LlamaChatRole.tool,
@@ -54,4 +73,40 @@ LlamaChatMessage parseToolRoleMessage(
       LlamaToolResultContent(id: toolCallId, name: name, result: content),
     ],
   );
+}
+
+List<String> _toolReferencesIn(List<Object?> parts) => [
+  for (final part in parts)
+    if (part is Map && part['type'] == 'tool_reference')
+      switch (part['name']) {
+        final String name when name.isNotEmpty => name,
+        _ => throw OpenAiHttpException.invalidRequest(
+          'A `tool_reference` part requires a non-empty `name`.',
+          param: 'messages.content.name',
+        ),
+      },
+];
+
+/// `LlamaToolResultContent` renders its references after its text, so text
+/// after a reference, and other part types, are refused.
+List<LlamaContentPart> _textBeforeReferences(List<Object?> parts) {
+  final text = <LlamaContentPart>[];
+  var referenced = false;
+  for (final part in parts) {
+    if (part is Map && part['type'] == 'tool_reference') {
+      referenced = true;
+    } else if (!referenced &&
+        part is Map &&
+        part['type'] == 'text' &&
+        part['text'] is String) {
+      text.add(LlamaTextContent(part['text'] as String));
+    } else {
+      throw OpenAiHttpException.invalidRequest(
+        'A tool message with `tool_reference` parts takes only `text` parts '
+        'before them.',
+        param: 'messages.content',
+      );
+    }
+  }
+  return text;
 }

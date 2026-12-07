@@ -41,6 +41,7 @@ import '../../support/apertus15_fixture.dart';
 import '../../support/forced_open_required_calls.dart';
 import '../../support/inkling_upstream.dart';
 import '../../support/litert_qwen_content_fixture.dart';
+import '../../support/lfm3_deferred_tools_fixture.dart';
 import '../../support/llama_cpp_grammar_load.dart';
 import '../../support/pydantic_audit_schemas.dart';
 import '../../support/qwen3_coder_required_calls.dart';
@@ -755,6 +756,41 @@ void main() {
         );
       }
     }
+  });
+
+  test('LFM3 deferred-tool grammars match the upstream verdicts', () {
+    final source = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+    var checked = 0;
+    for (final row in lfm3DeferredToolRows) {
+      final replies = (row['replies'] as List? ?? const [])
+          .cast<Map<String, dynamic>>();
+      if (replies.isEmpty) continue;
+      final request = lfm3DeferredToolRequest(row);
+      final rendered = ChatTemplateEngine.render(
+        templateSource: source,
+        messages: request.messages,
+        metadata: const {'tokenizer.ggml.bos_token': ''},
+        tools: request.tools,
+        toolChoice: request.toolChoice,
+        enableThinking: request.thinking,
+      );
+      _expectGrammar(
+        validator,
+        rendered.grammar!,
+        valid: [
+          for (final reply in replies)
+            if (reply['grammar_accepts'] == true) reply['reply'] as String,
+        ],
+        invalid: [
+          for (final reply in replies)
+            if (reply['grammar_accepts'] == false) reply['reply'] as String,
+        ],
+      );
+      checked += replies.length;
+    }
+    expect(checked, greaterThan(0));
   });
 
   test('a Qwen3-Coder required grammar compiles for a tool name that holds '

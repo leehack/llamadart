@@ -1732,6 +1732,679 @@ void main() {
     }
   });
 
+  group('deferred tools on LiteRT-LM', () {
+    const user = LlamaChatMessage.fromText(
+      role: LlamaChatRole.user,
+      text: 'hi',
+    );
+    const search = ToolDefinition(
+      name: 'search',
+      description: 'Search',
+      parameters: [],
+    );
+    const buy = ToolDefinition(
+      name: 'buy',
+      description: 'Buy an item',
+      parameters: [],
+    );
+    const deferredBuy = ToolDefinition(
+      name: 'buy',
+      description: 'Buy an item',
+      parameters: [],
+      deferLoading: true,
+    );
+    const reference = api.LlamaToolResultContent(
+      name: 'search',
+      result: null,
+      toolReferences: ['buy'],
+    );
+    final deferred = throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('ToolDefinition.deferLoading'),
+          contains('unsupported by LiteRT-LM,'),
+        ),
+      ),
+    );
+    List<LlamaChatMessage> history(List<String> references) => [
+      user,
+      const LlamaChatMessage.withContent(
+        role: LlamaChatRole.assistant,
+        content: [
+          api.LlamaToolCallContent(
+            name: 'search',
+            id: 'c0',
+            arguments: {},
+            rawJson: '{}',
+          ),
+        ],
+      ),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.tool,
+        content: [
+          api.LlamaToolResultContent(
+            name: 'search',
+            id: 'c0',
+            result: 'found',
+            toolReferences: references,
+          ),
+        ],
+      ),
+    ];
+    _FakeLiteRtLmWorker newWorker() => _FakeLiteRtLmWorker(
+      tokenizeResponse: const [],
+      detokenizeResponse: '',
+      reportsFinishReasons: true,
+      generationChunks: [utf8.encode('OK')],
+    );
+    int dispatched(_FakeLiteRtLmWorker worker) =>
+        worker.requests.whereType<LiteRtLmGenerateRequest>().length +
+        worker.requests.whereType<LiteRtLmGenerateChatRequest>().length;
+    final lfm3 = File(
+      'test/fixtures/llama_cpp_templates/LFM3.jinja',
+    ).readAsStringSync();
+
+    for (final routed in [false, true]) {
+      for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+        for (final mutation in ['tools', 'references']) {
+          for (final preview in [false, true]) {
+            test('a request changed while metadata loads is refused '
+                '(routed: $routed, $choice, $mutation, '
+                'preview: $preview)', () async {
+              final worker = newWorker();
+              final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+              final engine = LlamaEngine(
+                routed
+                    ? NativeAutoBackend(liteRtLmFactory: () => direct)
+                    : direct,
+              );
+              final references = <String>[];
+              final tools = [search, if (mutation == 'references') buy];
+              var mutated = false;
+              worker.onMetadata = () {
+                mutated = true;
+                if (mutation == 'tools') {
+                  tools.add(deferredBuy);
+                } else {
+                  references.add('buy');
+                }
+              };
+              try {
+                await engine.loadModel(
+                  modelFile.path,
+                  modelParams: ModelParams(
+                    device: api.ComputeDevice.cpu,
+                    chatTemplate: lfm3,
+                  ),
+                );
+                final messages = mutation == 'references'
+                    ? history(references)
+                    : const [user];
+                await expectLater(
+                  preview
+                      ? engine.chatTemplate(
+                          messages,
+                          tools: tools,
+                          toolChoice: choice,
+                          enableThinking: false,
+                        )
+                      : engine
+                            .create(
+                              messages,
+                              tools: tools,
+                              toolChoice: choice,
+                              enableThinking: false,
+                            )
+                            .toList(),
+                  deferred,
+                );
+                expect(mutated, isTrue);
+                expect(dispatched(worker), 0);
+              } finally {
+                await engine.dispose();
+                worker.close();
+              }
+            });
+          }
+        }
+      }
+
+      test('sessions, engine and raw generation refuse before any worker '
+          'request (routed: $routed)', () async {
+        final worker = newWorker();
+        final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(
+          routed ? NativeAutoBackend(liteRtLmFactory: () => direct) : direct,
+        );
+        try {
+          await engine.loadModel(
+            modelFile.path,
+            modelParams: const ModelParams(device: api.ComputeDevice.cpu),
+          );
+          final start = worker.requests.length;
+          final session = api.ChatSession(engine);
+          await expectLater(
+            session
+                .create(
+                  const [api.LlamaTextContent('hi')],
+                  tools: const [deferredBuy],
+                )
+                .toList(),
+            deferred,
+          );
+          await expectLater(
+            session
+                .create(
+                  const [api.LlamaTextContent('hi')],
+                  tools: const [deferredBuy],
+                  responseFormat: const {'type': 'json_object'},
+                )
+                .toList(),
+            deferred,
+          );
+          await expectLater(
+            session.sendWithTools('hi', tools: const [deferredBuy]),
+            deferred,
+          );
+          await expectLater(
+            session.send(
+              'hi',
+              tools: const [deferredBuy],
+              responseFormat: const {'type': 'json_object'},
+            ),
+            deferred,
+          );
+          await expectLater(
+            engine.generate('hi', parts: const [reference]).toList(),
+            deferred,
+          );
+          session.addMessage(
+            const LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [reference],
+            ),
+          );
+          await expectLater(session.create(const []).toList(), deferred);
+          expect(worker.requests.skip(start), isEmpty, reason: 'session');
+          expect(session.history, hasLength(1));
+
+          for (final (messages, tools) in [
+            (const [user], const [deferredBuy]),
+            (history(const ['buy']), const [search, buy]),
+          ]) {
+            await expectLater(
+              engine
+                  .create(
+                    messages,
+                    tools: tools,
+                    responseFormat: const {'type': 'json_object'},
+                    enableThinking: false,
+                  )
+                  .toList(),
+              deferred,
+            );
+          }
+          await expectLater(
+            engine
+                .create(
+                  history(const ['buy']),
+                  responseFormat: const {'type': 'json_object'},
+                  enableThinking: false,
+                )
+                .toList(),
+            deferred,
+          );
+          expect(worker.requests.skip(start), isEmpty, reason: 'engine');
+        } finally {
+          await engine.dispose();
+          worker.close();
+        }
+      });
+    }
+
+    test('the backend checks the request it sends', () async {
+      final worker = newWorker();
+      final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+      try {
+        final references = <String>[];
+        final chat = backend.generateChat(
+          7,
+          history(references),
+          const GenerationParams(),
+          tools: const [search, buy],
+        );
+        references.add('buy');
+        await expectLater(chat.toList(), deferred);
+        await expectLater(
+          backend
+              .generate(
+                7,
+                'hi',
+                const GenerationParams(),
+                parts: const [reference],
+              )
+              .toList(),
+          deferred,
+        );
+        final parts = <api.LlamaContentPart>[];
+        final raw = backend.generate(
+          7,
+          'hi',
+          const GenerationParams(),
+          parts: parts,
+        );
+        parts.add(reference);
+        await expectLater(raw.toList(), deferred);
+        await expectLater(
+          backend.applyChatTemplate(1, [
+            history(const ['buy']).last.toJson(),
+          ]),
+          deferred,
+        );
+        expect(
+          worker.requests.whereType<LiteRtLmChatTemplateRequest>(),
+          isEmpty,
+        );
+        expect(dispatched(worker), 0);
+
+        final declarations = [search, buy];
+        final declared = backend.generateChat(
+          7,
+          const [user],
+          const GenerationParams(),
+          tools: declarations,
+        );
+        declarations.add(deferredBuy);
+        expect(await declared.toList(), hasLength(1));
+        expect(
+          worker.requests.whereType<LiteRtLmGenerateChatRequest>().single.tools,
+          hasLength(2),
+        );
+        expect(
+          await backend
+              .generateChat(
+                7,
+                history(const []),
+                const GenerationParams(),
+                tools: const [search, buy],
+              )
+              .toList(),
+          hasLength(1),
+        );
+        expect(dispatched(worker), 2);
+      } finally {
+        await backend.dispose();
+        worker.close();
+      }
+    });
+
+    for (final routed in [false, true]) {
+      test('chat sends the declarations toJson returned when called '
+          '(routed: $routed)', () async {
+        final worker = newWorker();
+        final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(
+          routed ? NativeAutoBackend(liteRtLmFactory: () => direct) : direct,
+        );
+        try {
+          await engine.loadModel(
+            modelFile.path,
+            modelParams: const ModelParams(device: api.ComputeDevice.cpu),
+          );
+          final backend = engine.backend as BackendNativeChatGeneration;
+          final retained = _RetainedDeclaration();
+          final chat = backend.generateChat(
+            7,
+            const [user],
+            const GenerationParams(),
+            tools: [retained],
+          );
+          retained.markDeferred();
+          expect(await chat.toList(), hasLength(1));
+          final sent = worker.requests
+              .whereType<LiteRtLmGenerateChatRequest>()
+              .single
+              .tools;
+          expect(jsonEncode(sent), isNot(contains('defer_loading')));
+
+          final start = worker.requests.length;
+          await expectLater(
+            backend
+                .generateChat(
+                  7,
+                  const [user],
+                  const GenerationParams(),
+                  tools: [
+                    _RetainedDeclaration()..encoded['defer_loading'] = true,
+                  ],
+                )
+                .toList(),
+            deferred,
+          );
+          expect(worker.requests.skip(start), isEmpty);
+        } finally {
+          await engine.dispose();
+          worker.close();
+        }
+      });
+
+      test('raw generation and the JSON Schema SPI refuse references before '
+          'any worker request (routed: $routed)', () async {
+        final worker = newWorker();
+        final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(
+          routed ? NativeAutoBackend(liteRtLmFactory: () => direct) : direct,
+        );
+        try {
+          await engine.loadModel(
+            modelFile.path,
+            modelParams: const ModelParams(device: api.ComputeDevice.cpu),
+          );
+          final start = worker.requests.length;
+          await expectLater(
+            engine
+                .generate(
+                  'hi',
+                  parts: const [reference],
+                  params: const GenerationParams(topLogprobs: 1),
+                )
+                .toList(),
+            deferred,
+          );
+          const messages = [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [reference],
+            ),
+          ];
+          expect(
+            () => direct.generateChatWithJsonSchema(
+              7,
+              messages,
+              const GenerationParams(),
+              jsonSchema: const {'type': 'object'},
+            ),
+            deferred,
+          );
+          expect(
+            () => direct.generateChatWithJsonSchemaAndThinking(
+              7,
+              messages,
+              const GenerationParams(),
+              jsonSchema: const {'type': 'object'},
+            ),
+            deferred,
+          );
+          expect(worker.requests.skip(start), isEmpty);
+        } finally {
+          await engine.dispose();
+          worker.close();
+        }
+      });
+    }
+
+    test('a tool loop refuses references a handler returns', () async {
+      final worker = _FakeLiteRtLmWorker(
+        tokenizeResponse: const [],
+        detokenizeResponse: '',
+        reportsFinishReasons: true,
+        generationChunks: [
+          utf8.encode(
+            '<tool_call>\n<function=search>\n</function>\n</tool_call>',
+          ),
+        ],
+      );
+      final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+      final engine = LlamaEngine(backend);
+      try {
+        await engine.loadModel(
+          modelFile.path,
+          modelParams: ModelParams(
+            device: api.ComputeDevice.cpu,
+            chatTemplate: lfm3,
+          ),
+        );
+        final session = api.ChatSession(engine, maxContextTokens: 0);
+        var calls = 0;
+        await expectLater(
+          session.sendWithTools(
+            'hi',
+            tools: [
+              ToolDefinition(
+                name: 'search',
+                description: 'Search',
+                parameters: const [],
+                handler: (_) async {
+                  calls++;
+                  return const api.LlamaToolOutput(toolReferences: ['buy']);
+                },
+              ),
+              buy,
+            ],
+            enableThinking: false,
+          ),
+          deferred,
+        );
+        expect(calls, 1);
+        expect(dispatched(worker), 1);
+      } finally {
+        await engine.dispose();
+        worker.close();
+      }
+    });
+  });
+
+  for (final routed in [false, true]) {
+    test('engine refuses deferred tools on every LiteRT-LM route '
+        '(routed: $routed)', () async {
+      final worker = _FakeLiteRtLmWorker(
+        tokenizeResponse: const <int>[],
+        detokenizeResponse: '',
+        generationChunks: [utf8.encode('ok')],
+      );
+      final liteRt = LiteRtLmBackend(initialSendPort: worker.sendPort);
+      final LlamaBackend backend = routed
+          ? NativeAutoBackend(liteRtLmFactory: () => liteRt)
+          : liteRt;
+      final engine = LlamaEngine(backend);
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'Buy',
+      );
+      const buy = ToolDefinition(
+        name: 'buy',
+        description: 'Buy one',
+        parameters: [],
+      );
+      const deferredBuy = ToolDefinition(
+        name: 'buy',
+        description: 'Buy one',
+        parameters: [],
+        deferLoading: true,
+      );
+      const referenceHistory = [
+        user,
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.assistant,
+          content: [
+            api.LlamaToolCallContent(
+              id: 'c0',
+              name: 'buy',
+              arguments: {},
+              rawJson: '{}',
+            ),
+          ],
+        ),
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.tool,
+          content: [
+            api.LlamaToolResultContent(
+              id: 'c0',
+              name: 'buy',
+              result: null,
+              toolReferences: ['buy'],
+            ),
+          ],
+        ),
+      ];
+      final deferred = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('ToolDefinition.deferLoading'),
+            contains('unsupported by LiteRT-LM,'),
+          ),
+        ),
+      );
+      int dispatched() =>
+          worker.requests.whereType<LiteRtLmGenerateRequest>().length +
+          worker.requests.whereType<LiteRtLmGenerateChatRequest>().length;
+      try {
+        await engine.loadModel(
+          modelFile.path,
+          modelParams: ModelParams(
+            chatTemplate: File(
+              'test/fixtures/llama_cpp_templates/LFM3.jinja',
+            ).readAsStringSync(),
+            device: api.ComputeDevice.cpu,
+          ),
+        );
+        for (final (messages, tools) in [
+          (const [user], const [deferredBuy]),
+          (referenceHistory, const [buy]),
+        ]) {
+          await expectLater(
+            engine.chatTemplate(messages, tools: tools),
+            deferred,
+          );
+          for (final choice in ToolChoice.values) {
+            for (final parallel in [false, true]) {
+              await expectLater(
+                engine
+                    .create(
+                      messages,
+                      tools: tools,
+                      toolChoice: choice,
+                      parallelToolCalls: parallel,
+                      enableThinking: false,
+                    )
+                    .toList(),
+                deferred,
+                reason: '$choice parallel: $parallel',
+              );
+            }
+          }
+        }
+        expect(dispatched(), 0);
+
+        await engine
+            .create(
+              const [user],
+              tools: const [buy],
+              toolChoice: ToolChoice.required,
+              enableThinking: false,
+            )
+            .toList();
+        expect(dispatched(), 1);
+      } finally {
+        await engine.dispose();
+        worker.close();
+      }
+    });
+  }
+
+  test('native chat refuses deferred tools before the worker', () async {
+    final worker = _FakeLiteRtLmWorker(
+      tokenizeResponse: const <int>[],
+      detokenizeResponse: '',
+      generationChunks: const [
+        [111, 107],
+      ],
+    );
+    final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+    const user = LlamaChatMessage.fromText(
+      role: LlamaChatRole.user,
+      text: 'hello',
+    );
+    ToolDefinition weather({bool deferLoading = false}) => ToolDefinition(
+      name: 'get_weather',
+      description: 'Get weather',
+      parameters: const [],
+      deferLoading: deferLoading,
+    );
+    Future<List<List<int>>> generate(
+      List<LlamaChatMessage> messages,
+      List<ToolDefinition> tools,
+    ) => backend
+        .generateChat(7, messages, const GenerationParams(), tools: tools)
+        .toList();
+
+    try {
+      for (final request in [
+        () => generate(const [user], [weather(deferLoading: true)]),
+        () => generate(
+          [
+            user,
+            const LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                api.LlamaToolCallContent(
+                  name: 'get_weather',
+                  arguments: {},
+                  rawJson: '{}',
+                ),
+              ],
+            ),
+            const LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                api.LlamaToolResultContent(
+                  name: 'get_weather',
+                  result: 'x',
+                  toolReferences: ['get_weather'],
+                ),
+              ],
+            ),
+          ],
+          [weather()],
+        ),
+      ]) {
+        await expectLater(
+          request(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('ToolDefinition.deferLoading'),
+                contains('unsupported by LiteRT-LM,'),
+              ),
+            ),
+          ),
+        );
+      }
+      expect(worker.requests.whereType<LiteRtLmGenerateChatRequest>(), isEmpty);
+
+      expect(await generate(const [user], [weather()]), [
+        [111, 107],
+      ]);
+      final request = worker.requests
+          .whereType<LiteRtLmGenerateChatRequest>()
+          .single;
+      expect(request.tools?.single['function'], {
+        'name': 'get_weather',
+        'description': 'Get weather',
+        'parameters': {'type': 'object', 'properties': <String, Object?>{}},
+      });
+    } finally {
+      await backend.dispose();
+      worker.close();
+    }
+  });
+
   test('streams native chat token bytes from the LiteRT-LM worker', () async {
     final worker = _FakeLiteRtLmWorker(
       tokenizeResponse: const <int>[],
@@ -3394,6 +4067,26 @@ String _expectedAutoLiteRtLmBackend() {
   return 'cpu';
 }
 
+/// A tool that keeps the map its [toJson] returns, as an override may.
+final class _RetainedDeclaration extends ToolDefinition {
+  _RetainedDeclaration()
+    : super(name: 'buy', description: 'Buy an item', parameters: const []);
+
+  late final Map<String, dynamic> encoded = super.toJson();
+  bool _deferred = false;
+
+  @override
+  bool get deferLoading => _deferred;
+
+  void markDeferred() {
+    _deferred = true;
+    (encoded['function'] as Map<String, dynamic>)['defer_loading'] = true;
+  }
+
+  @override
+  Map<String, dynamic> toJson() => encoded;
+}
+
 class _FakeLiteRtLmWorker {
   _FakeLiteRtLmWorker({
     required this.tokenizeResponse,
@@ -3442,6 +4135,7 @@ class _FakeLiteRtLmWorker {
   bool schemaAdmitsThinking = false;
   Completer<void>? schemaAdmissionStarted;
   Completer<void>? schemaAdmissionGate;
+  void Function()? onMetadata;
   final ReceivePort _receivePort = ReceivePort();
   final List<Object?> requests = <Object?>[];
   final Completer<LiteRtLmGenerateRequest> generateReceived =
@@ -3463,6 +4157,11 @@ class _FakeLiteRtLmWorker {
   void _handleMessage(Object? message) {
     requests.add(message);
     switch (message) {
+      case LiteRtLmGetContextSizeRequest():
+        message.sendPort.send(LiteRtLmGetContextSizeResponse(4096));
+      case LiteRtLmMetadataRequest():
+        onMetadata?.call();
+        message.sendPort.send(LiteRtLmMetadataResponse({}));
       case LiteRtLmGenerateRequest():
         if (!generateReceived.isCompleted) {
           generateReceived.complete(message);

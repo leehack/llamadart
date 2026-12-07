@@ -90,6 +90,9 @@ class ChatTemplateRenderer {
   /// the same through `generate`: `<__media__>` where each part was, and a
   /// zero-width space in every other string `generate` would read as a part.
   /// A request without media is rendered as it is.
+  ///
+  /// [beforeRender] runs after the metadata loads, in the synchronous step
+  /// that renders: what it checks of [messages] and [tools] is what renders.
   static Future<LlamaChatTemplateResult> render({
     required ChatTemplateMetadataLoader loadMetadata,
     required ChatTemplateTokenizer tokenize,
@@ -111,6 +114,7 @@ class ChatTemplateRenderer {
     DateTime? templateNow,
     bool keepChatMarker = false,
     bool renderRuntimePrompt = false,
+    void Function()? beforeRender,
   }) async {
     Map<String, String> metadata = {};
     try {
@@ -118,6 +122,7 @@ class ChatTemplateRenderer {
     } catch (error) {
       LlamaLogger.instance.warning('Failed to read metadata: $error');
     }
+    beforeRender?.call();
     final parsingTemplate = metadata[parsingChatTemplateMetadataKey];
     final runtimeTemplate = parsingTemplate == null
         ? null

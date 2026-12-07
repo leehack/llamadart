@@ -1,0 +1,1338 @@
+{
+  "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+  "template_sha256": "f45005c50cd2a97329722bf3a2dee9f16c04cdf825a589b280fb7e99e6827818",
+  "deferred_tools": [
+    {
+      "name": "d01-initial",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\n2\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "buy",
+              "arguments": {
+                "id": "blue",
+                "qty": 2
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\ntwo\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "d02-all-deferred",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "sell",
+            "description": "Sell an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\n2\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "buy",
+              "arguments": {
+                "id": "blue",
+                "qty": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d03-reference",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\n2\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "buy",
+              "arguments": {
+                "id": "blue",
+                "qty": 2
+              }
+            }
+          ]
+        },
+        {
+          "reply": "<tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\ntwo\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": false,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": []
+        }
+      ]
+    },
+    {
+      "name": "d04-two-references",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            },
+            {
+              "type": "tool_reference",
+              "name": "sell"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "sell",
+            "description": "Sell an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n{\"name\": \"sell\", \"description\": \"Sell an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true
+    },
+    {
+      "name": "d07-undeclared-reference",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "missing"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "error": "Error: Jinja Exception: Tool reference 'missing' not found in available tools. Every tool referenced by a tool_reference must be in `tools` on every request."
+    },
+    {
+      "name": "d08-reference-to-listed-tool",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "tool_search"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true
+    },
+    {
+      "name": "d10-reference-thinking",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "thinking": true,
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "Need to buy.</think><tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\n2\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "Need to buy.",
+          "tool_calls": [
+            {
+              "name": "buy",
+              "arguments": {
+                "id": "blue",
+                "qty": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d11-reference-required",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "tool_choice": "required",
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true,
+      "replies": [
+        {
+          "reply": "<tool_call>\n<function=buy>\n<parameter=id>\nblue\n</parameter>\n<parameter=qty>\n2\n</parameter>\n</function>\n</tool_call>",
+          "grammar_accepts": true,
+          "content": "",
+          "reasoning": "",
+          "tool_calls": [
+            {
+              "name": "buy",
+              "arguments": {
+                "id": "blue",
+                "qty": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d12-ordinary-string-result",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": "{\"tools\":[{\"name\":\"buy\"}]}"
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n{\"tools\":[{\"name\":\"buy\"}]}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": true
+    },
+    {
+      "name": "d13-reference-no-tools",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "error": "Error: Jinja Exception: Tool reference 'buy' not found in available tools. Every tool referenced by a tool_reference must be in `tools` on every request."
+    },
+    {
+      "name": "d14-reference-tool-choice-none",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "tool_choice": "none",
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "grammar_lazy": false,
+      "has_grammar": false
+    }
+  ],
+  "tool_use_variant": {
+    "chat_template": "{{ 'DEFAULT' }}",
+    "bos_token": "<|startoftext|>",
+    "rows": [
+      {
+        "row": "d14-reference-tool-choice-none",
+        "tool_choice": "none",
+        "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "grammar_lazy": false,
+        "has_grammar": false
+      },
+      {
+        "row": "d14-reference-tool-choice-none",
+        "tool_choice": "auto",
+        "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+        "grammar_lazy": false,
+        "has_grammar": true
+      }
+    ]
+  },
+  "media_references": [
+    {
+      "name": "m01-media-reference",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "text",
+              "text": "found"
+            },
+            {
+              "type": "media_marker",
+              "text": "<__media__>"
+            },
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nfound<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "has_grammar": true,
+      "grammar_lazy": false
+    },
+    {
+      "name": "m02-media-reference-no-text",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "media_marker",
+              "text": "<__media__>"
+            },
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "has_grammar": true,
+      "grammar_lazy": false
+    },
+    {
+      "name": "m03-media-reference-none",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "text",
+              "text": "found"
+            },
+            {
+              "type": "media_marker",
+              "text": "<__media__>"
+            },
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "tool_choice": "none",
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nfound<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "has_grammar": false,
+      "grammar_lazy": false
+    },
+    {
+      "name": "m04-media-text-reference",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "text",
+              "text": "found"
+            },
+            {
+              "type": "media_marker",
+              "text": "<__media__>"
+            },
+            {
+              "type": "text",
+              "text": "more"
+            },
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nfound<__media__>more\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "has_grammar": true,
+      "grammar_lazy": false
+    },
+    {
+      "name": "m05-text-reference",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "text",
+              "text": "found"
+            },
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nfound\n<additional_tools>\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}}}\n</additional_tools>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "has_grammar": true,
+      "grammar_lazy": false
+    },
+    {
+      "name": "m06-media-two-references",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Buy the blue one"
+        },
+        {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "id": "c0",
+              "type": "function",
+              "function": {
+                "name": "tool_search",
+                "arguments": "{\"query\": \"buy\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "c0",
+          "name": "tool_search",
+          "content": [
+            {
+              "type": "text",
+              "text": "found"
+            },
+            {
+              "type": "media_marker",
+              "text": "<__media__>"
+            },
+            {
+              "type": "tool_reference",
+              "name": "buy"
+            },
+            {
+              "type": "tool_reference",
+              "name": "tool_search"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "tool_search",
+            "description": "Search for tools",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "buy",
+            "description": "Buy an item",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "integer"
+                }
+              }
+            },
+            "defer_loading": true
+          }
+        }
+      ],
+      "prompt": "<|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\nfound<__media__>\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "has_grammar": true,
+      "grammar_lazy": false
+    }
+  ]
+}

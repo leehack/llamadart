@@ -12,6 +12,7 @@ import '../models/chat/chat_role.dart';
 import '../models/chat/completion.dart';
 import '../models/chat/completion_chunk.dart';
 import '../models/chat/content_part.dart';
+import '../models/chat/tool_result_parts.dart';
 import '../models/inference/generation_params.dart';
 import '../models/inference/tool_choice.dart';
 import '../models/tools/tool_definition.dart';
@@ -315,6 +316,16 @@ extension ChatSessionToolLoopExtension on ChatSession {
           invalidValue: maxRounds,
         ),
       );
+    }
+    try {
+      rejectDeferredToolsOnRuntime(
+        engine.runtime,
+        tools,
+        history,
+        parts: parts,
+      );
+    } on LlamaUnsupportedException catch (error, stackTrace) {
+      return Future.error(error, stackTrace);
     }
     final backend = engine.backend;
     if (backend is BackendGenerationLimitSupport) {
@@ -844,12 +855,14 @@ Map<String, dynamic> _argumentsOf(LlamaToolCallContent call) {
 
 LlamaToolResultContent _toolResult(LlamaToolCallContent call, Object? result) =>
     switch (result) {
-      LlamaToolOutput(:final output, :final content) => LlamaToolResultContent(
-        id: call.id,
-        name: call.name,
-        result: output,
-        content: content,
-      ),
+      LlamaToolOutput(:final output, :final content, :final toolReferences) =>
+        LlamaToolResultContent(
+          id: call.id,
+          name: call.name,
+          result: output,
+          content: content,
+          toolReferences: toolReferences,
+        ),
       _ => LlamaToolResultContent(id: call.id, name: call.name, result: result),
     };
 

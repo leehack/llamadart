@@ -14,6 +14,7 @@ import '../../core/engine/engine_observer.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/completion_chunk.dart';
+import '../../core/models/chat/tool_result_parts.dart';
 import '../../core/models/inference/tool_choice.dart';
 import '../../core/models/tools/tool_definition.dart';
 import '../../core/cache_policy.dart';
@@ -29,6 +30,7 @@ import '../../core/models/model_format.dart';
 import '../../core/url_redaction.dart';
 import '../backend.dart';
 import '../web/webgpu_adapter_probe.dart';
+import 'litert_lm_deferred_tools.dart';
 import 'litert_lm_sampler_params.dart';
 import 'litert_lm_speculative_options.dart';
 import 'litert_lm_templates.dart';
@@ -518,6 +520,7 @@ class LiteRtLmBackend
     List<Map<String, dynamic>> tools,
   ) async* {
     final engine = _requireContextHandle(contextHandle);
+    rejectDeferredTools('LiteRT-LM Web', null, const [], parts: parts);
     if (parts?.any((part) => part is LlamaVideoContent) ?? false) {
       _throwChatUnsupported(
         'LiteRT-LM Web video input is not supported through llamadart. '
@@ -537,6 +540,11 @@ class LiteRtLmBackend
       return;
     }
 
+    rejectLiteRtLmDeferredToolJson(
+      tools: tools,
+      messages: history,
+      runtime: 'LiteRT-LM Web',
+    );
     final conversation = await engine
         .createConversation(
           _createConversationConfig(params, history: history, tools: tools),
@@ -736,6 +744,10 @@ class LiteRtLmBackend
     bool addAssistant = true,
   }) async {
     _requireModelHandle(modelHandle);
+    rejectLiteRtLmDeferredToolJson(
+      messages: messages,
+      runtime: 'LiteRT-LM Web',
+    );
     if (customTemplate != null &&
         (_textHistoryEnabled || customTemplate.isNotEmpty)) {
       _throwChatUnsupported(
@@ -2075,6 +2087,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
         '$_runtime needs a final user text or tool result message.',
       );
     }
+    rejectDeferredTools(_runtime, null, messages);
     final wire = <Map<String, Object?>>[];
     var carriesTools = false;
     for (final message in messages) {
@@ -2189,6 +2202,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
     final List<Map<String, Object?>> wire;
     final List<Map<String, dynamic>> declarations;
     try {
+      rejectDeferredTools(_runtime, tools, messages);
       if (toolChoice == ToolChoice.required || parallelToolCalls) {
         throw LlamaUnsupportedException(
           '$_runtime exposes neither ToolChoice.required enforcement nor a '
@@ -2210,10 +2224,10 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
       // As on native LiteRT-LM, ToolChoice.none declares no tools.
       declarations = toolChoice == ToolChoice.none
           ? const []
-          : [
-              for (final tool in tools ?? const <ToolDefinition>[])
-                tool.toJson(),
-            ];
+          : liteRtLmToolDeclarations(
+              tools ?? const <ToolDefinition>[],
+              runtime: _runtime,
+            );
       if (declarations.isNotEmpty && !supportsToolCalling) {
         throw _toolsUnavailable();
       }

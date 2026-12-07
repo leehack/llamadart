@@ -363,6 +363,208 @@ void main() {
       expect(toolResult['content'], '{"condition":"sunny","temperature_c":23}');
     });
 
+    group('deferred tools', () {
+      Map<String, dynamic> deferred(String name) {
+        final tool = _toolDefinition(name);
+        (tool['function'] as Map<String, dynamic>)['defer_loading'] = true;
+        return tool;
+      }
+
+      Map<String, dynamic> requestWith({
+        required Object? toolContent,
+        List<Map<String, dynamic>>? tools,
+      }) => <String, dynamic>{
+        'model': 'llamadart-local',
+        'messages': <Map<String, dynamic>>[
+          <String, dynamic>{'role': 'user', 'content': 'Buy the blue one'},
+          <String, dynamic>{
+            'role': 'assistant',
+            'content': null,
+            'tool_calls': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'c0',
+                'type': 'function',
+                'function': <String, dynamic>{
+                  'name': 'tool_search',
+                  'arguments': '{}',
+                },
+              },
+            ],
+          },
+          <String, dynamic>{
+            'role': 'tool',
+            'tool_call_id': 'c0',
+            'content': toolContent,
+          },
+        ],
+        'tools':
+            tools ??
+            <Map<String, dynamic>>[
+              _toolDefinition('tool_search'),
+              deferred('buy'),
+            ],
+      };
+
+      Matcher invalid(String param) => throwsA(
+        isA<OpenAiHttpException>()
+            .having((error) => error.statusCode, 'statusCode', 400)
+            .having((error) => error.param, 'param', param),
+      );
+
+      test('maps defer_loading and tool_reference parts', () {
+        final input = requestWith(
+          toolContent: <Map<String, dynamic>>[
+            <String, dynamic>{'type': 'tool_reference', 'name': 'buy'},
+          ],
+        );
+        final request = parseChatCompletionRequest(
+          input,
+          configuredModelId: 'llamadart-local',
+        );
+
+        expect(request.tools!.map((tool) => tool.deferLoading), [false, true]);
+        expect(
+          request.tools!.map((tool) => tool.toJson()).toList(),
+          input['tools'],
+        );
+        final result = request.messages.last.parts
+            .whereType<LlamaToolResultContent>()
+            .single;
+        expect(result.toolReferences, ['buy']);
+        expect(result.result, isNull);
+        expect(
+          request.messages.last.toJson()['content'],
+          (input['messages'] as List).last['content'],
+        );
+      });
+
+      test('maps defer_loading beside type and text before references', () {
+        final tool = _toolDefinition('buy')..['defer_loading'] = true;
+        final request = parseChatCompletionRequest(
+          requestWith(
+            toolContent: <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'text', 'text': 'Found:'},
+              <String, dynamic>{'type': 'tool_reference', 'name': 'buy'},
+            ],
+            tools: <Map<String, dynamic>>[_toolDefinition('tool_search'), tool],
+          ),
+          configuredModelId: 'llamadart-local',
+        );
+
+        expect(request.tools!.last.deferLoading, isTrue);
+        final result = request.messages.last.parts
+            .whereType<LlamaToolResultContent>()
+            .single;
+        expect(result.toolReferences, ['buy']);
+        expect(result.content.map((part) => part.toJson()), [
+          <String, dynamic>{'type': 'text', 'text': 'Found:'},
+        ]);
+      });
+
+      test('rejects payloads the API cannot carry', () {
+        for (final (tools, content, param) in [
+          (
+            <Map<String, dynamic>>[
+              _toolDefinition('tool_search'),
+              deferred('buy')..['function']['defer_loading'] = 'yes',
+            ],
+            <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'tool_reference', 'name': 'buy'},
+            ],
+            'tools.function.defer_loading',
+          ),
+          (
+            null,
+            <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'tool_reference'},
+            ],
+            'messages.content.name',
+          ),
+          (
+            null,
+            <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'tool_reference', 'name': 'buy'},
+              <String, dynamic>{'type': 'text', 'text': 'after'},
+            ],
+            'messages.content',
+          ),
+          (
+            null,
+            <Map<String, dynamic>>[
+              <String, dynamic>{
+                'type': 'image_url',
+                'image_url': <String, dynamic>{'url': 'data:,'},
+              },
+              <String, dynamic>{'type': 'tool_reference', 'name': 'buy'},
+            ],
+            'messages.content',
+          ),
+        ]) {
+          expect(
+            () => parseChatCompletionRequest(
+              requestWith(toolContent: content, tools: tools),
+              configuredModelId: 'llamadart-local',
+            ),
+            invalid(param),
+            reason: '$content',
+          );
+        }
+      });
+
+      test('validates each defer_loading before the one in function wins', () {
+        const absent = Object();
+        List<ToolDefinition>? parse(Object? inFunction, Object? besideType) {
+          final tool = _toolDefinition('buy');
+          if (!identical(inFunction, absent)) {
+            (tool['function'] as Map<String, dynamic>)['defer_loading'] =
+                inFunction;
+          }
+          if (!identical(besideType, absent)) {
+            tool['defer_loading'] = besideType;
+          }
+          return parseChatCompletionRequest(
+            requestWith(
+              toolContent: 'ok',
+              tools: <Map<String, dynamic>>[
+                _toolDefinition('tool_search'),
+                tool,
+              ],
+            ),
+            configuredModelId: 'llamadart-local',
+          ).tools;
+        }
+
+        for (final (inFunction, besideType, deferred) in [
+          (absent, absent, false),
+          (true, absent, true),
+          (absent, true, true),
+          (false, true, false),
+          (true, false, true),
+        ]) {
+          expect(
+            parse(inFunction, besideType)!.last.deferLoading,
+            deferred,
+            reason: '$inFunction $besideType',
+          );
+        }
+        for (final (inFunction, besideType, param) in [
+          (true, 'yes', 'tools.defer_loading'),
+          (false, 'yes', 'tools.defer_loading'),
+          ('yes', true, 'tools.function.defer_loading'),
+          (1, absent, 'tools.function.defer_loading'),
+          (null, absent, 'tools.function.defer_loading'),
+          (absent, null, 'tools.defer_loading'),
+          (true, null, 'tools.defer_loading'),
+        ]) {
+          expect(
+            () => parse(inFunction, besideType),
+            invalid(param),
+            reason: '$inFunction $besideType',
+          );
+        }
+      });
+    });
+
     test('rejects incomplete or unlinked tool result messages', () {
       final request = <String, dynamic>{
         'model': 'llamadart-local',
