@@ -864,29 +864,36 @@ void main() {
           engine,
           report,
         ]);
-        expect(
-          result.exitCode,
-          expected,
-          reason: '${result.stdout}\n${result.stderr}',
+        final supervisorError = File(
+          p.join(bundle.path, 'supervisor-error.txt'),
         );
+        final supervisorMessage = supervisorError.existsSync()
+            ? supervisorError.readAsStringSync()
+            : null;
+        final diagnostics =
+            '$powershell stdout:\n${result.stdout}\n'
+            '$powershell stderr:\n${result.stderr}\n'
+            'supervisor-error.txt:\n${supervisorMessage ?? '(missing)'}';
+        expect(result.exitCode, expected, reason: diagnostics);
+        final exitCodeFile = File(p.join(bundle.path, 'exit-code.txt'));
         expect(
-          File(p.join(bundle.path, 'exit-code.txt')).readAsStringSync(),
+          exitCodeFile.existsSync() ? exitCodeFile.readAsStringSync() : null,
           '$expected',
+          reason: diagnostics,
         );
         expect(
           File(p.join(bundle.path, 'results', 'report-ran')).existsSync(),
           isTrue,
-        );
-        final supervisorError = File(
-          p.join(bundle.path, 'supervisor-error.txt'),
+          reason: diagnostics,
         );
         if (engine == 'missing') {
           expect(
-            supervisorError.readAsStringSync(),
+            supervisorMessage,
             contains('exit code is unavailable'),
+            reason: diagnostics,
           );
         } else {
-          expect(supervisorError.existsSync(), isFalse);
+          expect(supervisorMessage, isNull, reason: diagnostics);
         }
       },
       skip: powershellSkip,

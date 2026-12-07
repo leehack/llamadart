@@ -26,5 +26,8 @@ function Invoke-TestReport {
 }
 Set-Alias -Name '.\bin\llamadart-report.exe' -Value Invoke-TestReport
 
+Write-Output "PowerShell executable: $((Get-Process -Id $PID).Path)"
+$PSVersionTable | Format-List | Out-String | Write-Output
+
 & $Wrapper -Profile 'tiny-gguf-cpu'
 exit $LASTEXITCODE
