@@ -197,8 +197,10 @@ untrusted producer's report.
 Full revisions and SHA256 values live in profile JSON. The instruction GGUF is
 [ggml-org's Q4_0 artifact](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/blob/8fea620810c4afa23dd6443f999a48574c1611a3/Qwen3.5-0.8B-Q4_0.gguf),
 so its results are a distinct cohort from the Q4_K_M candidate in the original plan.
-Native LiteRT files cannot qualify LiteRT Web; that requires a Web model bundle.
-The app reports this explicitly before downloading a native LiteRT fixture in Web.
+Native LiteRT profiles cannot qualify LiteRT Web; a Web profile must be locked
+for it, such as `chat-litert-web-cpu` (see
+[Catalog 28](#catalog-28-web-history-tool-and-tool-result-media-profiles)). The
+app reports this explicitly before downloading a native LiteRT fixture in Web.
 
 The Gemma CPU profile uses the same pinned model repository revision as the NPU
 profile, with a distinct CPU artifact hash and conversion. It aligns context
@@ -2329,8 +2331,9 @@ Catalog 7 selects `C08.cancel.restart` and `C08.overlap` for LiteRT profiles
 requested after a cancel waits for the cancelled run to end, and one requested
 during an uncancelled run throws `LlamaStateException`, on native and Web. Case
 versions, fixtures and predicates are unchanged. LiteRT journals from catalogs
-5 and 6 keep both cases omitted as `litert_restart_contract_undefined`. The Web
-host rejects native LiteRT fixtures, so no LiteRT Web profile runs them yet.
+5 and 6 keep both cases omitted as `litert_restart_contract_undefined`. No
+LiteRT Web profile runs them yet: the Web host rejects native LiteRT profiles,
+and `chat-litert-web-cpu` selects only history and tool cases.
 
 Local macOS arm64 (M4 Max) JIT runs on 2026-10-24 with Qwen3-0.6B, clean
 source and LiteRT-LM `0.18.1-2` (diagnostic, not qualification):
@@ -2918,6 +2921,50 @@ dart run tool/testing/validation.dart local --profile litert-gemma4-routing-cpu
 Use an isolated `TMPDIR` so the engines do not prune a shared LiteRT-LM cache.
 These local runs exercise the locked artifacts and CPU path. GPU, NPU, other
 bundles and non-macOS hosts require separate qualification.
+
+## Catalog 28: Web history, tool and tool-result media profiles
+
+Catalog 28 adds no case. It admits two focused Web profiles that run existing
+cases in the Chrome validation host; earlier catalogs reject both profiles and
+keep their fixtures, inventories and hashes. Every load case on these profiles
+records the engine's public capability report next to its diagnostics, and
+the importer compares both with pinned values: the backend name, the runtime
+metadata that names the route the loaded engine took, and the runtime, chat,
+tool and media capabilities.
+
+| Profile | Selected cases | Required observation |
+| --- | --- | --- |
+| `chat-litert-web-cpu` | `C01.load`, `C06.history`, `C07.tools`, `C07.tools.auto_text`, `C09.reload`, `C12.recovery` | Qwen3-0.6B LiteRT-LM on the Web CPU runtime (`@litert-lm/core@0.20.0`) loaded through `LlamaBackend.withTextHistory()`: backend `LiteRT-LM web cpu`, chat scope `system-user-assistant-text-and-tools`, structured chat, and `supportsMultiTurnChat` and `supportsToolCalling` true. `C06.history` recalls `cedar17` from the ordered system, user and assistant messages. `C07.tools` returns a parsed `get_weather` call for `auto`, answers `17` from its tool result, answers in text for `none`, and gets the typed refusal `LiteRT-LM Web @litert-lm/core@0.20.0 exposes neither ToolChoice.required enforcement nor a parallel tool-call switch.` for `required`. |
+| `qwen3vl-gguf-webgpu` | GGUF quick core and `M01.tool_result_image` | Qwen3-VL-2B Q8_0 with its Q8_0 projector on the pinned WebGPU bridge: backend `WebGPU, CPU`, `n_gpu_layers` 999, the locked model size, a loaded projector and vision, and `toolResultMedia` `image`. The Web host verifies the projector's SHA-256 and size and forwards its URL. `M01.tool_result_image` names the red and blue tool-result images. |
+
+LiteRT-LM Web rejects every thinking control and hides the reasoning it
+generates, so `chat-litert-web-cpu` keeps the model default
+(`enable_thinking: true`) and its `hello`, `history` and `tools` prompts end
+with Qwen3's `/no_think` switch; without it, the 32-token budget ends inside
+hidden reasoning with no visible answer. The runtime exposes no tokenizer or
+native token counters, so the profile omits `C02.unicode`
+(`litert_web_tokenize_unsupported`) and the raw, single-turn text, cancellation,
+limit and benchmark cases (`outside_litert_web_history_tools_scope`).
+`qwen3vl-gguf-webgpu` sets `engine_create_case_timeout_ms` to 180000: the
+bridge fetches both files again inside `C01.load`, which took about 70 s from
+a warm browser cache. The Web host keeps no native log, so
+`qwen3vl-gguf-webgpu` cannot verify WebGPU placement or qualify.
+`chat-litert-web-cpu` needs no placement proof, like the native CPU profiles; a
+clean bundle run that passes every case qualifies that profile in that browser
+only.
+
+```sh
+dart run tool/testing/validation.dart build --target web --profile chat-litert-web-cpu --out <new-directory>
+dart run tool/testing/validation.dart build --target web --profile qwen3vl-gguf-webgpu --out <new-directory>
+dart tool/testing/serve_static_with_headers.dart --directory <bundle> --port 7367
+```
+
+Open the served page in Chrome, select the profile, run the tests and use
+Export JSON. The page re-verifies the journal when the run ends. The console
+log carries `LLAMADART_VALIDATION` records up to 32 KiB, which excludes the
+manifest; the exported report carries the manifest and every case record.
+Safari, Firefox, LiteRT-LM WebGPU, Web tool-result audio and other models
+require separate qualification.
 
 ## Speech and image capability packs
 

@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 27;
+const int validationCatalogVersion = 28;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -52,6 +52,10 @@ const litertRoutingFeatures = {
   'litert_qwen3_thinking_switch',
   'litert_bundle_routing',
 };
+
+/// Catalog version that admits the LiteRT-LM Web CPU and WebGPU tool-result
+/// media profiles.
+const webProfileCatalogVersion = 28;
 
 /// Feature selectors that catalogs before 8 do not declare.
 const catalogEightFeatures = {'structured_output'};

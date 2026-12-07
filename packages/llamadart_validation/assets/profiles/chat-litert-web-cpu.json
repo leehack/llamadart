@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "chat-litert-web-cpu",
+  "runtime": "litert",
+  "backend": "web_cpu",
+  "model": {
+    "id": "chat-litert",
+    "revision": "e6687177e00897731e7716267eebd4eba0dde7c2",
+    "filename": "Qwen3-0.6B.litertlm",
+    "sha256": "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108",
+    "bytes": 613722264,
+    "kind": "chat",
+    "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm"
+  },
+  "selection": "focused",
+  "focus_features": [
+    "history",
+    "tools"
+  ],
+  "context_size": 1024,
+  "max_tokens": 32,
+  "enable_thinking": true,
+  "fixtures": {
+    "hello": {
+      "prompt": "Reply with one short sentence saying hello. /no_think"
+    },
+    "history": {
+      "prompt": "What is the secret code? Reply with only the code. /no_think"
+    },
+    "tools": {
+      "prompt": "Call get_weather for Montréal. /no_think"
+    }
+  }
+}

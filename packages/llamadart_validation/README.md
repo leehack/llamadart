@@ -192,6 +192,17 @@ exemption because the pack does not load other Gemma filenames or check strict
 only filenames select a family. See the
 [Catalog 27 runbook](../../doc/cross_platform_validation.md#catalog-27-litert-lm-routing-profiles).
 
+## Web history, tool and tool-result media profiles
+
+Catalog 28 adds no case; earlier catalogs reject its two Web profiles.
+`chat-litert-web-cpu` runs Qwen3-0.6B on LiteRT-LM Web CPU through
+`LlamaBackend.withTextHistory()` for `C06.history`, `C07.tools` and
+`C07.tools.auto_text`. `qwen3vl-gguf-webgpu` runs Qwen3-VL-2B with its
+projector on the WebGPU bridge for `M01.tool_result_image`. Every load case on
+these profiles records the engine's public capability report next to its
+diagnostics, and the importer compares both with pinned values. See the
+[Catalog 28 runbook](../../doc/cross_platform_validation.md#catalog-28-web-history-tool-and-tool-result-media-profiles).
+
 ## Speech and image capability packs
 
 Speech capability catalog 1 adds `A01.stt_capabilities` to the `stt` and

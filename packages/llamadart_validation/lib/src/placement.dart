@@ -23,7 +23,7 @@ Map<String, dynamic> inspectPlacement(
       : const {};
   final backend = profile['backend'];
   // The selector determines the obligation; a journal flag cannot waive it.
-  final required = !['cpu', 'auto', 'blas'].contains(backend);
+  final required = !['cpu', 'auto', 'blas', 'web_cpu'].contains(backend);
   if (!required) {
     return {'required': false, 'verified': true, 'reason': 'not_required'};
   }

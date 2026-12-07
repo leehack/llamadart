@@ -253,7 +253,7 @@ void main() {
   });
 
   test('catalogs before 27 reject routing and keep existing hashes', () {
-    expect(validationCatalogVersion, 27);
+    expect(validationCatalogVersion, greaterThanOrEqualTo(27));
     final tiny = readProfile('tiny-gguf-cpu');
     expect(
       jsonHash(tiny.effectiveConfig),
