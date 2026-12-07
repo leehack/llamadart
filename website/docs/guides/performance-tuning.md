@@ -238,6 +238,14 @@ const generationParams = GenerationParams(
   aggressively on latency-sensitive paths.
 - `temp`, `topK`, `topP`, `penalty` and `presencePenalty` shape output; they
   rarely fix a slow backend. Change them gradually, one at a time.
+- With a `grammar`, `topK: 0` and `topP` below 1, native llama.cpp can be up
+  to about 8% slower per token than the raw sampling path on small, flat
+  models (for example SmolLM2-135M); larger models measured 5-31% faster. The
+  cost depends on how many candidates top-p keeps, not on vocabulary size, and
+  token output is identical. This is an accepted exception
+  ([llamadart#2746](https://github.com/leehack/llamadart/issues/2746)); a
+  native early exit is tracked in
+  [llamadart-native#297](https://github.com/leehack/llamadart-native/issues/297).
 - `penalty` is a repetition penalty. `presencePenalty` is a separate
   llama.cpp-native control that penalizes any token already present in the
   recent window; one does not substitute for the other. WebGPU applies
