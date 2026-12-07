@@ -2187,6 +2187,57 @@ gap. Two earlier probe sessions showed why the file is group-readable: a
 earlier probe's journal and log are replayed from
 `packages/llamadart_validation/test/fixtures/android_stderr/`.
 
+## macOS arm64 matrix (#2868, 2026-12-07)
+
+Apple M4 Max, 64 GB, macOS 27.2.1, Flutter 3.47.1, Dart 3.13.1. GGUF and
+speech rows ran at `ab5a180b7a` (`llamadart-native` `v1.1.1-1`, LiteRT-LM
+`0.20.1-1`); the LiteRT rows were rebuilt and rerun at
+`17bc646f57` (LiteRT-LM `0.20.1-2`, after
+[#2929](https://github.com/leehack/llamadart/pull/2929)). Each profile ran
+serially from a desktop bundle with a fresh `--out`, a shared model cache with
+SHA-256 equal to the locks, and no other heavy work on the host. The first
+`gemma4-gguf`, `embedding-gguf` and `qwen3vl-gguf` attempts hit the 5-minute
+model-download deadline on a slow link; the models were pre-fetched into the
+cache and those rows rerun clean.
+
+GGUF: 26 profiles, 24 qualified, 2 with a named gap. Every case of every
+profile passed.
+
+| Profile group | Backends | Result |
+| --- | --- | --- |
+| `tiny-gguf` (`cpu`, `metal`, `lifecycle`, `batching`), `chat-gguf`, `gemma4-gguf`, `decision-gguf`, `structured-gguf` | CPU and Metal where the profile has both | all qualified |
+| `qwen3vl-gguf-cpu`, `embedding-gguf-cpu`, `multimodal-chat-gemma4-cpu` | CPU | qualified |
+| `clock`, `diagnostics`, `lora`, `sampler`, `scoring`, `speculative`, `state`, `text-embedder`, `tokenization` (`-gguf-cpu`) | CPU | qualified; `sampler-gguf-cpu` passed 32/32, so no capability-gate failure |
+| `embedding-gguf-metal` | Metal | 11/11 PASS, **not qualified**: `accelerator_evidence_missing` |
+| `qwen3vl-gguf-metal` | Metal | 19/19 PASS, **not qualified**: `accelerator_evidence_missing` |
+
+Both gaps log real Metal offload (`offloaded 25/25` and `29/29` layers), but
+the verifier counts the extra `MTL0` and projector (`mtmd_context`) compute
+buffers as additional loads and finds the records contradictory. Predicates
+were not loosened. Tracked in
+[#2934](https://github.com/leehack/llamadart/issues/2934).
+
+LiteRT-LM: 11 profiles, 8 CPU rows qualified, 3 GPU rows functional only.
+
+| Profile | Backend | Result |
+| --- | --- | --- |
+| `chat-litert-cpu`, `qwen35-litert-cpu`, `gemma4-litert-cpu`, `scoring-litert-cpu`, `speculative-litert-cpu`, `lora-litert-cpu`, `litert-qwen3-routing-cpu`, `litert-gemma4-routing-cpu` | CPU | all cases PASS, qualified |
+| `chat-litert-gpu`, `qwen35-litert-gpu`, `gemma4-litert-gpu` | GPU | 17/17 PASS each, **not qualified**: `accelerator_evidence_missing` (LiteRT GPU placement evidence has no macOS shape, [#1019](https://github.com/leehack/llamadart/issues/1019)) |
+
+Speech (diagnostic, never `qualified`):
+
+| Pack | Backend | Result |
+| --- | --- | --- |
+| `stt` | CPU, Metal | `functional_pass`, 29 checks each |
+| `tts` | CPU, Metal | `functional_pass`, 26 checks each |
+| voice round trip (STT, Gemma 4 CPU, TTS) | CPU | `functional_pass`; microphone, playback and listening are `NOT_RUN` by design |
+| `litert-asr` | CPU | `functional_pass=false`: 20 of 22 checks pass; `peak_memory_bound` (1.27 against a 1.1 budget) and `leak_slope_bound` (15.3 MB per cycle against 7.34) fail, reproduced on a rerun and at `312cbde8` |
+
+The `litert-asr` memory growth is tracked in
+[#2937](https://github.com/leehack/llamadart/issues/2937). The packaged
+`validation-voice-round-trip` scenario timed out downloading its chat model;
+the same `validation.dart voice` command with the cached Gemma 4 file passed.
+
 ## Planned platform/backend coverage
 
 Inspect the model/use-case coverage catalog without downloading models or
