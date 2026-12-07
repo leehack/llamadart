@@ -1,0 +1,3002 @@
+{
+ "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+ "model": "LiquidAI/LFM3-1.7B-GGUF cd0c74c5 LFM3-1.7B-Q4_K_M.gguf (bos <|startoftext|>, eos <|im_end|>)",
+ "templates": {
+  "LFM3": {
+   "template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+   "template_sha256": "f45005c50cd2a97329722bf3a2dee9f16c04cdf825a589b280fb7e99e6827818",
+   "rows": [
+    {
+     "name": "n-s01-closed-scalars-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s02-nested-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "tags": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "opts": {
+           "type": "object",
+           "properties": {
+            "k": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "k"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "required": [
+          "tags"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"opts\": {\"type\": \"object\", \"properties\": {\"k\": {\"type\": \"string\"}}, \"required\": [\"k\"], \"additionalProperties\": false}}, \"required\": [\"tags\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s03-enums-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "unit": {
+           "type": "string",
+           "enum": [
+            "c",
+            "f"
+           ]
+          },
+          "level": {
+           "enum": [
+            1,
+            2
+           ]
+          },
+          "mode": {
+           "enum": [
+            "a",
+            1
+           ]
+          },
+          "fixed": {
+           "const": "x"
+          }
+         },
+         "required": [
+          "unit"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"unit\": {\"type\": \"string\", \"enum\": [\"c\", \"f\"]}, \"level\": {\"enum\": [1, 2]}, \"mode\": {\"enum\": [\"a\", 1]}, \"fixed\": {\"const\": \"x\"}}, \"required\": [\"unit\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s04-anyof-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "value": {
+           "anyOf": [
+            {
+             "type": "integer"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "either": {
+           "type": [
+            "string",
+            "integer"
+           ]
+          }
+         },
+         "required": [
+          "value"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"value\": {\"anyOf\": [{\"type\": \"integer\"}, {\"type\": \"null\"}]}, \"either\": {\"type\": [\"string\", \"integer\"]}}, \"required\": [\"value\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s05-open-object-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": true
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"], \"additionalProperties\": true}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s06-open-default-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": true
+        }
+       }
+      }
+     ],
+     "upstream_tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"], \"additionalProperties\": true}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>",
+     "upstream_prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s07-bounds-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 4
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "type": "integer"
+           },
+           "minItems": 1,
+           "maxItems": 2
+          }
+         },
+         "required": [
+          "name"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1, \"maxLength\": 4}, \"items\": {\"type\": \"array\", \"items\": {\"type\": \"integer\"}, \"minItems\": 1, \"maxItems\": 2}}, \"required\": [\"name\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s13-required-undeclared-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city",
+          "extra"
+         ],
+         "additionalProperties": true
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\", \"extra\"], \"additionalProperties\": true}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s14-no-properties-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {},
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {}, \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-s15-empty-open-none",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {},
+         "additionalProperties": true
+        }
+       }
+      }
+     ],
+     "upstream_tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object"
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {}, \"additionalProperties\": true}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>",
+     "upstream_prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\"}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-legacy-user",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-legacy-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>"
+    },
+    {
+     "name": "n-legacy-system",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\nBe brief.\n\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-legacy-tool-turn",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n{\"temp\":3}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-deferred-no-references",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Buy the blue one"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "tool_search",
+        "description": "Search for tools",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "query": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "buy",
+        "description": "Buy an item",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "qty": {
+           "type": "integer"
+          }
+         }
+        },
+        "defer_loading": true
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-deferred-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Buy the blue one"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "tool_search",
+        "description": "Search for tools",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "query": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "buy",
+        "description": "Buy an item",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "qty": {
+           "type": "integer"
+          }
+         }
+        },
+        "defer_loading": true
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think>"
+    }
+   ]
+  },
+  "LFM3-Audio": {
+   "template": "test/fixtures/lfm3_audio_2b_gguf.jinja",
+   "template_sha256": "8769fc2ac03684665a009b1908fee359e418329019dd83dbc57152167e448099",
+   "rows": [
+    {
+     "name": "n-legacy-user-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-system-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\nBe brief.\n\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n{\"temp\":3}\n</tool_response><|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-schema-user-plain",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-user-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-system-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\nBe brief.\n\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\n{\"temp\":3}\n</tool_response><|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-schema-user-thinking",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    }
+   ]
+  },
+  "Qwen3-Coder": {
+   "template": "test/fixtures/llama_cpp_templates/Qwen3-Coder.jinja",
+   "template_sha256": "d287fb2edf144207f868ae1b282755dc19db2a3f1c5b3a3d57e9e5abffa98392",
+   "rows": [
+    {
+     "name": "n-legacy-user-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nYou are Qwen, a helpful AI assistant that can interact with a computer to solve tasks.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-system-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nBe brief.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nYou are Qwen, a helpful AI assistant that can interact with a computer to solve tasks.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"temp\":3}\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-schema-user-plain",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nYou are Qwen, a helpful AI assistant that can interact with a computer to solve tasks.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>t</name>\n<description>T</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<parameter>\n<name>metric</name>\n<type>boolean</type>\n</parameter>\n<required>[\"city\"]</required>\n<additionalProperties>False</additionalProperties>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-user-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nYou are Qwen, a helpful AI assistant that can interact with a computer to solve tasks.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-system-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nBe brief.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nYou are Qwen, a helpful AI assistant that can interact with a computer to solve tasks.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"temp\":3}\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+     "name": "n-schema-user-thinking",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nYou are Qwen, a helpful AI assistant that can interact with a computer to solve tasks.\n\n# Tools\n\nYou have access to the following tools:\n\n<tools>\n<function>\n<name>t</name>\n<description>T</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<parameter>\n<name>metric</name>\n<type>boolean</type>\n</parameter>\n<required>[\"city\"]</required>\n<additionalProperties>False</additionalProperties>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a tool ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: the tool calling block MUST begin with an opening <tool_call> tag and end with a closing </tool_call> tag.\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n"
+    }
+   ]
+  },
+  "Qwen3.5": {
+   "template": "test/fixtures/templates/Qwen3_5-0_8B.jinja",
+   "template_sha256": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+   "rows": [
+    {
+     "name": "n-legacy-user-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    },
+    {
+     "name": "n-legacy-system-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"temp\":3}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    },
+    {
+     "name": "n-schema-user-plain",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    },
+    {
+     "name": "n-legacy-user-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-legacy-system-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nBe brief.<|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"temp\":3}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-schema-user-thinking",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    }
+   ]
+  },
+  "Nemotron-3-Nano": {
+   "template": "test/fixtures/llama_cpp_templates/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16.jinja",
+   "template_sha256": "ab7813c3abdd9cb655905a410728b26c7884eca45ddfab8d9f931553485a7862",
+   "rows": [
+    {
+     "name": "n-legacy-user-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-legacy-system-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nBe brief.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-legacy-tool-turn-plain",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\n{\"temp\":3}\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-schema-user-plain",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": false,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>t</name>\n<description>T</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<parameter>\n<name>metric</name>\n<type>boolean</type>\n</parameter>\n<additionalProperties>False</additionalProperties>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    },
+    {
+     "name": "n-legacy-user-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-legacy-system-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\nBe brief.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>get_weather</name>\n<description>Weather</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n<function>\n<name>lookup</name>\n<description>Look up a record</description>\n<parameters>\n<parameter>\n<name>id</name>\n<type>string</type>\n</parameter>\n<required>[\"id\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>\n<|im_end|>\n<|im_start|>user\n<tool_response>\n{\"temp\":3}\n</tool_response>\n<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-schema-user-thinking",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n<function>\n<name>t</name>\n<description>T</description>\n<parameters>\n<parameter>\n<name>city</name>\n<type>string</type>\n</parameter>\n<parameter>\n<name>days</name>\n<type>integer</type>\n</parameter>\n<parameter>\n<name>metric</name>\n<type>boolean</type>\n</parameter>\n<additionalProperties>False</additionalProperties>\n<required>[\"city\"]</required>\n</parameters>\n</function>\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    }
+   ]
+  },
+  "StepFun3.5": {
+   "template": "test/fixtures/llama_cpp_templates/StepFun3.5-Flash.jinja",
+   "template_sha256": "b18b99dff7261214c43e0402cba9f573e3240be6f9bb7ccaa54bb8df97e49dca",
+   "rows": [
+    {
+     "name": "n-legacy-user-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n# Tools\n\nYou have access to the following functions in JSONSchema format:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...>\n...\n</function> block must be nested within <tool_call>\n...\n</tool_call> XML tags\n- Required parameters MUST be specified\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-legacy-system-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "Be brief."
+      },
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\nBe brief.\n\n# Tools\n\nYou have access to the following functions in JSONSchema format:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...>\n...\n</function> block must be nested within <tool_call>\n...\n</tool_call> XML tags\n- Required parameters MUST be specified\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-legacy-tool-turn-thinking",
+     "tool_form": "toolparam",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\": \"Paris\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c0",
+       "name": "get_weather",
+       "content": "{\"temp\":3}"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "description": "Look up a record",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ]
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n# Tools\n\nYou have access to the following functions in JSONSchema format:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...>\n...\n</function> block must be nested within <tool_call>\n...\n</tool_call> XML tags\n- Required parameters MUST be specified\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>tool_response\n<tool_response>{\"temp\":3}</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+    },
+    {
+     "name": "n-schema-user-thinking",
+     "tool_form": "schema",
+     "tool_choice": "none",
+     "thinking": true,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Go"
+      }
+     ],
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "t",
+        "description": "T",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "days": {
+           "type": "integer"
+          },
+          "metric": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ],
+     "prompt": "<|startoftext|><|im_start|>system\n# Tools\n\nYou have access to the following functions in JSONSchema format:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...>\n...\n</function> block must be nested within <tool_call>\n...\n</tool_call> XML tags\n- Required parameters MUST be specified\n</IMPORTANT><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    }
+   ]
+  }
+ },
+ "tool_use_variant": {
+  "chat_template": "{{ 'DEFAULT' }}",
+  "tool_use_template": "test/fixtures/llama_cpp_templates/LFM3.jinja",
+  "bos_token": "<|startoftext|>",
+  "rows": [
+   {
+    "name": "n-legacy-user",
+    "tool_form": "toolparam",
+    "tool_choice": "none",
+    "thinking": false,
+    "messages": [
+     {
+      "role": "user",
+      "content": "Go"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         },
+         "days": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "lookup",
+       "description": "Look up a record",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     }
+    ],
+    "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"get_weather\", \"description\": \"Weather\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}}, \"required\": [\"city\"]}}\n{\"name\": \"lookup\", \"description\": \"Look up a record\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": [\"id\"]}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+   },
+   {
+    "name": "n-schema-s01",
+    "tool_form": "schema",
+    "tool_choice": "none",
+    "thinking": false,
+    "messages": [
+     {
+      "role": "user",
+      "content": "Go"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "t",
+       "description": "T",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         },
+         "days": {
+          "type": "integer"
+         },
+         "metric": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    ],
+    "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"t\", \"description\": \"T\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"days\": {\"type\": \"integer\"}, \"metric\": {\"type\": \"boolean\"}}, \"required\": [\"city\"], \"additionalProperties\": false}}\n</tools><|im_end|>\n<|im_start|>user\nGo<|im_end|>\n<|im_start|>assistant\n<think></think>"
+   },
+   {
+    "name": "n-deferred-no-references",
+    "tool_form": "toolparam",
+    "tool_choice": "none",
+    "thinking": false,
+    "messages": [
+     {
+      "role": "user",
+      "content": "Buy the blue one"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "tool_search",
+       "description": "Search for tools",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "query": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "buy",
+       "description": "Buy an item",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "qty": {
+          "type": "integer"
+         }
+        }
+       },
+       "defer_loading": true
+      }
+     }
+    ],
+    "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}}}\n</tools><|im_end|>\n<|im_start|>user\nBuy the blue one<|im_end|>\n<|im_start|>assistant\n<think></think>"
+   },
+   {
+    "name": "n-no-tools",
+    "tool_form": "toolparam",
+    "tool_choice": "none",
+    "thinking": false,
+    "messages": [
+     {
+      "role": "user",
+      "content": "Go"
+     }
+    ],
+    "tools": null,
+    "prompt": "DEFAULT"
+   }
+  ]
+ }
+}

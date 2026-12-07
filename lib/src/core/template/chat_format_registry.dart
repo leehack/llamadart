@@ -457,6 +457,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       rendersToolResultContent: true,
+      rendersDisabledToolDefinitions: true,
       takesThoughtOnlyAtReplyStart: true,
       toolCallOpening: XmlToolCallFormat.qwen3Coder.toolCallOpening,
       closedThoughtKeepsTagsAsContent: true,
