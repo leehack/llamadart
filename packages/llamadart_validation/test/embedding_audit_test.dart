@@ -207,20 +207,23 @@ void main() {
               continue;
             }
             final reload = ValidationRunner.engineReloadCaseIds.contains(id);
+            final inflight = validationCase(id).fixtures.contains('inflight');
+            final inflightTimeout = profile.id == 'gemma4-gguf-vulkan'
+                ? const {'C08.cancel', 'C08.overlap'}.contains(id)
+                      ? const Duration(seconds: 180)
+                      : const Duration(seconds: 60)
+                : inflight
+                ? profile.inflightCaseTimeout
+                : null;
             expect(
               runner.caseDeadline(id),
-              reload
-                  ? profile.engineCreateCaseTimeout ??
-                        const Duration(seconds: 60)
-                  : validationCase(id).fixtures.contains('inflight')
-                  ? profile.inflightCaseTimeout ?? const Duration(seconds: 60)
-                  : const Duration(seconds: 60),
+              (reload ? profile.engineCreateCaseTimeout : inflightTimeout) ??
+                  const Duration(seconds: 60),
+              reason: '${profile.id} $id',
             );
-            final inflight = validationCase(id).fixtures.contains('inflight');
             final firstUse = [
               profile.engineCreateCaseTimeout ?? const Duration(seconds: 60),
-              if (inflight)
-                profile.inflightCaseTimeout ?? const Duration(seconds: 60),
+              ?inflightTimeout,
             ].reduce((a, b) => a > b ? a : b);
             expect(runner.caseDeadline(id, firstUse: true), firstUse);
           }

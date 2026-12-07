@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
@@ -76,6 +77,7 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
 
   /// Delay of the uncancelled 256-token control that C08 runs first.
   Duration? controlDelay;
+  Iterator<Duration>? generationDelays;
   String? featureFault;
   bool toolsSeen = false;
   var cleanupFails = false;
@@ -150,6 +152,10 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
     String? grammar,
   }) async {
     generated++;
+    final delays = generationDelays;
+    if (delays != null && delays.moveNext()) {
+      await Future<void>.delayed(delays.current);
+    }
     if (controlDelay != null &&
         maxTokens == 256 &&
         !cancelAfterFirst &&
@@ -2174,13 +2180,153 @@ void main() {
         reason: '$patch',
       );
     }
-    final gguf =
+    for (final id in [
+      'chat-gguf-cpu',
+      'gemma4-gguf-metal',
+      'gemma4-gguf-cuda',
+    ]) {
+      final data =
+          jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
+              as Map<String, dynamic>;
+      expect(
+        () => ValidationProfile.fromJson(
+          data..['inflight_case_timeout_ms'] = 120000,
+        ),
+        throwsFormatException,
+        reason: id,
+      );
+    }
+    final vulkan =
         jsonDecode(
-                File('assets/profiles/chat-gguf-cpu.json').readAsStringSync(),
+              File(
+                'assets/profiles/gemma4-gguf-vulkan.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    for (final value in [59999, 180001, '120000']) {
+      expect(
+        () => ValidationProfile.fromJson(
+          vulkan..['inflight_case_timeout_ms'] = value,
+        ),
+        throwsFormatException,
+        reason: 'GGUF Vulkan $value',
+      );
+    }
+  });
+
+  test('GGUF Vulkan accepts the in-flight deadline bounds', () {
+    final data =
+        jsonDecode(
+              File(
+                'assets/profiles/gemma4-gguf-vulkan.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    for (final value in [60000, 120000, 180000]) {
+      final selected = ValidationProfile.fromJson(
+        data..['inflight_case_timeout_ms'] = value,
+      );
+      expect(selected.inflightCaseTimeout, Duration(milliseconds: value));
+    }
+  });
+
+  group('Gemma 4 Vulkan cancellation deadline', () {
+    Map<String, Map<String, dynamic>> runWithDelays({
+      required bool useOverride,
+      required List<Duration> cancelDelays,
+    }) {
+      final data =
+          jsonDecode(
+                File(
+                  'assets/profiles/gemma4-gguf-vulkan.json',
+                ).readAsStringSync(),
               )
-              as Map<String, dynamic>
-          ..['inflight_case_timeout_ms'] = 120000;
-    expect(() => ValidationProfile.fromJson(gguf), throwsFormatException);
+              as Map<String, dynamic>;
+      if (!useOverride) data.remove('inflight_case_timeout_ms');
+      final selected = ValidationProfile.fromJson(data);
+      final engine = FakeEngine()..backendName = 'Vulkan';
+      return fakeAsync((clock) {
+        final cases = <String, Map<String, dynamic>>{};
+        var finished = false;
+        final runner = ValidationRunner(
+          profile: selected,
+          engine: engine,
+          emit: (event) async {
+            final id = event['case_id'];
+            if (event['type'] == 'case_start') {
+              engine.generationDelays = switch (id) {
+                'C08.cancel' => cancelDelays.iterator,
+                'C08.overlap' => [const Duration(seconds: 65)].iterator,
+                _ => null,
+              };
+            }
+            if (event['type'] == 'case') cases[id as String] = event;
+          },
+        );
+        unawaited(
+          runner.run('model.gguf', runId: 'test-run', environment: {}).then((
+            _,
+          ) {
+            finished = true;
+          }),
+        );
+        clock.elapse(const Duration(minutes: 6));
+        expect(finished, isTrue);
+        return cases;
+      });
+    }
+
+    for (final (phase, seconds, hasControl, hasCancelled) in [
+      ('cancel_control', [61], false, false),
+      ('cancel_inflight', [45, 20], true, false),
+      ('cancel_recovery', [20, 20, 21], true, true),
+    ]) {
+      test('journals $phase and completed timings at the base timeout', () {
+        final cases = runWithDelays(
+          useOverride: false,
+          cancelDelays: seconds
+              .map((value) => Duration(seconds: value))
+              .toList(),
+        );
+        final result = cases['C08.cancel']!;
+        expect(result['status'], 'ERROR');
+        expect(result['reason'], 'case_timeout');
+        expect(result['timeout_ms'], 60000);
+        expect(result['operation_phase'], phase);
+        if (hasControl) {
+          expect(
+            result,
+            containsPair(
+              'uncancelled_control',
+              containsPair('metrics', containsPair('wall_ms', 16)),
+            ),
+          );
+        } else {
+          expect(result, isNot(contains('uncancelled_control')));
+        }
+        if (hasCancelled) {
+          expect(
+            result,
+            containsPair('cancelled', containsPair('cancel_to_done_ms', 1)),
+          );
+        } else {
+          expect(result, isNot(contains('cancelled')));
+        }
+      });
+    }
+
+    test('shipped override passes slow cancel and overlap cases', () {
+      final cases = runWithDelays(
+        useOverride: true,
+        cancelDelays: [
+          const Duration(seconds: 45),
+          const Duration(seconds: 20),
+        ],
+      );
+      for (final id in ['C08.cancel', 'C08.overlap']) {
+        expect(cases[id]!['status'], 'PASS', reason: '$id ${cases[id]}');
+      }
+    });
   });
 
   test('in-flight deadline override bounds only the control cases', () async {
@@ -2273,6 +2419,7 @@ void main() {
     const measuredInflight = {
       'chat-litert-cpu': Duration(seconds: 120),
       'chat-litert-cpu-unicode': Duration(seconds: 120),
+      'gemma4-gguf-vulkan': Duration(seconds: 180),
     };
     for (final file in Directory(
       'assets/profiles',

@@ -276,7 +276,7 @@ is 2.2 times the slowest (#760). On t2a, `gemma4-litert-cpu` engine creates took
 at most 20.8 s and the first `chat-litert-cpu` one 2.6 s, so both keep 60 s; the
 gated `gemma3-litert-cpu` was not measured.
 The field is part of the profile hash.
-A LiteRT CPU profile may also set `inflight_case_timeout_ms` (60000 to 180000)
+A LiteRT CPU or GGUF Vulkan profile may also set `inflight_case_timeout_ms` (60000 to 180000)
 for the cases that run the uncancelled 256-token control (`C08.cancel` and
 `C08.overlap`, found from the case catalog's `inflight` fixture); every other
 case keeps its bound, and a case in both groups gets the longer one.
@@ -284,7 +284,13 @@ case keeps its bound, and a case in both groups gets the longer one.
 cores, LiteRT-LM 0.20.1) Qwen3 0.6B decodes at 5.7 to 6.0 tok/s, the control takes
 44.6 to 46.4 s and `C08.overlap` 58.96 s to just over 60 s, so 120 s is 2.0 times
 the slowest complete case ([#2896](https://github.com/leehack/llamadart/issues/2896)).
+`gemma4-gguf-vulkan` sets 180000. On Pixel 9 Pro (`caiman-35`), Mali-G715 Vulkan
+decoded Gemma 4 E2B at 3.99–5.66 tokens/s. The measured throughput and prompt
+timings put the estimated case durations at 63–69 s for `C08.cancel` and
+65–75 s for `C08.overlap` ([#2939](https://github.com/leehack/llamadart/issues/2939)).
 The field is part of the profile hash.
+On `C08.cancel` timeout the journal records `cancel_control`, `cancel_inflight`
+or `cancel_recovery` and retains timings from any completed stages.
 Native Flutter model acquisition has a ten-minute deadline within the
 18-minute integration test and 20-minute Test Lab execution limits. CLI downloads
 retain their five-minute default. Download deadline failures report received and

@@ -22,6 +22,7 @@ const _enforcedKeywords = {
   'minItems',
   'uniqueItems',
   'allOf',
+  'anyOf',
   'if',
   'then',
   'else',
@@ -39,7 +40,7 @@ Set<String> _keywords(Map<String, dynamic> schema) {
       for (final child in (value as Map).values) {
         found.addAll(_keywords((child as Map).cast<String, dynamic>()));
       }
-    } else if (entry.key == 'allOf') {
+    } else if (entry.key == 'allOf' || entry.key == 'anyOf') {
       for (final child in value as List) {
         found.addAll(_keywords((child as Map).cast<String, dynamic>()));
       }
@@ -139,6 +140,12 @@ List<String> _violations(
   }
   for (final sub in schema['allOf'] as List? ?? const []) {
     out.addAll(_violations(value, (sub as Map).cast(), path));
+  }
+  if (schema['anyOf'] case final List alternatives
+      when !alternatives.any(
+        (sub) => _violations(value, (sub as Map).cast(), path).isEmpty,
+      )) {
+    out.add('$path: no schema matches anyOf');
   }
   if (schema['if'] case final Map condition) {
     final branch = _violations(value, condition.cast(), path).isEmpty
@@ -394,12 +401,14 @@ void main() {
     }
   });
 
-  test('in-flight timeout is accepted on LiteRT CPU only', () {
-    final profile = patched('chat-litert-cpu.json', {
-      'inflight_case_timeout_ms': 90000,
-    });
-    expect(_violations(profile, schema), isEmpty);
-    expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+  test('in-flight timeout is accepted on LiteRT CPU and GGUF Vulkan', () {
+    for (final name in ['chat-litert-cpu.json', 'gemma4-gguf-vulkan.json']) {
+      for (final timeout in [60000, 180000]) {
+        final profile = patched(name, {'inflight_case_timeout_ms': timeout});
+        expect(_violations(profile, schema), isEmpty, reason: '$name $timeout');
+        expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+      }
+    }
   });
 
   final imageProfiles = [
@@ -594,7 +603,16 @@ void main() {
       'in-flight timeout on LiteRT gpu': patched('chat-litert-gpu.json', {
         'inflight_case_timeout_ms': 120000,
       }),
+      'in-flight timeout on LiteRT npu': patched('npu-tensor-g5.json', {
+        'inflight_case_timeout_ms': 120000,
+      }),
       'in-flight timeout on GGUF cpu': patched('chat-gguf-cpu.json', {
+        'inflight_case_timeout_ms': 120000,
+      }),
+      'in-flight timeout on GGUF metal': patched('gemma4-gguf-metal.json', {
+        'inflight_case_timeout_ms': 120000,
+      }),
+      'in-flight timeout on GGUF cuda': patched('gemma4-gguf-cuda.json', {
         'inflight_case_timeout_ms': 120000,
       }),
       'in-flight timeout above range': patched('chat-litert-cpu.json', {
@@ -603,6 +621,18 @@ void main() {
       'in-flight timeout below range': patched('chat-litert-cpu.json', {
         'inflight_case_timeout_ms': 59999,
       }),
+      'GGUF Vulkan in-flight timeout above range': patched(
+        'gemma4-gguf-vulkan.json',
+        {'inflight_case_timeout_ms': 180001},
+      ),
+      'GGUF Vulkan in-flight timeout below range': patched(
+        'gemma4-gguf-vulkan.json',
+        {'inflight_case_timeout_ms': 59999},
+      ),
+      'GGUF Vulkan in-flight timeout as a string': patched(
+        'gemma4-gguf-vulkan.json',
+        {'inflight_case_timeout_ms': '120000'},
+      ),
     };
     for (final entry in schemaAndManifest.entries) {
       expect(_violations(entry.value, schema), isNotEmpty, reason: entry.key);

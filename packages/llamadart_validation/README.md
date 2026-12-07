@@ -325,8 +325,11 @@ tokenizer latency. The runner records this timing scope, separate detokenization
 latency, and the active public operation on errors/timeouts. A first-use timeout
 does not establish a tokenizer defect. Case deadlines remain 60s unless the embedding pack locks its 300s deadline or a LiteRT
 CPU or GPU profile sets `engine_create_case_timeout_ms` for engine-create
-cases, or a LiteRT CPU profile sets `inflight_case_timeout_ms` for the
-`C08.cancel` and `C08.overlap` controls; provider process deadlines can additionally include model preparation and host startup.
+cases, or a LiteRT CPU or GGUF Vulkan profile sets `inflight_case_timeout_ms`
+(60000–180000 ms) for `C08.cancel` and `C08.overlap`. A `C08.cancel` timeout
+journals `cancel_control`, `cancel_inflight` or `cancel_recovery` and keeps the
+completed `uncancelled_control` and `cancelled` evidence when available.
+Provider process deadlines can also include model preparation and host startup.
 
 Profiles select `quick`, `focused` or `release`. Focused profiles require a
 nonempty, unique `focus_features` list; `tiny-gguf-lifecycle` adds the second
