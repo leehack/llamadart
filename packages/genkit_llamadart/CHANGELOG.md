@@ -1,5 +1,6 @@
-## Unreleased
+## 3.16.0 - 2026-12-07
 
+- Support llamadart 0.26.x alongside 0.21.x through 0.25.x.
 - Forward audio from tool results when the loaded core reports audio tool-result support, including HTTP(S) audio fetched through the application resolver on native runtimes.
 - Link the documentation site from the pub.dev package page.
 
