@@ -1112,6 +1112,115 @@ void main() {
         },
       );
 
+      group('a polling timeout the same session recovered from', () {
+        Future<(_DdpFake, RemoteController, Map<String, dynamic>)> timedOut({
+          bool pass = true,
+          bool assessFails = false,
+        }) async {
+          final fake = _DdpFake(scratch)..collectionFails = true;
+          var describes = 0;
+          fake.onDescribe = () {
+            if (describes++ == 1) throw TimeoutException('describe timed out');
+          };
+          final control = RemoteController(
+            runs,
+            fake.provider(),
+            now: () => now,
+            delay: (_) async {},
+            assess: (_, _) async {
+              if (assessFails) {
+                throw const ValidationAssessmentFailure('provenance mismatch');
+              }
+              return pass;
+            },
+          );
+          final state = await control.run(ddpPlan());
+          expect(state['phase'], 'INTERRUPTED');
+          expect(state['qualified'], false);
+          expect((state['failure'] as Map)['session_id'], sessionId);
+          fake.collectionFails = false;
+          return (fake, control, state);
+        }
+
+        Map<String, dynamic> summary() =>
+            jsonDecode(
+                  File(
+                    p.join(runs.path, 'qa-ddp', 'remote-summary.json'),
+                  ).readAsStringSync(),
+                )
+                as Map<String, dynamic>;
+
+        test('is kept as a recovered event and the journal decides', () async {
+          final (fake, control, _) = await timedOut();
+          await control.recover('qa-ddp', 'status');
+          await control.recover('qa-ddp', 'collect');
+          final state = await control.recover('qa-ddp', 'cleanup');
+          expect(state['qualified'], true);
+          expect(state['phase'], 'COMPLETE');
+          expect(state['error'], isNull);
+          final events = state['recovered_events'] as List;
+          expect(events, hasLength(1));
+          expect(events.single, containsPair('error_type', 'TimeoutException'));
+          expect(events.single, containsPair('session_id', sessionId));
+          expect(summary(), containsPair('qualified', true));
+          expect(summary()['recovered_events'], hasLength(1));
+          expect(fake.submits, 1);
+        });
+
+        test('stays failed when the recovered journal is partial', () async {
+          final (_, control, _) = await timedOut(pass: false);
+          await control.recover('qa-ddp', 'collect');
+          final state = await control.recover('qa-ddp', 'cleanup');
+          expect(state['qualified'], false);
+          expect(state['error'], isNotNull);
+          expect(state['recovered_events'], isNull);
+          expect(summary()['qualified'], false);
+        });
+
+        test('stays failed when provenance does not match', () async {
+          final (_, control, _) = await timedOut(assessFails: true);
+          await control.recover('qa-ddp', 'collect');
+          final state = await control.recover('qa-ddp', 'cleanup');
+          expect(state['qualified'], false);
+          expect(state['error'], isNotNull);
+          expect(state['recovered_events'], isNull);
+        });
+
+        test(
+          'stays failed when recovery returns a different session',
+          () async {
+            final (_, control, _) = await timedOut();
+            final file = File(
+              p.join(runs.path, 'qa-ddp', 'orchestration.json'),
+            );
+            final saved = jsonDecode(file.readAsStringSync()) as Map;
+            (saved['failure'] as Map)['session_id'] = 'session-other';
+            file.writeAsStringSync(jsonEncode(saved));
+            await control.recover('qa-ddp', 'collect');
+            final state = await control.recover('qa-ddp', 'cleanup');
+            expect(state['qualified'], false);
+            expect(state['error'], isNotNull);
+            expect(state['recovered_events'], isNull);
+          },
+        );
+
+        test(
+          'stays failed until collection and cleanup are verified',
+          () async {
+            final (fake, control, _) = await timedOut();
+            fake.collectionFails = true;
+            await expectLater(
+              control.recover('qa-ddp', 'collect'),
+              throwsA(anything),
+            );
+            final state = control.read('qa-ddp');
+            expect(state['qualified'], false);
+            expect(state['error'], isNotNull);
+            expect(state['recovered_events'], isNull);
+          },
+        );
+      });
+
       test('cleanup keeps the bucket until results are collected', () async {
         final fake = _DdpFake(scratch)..collectionFails = true;
         final state = await run(fake);

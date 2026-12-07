@@ -699,7 +699,11 @@ class RemoteController {
       );
       state['collection'] = 'COMPLETE';
     } catch (error) {
-      state['failure'] = _safeFailure(error, state['phase'] as String);
+      final failedSession = (state['remote'] as Map)['session_id'];
+      state['failure'] = {
+        ..._safeFailure(error, state['phase'] as String),
+        if (plan.ddp && failedSession is String) 'session_id': failedSession,
+      };
       state['error'] = error is LocalNpuDeliveryRequired
           ? error.message
           : 'Remote operation failed (${error.runtimeType}); inspect journal failure diagnostics';
@@ -865,6 +869,8 @@ class RemoteController {
         state['assessment'] = 'INCOMPLETE';
       }
     }
+
+    if (providerPassed && assertions) _recoverPollingFailure(plan, state);
     state['qualified'] =
         providerPassed &&
         assertions &&
@@ -883,9 +889,36 @@ class RemoteController {
         'cleanup': state['cleanup'],
         'collection': state['collection'],
         'error': state['error'],
+        if (state['recovered_events'] != null)
+          'recovered_events': state['recovered_events'],
       }),
       flush: true,
     );
+  }
+
+  /// A poll timeout is transient once collection and cleanup completed for the
+  /// session it hit; the assessed journal then decides the verdict.
+  void _recoverPollingFailure(RemotePlan plan, Map<String, dynamic> state) {
+    final failure = state['failure'];
+    final session = (state['remote'] as Map)['session_id'];
+    if (!plan.ddp ||
+        state['error'] == null ||
+        state['collection'] != 'COMPLETE' ||
+        state['cleanup'] != 'VERIFIED' ||
+        failure is! Map ||
+        failure['operation'] != 'RUNNING' ||
+        failure['error_type'] != 'TimeoutException' ||
+        session is! String ||
+        failure['session_id'] != session) {
+      return;
+    }
+    (state.putIfAbsent('recovered_events', () => <dynamic>[]) as List).add({
+      ...failure,
+      'error': state['error'],
+      'recovered_at': now().toUtc().toIso8601String(),
+    });
+    state['error'] = null;
+    state.remove('failure');
   }
 
   /// Reads a saved run under the lifecycle lock, without consulting a provider.
