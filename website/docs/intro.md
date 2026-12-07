@@ -10,6 +10,8 @@ through `llama.cpp` and `.litertlm` bundles through LiteRT-LM, on Android, iOS,
 macOS, Linux, Windows and the web, behind one Dart API. Web support is
 experimental.
 
+![Your Flutter or Dart app calls one llamadart API. llamadart runs GGUF models on llama.cpp, .litertlm bundles on LiteRT-LM and image models on stable-diffusion.cpp, on Android, iOS, macOS, Linux, Windows and the web.](/img/readme/overview.svg)
+
 ## Who this is for
 
 - Flutter and Dart developers who want AI features that run on the user's
