@@ -95,7 +95,11 @@ that manifest's `files` digests and sizes before replacing anything, and keeps
 a marked bootstrap block in the app's `index.html`. Unlike the chat app
 bootstrap it loads only the local assets, with no CDN fallback.
 `tool/testing/check_webgpu_bridge_tag.dart` registers its tag as a pin and
-reads its manifest SHA-256, so a repin cannot leave it behind. To load another CDN release in
+reads its manifest SHA-256, so a repin cannot leave it behind. `--image`
+also vendors the image generation files (`webBridgeImageFiles`) from the npm
+route only: `sd_webgpu_core.wasm` is about 46 MB and jsDelivr's GitHub route,
+which `WebBridgePin.baseUri` falls back to for suffixed tags and custom
+repositories, refuses files over 20 MB. To load another CDN release in
 the chat app, set the bootstrap globals before the bootstrap runs:
 
 ```html
