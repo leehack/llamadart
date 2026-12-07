@@ -356,6 +356,10 @@ launcher uses those bytes for the same placement checks as the standalone
 reporter. Missing or invalid UTF-8 captures fail; supplying a log never waives
 failed cases, missing records or runtime identity requirements.
 
+The Android validation app does this itself for GGUF Vulkan profiles: it writes
+the run's native stderr to a group-readable `stderr.log` beside the journal and
+grades it. LiteRT GPU profiles write no such file.
+
 For Firebase Android LiteRT GPU runs, remote collection binds the device
 `logcat` to the journal and the reporter verifies N GPU delegate
 initializations on one hardware Vulkan adapter for the N expected load cases.

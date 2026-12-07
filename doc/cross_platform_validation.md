@@ -949,7 +949,14 @@ keep `accelerator_evidence_missing`. Trimmed iPhone 16 Pro Firebase logs in
 `bridge_tag` reads `fixture-bridge`); the `decision-gguf-metal` log yields
 both 29/29-layer `MTL0` loads and verifies placement.
 
-Firebase Android writes neither file. Its device `logcat` holds every process
+The Android validation app writes `stderr.log` into the run directory for
+GGUF Vulkan profiles only: it redirects the process's stderr, where llama.cpp
+logs placement and which Android otherwise discards, from `prepare` until
+`finish`, and grades the same text in its own `results.json`. The file is created
+group-readable because the device provider's pull skips a file its shell user
+cannot read (a 0600 capture returned only `events.jsonl`). LiteRT GPU profiles
+write none, so collection still falls back to their device log. Firebase Android
+otherwise writes neither file. Its device `logcat` holds every process
 of the device session, so collection uses it only for a LiteRT GPU profile, and
 only when the run has no `stderr.log` or `xcodebuild_output.log` at all: such a
 capture, bound or not, still decides alone and the device log never overrides
@@ -1222,6 +1229,10 @@ Reimport requires `preparation.verified == true` and the exact model SHA256/byte
 size from the profile. Historical desktop journals without runtime payload proof
 retain their assertion results but are incomplete under the current qualification
 gate; do not copy new verification flags into old journals.
+
+A Vulkan device record prints a PCI bus id after the description when the
+driver reports one and `(unknown id)` when it does not, as on Android; both
+identify the device, and an `(unknown id)` record still needs a hardware name.
 
 Explicit CPU rows reject contradictory GPU diagnostics. GGUF accelerator reports
 require matching backend diagnostics plus positive native tensor offload and
@@ -1956,6 +1967,23 @@ Results tarball SHA-256: `40130115b0f3ad44cb7cc8d8b89d8da151ec24aaad5324b5398113
 Only driver 596.86 was tested. `ComputeDevice.auto` on Windows runs on the CPU;
 an explicit `ComputeDevice.gpu` that fails engine creation throws. The Linux
 arm64 GPU remains unqualified.
+
+## Android GGUF Vulkan native log (#2864, 2026-12-06)
+
+`tiny-gguf-vulkan` on a Pixel 9 Pro (`caiman-35`, Mali-G715) through Google's
+device provider, source `e47216d3` (clean), `llamadart-native` `v1.1.1-1`,
+session `session-10edaccc-f737-4af1-872c-6ec98b8d3613`: PASSED, 15 of 15
+cases. The pulled run directory held `events.jsonl`, `manifest.json`,
+`preparation.jsonl`, `results.json`, `junit.xml`, `samples.csv`,
+`summary.html` and the 21,690-byte `stderr.log`, which has three loads on
+`Vulkan0 (Mali-G715) (unknown id)`, `offloaded 7/7 layers to GPU` and a
+64.76 MiB `Vulkan0` compute buffer each, and no URL. The on-device
+`results.json` and the host reporter (`report.dart --native-log`, exit 0)
+both report `qualified` and `accelerator_verified` with no qualification
+gap. Two earlier probe sessions showed why the file is group-readable: a
+0600 capture was not pulled at all. No Adreno Vulkan capture exists yet. The
+earlier probe's journal and log are replayed from
+`packages/llamadart_validation/test/fixtures/android_stderr/`.
 
 ## Planned platform/backend coverage
 
