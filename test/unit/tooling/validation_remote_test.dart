@@ -1479,7 +1479,7 @@ void main() {
               .where((file) => p.basename(file.path) == 'events.jsonl');
           expect(journal, hasLength(1));
           expect(
-            journal.single.path,
+            p.posix.joinAll(p.split(journal.single.path)),
             contains('files/validation/runs/app-1796471859315744'),
           );
           expect(File(p.join(output.path, 'session.json')).existsSync(), true);
