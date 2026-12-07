@@ -227,6 +227,124 @@ void main() {
       expect(gradle.$3, containsPair('JAVA_HOME', configJdk));
     });
 
+    const rateLimited = CommandResult(
+      1,
+      '',
+      "> Could not GET 'https://repo.maven.apache.org/maven2/androidx/test/runner/maven-metadata.xml'. "
+          'Received status code 429 from server: Too Many Requests',
+    );
+
+    CommandExecutor failing(
+      CommandResult failure, {
+      required int failures,
+      bool Function(String binary, List<String> args)? when,
+    }) {
+      final inner = build(jdkDir: configJdk);
+      var remaining = failures;
+      return (binary, args, {directory, timeout, environment}) {
+        final matches =
+            when?.call(binary, args) ??
+            [binary, ...args].any((arg) => arg.contains('gradlew'));
+        if (matches && remaining > 0) {
+          remaining--;
+          commands.add((binary, args, environment));
+          return Future.value(failure);
+        }
+        return inner(
+          binary,
+          args,
+          directory: directory,
+          timeout: timeout,
+          environment: environment,
+        );
+      };
+    }
+
+    Future<void> buildWith(CommandExecutor execute, List<Duration> delays) =>
+        buildValidationBundle(
+          root,
+          'android',
+          p.join(scratch.path, 'out'),
+          execute: execute,
+          environment: const {},
+          delay: (duration) async => delays.add(duration),
+        );
+
+    test('retries a transient Maven Central 429 with backoff', () async {
+      final delays = <Duration>[];
+      await buildWith(failing(rateLimited, failures: 2), delays);
+      expect(delays, [
+        const Duration(seconds: 30),
+        const Duration(seconds: 60),
+      ]);
+      expect(
+        commands.where((c) => c.$2.contains('app:assembleAndroidTest')),
+        hasLength(3),
+      );
+    });
+
+    test('retries a rate-limited flutter build apk', () async {
+      final delays = <Duration>[];
+      await buildWith(
+        failing(
+          rateLimited,
+          failures: 1,
+          when: (binary, args) => binary == 'flutter' && args.first == 'build',
+        ),
+        delays,
+      );
+      expect(delays, [const Duration(seconds: 30)]);
+    });
+
+    test('gives up after persistent Maven Central 429s', () async {
+      final delays = <Duration>[];
+      await expectLater(
+        buildWith(failing(rateLimited, failures: 100), delays),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('Bundle build failed'),
+          ),
+        ),
+      );
+      expect(delays, hasLength(3));
+      expect(
+        commands.where((c) => c.$2.contains('app:assembleAndroidTest')),
+        hasLength(4),
+      );
+    });
+
+    test('does not retry other Gradle failures', () async {
+      final delays = <Duration>[];
+      for (final failure in const [
+        CommandResult(
+          1,
+          '',
+          "Could not find androidx.test:runner:1.2+. Could not GET 'https://repo.maven.apache.org/x'. Received status code 404 from server: Not Found",
+        ),
+        CommandResult(1, '', 'Compilation failed'),
+        CommandResult(
+          1,
+          '',
+          "Could not GET 'https://example.com/a'. Received status code 429 from server",
+        ),
+      ]) {
+        commands.clear();
+        final out = Directory(p.join(scratch.path, 'out'));
+        if (out.existsSync()) out.deleteSync(recursive: true);
+        await expectLater(
+          buildWith(failing(failure, failures: 100), delays),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          commands.where((c) => c.$2.contains('app:assembleAndroidTest')),
+          hasLength(1),
+        );
+      }
+      expect(delays, isEmpty);
+    });
+
     test('fails before any Android build without a JDK', () async {
       await expectLater(
         buildValidationBundle(

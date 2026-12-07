@@ -207,6 +207,14 @@ Future<String> resolveAndroidJavaHome({
   );
 }
 
+const _mavenRateLimitBackoff = [
+  Duration(seconds: 30),
+  Duration(seconds: 60),
+  Duration(seconds: 120),
+];
+
+Future<void> _sleep(Duration duration) => Future<void>.delayed(duration);
+
 /// Creates a portable bundle and an exhaustive checksum inventory.
 Future<Directory> buildValidationBundle(
   String root,
@@ -221,6 +229,7 @@ Future<Directory> buildValidationBundle(
   String? internalDiagnosticRunId,
   CommandExecutor execute = executeCommand,
   Map<String, String>? environment,
+  Future<void> Function(Duration) delay = _sleep,
 }) async {
   if (internalDiagnosticRunId != null && target != 'android') {
     throw const FormatException('Internal diagnostic reports require Android');
@@ -355,8 +364,9 @@ Future<Directory> buildValidationBundle(
     List<String> args,
     String cwd, {
     Map<String, String> environment = const {},
+    bool retryMavenRateLimit = false,
   }) async {
-    final result = await execute(
+    Future<CommandResult> run() => execute(
       binary,
       args,
       directory: cwd,
@@ -366,6 +376,23 @@ Future<Directory> buildValidationBundle(
         ...environment,
       },
     );
+
+    var result = await run();
+    for (
+      var retry = 0;
+      retryMavenRateLimit &&
+          retry < _mavenRateLimitBackoff.length &&
+          isMavenCentralRateLimit(result);
+      retry++
+    ) {
+      stderr.writeln(
+        'Maven Central returned HTTP 429 for $binary; retrying in '
+        '${_mavenRateLimitBackoff[retry].inSeconds}s '
+        '(${retry + 1}/${_mavenRateLimitBackoff.length}).',
+      );
+      await delay(_mavenRateLimitBackoff[retry]);
+      result = await run();
+    }
     if (result.code != 0) {
       stdout.write(result.output);
       stderr.write(result.error);
@@ -485,16 +512,21 @@ Future<Directory> buildValidationBundle(
       destination.createSync(recursive: true);
       // The interactive app runs text profiles only.
       if (!image) {
-        await command('flutter', [
-          'build',
-          'apk',
-          '--debug',
-          '--target',
-          'lib/validation_main.dart',
-          '--target-platform',
-          'android-arm64',
-          ...defines.map((value) => '--dart-define=$value'),
-        ], app);
+        await command(
+          'flutter',
+          [
+            'build',
+            'apk',
+            '--debug',
+            '--target',
+            'lib/validation_main.dart',
+            '--target-platform',
+            'android-arm64',
+            ...defines.map((value) => '--dart-define=$value'),
+          ],
+          app,
+          retryMavenRateLimit: true,
+        );
         File(
           p.join(
             app,
@@ -509,16 +541,21 @@ Future<Directory> buildValidationBundle(
       if (stagedModel != null) {
         defines.add('VALIDATION_ANDROID_STAGED_MODEL=true');
       }
-      await command('flutter', [
-        'build',
-        'apk',
-        '--debug',
-        '--target',
-        testTarget,
-        '--target-platform',
-        'android-arm64',
-        ...defines.map((value) => '--dart-define=$value'),
-      ], app);
+      await command(
+        'flutter',
+        [
+          'build',
+          'apk',
+          '--debug',
+          '--target',
+          testTarget,
+          '--target-platform',
+          'android-arm64',
+          ...defines.map((value) => '--dart-define=$value'),
+        ],
+        app,
+        retryMavenRateLimit: true,
+      );
       final gradlew = Platform.isWindows ? 'gradlew.bat' : './gradlew';
       await command(
         gradlew,
@@ -530,6 +567,7 @@ Future<Directory> buildValidationBundle(
         ],
         p.join(app, 'android'),
         environment: {'JAVA_HOME': javaHome},
+        retryMavenRateLimit: true,
       );
       destination.createSync(recursive: true);
       File(
