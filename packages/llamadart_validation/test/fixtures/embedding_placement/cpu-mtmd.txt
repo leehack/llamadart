@@ -1,0 +1,72 @@
+load_tensors: offloaded 0/25 layers to GPU
+llama_context: constructing llama_context
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.05 MiB
+sched_reserve: graph: nodes = 1218, splits = 1, input objects = 4, input tensors = 9
+sched_reserve: reserve took 1.60 ms, sched copies = 1
+load_hparams: projector:          gemma4v
+load_hparams: projector:          gemma4a
+mtmd_backends: using CPU backend
+reserve_compute_meta: graph splits = 1, nodes = 846
+reserve_compute_meta: graph splits = 1, nodes = 1545
+mtmd_context:        CPU compute buffer size =   143.65 MiB
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.89 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 1.07 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.89 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.86 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.89 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.89 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.89 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 6.05 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.93 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.88 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.94 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 1.09 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 1.59 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 1.73 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:        CPU compute buffer size =   244.55 MiB
+sched_reserve: graph: nodes = 1221, splits = 1, input objects = 5, input tensors = 10
+sched_reserve: reserve took 0.91 ms, sched copies = 1

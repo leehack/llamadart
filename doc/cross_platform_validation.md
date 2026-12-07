@@ -434,15 +434,20 @@ fail these gates; a mismatched projector hash errors before inference.
 
 Embedding Metal placement counts real contexts rather than compute-log lines:
 one llama context and one full positive offload record per expected load, plus
-exactly two MTL0 projector contexts (`gemma4v`, `gemma4a`). Every complete
-`sched_reserve` and projector `reserve_compute_meta` block needs exactly one
-positive MTL0 allocation; positive CPU scratch buffers may accompany it. All
-compute records must be attributed to those blocks. Pooled embedding toggles
-change the graph shape and reserve the same context again, so the number of
-complete reservations is request-dependent, with no fixed ceiling. Unknown,
-extra or missing contexts, malformed/unattributed records, CPU-only blocks,
-wrong devices, zero sizes and partial/zero/missing offload remain unverified.
-Non-embedding placement rules and effective-config hashes are unchanged.
+the projector contexts of the pinned llama.cpp shape. Before llama.cpp
+`a591cbe17`, that is two MTL0 CLIP contexts (`gemma4v`, `gemma4a`), each with
+its own `reserve_compute_meta` block. From it (native `v1.0.0`), each load has
+one projector context declaring `gemma4v` then `gemma4a` (`mtmd_backends`) with
+one shared `mtmd_context` MTL0 buffer, attributed to the load that owns it. The
+two shapes never mix. Every complete `sched_reserve` and projector buffer needs
+exactly one positive MTL0 allocation; positive CPU scratch buffers may
+accompany it. All compute records must be attributed to those blocks. Pooled
+embedding toggles change the graph shape and reserve the same context again, so
+the number of complete reservations is request-dependent, with no fixed
+ceiling. Unknown, extra or missing contexts, malformed/unattributed records,
+CPU-only blocks, wrong devices, zero sizes and partial/zero/missing offload
+remain unverified. Other profiles keep their exact buffer count and reject
+projector-owned compute records; effective-config hashes are unchanged.
 
 Both embedding profiles lock `embedding.case_timeout_ms: 300000`, bound into
 their effective configuration hashes and applied to every selected case,
@@ -2846,8 +2851,8 @@ context 4096, with the model's own chat template. Host preparation verifies both
 files and the importer requires the projector's hash and size. Only the native
 desktop runner prepares the projector; the Web builder and the Flutter app
 host reject these profiles before loading with `LlamaUnsupportedException`.
-On Metal the placement check counts one llama and one CLIP compute buffer for
-each load. Audio, video, URL media, other chat formats,
+On Metal the placement check requires each load to own one llama reservation
+buffer and one projector buffer on the same Metal device, in either log shape. Audio, video, URL media, other chat formats,
 backends and devices are not qualified by this pack.
 
 ## Catalog 13: next-token scoring

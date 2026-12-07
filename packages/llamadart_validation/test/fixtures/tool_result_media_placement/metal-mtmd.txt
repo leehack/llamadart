@@ -1,0 +1,36 @@
+load_tensors: offloaded 29/29 layers to GPU
+llama_context: constructing llama_context
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   372.77 MiB
+sched_reserve:        CPU compute buffer size =    44.03 MiB
+sched_reserve: graph: nodes = 998, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 19.59 ms, sched copies = 1
+load_hparams: projector:          qwen3vl_merger
+mtmd_backends: using MTL0 backend
+reserve_compute_meta: graph splits = 1, nodes = 766
+mtmd_context:       MTL0 compute buffer size =   459.11 MiB
+mtmd_context:        CPU compute buffer size =    24.93 MiB
+load_tensors: offloaded 29/29 layers to GPU
+llama_context: constructing llama_context
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   372.77 MiB
+sched_reserve:        CPU compute buffer size =    44.03 MiB
+sched_reserve: graph: nodes = 998, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 17.25 ms, sched copies = 1
+load_hparams: projector:          qwen3vl_merger
+mtmd_backends: using MTL0 backend
+reserve_compute_meta: graph splits = 1, nodes = 766
+mtmd_context:       MTL0 compute buffer size =   459.11 MiB
+mtmd_context:        CPU compute buffer size =    24.93 MiB
+load_tensors: offloaded 29/29 layers to GPU
+llama_context: constructing llama_context
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   372.77 MiB
+sched_reserve:        CPU compute buffer size =    44.03 MiB
+sched_reserve: graph: nodes = 998, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 16.97 ms, sched copies = 1
+load_hparams: projector:          qwen3vl_merger
+mtmd_backends: using MTL0 backend
+reserve_compute_meta: graph splits = 1, nodes = 766
+mtmd_context:       MTL0 compute buffer size =   459.11 MiB
+mtmd_context:        CPU compute buffer size =    24.93 MiB

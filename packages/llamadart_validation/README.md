@@ -445,15 +445,20 @@ The published archive and contained dylib hashes identify the reference runtime;
 a hook-processed local dylib hash does not.
 
 Metal placement requires one full positive tensor-offload record and one
-`llama_context` per expected load, plus exactly two MTL0 projector contexts
-(`gemma4v`, then `gemma4a`). Each complete llama graph reservation and each
-projector reservation must contain exactly one positive MTL0 compute allocation;
-CPU scratch allocations may accompany it. Every compute record must belong to
-one of those reservations. Pooled embedding toggles can reserve the same llama
-context repeatedly, so reservation count has no fixed ceiling; context count
-stays exact. CPU-only, partial/zero/missing offload, wrong-device, zero-size,
-unattributed or incomplete records remain unverified. Other profiles retain
-their existing placement rule and effective-config hashes.
+`llama_context` per expected load, plus the projector contexts of the pinned
+llama.cpp shape. Before llama.cpp `a591cbe17`, that is two MTL0 CLIP contexts
+(`gemma4v`, then `gemma4a`), each with its own reservation. From it (native
+`v1.0.0`), each load has one projector context declaring `gemma4v` then
+`gemma4a` with one shared MTL0 buffer, attributed to the load that owns it. Each
+complete llama graph reservation and each projector buffer must contain exactly
+one positive MTL0 compute allocation; CPU scratch allocations may accompany it.
+Every compute record must belong to one of those reservations, and the two log
+shapes never mix. Pooled embedding toggles can reserve the same llama context
+repeatedly, so reservation count has no fixed ceiling; context count stays
+exact. CPU-only, partial/zero/missing offload, wrong-device, zero-size,
+unattributed or incomplete records remain unverified. Other profiles keep their
+exact buffer count and reject projector-owned compute records; effective-config
+hashes are unchanged.
 
 Both profiles lock `embedding.case_timeout_ms: 300000`, included in their
 effective-config hashes. E05/E06 each encode one image, and E07 uses audio;

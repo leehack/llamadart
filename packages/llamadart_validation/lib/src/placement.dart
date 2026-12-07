@@ -140,12 +140,11 @@ Map<String, dynamic> inspectPlacement(
     return {...result, 'reason': 'decision head placement evidence incomplete'};
   }
   if (!_loadsReport(cases, expectedIds, backend as String)) return result;
-  final offloads = RegExp(
-    r'load_tensors: offloaded (\d+)/(\d+) layers to GPU',
-  ).allMatches(log).toList();
+  final offloads = _gpuOffload.allMatches(log).toList();
   final buffers = RegExp(
     '(?:$prefix) compute buffer size =\\s*([0-9.]+) (?:MiB|MB)',
   ).allMatches(log).toList();
+  final mtmdShape = RegExp(r'mtmd_(?:backends|context):').hasMatch(log);
   var deviceIdentityVerified = true;
   if (backend == 'vulkan') {
     final devices = <String, Set<String>>{};
@@ -205,11 +204,27 @@ Map<String, dynamic> inspectPlacement(
                 : int.parse(m[1]!) <= int.parse(m[2]!)),
       ) &&
       (embeddingMetal
-          ? _embeddingMetalBuffers(log, expectedLoads)
+          ? (mtmdShape
+                ? _mtmdLoads(
+                    log,
+                    device: 'MTL0',
+                    projectors: const ['gemma4v', 'gemma4a'],
+                    repeatedReservations: true,
+                  )
+                : _embeddingMetalBuffers(log, expectedLoads))
           : mediaProjector
-          ? _projectorBuffers(log, prefix, buffers.length, expectedLoads)
-          : buffers.length ==
-                expectedLoads + headContexts.values.fold(0, (a, b) => a + b)) &&
+          ? (mtmdShape
+                ? _mtmdLoads(
+                    log,
+                    device: prefix,
+                    projectors: const ['qwen3vl_merger'],
+                    repeatedReservations: false,
+                  )
+                : _projectorBuffers(log, prefix, buffers.length, expectedLoads))
+          : !_projectorOwnedBuffer.hasMatch(log) &&
+                buffers.length ==
+                    expectedLoads +
+                        headContexts.values.fold(0, (a, b) => a + b)) &&
       buffers.every((m) => (double.tryParse(m[1]!) ?? 0) > 0);
   return {
     ...result,
@@ -223,6 +238,123 @@ Map<String, dynamic> inspectPlacement(
     'offload_records': offloads.map((m) => m[0]).toList(),
     'compute_records': buffers.map((m) => m[0]).toList(),
   };
+}
+
+final _gpuOffload = RegExp(
+  r'load_tensors: offloaded (\d+)/(\d+) layers to GPU',
+);
+final _projectorOwnedBuffer = RegExp(
+  r'(?:mtmd_context|reserve_compute_meta):\s*\S+ compute buffer size',
+);
+
+// From llama.cpp a591cbe17 (native v1.0.0) a projector is one `mtmd_context`
+// whose encoders share a compute buffer, logged after the encoder types and
+// the `mtmd_backends` device. Each offload record opens a load, which owns
+// every record up to the next: one llama context, its reservations and that
+// one projector. A projector buffer never stands in for the load's own
+// `sched_reserve` buffer.
+bool _mtmdLoads(
+  String log, {
+  required String device,
+  required List<String> projectors,
+  required bool repeatedReservations,
+}) {
+  final accelerator = RegExp('^(?:$device)\$');
+  final buffer = RegExp(
+    r'(\w+):\s*(\S+) compute buffer size =\s*([0-9.]+) (?:MiB|MB)',
+  );
+  final backend = RegExp(r'mtmd_backends: using (\S+) backend');
+  final type = RegExp(r'load_hparams: projector:\s*(\S+)');
+  // The projector backend and every accelerator buffer must name one device.
+  final devices = <String>{};
+  var loads = 0;
+  var contexts = 0;
+  var reservations = 0;
+  var projectorContexts = 0;
+  var types = <String>[];
+  // The block that owns the compute records being read, if any.
+  String? owner;
+  var accelerated = 0;
+
+  // Only its `reserve took` record completes a llama reservation.
+  bool closeBlock({bool reserved = false}) {
+    final complete =
+        owner == null ||
+        accelerated == 1 && (owner == 'sched_reserve') == reserved;
+    owner = null;
+    accelerated = 0;
+    return complete;
+  }
+
+  bool closeLoad() =>
+      closeBlock() &&
+      (repeatedReservations ? reservations >= 1 : reservations == 1) &&
+      projectorContexts == 1 &&
+      types.isEmpty;
+
+  for (final line in const LineSplitter().convert(log)) {
+    if (line.contains('clip_ctx:')) return false;
+    if (_gpuOffload.hasMatch(line)) {
+      if (loads > 0 && !closeLoad()) return false;
+      loads++;
+      contexts = reservations = projectorContexts = 0;
+      continue;
+    }
+    if (line.contains('compute buffer size')) {
+      final allocation = buffer.firstMatch(line);
+      final name = allocation?[2];
+      if (allocation == null ||
+          'compute buffer size'.allMatches(line).length != 1 ||
+          allocation[1] != owner ||
+          (double.tryParse(allocation[3]!) ?? 0) <= 0) {
+        return false;
+      }
+      if (accelerator.hasMatch(name!)) {
+        accelerated++;
+        devices.add(name);
+      } else if (name != 'CPU') {
+        return false;
+      }
+      continue;
+    }
+    final starts = line.contains('sched_reserve: reserving ...');
+    final ends = line.contains('sched_reserve: reserve took');
+    final selects = backend.firstMatch(line);
+    final declares = type.firstMatch(line);
+    final constructs = line.contains(
+      'llama_context: constructing llama_context',
+    );
+    if (!starts &&
+        !ends &&
+        selects == null &&
+        declares == null &&
+        !constructs) {
+      continue;
+    }
+    if (loads == 0) return false;
+    if (ends) {
+      if (!closeBlock(reserved: true)) return false;
+      reservations++;
+    } else if (!closeBlock()) {
+      return false;
+    } else if (constructs) {
+      if (contexts != 0) return false;
+      contexts++;
+    } else if (contexts != 1) {
+      return false;
+    } else if (starts) {
+      owner = 'sched_reserve';
+    } else if (declares != null) {
+      types.add(declares[1]!);
+    } else {
+      if (types.join(',') != projectors.join(',')) return false;
+      devices.add(selects![1]!);
+      types = [];
+      projectorContexts++;
+      owner = 'mtmd_context';
+    }
+  }
+  return closeLoad() && devices.length == 1;
 }
 
 // Each load of a tool-result media profile also builds one CLIP context whose
