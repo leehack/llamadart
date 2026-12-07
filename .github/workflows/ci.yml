@@ -589,6 +589,14 @@ jobs:
       - name: Pub Publish Dry Run
         run: python3 tool/release/check_core_archive.py
 
+      # pana converts pubspec screenshots with these libwebp tools and scores
+      # the screenshots check 0/10 when the runner lacks them.
+      - name: Install WebP tools for Pana screenshots
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends webp
+          command -v webpinfo cwebp dwebp gif2webp webpmux
+
       - name: Install Pana
         run: flutter pub global activate pana
 

@@ -684,7 +684,7 @@ class SelectionTest(unittest.TestCase):
         }
         directories = {
             '': {
-                False: {'doc', 'docker', 'skills', 'test', 'website'},
+                False: {'doc', 'docker', 'screenshots', 'skills', 'test', 'website'},
                 True: {'.github', 'bin', 'example', 'hook', 'lib', 'packages', 'scripts', 'tool'},
             },
             'example/': {

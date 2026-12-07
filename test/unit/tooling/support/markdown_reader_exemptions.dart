@@ -70,7 +70,7 @@ const Map<String, String> _ciToolFiles = {
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @49aa3ccf',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @43628199',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -83,7 +83,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @5b99125e',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | doc/ | git diff | skills/ | website/ @e798de91',
   'tool/ci/web_deployment.py': 'git diff @8d6cfaf5',
   'tool/git/merge_only_proof.dart': 'git diff | git show @e37c5c09',
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',

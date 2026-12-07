@@ -12,6 +12,14 @@ topics:
   - offline
   - gguf
 
+screenshots:
+  - description: The llamadart chat example answering a question with a local Qwen3.5 0.8B model on an iPhone.
+    path: screenshots/chat-phone.webp
+  - description: The chat example on macOS answering a coding question with a local model, accelerated by Metal.
+    path: screenshots/chat-desktop.webp
+  - description: The chat example's on-device image generation screen showing a 512 px image made with the SDXS model.
+    path: screenshots/image-generation.webp
+
 platforms:
   android:
   ios:

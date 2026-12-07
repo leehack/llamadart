@@ -286,7 +286,7 @@ def select(paths, force_full=False, pull_request=False, host_suites=None,
                   ('packages/', 'example/chat_app/', EXAMPLE_NOTEBOOK) + EXAMPLE_PACKAGES))):
             jobs.update(('docs-check', 'docs-versions'))
         elif (path in ('.github/dependabot.yml', 'dartdoc_options.yaml')
-              or path.startswith(('skills/', 'docker/'))):
+              or path.startswith(('skills/', 'docker/', 'screenshots/'))):
             jobs.add('analyze')
         elif path in ('.github/CODEOWNERS', '.pubignore'):
             jobs.update(('analyze', 'test-linux-coverage'))

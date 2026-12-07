@@ -197,11 +197,12 @@ qualification results, platform caveats, troubleshooting) lives on this site.
   own reviewed PR.
 - Release tooling pins the install snippets, the bundled-runtimes table, the
   LiteRT-LM source sentence, the build-hook override sentence and the native
-  tag-grammar phrases. Pin syncs rewrite them; do not reword them by hand.
+  tag-grammar phrases. Tests pin the override sentence and the tag-grammar
+  phrases; no sync rewrites them. Do not reword any of them by hand.
 - A published README never changes. Link docs pages without a fragment where
-  you can, because every anchor a published README links to must keep working
-  (see "Published README compatibility" in the
-  [release workflow](release-workflow#published-readme-compatibility)).
+  you can, because every anchor a published README links to must keep working;
+  tests enforce only the 0.17.0 set (see "Published README compatibility" in
+  the [release workflow](release-workflow#published-readme-compatibility)).
 
 pub.dev renders GitHub-flavoured Markdown with sanitized HTML:
 
