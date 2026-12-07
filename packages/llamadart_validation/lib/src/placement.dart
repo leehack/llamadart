@@ -589,7 +589,7 @@ Map<String, dynamic> _inspectLiteRtGpu(
 ///   device of the first platform, and nothing in LiteRT-LM overrides it.
 ///
 /// Before adding a tag, re-read those files at that tag's pins.
-const _liteRtOpenClDelegationTags = {'0.20.1-1'};
+const _liteRtOpenClDelegationTags = {'0.20.1-1', '0.20.1-2'};
 
 /// Load-time evidence that LiteRT-LM's main model was delegated to one
 /// hardware OpenCL GPU on Android for every expected load.
