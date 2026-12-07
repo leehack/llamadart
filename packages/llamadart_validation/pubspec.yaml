@@ -10,6 +10,7 @@ dependencies:
   code_assets: '>=1.0.0 <3.0.0'
   ffi: ^2.1.0
   http: ^1.1.0
+  image: ^4.11.1
   path: ^1.8.3
   yaml: ^3.1.0
 dev_dependencies:
@@ -26,7 +27,7 @@ hooks:
   user_defines:
     llamadart:
       llamadart_native_runtimes:
-        runtimes: [llama_cpp, litert_lm]
+        runtimes: [llama_cpp, litert_lm, stable_diffusion]
         platforms:
           ios-x86_64-sim: [llama_cpp]
           windows-arm64: [llama_cpp]

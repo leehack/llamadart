@@ -6,6 +6,8 @@ import 'package:llamadart/llamadart.dart';
 
 import 'process_memory.dart';
 import 'runner.dart' show redactDiagnostic;
+import 'speech_capability_evidence.dart';
+import 'speech_catalog.dart';
 import 'speech_edge_fixtures.dart';
 
 /// Word edit distance divided by reference words; insertions can exceed 1.0.
@@ -162,12 +164,29 @@ abstract interface class SpeechTranscriptLimitAdapter {
   );
 }
 
+/// Opt-in capability case of a locked speech pack; adapters without it keep
+/// their existing check count.
+abstract interface class SpeechCapabilityAdapter {
+  /// The locked pack, a key of [speechCapabilityCaseForPack].
+  String get capabilityPack;
+
+  /// The requested backend, such as `cpu`.
+  String get capabilityBackend;
+
+  /// Reads the public capabilities of a loaded adapter and reports
+  /// `snapshots` keyed as in [speechCapabilityExpectations] for its pack, and
+  /// for a GGUF engine the `engine_backend_name` that `LlamaEngine` reports.
+  /// It leaves the loaded engine usable.
+  Future<Map<String, Object?>> executeCapabilities();
+}
+
 const _maxOutputTokens = 512;
 
 /// Public GGUF speech adapter used by the portable speech runner.
 class PublicSpeechValidationAdapter
     implements
         SpeechValidationAdapter,
+        SpeechCapabilityAdapter,
         SpeechEdgeCaseAdapter,
         SpeechSynthesisInterruptAdapter,
         SpeechTranscriptLimitAdapter {
@@ -255,6 +274,56 @@ class PublicSpeechValidationAdapter
     final engine = _engine;
     _engine = null;
     await engine?.dispose();
+  }
+
+  @override
+  String get capabilityPack => pack;
+
+  @override
+  String get capabilityBackend => backend.name;
+
+  Future<Map<String, Object?>> _attachedSnapshot(
+    LlamaEngine engine, {
+    required bool dispose,
+  }) async {
+    if (pack == 'stt') {
+      final recognizer = SpeechToTextEngine.attach(
+        engine,
+        adapter: const Qwen3AsrAdapter(),
+      );
+      final snapshot = sttCapabilitySnapshot(await recognizer.capabilities);
+      if (!dispose) return snapshot;
+      await recognizer.dispose();
+      return sttCapabilitySnapshot(await recognizer.capabilities);
+    }
+    final synthesizer = TextToSpeechEngine.attach(
+      engine,
+      adapter: const Qwen3TtsAdapter(),
+    );
+    final snapshot = ttsCapabilitySnapshot(await synthesizer.capabilities);
+    if (!dispose) return snapshot;
+    await synthesizer.dispose();
+    return ttsCapabilitySnapshot(await synthesizer.capabilities);
+  }
+
+  @override
+  Future<Map<String, Object?>> executeCapabilities() async {
+    final engine = _engine ?? (throw StateError('Speech engine is not loaded'));
+    final unloadedEngine = _createEngine();
+    final Map<String, Object?> unloaded;
+    try {
+      unloaded = await _attachedSnapshot(unloadedEngine, dispose: false);
+    } finally {
+      await unloadedEngine.dispose();
+    }
+    return {
+      'engine_backend_name': await engine.getBackendName(),
+      'snapshots': {
+        'unloaded': unloaded,
+        'loaded': await _attachedSnapshot(engine, dispose: false),
+        'disposed': await _attachedSnapshot(engine, dispose: true),
+      },
+    };
   }
 
   @override
@@ -1256,6 +1325,10 @@ String? speechPeakRatioExemption({
 /// [speechLeakWindowCycles] cycles after it exceeds
 /// [speechLeakCycleGrowthBytes] per cycle.
 ///
+/// With [checkCapabilities], a check named by [speechCapabilityCaseForPack]
+/// runs right after `load` and fails unless [speechCapabilityProblems] finds
+/// none in the adapter's capability snapshots.
+///
 /// The result deliberately cannot assert hardware or perceptual qualification.
 Future<Map<String, Object?>> runSpeechValidation(
   SpeechValidationAdapter adapter, {
@@ -1263,6 +1336,7 @@ Future<Map<String, Object?>> runSpeechValidation(
   List<SpeechEdgeFixture> edgeFixtures = const [],
   bool checkTranscriptLimits = false,
   bool checkSynthesisInterrupts = false,
+  bool checkCapabilities = false,
   int? Function() footprintBytes = memoryFootprintBytes,
   String? operatingSystem,
   String? backend,
@@ -1280,8 +1354,19 @@ Future<Map<String, Object?>> runSpeechValidation(
   if (checkSynthesisInterrupts && adapter is! SpeechSynthesisInterruptAdapter) {
     throw ArgumentError('Adapter cannot interrupt a synthesis');
   }
+  final capabilityCase = checkCapabilities
+      ? switch (adapter) {
+          SpeechCapabilityAdapter(:final capabilityPack) =>
+            speechCapabilityCaseForPack[capabilityPack] ??
+                (throw ArgumentError(
+                  'Adapter names no speech capability pack',
+                )),
+          _ => throw ArgumentError('Adapter cannot record speech capabilities'),
+        }
+      : null;
   final expectedChecks =
       speechLifecycleCheckCount +
+      (capabilityCase == null ? 0 : 1) +
       (checkBytes ? 1 : 0) +
       edgeFixtures.length +
       (checkTranscriptLimits ? speechTranscriptLimitCheckCount : 0) +
@@ -1419,6 +1504,32 @@ Future<Map<String, Object?>> runSpeechValidation(
       return {};
     });
     if (results.last['status'] == 'PASS') {
+      if (capabilityCase != null) {
+        final capabilities = adapter as SpeechCapabilityAdapter;
+        await check(capabilityCase, () async {
+          final evidence = <String, Object?>{
+            'id': capabilityCase,
+            'catalog_version': speechCapabilityCatalogVersion,
+            'pack': capabilities.capabilityPack,
+            'backend': capabilities.capabilityBackend,
+            'fields': capabilityCase == 'A01.stt_capabilities'
+                ? sttCapabilityFields
+                : ttsCapabilityFields,
+            ...await capabilities.executeCapabilities(),
+          };
+          final problems = speechCapabilityProblems(
+            evidence,
+            pack: capabilities.capabilityPack,
+            backend: capabilities.capabilityBackend,
+          );
+          evidence.remove('id');
+          return {
+            ...evidence,
+            'problems': problems,
+            'predicate_passed': problems.isEmpty,
+          };
+        });
+      }
       await check('generate', () => adapter.execute());
       if (checkBytes) {
         await check('bytes_input', () => adapter.execute(bytesInput: true));
@@ -1708,7 +1819,8 @@ double speechFixtureSeconds(Uint8List bytes) {
 }
 
 /// Dedicated native CPU ASR: PCM streaming is separate from GGUF prompt ASR.
-class PublicDedicatedSpeechAdapter implements SpeechValidationAdapter {
+class PublicDedicatedSpeechAdapter
+    implements SpeechValidationAdapter, SpeechCapabilityAdapter {
   PublicDedicatedSpeechAdapter({
     required this.model,
     required this.wav,
@@ -1753,6 +1865,32 @@ class PublicDedicatedSpeechAdapter implements SpeechValidationAdapter {
     _active = null;
     await _recognizer?.dispose();
     _recognizer = null;
+  }
+
+  @override
+  String get capabilityPack => 'litert-asr';
+
+  @override
+  String get capabilityBackend => 'cpu';
+
+  /// The disposed snapshot comes from a second recognizer, so the loaded one
+  /// stays usable.
+  @override
+  Future<Map<String, Object?>> executeCapabilities() async {
+    final recognizer = _recognizer ?? (throw StateError('ASR is not loaded'));
+    final loaded = sttCapabilitySnapshot(await recognizer.capabilities);
+    final second = await _loadRecognizer(model);
+    try {
+      await second.dispose();
+      return {
+        'snapshots': {
+          'loaded': loaded,
+          'disposed': sttCapabilitySnapshot(await second.capabilities),
+        },
+      };
+    } finally {
+      await second.dispose();
+    }
   }
 
   @override

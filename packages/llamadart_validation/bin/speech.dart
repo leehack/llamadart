@@ -28,7 +28,7 @@ Future<void> main(List<String> args) async {
       throw ArgumentError('--pack must be stt or tts');
     }
     final backend = GpuBackend.values.byName(options['backend'] ?? 'cpu');
-    if (!['cpu', 'metal', 'vulkan', 'cuda', 'opencl'].contains(backend.name)) {
+    if (!speechCapabilityBackends[pack]!.contains(backend.name)) {
       throw ArgumentError('Select an explicit supported native backend');
     }
     requireValidationRuntimeEnvironment();
@@ -114,6 +114,7 @@ Future<void> main(List<String> args) async {
       edgeFixtures: edgeFixtures,
       checkTranscriptLimits: pack == 'stt',
       checkSynthesisInterrupts: pack == 'tts',
+      checkCapabilities: true,
       operatingSystem: Platform.operatingSystem,
       backend: backend.name,
     );
@@ -154,13 +155,21 @@ Future<void> main(List<String> args) async {
         'language': 'English',
       },
     });
-    await File(
-      p.join(output.path, 'speech-results.json'),
-    ).writeAsString('${const JsonEncoder.withIndent('  ').convert(result)}\n');
-    stdout.writeln(
-      'Speech report: ${p.join(output.path, 'speech-results.json')}',
+    final report = File(p.join(output.path, 'speech-results.json'));
+    await report.writeAsString(
+      '${const JsonEncoder.withIndent('  ').convert(result)}\n',
     );
-    if (result['functional_pass'] != true) exitCode = 1;
+    stdout.writeln('Speech report: ${report.path}');
+    final capabilityProblems = verifySpeechCapabilityJournal(
+      jsonDecode(await report.readAsString()) as Map<String, Object?>,
+      lock: lock,
+    );
+    for (final problem in capabilityProblems) {
+      stderr.writeln('Speech capability evidence: $problem');
+    }
+    if (result['functional_pass'] != true || capabilityProblems.isNotEmpty) {
+      exitCode = 1;
+    }
   } catch (error) {
     // Do not expose URLs or caller paths through raw native error strings.
     stderr.writeln('Speech validation failed: ${error.runtimeType}');

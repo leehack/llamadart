@@ -19,8 +19,9 @@ CI rejects missing/stale/duplicate mappings, invented cases, missing profiles
 and cases that no declared profile selects. Exemptions need a concrete reason
 and a GitHub issue. The test prints the current gap inventory; do not maintain
 a second copied list.
-Speech/image profiles exist, while their individual reported capability
-contracts remain explicitly exempt pending case-ID bindings.
+The speech and image capability members bind to the `speech_capabilities` and
+`image_capabilities` packs, whose catalogs are versioned apart from the text
+catalog ([speech and image capability packs](#speech-and-image-capability-packs)).
 
 A mapping is not a test run or qualification result. It does not waive
 unsupported-path negatives, physical-device evidence, provenance or release
@@ -191,6 +192,29 @@ exemption because the pack does not load other Gemma filenames or check strict
 only filenames select a family. See the
 [Catalog 27 runbook](../../doc/cross_platform_validation.md#catalog-27-litert-lm-routing-profiles).
 
+## Speech and image capability packs
+
+Speech capability catalog 1 adds `A01.stt_capabilities` to the `stt` and
+`litert-asr` speech packs and `A02.tts_capabilities` to `tts`. Right after the
+model loads, the check records every `SpeechToTextCapabilities` or
+`TextToSpeechCapabilities` member for a fresh unloaded `LlamaEngine` (GGUF
+packs), the loaded model and the disposed speech engine, and compares each with
+the pinned snapshot in `lib/src/speech_catalog.dart`. The speech CLIs re-read
+the written `speech-results.json` against the pack's `assets/speech/` lock and
+exit 1 when the case is missing or does not verify again.
+
+Image capability catalog 1 runs the locked SDXS `image-sdxs-cpu` and
+`image-sdxs-metal` profiles on the host with `bin/image.dart`.
+`I01.capabilities` records `ImageGenerationEngine.checkRuntime` before load,
+the loaded engine and the disposed engine against the pinned values in
+`lib/src/image_catalog.dart`; the device list and runtime version are pinned
+for macOS arm64 only, so other hosts fail it until their values are recorded.
+`I02.generate` generates 512x512 images with seeds 42, 42 and 7, records the
+seed each result reports, and requires each written PNG to decode to the
+recorded pixels, identical for the repeated seed and different for the other. The
+package bundles the opt-in `stable_diffusion` runtime for this runner. See the
+[speech and image capability runbook](../../doc/cross_platform_validation.md#speech-and-image-capability-packs).
+
 ## Running validation
 
 Start from the repository root:
@@ -247,7 +271,8 @@ Native wrappers persist JSONL per event; reports always derive from that journal
 `assets/image_profiles/` holds the Firebase image-generation device checks, which
 run the chat app's image test (or, for `image-settings-*`, its image settings
 comparison) and are graded by its image evidence verifier
-([image-generation profiles](../../doc/cross_platform_validation.md#image-generation-profiles)).
+([image-generation profiles](../../doc/cross_platform_validation.md#image-generation-profiles)). The two SDXS profiles also
+drive the local image capability pack.
 
 Inspect the locked NPU profiles with `validation.dart npu-preflight`.
 The G5 and SM8650 profiles package the model as an APK asset and record
