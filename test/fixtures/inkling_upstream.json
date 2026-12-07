@@ -57,6 +57,55 @@
             "a"
           ],
           "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "Hello",
+            "world"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_user|><|content_text|>world<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a",
+            "b",
+            "c"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><|content_text|>b<|end_message|><|message_user|><|content_text|>c<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a",
+            "",
+            "b"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><|content_text|><|end_message|><|message_user|><|content_text|>b<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a",
+            "b",
+            "@image"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a\nb<|end_message|><|message_user|><__media__><|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "@image",
+            "a",
+            "b"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>a\nb<|end_message|><|message_model|>"
+        },
+        {
+          "parts": [
+            "a",
+            "b",
+            "@image",
+            "c",
+            "d"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a\nb<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>c\nd<|end_message|><|message_model|>"
         }
       ],
       "history": "<|message_system|><|content_text|>Be concise.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Weather?<|end_message|><|message_model|><|content_thinking|>Check it.<|end_message|><|message_model|><|content_text|>On it.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<|end_message|><|message_user|><|content_text|>Thanks<|end_message|><|message_model|>",
@@ -1237,7 +1286,101 @@
       "serverApplyTemplate": {
         "default": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>",
         "thinkingOff": "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_model|>"
-      }
+      },
+      "typedText": [
+        {
+          "case": "systemTwoParts",
+          "messages": [
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Be"
+                },
+                {
+                  "type": "text",
+                  "text": "brief."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "Hi"
+            }
+          ],
+          "prompt": "<|message_system|><|content_text|>Be<|end_message|><|message_system|><|content_text|>brief.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hi<|end_message|><|message_model|>"
+        },
+        {
+          "case": "assistantTwoParts",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Hi"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One"
+                },
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "Bye"
+            }
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hi<|end_message|><|message_model|><|content_text|>One<|end_message|><|message_model|><|content_text|>two<|end_message|><|content_model_end_sampling|><|message_user|><|content_text|>Bye<|end_message|><|message_model|>"
+        },
+        {
+          "case": "assistantTwoPartsToolCall",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Hi"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One"
+                },
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ],
+              "tool_calls": [
+                {
+                  "id": "call_0",
+                  "type": "function",
+                  "function": {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_0",
+              "content": "Sunny."
+            },
+            {
+              "role": "user",
+              "content": "Bye"
+            }
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hi<|end_message|><|message_model|><|content_text|>One<|end_message|><|message_model|><|content_text|>two<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<|end_message|><|message_user|><|content_text|>Bye<|end_message|><|message_model|>"
+        }
+      ]
     },
     "2": {
       "basePrompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
@@ -1295,6 +1438,55 @@
             "a"
           ],
           "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|>"
+        },
+        {
+          "parts": [
+            "Hello",
+            "world"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|><|message_user|><|content_text|>world<|end_message|>"
+        },
+        {
+          "parts": [
+            "a",
+            "b",
+            "c"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><|content_text|>b<|end_message|><|message_user|><|content_text|>c<|end_message|>"
+        },
+        {
+          "parts": [
+            "a",
+            "",
+            "b"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a<|end_message|><|message_user|><|content_text|><|end_message|><|message_user|><|content_text|>b<|end_message|>"
+        },
+        {
+          "parts": [
+            "a",
+            "b",
+            "@image"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a\nb<|end_message|><|message_user|><__media__><|end_message|>"
+        },
+        {
+          "parts": [
+            "@image",
+            "a",
+            "b"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>a\nb<|end_message|>"
+        },
+        {
+          "parts": [
+            "a",
+            "b",
+            "@image",
+            "c",
+            "d"
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>a\nb<|end_message|><|message_user|><__media__><|end_message|><|message_user|><|content_text|>c\nd<|end_message|>"
         }
       ],
       "history": "<|message_system|><|content_text|>Be concise.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Weather?<|end_message|><|message_model|><|content_thinking|>Check it.<|end_message|><|message_model|><|content_text|>On it.<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<|end_message|><|message_user|><|content_text|>Thanks<|end_message|>",
@@ -2475,8 +2667,107 @@
       "serverApplyTemplate": {
         "default": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hello<|end_message|>",
         "thinkingOff": "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|><|message_user|><|content_text|>Hello<|end_message|>"
-      }
+      },
+      "typedText": [
+        {
+          "case": "systemTwoParts",
+          "messages": [
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Be"
+                },
+                {
+                  "type": "text",
+                  "text": "brief."
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "Hi"
+            }
+          ],
+          "prompt": "<|message_system|><|content_text|>Be<|end_message|><|message_system|><|content_text|>brief.<|end_message|><|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hi<|end_message|>"
+        },
+        {
+          "case": "assistantTwoParts",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Hi"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One"
+                },
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "Bye"
+            }
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hi<|end_message|><|message_model|><|content_text|>One<|end_message|><|message_model|><|content_text|>two<|end_message|><|content_model_end_sampling|><|message_user|><|content_text|>Bye<|end_message|>"
+        },
+        {
+          "case": "assistantTwoPartsToolCall",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Hi"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One"
+                },
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ],
+              "tool_calls": [
+                {
+                  "id": "call_0",
+                  "type": "function",
+                  "function": {
+                    "name": "special_function",
+                    "arguments": "{\"arg1\":1}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_0",
+              "content": "Sunny."
+            },
+            {
+              "role": "user",
+              "content": "Bye"
+            }
+          ],
+          "prompt": "<|message_system|><|content_text|>Thinking effort level: 0.9<|end_message|><|message_user|><|content_text|>Hi<|end_message|><|message_model|><|content_text|>One<|end_message|><|message_model|><|content_text|>two<|end_message|><|message_model|>special_function<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}<|end_message|><|content_model_end_sampling|><|message_tool|>special_function<|content_text|>Sunny.<|end_message|><|message_user|><|content_text|>Bye<|end_message|>"
+        }
+      ]
     }
   },
-  "serverModelSha256": "61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a"
+  "serverModelSha256": "61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a",
+  "typedTextCapture": {
+    "commit": "1579b02545274244eb159d204218d8dfab37baf0",
+    "model": "LFM2-VL-450M-Q4_0.gguf",
+    "modelSha256": "1fbf4797e8669cdeabd97fa1d31ab046907cb1fc78b1c3d4bda1ba879574e5d7"
+  }
 }

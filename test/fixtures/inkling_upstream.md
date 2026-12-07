@@ -16,6 +16,12 @@ full reply. Dart emits completed tool calls in its final chunk.
 User media rows pass typed `media_marker` parts with
 `<__media_fixture__>` to llama.cpp and write that marker as `<__media__>`
 in the captured prompt. `@image` identifies the input image parts.
+The `media` rows with several text parts and the `typedText` rows were captured
+from an unmodified `llama-server` at the same commit with
+`POST /apply-template` on `LFM2-VL-450M-Q4_0.gguf` and its projector
+(`typedTextCapture` pins the model hash). Text-only messages keep one block per
+text part. A message with an image becomes one string, and llama.cpp joins its
+text parts with a newline except beside the image.
 The `referenceLiteralMedia` rows retain an upstream divergence. The broad
 `<__media_...__>` scan also splits literal `<__media__>` in user text.
 Dart splits only its private image sentinels. Conversion to a caller prompt
