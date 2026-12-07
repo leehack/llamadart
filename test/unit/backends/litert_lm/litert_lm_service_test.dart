@@ -13,6 +13,7 @@ import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_templates.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_gpu_adapter.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_legacy_service_client.dart';
@@ -41,6 +42,7 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -8147,6 +8149,406 @@ void main() {
         service.dispose();
       }
     }, testOn: '!windows');
+
+    group('creation lock', () {
+      Future<List<List<int>>> beginCreate(
+        LiteRtLmService service,
+        ModelParams params, {
+        File? model,
+      }) async {
+        final handle = await service.loadModel(
+          (model ?? modelFile).path,
+          params,
+        );
+        final context = service.createContext(handle, params);
+        return service
+            .generate(context, 'hello', const GenerationParams(maxTokens: 1))
+            .toList();
+      }
+
+      Future<void> finishCreate(
+        _FakeLiteRtLmRuntimeClient client,
+        Future<List<List<int>>> chunks,
+      ) async {
+        await client.generateStarted.future;
+        await client.generated.close();
+        await chunks;
+      }
+
+      Future<ModelCacheEntryLock> hold(String lockPath) async {
+        final lock = await acquireModelCacheEntryLock(
+          lockPath,
+          throwIfCancelled: () => fail('$lockPath is already held'),
+        );
+        expect(lock, isNotNull, reason: 'the file system must support locks');
+        addTearDown(lock!.release);
+        return lock;
+      }
+
+      Directory newCacheDir([String name = 'cache']) =>
+          Directory('${tempDir.path}/$name')..createSync();
+
+      List<String> creationLockFiles(Directory dir) => [
+        for (final entry in dir.listSync(recursive: true))
+          if (entry.uri.pathSegments.last.startsWith(
+            liteRtLmCacheCreationLockPrefix,
+          ))
+            entry.path,
+      ];
+
+      ModelParams cpuParams(Directory? cacheDir) => ModelParams(
+        liteRtLmBackend: LiteRtLmBackendPreference.cpu,
+        liteRtLmCacheDir: cacheDir?.path,
+      );
+
+      const settle = Duration(milliseconds: 300);
+      const patience = Duration(seconds: 10);
+
+      test('a second engine does not start creating while another creates '
+          'the same model in the same cache directory', () async {
+        final cacheDir = newCacheDir();
+        final params = cpuParams(cacheDir);
+        final first = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+        final second = _FakeLiteRtLmRuntimeClient();
+        final firstService = LiteRtLmService(clientFactory: () => first);
+        final secondService = LiteRtLmService(clientFactory: () => second);
+        addTearDown(first.completeInitialize);
+
+        final firstChunks = beginCreate(firstService, params);
+        await first.initializeStarted.future;
+        final secondChunks = beginCreate(secondService, params);
+        await Future<void>.delayed(settle);
+        expect(second.initializeStarted.isCompleted, isFalse);
+
+        first.completeInitialize();
+        await finishCreate(first, firstChunks);
+        await finishCreate(second, secondChunks);
+        expect(first.lastCacheDir, cacheDir.path);
+        expect(second.lastCacheDir, cacheDir.path);
+        firstService.dispose();
+        secondService.dispose();
+      });
+
+      test(
+        'waits for a lock held under the documented path, then creates',
+        () async {
+          final cacheDir = newCacheDir();
+          final holder = await hold(
+            liteRtLmCacheCreationLockPath(cacheDir.path, 'model.litertlm'),
+          );
+          final client = _FakeLiteRtLmRuntimeClient();
+          final service = LiteRtLmService(clientFactory: () => client);
+
+          final chunks = beginCreate(service, cpuParams(cacheDir));
+          await Future<void>.delayed(settle);
+          expect(client.initializeStarted.isCompleted, isFalse);
+
+          await holder.release();
+          await client.initializeStarted.future.timeout(patience);
+          await finishCreate(client, chunks);
+          service.dispose();
+        },
+      );
+
+      for (final differs in ['model name', 'cache directory']) {
+        test('creating a different $differs does not wait', () async {
+          final cacheDir = newCacheDir();
+          final otherDir = newCacheDir('other');
+          final otherModel = File('${tempDir.path}/other.litertlm')
+            ..writeAsStringSync('fake model');
+          final first = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+          final second = _FakeLiteRtLmRuntimeClient();
+          final firstService = LiteRtLmService(clientFactory: () => first);
+          final secondService = LiteRtLmService(clientFactory: () => second);
+          addTearDown(first.completeInitialize);
+
+          final firstChunks = beginCreate(firstService, cpuParams(cacheDir));
+          await first.initializeStarted.future;
+          final secondChunks = beginCreate(
+            secondService,
+            cpuParams(differs == 'cache directory' ? otherDir : cacheDir),
+            model: differs == 'model name' ? otherModel : null,
+          );
+          await second.initializeStarted.future.timeout(patience);
+
+          first.completeInitialize();
+          await finishCreate(first, firstChunks);
+          await finishCreate(second, secondChunks);
+          firstService.dispose();
+          secondService.dispose();
+        });
+      }
+
+      test('a failed create releases the lock', () async {
+        final cacheDir = newCacheDir();
+        final params = cpuParams(cacheDir);
+        final failing = _FakeLiteRtLmRuntimeClient(
+          blockInitialize: true,
+          initializeError: StateError('native create failed'),
+        );
+        final next = _FakeLiteRtLmRuntimeClient();
+        final failingService = LiteRtLmService(clientFactory: () => failing);
+        final nextService = LiteRtLmService(clientFactory: () => next);
+        addTearDown(failing.completeInitialize);
+
+        final failure = expectLater(
+          beginCreate(failingService, params),
+          throwsA(anything),
+        );
+        await failing.initializeStarted.future;
+        final nextChunks = beginCreate(nextService, params);
+        await Future<void>.delayed(settle);
+        expect(next.initializeStarted.isCompleted, isFalse);
+
+        failing.completeInitialize();
+        await failure;
+        await next.initializeStarted.future.timeout(patience);
+        await finishCreate(next, nextChunks);
+        failingService.dispose();
+        nextService.dispose();
+      });
+
+      test('without a cache directory the lock sits next to the model and '
+          'serializes creation', () async {
+        final first = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+        final second = _FakeLiteRtLmRuntimeClient();
+        final firstService = LiteRtLmService(
+          clientFactory: () => first,
+          useTempCacheDir: false,
+        );
+        final secondService = LiteRtLmService(
+          clientFactory: () => second,
+          useTempCacheDir: false,
+        );
+        addTearDown(first.completeInitialize);
+
+        final firstChunks = beginCreate(firstService, cpuParams(null));
+        await first.initializeStarted.future;
+        expect(first.lastCacheDir, isNull);
+        expect(
+          File(
+            liteRtLmCacheCreationLockPath(tempDir.path, 'model.litertlm'),
+          ).existsSync(),
+          isTrue,
+        );
+        final secondChunks = beginCreate(secondService, cpuParams(null));
+        await Future<void>.delayed(settle);
+        expect(second.initializeStarted.isCompleted, isFalse);
+
+        first.completeInitialize();
+        await finishCreate(first, firstChunks);
+        await finishCreate(second, secondChunks);
+        firstService.dispose();
+        secondService.dispose();
+      });
+
+      test('a disabled cache takes no lock and waits for nobody', () async {
+        final first = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+        final second = _FakeLiteRtLmRuntimeClient();
+        final firstService = LiteRtLmService(clientFactory: () => first);
+        final secondService = LiteRtLmService(clientFactory: () => second);
+        final params = ModelParams(
+          liteRtLmBackend: LiteRtLmBackendPreference.cpu,
+          liteRtLmCacheDir: liteRtLmNoCacheDirectory,
+        );
+        addTearDown(first.completeInitialize);
+
+        final firstChunks = beginCreate(firstService, params);
+        await first.initializeStarted.future;
+        final secondChunks = beginCreate(secondService, params);
+        await second.initializeStarted.future.timeout(patience);
+        expect(creationLockFiles(tempDir), isEmpty);
+
+        first.completeInitialize();
+        await finishCreate(first, firstChunks);
+        await finishCreate(second, secondChunks);
+        firstService.dispose();
+        secondService.dispose();
+      });
+
+      test('cancelling a waiting create aborts the wait and leaves nothing '
+          'behind', () async {
+        final cacheDir = newCacheDir();
+        final params = cpuParams(cacheDir);
+        final holder = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+        final waiter = _FakeLiteRtLmRuntimeClient();
+        final holderService = LiteRtLmService(clientFactory: () => holder);
+        final waiterService = LiteRtLmService(clientFactory: () => waiter);
+        addTearDown(holder.completeInitialize);
+
+        final holderChunks = beginCreate(holderService, params);
+        await holder.initializeStarted.future;
+        final cancelled = expectLater(
+          beginCreate(waiterService, params),
+          throwsA(isA<LlamaInferenceException>()),
+        );
+        await Future<void>.delayed(settle);
+        waiterService.cancelGeneration();
+        await cancelled.timeout(const Duration(seconds: 1));
+        expect(waiter.initializeStarted.isCompleted, isFalse);
+        expect(
+          waiterService.nativeSettlement,
+          LiteRtLmNativeSettlement.settled,
+        );
+        expect(leaseFiles(cacheDir), hasLength(2));
+
+        holder.completeInitialize();
+        await finishCreate(holder, holderChunks);
+        final retried = beginCreate(waiterService, params);
+        await finishCreate(waiter, retried);
+        holderService.dispose();
+        waiterService.dispose();
+        expect(leaseFiles(cacheDir), isEmpty);
+      });
+
+      test('an unsettled create keeps the lock', () async {
+        final locks = <_RecordingLock>[];
+        final unsettled = _FakeLiteRtLmRuntimeClient(
+          initializeError: StateError('native create failed'),
+        )..settlement = LiteRtLmNativeSettlement.pending;
+        final next = _FakeLiteRtLmRuntimeClient();
+        final unsettledService = LiteRtLmService(
+          clientFactory: () => unsettled,
+          useTempCacheDir: false,
+          cacheCreationLocker: (path, {required throwIfCancelled}) async {
+            final lock = await acquireModelCacheEntryLock(
+              path,
+              throwIfCancelled: throwIfCancelled,
+            );
+            if (lock == null) return null;
+            final recorded = _RecordingLock(lock);
+            locks.add(recorded);
+            return recorded;
+          },
+        );
+        final nextService = LiteRtLmService(
+          clientFactory: () => next,
+          useTempCacheDir: false,
+        );
+        addTearDown(() async {
+          for (final lock in locks) {
+            await lock.release();
+          }
+        });
+
+        await expectLater(
+          beginCreate(unsettledService, cpuParams(null)),
+          throwsA(anything),
+        );
+        expect(
+          unsettledService.nativeSettlement,
+          LiteRtLmNativeSettlement.quarantined,
+        );
+        expect(locks.single.released, isFalse);
+        expect(unsettledService.dispose, throwsA(isA<LlamaStateException>()));
+        expect(locks.single.released, isFalse);
+        final nextChunks = beginCreate(nextService, cpuParams(null));
+        await Future<void>.delayed(settle);
+        expect(next.initializeStarted.isCompleted, isFalse);
+
+        await locks.single.release();
+        await next.initializeStarted.future.timeout(patience);
+        await finishCreate(next, nextChunks);
+        nextService.dispose();
+      });
+
+      test('a file system that refuses locks creates without one and logs '
+          'at debug', () async {
+        LlamaLogger.instance.setLevel(LlamaLogLevel.debug);
+        final client = _FakeLiteRtLmRuntimeClient();
+        final service = LiteRtLmService(
+          clientFactory: () => client,
+          cacheCreationLocker: (path, {required throwIfCancelled}) async =>
+              null,
+        );
+
+        await finishCreate(
+          client,
+          beginCreate(service, cpuParams(newCacheDir())),
+        );
+        final unlocked = records.where(
+          (record) =>
+              record.level == LlamaLogLevel.debug &&
+              record.message.contains('Could not lock LiteRT-LM cache'),
+        );
+        expect(unlocked, hasLength(1));
+        service.dispose();
+      });
+
+      test('the waiting engine logs once at info', () async {
+        LlamaLogger.instance.setLevel(LlamaLogLevel.info);
+        final cacheDir = newCacheDir();
+        final holder = await hold(
+          liteRtLmCacheCreationLockPath(cacheDir.path, 'model.litertlm'),
+        );
+        final client = _FakeLiteRtLmRuntimeClient();
+        final service = LiteRtLmService(clientFactory: () => client);
+
+        final chunks = beginCreate(service, cpuParams(cacheDir));
+        await Future<void>.delayed(settle);
+        await holder.release();
+        await finishCreate(client, chunks);
+        final waiting = records.where(
+          (record) =>
+              record.level == LlamaLogLevel.info &&
+              record.message.contains('Waiting for another LiteRT-LM engine'),
+        );
+        expect(waiting, hasLength(1));
+        expect(waiting.single.message, contains(cacheDir.path));
+        service.dispose();
+      });
+
+      group('embedding engine', () {
+        Future<List<List<double>>> beginEmbed(
+          LiteRtLmService service,
+          Directory cacheDir,
+        ) async {
+          final loadParams = LiteRtLmModelParams(
+            embeddingEngine: true,
+            device: ComputeDevice.cpu,
+            cacheDir: cacheDir.path,
+          );
+          final handle = await service.loadModel(modelFile.path, loadParams);
+          final context = service.createContext(handle, loadParams);
+          return service.embed(context, [
+            [
+              LiteRtLmEmbeddingPart(0, Uint8List.fromList([65])),
+            ],
+          ], normalize: false);
+        }
+
+        test('creates one at a time per model and cache directory', () async {
+          final cacheDir = newCacheDir();
+          final first = _FakeEmbeddingRuntimeClient(block: true);
+          final second = _FakeEmbeddingRuntimeClient();
+          final firstService = LiteRtLmService(
+            runtimeClientFactory: () => first,
+          );
+          final secondService = LiteRtLmService(
+            runtimeClientFactory: () => second,
+          );
+          addTearDown(first.finish);
+
+          final firstEmbedding = beginEmbed(firstService, cacheDir);
+          await first.createStarted.future;
+          final secondEmbedding = beginEmbed(secondService, cacheDir);
+          await Future<void>.delayed(settle);
+          expect(second.createStarted.isCompleted, isFalse);
+
+          first.finish();
+          expect(await firstEmbedding, [
+            [1.0],
+          ]);
+          await second.createStarted.future.timeout(patience);
+          expect(await secondEmbedding, [
+            [1.0],
+          ]);
+          expect(first.cacheDir, cacheDir.path);
+          firstService.dispose();
+          secondService.dispose();
+        });
+      });
+    });
   });
 
   group('Android NPU dispatch at engine initialization', () {
@@ -8576,6 +8978,39 @@ void main() {
         },
       );
     }
+
+    test('arms only after the creation lock is held', () async {
+      final cacheDir = Directory(p.join(appData.path, 'files'))..createSync();
+      final lock = await acquireModelCacheEntryLock(
+        liteRtLmCacheCreationLockPath(cacheDir.path, 'model.litertlm'),
+        throwIfCancelled: () => fail('the creation lock is already held'),
+      );
+      addTearDown(lock!.release);
+      final runtime = service();
+      final tensorParams = LiteRtLmModelParams(
+        device: ComputeDevice.npu,
+        cacheDir: cacheDir.path,
+      );
+      final model = await runtime.loadModel(modelFile.path, tensorParams);
+      runtime.createContext(model, tensorParams);
+      final request = runtime.tokenize(model, 'hello', true);
+      Iterable<File> pending() => appData
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.pending'));
+
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(client.initializeStarted.isCompleted, isFalse);
+      expect(pending(), isEmpty);
+      expect(runtime.nativeSettlement, LiteRtLmNativeSettlement.settled);
+
+      await lock.release();
+      await client.initializeStarted.future;
+      expect(pending(), hasLength(1));
+      client.completeInitialize();
+      await request;
+      expect(pending(), isEmpty);
+    });
 
     test(
       'holds the marker until cancelled creation settles and emits nothing',
@@ -11367,3 +11802,70 @@ Uint8List _thinkingBundle({
 
 String _nativeMessage(Object error) =>
     error is LlamaException ? error.message : (error as StateError).message;
+
+final class _RecordingLock implements ModelCacheEntryLock {
+  _RecordingLock(this._lock);
+
+  final ModelCacheEntryLock _lock;
+  bool released = false;
+
+  @override
+  Future<void> release() {
+    released = true;
+    return _lock.release();
+  }
+}
+
+final class _FakeEmbeddingRuntimeClient
+    implements LiteRtLmRuntimeClientContract {
+  _FakeEmbeddingRuntimeClient({bool block = false})
+    : _blocker = block ? Completer<void>() : null;
+
+  final Completer<void>? _blocker;
+  final Completer<void> createStarted = Completer<void>();
+  String? cacheDir;
+
+  void finish() {
+    final blocker = _blocker;
+    if (blocker != null && !blocker.isCompleted) blocker.complete();
+  }
+
+  @override
+  LiteRtLmNativeSettlement get nativeSettlement =>
+      LiteRtLmNativeSettlement.settled;
+
+  @override
+  Future<LiteRtLmEmbeddingRuntimeSession> createEmbeddingSession({
+    required String modelPath,
+    required String backend,
+    required String cacheDir,
+    required int maxInputLength,
+    required int numberOfThreads,
+  }) async {
+    this.cacheDir = cacheDir;
+    createStarted.complete();
+    await _blocker?.future;
+    return _FakeEmbeddingSession();
+  }
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeEmbeddingSession implements LiteRtLmEmbeddingRuntimeSession {
+  @override
+  api.LlamaEmbeddingCapabilities get capabilities =>
+      const api.LlamaEmbeddingCapabilities();
+
+  @override
+  Future<List<double>> compute(
+    List<LiteRtLmEmbeddingPart> input, {
+    required bool normalize,
+  }) async => [1.0];
+
+  @override
+  void dispose() {}
+}

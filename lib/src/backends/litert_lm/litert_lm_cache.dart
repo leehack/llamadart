@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 /// File name suffix of the LiteRT-LM GPU program cache.
@@ -15,6 +17,25 @@ const String liteRtLmNoCacheDirectory = ':nocache';
 /// File name prefix of the files a [LiteRtLmCacheLease] keeps in a cache
 /// directory.
 const String liteRtLmCacheLeasePrefix = '.llamadart_litert_lm_lease_';
+
+/// File name prefix of the lock that serializes engine creation for one model
+/// file in a cache directory.
+const String liteRtLmCacheCreationLockPrefix = '.llamadart_litert_lm_create_';
+
+/// Path of the creation lock for the runtime caches of [modelName] in
+/// [directory].
+///
+/// The runtime writes these caches without coordination, so every llamadart
+/// engine takes this lock around native engine creation. The name is hashed
+/// because [modelName] may hold any character and length, and `hashCode` is
+/// not stable across processes.
+String liteRtLmCacheCreationLockPath(String directory, String modelName) {
+  final key = sha256
+      .convert(utf8.encode(modelName))
+      .toString()
+      .substring(0, 32);
+  return p.join(directory, '$liteRtLmCacheCreationLockPrefix$key.lock');
+}
 
 const String _leaseLockSuffix = '.lock';
 

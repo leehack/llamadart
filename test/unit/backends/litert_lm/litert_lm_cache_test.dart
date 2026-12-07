@@ -221,6 +221,58 @@ void main() {
     }
   }, testOn: '!windows');
 
+  group('creation lock path', () {
+    test('is stable for a name and differs between names', () {
+      final path = liteRtLmCacheCreationLockPath(
+        tempDir.path,
+        'model.litertlm',
+      );
+
+      expect(
+        path,
+        '${tempDir.path}${Platform.pathSeparator}'
+        '.llamadart_litert_lm_create_f666d6a94c370610aa6ca725fda2dd6b.lock',
+      );
+      expect(
+        liteRtLmCacheCreationLockPath(tempDir.path, 'model.litertlm'),
+        path,
+      );
+      expect(
+        liteRtLmCacheCreationLockPath(tempDir.path, 'other.litertlm'),
+        isNot(path),
+      );
+    });
+
+    test('stays inside the directory for names with separators', () {
+      final path = liteRtLmCacheCreationLockPath(
+        tempDir.path,
+        '../../etc/model\\name ${'x' * 300}.litertlm',
+      );
+
+      expect(File(path).parent.path, tempDir.path);
+      expect(
+        File(path).uri.pathSegments.last,
+        startsWith(liteRtLmCacheCreationLockPrefix),
+      );
+      expect(File(path).uri.pathSegments.last.length, lessThan(80));
+    });
+
+    test('the pruner leaves the lock file alone', () {
+      final lock = write(
+        File(
+          liteRtLmCacheCreationLockPath(tempDir.path, 'model.litertlm'),
+        ).uri.pathSegments.last,
+        0,
+      );
+      final program = write('model.litertlm_1_2_mldrift_program_cache.bin', 11);
+
+      pruneLiteRtLmProgramCaches(tempDir.path, 10);
+
+      expect(lock.existsSync(), isTrue);
+      expect(program.existsSync(), isFalse);
+    });
+  });
+
   group('leases', () {
     const model = 'm.litertlm';
 
