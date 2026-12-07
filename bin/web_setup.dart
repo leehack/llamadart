@@ -18,7 +18,8 @@ Options:
   --no-index-html   Fetch the assets but leave index.html unchanged
   --image           Also vendor the image generation bridge (about 47 MB) and
                     add its URLs to the bootstrap; verified like the rest
-  --check           Verify the existing setup offline; change nothing
+  --check           Verify the existing setup offline; change nothing. A
+                    bootstrap that names the image URLs is checked with them
   -h, --help        Show this help
 
 Exit codes: 0 success, 1 setup failed or check found problems,
@@ -62,6 +63,9 @@ Future<void> main(List<String> arguments) async {
       (!patchIndexHtml || File('$webDirPath/index.html').existsSync());
   try {
     if (checkOnly) {
+      final bool image =
+          includeImage ||
+          (patchIndexHtml && webBridgeSetupIncludesImage(webDir));
       final List<String> problems = await checkWebBridgeSetup(
         webDir: webDir,
         checkIndexHtml: patchIndexHtml,
@@ -73,14 +77,15 @@ Future<void> main(List<String> arguments) async {
           stderr.writeln('  - $problem');
         }
         stderr.writeln(
-          'dart run llamadart:web_setup repairs missing or changed assets and '
-          'a stale bootstrap; follow the instructions on any other line.',
+          'dart run llamadart:web_setup${image ? ' --image' : ''} repairs '
+          'missing or changed assets and a stale bootstrap; follow the '
+          'instructions on any other line.',
         );
         exit(1);
       }
       stdout.writeln(
         'web_setup: bridge assets $webBridgeAssetsTag in $webDirPath are '
-        'verified.',
+        'verified${image ? ', image generation files included' : ''}.',
       );
       exit(0);
     }

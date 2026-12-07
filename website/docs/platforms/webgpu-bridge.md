@@ -95,8 +95,8 @@ is replaced unless it verifies.
 | --- | --- |
 | `--web-dir <dir>` | Web directory of the app; default `web` |
 | `--no-index-html` | Fetch the assets but leave `index.html` unchanged |
-| `--image` | Also vendor and verify the opt-in image generation files ([below](#image-generation-assets)); pass it to `--check` as well |
-| `--check` | Verify the assets and bootstrap offline and change nothing; exits `1` with each problem, for CI before `flutter build web` |
+| `--image` | Also vendor and verify the opt-in image generation files ([below](#image-generation-assets)) |
+| `--check` | Verify the assets and bootstrap offline and change nothing; exits `1` with each problem, for CI before `flutter build web`. A bootstrap that names the image URLs is checked with the image files, and its repair command then includes `--image` |
 
 Switching from a hand-written loader such as the
 [manual setup](#manual-setup) snippet: remove that `<script>` block first. The

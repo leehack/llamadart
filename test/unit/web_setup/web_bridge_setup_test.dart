@@ -664,9 +664,35 @@ void main() {
       expect(await check(includeImage: true), <Matcher>[
         allOf(contains('sd_webgpu_core.wasm'), contains('match')),
       ]);
-      expect(await check(includeImage: false), <Matcher>[
-        contains('index.html'),
+    });
+
+    test('a check without the flag follows an image setup', () async {
+      await runSetup(includeImage: true);
+      Future<List<String>> check() =>
+          checkWebBridgeSetup(webDir: webDir, pin: release.pin);
+
+      expect(await check(), isEmpty);
+      expect(webBridgeSetupIncludesImage(webDir), isTrue);
+
+      _corruptKeepingSize(File(assetPath('sd_webgpu_core.wasm')));
+      expect(await check(), <Matcher>[
+        allOf(contains('sd_webgpu_core.wasm'), contains('match')),
       ]);
+
+      await runSetup();
+      expect(webBridgeSetupIncludesImage(webDir), isFalse);
+      expect(await check(), isEmpty);
+    });
+
+    test('an index.html without the bootstrap is no image setup', () async {
+      await runSetup(includeImage: true);
+      indexHtml.writeAsStringSync(_flutterIndexHtml);
+
+      expect(webBridgeSetupIncludesImage(webDir), isFalse);
+      expect(
+        await checkWebBridgeSetup(webDir: webDir, pin: release.pin),
+        <Matcher>[contains('index.html')],
+      );
     });
 
     test(
