@@ -183,35 +183,34 @@ void main() {
     }
   });
 
-  test(
-    'a projector lock needs the focus, a native chat profile and a revision',
-    () {
-      Map<String, dynamic> data() =>
-          jsonDecode(
-                File(
-                  'assets/profiles/qwen3vl-gguf-cpu.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
-      final mutations = <String, void Function(Map<String, dynamic>)>{
-        'no projector': (d) => d.remove('projector'),
-        'no focus': (d) => d['focus_features'] = ['tools'],
-        'wrong revision': (d) => d['projector']['revision'] = 'a' * 40,
-        'webgpu': (d) => d['backend'] = 'webgpu',
-        'raw model': (d) => d['model']['kind'] = 'raw',
-        'extra field': (d) => d['projector']['extra'] = 1,
-      };
-      for (final entry in mutations.entries) {
-        final changed = data();
-        entry.value(changed);
-        expect(
-          () => ValidationProfile.fromJson(changed),
-          throwsFormatException,
-          reason: entry.key,
-        );
-      }
-    },
-  );
+  test('a projector lock needs the focus, a CPU, Metal or WebGPU chat profile '
+      'and a revision', () {
+    Map<String, dynamic> data() =>
+        jsonDecode(
+              File('assets/profiles/qwen3vl-gguf-cpu.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final mutations = <String, void Function(Map<String, dynamic>)>{
+      'no projector': (d) => d.remove('projector'),
+      'no focus': (d) => d['focus_features'] = ['tools'],
+      'wrong revision': (d) => d['projector']['revision'] = 'a' * 40,
+      'vulkan': (d) => d['backend'] = 'vulkan',
+      'webgpu multimodal chat': (d) => d
+        ..['backend'] = 'webgpu'
+        ..['focus_features'] = ['multimodal_chat'],
+      'raw model': (d) => d['model']['kind'] = 'raw',
+      'extra field': (d) => d['projector']['extra'] = 1,
+    };
+    for (final entry in mutations.entries) {
+      final changed = data();
+      entry.value(changed);
+      expect(
+        () => ValidationProfile.fromJson(changed),
+        throwsFormatException,
+        reason: entry.key,
+      );
+    }
+  });
 
   test('the Web host cannot run the pack', () {
     expect(

@@ -94,6 +94,13 @@ abstract interface class ValidationEngine {
   });
 }
 
+/// Optional public capability report that the catalog 28 Web pack profiles
+/// record with every load diagnostic.
+abstract interface class CapabilityReceiptValidationEngine {
+  /// The loaded engine's runtime, chat, tool and media capabilities.
+  Future<Map<String, dynamic>> capabilityReceipt();
+}
+
 /// Runs inference through the exported llamadart API on every platform.
 class PublicValidationEngine
     with
@@ -107,7 +114,10 @@ class PublicValidationEngine
         _PublicSpeculativeValidation,
         _PublicStateValidation,
         _PublicToolResultMediaValidation
-    implements ValidationEngine, TokenCountValidationEngine {
+    implements
+        ValidationEngine,
+        TokenCountValidationEngine,
+        CapabilityReceiptValidationEngine {
   /// Uses the public engine; a factory allows isolated adapter verification.
   /// [decisionHead] and [decisionConfig] are the prepared decision files or
   /// URLs of a decision profile.
@@ -228,6 +238,21 @@ class PublicValidationEngine
   Future<String> detokenize(List<int> tokens) => _engine.detokenize(tokens);
   @override
   Future<int> getTokenCount(String text) => _engine.getTokenCount(text);
+
+  @override
+  Future<Map<String, dynamic>> capabilityReceipt() async {
+    final capabilities = await _engine.capabilities;
+    return {
+      'runtime': capabilities.runtime?.name,
+      'backend_name': capabilities.backendName,
+      'supports_multi_turn_chat': capabilities.supportsMultiTurnChat,
+      'supports_tool_calling': capabilities.supportsToolCalling,
+      'supports_vision': capabilities.supportsVision,
+      'tool_result_media': [
+        for (final kind in capabilities.toolResultMedia) kind.name,
+      ]..sort(),
+    };
+  }
 
   @override
   Future<Map<String, dynamic>> diagnostics() async => {
@@ -716,7 +741,9 @@ class ValidationRunner {
   };
 
   /// Deadline applied to [id]. The profile override, when declared, applies to
-  /// [engineReloadCaseIds] and to the [firstUse] case that follows `C01.load`.
+  /// [engineReloadCaseIds] and to the [firstUse] case that follows `C01.load`,
+  /// and on a Web pack profile to `C01.load` too: the browser runtime fetches
+  /// the model and projector again inside the public load.
   /// The embedding pack instead locks a deadline for every selected case.
   Duration caseDeadline(String id, {bool firstUse = false}) {
     if (profile.isMultimodalChat && id.startsWith('V')) {
@@ -735,7 +762,9 @@ class ValidationRunner {
       );
     }
     return profile.embeddingCaseTimeout ??
-        (firstUse || engineReloadCaseIds.contains(id)
+        (firstUse ||
+                engineReloadCaseIds.contains(id) ||
+                (id == 'C01.load' && profile.isWebPackProfile)
             ? profile.engineCreateCaseTimeout ?? caseTimeout
             : caseTimeout);
   }
@@ -1048,6 +1077,12 @@ class ValidationRunner {
     Map<String, dynamic> output,
   ) async {
     final diagnostics = await _checked(() => engine.diagnostics());
+    final Object receipts = engine;
+    final capabilities =
+        profile.isWebPackProfile &&
+            receipts is CapabilityReceiptValidationEngine
+        ? await _checked(receipts.capabilityReceipt)
+        : null;
     final name = (diagnostics['backend_name'] as String? ?? '').toLowerCase();
     final runtimeResolved =
         name.startsWith('litert-lm') == (profile.runtime == 'litert');
@@ -1059,12 +1094,19 @@ class ValidationRunner {
     final cpuResolved =
         (name.contains('cpu') || wasmCpu) &&
         !RegExp(r'cuda|metal|vulkan|\bgpu\b|\bnpu\b').hasMatch(name);
+    final missingReceipt = profile.isWebPackProfile && capabilities == null;
     return {
       ...output,
       'diagnostics': diagnostics,
-      'status': !runtimeResolved || (profile.backend == 'cpu' && !cpuResolved)
+      'capabilities': ?capabilities,
+      'status':
+          !runtimeResolved ||
+              (profile.backend == 'cpu' && !cpuResolved) ||
+              missingReceipt
           ? 'FAIL'
           : output['status'] as String? ?? 'PASS',
+      if (missingReceipt)
+        'reason': 'Engine did not report its public capabilities',
       if (!runtimeResolved)
         'reason': 'Resolved runtime does not match model format',
       if (runtimeResolved && profile.backend == 'cpu' && !cpuResolved)
@@ -1096,6 +1138,10 @@ class ValidationRunner {
     _partialCaseEvidence = {'trials': trials};
     var passed = true;
     var webRequiredRejected = false;
+    // LiteRT-LM Web rejects every thinking control, so its tool turns keep the
+    // model default the profile locks.
+    final liteRtWeb = engine.isWeb && profile.backend == 'web_cpu';
+    final thinking = liteRtWeb && profile.enableThinking;
     for (final mode in [
       ToolChoice.auto,
       ToolChoice.required,
@@ -1110,7 +1156,7 @@ class ValidationRunner {
             profile,
             tools: [tool],
             toolChoice: mode,
-            enableThinking: false,
+            enableThinking: thinking,
             maxTokens: 128,
           ),
         );
@@ -1118,7 +1164,11 @@ class ValidationRunner {
         if (!engine.isWeb ||
             mode != ToolChoice.required ||
             !error.message.contains('ToolChoice.required') ||
-            !error.message.contains('needs a lazy tool-call grammar')) {
+            !error.message.contains(
+              liteRtWeb
+                  ? 'exposes neither ToolChoice.required enforcement'
+                  : 'needs a lazy tool-call grammar',
+            )) {
           rethrow;
         }
         webRequiredRejected = true;
@@ -1159,7 +1209,7 @@ class ValidationRunner {
               : canonicalJson(output['finish_reasons']) ==
                     canonicalJson(['tool_calls'])) &&
           output['tool_choice'] == mode.name &&
-          output['enable_thinking'] == false &&
+          output['enable_thinking'] == thinking &&
           canonicalJson(output['tools']) == canonicalJson([tool.toJson()]) &&
           output['stream_completed'] == true &&
           output['completion_order_valid'] == true &&
@@ -1191,7 +1241,7 @@ class ValidationRunner {
           () => engine.generate(
             prompt,
             profile,
-            enableThinking: false,
+            enableThinking: thinking,
             tools: [tool],
             toolChoice: ToolChoice.none,
             history: [
@@ -1492,13 +1542,15 @@ class ValidationRunner {
 
   Future<Map<String, dynamic>> _toolsAutoText() async {
     final tool = _weatherTool();
+    final thinking =
+        engine.isWeb && profile.backend == 'web_cpu' && profile.enableThinking;
     final output = await _checked(
       () => engine.generate(
         profile.fixtureText('hello', 'prompt'),
         profile,
         tools: [tool],
         toolChoice: ToolChoice.auto,
-        enableThinking: false,
+        enableThinking: thinking,
         maxTokens: 128,
       ),
     );
@@ -1518,7 +1570,7 @@ class ValidationRunner {
               output['tool_choice'] == ToolChoice.auto.name &&
               canonicalJson(output['tools']) ==
                   canonicalJson([tool.toJson()]) &&
-              output['enable_thinking'] == false &&
+              output['enable_thinking'] == thinking &&
               output['stream_completed'] == true &&
               output['completion_order_valid'] == true
           ? 'PASS'

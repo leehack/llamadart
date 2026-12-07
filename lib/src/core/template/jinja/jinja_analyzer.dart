@@ -17,10 +17,11 @@ class JinjaAnalyzer {
   /// step failed.
   ///
   /// The content, system-role and tool capabilities come from llama.cpp's
-  /// `jinja::caps_get` probes at llama.cpp 7fe450e19: each renders a fixed
-  /// conversation and reads which of its values the template used, through
-  /// [JinjaUsageProbe]. `supportsThinking` comes from the template's string
-  /// literals.
+  /// `jinja::caps_get` probes at llama.cpp 7fe450e19, except the typed-content
+  /// probe, which is 1579b025's (one text part holding a marker): each renders
+  /// a fixed conversation and reads which of its values the template used,
+  /// through [JinjaUsageProbe]. `supportsThinking` comes from the template's
+  /// string literals.
   ///
   /// The media-part probe is not llama.cpp's: a template that reads both
   /// strings and part lists is rendered with an image part and with an audio
@@ -99,7 +100,12 @@ class JinjaAnalyzer {
 
     if (checksForString) {
       final typedContent = _Probe.messages([
-        {'role': 'user', 'content': <Object?>[]},
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': _contentMarker},
+          ],
+        },
       ]);
       final typedRun = _render(probe, 'typed-content', typedContent);
       if (typedRun.success &&

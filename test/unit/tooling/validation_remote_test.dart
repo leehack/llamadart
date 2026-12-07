@@ -20,6 +20,7 @@ import 'package:test/test.dart';
 import '../../../packages/llamadart_validation/lib/src/report.dart';
 import '../../../tool/testing/validation/bundle.dart';
 import '../../../tool/testing/validation/collect.dart';
+import '../../../tool/testing/validation/image_profile.dart';
 import '../../../tool/testing/validation/process.dart';
 import '../../../tool/testing/validation/remote.dart';
 import '../../../tool/testing/validation/runtime_bundle.dart';
@@ -185,6 +186,204 @@ class MatrixProvider extends GcloudProvider {
   }) async {
     if (cancel) throw StateError('Read-only identity check must not cancel');
     return value;
+  }
+}
+
+/// A scripted `gcloud` that models one DDP bucket and one session.
+class _DdpFake {
+  _DdpFake(this.scratch, {this.platform = 'Android'});
+  final Directory scratch;
+  static const sessionId = 'session-a39c6254-4cc1-4fc5-8813-bf9a383211a0';
+  String platform;
+  String device = 'caiman-35';
+  String deviceHardware = 'PHYSICAL';
+  String availability = 'MEDIUM';
+  bool billing = true;
+  bool bucketExists = false;
+  bool submitResponseLost = false;
+  bool uploadFails = false;
+  bool collectionFails = false;
+  bool describeFails = false;
+  bool cancelIgnored = false;
+  bool listIgnoresDeletion = false;
+  bool extraExecution = false;
+  String state = 'DONE';
+  String result = 'PASSED';
+  int submits = 0;
+  int removed = 0;
+  int cancels = 0;
+  String bucketName = '';
+  Map<String, String> bucketLabels = {};
+  bool created = false;
+  Map<String, String> sessionLabels = {};
+  String sessionDevice = '';
+  String sessionBucket = '';
+  String sessionProject = 'test-project';
+  void Function()? onDescribe;
+  final calls = <List<String>>[];
+
+  GcloudProvider provider() => GcloudProvider(execute: call);
+  DdpProvider ddp() => DdpProvider(execute: call, delay: (_) async {});
+
+  void resetSession() {
+    sessionLabels = {'llamadart-validation': _runOf(bucketName)};
+    sessionDevice = device;
+    sessionBucket = bucketName;
+    sessionProject = 'test-project';
+  }
+
+  String _runOf(String bucket) => bucket.substring('ddp-'.length);
+
+  String _value(List<String> args, String flag) => args
+      .firstWhere((arg) => arg.startsWith('$flag='))
+      .substring(flag.length + 1);
+
+  CommandResult _json(Object value) => CommandResult(0, jsonEncode(value), '');
+  static const _missing = CommandResult(1, '', 'ERROR: not found: 404.');
+
+  Future<CommandResult> call(
+    String executable,
+    List<String> args, {
+    String? directory,
+    Duration? timeout,
+    Map<String, String>? environment,
+  }) async {
+    calls.add(args);
+    final head = args.take(3).join(' ');
+    if (head == 'billing projects describe') {
+      return _json({'billingEnabled': billing});
+    }
+    if (head == 'alpha device-run devices') {
+      return _json({
+        'id': device,
+        'hardware_type': deviceHardware,
+        'platform': platform,
+        'availability': availability,
+        'supportedProducts': [
+          {'product': 'AUTOMATION'},
+        ],
+      });
+    }
+    if (head == 'storage buckets describe') {
+      return bucketExists
+          ? _json({'name': bucketName, 'labels': bucketLabels})
+          : _missing;
+    }
+    if (head == 'storage buckets create') {
+      bucketExists = true;
+      bucketName = args[3].substring('gs://'.length);
+      bucketLabels = {
+        'llamadart-validation': _value(args, '--labels').split('=').last,
+      };
+      return const CommandResult(0, '', '');
+    }
+    if (head == 'storage buckets list') {
+      return bucketExists || listIgnoresDeletion
+          ? _json([
+              {'name': bucketName},
+            ])
+          : _json([]);
+    }
+    if (head == 'storage rm --recursive') {
+      removed++;
+      bucketExists = false;
+      return const CommandResult(0, '', '');
+    }
+    if (args.first == 'storage' && args[1] == 'cp') {
+      if (!args.contains('--recursive')) {
+        return uploadFails
+            ? const CommandResult(1, '', 'upload failed')
+            : const CommandResult(0, '', '');
+      }
+      if (collectionFails) return const CommandResult(1, '', 'copy failed');
+      _writeSession(Directory(args[args.indexOf('--recursive') + 2]));
+      return const CommandResult(0, '', '');
+    }
+    final action = args[3];
+    if (action == 'submit') {
+      submits++;
+      created = true;
+      sessionLabels = {
+        for (final pair in _value(args, '--labels').split(','))
+          pair.split('=').first: pair.split('=').last,
+      };
+      sessionDevice = _value(args, '--device');
+      sessionBucket = _value(args, '--bucket-name');
+      return submitResponseLost
+          ? const CommandResult(0, '[]', 'Initiated long-running operation\n')
+          : const CommandResult(
+              0,
+              '[]',
+              'Creating session [$sessionId] in location [global].\n',
+            );
+    }
+    if (action == 'cancel') {
+      cancels++;
+      if (!cancelIgnored) {
+        state = 'DONE';
+        result = 'CANCELLED';
+      }
+      return const CommandResult(0, '', '');
+    }
+    if (action == 'describe') {
+      onDescribe?.call();
+      if (describeFails || !created) {
+        return const CommandResult(1, '', 'unavailable');
+      }
+      return _json({
+        'name': 'projects/$sessionProject/locations/global/sessions/$sessionId',
+        'sessionConfig': {
+          'jobConfigs': [
+            {
+              'labels': sessionLabels,
+              'allocationConfig': {
+                'deviceConfigs': [
+                  {
+                    'requirement': {'deviceId': sessionDevice},
+                  },
+                ],
+              },
+            },
+          ],
+          'outputDirectoryConfig': {
+            'gcsOutputDirectory': {
+              'path': 'gs://$sessionBucket/automation/sessions',
+            },
+          },
+        },
+        'sessionReport': {
+          'status': {'statusType': state},
+          if (state == 'DONE') 'result': {'resultType': result},
+        },
+      });
+    }
+    throw StateError('Unexpected gcloud call: $args');
+  }
+
+  void _writeSession(Directory output) {
+    final execution = Directory(
+      p.join(output.path, sessionId, 'job-000', 'execution-000'),
+    )..createSync(recursive: true);
+    if (extraExecution) {
+      Directory(
+        p.join(output.path, sessionId, 'job-000', 'execution-001'),
+      ).createSync();
+    }
+    File(p.join(execution.path, 'logcat.txt')).writeAsStringSync(
+      '--------- beginning of main\n'
+      '12-05 03:57:01.381  7035  7360 I akfj    : (REDACTED) Invalidating %s caches for %s\n',
+    );
+    File(
+      p.join(execution.path, 'junit.xml'),
+    ).writeAsStringSync('<testsuites/>');
+    File(
+        p.join(
+          execution.path,
+          'artifacts/sdcard/Android/data/com.example.llamadart_chat_example/files/validation/runs/app-1796471859315744/events.jsonl',
+        ),
+      )
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"type":"manifest"}\n');
   }
 }
 
@@ -695,6 +894,690 @@ void main() {
         delay: (_) async {},
         assess: (_, _) async => pass,
       );
+
+  group('DDP targets', () {
+    const device = 'caiman-35';
+    const sessionId = 'session-a39c6254-4cc1-4fc5-8813-bf9a383211a0';
+
+    RemotePlan ddpPlan({
+      String id = 'qa-ddp',
+      String target = 'ddp-android',
+      Directory? bundleDirectory,
+      Map<String, dynamic>? settings,
+      DateTime? at,
+    }) {
+      final directory = bundleDirectory ?? bundle;
+      final evidence = (at ?? now).toIso8601String();
+      return RemotePlan({
+        'schema_version': 1,
+        'run_id': id,
+        'target': target,
+        'project': 'test-project',
+        'account': 'tester@example.com',
+        'profile': 'tiny-gguf-cpu',
+        'bundle': directory.path,
+        'bundle_sha256': sha256
+            .convert(
+              File(
+                p.join(directory.path, 'bundle-manifest.json'),
+              ).readAsBytesSync(),
+            )
+            .toString(),
+        'settings': {
+          'device': device,
+          'test_timeout_minutes': 10,
+          'usd_per_minute': 0.083,
+          'budget': {
+            'verified_at': evidence,
+            'evidence': 'checked billing console',
+            'window_start': now
+                .subtract(const Duration(hours: 1))
+                .toIso8601String(),
+            'expires_at': now.add(const Duration(hours: 6)).toIso8601String(),
+            'maximum_run_usd': 1,
+            'maximum_total_usd': 2,
+          },
+          ...?settings,
+        },
+      });
+    }
+
+    RemoteController ddpController(
+      RemoteProvider provider, {
+      bool pass = true,
+    }) => RemoteController(
+      runs,
+      provider,
+      now: () => now,
+      delay: (_) async {},
+      assess: (_, _) async => pass,
+    );
+
+    group('plan', () {
+      test('accepts both targets and reserves the rate times the timeout', () {
+        expect(ddpPlan().ddp, true);
+        expect(ddpPlan().reservedUsdCents, 83);
+        expect(
+          ddpPlan(
+            target: 'ddp-ios',
+            settings: {'test_timeout_minutes': 30},
+          ).reservedUsdCents,
+          249,
+        );
+        expect(
+          ddpPlan(settings: {'usd_per_minute': 0.0001}).reservedUsdCents,
+          1,
+        );
+      });
+
+      test('requires an explicit device, timeout and positive rate', () {
+        for (final settings in <Map<String, dynamic>>[
+          {'device': null},
+          {'device': 'Pixel 9'},
+          {'test_timeout_minutes': null},
+          {'test_timeout_minutes': 0},
+          {'test_timeout_minutes': 31},
+          {'test_timeout_minutes': '10'},
+          {'usd_per_minute': null},
+          {'usd_per_minute': 0},
+          {'usd_per_minute': double.infinity},
+        ]) {
+          expect(
+            () => ddpPlan(settings: settings),
+            throwsFormatException,
+            reason: '$settings',
+          );
+        }
+        expect(() => ddpPlan(id: 'qa-${'1' * 60}'), throwsFormatException);
+      });
+
+      test('rejects staged models, which only Firebase Android carries', () {
+        final json = Map<String, dynamic>.from(ddpPlan().json)
+          ..['android_staged_model'] = true;
+        expect(() => RemotePlan(json), throwsFormatException);
+      });
+
+      test('budget must cover the reservation within a bounded window', () {
+        ddpPlan().validateBudget(now);
+        Map<String, dynamic> budget(Map<String, dynamic> change) => {
+          'budget': {
+            ...(ddpPlan().settings['budget'] as Map).cast<String, dynamic>(),
+            ...change,
+          },
+        };
+        for (final change in <Map<String, dynamic>>[
+          {'maximum_run_usd': 0.82},
+          {'maximum_total_usd': 0.5},
+          {
+            'expires_at': now
+                .add(const Duration(minutes: 30))
+                .toIso8601String(),
+          },
+          {
+            'window_start': now
+                .subtract(const Duration(days: 2))
+                .toIso8601String(),
+          },
+          {'window_start': now.add(const Duration(hours: 1)).toIso8601String()},
+          {
+            'verified_at': now
+                .subtract(const Duration(hours: 1))
+                .toIso8601String(),
+          },
+        ]) {
+          expect(
+            () => ddpPlan(settings: budget(change)).validateBudget(now),
+            throwsStateError,
+            reason: '$change',
+          );
+        }
+        ddpPlan(
+          settings: budget({'maximum_run_usd': 0.83}),
+        ).validateBudget(now);
+        expect(
+          () => ddpPlan(settings: {'budget': null}).validateBudget(now),
+          throwsStateError,
+        );
+      });
+    });
+
+    group('controller', () {
+      Future<Map<String, dynamic>> run(
+        _DdpFake fake, {
+        RemotePlan? selected,
+        bool pass = true,
+        RemoteController? control,
+      }) => (control ?? ddpController(fake.provider(), pass: pass)).run(
+        selected ?? ddpPlan(),
+      );
+
+      test(
+        'records the session ID before polling and reports a verdict',
+        () async {
+          final fake = _DdpFake(scratch);
+          final control = ddpController(fake.provider());
+          var describes = 0;
+          fake.onDescribe = () {
+            if (describes++ == 0) return;
+            final saved = control.read('qa-ddp');
+            expect((saved['remote'] as Map)['session_id'], sessionId);
+            expect(saved['phase'], isNot('PREFLIGHT'));
+          };
+          final state = await run(fake, control: control);
+          expect(state['phase'], 'COMPLETE');
+          expect(state['qualified'], true);
+          expect(state['cleanup'], 'VERIFIED');
+          expect(state['reserved_usd_cents'], 83);
+          final summary =
+              jsonDecode(
+                    File(
+                      p.join(runs.path, 'qa-ddp', 'remote-summary.json'),
+                    ).readAsStringSync(),
+                  )
+                  as Map;
+          expect(summary, containsPair('qualified', true));
+          expect(summary, containsPair('provider_passed', true));
+          expect(fake.submits, 1);
+          expect(fake.bucketExists, false);
+        },
+      );
+
+      test('a provider PASSED alone never sets the combined verdict', () async {
+        final state = await run(_DdpFake(scratch), pass: false);
+        expect(state['qualified'], false);
+        expect(state['phase'], 'FAILED');
+        expect(
+          jsonDecode(
+            File(
+              p.join(runs.path, 'qa-ddp', 'remote-summary.json'),
+            ).readAsStringSync(),
+          ),
+          containsPair('provider_passed', true),
+        );
+      });
+
+      test(
+        'a failed provider result stays failed despite passing assertions',
+        () async {
+          final state = await run(_DdpFake(scratch)..result = 'FAILED');
+          expect(state['qualified'], false);
+          expect(state['cleanup'], 'VERIFIED');
+        },
+      );
+
+      test('cleanup keeps the bucket until results are collected', () async {
+        final fake = _DdpFake(scratch)..collectionFails = true;
+        final state = await run(fake);
+        expect(state['collection'], 'INCOMPLETE');
+        expect(state['cleanup'], 'UNKNOWN');
+        expect(fake.bucketExists, true);
+        expect(fake.removed, 0);
+        fake.collectionFails = false;
+        final control = ddpController(fake.provider());
+        expect(
+          (await control.recover('qa-ddp', 'collect'))['collection'],
+          'COMPLETE',
+        );
+        final clean = await control.recover('qa-ddp', 'cleanup');
+        expect(clean['cleanup'], 'VERIFIED');
+        expect(clean['collection'], 'COMPLETE');
+        expect(fake.bucketExists, false);
+      });
+
+      test(
+        'an uncertain submission is never resubmitted and blocks new runs',
+        () async {
+          final fake = _DdpFake(scratch)..submitResponseLost = true;
+          final control = ddpController(fake.provider());
+          final state = await control.run(ddpPlan());
+          expect(state['phase'], 'INTERRUPTED');
+          expect(state['cleanup'], 'UNKNOWN');
+          expect(fake.submits, 1);
+          expect(fake.bucketExists, true);
+          expect(fake.removed, 0);
+          final retained = fake.bucketLabels;
+          fake
+            ..bucketExists = false
+            ..submitResponseLost = false;
+          expect(
+            (await control.run(ddpPlan(id: 'qa-ddp-two')))['phase'],
+            'PREFLIGHT_FAILED',
+          );
+          fake
+            ..bucketExists = true
+            ..bucketLabels = retained
+            ..submitResponseLost = true;
+          await expectLater(control.run(ddpPlan()), throwsStateError);
+          expect(fake.submits, 1);
+          await expectLater(
+            control.recover('qa-ddp', 'cleanup'),
+            completion(containsPair('cleanup', 'UNKNOWN')),
+          );
+          expect(fake.bucketExists, true);
+          final identified = await control.recover(
+            'qa-ddp',
+            'reconcile',
+            remoteId: sessionId,
+          );
+          expect((identified['remote'] as Map)['session_id'], sessionId);
+          await expectLater(
+            control.recover('qa-ddp', 'reconcile', remoteId: 'session-other'),
+            throwsStateError,
+          );
+          await control.recover('qa-ddp', 'collect');
+          final clean = await control.recover('qa-ddp', 'cleanup');
+          expect(clean['cleanup'], 'VERIFIED');
+          expect(fake.submits, 1);
+        },
+      );
+
+      test('reconcile refuses a session it does not own', () async {
+        final fake = _DdpFake(scratch)..submitResponseLost = true;
+        final control = ddpController(fake.provider());
+        await control.run(ddpPlan());
+        for (final change in <void Function(_DdpFake)>[
+          (f) => f.sessionLabels = {'llamadart-validation': 'qa-other'},
+          (f) => f.sessionLabels = {},
+          (f) => f.sessionDevice = 'other-device',
+          (f) => f.sessionBucket = 'other-bucket',
+          (f) => f.sessionProject = 'other-project',
+        ]) {
+          change(fake);
+          await expectLater(
+            control.recover('qa-ddp', 'reconcile', remoteId: sessionId),
+            throwsStateError,
+          );
+          fake.resetSession();
+        }
+        expect(fake.removed, 0);
+      });
+
+      test(
+        'DDP spend counts every earlier reservation in the window',
+        () async {
+          final fake = _DdpFake(scratch);
+          final control = ddpController(fake.provider());
+          expect(
+            (await control.run(ddpPlan(id: 'qa-ddp-a')))['qualified'],
+            true,
+          );
+          expect(
+            (await control.run(ddpPlan(id: 'qa-ddp-b')))['qualified'],
+            true,
+          );
+          final refused = await control.run(ddpPlan(id: 'qa-ddp-c'));
+          expect(refused['phase'], 'PREFLIGHT_FAILED');
+          expect(refused['dispatched_at'], isNull);
+          expect(fake.submits, 2);
+        },
+      );
+
+      test(
+        'an earlier submission without a reservation blocks new spend',
+        () async {
+          final control = ddpController(_DdpFake(scratch).provider());
+          File(p.join(runs.path, 'qa-ddp-old', 'orchestration.json'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(
+              jsonEncode({
+                'plan': ddpPlan(id: 'qa-ddp-old').json,
+                'dispatched_at': now.toIso8601String(),
+                'cleanup': 'VERIFIED',
+              }),
+            );
+          await expectLater(
+            control.run(ddpPlan()),
+            completion(containsPair('phase', 'PREFLIGHT_FAILED')),
+          );
+        },
+      );
+    });
+
+    group('provider', () {
+      test('creates one private bucket and one labelled async session', () async {
+        final fake = _DdpFake(scratch);
+        final checkpoints = <Map<String, dynamic>>[];
+        final provider = fake.ddp();
+        await provider.preflight(ddpPlan());
+        final remote = await provider.start(ddpPlan(), checkpoints.add);
+        expect(remote['session_id'], sessionId);
+        expect(
+          [for (final c in checkpoints) c.keys.first],
+          [
+            'bucket',
+            'bucket_confirmed',
+            'submission_attempted',
+            'submission_candidate_id',
+            'session_id',
+          ],
+        );
+        final create = fake.calls.singleWhere(
+          (call) => call.take(3).join(' ') == 'storage buckets create',
+        );
+        expect(
+          create,
+          containsAll([
+            'gs://ddp-qa-ddp',
+            '--uniform-bucket-level-access',
+            '--public-access-prevention',
+            '--soft-delete-duration=0',
+            '--labels=llamadart-validation=qa-ddp',
+            '--project=test-project',
+            '--account=tester@example.com',
+          ]),
+        );
+        final upload = fake.calls.singleWhere(
+          (call) => call.take(2).join(' ') == 'storage cp',
+        );
+        expect(
+          upload.map((arg) => p.basename(arg)),
+          containsAll(['app.apk', 'test.apk']),
+        );
+        expect(upload, contains('gs://ddp-qa-ddp/inputs/'));
+        final submit = fake.calls.singleWhere(
+          (call) => call.contains('submit'),
+        );
+        expect(
+          submit,
+          containsAll([
+            'instrumentation',
+            '--device=caiman-35',
+            '--bucket-name=ddp-qa-ddp',
+            '--async',
+            '--flaky-test-attempts=1',
+            '--instrumentation-timeout=10m',
+            '--labels=llamadart-validation=qa-ddp,llamadart-profile=tiny-gguf-cpu',
+            '--target-app=gs://ddp-qa-ddp/inputs/app.apk',
+            '--test=gs://ddp-qa-ddp/inputs/test.apk',
+            '--test-targets=class=com.example.llamadart_chat_example.MainActivityTest',
+            '--paths-to-pull=$androidValidationDirectory',
+          ]),
+        );
+      });
+
+      test('an iOS plan submits the XCTest zip', () async {
+        final ios = Directory(p.join(scratch.path, 'ios-bundle'))..createSync();
+        File(p.join(ios.path, 'tests.zip')).writeAsStringSync('zip');
+        File(
+          'packages/llamadart_validation/assets/profiles/tiny-gguf-cpu.json',
+        ).copySync(p.join(ios.path, 'profile.json'));
+        await writeBundleManifest(ios, {
+          'target': 'ios',
+          'profile': 'tiny-gguf-cpu',
+          'source_dirty': false,
+        });
+        final fake = _DdpFake(scratch, platform: 'iOS');
+        final selected = ddpPlan(
+          target: 'ddp-ios',
+          bundleDirectory: ios,
+          settings: {'device': 'iphone16pro-18-3'},
+        );
+        fake.device = 'iphone16pro-18-3';
+        await fake.ddp().preflight(selected);
+        await fake.ddp().start(selected, (_) {});
+        final submit = fake.calls.singleWhere(
+          (call) => call.contains('submit'),
+        );
+        expect(
+          submit,
+          containsAll([
+            'xctest',
+            '--device=iphone16pro-18-3',
+            '--test=gs://ddp-qa-ddp/inputs/tests.zip',
+            '--xctest-timeout=10m',
+          ]),
+        );
+        expect(
+          submit.where((arg) => arg.startsWith('--paths-to-pull')),
+          isEmpty,
+        );
+        expect(requireRemoteBundleTarget, isA<Function>());
+        requireRemoteBundleTarget(selected, await verifyBundle(ios));
+        expect(
+          () => requireRemoteBundleTarget(ddpPlan(target: 'ddp-ios'), {
+            'target': 'android',
+            'profile': 'tiny-gguf-cpu',
+          }),
+          throwsStateError,
+        );
+      });
+
+      test(
+        'preflight refuses unbilled projects and unsuitable devices',
+        () async {
+          for (final change in <void Function(_DdpFake)>[
+            (f) => f.billing = false,
+            (f) => f.deviceHardware = 'VIRTUAL',
+            (f) => f.platform = 'iOS',
+            (f) => f.availability = 'NONE',
+            (f) => f.bucketExists = true,
+          ]) {
+            final fake = _DdpFake(scratch);
+            change(fake);
+            await expectLater(
+              fake.ddp().preflight(ddpPlan()),
+              throwsStateError,
+            );
+            expect(fake.submits, 0);
+          }
+        },
+      );
+
+      test(
+        'a lost submission response is not repeated and keeps the bucket',
+        () async {
+          final fake = _DdpFake(scratch)..submitResponseLost = true;
+          final provider = fake.ddp();
+          final remote = <String, dynamic>{};
+          await expectLater(
+            provider.start(ddpPlan(), remote.addAll),
+            throwsStateError,
+          );
+          expect(fake.submits, 1);
+          final cleanup = await provider.cleanup(ddpPlan(), remote);
+          expect(cleanup['verified'], false);
+          expect(fake.removed, 0);
+          expect(fake.bucketExists, true);
+        },
+      );
+
+      test(
+        'a failure before any submission deletes only the owned bucket',
+        () async {
+          final fake = _DdpFake(scratch)..uploadFails = true;
+          final provider = fake.ddp();
+          final remote = <String, dynamic>{};
+          await expectLater(
+            provider.start(ddpPlan(), remote.addAll),
+            throwsStateError,
+          );
+          expect(fake.submits, 0);
+          expect((await provider.cleanup(ddpPlan(), remote))['verified'], true);
+          expect(fake.bucketExists, false);
+          expect(
+            (await provider.cleanup(
+              ddpPlan(),
+              <String, dynamic>{},
+            ))['verified'],
+            true,
+          );
+        },
+      );
+
+      test('cleanup refuses a bucket carrying another run label', () async {
+        final fake = _DdpFake(scratch);
+        final provider = fake.ddp();
+        final remote = await provider.start(ddpPlan(), (_) {});
+        fake.bucketLabels = {'llamadart-validation': 'qa-other'};
+        await expectLater(
+          provider.cleanup(ddpPlan(), {...remote, 'results_collected': true}),
+          throwsStateError,
+        );
+        fake.bucketLabels = {};
+        await expectLater(
+          provider.cleanup(ddpPlan(), {...remote, 'results_collected': true}),
+          throwsStateError,
+        );
+        expect(fake.removed, 0);
+      });
+
+      test(
+        'cleanup cancels a running session, then proves the bucket gone',
+        () async {
+          final fake = _DdpFake(scratch)..state = 'RUNNING';
+          final provider = DdpProvider(execute: fake.call, delay: (_) async {});
+          final remote = await provider.start(ddpPlan(), (_) {});
+          final cleanup = await provider.cleanup(ddpPlan(), remote);
+          expect(cleanup['verified'], true);
+          expect(fake.cancels, 1);
+          expect(fake.bucketExists, false);
+          expect(fake.calls.last.take(3).join(' '), 'storage buckets list');
+        },
+      );
+
+      test('cleanup is unverified while the bucket is still listed', () async {
+        final fake = _DdpFake(scratch)..listIgnoresDeletion = true;
+        final provider = fake.ddp();
+        final remote = await provider.start(ddpPlan(), (_) {});
+        final cleanup = await provider.cleanup(ddpPlan(), {
+          ...remote,
+          'results_collected': true,
+        });
+        expect(cleanup['verified'], false);
+        expect(fake.removed, 1);
+      });
+
+      test('a session that will not cancel keeps the bucket', () async {
+        final fake = _DdpFake(scratch)
+          ..state = 'RUNNING'
+          ..cancelIgnored = true;
+        final provider = DdpProvider(execute: fake.call, delay: (_) async {});
+        final remote = await provider.start(ddpPlan(), (_) {});
+        final cleanup = await provider.cleanup(ddpPlan(), remote);
+        expect(cleanup['verified'], false);
+        expect(fake.removed, 0);
+      });
+
+      test(
+        'collect finds the retained session layout and its device log',
+        () async {
+          final fake = _DdpFake(scratch);
+          final provider = fake.ddp();
+          final remote = await provider.start(ddpPlan(), (_) {});
+          final output = Directory(p.join(scratch.path, 'pulled'));
+          await provider.collect(ddpPlan(), remote, output);
+          final execution = p.join(
+            output.path,
+            sessionId,
+            'job-000',
+            'execution-000',
+          );
+          expect(File(p.join(execution, 'logcat.txt')).existsSync(), true);
+          final journal = Directory(execution)
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((file) => p.basename(file.path) == 'events.jsonl');
+          expect(journal, hasLength(1));
+          expect(
+            p.posix.joinAll(p.split(journal.single.path)),
+            contains('files/validation/runs/app-1796471859315744'),
+          );
+          expect(File(p.join(output.path, 'session.json')).existsSync(), true);
+        },
+      );
+
+      test(
+        'collect needs a terminal session and exactly one execution',
+        () async {
+          final fake = _DdpFake(scratch)..state = 'RUNNING';
+          final provider = fake.ddp();
+          final remote = await provider.start(ddpPlan(), (_) {});
+          final output = Directory(p.join(scratch.path, 'pulled'));
+          await expectLater(
+            provider.collect(ddpPlan(), remote, output),
+            throwsStateError,
+          );
+          fake
+            ..state = 'DONE'
+            ..extraExecution = true;
+          await expectLater(
+            provider.collect(ddpPlan(), remote, output),
+            throwsStateError,
+          );
+        },
+      );
+
+      test('a failed describe is a retryable transport failure', () async {
+        final fake = _DdpFake(scratch);
+        final provider = fake.ddp();
+        final remote = await provider.start(ddpPlan(), (_) {});
+        fake.describeFails = true;
+        await expectLater(
+          provider.status(ddpPlan(), remote),
+          throwsA(
+            isA<RemoteProviderFailure>().having(
+              (failure) => failure.retryable,
+              'retryable',
+              true,
+            ),
+          ),
+        );
+      });
+
+      test('an unlabelled device log never becomes a second journal', () async {
+        final profile =
+            jsonDecode(
+                  File(p.join(bundle.path, 'profile.json')).readAsStringSync(),
+                )
+                as Map;
+        final run = Directory(p.join(scratch.path, 'ddp-collected'));
+        final journal = jsonEncode({'type': 'manifest', 'profile': profile});
+        final execution = p.join(
+          run.path,
+          'remote-results',
+          sessionId,
+          'job-000',
+          'execution-000',
+        );
+        File(
+            p.join(
+              execution,
+              'artifacts/sdcard/Android/data/com.example.llamadart_chat_example/files/validation/runs/app-1/events.jsonl',
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsStringSync('$journal\n');
+        File(p.join(execution, 'logcat.txt')).writeAsStringSync(
+          '12-05 03:57:01.381  7035  7360 I flutter : LLAMADART_VALIDATION {"type":"manifest","truncated":\n',
+        );
+        final commands = <String>[];
+        await assessCollectedRun(
+          scratch.path,
+          ddpPlan(),
+          run,
+          execute:
+              (executable, arguments, {directory, timeout, environment}) async {
+                commands.add(arguments.take(2).join(' '));
+                if (arguments.first == 'pub') {
+                  return const CommandResult(0, '', '');
+                }
+                File(p.join(arguments[2], 'results.json')).writeAsStringSync(
+                  jsonEncode({
+                    'manifest': {'environment': {}, 'profile': profile},
+                    'summary': {'qualified': false},
+                  }),
+                );
+                return const CommandResult(1, '', '');
+              },
+        );
+        expect(commands, ['pub get', 'run bin/report.dart']);
+        expect(
+          File(p.join(run.path, 'report', 'events.jsonl')).readAsStringSync(),
+          '$journal\n',
+        );
+      });
+    });
+  });
 
   group('iOS XCTest native log', () {
     const fixtures = 'packages/llamadart_validation/test/fixtures/ios_xctest';

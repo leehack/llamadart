@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:http/http.dart' as http;
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:web/web.dart' as web;
 
@@ -15,11 +16,19 @@ ValidationHost createHost() => _WebHost();
 class _WebHost implements ValidationHost {
   String? _decisionHead;
   String? _decisionConfig;
+  String? _projector;
   @override
   ValidationEngine createEngine(ValidationProfile profile) =>
       PublicValidationEngine(
         decisionHead: _decisionHead,
         decisionConfig: _decisionConfig,
+        projector: _projector,
+        // LiteRT-LM Web reads text history and tool declarations only
+        // through the text-history backend; LlamaBackend() keeps single-turn
+        // text.
+        engineFactory: profile.backend == 'web_cpu'
+            ? () => LlamaEngine(LlamaBackend.withTextHistory())
+            : null,
       );
   final _lines = <String>[];
   http.Client? _client;
@@ -32,7 +41,7 @@ class _WebHost implements ValidationHost {
   Future<({String path, Map<String, dynamic> evidence})> prepare(
     ValidationProfile profile,
   ) async {
-    if (profile.runtime == 'litert') {
+    if (profile.runtime == 'litert' && profile.backend != 'web_cpu') {
       throw UnsupportedError(
         'Native LiteRT fixtures are not browser bundles. Supply a separately qualified Web profile.',
       );
@@ -40,18 +49,24 @@ class _WebHost implements ValidationHost {
     profile.requireRunnable(web: true);
     _decisionHead = null;
     _decisionConfig = null;
+    _projector = null;
     final model = await _verify(profile.model);
+    final projector = profile.chatProjector;
+    final projectorEvidence = projector == null
+        ? null
+        : await _verify(projector);
     final decision = {
       for (final MapEntry(:key, :value) in profile.decisionArtifacts.entries)
         'decision_$key': await _verify(value as Map<String, dynamic>),
     };
     _decisionHead = profile.decisionArtifacts['head']?['url'] as String?;
     _decisionConfig = profile.decisionArtifacts['config']?['url'] as String?;
+    _projector = projector?['url'] as String?;
     // The immutable URL retains the .gguf routing suffix. The bridge owns its
     // URL cache; report that second transfer separately from native file reuse.
     return (
       path: profile.model['url'] as String,
-      evidence: {...model, ...decision},
+      evidence: {...model, ...decision, 'projector': ?projectorEvidence},
     );
   }
 

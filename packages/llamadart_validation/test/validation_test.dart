@@ -2028,10 +2028,11 @@ void main() {
     expect(runner.caseDeadline('C03.raw'), const Duration(seconds: 60));
   });
 
-  test('only measured LiteRT profiles extend engine create deadlines', () {
+  test('only measured profiles extend engine create deadlines', () {
     const measured = {
       'qwen35-litert-gpu': Duration(seconds: 120),
       'qwen35-litert-cpu': Duration(seconds: 180),
+      'qwen3vl-gguf-webgpu': Duration(seconds: 180),
     };
     for (final file in Directory(
       'assets/profiles',
@@ -2058,7 +2059,8 @@ void main() {
                     id.startsWith('R')
               ? const Duration(milliseconds: litertRoutingCaseTimeoutMs)
               : extended != null &&
-                    ValidationRunner.engineReloadCaseIds.contains(id)
+                    (ValidationRunner.engineReloadCaseIds.contains(id) ||
+                        (id == 'C01.load' && selected.isWebPackProfile))
               ? extended
               : const Duration(seconds: 60),
           reason: '${selected.id} $id',

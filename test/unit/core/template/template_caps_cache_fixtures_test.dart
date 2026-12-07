@@ -62,11 +62,8 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/HuggingFaceTB-SmolLM3-3B.jinja':
       '10001010',
   'test/fixtures/llama_cpp_templates/LFM2-8B-A1B.jinja': '10101000',
-  // LFM3 matches llama.cpp 1579b025 `common_chat_templates_get_caps` except
-  // `supports_typed_content`, which `JinjaAnalyzer` still probes with an empty
-  // part list (https://github.com/leehack/llamadart/issues/2846). Pinned in
-  // test/fixtures/lfm3_upstream.json.
-  'test/fixtures/llama_cpp_templates/LFM3.jinja': '11111011',
+  // LFM3 is pinned in test/fixtures/lfm3_upstream.json.
+  'test/fixtures/llama_cpp_templates/LFM3.jinja': '11111111',
   // MiniMax-M2, Command R7B, StepFun3.5-Flash, Qwen3-Coder and Seed-OSS are
   // pinned from `common_chat_templates_get_caps` at 620d2225c.
   'test/fixtures/llama_cpp_templates/MiniMax-M2.jinja': '11111111',
@@ -106,25 +103,25 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/meetkai-functionary-medium-v3.2.jinja':
       '11111000',
   'test/fixtures/llama_cpp_templates/mistralai-Ministral-3-14B-Reasoning-2512.jinja':
-      '11111011',
+      '11111111',
   'test/fixtures/llama_cpp_templates/moonshotai-Kimi-K2.jinja': '11111101',
   'test/fixtures/llama_cpp_templates/openai-gpt-oss-120b.jinja': '11101001',
   'test/fixtures/llama_cpp_templates/unsloth-mistral-Devstral-Small-2507.jinja':
       '11111101',
   'test/fixtures/llama_cpp_templates/upstage-Solar-Open-100B.jinja': '11111011',
   'test/fixtures/llama_cpp_templates/thinkingmachines-Inkling-2-Small.jinja':
-      '11111001',
+      '11111101',
   'test/fixtures/llama_cpp_templates/thinkingmachines-Inkling.jinja':
-      '11111001',
+      '11111101',
   'test/fixtures/templates/DeepSeek-R1-Distill-Llama-8B.jinja': '10001000',
   'test/fixtures/templates/DeepSeek-R1-Distill-Qwen-1_5B.jinja': '10001000',
-  // Current LFM2.5 render fixture: pinned from JinjaAnalyzer, not /props.
-  'test/fixtures/templates/LFM2_5-1_2B-Thinking-ba551d58630a.jinja': '11111011',
+  // Current LFM2.5 render fixture.
+  'test/fixtures/templates/LFM2_5-1_2B-Thinking-ba551d58630a.jinja': '11111111',
   'test/fixtures/templates/LFM2_5-1_2B-Thinking.jinja': '10101000',
-  // Retained #1623 GGUF template, pinned from Dart detection.
-  'test/fixtures/templates/LFM2_5-8B-A1B-6d65c8804847.jinja': '11111011',
+  // Retained #1623 GGUF template.
+  'test/fixtures/templates/LFM2_5-8B-A1B-6d65c8804847.jinja': '11111111',
   'test/fixtures/templates/Llama-3_2-3B-Instruct.jinja': '11101001',
-  'test/fixtures/templates/Ministral-3-3B-Reasoning.jinja': '11111011',
+  'test/fixtures/templates/Ministral-3-3B-Reasoning.jinja': '11111111',
   'test/fixtures/templates/Mistral-7B-Instruct-v0_2.jinja': '00001000',
   'test/fixtures/templates/Phi-4-mini-instruct-reasoning.jinja': '10001000',
   'test/fixtures/templates/Qwen3-4B.jinja': '11111011',
@@ -207,7 +204,7 @@ void main() {
     expect(rejecting, _rejectsToolRole);
   });
 
-  test('LFM3 capabilities equal llama.cpp except supports_typed_content', () {
+  test('LFM3 capabilities equal llama.cpp', () {
     final fixture =
         jsonDecode(File('test/fixtures/lfm3_upstream.json').readAsStringSync())
             as Map<String, dynamic>;
@@ -223,11 +220,8 @@ void main() {
     final detected = TemplateCaps.detect(source).toMap();
     final shared = upstream.keys.where(detected.containsKey);
     expect(shared, hasLength(7));
-    expect(shared.where((key) => detected[key] != upstream[key]).toSet(), {
-      'supports_typed_content',
-    });
+    expect(shared.where((key) => detected[key] != upstream[key]), isEmpty);
     expect(upstream['supports_typed_content'], isTrue);
-    expect(detected['supports_typed_content'], isFalse);
     expect(ChatTemplateEngine.detectFormat(source), ChatFormat.qwen3CoderXml);
   });
 }

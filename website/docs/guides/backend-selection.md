@@ -69,6 +69,23 @@ what each runtime reports.
 on LiteRT-LM, and GGUF files run on llama.cpp. The `LlamaEngine` API is the
 same for both, including `ChatSession` on native.
 
+Native targets read the model file's header to pick the runtime, and web
+targets pick it from `format:` or the URL's extension:
+
+```mermaid
+flowchart TD
+    Source["Model source"] --> Target{"Target"}
+    Target -->|"Native"| Header{"File header"}
+    Target -->|"Web"| UrlHint{"format: or URL path extension"}
+    Header -->|"Recognized, and format: or extension agrees"| ByHeader["Runtime of that header:<br/>GGUF to llama.cpp,<br/>LITERTLM to LiteRT-LM"]
+    Header -->|"Recognized, but format: or extension contradicts it"| Mismatch["LlamaModelFormatException"]
+    Header -->|"Not recognized"| Hint{"format: or extension"}
+    Hint -->|"LiteRT-LM or .litertlm"| LiteRtNative["LiteRT-LM"]
+    Hint -->|"Anything else"| LlamaCpp["llama.cpp"]
+    UrlHint -->|"LiteRT-LM or .litertlm"| LiteRtWeb["LiteRT-LM"]
+    UrlHint -->|"Anything else"| WebGpu["llama.cpp WebGPU bridge"]
+```
+
 On LiteRT-LM Web, keep handling `LlamaInferenceException` after
 `cancelGeneration()`. Only the pinned `@litert-lm/core@0.20.0` runtime's exact
 `Task cancelled` error following a cancel request ends normally. Other errors,
@@ -146,6 +163,22 @@ without changing your device preference or GPU layer count. An explicit
 `GpuBackend.vulkan` load throws `LlamaUnsupportedException`; install a compatible
 Vulkan driver and ICD, choose `GpuBackend.auto`, or choose `GpuBackend.cpu`.
 A passing loader probe does not establish full driver compatibility.
+
+The device you pick decides whether a load runs, falls back to the CPU or
+throws:
+
+```mermaid
+flowchart TD
+    Device{"ModelParams.device"}
+    Device -->|"auto"| Auto["Runtime default:<br/>best GPU that loads, otherwise the CPU"]
+    Device -->|"cpu"| Cpu["CPU, no GPU layers"]
+    Device -->|"gpu"| GpuCheck{"GPU module<br/>and device present?"}
+    Device -->|"npu"| NpuCheck{"NPU path available on this platform and model?"}
+    GpuCheck -->|"Yes"| Gpu["GPU"]
+    NpuCheck -->|"Yes"| Npu["NPU"]
+    GpuCheck -->|"No"| Throw["LlamaUnsupportedException,<br/>never another device"]
+    NpuCheck -->|"No"| Throw
+```
 
 `cpu`, `gpu` and `npu` are requirements. The model runs there, or the load
 throws `LlamaUnsupportedException` naming the device, runtime and platform; it

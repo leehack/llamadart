@@ -175,17 +175,24 @@ void main() {
         'GLM-4.6.jinja',
         'GLM-4.7-Flash.jinja',
         'Kimi-K3.jinja',
+        'LFM3.jinja',
         'MiniMax-M2.jinja',
         'MiniMax-M3.jinja',
         'StepFun3.5-Flash.jinja',
         'google-gemma-4-31B-it-interleaved.jinja',
+        'mistralai-Ministral-3-14B-Reasoning-2512.jinja',
         'moonshotai-Kimi-K2.jinja',
         'swiss-ai-Apertus-v1.5.jinja',
         'tencent-Hy3.jinja',
+        'thinkingmachines-Inkling-2-Small.jinja',
+        'thinkingmachines-Inkling.jinja',
         'unsloth-mistral-Devstral-Small-2507.jinja',
         'GLM-OCR.jinja',
         'LFM2-VL-450M.jinja',
         'Qwen2_5-Omni-3B.jinja',
+        'LFM2_5-1_2B-Thinking-ba551d58630a.jinja',
+        'LFM2_5-8B-A1B-6d65c8804847.jinja',
+        'Ministral-3-3B-Reasoning.jinja',
         'Qwen3-VL-2B-Instruct.jinja',
         'Qwen3_5-0_8B.jinja',
         'functiongemma-270m-it.jinja',
@@ -195,6 +202,13 @@ void main() {
       ]);
     });
 
+    // llama.cpp's `inkling_split_media` gives a media part a message block of
+    // its own, so only the Inkling prompt differs from the text request's;
+    // media_marker_render_upstream.json pins it.
+    const mediaBlockTemplates = {
+      'thinkingmachines-Inkling.jinja',
+      'thinkingmachines-Inkling-2-Small.jinja',
+    };
     for (final file in mixedContent) {
       for (final toolChoice in [null, ...ToolChoice.values]) {
         for (final enableThinking in [true, false]) {
@@ -209,10 +223,16 @@ void main() {
                 enableThinking: enableThinking,
               ),
             );
-            expect(
-              renderWith(const LlamaImageContent(path: '/tmp/photo.png')),
-              renderWith(const LlamaTextContent(mtmdMediaMarker)),
+            final media = renderWith(
+              const LlamaImageContent(path: '/tmp/photo.png'),
             );
+            final text = renderWith(const LlamaTextContent(mtmdMediaMarker));
+            if (mediaBlockTemplates.contains(p.basename(file.path))) {
+              expect(media['prompt'], isNot(text['prompt']));
+              media.remove('prompt');
+              text.remove('prompt');
+            }
+            expect(media, text);
           });
         }
       }

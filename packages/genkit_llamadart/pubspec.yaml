@@ -5,6 +5,7 @@ description: >-
   synthesis and image generation.
 version: 3.15.0
 homepage: https://llamadart.leehack.com
+documentation: https://llamadart.leehack.com/docs/integrations/genkit
 repository: https://github.com/leehack/llamadart/tree/main/packages/genkit_llamadart
 issue_tracker: https://github.com/leehack/llamadart/issues
 topics:
