@@ -287,7 +287,9 @@ void main() {
       final steps = (job['steps'] as List).cast<Map>();
       final step = steps.singleWhere(
         (step) =>
-            '${step['run']}'.trim() == 'gradle test --console=plain' &&
+            '${step['run']}'.trim() ==
+                'python3 ../../../../tool/ci/retry_maven_429.py -- '
+                    'gradle test --console=plain' &&
             step['working-directory'] ==
                 'packages/llamadart_studio/android/buildSrc',
       );

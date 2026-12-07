@@ -111,6 +111,7 @@ tool/ci/test_shards.dart @leehack
 tool/ci/test_shard_weights.json @leehack
 tool/ci/litert_lm_temp_canary.sh @leehack
 tool/ci/supervise_chrome_test.py @leehack
+tool/ci/retry_maven_429.py @leehack
 tool/ci/genkit_real_model_ci.dart @leehack
 test/ci/test_supervise_chrome_test.py @leehack
 
