@@ -212,12 +212,17 @@ void main() {
               reload
                   ? profile.engineCreateCaseTimeout ??
                         const Duration(seconds: 60)
+                  : validationCase(id).fixtures.contains('inflight')
+                  ? profile.inflightCaseTimeout ?? const Duration(seconds: 60)
                   : const Duration(seconds: 60),
             );
-            expect(
-              runner.caseDeadline(id, firstUse: true),
+            final inflight = validationCase(id).fixtures.contains('inflight');
+            final firstUse = [
               profile.engineCreateCaseTimeout ?? const Duration(seconds: 60),
-            );
+              if (inflight)
+                profile.inflightCaseTimeout ?? const Duration(seconds: 60),
+            ].reduce((a, b) => a > b ? a : b);
+            expect(runner.caseDeadline(id, firstUse: true), firstUse);
           }
         }
       }

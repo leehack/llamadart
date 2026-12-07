@@ -262,6 +262,15 @@ is 2.2 times the slowest (#760). On t2a, `gemma4-litert-cpu` engine creates took
 at most 20.8 s and the first `chat-litert-cpu` one 2.6 s, so both keep 60 s; the
 gated `gemma3-litert-cpu` was not measured.
 The field is part of the profile hash.
+A LiteRT CPU profile may also set `inflight_case_timeout_ms` (60000 to 180000)
+for the cases that run the uncancelled 256-token control (`C08.cancel` and
+`C08.overlap`, found from the case catalog's `inflight` fixture); every other
+case keeps its bound, and a case in both groups gets the longer one.
+`chat-litert-cpu` and its Unicode twin set 120000: on Linux x64 g2-standard-4 (2
+cores, LiteRT-LM 0.20.1) Qwen3 0.6B decodes at 5.7 to 6.0 tok/s, the control takes
+44.6 to 46.4 s and `C08.overlap` 58.96 s to just over 60 s, so 120 s is 2.0 times
+the slowest complete case ([#2896](https://github.com/leehack/llamadart/issues/2896)).
+The field is part of the profile hash.
 Native Flutter model acquisition has a ten-minute deadline within the
 18-minute integration test and 20-minute Test Lab execution limits. CLI downloads
 retain their five-minute default. Download deadline failures report received and

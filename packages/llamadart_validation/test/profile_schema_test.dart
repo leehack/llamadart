@@ -390,6 +390,14 @@ void main() {
     }
   });
 
+  test('in-flight timeout is accepted on LiteRT CPU only', () {
+    final profile = patched('chat-litert-cpu.json', {
+      'inflight_case_timeout_ms': 90000,
+    });
+    expect(_violations(profile, schema), isEmpty);
+    expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+  });
+
   final imageProfiles = [
     for (final file in Directory(
       'assets/image_profiles',
@@ -575,6 +583,18 @@ void main() {
       }),
       'engine create timeout on GGUF cpu': patched('chat-gguf-cpu.json', {
         'engine_create_case_timeout_ms': 120000,
+      }),
+      'in-flight timeout on LiteRT gpu': patched('chat-litert-gpu.json', {
+        'inflight_case_timeout_ms': 120000,
+      }),
+      'in-flight timeout on GGUF cpu': patched('chat-gguf-cpu.json', {
+        'inflight_case_timeout_ms': 120000,
+      }),
+      'in-flight timeout above range': patched('chat-litert-cpu.json', {
+        'inflight_case_timeout_ms': 180001,
+      }),
+      'in-flight timeout below range': patched('chat-litert-cpu.json', {
+        'inflight_case_timeout_ms': 59999,
       }),
     };
     for (final entry in schemaAndManifest.entries) {
