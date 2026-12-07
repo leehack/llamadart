@@ -27,7 +27,7 @@ need no network once the model is downloaded. Web support is experimental.
 | Vision and audio input | Images and audio with multimodal models | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
 | Embeddings and reranking | Vectors for search and retrieval (RAG) | [Embeddings](https://llamadart.leehack.com/docs/guides/embeddings) |
 | Speech | Speech to text, live transcription and text to speech | [Speech to text](https://llamadart.leehack.com/docs/guides/speech-to-text), [Text to speech](https://llamadart.leehack.com/docs/guides/text-to-speech) |
-| Image generation (Preview) | Text to image with stable-diffusion.cpp on native platforms | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
+| Image generation (Preview) | Text to image with stable-diffusion.cpp on native platforms and WebGPU | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
 | Decision models | Typed yes/no and choice answers without generating text | [Decision models](https://llamadart.leehack.com/docs/guides/decision-models) |
 | LoRA adapters | Load and switch adapters at runtime on llama.cpp | [LoRA adapters](https://llamadart.leehack.com/docs/guides/lora-adapters) |
 
@@ -44,7 +44,7 @@ What a loaded model supports depends on its runtime and platform. Check
 | macOS | CPU, Metal | Apple silicon: CPU, GPU | Metal |
 | Linux | CPU, Vulkan, CUDA opt-in | CPU; GPU on x64 | CPU, Vulkan |
 | Windows | CPU, Vulkan, CUDA opt-in | x64: CPU, GPU | x64: CPU, Vulkan |
-| Web (experimental) | WebGPU, WebAssembly CPU | CPU, GPU | Not available |
+| Web (experimental) | WebGPU, WebAssembly CPU | CPU, GPU | WebGPU with `shader-f16` and cross-origin isolation |
 
 Per-architecture details, minimum OS versions and known limits are in the
 [support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix).
@@ -143,7 +143,7 @@ Try it without installing anything: the
 | Example | Shows |
 | --- | --- |
 | [Basic Dart CLI](https://github.com/leehack/llamadart/tree/main/example/basic_app) | Core API, embeddings, decision models, image generation |
-| [Flutter chat app](https://github.com/leehack/llamadart/tree/main/example/chat_app) | Model downloads, multimodal input, speech, image generation |
+| [Flutter chat app](https://github.com/leehack/llamadart/tree/main/example/chat_app) | Model downloads, multimodal input, speech, and image generation, including on the hosted app in Chromium with WebGPU `shader-f16` |
 | [OpenAI-compatible server](https://github.com/leehack/llamadart/tree/main/example/llamadart_server) | Local HTTP API with streaming |
 | [TUI coding agent](https://github.com/leehack/llamadart/tree/main/example/tui_coding_agent) | Terminal agent with a tool loop |
 | [Laya Tetris](https://github.com/leehack/llamadart/tree/main/example/laya_tetris) | A decision model playing a real-time game |

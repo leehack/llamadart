@@ -49,7 +49,7 @@ jobs:
           CHAT_APP_BUILD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           (cd example/chat_app && flutter pub get)
-          ./scripts/build_chat_app_web.sh
+          ./scripts/build_chat_app_web.sh --image
       - id: artifact
         if: steps.select.outputs.action == 'build'
         uses: actions/upload-artifact@v7

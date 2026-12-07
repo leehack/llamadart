@@ -51,7 +51,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > web-artifact.json
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > web-artifact.zip
           python3 tool/ci/web_deployment.py verify
-          ./scripts/validate_chat_app_web_build.sh web-artifact
+          ./scripts/validate_chat_app_web_build.sh --image web-artifact
 
       - name: Resolve Hugging Face target
         id: target

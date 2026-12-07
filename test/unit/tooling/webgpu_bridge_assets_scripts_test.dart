@@ -181,7 +181,60 @@ fi
       final result = await validate(['--image']);
       expect(result.exitCode, 0, reason: '${result.stderr}');
     });
+
+    test('rejects a text-only build when image assets are required', () async {
+      for (final name in _imageFiles) {
+        File(p.join(build.path, 'webgpu_bridge', name)).deleteSync();
+      }
+      final result = await validate(['--image']);
+      expect(result.exitCode, isNot(0));
+      expect(
+        result.stderr,
+        contains(
+          'missing or empty build asset: webgpu_bridge/llama_webgpu_image_bridge.js',
+        ),
+      );
+    });
   }, skip: Platform.isWindows ? 'requires a POSIX Bash runtime' : false);
+
+  test(
+    'deployment verification checks each hosted image runtime asset',
+    () async {
+      _writeExecutable(p.join(root.path, 'curl'), r'''#!/usr/bin/env bash
+case "$2" in
+  */llamadart-build.json\?*) printf '%s\n' '{"commit":"expected-sha"}' ;;
+  */"$MISSING_ASSET"\?*) exit 22 ;;
+  */\?*) printf '%s\n' 'cross-origin-opener-policy: same-origin' 'cross-origin-embedder-policy: require-corp' ;;
+esac
+''');
+      for (final name in [
+        '',
+        ..._imageFiles.where((file) => !file.endsWith('.d.ts')),
+      ]) {
+        final result = await runBoundedProcess(
+          'bash',
+          [
+            'scripts/verify_chat_app_web_deployment.sh',
+            'https://chat-app.example',
+            'expected-sha',
+          ],
+          environment: {
+            'PATH': '${root.path}:${Platform.environment['PATH']}',
+            'MISSING_ASSET': name.isEmpty ? 'unused' : name,
+            'CHAT_APP_DEPLOY_VERIFY_ATTEMPTS': '1',
+            'CHAT_APP_DEPLOY_VERIFY_RETRY_SECONDS': '0',
+          },
+          timeout: const Duration(seconds: 15),
+        );
+        expect(
+          result.exitCode,
+          name.isEmpty ? 0 : 22,
+          reason: '$name\n${result.stderr}',
+        );
+      }
+    },
+    skip: Platform.isWindows ? 'requires a POSIX Bash runtime' : false,
+  );
 }
 
 void _writeExecutable(String path, String contents) {
