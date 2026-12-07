@@ -384,9 +384,9 @@ on top of the upstream compile rule, and its failure-marker list is not
 exhaustive. `--native-log` for such a journal must name logcat `threadtime`
 records; evidence counts only under the `native` and `litert` tags.
 
-Android LiteRT-LM `0.20.1-1` selects OpenCL instead of WebGPU on devices with
-a GPU-type OpenCL device. The reporter verifies the same placement label from
-one `OpenCL device: name=…, vendor=…, type=GPU` record per load (a hardware
+Android LiteRT-LM `0.20.1-1` and `0.20.1-2` select OpenCL instead of WebGPU on
+devices with a GPU-type OpenCL device. The reporter verifies the same placement
+label from one `OpenCL device: name=…, vendor=…, type=GPU` record per load (a hardware
 name and vendor, identical across loads) and the same positive number of
 delegate-kernel and initialization records in every load. Earlier `0.20.x`
 tags log no device name and stay unqualified.

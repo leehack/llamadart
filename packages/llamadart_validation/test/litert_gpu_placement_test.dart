@@ -819,7 +819,14 @@ void main() {
         placement['reason'],
         'LiteRT-LM tag is not source-qualified for GPU-only delegation',
       );
-      for (final tag in ['0.20.1', '0.20.1-2', '0.20.0', '0.20.1-', null]) {
+      for (final tag in [
+        '0.20.1',
+        '0.20.1-3',
+        '0.20.2',
+        '0.20.0',
+        '0.20.1-',
+        null,
+      ]) {
         final of = {
           ...clManifest(),
           'environment': {
@@ -1116,6 +1123,99 @@ void main() {
       expect(placement['verified'], isFalse);
       expect(placement['reason'], _adapterReason);
       expect(inspect(pixel)['verified'], isTrue);
+    });
+
+    group('at 0.20.1-2', () {
+      final pixelJournal2 = _read(
+        'pixel9pro-chat-litert-gpu-0.20.1-2.events.jsonl',
+      );
+      final pixel2 = _bound(
+        _read('pixel9pro-chat-litert-gpu-0.20.1-2.logcat.txt'),
+      );
+      final galaxyJournal2 = _read(
+        'galaxys24-chat-litert-gpu-0.20.1-2.events.jsonl',
+      );
+      final galaxy2 = _bound(
+        _read('galaxys24-chat-litert-gpu-0.20.1-2.logcat.txt'),
+      );
+
+      Map<String, dynamic> placement2(String journal, String log) =>
+          inspectPlacement(clManifest(journal), clCases(journal), log);
+
+      test('the captures are real v0.20.1-2 runs with a record per load', () {
+        for (final journal in [pixelJournal2, galaxyJournal2]) {
+          expect(
+            clManifest(journal)['environment'],
+            containsPair('litert_tag', '0.20.1-2'),
+          );
+        }
+        expect(RegExp(_clDevice).allMatches(pixel2), hasLength(3));
+        expect(RegExp(_clDevice).allMatches(galaxy2), hasLength(3));
+      });
+
+      for (final (name, journal, log, device) in [
+        ('Pixel 9 Pro Mali', pixelJournal2, pixel2, _clMali),
+        ('Galaxy S24 Adreno', galaxyJournal2, galaxy2, _clAdreno),
+      ]) {
+        test('$name device log verifies a delegate for every load', () {
+          final placement = placement2(journal, log);
+          expect(placement, {
+            'required': true,
+            'verified': true,
+            'reason': contains('per-request execution and embedding-model'),
+            'log_sha256': matches(r'^[a-f0-9]{64}$'),
+            'placement': _label,
+            'expected_loads': 3,
+            'gpu_api': 'OpenCL',
+            'device': device,
+            'device_records': 3,
+            'delegates_per_load': 2,
+            'delegate_records': 6,
+            'failure_markers': isEmpty,
+          });
+
+          final report = ValidationReport.parse(journal, nativeLog: log);
+          expect(report.qualified, isTrue);
+          expect(report.qualificationGaps, isEmpty);
+
+          final without = ValidationReport.parse(journal);
+          expect(without.qualified, isFalse);
+          expect(without.qualificationGaps, ['accelerator_evidence_missing']);
+        });
+      }
+
+      test('a load without a device record or with a changed device fails', () {
+        for (var load = 0; load < 3; load++) {
+          final missing = placement2(
+            pixelJournal2,
+            _withoutLine(pixel2, _clDevice, index: load),
+          );
+          expect(missing['verified'], isFalse, reason: 'load $load');
+          expect(missing['reason'], _clDeviceReason);
+          final mixed = placement2(
+            pixelJournal2,
+            _replaceNth(pixel2, _clMali, _clAdreno, load),
+          );
+          expect(mixed['verified'], isFalse, reason: 'load $load');
+          expect(mixed['reason'], _clDeviceReason);
+        }
+      });
+
+      test('the tag after it stays unqualified', () {
+        final of = {
+          ...clManifest(pixelJournal2),
+          'environment': {
+            ...clManifest(pixelJournal2)['environment'] as Map,
+            'litert_tag': '0.20.1-3',
+          },
+        };
+        final placement = inspectPlacement(of, clCases(pixelJournal2), pixel2);
+        expect(placement['verified'], isFalse);
+        expect(
+          placement['reason'],
+          'LiteRT-LM tag is not source-qualified for GPU-only delegation',
+        );
+      });
     });
   });
 }
