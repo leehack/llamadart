@@ -272,7 +272,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '5988e2f133693e4607bc059ce2f263d6ee6ecc3be55b2d5ebe99c4c04a07e687',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '71fae64853495bcb674ad54512e85fe02631e4b5596e6e3c189e3e7d0f1a0a26',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):

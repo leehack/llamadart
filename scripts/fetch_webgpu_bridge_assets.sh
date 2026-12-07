@@ -70,6 +70,11 @@ if [[ "$INCLUDE_IMAGE" == "1" && "$CDN_BASE" != https://cdn.jsdelivr.net/npm/lla
 fi
 
 mkdir -p "$OUT_DIR"
+if [[ "$INCLUDE_IMAGE" != "1" ]]; then
+  for image_file in "${IMAGE_FILES[@]}"; do
+    rm -f "$OUT_DIR/$image_file"
+  done
+fi
 downloaded_files=()
 
 mark_downloaded() {
