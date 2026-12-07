@@ -396,7 +396,8 @@ final _logcatTag = RegExp(
 /// tag and are not exhaustive.
 ///
 /// Accelerator registration records are ignored: a CPU engine logs them too.
-/// Metal, OpenCL, desktop and Web logs have no qualified shape here.
+/// Tags in [_liteRtOpenClDelegationTags] take [_inspectLiteRtOpenCl] instead.
+/// Metal, desktop and Web logs have no qualified shape here.
 Map<String, dynamic> _inspectLiteRtGpu(
   Map<String, dynamic> manifest,
   List<Map<String, dynamic>> cases,
@@ -417,7 +418,11 @@ Map<String, dynamic> _inspectLiteRtGpu(
       'LiteRT GPU placement evidence is defined only for Android WebGPU on Vulkan',
     );
   }
-  if (!_liteRtGpuOnlyDelegationTags.contains(environment['litert_tag'])) {
+  final openCl = _liteRtOpenClDelegationTags.contains(
+    environment['litert_tag'],
+  );
+  if (!openCl &&
+      !_liteRtGpuOnlyDelegationTags.contains(environment['litert_tag'])) {
     return unverified(
       'LiteRT-LM tag is not source-qualified for GPU-only delegation',
     );
@@ -426,6 +431,9 @@ Map<String, dynamic> _inspectLiteRtGpu(
     return unverified(
       'expected load cases did not each pass once reporting the GPU backend',
     );
+  }
+  if (openCl) {
+    return _inspectLiteRtOpenCl(expectedIds.length, log, result, unverified);
   }
   final expectedLoads = expectedIds.length;
   final lowered = log.toLowerCase();
@@ -561,6 +569,161 @@ Map<String, dynamic> _inspectLiteRtGpu(
         'initialized for all $perLoad main-model signatures of all '
         '$expectedLoads loads; per-request execution and embedding-model '
         'placement are unobserved',
+    'placement': 'gpu_delegate_initialized_per_load_execution_unobserved',
+    ...details,
+  };
+}
+
+/// LiteRT-LM tags whose Android GPU accelerator logs the OpenCL device it
+/// created (`OpenCL device: name=…, vendor=…, type=…`, added by the owner
+/// runtime at `0.20.1-1`) and whose sources were read for the three rules
+/// [_inspectLiteRtOpenCl] rests on, at LiteRT-LM `12e5b654`, LiteRT
+/// `28e1e805` and ML Drift `1b18771f`:
+///
+/// - `llm_executor_settings_utils.cc` requests the GPU accelerator alone, and
+///   LiteRT's `compiled_model.cc` refuses a model with an undelegated node
+///   when the CPU accelerator was not requested;
+/// - `ml_drift_gpu_accelerator.cc` selects OpenCL whenever the device has a
+///   GPU-type OpenCL device, else WebGPU;
+/// - ML Drift's `cl_device.cc` and the OpenCL delegate use the first GPU-type
+///   device of the first platform, and nothing in LiteRT-LM overrides it.
+///
+/// Before adding a tag, re-read those files at that tag's pins.
+const _liteRtOpenClDelegationTags = {'0.20.1-1'};
+
+/// Load-time evidence that LiteRT-LM's main model was delegated to one
+/// hardware OpenCL GPU on Android for every expected load.
+///
+/// Source rules in [_liteRtOpenClDelegationTags] make a completed delegate
+/// initialization per load imply full delegation. The device record is
+/// logged once per engine load under `litert`, the delegate-kernel and
+/// initialization records under `native`; each device record opens a load
+/// window. Every window must hold the same positive number of kernel records
+/// and as many initialization records. The count is a consistency check, not
+/// proof: the models LiteRT-LM runs here log no signature count to compare
+/// it with. No generation request is observed.
+Map<String, dynamic> _inspectLiteRtOpenCl(
+  int expectedLoads,
+  String log,
+  Map<String, dynamic> result,
+  Map<String, dynamic> Function(String, [Map<String, dynamic>]) unverified,
+) {
+  final lowered = log.toLowerCase();
+  final failures = [
+    for (final marker in liteRtGpuFailureMarkers)
+      if (lowered.contains(marker.toLowerCase())) marker,
+  ];
+  final device = RegExp(
+    r'OpenCL device: (name=([^,]+), vendor=([^,]+), type=([A-Z_]+))$',
+  );
+  final kernel = RegExp(
+    r'Total \d+ external tensors are used for delegate inputs and outputs',
+  );
+  final initialized = RegExp(
+    r'Initializing OpenCL-based API from (?:serialized data|graph)\.$',
+  );
+  const webGpu = ['Selected adapter:', 'Created a WebGPU environment.'];
+
+  final devices = <RegExpMatch>[];
+  final kernels = <int>[];
+  final initializations = <int>[];
+  var deviceMentions = 0;
+  var beforeFirstLoad = 0;
+  var unusable = 0;
+  for (final line in const LineSplitter().convert(log)) {
+    final tag = _logcatTag.firstMatch(line)?[1];
+    final names = line.contains('OpenCL device:');
+    final delegates = kernel.allMatches(line).length;
+    final starts = line.contains('Initializing OpenCL-based API') ? 1 : 0;
+    if (names) deviceMentions++;
+    if ((names && tag != 'litert') ||
+        (delegates + starts > 0 && tag != 'native')) {
+      unusable++;
+      continue;
+    }
+    if (names) {
+      final match = device.firstMatch(line);
+      if (match == null) {
+        unusable++;
+        continue;
+      }
+      devices.add(match);
+      kernels.add(0);
+      initializations.add(0);
+    }
+    if (starts > 0 && !initialized.hasMatch(line)) unusable++;
+    if (devices.isEmpty) {
+      beforeFirstLoad += delegates + starts;
+    } else {
+      kernels.last += delegates;
+      initializations.last += starts;
+    }
+  }
+  final identities = {for (final match in devices) match[1]!};
+  final details = <String, dynamic>{
+    'expected_loads': expectedLoads,
+    'gpu_api': 'OpenCL',
+    'device': identities.length == 1 ? identities.single : null,
+    'device_records': deviceMentions,
+    'delegates_per_load': kernels.toSet().length == 1 ? kernels.first : null,
+    'delegate_records': kernel.allMatches(log).length,
+    'failure_markers': failures,
+  };
+  if (failures.isNotEmpty) {
+    return unverified(
+      'native log reports a GPU delegate failure or CPU fallback',
+      details,
+    );
+  }
+  if (webGpu.any(log.contains)) {
+    return unverified(
+      'WebGPU records have no source-qualified shape at this LiteRT-LM tag',
+      details,
+    );
+  }
+  if (unusable != 0) {
+    return unverified(
+      'GPU delegate records are malformed or were not logged under the '
+      'native runtime tags',
+      details,
+    );
+  }
+  if (deviceMentions != expectedLoads ||
+      devices.length != expectedLoads ||
+      identities.length != 1) {
+    return unverified(
+      'OpenCL device record is missing, repeated or inconsistent across loads',
+      details,
+    );
+  }
+  final selected = devices.first;
+  final identity = '${selected[2]} ${selected[3]}';
+  if (selected[4] != 'GPU' ||
+      !_hardwareVendor.hasMatch(identity) ||
+      _softwareRenderer.hasMatch(identity) ||
+      _softwareDevice.hasMatch(identity)) {
+    return unverified(
+      'OpenCL device is not a recognized hardware GPU',
+      details,
+    );
+  }
+  final perLoad = kernels.first;
+  if (beforeFirstLoad != 0 ||
+      perLoad < 1 ||
+      kernels.any((count) => count != perLoad) ||
+      initializations.any((count) => count != perLoad)) {
+    return unverified(
+      'OpenCL delegate initialization records are incomplete or contradictory',
+      details,
+    );
+  }
+  return {
+    ...result,
+    'verified': true,
+    'reason':
+        'matching runtime diagnostics and a hardware OpenCL GPU delegate '
+        'initialized $perLoad times for each of all $expectedLoads loads; '
+        'per-request execution and embedding-model placement are unobserved',
     'placement': 'gpu_delegate_initialized_per_load_execution_unobserved',
     ...details,
   };

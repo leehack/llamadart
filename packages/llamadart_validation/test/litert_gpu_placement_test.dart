@@ -20,6 +20,19 @@ const _embedder = 'Loaded: num_subgraphs=1, num_signatures=1';
 const _adapterReason =
     'WebGPU adapter selection is missing, repeated or inconsistent across '
     'loads';
+const _clMali = 'name=Mali-G715 r0p0, vendor=ARM, type=GPU';
+const _clAdreno = 'name=QUALCOMM Adreno(TM) 750, vendor=QUALCOMM, type=GPU';
+const _clDevice = 'OpenCL device: ';
+const _clInitialized = 'Initializing OpenCL-based API from serialized data.';
+const _clDeviceReason =
+    'OpenCL device record is missing, repeated or inconsistent across loads';
+const _clHardwareReason = 'OpenCL device is not a recognized hardware GPU';
+const _clRecordsReason =
+    'OpenCL delegate initialization records are incomplete or contradictory';
+const _clWebGpuReason =
+    'WebGPU records have no source-qualified shape at this LiteRT-LM tag';
+const _failureReason =
+    'native log reports a GPU delegate failure or CPU fallback';
 const _recordsReason =
     'WebGPU environment or delegate initialization records are incomplete or '
     'contradictory';
@@ -696,6 +709,413 @@ void main() {
       );
       rejects('');
       rejects('GPU success');
+    });
+  });
+
+  group('LiteRT OpenCL delegate evidence', () {
+    final pixelClJournal = _read(
+      'pixel9pro-chat-litert-gpu-0.20.1-1.events.jsonl',
+    );
+    final pixelCl = _bound(
+      _read('pixel9pro-chat-litert-gpu-0.20.1-1.logcat.txt'),
+    );
+    final galaxyClJournal = _read(
+      'galaxys24-chat-litert-gpu-0.20.1-1.events.jsonl',
+    );
+    final galaxyCl = _bound(
+      _read('galaxys24-chat-litert-gpu-0.20.1-1.logcat.txt'),
+    );
+    final controlJournal = _read(
+      'pixel9pro-chat-litert-gpu-0.20.1.events.jsonl',
+    );
+    final control = _bound(
+      _read('pixel9pro-chat-litert-gpu-0.20.1.logcat.txt'),
+    );
+
+    Map<String, dynamic> clManifest([String? journal]) =>
+        events(journal ?? pixelClJournal).first;
+    List<Map<String, dynamic>> clCases([String? journal]) => events(
+      journal ?? pixelClJournal,
+    ).where((event) => event['type'] == 'case').toList();
+    Map<String, dynamic> inspectCl(
+      String log, {
+      Map<String, dynamic>? of,
+      List<Map<String, dynamic>>? records,
+    }) => inspectPlacement(of ?? clManifest(), records ?? clCases(), log);
+    void rejectsCl(String log, {required String because, String? reason}) {
+      final placement = inspectCl(log);
+      expect(placement['verified'], isFalse, reason: reason ?? '$placement');
+      expect(placement['placement'], 'unverified', reason: reason);
+      expect(placement['reason'], because, reason: reason);
+    }
+
+    String linesWhere(String text, bool Function(String line) keep) =>
+        const LineSplitter()
+            .convert(text)
+            .where(keep)
+            .map((line) => '$line\n')
+            .join();
+
+    test('the captures are real v0.20.1-1 runs with a record per load', () {
+      expect(
+        clManifest()['environment'],
+        containsPair('litert_tag', '0.20.1-1'),
+      );
+      expect(
+        clManifest(galaxyClJournal)['environment'],
+        containsPair('litert_tag', '0.20.1-1'),
+      );
+      expect(RegExp(_clDevice).allMatches(pixelCl), hasLength(3));
+      expect(RegExp(_clDevice).allMatches(galaxyCl), hasLength(3));
+      expect(RegExp(_clMali).allMatches(pixelCl), hasLength(3));
+      expect(
+        RegExp(RegExp.escape(_clAdreno)).allMatches(galaxyCl),
+        hasLength(3),
+      );
+    });
+
+    for (final (name, journal, log, device) in [
+      ('Pixel 9 Pro Mali', pixelClJournal, pixelCl, _clMali),
+      ('Galaxy S24 Adreno', galaxyClJournal, galaxyCl, _clAdreno),
+    ]) {
+      test('$name device log verifies a delegate for every load', () {
+        final placement = inspectPlacement(
+          clManifest(journal),
+          clCases(journal),
+          log,
+        );
+        expect(placement, {
+          'required': true,
+          'verified': true,
+          'reason': contains('per-request execution and embedding-model'),
+          'log_sha256': matches(r'^[a-f0-9]{64}$'),
+          'placement': _label,
+          'expected_loads': 3,
+          'gpu_api': 'OpenCL',
+          'device': device,
+          'device_records': 3,
+          'delegates_per_load': 2,
+          'delegate_records': 6,
+          'failure_markers': isEmpty,
+        });
+
+        final report = ValidationReport.parse(journal, nativeLog: log);
+        expect(report.qualified, isTrue);
+        expect(report.qualificationGaps, isEmpty);
+        expect(report.toHtml(), contains('per-request execution unobserved'));
+
+        final without = ValidationReport.parse(journal);
+        expect(without.qualified, isFalse);
+        expect(without.qualificationGaps, ['accelerator_evidence_missing']);
+      });
+    }
+
+    test('the previous tag logs no device and stays unqualified', () {
+      expect(control, isNot(contains(_clDevice)));
+      expect(control, contains('Created OpenCL device'));
+      final placement = inspectCl(control, of: clManifest(controlJournal));
+      expect(placement['verified'], isFalse);
+      expect(
+        placement['reason'],
+        'LiteRT-LM tag is not source-qualified for GPU-only delegation',
+      );
+      for (final tag in ['0.20.1', '0.20.1-2', '0.20.0', '0.20.1-', null]) {
+        final of = {
+          ...clManifest(),
+          'environment': {
+            ...clManifest()['environment'] as Map,
+            'litert_tag': tag,
+          },
+        };
+        final tagged = inspectCl(pixelCl, of: of);
+        expect(tagged['verified'], isFalse, reason: '$tag');
+        expect(
+          tagged['reason'],
+          'LiteRT-LM tag is not source-qualified for GPU-only delegation',
+          reason: '$tag',
+        );
+      }
+    });
+
+    test('a device name with a revision suffix is a hardware GPU', () {
+      expect(pixelCl, contains('Mali-G715 r0p0'));
+      expect(inspectCl(pixelCl)['device'], _clMali);
+      expect(inspectCl(pixelCl)['verified'], isTrue);
+      const neighbours = [
+        'name=Immortalis-G720 r1p0, vendor=ARM, type=GPU',
+        'name=Xclipse 940, vendor=Samsung, type=GPU',
+        'name=NVIDIA GeForce RTX 4090, vendor=NVIDIA Corporation, type=GPU',
+      ];
+      for (final device in neighbours) {
+        final swapped = pixelCl.replaceAll(_clMali, device);
+        expect(inspectCl(swapped)['verified'], isTrue, reason: device);
+      }
+    });
+
+    test('only a GPU-typed hardware OpenCL device qualifies', () {
+      String device(String identity) => pixelCl.replaceAll(_clMali, identity);
+      for (final identity in [
+        'name=Mali-G715 r0p0, vendor=ARM, type=CPU',
+        'name=Mali-G715 r0p0, vendor=ARM, type=ACCELERATOR',
+        'name=Mali-G715 r0p0, vendor=ARM, type=CUSTOM',
+        'name=Mali-G715 r0p0, vendor=ARM, type=OTHER',
+        'name=cpu-haswell-Intel(R) Core(TM) i7, vendor=GenuineIntel, type=GPU',
+        'name=pthread-AMD EPYC 7B13, vendor=AuthenticAMD, type=CPU',
+        'name=pocl, vendor=The pocl project, type=GPU',
+        'name=Generic Accelerator, vendor=Acme Silicon, type=GPU',
+        'name=Mali-G715 r0p0, vendor=virtual, type=GPU',
+        'name=SwiftShader Device, vendor=Google, type=GPU',
+        'name=llvmpipe (LLVM 17.0.6), vendor=Mesa, type=GPU',
+        'name=Adreno software renderer, vendor=Qualcomm, type=GPU',
+        'name=Mali CPU fallback, vendor=ARM, type=GPU',
+      ]) {
+        expect(RegExp(_clDevice).allMatches(device(identity)), hasLength(3));
+        rejectsCl(
+          device(identity),
+          reason: identity,
+          because: _clHardwareReason,
+        );
+      }
+      for (final malformed in [
+        '$_clMali, extra=1',
+        'name=Mali-G715 r0p0 vendor=ARM type=GPU',
+        'name=, vendor=ARM, type=GPU',
+        'name=Mali-G715 r0p0, vendor=ARM, type=gpu',
+        'name=Mali-G715 r0p0, type=GPU, vendor=ARM',
+        'name=Mali-G715 r0p0, vendor=ARM, type=',
+      ]) {
+        final placement = inspectCl(device(malformed));
+        expect(placement['verified'], isFalse, reason: malformed);
+      }
+    });
+
+    test('every load needs one device record naming the same device', () {
+      for (var load = 0; load < 3; load++) {
+        rejectsCl(
+          _withoutLine(pixelCl, _clDevice, index: load),
+          reason: 'load $load has no device record',
+          because: _clDeviceReason,
+        );
+        final mixed = inspectCl(_replaceNth(pixelCl, _clMali, _clAdreno, load));
+        expect(mixed['verified'], isFalse, reason: 'load $load');
+        expect(mixed['reason'], _clDeviceReason);
+        expect(mixed['device'], isNull);
+        expect(mixed['device_records'], 3);
+      }
+      rejectsCl(
+        '$pixelCl${_record('litert', '$_clDevice$_clMali')}',
+        reason: 'a fourth device record',
+        because: _clDeviceReason,
+      );
+      rejectsCl(
+        '$pixelCl$pixelCl',
+        reason: 'six loads for three load cases',
+        because: _clDeviceReason,
+      );
+      rejectsCl(
+        '$pixelCl${_record('litert', '${_clDevice}name=Mali-G715')}',
+        reason: 'a fourth, unparsed device record',
+        because: _tagReason,
+      );
+    });
+
+    test('device records count only under the litert tag', () {
+      final lines = const LineSplitter().convert(pixelCl);
+      final hits = [
+        for (var i = 0; i < lines.length; i++)
+          if (lines[i].contains(_clDevice)) i,
+      ];
+      expect(hits, hasLength(3));
+      for (final tag in ['flutter', 'native', 'tflite', 'litert2']) {
+        for (final hit in hits) {
+          final edited = [...lines];
+          edited[hit] = lines[hit].replaceFirst(
+            ' I litert  : ',
+            ' I ${tag.padRight(8)}: ',
+          );
+          expect(edited[hit], isNot(lines[hit]));
+          rejectsCl(
+            edited.map((line) => '$line\n').join(),
+            reason: 'device record under $tag',
+            because: _tagReason,
+          );
+        }
+      }
+      final bare = [...lines];
+      bare[hits.first] = lines[hits.first].substring(
+        lines[hits.first].indexOf(_clDevice),
+      );
+      rejectsCl(
+        bare.map((line) => '$line\n').join(),
+        reason: 'no device-log prefix',
+        because: _tagReason,
+      );
+    });
+
+    test('every load needs matching delegate and initialization records', () {
+      const kernel = _kernel;
+      for (var record = 0; record < 6; record++) {
+        final withoutKernel = inspectCl(
+          _withoutLine(pixelCl, kernel, index: record),
+        );
+        expect(withoutKernel['verified'], isFalse, reason: 'kernel $record');
+        expect(withoutKernel['reason'], _clRecordsReason);
+        expect(withoutKernel['delegate_records'], 5);
+        rejectsCl(
+          _withoutLine(pixelCl, _clInitialized, index: record),
+          reason: 'initialization $record',
+          because: _clRecordsReason,
+        );
+      }
+      final extra = _record('native', 'Total 31 $kernel');
+      rejectsCl(
+        '$pixelCl$extra',
+        reason: 'a third kernel in the last load',
+        because: _clRecordsReason,
+      );
+      rejectsCl(
+        '$extra$pixelCl',
+        reason: 'a kernel before the first load',
+        because: _clRecordsReason,
+      );
+      rejectsCl(
+        '${_record('native', _clInitialized)}$pixelCl',
+        reason: 'an initialization before the first load',
+        because: _clRecordsReason,
+      );
+
+      final lines = const LineSplitter().convert(pixelCl);
+      final first = lines.indexWhere((line) => line.contains(kernel));
+      final moved = lines.removeAt(first);
+      lines.add(moved);
+      final uneven = lines.map((line) => '$line\n').join();
+      expect(RegExp(kernel).allMatches(uneven), hasLength(6));
+      rejectsCl(uneven, reason: 'uneven kernels', because: _clRecordsReason);
+
+      rejectsCl(
+        linesWhere(
+          pixelCl,
+          (line) => !line.contains(kernel) && !line.contains(_clInitialized),
+        ),
+        reason: 'no delegate at all',
+        because: _clRecordsReason,
+      );
+    });
+
+    test('delegate records count only under the native tag', () {
+      for (final text in [_kernel, _clInitialized]) {
+        final lines = const LineSplitter().convert(pixelCl);
+        final hits = [
+          for (var i = 0; i < lines.length; i++)
+            if (lines[i].contains(text)) i,
+        ];
+        expect(hits, hasLength(6));
+        for (final tag in ['flutter', 'litert', 'tflite', 'native2']) {
+          for (final hit in hits) {
+            final edited = [...lines];
+            edited[hit] = lines[hit].replaceFirst(
+              ' I native  : ',
+              ' I ${tag.padRight(8)}: ',
+            );
+            expect(edited[hit], isNot(lines[hit]));
+            rejectsCl(
+              edited.map((line) => '$line\n').join(),
+              reason: '$text under $tag',
+              because: _tagReason,
+            );
+          }
+        }
+      }
+      rejectsCl(
+        pixelCl.replaceAll(
+          'Initializing OpenCL-based API from serialized data.',
+          'Initializing OpenCL-based API from nothing.',
+        ),
+        because: _tagReason,
+      );
+    });
+
+    test('WebGPU and failure records leave the run unverified', () {
+      rejectsCl(
+        '$pixelCl${_record('native', 'Selected adapter: $_mali')}',
+        reason: 'an adapter selection',
+        because: _clWebGpuReason,
+      );
+      rejectsCl(
+        '$pixelCl${_record('litert', _created)}',
+        reason: 'a WebGPU environment',
+        because: _clWebGpuReason,
+      );
+      for (final marker in [
+        'GPU accelerator could not be loaded and registered',
+        'Some ops are not accelerated. Add kLiteRtHwAcceleratorCpu',
+        'Failed to modify graph with delegate',
+        'Falling back to CPU',
+        'Delegate kernel initialization failed',
+        'Failed to get or create delegate OpenCL environment',
+        'OpenCL is not supported on this platform',
+        'delegate kernel initialization failed',
+      ]) {
+        final placement = inspectCl('${pixelCl}E native : $marker\n');
+        expect(placement['verified'], isFalse, reason: marker);
+        expect(placement['reason'], _failureReason, reason: marker);
+        expect(placement['failure_markers'], hasLength(1), reason: marker);
+        rejectsCl(
+          '${_record('flutter', marker)}$pixelCl',
+          reason: 'under flutter: $marker',
+          because: _failureReason,
+        );
+      }
+    });
+
+    test('load cases must each pass once reporting the GPU backend', () {
+      for (final id in ['C01.load', 'C09.reload', 'C12.recovery']) {
+        for (final edit in [
+          (List<Map<String, dynamic>> records, Map<String, dynamic> load) =>
+              (load['diagnostics'] as Map)['backend_name'] = 'LiteRT-LM cpu',
+          (List<Map<String, dynamic>> records, Map<String, dynamic> load) =>
+              load['status'] = 'FAIL',
+          (List<Map<String, dynamic>> records, Map<String, dynamic> load) =>
+              records.remove(load),
+        ]) {
+          final records = clCases();
+          edit(records, records.singleWhere((r) => r['case_id'] == id));
+          final placement = inspectCl(pixelCl, records: records);
+          expect(placement['verified'], isFalse, reason: id);
+          expect(
+            placement['reason'],
+            'expected load cases did not each pass once reporting the GPU '
+            'backend',
+          );
+        }
+      }
+    });
+
+    test('only an Android native journal can verify', () {
+      Map<String, dynamic> on(Map<String, dynamic> environment) => {
+        ...clManifest(),
+        'environment': {...clManifest()['environment'] as Map, ...environment},
+      };
+      for (final environment in [
+        {'platform': 'ios'},
+        {'platform': 'macos'},
+        {'platform': 'linux'},
+        {'platform': 'web'},
+        {'web': true},
+        {'web': null},
+        {'platform': null},
+      ]) {
+        final placement = inspectCl(pixelCl, of: on(environment));
+        expect(placement['verified'], isFalse, reason: '$environment');
+        expect(placement['reason'], contains('only for Android'));
+      }
+    });
+
+    test('the WebGPU shape does not accept the OpenCL records', () {
+      final placement = inspect(pixelCl);
+      expect(placement['verified'], isFalse);
+      expect(placement['reason'], _adapterReason);
+      expect(inspect(pixel)['verified'], isTrue);
     });
   });
 }
