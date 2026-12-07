@@ -310,8 +310,8 @@ throws `LlamaImageGenerationException` before a task starts. An adapter that
 applies no tensor to the model fails the task with `LlamaImageLoraException`,
 whose `loraId` names it when the runtime does; the model stays loaded. One
 that matches only some weights, as an adapter for another SD family can, is
-applied. With adapters, `ModelLoadOptions.sha256` cannot be set. Run `example/basic_app/bin/image_lora.dart` with local
-files.
+applied. With adapters, `ModelLoadOptions.sha256` cannot be set.
+Run `example/basic_app/bin/image_lora.dart` with local files.
 
 ## Hires fix
 

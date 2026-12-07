@@ -4,9 +4,10 @@ import 'image_generation_request.dart';
 /// A diffusion LoRA adapter that an image model loads with, named by [id].
 ///
 /// List adapters in `ImageGenerationModel.loras`; a
-/// [LoraImageGenerationRequest] picks them by [id] with an [ImageLoraWeight]. `ImageGenerationEngine.load` resolves
-/// [source] like the model's own files (downloads included) and checks from
-/// its header that it is a LoRA, before any image is generated.
+/// [LoraImageGenerationRequest] picks them by [id] with an [ImageLoraWeight].
+/// `ImageGenerationEngine.load` resolves [source] like the model's own files
+/// (downloads included) and checks from its header that it is a LoRA, before
+/// any image is generated.
 ///
 /// Only the bounded recipe `ImageGenerationModel.loras` describes is
 /// supported.

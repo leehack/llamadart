@@ -463,6 +463,9 @@ class ImageGenerationEngine
   ///   plus an original-layout SD 1.x ControlNet and no other component), and
   ///   when the loaded runtime does not report the ControlNet or an SD 1.x
   ///   model.
+  /// - [LlamaUnsupportedException], [LlamaImageGenerationException], or
+  ///   [LlamaModelException] for LoRA adapter load refusals. See
+  ///   [ImageGenerationModel.loras] for the supported recipe.
   /// - [LlamaUnsupportedException] for FP8 GGUF/Safetensors weights on
   ///   Metal (including automatic Metal selection) when the runtime is older
   ///   than stable-diffusion-native v0.3.0-1; v0.3.0-1 and newer load them as
@@ -1239,7 +1242,6 @@ class ImageGenerationEngine
     await _session.dispose();
   }
 
-  /// [request] with the fallbacks applied, after checking that it can run.
   /// The adapters [request] names, in the model's order, with their files.
   List<ImageGenerationSessionLora> _resolveLoras(
     ImageGenerationRequest request,
@@ -1277,6 +1279,7 @@ class ImageGenerationEngine
     ];
   }
 
+  /// [request] with the fallbacks applied, after checking that it can run.
   ImageGenerationRequest _resolve(ImageGenerationRequest request) {
     if (_disposal != null) {
       throw LlamaStateException('The ImageGenerationEngine is disposed.');
