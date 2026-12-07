@@ -880,7 +880,10 @@ dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
 - **Verdict.** `remote-summary.json` is `qualified` only when the session
   result is `PASSED`, the shared report validates the collected journal and
   provenance, and cleanup is verified; the provider result alone never
-  qualifies a run. A staged model (`--model`) is not carried by DDP plans yet.
+  qualifies a run. A staged Android model (`--model`, see
+  [private model staging](#private-model-staging-for-android-instrumentation))
+  is uploaded to `gs://ddp-<run-id>/inputs/` and pushed with
+  `--other-files-to-push`; iOS plans do not carry one yet.
 
 ## Firebase setup, submission and collection
 
@@ -918,10 +921,12 @@ not enable billing or create a custom result bucket.
 
 ### Private model staging for Android instrumentation
 
-Use `--model` on an Android LiteRT chat validation bundle to supply a local
-copy of the profile's locked model. Keep the bundle under an ignored local
-directory. The bundle includes a separate model file with its SHA-256 and
-size in the inventory. Both APKs remain model-free.
+Use `--model` on an Android LiteRT chat validation bundle, or a GGUF chat
+bundle with a CPU or Vulkan backend and no projector, to supply a local copy of
+the profile's locked model. Keep the bundle under an ignored local directory.
+The bundle includes a separate model file (`staged-model.litertlm` or
+`staged-model.gguf`) with its SHA-256 and size in the inventory. Both APKs
+remain model-free.
 
 ```sh
 dart run tool/testing/validation.dart build --target android \
@@ -929,10 +934,13 @@ dart run tool/testing/validation.dart build --target android \
   --out .dart_tool/validation/bundles/android-gemma4-staged
 ```
 
-Create the `firebase-android` plan with the staged bundle and the usual quota
-and budget receipts. The adapter sends the verified model as a Test Lab
-`--other-files` upload via the project's default results bucket. That bucket
-retains the uploaded model according to its retention policy. The device needs
+Create the `firebase-android` or `ddp-android` plan with the staged bundle and
+the usual quota and budget receipts. The Firebase adapter sends the verified
+model as a Test Lab `--other-files` upload via the project's default results
+bucket, which retains it according to its retention policy. The DDP adapter
+uploads it to the run's own `ddp-<run-id>` bucket (deleted by cleanup) and
+pushes it with `--other-files-to-push`; set a 25-minute plan timeout, because
+the app-private copy of a 2.6–3 GB model takes minutes. The device needs
 space for the shell transfer and an app-private copy, plus APKs and runtime
 cache. For Gemma 4 E2B the two model copies require about 5.2 GB.
 
@@ -942,8 +950,9 @@ the compiled profile before passing the original model filename to inference.
 Missing or altered staged bytes fail preparation. The journal records
 `preparation.source: android_staged`, which the collector requires for the
 staged plan. To test a local install, pass the same staging arguments as the
-adapter and push the file to `/data/local/tmp/llamadart-validation-model.litertlm`
-before starting instrumentation. The interactive APK and bundles built without
+adapter and push the file to
+`/data/local/tmp/llamadart-validation-model.litertlm` (or `.gguf`) before
+starting instrumentation. The interactive APK and bundles built without
 `--model` use the locked download path. NPU bundles use their own kit flow.
 
 ### Explicit Blaze runs

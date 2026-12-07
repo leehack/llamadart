@@ -44,13 +44,14 @@ public class MainActivityTest {
         String sha256 = arguments.getString("validationStageModelSha256");
         String bytes = arguments.getString("validationStageModelBytes");
         if (name == null && sha256 == null && bytes == null) return;
-        if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,118}\\.litertlm")
+        if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,118}\\.(litertlm|gguf)")
                 || sha256 == null || !sha256.matches("[a-f0-9]{64}")
                 || bytes == null || !bytes.matches("[1-9][0-9]{0,17}")
                 || "true".equals(arguments.getString("stageModel"))) {
             throw new IOException("Invalid validation model staging arguments");
         }
         long expectedBytes = Long.parseLong(bytes);
+        String extension = name.substring(name.lastIndexOf('.') + 1);
         File files = instrumentation.getTargetContext().getFilesDir();
         File directory = new File(files, "validation/models/" + sha256 + "/" + Process.myPid());
         if (!directory.mkdirs()) {
@@ -63,7 +64,7 @@ public class MainActivityTest {
             // The shell owns files pushed under /data/local/tmp, and Android
             // may purge large models written to the app's cache.
             ParcelFileDescriptor descriptor = instrumentation.getUiAutomation()
-                .executeShellCommand("cat /data/local/tmp/llamadart-validation-model.litertlm");
+                .executeShellCommand("cat /data/local/tmp/llamadart-validation-model." + extension);
             long total = 0;
             try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
                  FileOutputStream output = new FileOutputStream(temporary)) {

@@ -17,6 +17,21 @@ import 'npu.dart';
 import 'runtime_bundle.dart';
 
 const androidStagedModelPayload = 'staged-model.litertlm';
+const androidStagedGgufPayload = 'staged-model.gguf';
+const androidStagedModelPayloads = [
+  androidStagedModelPayload,
+  androidStagedGgufPayload,
+];
+
+/// The shell-owned path instrumentation reads the pushed payload from.
+String androidStagedModelDevicePath(String payload) =>
+    '/data/local/tmp/llamadart-validation-model.${payload.split('.').last}';
+
+/// The bundle payload for a locked model, chosen by its file extension.
+String androidStagedModelPayloadFor(Map<dynamic, dynamic> model) =>
+    (model['filename'] as String).endsWith('.gguf')
+    ? androidStagedGgufPayload
+    : androidStagedModelPayload;
 
 bool _stagesPrivateNpuModel(Map profile) =>
     profile['backend'] == 'npu' &&
@@ -24,21 +39,29 @@ bool _stagesPrivateNpuModel(Map profile) =>
 
 Map<String, dynamic> _androidStagedModelLock(Map<String, dynamic> profile) {
   final model = profile['model'];
-  if (profile['runtime'] != 'litert' ||
-      (!const ['cpu', 'gpu', 'auto'].contains(profile['backend']) &&
-          !_stagesPrivateNpuModel(profile)) ||
+  final litert =
+      profile['runtime'] == 'litert' &&
+      (const ['cpu', 'gpu', 'auto'].contains(profile['backend']) ||
+          _stagesPrivateNpuModel(profile));
+  final gguf =
+      profile['runtime'] == 'gguf' &&
+      const ['cpu', 'vulkan'].contains(profile['backend']) &&
+      !profile.containsKey('projector');
+  if (!(litert || gguf) ||
       model is! Map<String, dynamic> ||
       model['kind'] != 'chat' ||
       model['filename'] is! String ||
       !RegExp(
-        r'^[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.litertlm$',
+        litert
+            ? r'^[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.litertlm$'
+            : r'^[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.gguf$',
       ).hasMatch(model['filename'] as String) ||
       model['sha256'] is! String ||
       !RegExp(r'^[0-9a-f]{64}$').hasMatch(model['sha256'] as String) ||
       model['bytes'] is! int ||
       (model['bytes'] as int) <= 0) {
     throw StateError(
-      'Android staged models require a locked LiteRT chat profile',
+      'Android staged models require a locked LiteRT or GGUF chat profile',
     );
   }
   return model;
@@ -56,7 +79,7 @@ Future<void> _stageAndroidModel(
     }
     await destination.create(recursive: true);
     final copy = await input.copy(
-      p.join(destination.path, androidStagedModelPayload),
+      p.join(destination.path, androidStagedModelPayloadFor(lock)),
     );
     if (await copy.length() != lock['bytes'] ||
         (await sha256.bind(copy.openRead()).first).toString() !=
@@ -75,22 +98,27 @@ void _requireAndroidStagedModel(
   Map<String, dynamic> manifest,
   Map<String, dynamic> files,
 ) {
-  if (manifest.containsKey('android_staged_model') ||
-      files.containsKey(androidStagedModelPayload)) {
-    final model = files[androidStagedModelPayload];
+  final payloads = androidStagedModelPayloads
+      .where(files.containsKey)
+      .toList(growable: false);
+  if (manifest.containsKey('android_staged_model') || payloads.isNotEmpty) {
     if (manifest['target'] != 'android' ||
         manifest['android_staged_model'] != true ||
-        model is! Map ||
+        payloads.length != 1 ||
+        files[payloads.single] is! Map ||
         !files.containsKey('profile.json')) {
       throw StateError('Invalid Android staged model bundle');
     }
+    final model = files[payloads.single] as Map;
     final profile =
         jsonDecode(
               File(p.join(directory.path, 'profile.json')).readAsStringSync(),
             )
             as Map<String, dynamic>;
     final lock = _androidStagedModelLock(profile);
-    if (model['bytes'] != lock['bytes'] || model['sha256'] != lock['sha256']) {
+    if (payloads.single != androidStagedModelPayloadFor(lock) ||
+        model['bytes'] != lock['bytes'] ||
+        model['sha256'] != lock['sha256']) {
       throw StateError(
         'Android staged model inventory disagrees with the profile lock',
       );
