@@ -127,6 +127,15 @@ whose template selects a supported JSON tool format (generic JSON fallback,
 Hermes or Mistral Nemo JSON). Unsupported formats and runtimes fail explicitly;
 see the [schema subset](https://llamadart.leehack.com/docs/guides/tool-calling#import-a-json-schema).
 
+For fill-in-the-middle code completion on a native CPU FIM GGUF, run
+`dart run bin/llamadart_infill_example.dart /path/to/fim-model.gguf`; see
+[infill](https://llamadart.leehack.com/docs/guides/generation-and-streaming#fill-in-the-middle-infill).
+
+For native LiteRT-LM JSON Schema output with an existing Qwen3 or Gemma 4
+`.litertlm` bundle on macOS arm64, run
+`dart run bin/llamadart_litert_json_example.dart /path/to/model.litertlm`; see
+[structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output).
+
 Tool results are text or JSON here. A tool's images and audio go in
 `LlamaToolResultContent.content` or a handler's `LlamaToolOutput` when
 `LlamaEngineCapabilities.toolResultMedia` reports the modality. Native llama.cpp
