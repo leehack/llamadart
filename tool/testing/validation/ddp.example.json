@@ -1,0 +1,17 @@
+{
+  "account": "your-account@example.com",
+  "project": "your-device-run-project",
+  "settings": {
+    "device": "REPLACE_FROM_gcloud_alpha_device-run_devices_list",
+    "test_timeout_minutes": 10,
+    "usd_per_minute": 0.083,
+    "budget": {
+      "verified_at": "REPLACE_WITH_CURRENT_UTC_TIME",
+      "window_start": "REPLACE_WITH_FIXED_AUTHORIZED_WINDOW_START",
+      "expires_at": "REPLACE_WITH_AUTHORIZED_END_WITHIN_24_HOURS",
+      "maximum_run_usd": 0,
+      "maximum_total_usd": 0,
+      "evidence": "REPLACE_WITH_AUTHORIZATION_AND_PER_MINUTE_RATE_SOURCE"
+    }
+  }
+}
