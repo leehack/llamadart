@@ -2238,6 +2238,130 @@ The `litert-asr` memory growth is tracked in
 `validation-voice-round-trip` scenario timed out downloading its chat model;
 the same `validation.dart voice` command with the cached Gemma 4 file passed.
 
+## Windows x64 NVIDIA L4 matrix (#2869, 2026-12-07)
+
+Commit `e7aa02581ed4` (`origin/main`, #2928), `llamadart-native` `v1.1.1-1`,
+LiteRT-LM `0.20.1-1`, Dart 3.13.1. Bundle: the
+`validation-desktop-Windows-X64-e7aa02581ed4…` artifact of the `Validation
+bundles` run [47861573072](https://github.com/leehack/llamadart/actions/runs/47861573072),
+`bundle.tar.gz` SHA-256
+`a375696e45e61ba443627fa6c24f12a1909f7627cb9c46178a817d7c334aaec3`. The
+bundle ships `cudart64_12.dll`, `cublas64_12.dll` and `cublaslt64_12.dll`, so
+the VM needs no CUDA toolkit and the `tiny-gguf-cuda` negative control does not
+apply on Windows.
+
+VM: `g2-standard-8` with one `nvidia-l4` in `us-central1-b`, Windows Server
+2022 Datacenter build 20348, 150 GB `pd-balanced`,
+`--maintenance-policy=TERMINATE --max-run-duration=5h
+--instance-termination-action=DELETE`, 2.45 h, about $3.3 at list price. The
+instance, its disk and the temporary SSH firewall rule were deleted and the
+instance, disk, address, image and snapshot lists re-read empty. Driver:
+NVIDIA GRID/vGPU 21.1 `621.40` (`nvidia-smi`: `NVIDIA L4`, WDDM; `dxdiag`:
+card `NVIDIA L4`, DDI 12, feature level 12_2). The project has no
+`NVIDIA_L4_VWS_GPUS` quota, so the plain `nvidia-l4` accelerator is used.
+
+Result: 15 of 18 profiles qualified (12 of 12 GGUF, 3 of 3 LiteRT CPU). Each
+GGUF GPU row logs `offloaded N/N layers`, a positive `CUDA0` or `Vulkan0`
+compute buffer on every load and `NVIDIA L4`, and verifies placement.
+
+| Profile | CPU | CUDA | Vulkan | Cases |
+| --- | --- | --- | --- | --- |
+| `tiny-gguf` | qualified | qualified (7/7 layers) | qualified (7/7) | 15 PASS each |
+| `chat-gguf` | qualified | qualified (25/25) | qualified (25/25) | 20 PASS each |
+| `decision-gguf` | qualified | qualified (29/29) | qualified (29/29) | 8 PASS each |
+| `gemma4-gguf` | qualified | qualified (36/36) | qualified (36/36) | 20 PASS each |
+
+| Profile | Backend | Result |
+| --- | --- | --- |
+| `chat-litert-cpu`, `qwen35-litert-cpu`, `gemma4-litert-cpu` | CPU | 17/17 PASS, qualified |
+| `chat-litert-gpu`, `gemma4-litert-gpu` | GPU (Direct3D 12) | 17/17 PASS, **not qualified**: `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)) |
+| `qwen35-litert-gpu` | GPU (Direct3D 12) | 17/17 PASS, **not qualified**: `accelerator_evidence_missing` and `journal_or_lifecycle_incomplete` (engine cleanup timeout, [#2942](https://github.com/leehack/llamadart/issues/2942)) |
+
+Speech, functional only: `stt` passed on CPU, CUDA and Vulkan; `tts` passed on
+CPU and CUDA; `tts --backend vulkan` failed `leak_slope_bound` once (14.1 MB
+per cycle against 7.34) and passed two reruns ([#2943](https://github.com/leehack/llamadart/issues/2943));
+`litert-asr` passed on CPU.
+
+Findings: a second process failing to map a cold LiteRT-LM weight cache
+([#2940](https://github.com/leehack/llamadart/issues/2940)) and
+`run-remote.ps1` reporting success for unqualified profiles
+([#2941](https://github.com/leehack/llamadart/issues/2941)); the verdicts
+above come from `results.json`, not exit codes. The other two are linked in
+the rows above.
+
+### Windows L4 bootstrap
+
+1. Create the instance with metadata `enable-windows-ssh=TRUE` and
+   `sysprep-specialize-script-cmd=googet -noconfirm=true install
+   google-compute-engine-ssh`, plus a `windows-startup-script-ps1` that
+   downloads and installs the driver. Open tcp:22 from the operator address
+   only, and delete the rule afterwards. Stock-outs are common: retry across
+   `us-central1-a`, `-b` and `-c`. `gcloud compute ssh` lands in `cmd.exe`;
+   `gcloud compute scp` needs `--scp-flag=-O`.
+2. Download the driver with `curl.exe -L`, not `Invoke-WebRequest`, whose
+   progress bar slowed the 817 MB installer to about 1 MB per minute:
+
+   ```powershell
+   $ver = '621.40'
+   $uri = "https://storage.googleapis.com/nvidia-drivers-us-public/GRID/vGPU21.1/${ver}_grid_win10_win11_server2022_server_2025_dch_64bit_international.exe"
+   curl.exe -sS -L -o C:\w\nvidia-grid.exe $uri
+   Start-Process C:\w\nvidia-grid.exe -ArgumentList '-s','-noreboot' -Wait
+   Restart-Computer -Force
+   ```
+
+   List `gs://nvidia-drivers-us-public/GRID/` for the current Server 2022
+   installer, compare its SHA-256 with the bucket's `.sha256` file, and record
+   the version installed. After the reboot check `nvidia-smi` and
+   `dxdiag /t`.
+3. Import the Windows Update root certificates before any model download. The
+   stock image fails every Dart download with `CERTIFICATE_VERIFY_FAILED`:
+
+   ```powershell
+   certutil -generateSSTFromWU C:\w\roots.sst
+   Import-Certificate -FilePath C:\w\roots.sst -CertStoreLocation Cert:\LocalMachine\Root
+   ```
+4. Copy the bundle with `gcloud compute scp --scp-flag=-O` and extract it with
+   `tar xzf bundle.tar.gz --strip-components=1`. Run each profile from a fresh
+   copy of the extracted bundle, with `mklink /J model-cache` pointing at one
+   shared directory, through the bundle's `run-remote.ps1 <profile>`. A process
+   started with `Start-Process` over SSH dies with the session, so run the
+   matrix as one long-lived `gcloud compute ssh --command`, skipping profiles
+   that already have results.
+5. Speech needs a Dart SDK, a checkout of the commit (a source zip works; the
+   VM has no git), `dart pub get` in `packages/llamadart_validation`, and
+   Python on `PATH`: `validation.dart speech` runs
+   `tool/testing/validation/process_host.py`. The embeddable Python 3.12 zip is
+   enough. Preparation takes about 10 minutes.
+
+### LiteRT-LM cache-lease recipe on Windows
+
+The recipe moved from [#514](https://github.com/leehack/llamadart/issues/514)
+and covers the lease and prune code in
+`lib/src/backends/litert_lm/litert_lm_cache.dart`
+([#552](https://github.com/leehack/llamadart/issues/552)). Start two processes
+that share one cache directory, the second about 20 seconds after the first,
+and snapshot the directory (`Get-ChildItem` names, sizes, times) every 5
+seconds while they run.
+
+- Two copies of the validation bundle sharing `model-cache`, both running
+  `chat-litert-gpu`, never take a lease: on Windows the validation profiles set
+  no `liteRtLmCacheDir`, so the effective cache directory is `null` and the
+  lease and prune are skipped. Both runs completed with no sharing error. Pass
+  an explicit `LiteRtLmModelParams(cacheDir: ...)` from a small Dart program
+  that holds the model for a fixed time to exercise the lease.
+- Qwen3 0.6B (`chat-litert` model), cold shared cache: each process held its
+  own `.llamadart_litert_lm_lease_<pid>_<token>` and `.lock`, both were gone 10
+  seconds after exit, and the directory ended at 602,869,272 bytes.
+- Qwen3.5 0.8B, cold shared cache, run twice: the second process failed both
+  times with `Could not map file ... weight_cache.bin: Access is denied` after
+  the first process was still writing the cache. The lease only protects
+  against pruning. Tracked in
+  [#2940](https://github.com/leehack/llamadart/issues/2940).
+- Prune with a lease held, using a 256 MiB cap because the default 1 GiB cap
+  was not reached (largest program cache 1.02 GB): a process holding a 540 MB
+  Qwen3.5 program cache was not pruned by a second process loading Qwen3 under
+  the cap, and a third process deleted that cache once the first had exited.
+
 ## Planned platform/backend coverage
 
 Inspect the model/use-case coverage catalog without downloading models or
