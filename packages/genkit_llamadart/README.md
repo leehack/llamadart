@@ -19,7 +19,8 @@ embedding model. See [runtime support](https://github.com/leehack/llamadart/blob
 ## Install
 
 Version 3.15.0 requires Dart 3.12 or newer, Genkit 1.x and llamadart 0.21.0 or newer
-below 0.26.0.
+below 0.26.0. The adapter in this checkout supports llamadart 0.21.0 through
+0.26.x.
 
 ```bash
 dart pub add genkit genkit_llamadart
@@ -37,8 +38,9 @@ flutter pub add 'llamadart_litert_lm_flutter:^0.25.0'
 ```
 
 Choose the GGUF companion, the LiteRT-LM companion, or both if your app uses
-both runtimes. Apple companion builds require iOS 16.4+ or macOS 14.0+; an iOS
-Podfile must also target 16.4+ when using CocoaPods.
+both runtimes. If you use this checkout with llamadart 0.26.x, use the matching
+0.26.x companions. Apple companion builds require iOS 16.4+ or macOS 14.0+.
+An iOS Podfile must also target 16.4+ when using CocoaPods.
 
 llamadart supports Android, iOS, macOS, Linux, Windows and Web. Backend features
 and setup differ by platform.

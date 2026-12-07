@@ -1,5 +1,12 @@
 # Migration guide
 
+## Using llamadart 0.26
+
+The adapter in this checkout supports llamadart 0.26.x. Upgrade any installed
+Apple runtime companions to 0.26.x alongside core. See
+[llamadart's migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md#025x---0260-llamacpp-v111-runtime-and-apple-companions)
+for the native runtime and Apple companion requirements.
+
 ## Using llamadart 0.24 or 0.25
 
 Use genkit_llamadart 3.15.0 when moving to llamadart 0.24 or 0.25.

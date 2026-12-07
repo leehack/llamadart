@@ -12,7 +12,9 @@ and its guides are canonical for adapter behavior.
 ## Install the published combination
 
 This example uses **genkit_llamadart 3.15.0** and **Genkit 1.0.0** on Dart
-**3.12+**. The adapter supports **llamadart 0.21.0 up to, but excluding, 0.26.0**.
+**3.12+**. Version 3.15.0 supports **llamadart 0.21.0 up to, but excluding,
+0.26.0**. The adapter in the source repository supports
+**llamadart 0.21.0 up to, but excluding, 0.27.0**.
 
 ```bash
 dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.15.0' 'llamadart:0.25.0'
