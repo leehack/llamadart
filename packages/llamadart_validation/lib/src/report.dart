@@ -20,6 +20,29 @@ import 'speculative_evidence.dart';
 import 'state_evidence.dart';
 import 'web_profile_evidence.dart';
 
+const _maxExactInteger = 9007199254740992.0;
+
+/// Browsers serialize integral doubles such as `2.0` as `2`, so the catalog is
+/// compared with integral doubles folded to integers; every other value stays
+/// exact. `catalog_hash` still binds the exact bytes the producer wrote.
+String _catalogJson(Object? value) {
+  Object? fold(Object? value) {
+    if (value is double &&
+        value.isFinite &&
+        value == value.truncateToDouble() &&
+        value.abs() <= _maxExactInteger) {
+      return value.toInt();
+    }
+    if (value is Map) {
+      return {for (final entry in value.entries) entry.key: fold(entry.value)};
+    }
+    if (value is List) return value.map(fold).toList();
+    return value;
+  }
+
+  return canonicalJson(fold(value));
+}
+
 /// Validates the event journal and produces all report formats from one source.
 class ValidationReport {
   ValidationReport._(
@@ -115,8 +138,8 @@ class ValidationReport {
         }
         try {
           if (catalogVersion is! int ||
-              canonicalJson(manifest['catalog']) !=
-                  canonicalJson(profile.catalogForVersion(catalogVersion))) {
+              _catalogJson(manifest['catalog']) !=
+                  _catalogJson(profile.catalogForVersion(catalogVersion))) {
             problems.add('Catalog does not match the executable profile');
           }
         } on FormatException catch (error) {
