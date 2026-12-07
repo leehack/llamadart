@@ -166,7 +166,7 @@
         "assets/profiles/qwen3vl-gguf-metal.json",
         "assets/profiles/qwen3vl-gguf-webgpu.json"
       ],
-      "notes": "Catalog 28 adds two Chrome profiles. chat-litert-web-cpu runs C07.tools and C07.tools.auto_text on LiteRT-LM Web CPU: auto must return a parsed get_weather call answered from its tool result, none must answer in text, and required must end in LiteRT-LM Web's typed ToolChoice.required refusal, which the importer pins. qwen3vl-gguf-webgpu runs the GGUF core and M01.tool_result_image on Qwen3-VL-2B Q8_0 with its projector on the pinned WebGPU bridge; the host verifies and forwards the projector and the importer pins the loaded vision capabilities. The Web host keeps no native log, so these reports cannot verify accelerator placement. Mapping is not qualification of another browser, model or host."
+      "notes": "Catalog 28 adds two Chrome profiles. chat-litert-web-cpu runs C07.tools and C07.tools.auto_text on LiteRT-LM Web CPU: auto must return a parsed get_weather call answered from its tool result, none must answer in text, and required must end in LiteRT-LM Web's typed ToolChoice.required refusal, which the importer pins. qwen3vl-gguf-webgpu runs the GGUF core and M01.tool_result_image on Qwen3-VL-2B Q8_0 with its projector on the pinned WebGPU bridge; the host verifies and forwards the projector and the importer pins the loaded vision capabilities. The Web host keeps no native log, so qwen3vl-gguf-webgpu reports cannot verify WebGPU placement; chat-litert-web-cpu needs no placement proof. Mapping is not qualification of another browser, model or host."
     },
     {
       "id": "unicode",

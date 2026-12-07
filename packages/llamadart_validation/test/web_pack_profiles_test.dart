@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
+import 'package:llamadart_validation/src/placement.dart';
 import 'package:llamadart_validation/src/web_profile_evidence.dart';
 import 'package:test/test.dart';
 
@@ -175,6 +176,27 @@ void main() {
     expect(config['threads'], 0);
     expect(config['gpu_layers_hint'], 0);
     expect(config['enable_thinking'], isTrue);
+  });
+
+  test('only the WebGPU profile needs accelerator placement proof', () {
+    Map<String, dynamic> placement(String id) => inspectPlacement(
+      {
+        'schema_version': 2,
+        'profile': _json(id),
+        'catalog': {'version': 28},
+      },
+      const [],
+      null,
+    );
+    expect(_profile(_litert).requiresAcceleratorProof, isFalse);
+    expect(placement(_litert), {
+      'required': false,
+      'verified': true,
+      'reason': 'not_required',
+    });
+    expect(_profile(_webgpu).requiresAcceleratorProof, isTrue);
+    expect(placement(_webgpu), containsPair('verified', false));
+    expect(placement(_webgpu), containsPair('required', true));
   });
 
   test('WebGPU tool-result media runs only on the Web host', () {

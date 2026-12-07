@@ -2919,8 +2919,11 @@ native token counters, so the profile omits `C02.unicode`
 limit and benchmark cases (`outside_litert_web_history_tools_scope`).
 `qwen3vl-gguf-webgpu` sets `engine_create_case_timeout_ms` to 180000: the
 bridge fetches both files again inside `C01.load`, which took about 70 s from
-a warm browser cache. The Web host keeps no native log, so neither profile can
-verify accelerator placement or qualify.
+a warm browser cache. The Web host keeps no native log, so
+`qwen3vl-gguf-webgpu` cannot verify WebGPU placement or qualify.
+`chat-litert-web-cpu` needs no placement proof, like the native CPU profiles; a
+clean bundle run that passes every case qualifies that profile in that browser
+only.
 
 ```sh
 dart run tool/testing/validation.dart build --target web --profile chat-litert-web-cpu --out <new-directory>
