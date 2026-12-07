@@ -32,6 +32,21 @@ dart pub get
 flutter pub get
 ```
 
+Every target starts with the `llamadart` dependency; what else the app adds
+depends on where it runs:
+
+```mermaid
+flowchart TD
+    Start["Add llamadart"] --> Target{"Target"}
+    Target -->|"Dart CLI or server, Flutter Linux or Windows"| Hook["Nothing more: the build hook bundles the native runtimes"]
+    Target -->|"Flutter iOS or macOS"| Apple["Set the deployment target and add the companions you use"]
+    Apple --> LlamaCpp["llamadart_llama_cpp_flutter<br/>GGUF models"]
+    Apple --> LiteRt["llamadart_litert_lm_flutter<br/>.litertlm models"]
+    Apple --> Sd["llamadart_stable_diffusion_flutter<br/>image generation, opt-in"]
+    Target -->|"Android"| Android["For LiteRT-LM or llama.cpp opencl: declare libOpenCL.so as an optional native library in AndroidManifest.xml"]
+    Target -->|"Web"| Web["Run dart run llamadart:web_setup"]
+```
+
 ## Flutter iOS and macOS setup
 
 Set the deployment target (iOS `16.4` or newer, macOS `14.0` or newer), then

@@ -9,6 +9,22 @@ routes use llamadart for GGUF inference; direct and Genkit APIs also support
 compatible LiteRT-LM bundles; adding an orchestration layer does not
 make a model support tools, strict JSON, images or embeddings.
 
+The routes differ in who owns chat, history and model lifetime; all three run
+on llamadart:
+
+```mermaid
+flowchart TD
+    App["Your app"] --> Owner{"What owns chat, history and model lifetime?"}
+    Owner -->|"Your code: engine control, small dependency graph"| Direct["llamadart<br/>LlamaEngine, optional ChatSession"]
+    Owner -->|"Genkit: flows, tools, retrieval, telemetry"| Genkit["genkit_llamadart"]
+    Owner -->|"Flutter Edge AI: model installation, selection, app chat"| Edge["flutter_edge_ai with flutter_edge_ai_llama"]
+    Direct --> Runtime["llamadart runtimes"]
+    Genkit --> Runtime
+    Edge --> Runtime
+    Runtime --> Gguf["GGUF on llama.cpp"]
+    Runtime --> Lite["LiteRT-LM bundles<br/>direct and Genkit only"]
+```
+
 | Start with | When it fits | First request |
 | --- | --- | --- |
 | Direct `llamadart` | You want engine control, a small dependency graph, or your own chat/history policy. `ChatSession` adds managed history. | [Core quickstart](../getting-started/quickstart) |
