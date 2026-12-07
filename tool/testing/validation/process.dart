@@ -12,6 +12,16 @@ class CommandResult {
   final String error;
 }
 
+final _mavenCentralRateLimit = RegExp(
+  r"Could not (?:GET|HEAD) '[^']*(?:repo\.maven\.apache\.org|repo1\.maven\.org)[^']*'\.\s*Received status code 429 from server",
+);
+
+/// Whether a failed Gradle run was refused by Maven Central's rate limit.
+bool isMavenCentralRateLimit(CommandResult result) =>
+    result.code != 0 &&
+    (_mavenCentralRateLimit.hasMatch(result.output) ||
+        _mavenCentralRateLimit.hasMatch(result.error));
+
 /// Injectable command boundary for remote lifecycle regression tests.
 typedef CommandExecutor =
     Future<CommandResult> Function(
