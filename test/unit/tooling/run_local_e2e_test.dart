@@ -1324,6 +1324,70 @@ Future<void> main(List<String> args) async {
   );
 
   test(
+    'chat app web image generation vendors the image assets only when asked',
+    () async {
+      final result = await runLocalE2e(
+        [
+          '--scenario',
+          'chat-app-web-image-generation',
+          '--model-path',
+          '/models/sdxs.gguf',
+          '--port',
+          '7357',
+          '--python',
+          'python3',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      final commands = result.stdout;
+      expect(commands, contains('bash scripts/build_chat_app_web.sh --image'));
+      expect(commands, contains('--coep require-corp --cors-origin \'*\' &'));
+      expect(
+        commands,
+        contains(
+          'python3 tool/testing/playwright_chat_app_image_generation.py '
+          'http://127.0.0.1:7357/example/chat_app/build/web/ '
+          '--model-path /models/sdxs.gguf',
+        ),
+      );
+
+      final reuse = await runLocalE2e(
+        [
+          '--scenario',
+          'chat-app-web-image-generation',
+          '--model-path',
+          '/models/sdxs.gguf',
+          '--skip-build',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(
+        reuse.stdout,
+        contains('bash scripts/validate_chat_app_web_build.sh --image'),
+      );
+    },
+  );
+
+  test(
+    'chat app web smokes that need no image model never pass --image',
+    () async {
+      final result = await runLocalE2e(
+        ['--scenario', 'chat-app-web-mock-smoke', '--dry-run'],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(result.stdout, contains('bash scripts/build_chat_app_web.sh'));
+      expect(result.stdout, isNot(contains('--image')));
+    },
+  );
+
+  test(
     'staging smoke compiles its public Dart fixture and forwards options',
     () async {
       final result = await runLocalE2e(
@@ -2537,6 +2601,13 @@ Future<void> main(List<String> args) async {
         'image generation without an SDXS model',
         ['--scenario', 'image-generation-smoke', '--dry-run'],
         ['--model-path <sdxs.gguf> is required'],
+      ),
+      (
+        'chat app web image generation without an SDXS model',
+        ['--scenario', 'chat-app-web-image-generation', '--dry-run'],
+        [
+          '--model-path <sdxs.gguf> is required for chat-app-web-image-generation',
+        ],
       ),
       (
         'web image generation without an SDXS model',

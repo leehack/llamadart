@@ -63,17 +63,22 @@ class ImageModelProfile {
     return '${(sizeBytes / (1000 * 1000)).round()} MB';
   }
 
-  /// Builds the library model for installed files.
-  ImageGenerationModel buildModel({
-    required String modelPath,
-    String? taesdPath,
-  }) => ImageGenerationModel(
-    ModelSource.path(modelPath),
-    components: [
-      if (taesdPath != null)
-        ImageModelComponent.auto(ModelSource.path(taesdPath)),
-    ],
-  );
+  /// Builds the library model for installed files, or for the profile's own
+  /// URLs when [modelPath] is null (the web loads them into browser storage).
+  ImageGenerationModel buildModel({String? modelPath, String? taesdPath}) {
+    final taesd = taesdSource;
+    return ImageGenerationModel(
+      modelPath == null
+          ? ModelSource.url(Uri.parse(modelSource.url))
+          : ModelSource.path(modelPath),
+      components: [
+        if (modelPath == null && taesd != null)
+          ImageModelComponent.auto(ModelSource.url(Uri.parse(taesd.url)))
+        else if (taesdPath != null)
+          ImageModelComponent.auto(ModelSource.path(taesdPath)),
+      ],
+    );
+  }
 
   /// SDXS-512: a one-step distilled SD 1.x-size model that fits phones.
   static const ImageModelProfile sdxs = ImageModelProfile(
@@ -129,13 +134,14 @@ class ImageModelProfile {
   ];
 }
 
-/// Resolved local paths for one installed image model.
+/// Resolved local paths for one installed image model, or a model the
+/// engine fetches from its URLs.
 class InstalledImageModel {
   /// Profile that owns these files.
   final ImageModelProfile profile;
 
-  /// Local checkpoint path.
-  final String modelPath;
+  /// Local checkpoint path; null when the engine fetches the profile's URLs.
+  final String? modelPath;
 
   /// Local TAESD path, when the profile has one.
   final String? taesdPath;
@@ -143,9 +149,14 @@ class InstalledImageModel {
   /// Creates an installed image model descriptor.
   const InstalledImageModel({
     required this.profile,
-    required this.modelPath,
+    required String this.modelPath,
     this.taesdPath,
   });
+
+  /// A model the engine fetches from [profile]'s URLs when it loads.
+  const InstalledImageModel.fromUrls(this.profile)
+    : modelPath = null,
+      taesdPath = null;
 
   /// Builds the library model for these files.
   ImageGenerationModel toGenerationModel() =>

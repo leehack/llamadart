@@ -81,11 +81,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(capabilities.unsupportedReason!), findsOneWidget);
-    expect(find.byKey(const Key('load_image_pipeline_button')), findsNothing);
+    final load = tester.widget<FilledButton>(
+      find.byKey(const Key('load_image_pipeline_button')),
+    );
+    expect(load.onPressed, isNull);
     final generate = tester.widget<FilledButton>(
       find.byKey(const Key('generate_image_button')),
     );
     expect(generate.onPressed, isNull);
     expect(deps.imageController.state.gallery, isEmpty);
+    expect(deps.imageController.state.isLoadingModel, isFalse);
+    expect(deps.imageController.state.activeModel, isNull);
   });
 }

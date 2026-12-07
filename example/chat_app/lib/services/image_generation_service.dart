@@ -11,7 +11,14 @@ abstract interface class ImageGenerationService {
   Future<ImageGenerationCapabilities> checkRuntime();
 
   /// Loads [model]; throws what [ImageGenerationEngine.load] throws.
-  Future<ImageGenerator> load(ImageGenerationModel model);
+  ///
+  /// [onProgress] reports the transfer of remote files and [cancelToken]
+  /// stops it.
+  Future<ImageGenerator> load(
+    ImageGenerationModel model, {
+    ModelDownloadProgressCallback? onProgress,
+    ModelDownloadCancelToken? cancelToken,
+  });
 }
 
 /// A loaded image model.
@@ -46,8 +53,17 @@ class _EngineImageGenerationService implements ImageGenerationService {
       ImageGenerationEngine.checkRuntime();
 
   @override
-  Future<ImageGenerator> load(ImageGenerationModel model) async =>
-      _EngineImageGenerator(await ImageGenerationEngine.load(model));
+  Future<ImageGenerator> load(
+    ImageGenerationModel model, {
+    ModelDownloadProgressCallback? onProgress,
+    ModelDownloadCancelToken? cancelToken,
+  }) async => _EngineImageGenerator(
+    await ImageGenerationEngine.load(
+      model,
+      download: ModelLoadOptions(cancelToken: cancelToken),
+      onProgress: onProgress,
+    ),
+  );
 }
 
 class _EngineImageGenerator implements ImageGenerator {

@@ -710,22 +710,192 @@ void main() {
     });
   });
 
-  testWidgets('shows the unsupported state with the real services on the web', (
+  group('models the engine fetches while loading', () {
+    setUp(() => models.fetchesDuringLoad = true);
+
+    testWidgets('offers generation without install or delete controls', (
+      tester,
+    ) async {
+      final provider = await pumpScreen(tester);
+
+      expect(provider.isSelectedInstalled, isTrue);
+      expect(
+        find.text('683 MB · Recommended · Downloads on first use'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey<String>('install_${ImageModelProfile.sdxs.id}')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(ValueKey<String>('delete_${ImageModelProfile.sdxs.id}')),
+        findsNothing,
+      );
+      expect(find.text('Generate'), findsOneWidget);
+    });
+
+    testWidgets('loads the profile URLs and shows the transfer progress', (
+      tester,
+    ) async {
+      final loadGate = generation.loadGate = Completer<void>();
+      await pumpScreen(tester);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('generate_image_button')),
+      );
+      await tester.pump();
+      expect(find.text('Loading SDXS-512…'), findsOneWidget);
+
+      generation.lastOnProgress!(
+        const ModelDownloadProgress(receivedBytes: 25, totalBytes: 100),
+      );
+      await tester.pump();
+      expect(find.text('Downloading SDXS-512 · 25%'), findsOneWidget);
+
+      final model = generation.loadedModels.single;
+      expect(model.source.isRemote, isTrue);
+      expect(
+        model.source.url.toString(),
+        ImageModelProfile.sdxs.modelSource.url,
+      );
+      expect(model.components, isEmpty);
+
+      loadGate.complete();
+      await tester.pump();
+      expect(find.textContaining('Downloading'), findsNothing);
+      generation.generator!.runs.single.completeWith(seed: 7);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('hands SD-Turbo its TAESD URL', (tester) async {
+      final provider = await pumpScreen(tester);
+      await provider.selectModel(ImageModelProfile.sdTurbo);
+
+      unawaited(provider.generate(prompt: 'fox'));
+      await tester.pump();
+
+      final model = generation.loadedModels.single;
+      expect(model.source.isRemote, isTrue);
+      expect(model.components.single.source.isRemote, isTrue);
+      expect(
+        model.components.single.source.url.toString(),
+        ImageModelProfile.sdTurbo.taesdSource!.url,
+      );
+      generation.generator!.runs.single.completeWith(seed: 7);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('cancel stops the transfer without reporting an error', (
+      tester,
+    ) async {
+      final loadGate = generation.loadGate = Completer<void>();
+      final provider = await pumpScreen(tester);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('generate_image_button')),
+      );
+      await tester.pump();
+      expect(generation.lastCancelToken!.isCancelled, isFalse);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('cancel_image_generation_button')),
+      );
+      loadGate.complete();
+      await tester.pumpAndSettle();
+
+      expect(generation.lastCancelToken!.isCancelled, isTrue);
+      expect(provider.error, isNull);
+      expect(provider.status, 'Generation cancelled.');
+      expect(provider.isBusy, isFalse);
+    });
+  });
+
+  testWidgets('hands a local model no cancel token or progress callback', (
     tester,
   ) async {
-    final provider = ImageGenerationProvider();
-    addTearDown(provider.dispose);
-    await tester.pumpWidget(
-      MaterialApp(home: ImageGenerationScreen(provider: provider)),
-    );
-    await tester.pumpAndSettle();
+    models.installed.add(ImageModelProfile.sdxs.id);
+    await pumpScreen(tester);
 
-    expect(provider.isSupported, isFalse);
-    expect(ImageModelService().isSupported, isFalse);
-    expect(
-      find.byKey(const ValueKey<String>('image_generation_unsupported')),
-      findsOneWidget,
+    await tester.tap(
+      find.byKey(const ValueKey<String>('generate_image_button')),
     );
+    await tester.pump();
+
+    expect(generation.lastCancelToken, isNull);
+    expect(generation.lastOnProgress, isNull);
+    expect(generation.loadedModels.single.source.isLocal, isTrue);
+    generation.generator!.runs.single.completeWith(seed: 7);
+    await tester.pumpAndSettle();
+  });
+
+  group('on the web', () {
+    testWidgets('the real model service fetches models during load', (
+      tester,
+    ) async {
+      final service = ImageModelService();
+      expect(service.isSupported, isTrue);
+      expect(service.fetchesDuringLoad, isTrue);
+      final installed = await service.resolve(ImageModelProfile.sdxs);
+      expect(installed!.toGenerationModel().source.isRemote, isTrue);
+      await service.delete(ImageModelProfile.sdxs);
+      expect(
+        () => service.install(
+          ImageModelProfile.sdxs,
+          cancelToken: CancelToken(),
+          onProgress: (_) {},
+          onVerifying: () {},
+        ),
+        throwsUnsupportedError,
+      );
+    });
+
+    testWidgets('generates through the screen when the runtime is supported', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(900, 2400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final provider = ImageGenerationProvider(
+        generationService: generation,
+        encodePng: (image) async => image.toPng(),
+      );
+      addTearDown(provider.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: ImageGenerationScreen(provider: provider)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(provider.isSupported, isTrue);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('generate_image_button')),
+      );
+      await tester.pump();
+      expect(generation.loadedModels.single.source.isRemote, isTrue);
+      generation.generator!.runs.single.completeWith(seed: 7);
+      await tester.pump();
+      await tester.pump();
+      expect(provider.output?.seed, 7);
+      expect(provider.error, isNull);
+    });
+
+    testWidgets('shows the unsupported state with the real engine probe', (
+      tester,
+    ) async {
+      final provider = ImageGenerationProvider();
+      addTearDown(provider.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: ImageGenerationScreen(provider: provider)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(provider.isSupported, isFalse);
+      expect(
+        find.byKey(const ValueKey<String>('image_generation_unsupported')),
+        findsOneWidget,
+      );
+      expect(provider.unsupportedReason, contains('image bridge'));
+    });
   }, skip: !kIsWeb);
 
   group('app exit', () {
@@ -1025,11 +1195,23 @@ class FakeImageGenerationService implements ImageGenerationService {
     return capabilities;
   }
 
+  ModelDownloadCancelToken? lastCancelToken;
+  ModelDownloadProgressCallback? lastOnProgress;
+
   @override
-  Future<ImageGenerator> load(ImageGenerationModel model) async {
+  Future<ImageGenerator> load(
+    ImageGenerationModel model, {
+    ModelDownloadProgressCallback? onProgress,
+    ModelDownloadCancelToken? cancelToken,
+  }) async {
     loadCount += 1;
     loadedModels.add(model);
+    lastCancelToken = cancelToken;
+    lastOnProgress = onProgress;
     await loadGate?.future;
+    if (cancelToken?.isCancelled ?? false) {
+      throw LlamaStateException('Image model loading was cancelled.');
+    }
     if (loadError case final error?) {
       throw error;
     }
@@ -1157,8 +1339,14 @@ class FakeImageModelService implements ImageModelService {
   bool get isSupported => true;
 
   @override
+  bool fetchesDuringLoad = false;
+
+  @override
   Future<InstalledImageModel?> resolve(ImageModelProfile profile) async {
     resolveCalls += 1;
+    if (fetchesDuringLoad) {
+      return InstalledImageModel.fromUrls(profile);
+    }
     return installed.contains(profile.id) ? _installed(profile) : null;
   }
 

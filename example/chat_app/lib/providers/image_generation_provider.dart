@@ -117,6 +117,8 @@ class ImageGenerationProvider extends ChangeNotifier {
   final Set<Future<void>> _disposals = <Future<void>>{};
   Future<void>? _shutdown;
   ImageGenerationRun? _run;
+  ModelDownloadCancelToken? _loadCancel;
+  double? _loadProgress;
   ImageGenerationStage _stage = ImageGenerationStage.idle;
   bool _cancelRequested = false;
   ImageGenerationProgressEvent? _progress;
@@ -181,6 +183,10 @@ class ImageGenerationProvider extends ChangeNotifier {
   /// Whether the selected model is installed.
   bool get isSelectedInstalled => isInstalled(_selected);
 
+  /// Whether models download when they first load, so there is nothing to
+  /// install or delete (the browser keeps its own copy).
+  bool get fetchesDuringLoad => _modelService.fetchesDuringLoad;
+
   /// Model being downloaded, if any.
   String? get installingId => _installingId;
 
@@ -205,6 +211,10 @@ class ImageGenerationProvider extends ChangeNotifier {
   bool get _isLocked => isBusy || _deletingId != null;
 
   bool get _isClosed => _disposed || _shutdown != null;
+
+  /// Fraction of the model files transferred while a model loads, or null
+  /// when nothing is transferring or the size is unknown.
+  double? get loadProgress => _loadProgress;
 
   /// Latest progress event of the running generation.
   ImageGenerationProgressEvent? get progress => _progress;
@@ -427,6 +437,7 @@ class ImageGenerationProvider extends ChangeNotifier {
     _canUnloadChatModel = false;
     _cancelRequested = false;
     _progress = null;
+    _loadProgress = null;
     _stage = _generatorModelId == installed.profile.id
         ? ImageGenerationStage.generating
         : ImageGenerationStage.loadingModel;
@@ -486,14 +497,21 @@ class ImageGenerationProvider extends ChangeNotifier {
           _error = _describe(completion.error!);
       }
     } catch (error) {
-      _error = _describe(error);
-      _canUnloadChatModel = isImageMemoryRefusal(error) && _isChatModelLoaded();
+      if (_loadCancel?.isCancelled ?? false) {
+        _status = 'Generation cancelled.';
+      } else {
+        _error = _describe(error);
+        _canUnloadChatModel =
+            isImageMemoryRefusal(error) && _isChatModelLoaded();
+      }
     } finally {
       // The run closes its events before `done` completes, so this only
       // detaches the listener.
       unawaited(subscription?.cancel());
       _run = null;
+      _loadCancel = null;
       _progress = null;
+      _loadProgress = null;
       _stage = ImageGenerationStage.idle;
       _notify();
     }
@@ -521,9 +539,20 @@ class ImageGenerationProvider extends ChangeNotifier {
   }
 
   Future<ImageGenerator?> _loadGenerator(InstalledImageModel installed) async {
+    final cancelToken = fetchesDuringLoad ? ModelDownloadCancelToken() : null;
+    _loadCancel = cancelToken;
     final generator = await _generationService.load(
       installed.toGenerationModel(),
+      cancelToken: cancelToken,
+      onProgress: cancelToken == null
+          ? null
+          : (progress) {
+              _loadProgress = progress.fraction;
+              _notify();
+            },
     );
+    _loadCancel = null;
+    _loadProgress = null;
     final capabilities = _isClosed ? null : await generator.capabilities;
     if (_isClosed) {
       await _trackDisposal(generator.dispose());
@@ -542,6 +571,7 @@ class ImageGenerationProvider extends ChangeNotifier {
       return;
     }
     _cancelRequested = true;
+    _loadCancel?.cancel();
     _run?.cancel();
   }
 

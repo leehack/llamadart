@@ -17,6 +17,18 @@ if [[ -z "$CDN_BASE" ]]; then
   fi
 fi
 CDN_BASE="${CDN_BASE%/}"
+INCLUDE_IMAGE=0
+if [[ "${1:-}" == "--image" ]]; then
+  INCLUDE_IMAGE=1
+  shift
+fi
+IMAGE_FILES=(
+  "llama_webgpu_image_bridge.js"
+  "llama_webgpu_image_bridge_worker.js"
+  "llama_webgpu_image_bridge.d.ts"
+  "sd_webgpu_core.js"
+  "sd_webgpu_core.wasm"
+)
 CURL_DOWNLOAD_ARGS=(
   --connect-timeout 15
   --max-time 300
@@ -32,6 +44,10 @@ Downloads prebuilt WebGPU bridge assets into the chat_app web directory.
 Default source:
   https://cdn.jsdelivr.net/npm/llama-web-bridge@0.1.98/dist/
 
+Options:
+  --image  Also download the image generation bridge (about 47 MB). Its core is
+           over jsDelivr's GitHub file limit, so only the npm route serves it.
+
 Environment variables:
   WEBGPU_BRIDGE_ASSETS_REPO   Asset repo in owner/repo format (custom repos use GitHub)
   WEBGPU_BRIDGE_ASSETS_TAG    Asset tag (official stable versions from v0.1.91 use npm)
@@ -39,13 +55,18 @@ Environment variables:
   WEBGPU_BRIDGE_OUT_DIR       Destination directory
 
 Usage:
-  ./scripts/fetch_webgpu_bridge_assets.sh
+  ./scripts/fetch_webgpu_bridge_assets.sh [--image]
 
 Examples:
   WEBGPU_BRIDGE_ASSETS_TAG=v0.1.98 ./scripts/fetch_webgpu_bridge_assets.sh
   WEBGPU_BRIDGE_ASSETS_REPO=acme/llama-web-bridge-assets WEBGPU_BRIDGE_ASSETS_TAG=v2 ./scripts/fetch_webgpu_bridge_assets.sh
 USAGE
   exit 0
+fi
+
+if [[ "$INCLUDE_IMAGE" == "1" && "$CDN_BASE" != https://cdn.jsdelivr.net/npm/llama-web-bridge@* ]]; then
+  echo "[webgpu-assets] error: --image needs the llama-web-bridge npm package of an official stable release; $CDN_BASE does not serve the image core" >&2
+  exit 1
 fi
 
 mkdir -p "$OUT_DIR"
@@ -102,6 +123,15 @@ download_optional "llama_webgpu_core_mem64_st.js"
 download_optional "llama_webgpu_core_mem64_st.wasm"
 download_optional "manifest.json"
 download_optional "sha256sums.txt"
+if [[ "$INCLUDE_IMAGE" == "1" ]]; then
+  for image_file in "${IMAGE_FILES[@]}"; do
+    download_required "$image_file"
+    if ! grep -Eq "^[0-9a-f]{64}[[:space:]]+\*?${image_file//./\.}\$" "$OUT_DIR/sha256sums.txt" 2>/dev/null; then
+      echo "[webgpu-assets] error: sha256sums.txt does not list $image_file, so it cannot be verified" >&2
+      exit 1
+    fi
+  done
+fi
 
 if [[ -f "$OUT_DIR/sha256sums.txt" ]]; then
   echo "[webgpu-assets] verifying checksums"
@@ -175,6 +205,10 @@ if command -v shasum >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; th
     fi
     if [[ -f "llama_webgpu_core_mem64.wasm" ]]; then
       files+=("llama_webgpu_core_mem64.wasm")
+    fi
+
+    if [[ "$INCLUDE_IMAGE" == "1" ]]; then
+      files+=("${IMAGE_FILES[@]}")
     fi
 
     for file in llama_webgpu_core{,_mem64}_st.{js,wasm}; do

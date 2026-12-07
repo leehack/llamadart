@@ -2,6 +2,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(git rev-parse --show-toplevel)"
+INCLUDE_IMAGE=0
+if [[ "${1:-}" == "--image" ]]; then
+  INCLUDE_IMAGE=1
+  shift
+fi
 BUILD_DIR="${1:-$ROOT_DIR/example/chat_app/build/web}"
 BRIDGE_DIR="$BUILD_DIR/webgpu_bridge"
 
@@ -19,6 +24,15 @@ required_files=(
   "webgpu_bridge/sha256sums.txt"
 )
 
+if [[ "$INCLUDE_IMAGE" == "1" ]]; then
+  required_files+=(
+    "webgpu_bridge/llama_webgpu_image_bridge.js"
+    "webgpu_bridge/llama_webgpu_image_bridge_worker.js"
+    "webgpu_bridge/sd_webgpu_core.js"
+    "webgpu_bridge/sd_webgpu_core.wasm"
+  )
+fi
+
 for relative_path in "${required_files[@]}"; do
   if [[ ! -s "$BUILD_DIR/$relative_path" ]]; then
     echo "[chat-app-web] error: missing or empty build asset: $relative_path" >&2
@@ -26,9 +40,14 @@ for relative_path in "${required_files[@]}"; do
   fi
 done
 
-for wasm_file in \
-  "$BRIDGE_DIR/llama_webgpu_core.wasm" \
-  "$BRIDGE_DIR/llama_webgpu_core_mem64.wasm"; do
+wasm_files=(
+  "$BRIDGE_DIR/llama_webgpu_core.wasm"
+  "$BRIDGE_DIR/llama_webgpu_core_mem64.wasm"
+)
+if [[ "$INCLUDE_IMAGE" == "1" ]]; then
+  wasm_files+=("$BRIDGE_DIR/sd_webgpu_core.wasm")
+fi
+for wasm_file in "${wasm_files[@]}"; do
   magic="$(od -An -tx1 -N4 "$wasm_file" | tr -d '[:space:]')"
   if [[ "$magic" != "0061736d" ]]; then
     echo "[chat-app-web] error: invalid WebAssembly magic bytes: $wasm_file" >&2

@@ -6,6 +6,11 @@ CHAT_APP_DIR="$ROOT_DIR/example/chat_app"
 BUILD_DIR="$CHAT_APP_DIR/build/web"
 BASE_HREF="${CHAT_APP_BASE_HREF:-/}"
 BUILD_TARGET="lib/main.dart"
+INCLUDE_IMAGE=0
+if [[ "${1:-}" == "--image" ]]; then
+  INCLUDE_IMAGE=1
+  shift
+fi
 if [[ "${1:-}" == "--validation" ]]; then
   BUILD_TARGET="lib/validation_main.dart"
   shift
@@ -22,8 +27,12 @@ fi
   flutter build web --release --base-href "$BASE_HREF" --target "$BUILD_TARGET" "$@"
 )
 
+IMAGE_ARGS=()
+if [[ "$INCLUDE_IMAGE" == "1" ]]; then
+  IMAGE_ARGS=(--image)
+fi
 WEBGPU_BRIDGE_OUT_DIR="$BUILD_DIR/webgpu_bridge" \
-  "$ROOT_DIR/scripts/fetch_webgpu_bridge_assets.sh"
+  "$ROOT_DIR/scripts/fetch_webgpu_bridge_assets.sh" ${IMAGE_ARGS[@]+"${IMAGE_ARGS[@]}"}
 
 if [[ -n "${CHAT_APP_BUILD_SHA:-}" ]]; then
   export CHAT_APP_BUILD_TARGET="$BUILD_TARGET" CHAT_APP_BUILD_BASE_HREF="$BASE_HREF"
@@ -47,4 +56,4 @@ Path(sys.argv[1]).write_text(json.dumps({
 PYTHON
 fi
 
-"$ROOT_DIR/scripts/validate_chat_app_web_build.sh" "$BUILD_DIR"
+"$ROOT_DIR/scripts/validate_chat_app_web_build.sh" ${IMAGE_ARGS[@]+"${IMAGE_ARGS[@]}"} "$BUILD_DIR"

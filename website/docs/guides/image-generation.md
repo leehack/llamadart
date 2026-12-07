@@ -94,6 +94,9 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
   the engine and load the model again.
 - There is no memory check: the browser reports no budget, and the weights
   are split across buffers.
+- The [chat app](../examples/chat-app#image-generation) and Studio's Image
+  Studio use it when built with `--image`; their default builds show the
+  missing-assets reason from `checkRuntime()`.
 
 `await ImageGenerationEngine.checkRuntime()` reports whether this build and
 device can generate images, and why not, without loading a model or blocking

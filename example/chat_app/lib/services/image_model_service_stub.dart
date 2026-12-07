@@ -8,6 +8,9 @@ class _UnsupportedImageModelService implements ImageModelService {
   bool get isSupported => false;
 
   @override
+  bool get fetchesDuringLoad => false;
+
+  @override
   Future<InstalledImageModel?> resolve(ImageModelProfile profile) async => null;
 
   @override

@@ -132,6 +132,12 @@ included and validated:
 Serve `build/web` with `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp` response headers.
 
+Image Studio runs on the web only in a build made with
+`./tool/build_web.sh --image`, which also vendors the image bridge assets
+(about 47 MB) and needs a Chromium with WebGPU `shader-f16`. Without `--image`
+Image Studio shows why generation is unavailable. The browser downloads the
+selected checkpoint into its own storage on **Load Checkpoint**.
+
 Web batch and micro-batch changes in Expert tuning take effect after
 **Apply & Reload**. Auto keeps the runtime's model-specific defaults. If a
 custom model cannot load, reduce its context or batch sizes, or try a smaller

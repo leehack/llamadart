@@ -514,7 +514,6 @@ abstract final class CuratedModelCatalog {
           'and laptops.',
       category: StudioModelCategory.image,
       specialty: StudioModelSpecialty.stableDiffusion,
-      availability: StudioModelAvailability.nativeOnly,
       filename: 'sdxs-512-tinySDdistilled_Q8_0.gguf',
       sourceUri:
           'https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/resolve/3144d898d61492f8382ffcabec055733fc5b2a0e/sdxs-512-tinySDdistilled_Q8_0.gguf?download=true',
@@ -535,7 +534,6 @@ abstract final class CuratedModelCatalog {
           '(1 to 4 steps).',
       category: StudioModelCategory.image,
       specialty: StudioModelSpecialty.stableDiffusion,
-      availability: StudioModelAvailability.nativeOnly,
       filename: 'sd_turbo-f16-q8_0.gguf',
       sourceUri:
           'https://huggingface.co/Green-Sky/SD-Turbo-GGUF/resolve/19a31586d02d64a73b4419bc193b3ecfaf38e1f0/sd_turbo-f16-q8_0.gguf?download=true',

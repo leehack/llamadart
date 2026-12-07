@@ -1066,6 +1066,23 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'changes.',
   ),
   TestMatrixRow(
+    id: 'web-chat-app-image-generation',
+    tier: 'targeted',
+    mode: 'local-only, WebGPU Chromium',
+    covers:
+        'the chat app image screen on a build made with --image: SDXS is '
+        'fetched once into browser storage on the first Generate, two images '
+        'generate on WebGPU in a cross-origin isolated page and the models '
+        'show no install or delete controls; the default build never vendors '
+        'the image assets; Chromium on Apple silicon only',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'chat-app-web-image-generation --model-path <sdxs.gguf>',
+    useWhen:
+        'The chat app or Studio image screen, scripts/build_chat_app_web.sh '
+        '--image or the web image driver changes.',
+  ),
+  TestMatrixRow(
     id: 'web-safari-cache-warm-reload',
     tier: 'targeted',
     mode: 'local-only, macOS or iOS Safari',
