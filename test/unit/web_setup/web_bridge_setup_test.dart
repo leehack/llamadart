@@ -621,26 +621,74 @@ void main() {
       },
     );
 
+    test('a rerun fetches nothing, plain or with the flag', () async {
+      await runSetup(includeImage: true);
+      release.requests.clear();
+
+      final WebSetupResult again = await runSetup(includeImage: true);
+      expect(release.requests, isEmpty);
+      expect(again.unchanged, [
+        ...webBridgeRuntimeFiles,
+        ...webBridgeImageFiles,
+      ]);
+      expect(again.indexHtmlUpdated, isFalse);
+
+      final WebSetupResult plain = await runSetup();
+      expect(release.requests, isEmpty);
+      expect(plain.unchanged, again.unchanged);
+      expect(plain.indexHtmlUpdated, isFalse);
+    });
+
+    test('a plain rerun keeps the image setup of the page', () async {
+      await runSetup(includeImage: true);
+      final String withImage = indexHtml.readAsStringSync();
+      File(assetPath('sd_webgpu_core.wasm')).deleteSync();
+      release.requests.clear();
+      final messages = <String>[];
+
+      final WebSetupResult plain = await setUpWebBridge(
+        webDir: webDir,
+        pin: release.pin,
+        fetch: release.fetch,
+        log: messages.add,
+      );
+
+      expect(plain.downloaded, ['sd_webgpu_core.wasm']);
+      expect(File(assetPath('sd_webgpu_core.wasm')).existsSync(), isTrue);
+      expect(indexHtml.readAsStringSync(), withImage);
+      expect(messages.join('\n'), contains('keeping them'));
+      expect(
+        await checkWebBridgeSetup(
+          webDir: webDir,
+          pin: release.pin,
+          includeImage: true,
+        ),
+        isEmpty,
+      );
+    });
+
     test(
-      'a rerun fetches nothing and a default run drops the URLs only',
+      'a plain rerun fails instead of dropping the URLs when the release has no image files',
       () async {
         await runSetup(includeImage: true);
-        release.requests.clear();
+        final String withImage = indexHtml.readAsStringSync();
+        release = _FakeRelease(repository: webBridgeAssetsRepository);
 
-        final WebSetupResult again = await runSetup(includeImage: true);
-        expect(release.requests, isEmpty);
-        expect(again.unchanged, [
-          ...webBridgeRuntimeFiles,
-          ...webBridgeImageFiles,
-        ]);
-        expect(again.indexHtmlUpdated, isFalse);
+        await expectLater(runSetup(), throwsA(isA<WebSetupException>()));
 
-        final WebSetupResult plain = await runSetup();
-        expect(plain.indexHtmlUpdated, isTrue);
-        expect(indexHtml.readAsStringSync(), isNot(contains('ImageBridge')));
-        expect(File(assetPath('sd_webgpu_core.wasm')).existsSync(), isTrue);
+        expect(indexHtml.readAsStringSync(), withImage);
       },
     );
+
+    test('a plain rerun that skips index.html fetches no image file', () async {
+      await runSetup(includeImage: true);
+      release.requests.clear();
+
+      final WebSetupResult plain = await runSetup(patchIndexHtml: false);
+
+      expect(plain.unchanged, [...webBridgeRuntimeFiles]);
+      expect(release.requests, isEmpty);
+    });
 
     test('checks name image files only when asked', () async {
       await runSetup();
@@ -680,7 +728,7 @@ void main() {
       ]);
 
       await runSetup();
-      expect(webBridgeSetupIncludesImage(webDir), isFalse);
+      expect(webBridgeSetupIncludesImage(webDir), isTrue);
       expect(await check(), isEmpty);
     });
 

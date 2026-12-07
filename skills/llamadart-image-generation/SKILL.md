@@ -60,8 +60,9 @@ description: >-
   and macOS 13.3+ (Metal), Linux arm64/x64 and Windows x64 (CPU or Vulkan; x64
   CPUs need AVX2, FMA, F16C and BMI2). The Web runs one checkpoint (plus an
   optional TAESD) on WebGPU in a worker with `web_setup --image` assets and
-  cross-origin isolation, with no local paths, no memory check and a full-VAE
-  model refused (all-white); Android x64 and Windows arm64 are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
+  cross-origin isolation, with no local paths, no memory check, no
+  `flowShift` (`generate` throws `LlamaUnsupportedException` before the task
+  starts) and a full-VAE model refused (all-white); Android x64 and Windows arm64 are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
 - For repeating textures use `SeamlessImageGenerationRequest`, with independent
   `circularX` and `circularY` flags (both default off). Its initial supported
   recipe is native-detected SDXS (512-DS) with header-detected embedded tiny
@@ -362,7 +363,9 @@ description: >-
   `LlamaInferenceException`; the engine stays usable for the next request.
   A failed Metal command buffer is the exception: it leaves the backend in
   an error state. From then on every generation on that engine fails with a
-  message saying so, and only `dispose()` plus a new `load()` recovers.
+  message saying so, and only `dispose()` plus a new `load()` recovers. On the
+  web a worker crash is the same: the engine is unusable until the model is
+  loaded again.
 - A load the runtime rejects (`LlamaModelException`) quotes the errors
   stable-diffusion.cpp logged, with files named by role, such as
   `<checkpoint file>`. For a split checkpoint it also names the missing roles

@@ -950,7 +950,8 @@ class ImageGenerationEngine
   /// break the [ImageHiresFix] limits, and a [ReferenceImageEditingRequest]
   /// whose references are not RGB at the output size within
   /// [ReferenceImageEditingRequest.maxPixels], and
-  /// [LlamaUnsupportedException] for an unqualified
+  /// [LlamaUnsupportedException] for an [ImageGenerationRequest.flowShift] on
+  /// the web, for an unqualified
   /// [SeamlessImageGenerationRequest] recipe, for a
   /// [ControlNetImageGenerationRequest] when no ControlNet is loaded or the
   /// request combines it with image editing, VAE tiling or circular axes,
@@ -967,7 +968,10 @@ class ImageGenerationEngine
   /// not have the final size; the engine stays usable. A failed
   /// Metal command buffer leaves the backend in an error state instead: from
   /// then on every task fails with a [LlamaInferenceException] that says so,
-  /// until the engine is disposed and the model loaded again.
+  /// until the engine is disposed and the model loaded again. On the web, a
+  /// crashed worker stops the bridge: the task fails with
+  /// [LlamaInferenceException] and the engine is unusable until the model is
+  /// loaded again.
   Future<ImageGenerationTask> generate(ImageGenerationRequest request) async {
     final effective = _resolve(request);
     final hiresFix = request is HiresFixImageGenerationRequest
@@ -1013,6 +1017,9 @@ class ImageGenerationEngine
           ? request.recipe
           : null,
     );
+    if (_session case final ImageRequestCheckSession session) {
+      session.checkRequest(resolved);
+    }
     validateSeamlessImageGenerationRecipe(
       resolved,
       _config,

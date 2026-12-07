@@ -142,6 +142,42 @@ void main() {
       );
     });
 
+    test('cancelling the token aborts the prefetch in flight', () async {
+      final token = ModelDownloadCancelToken();
+      bridge.holdPrefetch = Completer<void>();
+
+      final loading = resolve([
+        _source(_model),
+      ], download: ModelLoadOptions(cancelToken: token));
+      final outcome = expectLater(
+        loading.timeout(const Duration(seconds: 2)),
+        throwsA(
+          isA<LlamaStateException>().having(
+            (error) => error.message,
+            'message',
+            contains('cancelled'),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        bridge.lastPrefetchSignal
+            ?.getProperty<JSBoolean>('aborted'.toJS)
+            .toDart,
+        isFalse,
+      );
+
+      token.cancel();
+      await outcome;
+
+      expect(
+        bridge.lastPrefetchSignal
+            ?.getProperty<JSBoolean>('aborted'.toJS)
+            .toDart,
+        isTrue,
+      );
+    });
+
     test('a token cancelled after a file resolves stops the load', () async {
       final token = ModelDownloadCancelToken();
 
@@ -276,6 +312,12 @@ void main() {
     });
 
     test('reports only the sampling steps', () async {
+      bridge.extraStages = [
+        'conditioning',
+        'preparing',
+        'vae_encode',
+        'upscaling',
+      ];
       final steps = <(int, int)>[];
 
       final images = await session.generate(
@@ -360,9 +402,9 @@ void main() {
       expect(bridge.requests.single.containsKey('sampleMethod'), isFalse);
     });
 
-    test('refuses a flow shift the bridge cannot take', () async {
-      await expectLater(
-        session.generate(
+    test('refuses a flow shift the bridge cannot take', () {
+      expect(
+        () => (session as ImageRequestCheckSession).checkRequest(
           const ImageGenerationSessionRequest(
             prompt: 'p',
             negativePrompt: '',
@@ -374,7 +416,6 @@ void main() {
             count: 1,
             flowShift: 3,
           ),
-          (_, _) {},
         ),
         throwsA(isA<LlamaUnsupportedException>()),
       );

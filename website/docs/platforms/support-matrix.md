@@ -134,7 +134,7 @@ each runtime's default; `cpu`, `gpu` and `npu` run there or throw
 | WebGPU (llama.cpp) | WebGPU when available, else the WebAssembly CPU runtime | Needs a WebGPU adapter and GPU layers after load; no CPU retry | Throws |
 | Native LiteRT-LM | GPU on Android, iOS and macOS; CPU on Linux and Windows; a GPU engine that fails to start retries on the CPU with a warning | GPU backend on Android, iOS, macOS arm64, Linux x64 (Vulkan) and Windows x64 (Direct3D 12); a delegate that fails to start throws on first use | Android arm64 with a compatible compiled bundle, one discoverable vendor dispatch library and placement ABI 1 from litert-lm-native `v0.20.0-1` or newer. Use `probeLiteRtLmNpuDispatch()` to check the installed runtime and dispatcher. [Tensor G6 with the compiled Gemma 4 E2B bundle](../guides/android-npu#device-evidence) is the qualified path. Older custom runtimes throw `LlamaUnsupportedException`. |
 | LiteRT-LM Web | WebGPU, without a probe | Needs a WebGPU adapter | Throws |
-| Image generation | First GPU reported, else CPU; CPU on macOS x86_64 | Needs a GPU; Android and the CPU builds have none | Throws |
+| Image generation | First GPU reported, else CPU; CPU on macOS x86_64. On the web, WebGPU | Needs a GPU; Android and the CPU builds have none. On the web, WebGPU | Throws; on the web `ComputeDevice.cpu` throws too |
 | LiteRT-LM ASR | CPU | Not selectable | Not selectable |
 
 Native llama.cpp on Linux checks Vulkan loader/device availability before

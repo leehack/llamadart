@@ -176,7 +176,8 @@ final class _WebImageGenerationDriver implements ImageGenerationDriver {
   }
 }
 
-final class _WebImageSession implements ImageGenerationSession {
+final class _WebImageSession
+    implements ImageGenerationSession, ImageRequestCheckSession {
   _WebImageSession(this._bridge);
 
   final WebGpuImageBridge _bridge;
@@ -187,16 +188,20 @@ final class _WebImageSession implements ImageGenerationSession {
   String get modelVersion => '';
 
   @override
-  Future<List<GeneratedImage>?> generate(
-    ImageGenerationSessionRequest request,
-    void Function(int step, int steps) onProgress,
-  ) async {
+  void checkRequest(ImageGenerationSessionRequest request) {
     if (request.flowShift != null) {
       throw LlamaUnsupportedException(
         'ImageGenerationRequest.flowShift is not supported on the web: the '
         'image bridge takes no flow shift. Leave it unset.',
       );
     }
+  }
+
+  @override
+  Future<List<GeneratedImage>?> generate(
+    ImageGenerationSessionRequest request,
+    void Function(int step, int steps) onProgress,
+  ) async {
     final running = _running = AbortController();
     try {
       final images = <GeneratedImage>[];

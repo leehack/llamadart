@@ -189,7 +189,9 @@ final class WebSetupResult {
 ///
 /// [includeImage] also vendors [webBridgeImageFiles] from the npm package and
 /// adds their URLs to the bootstrap. Without it no image file is fetched or
-/// advertised.
+/// advertised, unless the bootstrap [patchIndexHtml] rewrites already names
+/// them: a rerun after an upgrade keeps an image setup, as [checkWebBridgeSetup]
+/// does, instead of dropping the URLs.
 ///
 /// Files that already match the manifest are not fetched again, and an
 /// up-to-date `index.html` is not rewritten, so rerunning is a no-op.
@@ -204,8 +206,14 @@ Future<WebSetupResult> setUpWebBridge({
   bool includeImage = false,
   void Function(String message)? log,
 }) async {
-  final Uri? imageBase = includeImage ? _requireImageBase(pin) : null;
   final File indexHtml = _requireWebDir(webDir, needIndexHtml: patchIndexHtml);
+  if (!includeImage && patchIndexHtml && webBridgeSetupIncludesImage(webDir)) {
+    includeImage = true;
+    log?.call(
+      'index.html already names the image generation files; keeping them.',
+    );
+  }
+  final Uri? imageBase = includeImage ? _requireImageBase(pin) : null;
   final String? html = patchIndexHtml ? _readText(indexHtml) : null;
   final String? patched = html == null
       ? null
