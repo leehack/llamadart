@@ -8,6 +8,9 @@ import 'package:test/test.dart';
 
 import 'support/bounded_process.dart';
 
+// A made-up release past the npm-route floor: the scripts see fake assets only.
+const String _fakeTag = 'v9.9.9';
+
 const _imageFiles = [
   'llama_webgpu_image_bridge.js',
   'llama_webgpu_image_bridge_worker.js',
@@ -76,7 +79,7 @@ fi
       environment: {
         'PATH': '${bin.path}:${Platform.environment['PATH']}',
         'WEBGPU_BRIDGE_OUT_DIR': outDir.path,
-        'WEBGPU_BRIDGE_ASSETS_TAG': 'v0.1.98',
+        'WEBGPU_BRIDGE_ASSETS_TAG': _fakeTag,
       },
     );
   }
@@ -129,7 +132,7 @@ fi
     setUp(() {
       build = Directory(p.join(root.path, 'build'))..createSync();
       File(p.join(build.path, 'index.html')).writeAsStringSync(
-        "  const defaultBridgeAssetsTag = 'v0.1.98';\n"
+        "  const defaultBridgeAssetsTag = '$_fakeTag';\n"
         "  const defaultBridgeLlamaCppTag = 'b1';\n",
       );
       for (final name in ['flutter_bootstrap.js', 'main.dart.js']) {
@@ -146,7 +149,7 @@ fi
         }
       }
       File(p.join(bridge.path, 'manifest.json')).writeAsStringSync(
-        '{"bridge_assets_tag":"v0.1.98","llama_cpp_tag":"b1"}',
+        '{"bridge_assets_tag":"$_fakeTag","llama_cpp_tag":"b1"}',
       );
       writeSums(_coreFiles);
     });
