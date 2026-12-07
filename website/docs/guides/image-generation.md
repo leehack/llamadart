@@ -85,7 +85,8 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
   the worker.
 - Progress reports the sampling steps only. `count` runs the requests one
   after another with seeds `seed`, `seed + 1`, and so on. `cancel` stops the
-  current image and the result is `null`.
+  current image, the task completes `cancelled` and `result` throws
+  `LlamaStateException`.
 - There is no memory check: the browser reports no budget, and the weights
   are split across buffers.
 
