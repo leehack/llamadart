@@ -95,6 +95,7 @@ is replaced unless it verifies.
 | --- | --- |
 | `--web-dir <dir>` | Web directory of the app; default `web` |
 | `--no-index-html` | Fetch the assets but leave `index.html` unchanged |
+| `--image` | Also vendor and verify the opt-in image generation files ([below](#image-generation-assets)); pass it to `--check` as well |
 | `--check` | Verify the assets and bootstrap offline and change nothing; exits `1` with each problem, for CI before `flutter build web` |
 
 Switching from a hand-written loader such as the
@@ -120,6 +121,24 @@ script outside a comment nor `</head>`. Nothing is downloaded when
 then fails to load in the browser, the generated bootstrap sets
 `__llamadartBridgeLoadError`, so the first model load throws
 `LlamaUnsupportedException` at once instead of waiting.
+
+### Image generation assets
+
+The pinned bridge assets include a separate worker-only image generation
+entry. `dart run llamadart:web_setup --image` vendors it next to the chat
+assets, with the same manifest check: `llama_webgpu_image_bridge.js`, its
+worker and `.d.ts`, and the stable-diffusion.cpp core `sd_webgpu_core.js` and
+`sd_webgpu_core.wasm` (about 46 MB). It adds
+`window.__llamadartImageBridgeModuleUrl`, `...WorkerUrl`, `...CoreModuleUrl`
+and `...WasmUrl` to the bootstrap block and loads nothing at startup. Without
+`--image` no image file is downloaded or advertised.
+
+The core is too large for jsDelivr's GitHub route (20 MB per file), so these
+files come only from the `llama-web-bridge` npm package of an official stable
+release. The tool refuses a custom asset repository or a preview tag, a
+manifest that lists no image files, and a manifest that does not advertise
+worker image generation, before it writes anything. llamadart has no runtime
+that uses these files yet.
 
 ### Single-threaded GGUF without isolation
 
@@ -570,12 +589,17 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.97`, which include the
+This llamadart version pins bridge assets `v0.1.98`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.97` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-1`.
+- The pinned `v0.1.98` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-1`.
   The bridge asset tag differs from the native runtime tag.
+- A model that generation recovery moved to CPU is reloaded on CPU when a
+  replacement worker or the main-thread fallback replays it.
+- The assets also carry the opt-in image generation files
+  ([Image generation assets](#image-generation-assets)); the chat runtime does
+  not load them.
 - The bridge releases temporary buffers during JS-backed staging and batches
   WebGPU weight uploads to reduce memory use while loading GGUF models.
 - Model metadata reports the vocabulary's BOS and EOS text and the effective
@@ -591,7 +615,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.97 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.98 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -599,7 +623,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.97';
+  window.__llamadartBridgeAssetsTag = 'v0.1.98';
 </script>
 ```
 

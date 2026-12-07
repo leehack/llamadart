@@ -16,6 +16,8 @@ already match are kept, so rerunning is safe.
 Options:
   --web-dir <dir>   Web directory of the app (default: web)
   --no-index-html   Fetch the assets but leave index.html unchanged
+  --image           Also vendor the image generation bridge (about 47 MB) and
+                    add its URLs to the bootstrap; verified like the rest
   --check           Verify the existing setup offline; change nothing
   -h, --help        Show this help
 
@@ -26,6 +28,7 @@ Future<void> main(List<String> arguments) async {
   var webDirPath = 'web';
   var patchIndexHtml = true;
   var checkOnly = false;
+  var includeImage = false;
   for (var i = 0; i < arguments.length; i++) {
     final String argument = arguments[i];
     switch (argument) {
@@ -36,6 +39,8 @@ Future<void> main(List<String> arguments) async {
         patchIndexHtml = false;
       case '--check':
         checkOnly = true;
+      case '--image':
+        includeImage = true;
       case '--web-dir' when i + 1 < arguments.length:
         webDirPath = arguments[++i];
       default:
@@ -60,6 +65,7 @@ Future<void> main(List<String> arguments) async {
       final List<String> problems = await checkWebBridgeSetup(
         webDir: webDir,
         checkIndexHtml: patchIndexHtml,
+        includeImage: includeImage,
       );
       if (problems.isNotEmpty) {
         stderr.writeln('web_setup: the WebGPU bridge setup is incomplete:');
@@ -82,6 +88,7 @@ Future<void> main(List<String> arguments) async {
     final WebSetupResult result = await setUpWebBridge(
       webDir: webDir,
       patchIndexHtml: patchIndexHtml,
+      includeImage: includeImage,
       log: (String message) => stdout.writeln('web_setup: $message'),
     );
     stdout

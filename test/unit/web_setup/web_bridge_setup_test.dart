@@ -25,20 +25,35 @@ const String _flutterIndexHtml = '''
 </html>
 ''';
 
+const Map<String, Object?> _imageWorkerCapability = <String, Object?>{
+  'advertised': true,
+  'worker': true,
+  'direct': false,
+};
+
 final class _FakeRelease {
   _FakeRelease({
     String repository = 'example/assets',
     String tag = 'v9.9.9',
     Map<String, List<int>>? files,
+    bool image = false,
+    Map<String, Object?>? imageCapability = _imageWorkerCapability,
   }) : files =
            files ??
            <String, List<int>>{
-             for (final String name in webBridgeRuntimeFiles)
+             for (final String name in <String>[
+               ...webBridgeRuntimeFiles,
+               if (image) ...webBridgeImageFiles,
+             ])
                name: utf8.encode('contents of $name for $tag'),
            } {
     manifestBytes = utf8.encode(
       jsonEncode(<String, Object?>{
         'release_tag': tag,
+        if (image && imageCapability != null)
+          'capabilities': <String, Object?>{
+            'image_generation': imageCapability,
+          },
         'files': <String, Object?>{
           for (final MapEntry<String, List<int>> file in this.files.entries)
             file.key: <String, Object?>{
@@ -124,13 +139,16 @@ void main() {
 
   tearDown(() => tempDir.deleteSync(recursive: true));
 
-  Future<WebSetupResult> runSetup({bool patchIndexHtml = true}) =>
-      setUpWebBridge(
-        webDir: webDir,
-        pin: release.pin,
-        fetch: release.fetch,
-        patchIndexHtml: patchIndexHtml,
-      );
+  Future<WebSetupResult> runSetup({
+    bool patchIndexHtml = true,
+    bool includeImage = false,
+  }) => setUpWebBridge(
+    webDir: webDir,
+    pin: release.pin,
+    fetch: release.fetch,
+    patchIndexHtml: patchIndexHtml,
+    includeImage: includeImage,
+  );
 
   test('fetches and verifies pinned assets through the npm dist URL', () async {
     release = _FakeRelease(
@@ -486,6 +504,298 @@ void main() {
     expect(indexHtml.existsSync(), isFalse);
   });
 
+  group('image generation opt-in', () {
+    const version = '9.9.9';
+    final Uri npmBase = Uri.parse(
+      'https://cdn.jsdelivr.net/npm/llama-web-bridge@$version/dist/',
+    );
+
+    setUp(() {
+      release = _FakeRelease(
+        repository: webBridgeAssetsRepository,
+        image: true,
+      );
+    });
+
+    List<String> vendored() => Directory(
+      p.join(webDir.path, webBridgeAssetsDirName),
+    ).listSync().map((FileSystemEntity e) => p.basename(e.path)).toList();
+
+    test('vendors and verifies the image files from the npm route', () async {
+      final WebSetupResult result = await runSetup(includeImage: true);
+
+      expect(release.urls, <Uri>[
+        for (final String name in <String>[
+          'manifest.json',
+          ...webBridgeRuntimeFiles,
+          ...webBridgeImageFiles,
+        ])
+          npmBase.resolve(name),
+      ]);
+      expect(result.downloaded, <String>[
+        ...webBridgeRuntimeFiles,
+        ...webBridgeImageFiles,
+      ]);
+      for (final String name in webBridgeImageFiles) {
+        expect(File(assetPath(name)).readAsBytesSync(), release.files[name]);
+      }
+      expect(
+        await checkWebBridgeSetup(
+          webDir: webDir,
+          pin: release.pin,
+          includeImage: true,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('image files do not follow the GitHub fallback of baseUri', () async {
+      release = _FakeRelease(
+        repository: webBridgeAssetsRepository,
+        tag: 'v0.1.50',
+        image: true,
+      );
+      expect(
+        release.pin.baseUri,
+        Uri.parse(
+          'https://cdn.jsdelivr.net/gh/$webBridgeAssetsRepository@v0.1.50/',
+        ),
+      );
+
+      await runSetup(includeImage: true);
+
+      final Uri gh = release.pin.baseUri;
+      const version = '0.1.50';
+      final Uri npm = Uri.parse(
+        'https://cdn.jsdelivr.net/npm/llama-web-bridge@$version/dist/',
+      );
+      expect(release.urls, <Uri>[
+        gh.resolve('manifest.json'),
+        for (final String name in webBridgeRuntimeFiles) gh.resolve(name),
+        for (final String name in webBridgeImageFiles) npm.resolve(name),
+      ]);
+    });
+
+    test('the bootstrap names the image files without loading them', () async {
+      await runSetup(includeImage: true);
+      final String html = indexHtml.readAsStringSync();
+
+      const globals = <String, String>{
+        '__llamadartImageBridgeModuleUrl': 'llama_webgpu_image_bridge.js',
+        '__llamadartImageBridgeWorkerUrl':
+            'llama_webgpu_image_bridge_worker.js',
+        '__llamadartImageBridgeCoreModuleUrl': 'sd_webgpu_core.js',
+        '__llamadartImageBridgeWasmUrl': 'sd_webgpu_core.wasm',
+      };
+      for (final MapEntry<String, String> entry in globals.entries) {
+        expect(html, contains("window.${entry.key} = asset('${entry.value}')"));
+      }
+      expect(html, isNot(contains("import(asset('llama_webgpu_image")));
+      expect(html, contains("import(asset('llama_webgpu_bridge.js'))"));
+      expect(
+        html.indexOf('__llamadartImageBridgeWasmUrl'),
+        lessThan(
+          html.indexOf('window.LlamaWebGpuBridge = mod.LlamaWebGpuBridge'),
+        ),
+      );
+    });
+
+    test(
+      'the default run fetches, writes and advertises no image file',
+      () async {
+        await runSetup();
+
+        expect(release.requests, <String>[
+          'manifest.json',
+          ...webBridgeRuntimeFiles,
+        ]);
+        expect(
+          vendored(),
+          unorderedEquals(<String>[...webBridgeRuntimeFiles, 'manifest.json']),
+        );
+        expect(indexHtml.readAsStringSync(), isNot(contains('ImageBridge')));
+        expect(
+          await checkWebBridgeSetup(webDir: webDir, pin: release.pin),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'a rerun fetches nothing and a default run drops the URLs only',
+      () async {
+        await runSetup(includeImage: true);
+        release.requests.clear();
+
+        final WebSetupResult again = await runSetup(includeImage: true);
+        expect(release.requests, isEmpty);
+        expect(again.unchanged, [
+          ...webBridgeRuntimeFiles,
+          ...webBridgeImageFiles,
+        ]);
+        expect(again.indexHtmlUpdated, isFalse);
+
+        final WebSetupResult plain = await runSetup();
+        expect(plain.indexHtmlUpdated, isTrue);
+        expect(indexHtml.readAsStringSync(), isNot(contains('ImageBridge')));
+        expect(File(assetPath('sd_webgpu_core.wasm')).existsSync(), isTrue);
+      },
+    );
+
+    test('checks name image files only when asked', () async {
+      await runSetup();
+      Future<List<String>> check({required bool includeImage}) =>
+          checkWebBridgeSetup(
+            webDir: webDir,
+            pin: release.pin,
+            includeImage: includeImage,
+          );
+
+      expect(await check(includeImage: false), isEmpty);
+      final List<String> problems = await check(includeImage: true);
+      expect(problems, <Matcher>[
+        for (final String name in webBridgeImageFiles)
+          allOf(contains(name), contains('missing')),
+        contains('index.html'),
+      ]);
+
+      await runSetup(includeImage: true);
+      _corruptKeepingSize(File(assetPath('sd_webgpu_core.wasm')));
+      expect(await check(includeImage: true), <Matcher>[
+        allOf(contains('sd_webgpu_core.wasm'), contains('match')),
+      ]);
+      expect(await check(includeImage: false), <Matcher>[
+        contains('index.html'),
+      ]);
+    });
+
+    test(
+      'a release without the image files fails before any download',
+      () async {
+        release = _FakeRelease(repository: webBridgeAssetsRepository);
+
+        await expectLater(
+          runSetup(includeImage: true),
+          throwsA(
+            isA<WebSetupException>().having(
+              (WebSetupException e) => e.message,
+              'message',
+              allOf(
+                contains('llama_webgpu_image_bridge.js'),
+                contains('v9.9.9'),
+              ),
+            ),
+          ),
+        );
+        expect(release.requests, <String>['manifest.json']);
+        expect(vendored(), isEmpty);
+        expect(indexHtml.readAsStringSync(), _flutterIndexHtml);
+      },
+    );
+
+    test('a manifest without a worker image capability is refused', () async {
+      for (final Map<String, Object?>? capability in <Map<String, Object?>?>[
+        null,
+        <String, Object?>{},
+        <String, Object?>{'advertised': false, 'worker': true},
+        <String, Object?>{'advertised': true, 'worker': false},
+        <String, Object?>{'advertised': 'yes', 'worker': true},
+      ]) {
+        release = _FakeRelease(
+          repository: webBridgeAssetsRepository,
+          image: true,
+          imageCapability: capability,
+        );
+
+        await expectLater(
+          runSetup(includeImage: true),
+          throwsA(
+            isA<WebSetupException>().having(
+              (WebSetupException e) => e.message,
+              'message',
+              contains('image generation'),
+            ),
+          ),
+          reason: '$capability',
+        );
+        expect(release.requests, <String>['manifest.json']);
+        expect(vendored(), isEmpty);
+      }
+    });
+
+    test('a changed image file never replaces the existing one', () async {
+      await runSetup(includeImage: true);
+      final File wasm = File(assetPath('sd_webgpu_core.wasm'));
+      final List<int> good = wasm.readAsBytesSync();
+      wasm.writeAsStringSync('stale');
+      final List<int> tampered = List<int>.of(good)..[0] ^= 0xff;
+      release.served['sd_webgpu_core.wasm'] = tampered;
+
+      await expectLater(
+        runSetup(includeImage: true),
+        throwsA(
+          isA<WebSetupException>().having(
+            (WebSetupException e) => e.message,
+            'message',
+            allOf(contains('sd_webgpu_core.wasm'), contains('SHA-256')),
+          ),
+        ),
+      );
+      expect(wasm.readAsStringSync(), 'stale');
+      expect(vendored(), isNot(contains('sd_webgpu_core.wasm.download')));
+    });
+
+    test('an image file missing on the CDN names its URL', () async {
+      release.files.remove('sd_webgpu_core.js');
+
+      await expectLater(
+        runSetup(includeImage: true),
+        throwsA(
+          isA<WebSetupException>().having(
+            (WebSetupException e) => e.message,
+            'message',
+            allOf(contains(npmBase.resolve('sd_webgpu_core.js').toString())),
+          ),
+        ),
+      );
+      expect(File(assetPath('sd_webgpu_core.js')).existsSync(), isFalse);
+    });
+
+    test('only the official stable release has an image route', () async {
+      for (final (repository, tag) in <(String, String)>[
+        ('example/assets', 'v9.9.9'),
+        (webBridgeAssetsRepository, 'v9.9.9-preview'),
+        (webBridgeAssetsRepository, 'main'),
+      ]) {
+        release = _FakeRelease(repository: repository, tag: tag, image: true);
+        expect(release.pin.imageBaseUri, isNull, reason: '$repository@$tag');
+        await expectLater(
+          runSetup(includeImage: true),
+          throwsA(
+            isA<WebSetupException>().having(
+              (WebSetupException e) => e.message,
+              'message',
+              allOf(contains('npm'), contains('20 MB')),
+            ),
+          ),
+        );
+        expect(release.requests, isEmpty);
+      }
+
+      final WebBridgePin official = _FakeRelease(
+        repository: webBridgeAssetsRepository,
+        tag: webBridgeAssetsTag,
+      ).pin;
+      expect(
+        official.imageBaseUri,
+        Uri.parse(
+          'https://cdn.jsdelivr.net/npm/llama-web-bridge@'
+          '${webBridgeAssetsTag.substring(1)}/dist/',
+        ),
+      );
+    });
+  });
+
   group('checkWebBridgeSetup', () {
     Future<List<String>> check({bool checkIndexHtml = true}) =>
         checkWebBridgeSetup(
@@ -814,5 +1124,26 @@ void main() {
     },
     tags: <String>['local-only'],
     timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'vendors the pinned image generation files from the npm package',
+    () async {
+      final WebSetupResult result = await setUpWebBridge(
+        webDir: webDir,
+        includeImage: true,
+      );
+
+      expect(result.downloaded, [
+        ...webBridgeRuntimeFiles,
+        ...webBridgeImageFiles,
+      ]);
+      expect(
+        await checkWebBridgeSetup(webDir: webDir, includeImage: true),
+        isEmpty,
+      );
+    },
+    tags: <String>['local-only'],
+    timeout: const Timeout(Duration(minutes: 10)),
   );
 }

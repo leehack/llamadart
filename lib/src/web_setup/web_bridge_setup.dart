@@ -15,14 +15,14 @@ import '../core/exceptions.dart';
 const String webBridgeAssetsRepository = 'leehack/llama-web-bridge-assets';
 
 /// The bridge asset release this llamadart version is qualified against.
-const String webBridgeAssetsTag = 'v0.1.97';
+const String webBridgeAssetsTag = 'v0.1.98';
 
 /// SHA-256 of the exact approved `manifest.json` of [webBridgeAssetsTag].
 ///
 /// The manifest lists the SHA-256 and size of every asset, so pinning its
 /// bytes pins every file the tool writes.
 const String webBridgeManifestSha256 =
-    '4278002c874a1968121a21243a45b9b656431d46e55745c77952bbbc56eb7ddb';
+    '01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b';
 
 /// Directory under the app's `web/` directory that receives the assets.
 const String webBridgeAssetsDirName = 'webgpu_bridge';
@@ -39,6 +39,15 @@ const List<String> webBridgeRuntimeFiles = <String>[
   'llama_webgpu_core_st.wasm',
   'llama_webgpu_core_mem64_st.js',
   'llama_webgpu_core_mem64_st.wasm',
+];
+
+/// The image-generation files `dart run llamadart:web_setup --image` adds.
+const List<String> webBridgeImageFiles = <String>[
+  'llama_webgpu_image_bridge.js',
+  'llama_webgpu_image_bridge_worker.js',
+  'llama_webgpu_image_bridge.d.ts',
+  'sd_webgpu_core.js',
+  'sd_webgpu_core.wasm',
 ];
 
 const String _manifestFileName = 'manifest.json';
@@ -107,14 +116,30 @@ final class WebBridgePin {
           (minor == '1' &&
               (patch.length > 2 ||
                   (patch.length == 2 && patch.compareTo('91') >= 0)))) {
-        return Uri.parse(
-          'https://cdn.jsdelivr.net/npm/llama-web-bridge@${tag.substring(1)}/dist/',
-        );
+        return _npmDistUri(tag);
       }
     }
     return Uri.parse('https://cdn.jsdelivr.net/gh/$repository@$tag/');
   }
+
+  /// The CDN directory that serves the image-generation files, or null when
+  /// this pin has none.
+  ///
+  /// `sd_webgpu_core.wasm` is about 46 MB and jsDelivr's GitHub route refuses
+  /// files over 20 MB, so only the npm package of an official stable release
+  /// can serve it. [baseUri] falls back to the GitHub route for other pins,
+  /// which is why the image files do not use it.
+  Uri? get imageBaseUri {
+    final RegExpMatch? stable = _stableBridgeTag.firstMatch(tag);
+    return repository == webBridgeAssetsRepository && stable?.end == tag.length
+        ? _npmDistUri(tag)
+        : null;
+  }
 }
+
+Uri _npmDistUri(String tag) => Uri.parse(
+  'https://cdn.jsdelivr.net/npm/llama-web-bridge@${tag.substring(1)}/dist/',
+);
 
 /// The pin this llamadart version ships with.
 const WebBridgePin pinnedWebBridge = WebBridgePin(
@@ -162,6 +187,10 @@ final class WebSetupResult {
 /// verifies each against the pinned manifest, and adds the bootstrap snippet
 /// to `<webDir>/index.html` when [patchIndexHtml] is true.
 ///
+/// [includeImage] also vendors [webBridgeImageFiles] from the npm package and
+/// adds their URLs to the bootstrap. Without it no image file is fetched or
+/// advertised.
+///
 /// Files that already match the manifest are not fetched again, and an
 /// up-to-date `index.html` is not rewritten, so rerunning is a no-op.
 /// `index.html` is validated before any download, and a file is replaced
@@ -172,13 +201,15 @@ Future<WebSetupResult> setUpWebBridge({
   WebBridgePin pin = pinnedWebBridge,
   WebBridgeFetch? fetch,
   bool patchIndexHtml = true,
+  bool includeImage = false,
   void Function(String message)? log,
 }) async {
+  final Uri? imageBase = includeImage ? _requireImageBase(pin) : null;
   final File indexHtml = _requireWebDir(webDir, needIndexHtml: patchIndexHtml);
   final String? html = patchIndexHtml ? _readText(indexHtml) : null;
   final String? patched = html == null
       ? null
-      : patchWebBridgeIndexHtml(html, pin);
+      : patchWebBridgeIndexHtml(html, pin, includeImage: includeImage);
   final WebBridgeFetch fetchUrl = fetch ?? _httpFetch;
   final Directory assetsDir = Directory(
     p.join(webDir.path, webBridgeAssetsDirName),
@@ -192,18 +223,25 @@ Future<WebSetupResult> setUpWebBridge({
     log?.call('Fetching $url');
     manifestBytes = await _download(fetchUrl, url, maxBytes: _maxManifestBytes);
   }
-  final Map<String, _AssetDigest> digests = _parseManifest(manifestBytes, pin);
+  final Map<String, _AssetDigest> digests = _parseManifest(
+    manifestBytes,
+    pin,
+    includeImage: includeImage,
+  );
 
   final downloaded = <String>[];
   final unchanged = <String>[];
-  for (final String name in webBridgeRuntimeFiles) {
+  for (final String name in _assetNames(includeImage)) {
     final _AssetDigest digest = digests[name]!;
     final File target = File(p.join(assetsDir.path, name));
     if (await _matches(target, digest)) {
       unchanged.add(name);
       continue;
     }
-    final Uri url = pin.baseUri.resolve(name);
+    final Uri url =
+        (webBridgeImageFiles.contains(name) ? imageBase! : pin.baseUri).resolve(
+          name,
+        );
     log?.call('Fetching $url');
     await _downloadVerified(fetchUrl, url, target, digest);
     downloaded.add(name);
@@ -229,12 +267,14 @@ Future<WebSetupResult> setUpWebBridge({
 ///
 /// Returns one actionable message per problem; empty means the assets match
 /// the [pin]ned manifest and `index.html` carries the current snippet (when
-/// [checkIndexHtml] is true). Throws [WebSetupException] when [webDir] or its
+/// [checkIndexHtml] is true). [includeImage] also checks [webBridgeImageFiles]
+/// and their bootstrap URLs. Throws [WebSetupException] when [webDir] or its
 /// `index.html` is missing.
 Future<List<String>> checkWebBridgeSetup({
   required Directory webDir,
   WebBridgePin pin = pinnedWebBridge,
   bool checkIndexHtml = true,
+  bool includeImage = false,
 }) async {
   final File indexHtml = _requireWebDir(webDir, needIndexHtml: checkIndexHtml);
   final String assetsPath = p.join(webDir.path, webBridgeAssetsDirName);
@@ -246,9 +286,13 @@ Future<List<String>> checkWebBridgeSetup({
     ];
   }
 
-  final Map<String, _AssetDigest> digests = _parseManifest(manifestBytes, pin);
+  final Map<String, _AssetDigest> digests = _parseManifest(
+    manifestBytes,
+    pin,
+    includeImage: includeImage,
+  );
   final problems = <String>[];
-  for (final String name in webBridgeRuntimeFiles) {
+  for (final String name in _assetNames(includeImage)) {
     final File file = File(p.join(assetsPath, name));
     if (!file.existsSync()) {
       problems.add('${file.path} is missing');
@@ -259,7 +303,8 @@ Future<List<String>> checkWebBridgeSetup({
   if (checkIndexHtml) {
     final String html = _readText(indexHtml);
     try {
-      if (patchWebBridgeIndexHtml(html, pin) != html) {
+      if (patchWebBridgeIndexHtml(html, pin, includeImage: includeImage) !=
+          html) {
         problems.add(
           '${indexHtml.path} lacks the current llamadart bridge bootstrap',
         );
@@ -286,8 +331,13 @@ Future<List<String>> checkWebBridgeSetup({
 /// A new snippet goes just before the first `flutter_bootstrap.js` script tag
 /// outside an HTML comment, or before `</head>` when there is none. Throws
 /// [WebSetupException] when neither exists, the markers are unbalanced, or the
-/// page already loads the bridge outside the generated block.
-String patchWebBridgeIndexHtml(String html, WebBridgePin pin) {
+/// page already loads the bridge outside the generated block. The snippet
+/// names the image-generation URLs only when [includeImage] is true.
+String patchWebBridgeIndexHtml(
+  String html,
+  WebBridgePin pin, {
+  bool includeImage = false,
+}) {
   final int begin = html.indexOf(_beginMarker);
   final int end = html.indexOf(_endMarker);
   final bool hasBegin = begin >= 0;
@@ -321,7 +371,7 @@ String patchWebBridgeIndexHtml(String html, WebBridgePin pin) {
     return bom +
         html.substring(0, lineStart) +
         kept +
-        _indentedSnippet(pin, indent, newline) +
+        _indentedSnippet(pin, indent, newline, includeImage) +
         html.substring(end + _endMarker.length);
   }
 
@@ -338,7 +388,7 @@ String patchWebBridgeIndexHtml(String html, WebBridgePin pin) {
   }
   final String indent = anchor.group(1)!;
   return html.substring(0, anchor.start) +
-      _indentedSnippet(pin, indent, newline) +
+      _indentedSnippet(pin, indent, newline, includeImage) +
       newline +
       html.substring(anchor.start);
 }
@@ -478,13 +528,32 @@ String _excerpt(String html, int at) {
       '${to < end ? '...' : ''}';
 }
 
-String _indentedSnippet(WebBridgePin pin, String indent, String newline) {
+String _indentedSnippet(
+  WebBridgePin pin,
+  String indent,
+  String newline,
+  bool includeImage,
+) {
   final String snippet = _bootstrapTemplate.replaceAll('{{TAG}}', pin.tag);
   return const LineSplitter()
       .convert(snippet)
+      .expand(
+        (String line) => line.trim() == _imageUrlsPlaceholder
+            ? (includeImage ? _imageBootstrapLines : const <String>[])
+            : <String>[line],
+      )
       .map((String line) => line.isEmpty ? line : '$indent$line')
       .join(newline);
 }
+
+const String _imageUrlsPlaceholder = '{{IMAGE_URLS}}';
+
+const List<String> _imageBootstrapLines = <String>[
+  "    window.__llamadartImageBridgeModuleUrl = asset('llama_webgpu_image_bridge.js');",
+  "    window.__llamadartImageBridgeWorkerUrl = asset('llama_webgpu_image_bridge_worker.js');",
+  "    window.__llamadartImageBridgeCoreModuleUrl = asset('sd_webgpu_core.js');",
+  "    window.__llamadartImageBridgeWasmUrl = asset('sd_webgpu_core.wasm');",
+];
 
 // The `v` query keeps browsers from reusing a previous release's cached files.
 const String _bootstrapTemplate = r'''
@@ -498,6 +567,7 @@ const String _bootstrapTemplate = r'''
       url.searchParams.set('v', '{{TAG}}');
       return url.href;
     };
+    {{IMAGE_URLS}}
     const mod = await import(asset('llama_webgpu_bridge.js'));
     if (typeof mod.LlamaWebGpuBridge !== 'function') {
       throw new Error('llama_webgpu_bridge.js does not export LlamaWebGpuBridge');
@@ -564,7 +634,30 @@ final class _AssetDigest {
   final int sizeBytes;
 }
 
-Map<String, _AssetDigest> _parseManifest(List<int> bytes, WebBridgePin pin) {
+List<String> _assetNames(bool includeImage) => <String>[
+  ...webBridgeRuntimeFiles,
+  if (includeImage) ...webBridgeImageFiles,
+];
+
+Uri _requireImageBase(WebBridgePin pin) {
+  final Uri? base = pin.imageBaseUri;
+  if (base == null) {
+    throw WebSetupException(
+      'Image generation assets need an official stable release of '
+      '$webBridgeAssetsRepository, served from the llama-web-bridge npm '
+      'package: sd_webgpu_core.wasm is about 46 MB and the jsDelivr GitHub '
+      'route refuses files over 20 MB. ${pin.repository}@${pin.tag} has no '
+      'such route. Nothing was downloaded.',
+    );
+  }
+  return base;
+}
+
+Map<String, _AssetDigest> _parseManifest(
+  List<int> bytes,
+  WebBridgePin pin, {
+  required bool includeImage,
+}) {
   final String actual = sha256.convert(bytes).toString();
   if (actual != pin.manifestSha256) {
     throw WebSetupException(
@@ -588,7 +681,7 @@ Map<String, _AssetDigest> _parseManifest(List<int> bytes, WebBridgePin pin) {
     );
   }
   final digests = <String, _AssetDigest>{};
-  for (final String name in webBridgeRuntimeFiles) {
+  for (final String name in _assetNames(includeImage)) {
     final Object? entry = files[name];
     final Object? hash = entry is Map<String, Object?> ? entry['sha256'] : null;
     final Object? size = entry is Map<String, Object?>
@@ -596,10 +689,18 @@ Map<String, _AssetDigest> _parseManifest(List<int> bytes, WebBridgePin pin) {
         : null;
     if (hash is! String || !_sha256Hex.hasMatch(hash) || size is! int) {
       throw WebSetupException(
-        'The ${pin.tag} manifest has no valid SHA-256 and size for $name.',
+        'The ${pin.tag} manifest has no valid SHA-256 and size for $name.'
+        '${webBridgeImageFiles.contains(name) ? ' This bridge release has no image generation assets.' : ''}',
       );
     }
     digests[name] = _AssetDigest(hash, size);
+  }
+  if (includeImage &&
+      !_advertisesImageGeneration(json as Map<String, Object?>)) {
+    throw WebSetupException(
+      'The ${pin.tag} manifest does not advertise worker-based image '
+      'generation, so its image files are not usable. Nothing was written.',
+    );
   }
   return digests;
 }
@@ -726,4 +827,14 @@ final class _DigestSink implements Sink<Digest> {
 
   @override
   void close() {}
+}
+
+bool _advertisesImageGeneration(Map<String, Object?> manifest) {
+  final Object? capabilities = manifest['capabilities'];
+  final Object? image = capabilities is Map<String, Object?>
+      ? capabilities['image_generation']
+      : null;
+  return image is Map<String, Object?> &&
+      image['advertised'] == true &&
+      image['worker'] == true;
 }
