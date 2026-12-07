@@ -1,0 +1,94 @@
+{
+  "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "model": {
+    "repo": "LiquidAI/LFM3-1.7B-GGUF",
+    "revision": "cd0c74c5",
+    "file": "LFM3-1.7B-Q4_K_M.gguf"
+  },
+  "server": "llama-server 1579b025, macOS arm64 CPU, --jinja -t 2 -c 4096, no prompt cache",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "tool_search",
+        "description": "Search for tools",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "buy",
+        "description": "Buy an item",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "qty": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "qty"
+          ]
+        }
+      }
+    }
+  ],
+  "sampling": {
+    "temperature": 0,
+    "seed": 1,
+    "max_tokens": 96,
+    "cache_prompt": false
+  },
+  "steps": [
+    {
+      "name": "none",
+      "tool_choice": "none",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Use tool_search to find tools for the query buy."
+        }
+      ],
+      "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}, \"required\": [\"id\", \"qty\"]}}\n</tools><|im_end|>\n<|im_start|>user\nUse tool_search to find tools for the query buy.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "finish_reason": "stop",
+      "content": "<tool_call>\n<function=tool_search>\n<parameter=query>\nbuy\n</parameter>\n</function>\n</tool_call>",
+      "tool_calls": []
+    },
+    {
+      "name": "auto",
+      "tool_choice": "auto",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Use tool_search to find tools for the query buy."
+        }
+      ],
+      "prompt": "<|startoftext|><|im_start|>system\n<tools>\n{\"name\": \"tool_search\", \"description\": \"Search for tools\", \"parameters\": {\"type\": \"object\", \"properties\": {\"query\": {\"type\": \"string\"}}, \"required\": [\"query\"]}}\n{\"name\": \"buy\", \"description\": \"Buy an item\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"qty\": {\"type\": \"integer\"}}, \"required\": [\"id\", \"qty\"]}}\n</tools><|im_end|>\n<|im_start|>user\nUse tool_search to find tools for the query buy.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "finish_reason": "tool_calls",
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "tool_search",
+          "arguments": {
+            "query": "buy"
+          }
+        }
+      ]
+    }
+  ]
+}

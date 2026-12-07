@@ -163,13 +163,20 @@ class ChatTemplateEngine {
     var templateName =
         metadata[internalTemplateSourceNameMetadataKey] ?? 'templateSource';
 
-    // llama.cpp selects the tool_use variant for any request with tools; a
-    // request with deferred tools needs it even under ToolChoice.none.
+    // llama.cpp selects the tool_use variant for any request with tools. Under
+    // ToolChoice.none, llamadart selects it only where the prompt shows tools
+    // anyway: for deferred tools, or a variant whose format lists them.
     final deferredTools = usesDeferredTools(tools, messages);
+    final toolUseVariant = metadata['tokenizer.chat_template.tool_use'];
     if (!plainTemplate &&
-        (allowToolCalls || (hasTools && deferredTools)) &&
-        metadata.containsKey('tokenizer.chat_template.tool_use')) {
-      metadataTemplate = metadata['tokenizer.chat_template.tool_use'];
+        toolUseVariant != null &&
+        (allowToolCalls ||
+            (hasTools &&
+                (deferredTools ||
+                    chatFormatRegistration(
+                      detectFormat(toolUseVariant),
+                    ).traits.rendersDisabledToolDefinitions)))) {
+      metadataTemplate = toolUseVariant;
       templateName = "the model's tokenizer.chat_template.tool_use";
       LlamaLogger.instance.debug(
         'ChatTemplateEngine: Using tool_use template variant',

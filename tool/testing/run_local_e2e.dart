@@ -799,6 +799,18 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           description: 'LFM3 deferred tools with existing affected weights',
         ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/template/qwen_xml_none_tools_e2e_test.dart',
+          ],
+          description: 'LFM3 tools under ToolChoice.none with existing weights',
+        ),
       ],
     ),
     LocalE2eScenario(
