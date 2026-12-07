@@ -4,7 +4,7 @@ import PackageDescription
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let artifactsRoot = packageRoot.appendingPathComponent("Artifacts")
-let liteRtLmTag = "v0.20.1"
+let liteRtLmTag = "v0.20.1-1"
 
 func localArtifactPath(_ name: String) -> String? {
     let path = artifactsRoot.appendingPathComponent(name).path
@@ -47,28 +47,28 @@ let package = Package(
             repository: "leehack/litert-lm-native",
             artifactName: "litert-lm-native-apple-LiteRtLm-xcframework-\(liteRtLmTag).zip",
             tag: liteRtLmTag,
-            checksum: "9816dd160db44c0486823934c3557fa6d9f1bf071a24bc30a7d1632e7f9fe561"
+            checksum: "770770e1f06ebaa0a49ce5638360746b41c8ccf1ce50d12e4a13c75df1aba8a7"
         ),
         nativeRepoBinaryTarget(
             name: "CLiteRTLM",
             repository: "leehack/litert-lm-native",
             artifactName: "litert-lm-native-apple-CLiteRTLM-xcframework-\(liteRtLmTag).zip",
             tag: liteRtLmTag,
-            checksum: "a9cbead65bfd8804a17995c32b5117f0942538cfb1d514e69deab0a51c2c2c64"
+            checksum: "21bc9411f530c31c263e816709e4acc59f4c7d3d70813a5ff08ec88a0e1fa040"
         ),
         nativeRepoBinaryTarget(
             name: "CLiteRTLMMac",
             repository: "leehack/litert-lm-native",
             artifactName: "litert-lm-native-apple-CLiteRTLMMac-xcframework-\(liteRtLmTag).zip",
             tag: liteRtLmTag,
-            checksum: "7881d2229a78d7d02cf56f8ec41e1a9e9571e7310a7770b5c52d0666b522660a"
+            checksum: "d02c8038ad2f3b5d93f7ef36830cbdea7c8055338b42e4099a2757965c2e162f"
         ),
         nativeRepoBinaryTarget(
             name: "WebgpuDawn",
             repository: "leehack/litert-lm-native",
             artifactName: "litert-lm-native-apple-WebgpuDawn-xcframework-\(liteRtLmTag).zip",
             tag: liteRtLmTag,
-            checksum: "429b78a32319f2d0e7822c4607171fd7d87721decc995691ef2b7afac17370e7"
+            checksum: "b99aa942c86415c0a10a0eba80dd63ffe0c9ad9121bd9df7ce5929165913e8d1"
         ),
         .target(
             name: "llamadart_litert_lm_flutter",

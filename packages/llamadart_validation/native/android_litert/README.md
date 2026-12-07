@@ -257,13 +257,21 @@ retains the three-library layout. Its binding checks the exact published owner
 commit, manifest, Android arm64 archive and library digests, so the fixed graph
 can run against the core default.
 
+The [`v0.20.1-1` rebuild](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.1-1)
+retains the three-library layout and changes `libLiteRtLm.so` again: Android
+logs one `OpenCL device: name=…, vendor=…, type=…` record per engine load
+([#2864](https://github.com/leehack/llamadart/issues/2864)). Its binding checks
+the exact published owner commit, manifest, Android arm64 archive and library
+digests.
+
 | Core default | Galaxy S24 qualification | S24 binding |
 | --- | --- | --- |
-| `v0.20.1` | NOT_RUN. A Galaxy S24 device run is pending. | `v0.20.1`, `libLiteRtLm.so` SHA-256 `1ba578180cf6ead62387b55342d840d5b7e4c1c8855042aef3eaae56cb7d658d` |
+| `v0.20.1-1` | NOT_RUN. A Galaxy S24 device run is pending. | `v0.20.1-1`, `libLiteRtLm.so` SHA-256 `ae97755acb2ba5690693c60cb999a560e51b64d1bc16e16e0a1f442c961560f6` |
+| `v0.20.1` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1`, `libLiteRtLm.so` SHA-256 `1ba578180cf6ead62387b55342d840d5b7e4c1c8855042aef3eaae56cb7d658d` |
 
 The December 4, 2026 maintainer decision advances the core default to
-`v0.20.1`. Admission lets a run start; the last qualified artifact stays
-`v0.20.0-2` until a passing `v0.20.1` run is recorded.
+`v0.20.1`; the `v0.20.1-1` rebuild then replaced it. Admission lets a run start; the last qualified artifact stays `v0.20.0-2`
+until a passing `v0.20.1` or `v0.20.1-1` run is recorded.
 
 Use the decoded `assets/profiles/chat-litert-cpu.json` as `profiles.cpu` and
 `assets/fixtures/s24/chat-litert-gpu-legacy.json` as `profiles.gpu` in
