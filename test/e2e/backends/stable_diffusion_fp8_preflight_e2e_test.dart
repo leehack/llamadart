@@ -13,6 +13,7 @@ import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:test/test.dart';
 
 import '../../support/fake_stable_diffusion_runtime.dart';
+import '../../support/native_image_file_resolution.dart';
 
 void main() {
   final path = Platform.environment['LLAMADART_IMAGE_FP8_MODEL'];
@@ -82,7 +83,9 @@ void main() {
   );
 }
 
-final class _Driver implements ImageGenerationDriver {
+final class _Driver
+    with NativeImageFileResolution
+    implements ImageGenerationDriver {
   _Driver(this.runtime);
   final FakeStableDiffusionRuntime runtime;
   int starts = 0;

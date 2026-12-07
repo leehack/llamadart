@@ -12,6 +12,7 @@ import '../../../support/legacy_image_generation_request.dart';
 import '../../../support/legacy_image_generation_engine.dart';
 import '../../../support/image_model_headers.dart';
 import '../../../support/engine_lifecycle_contract.dart';
+import '../../../support/native_image_file_resolution.dart';
 
 const _model = '/models/sd-turbo.gguf';
 const _taesd = '/models/taesd.safetensors';
@@ -4468,7 +4469,9 @@ StableDiffusionRuntimeStatus _available(
   splitsGraphsOnMetal: splitsGraphsOnMetal,
 );
 
-final class _FakeDriver implements ImageGenerationDriver {
+final class _FakeDriver
+    with NativeImageFileResolution
+    implements ImageGenerationDriver {
   @override
   String operatingSystem = 'macos';
   @override

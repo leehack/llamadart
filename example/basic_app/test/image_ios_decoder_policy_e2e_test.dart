@@ -157,6 +157,20 @@ final class _IosDriver implements ImageGenerationDriver {
   Future<StableDiffusionRuntimeStatus> probeInBackground() =>
       real.probeInBackground();
   @override
+  Future<List<String>> resolveFiles(
+    List<ModelSource> sources, {
+    required ModelFileStore store,
+    required ModelLoadOptions download,
+    ModelDownloadProgressCallback? onProgress,
+    Map<int, int> knownSizes = const <int, int>{},
+  }) => real.resolveFiles(
+    sources,
+    store: store,
+    download: download,
+    onProgress: onProgress,
+    knownSizes: knownSizes,
+  );
+  @override
   int? fileSize(String path) => real.fileSize(path);
   @override
   Future<Uint8List> readFileRange(String path, int offset, int length) =>

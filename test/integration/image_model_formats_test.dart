@@ -15,6 +15,7 @@ import 'package:test/test.dart';
 
 import '../support/fake_stable_diffusion_runtime.dart';
 import '../support/image_model_headers.dart';
+import '../support/native_image_file_resolution.dart';
 
 // Header fixtures exercise real file resolution and the worker's native
 // parameter writes. The recording runtime does not validate tensor payloads
@@ -258,7 +259,9 @@ void main() {
   });
 }
 
-final class _RecordingDriver implements ImageGenerationDriver {
+final class _RecordingDriver
+    with NativeImageFileResolution
+    implements ImageGenerationDriver {
   _RecordingDriver(this.runtime);
 
   final FakeStableDiffusionRuntime runtime;

@@ -12,6 +12,10 @@ import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_driver_io.dart';
 import 'package:llamadart/src/core/llama_logging.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
+import 'package:llamadart/src/core/models/download/model_download_manager.dart';
+import 'package:llamadart/src/core/models/model_file_store.dart';
+import 'package:llamadart/src/core/models/model_load_options.dart';
+import 'package:llamadart/src/core/models/model_source.dart';
 
 /// Set in the test isolate only: an isolate the driver spawns starts with the
 /// initial value.
@@ -98,6 +102,36 @@ void main() {
     expect(driver.fileSize(file.path), 1234);
     expect(driver.fileSize(directory.path), isNull);
     expect(driver.fileSize('${directory.path}/missing.gguf'), isNull);
+  });
+
+  test('resolves local files to their paths', () async {
+    final directory = await Directory.systemTemp.createTemp('llamadart-img-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/model.gguf')..writeAsBytesSync([1]);
+    final progress = <ModelDownloadProgress>[];
+
+    final files = await createImageGenerationDriver().resolveFiles(
+      [ModelSource.path(file.path)],
+      store: ModelFileStore(),
+      download: ModelLoadOptions.defaults,
+      onProgress: progress.add,
+    );
+
+    expect(files, [file.path]);
+    await expectLater(
+      createImageGenerationDriver().resolveFiles(
+        [ModelSource.path(file.path), ModelSource.path(file.path)],
+        store: ModelFileStore(),
+        download: ModelLoadOptions(sha256: 'a' * 64),
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          contains('Image model loading'),
+        ),
+      ),
+    );
   });
 
   test(

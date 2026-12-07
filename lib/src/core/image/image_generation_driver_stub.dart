@@ -2,10 +2,14 @@ import 'dart:typed_data';
 
 import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import '../../backends/stable_diffusion/stable_diffusion_runtime_stub.dart';
+import '../models/download/model_download_manager.dart';
+import '../models/model_file_store.dart';
+import '../models/model_load_options.dart';
+import '../models/model_source.dart';
 import 'image_generation_driver.dart';
 
-/// Creates the driver for platforms without native image generation, such as
-/// the web. Its probe always reports the runtime unavailable.
+/// Creates the driver for platforms with neither native image generation nor
+/// a browser. Its probe always reports the runtime unavailable.
 ImageGenerationDriver createImageGenerationDriver() =>
     const _UnsupportedImageGenerationDriver();
 
@@ -21,6 +25,15 @@ class _UnsupportedImageGenerationDriver implements ImageGenerationDriver {
   @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
       probeStableDiffusionRuntime();
+
+  @override
+  Future<List<String>> resolveFiles(
+    List<ModelSource> sources, {
+    required ModelFileStore store,
+    required ModelLoadOptions download,
+    ModelDownloadProgressCallback? onProgress,
+    Map<int, int> knownSizes = const <int, int>{},
+  }) => Future.error(probeStableDiffusionRuntime().unavailableReason!);
 
   @override
   int? fileSize(String path) => null;

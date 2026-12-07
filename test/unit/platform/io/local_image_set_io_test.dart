@@ -12,6 +12,7 @@ import 'package:llamadart/src/core/image/local_image_set_model.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:test/test.dart';
+import '../../../support/native_image_file_resolution.dart';
 
 void main() {
   late Directory temp;
@@ -639,7 +640,9 @@ class _ThrowingResolver implements ModelResolver {
   ) async => throw LlamaModelException('PRIVATE_PATH_CANARY');
 }
 
-class _RecordingSetDriver implements ImageGenerationDriver {
+class _RecordingSetDriver
+    with NativeImageFileResolution
+    implements ImageGenerationDriver {
   int starts = 0;
   int memoryChecks = 0;
   @override

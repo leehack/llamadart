@@ -137,8 +137,12 @@ The core is too large for jsDelivr's GitHub route (20 MB per file), so these
 files come only from the `llama-web-bridge` npm package of an official stable
 release. The tool refuses a custom asset repository or a preview tag, a
 manifest that lists no image files, and a manifest that does not advertise
-worker image generation, before it writes anything. llamadart has no runtime
-that uses these files yet.
+worker image generation, before it writes anything.
+
+`ImageGenerationEngine` loads the files on the web, through the bridge's
+worker-only `LlamaWebGpuImageBridge`, which a page needs cross-origin
+isolation to start; see [Web image generation](../guides/image-generation#web).
+The image bridge is separate from the chat bridge, so a page can use both.
 
 ### Single-threaded GGUF without isolation
 
@@ -598,8 +602,8 @@ staging capability flag, API-version-1 media embedding contract, and
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
 - The assets also carry the opt-in image generation files
-  ([Image generation assets](#image-generation-assets)); the chat runtime does
-  not load them.
+  ([Image generation assets](#image-generation-assets)); only
+  `ImageGenerationEngine` loads them.
 - The bridge releases temporary buffers during JS-backed staging and batches
   WebGPU weight uploads to reduce memory use while loading GGUF models.
 - Model metadata reports the vocabulary's BOS and EOS text and the effective

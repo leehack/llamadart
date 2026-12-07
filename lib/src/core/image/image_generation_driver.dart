@@ -1,6 +1,10 @@
 import 'dart:typed_data';
 
 import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
+import '../models/download/model_download_manager.dart';
+import '../models/model_file_store.dart';
+import '../models/model_load_options.dart';
+import '../models/model_source.dart';
 import 'generated_image.dart';
 import 'image_editing_request.dart';
 import 'image_generation_model.dart';
@@ -319,10 +323,26 @@ abstract interface class ImageGenerationDriver {
   /// for seconds.
   Future<StableDiffusionRuntimeStatus> probeInBackground();
 
-  /// Size of the file at [path] in bytes, or `null` when it does not exist.
+  /// Resolves each of [sources], in order, to the name that [fileSize],
+  /// [readFileRange] and [start] take for it: a local file path on native
+  /// platforms, and on the web the URL of a file stored in the browser.
+  ///
+  /// Native platforms resolve through [store] and `resolveModelSourceFiles`,
+  /// which downloads a remote file into the model cache. The web downloads
+  /// each file into browser storage. [download], [onProgress] and
+  /// [knownSizes] are those of `resolveModelSourceFiles`.
+  Future<List<String>> resolveFiles(
+    List<ModelSource> sources, {
+    required ModelFileStore store,
+    required ModelLoadOptions download,
+    ModelDownloadProgressCallback? onProgress,
+    Map<int, int> knownSizes = const <int, int>{},
+  });
+
+  /// Size of the file named [path] in bytes, or `null` when it does not exist.
   int? fileSize(String path);
 
-  /// Up to [length] bytes of the file at [path] from [offset], for reading
+  /// Up to [length] bytes of the file named [path] from [offset], for reading
   /// model file headers; fewer at the end of the file.
   Future<Uint8List> readFileRange(String path, int offset, int length);
 

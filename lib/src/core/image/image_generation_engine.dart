@@ -13,17 +13,18 @@ import '../models/model_load_options.dart';
 import '../models/model_resolver.dart';
 import '../models/model_source.dart';
 import '../models/model_file_store.dart';
-import '../models/model_target_file.dart';
 import 'generated_image.dart';
 import 'image_control_net_request.dart';
 import 'image_editing_request.dart';
 import 'image_generation_driver.dart';
 import 'image_generation_driver_stub.dart'
-    if (dart.library.io) 'image_generation_driver_io.dart';
+    if (dart.library.io) 'image_generation_driver_io.dart'
+    if (dart.library.js_interop) 'image_generation_driver_web.dart';
 import 'image_generation_events.dart';
 import 'image_generation_model.dart';
 import 'image_generation_progress.dart';
 import 'image_generation_request.dart';
+import 'image_generation_web_policy.dart';
 import 'image_hires_fix_request.dart';
 import 'image_reference_editing_request.dart';
 import 'image_model_classifier.dart';
@@ -193,8 +194,10 @@ class ImageGenerationTask {
 /// `hooks.user_defines.llamadart.llamadart_native_runtimes` to `all` or to a
 /// list naming `stable_diffusion`; a list replaces the default `llama_cpp`
 /// and `litert_lm`. It runs on Android arm64 (CPU), iOS and macOS (Metal), and
-/// Linux and Windows (CPU or Vulkan). On the web and other platforms [load]
-/// throws [LlamaUnsupportedException].
+/// Linux and Windows (CPU or Vulkan). On the web it runs on WebGPU in a
+/// worker with the `web_setup --image` assets and cross-origin isolation, for
+/// one checkpoint and an optional tiny autoencoder, without local paths or a
+/// memory check. On other platforms [load] throws [LlamaUnsupportedException].
 ///
 /// The model runs in a worker isolate, so the calling isolate stays
 /// responsive. stable-diffusion.cpp reports progress through one
@@ -269,7 +272,8 @@ class ImageGenerationEngine
   /// Probes the bundled runtime without loading a model.
   ///
   /// Reports unsupported when the runtime is not bundled, the platform or CPU
-  /// is not supported, or on the web.
+  /// is not supported, or a browser lacks the image bridge assets, WebGPU
+  /// with `shader-f16`, cross-origin isolation, Workers or OPFS.
   ///
   /// The first probe in a process initializes the GPU backend. With an empty
   /// Metal shader cache that compiles ggml's Metal library: about 16 s on an
@@ -407,7 +411,9 @@ class ImageGenerationEngine
   ///
   /// Throws:
   /// - [LlamaUnsupportedException] when the runtime is unavailable (see
-  ///   [checkRuntime]), including on the web; when
+  ///   [checkRuntime]); on the web, for a request the image bridge cannot
+  ///   honour (local paths, a CPU device, a non-default
+  ///   [ImageModelPlacement] or a model that decodes with a full VAE); when
   ///   [ComputeDevice.gpu] is requested and the runtime reports no GPU, or
   ///   [ComputeDevice.npu] is requested; when [download] sets
   ///   [ModelLoadOptions.sha256] for a model of more than one file (a
@@ -471,6 +477,15 @@ class ImageGenerationEngine
     final driver = _driver;
     final runtime = await _probeRuntime(driver)
       ..throwIfUnavailable();
+    final isWeb = driver.operatingSystem == 'web';
+    if (isWeb) {
+      checkWebImageLoad(
+        model,
+        params: params,
+        placement: placement,
+        download: download,
+      );
+    }
     final backendName = _backendNameFor(
       params.device,
       runtime.devices,
@@ -600,14 +615,12 @@ class ImageGenerationEngine
     try {
       paths = snapshot != null
           ? [snapshot.indexPath]
-          : await resolveModelSourceFiles(
+          : await driver.resolveFiles(
               sources,
               store: effectiveStore,
               download: download,
               onProgress: onProgress,
-              operation: 'Image model loading',
               knownSizes: knownSizes,
-              assetType: 'image model',
             );
     } on LlamaModelException catch (error) {
       // The download manager names a local file by its path; image errors
@@ -644,6 +657,7 @@ class ImageGenerationEngine
               ),
           ]);
     throwIfCancelled();
+    if (isWeb) checkWebImageAssignment(assignment);
     final requiresIosTinyDecoder =
         driver.operatingSystem == 'ios' &&
         _isMetal(backendName) &&
@@ -1482,10 +1496,11 @@ class ImageGenerationEngine
   }) => !_isMetal(backendName) && !tinyAutoencoder;
 
   /// ggml registry names of GPU devices. The published runtimes use Metal
-  /// (`MTL0`) and Vulkan (`Vulkan0`).
+  /// (`MTL0`), Vulkan (`Vulkan0`) and, on the web, WebGPU (`WebGPU`).
   static const List<String> _gpuDevicePrefixes = [
     'mtl',
     'metal',
+    'webgpu',
     'vulkan',
     'cuda',
     'rocm',

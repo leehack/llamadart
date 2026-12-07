@@ -444,6 +444,18 @@ void main() {
     );
   });
 
+  test('web image generation evidence is listed as a local-only smoke', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-image-generation',
+    );
+    expect(row.mode, 'local-only, WebGPU Chromium');
+    expect(
+      row.command,
+      'dart run tool/testing/run_local_e2e.dart --scenario '
+      'web-image-generation --model-path <sdxs.gguf>',
+    );
+  });
+
   test('JS-backed staging evidence is listed as a local-only Web smoke', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'web-js-backed-model-staging',
