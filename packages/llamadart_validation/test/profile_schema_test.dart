@@ -401,6 +401,16 @@ void main() {
     }
   });
 
+  test('cleanup timeout is accepted on LiteRT GPU', () {
+    for (final timeout in [10000, 30000, 60000]) {
+      final profile = patched('qwen35-litert-gpu.json', {
+        'cleanup_timeout_ms': timeout,
+      });
+      expect(_violations(profile, schema), isEmpty, reason: '$timeout');
+      expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+    }
+  });
+
   test('in-flight timeout is accepted on LiteRT CPU and GGUF Vulkan', () {
     for (final name in ['chat-litert-cpu.json', 'gemma4-gguf-vulkan.json']) {
       for (final timeout in [60000, 180000]) {
@@ -599,6 +609,24 @@ void main() {
       }),
       'engine create timeout above range': patched('qwen35-litert-gpu.json', {
         'engine_create_case_timeout_ms': 300001,
+      }),
+      'cleanup timeout on LiteRT cpu': patched('chat-litert-cpu.json', {
+        'cleanup_timeout_ms': 30000,
+      }),
+      'cleanup timeout on LiteRT npu': patched('npu-tensor-g5.json', {
+        'cleanup_timeout_ms': 30000,
+      }),
+      'cleanup timeout on GGUF cpu': patched('chat-gguf-cpu.json', {
+        'cleanup_timeout_ms': 30000,
+      }),
+      'cleanup timeout below range': patched('qwen35-litert-gpu.json', {
+        'cleanup_timeout_ms': 9999,
+      }),
+      'cleanup timeout above range': patched('qwen35-litert-gpu.json', {
+        'cleanup_timeout_ms': 60001,
+      }),
+      'cleanup timeout not an integer': patched('qwen35-litert-gpu.json', {
+        'cleanup_timeout_ms': '30000',
       }),
       'in-flight timeout on LiteRT gpu': patched('chat-litert-gpu.json', {
         'inflight_case_timeout_ms': 120000,

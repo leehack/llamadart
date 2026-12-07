@@ -61,6 +61,7 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
   bool ignoresStop = false;
   int? failOnLoad;
   var disposeCalls = 0;
+  Duration? disposeDelay;
   var generated = 0;
   var wrongArithmetic = false;
   String? historyOutput;
@@ -109,6 +110,8 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
   Future<void> dispose() async {
     disposeCalls++;
     disposed = true;
+    final delay = disposeDelay;
+    if (delay != null) await Future<void>.delayed(delay);
     if (cleanupFails) throw StateError('cleanup failure');
   }
 
@@ -2118,6 +2121,94 @@ void main() {
       }
     }
   });
+  group('cleanup timeout', () {
+    ValidationProfile litertGpu({int? cleanupTimeoutMs}) {
+      final json = profile(backend: 'gpu').toJson();
+      if (cleanupTimeoutMs != null) {
+        json['cleanup_timeout_ms'] = cleanupTimeoutMs;
+      }
+      return ValidationProfile.fromJson(json);
+    }
+
+    Map<String, dynamic> cleanupEvent(
+      ValidationProfile selected,
+      Duration disposeDelay,
+    ) {
+      final events = <Map<String, dynamic>>[];
+      fakeAsync((clock) {
+        final engine = FakeEngine()
+          ..backendName = 'LiteRT-LM GPU'
+          ..disposeDelay = disposeDelay;
+        final runner = ValidationRunner(
+          profile: selected,
+          engine: engine,
+          emit: (event) async => events.add(event),
+        );
+        unawaited(
+          runner.run('model.litertlm', runId: 'test-run', environment: {}),
+        );
+        clock.elapse(const Duration(minutes: 30));
+      });
+      return events.singleWhere((event) => event['type'] == 'cleanup');
+    }
+
+    test('override lets a slow dispose pass and journals elapsed_ms', () {
+      final cleanup = cleanupEvent(
+        litertGpu(cleanupTimeoutMs: 30000),
+        const Duration(milliseconds: 10500),
+      );
+      expect(cleanup['status'], 'PASS');
+      expect(cleanup['elapsed_ms'], isA<int>());
+      expect(cleanup, isNot(contains('timeout_ms')));
+    });
+
+    test('default bound stays 10 s', () {
+      final cleanup = cleanupEvent(
+        litertGpu(),
+        const Duration(milliseconds: 10500),
+      );
+      expect(cleanup['status'], 'ERROR');
+      expect(cleanup['timeout_ms'], 10000);
+    });
+
+    test('override is still enforced', () {
+      final cleanup = cleanupEvent(
+        litertGpu(cleanupTimeoutMs: 30000),
+        const Duration(seconds: 31),
+      );
+      expect(cleanup['status'], 'ERROR');
+      expect(cleanup['timeout_ms'], 30000);
+    });
+
+    test('accessor and out-of-contract values', () {
+      expect(
+        litertGpu(cleanupTimeoutMs: 30000).cleanupTimeout,
+        const Duration(seconds: 30),
+      );
+      expect(litertGpu().cleanupTimeout, isNull);
+      for (final patch in <Map<String, dynamic>>[
+        {'backend': 'gpu', 'cleanup_timeout_ms': '30000'},
+        {'backend': 'gpu', 'cleanup_timeout_ms': 9999},
+        {'backend': 'gpu', 'cleanup_timeout_ms': 60001},
+        {'backend': 'cpu', 'cleanup_timeout_ms': 30000},
+        {'backend': 'npu', 'cleanup_timeout_ms': 30000},
+      ]) {
+        expect(
+          () => ValidationProfile.fromJson(profile().toJson()..addAll(patch)),
+          throwsFormatException,
+          reason: '$patch',
+        );
+      }
+      final gguf =
+          jsonDecode(
+                  File('assets/profiles/chat-gguf-cpu.json').readAsStringSync(),
+                )
+                as Map<String, dynamic>
+            ..['cleanup_timeout_ms'] = 30000;
+      expect(() => ValidationProfile.fromJson(gguf), throwsFormatException);
+    });
+  });
+
   test('engine create deadline override rejects invalid contracts', () {
     for (final patch in <Map<String, dynamic>>[
       {'backend': 'gpu', 'engine_create_case_timeout_ms': '120000'},

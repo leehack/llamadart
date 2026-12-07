@@ -254,7 +254,7 @@ disabled. Case overrides (one-token limit and 256-token cancellation) are record
 C08 compares the same prompt against an uncancelled control; the pinned WASM
 delegate's explicit cancellation AbortError is also recorded as interruption evidence. Merely calling cancel
 is not a pass; missing interruption evidence is NOT_RUN. Case timeouts are 60s;
-disposal has a 10s bound and unresolved work cannot report successful cleanup.
+disposal has a 10s bound (a LiteRT GPU profile may override it) and unresolved work cannot report successful cleanup.
 A LiteRT CPU or GPU profile may set `engine_create_case_timeout_ms`
 (60000 to 300000), which replaces the 60s bound only for the cases that include an engine create:
 the first case executed after C01.load (LiteRT defers creation to first use) and
@@ -276,6 +276,13 @@ is 2.2 times the slowest (#760). On t2a, `gemma4-litert-cpu` engine creates took
 at most 20.8 s and the first `chat-litert-cpu` one 2.6 s, so both keep 60 s; the
 gated `gemma3-litert-cpu` was not measured.
 The field is part of the profile hash.
+A LiteRT GPU profile may set `cleanup_timeout_ms` (10000 to 60000), which
+replaces the 10s disposal bound; the `cleanup` event records `elapsed_ms` (and
+`timeout_ms` on a timeout). `qwen35-litert-gpu` sets it to 30000: its 12 compiled
+ML Drift inference contexts take 9.28 to 10.77 s to delete on Windows D3D12 (L4)
+and 10.73 to 10.88 s on Galaxy S24 OpenCL, against 0.2 to 2.1 s for the other
+LiteRT GPU profiles, so 30 s is 2.8 times the slowest
+([#2942](https://github.com/leehack/llamadart/issues/2942)).
 A LiteRT CPU or GGUF Vulkan profile may also set `inflight_case_timeout_ms` (60000 to 180000)
 for the cases that run the uncancelled 256-token control (`C08.cancel` and
 `C08.overlap`, found from the case catalog's `inflight` fixture); every other

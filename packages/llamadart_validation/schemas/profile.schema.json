@@ -61,6 +61,11 @@
       "minimum": 60000,
       "maximum": 300000
     },
+    "cleanup_timeout_ms": {
+      "type": "integer",
+      "minimum": 10000,
+      "maximum": 60000
+    },
     "inflight_case_timeout_ms": {
       "type": "integer",
       "minimum": 60000,
@@ -758,6 +763,23 @@
             }
           }
         ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "cleanup_timeout_ms"
+        ]
+      },
+      "then": {
+        "properties": {
+          "runtime": {
+            "const": "litert"
+          },
+          "backend": {
+            "const": "gpu"
+          }
+        }
       }
     },
     {
