@@ -2208,6 +2208,18 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
     },
   );
 
+  test('pub.dev screenshots select root static checks only', () async {
+    final jobs =
+        (await selected(['screenshots/chat-phone.webp']))['jobs'] as Map;
+    expect(
+      {
+        for (final entry in jobs.entries)
+          if (entry.value == true) entry.key as String,
+      },
+      {'analyze', 'markdown-tests'},
+    );
+  });
+
   test('release tools and bridge fetcher select their CI consumers', () async {
     const vm = {'analyze', 'test-linux-coverage'};
     const host = {...vm, 'test-other-os'};

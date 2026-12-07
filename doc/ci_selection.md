@@ -12,7 +12,7 @@ to `main` route macOS checks to [Main macOS CI](#main-macos-ci).
 | Documentation (including `MIGRATION.md`), website, docs tooling | Docs build/tool tests plus version and bridge-pin checks | None |
 | Any path | Adds `Markdown Tests`, unless the Linux VM tests are selected | None |
 | A Linux VM selection on a push, manual run or guard-input PR | Also runs `Markdown-Free Tests` against root suites outside the Markdown inventory | None |
-| Published skills, Dartdoc options, `docker/`, Dependabot configuration | Root static checks and Markdown Tests | None |
+| Published skills, Dartdoc options, `docker/`, `screenshots/`, Dependabot configuration | Root static checks and Markdown Tests | None |
 | PR description template | Markdown Tests (template and release-note contracts) | None |
 | Root `.dockerignore` | Markdown Tests | None |
 | `.github/CODEOWNERS` or `.pubignore` | Root static checks and Linux VM tests (ownership and package archive contracts) | None |
@@ -58,8 +58,8 @@ would not run them. They run on Linux only; a change there adds no macOS or
 Windows `Test Native`. The consumer job runs the Flutter validation
 controller/app tests and is omitted when Web Chat, which runs all Flutter app
 tests, is selected.
-Root static checks validate shipped skills and Docker files through the core
-archive check and Pana, and run the Dependabot package inventory test. Docker
+Root static checks validate shipped skills, Docker files and pub.dev screenshots
+through the core archive check and Pana, and run the Dependabot package inventory test. Docker
 builds use local scripts.
 
 The tool rules in `select_jobs.py` list exact paths. New tools and fixtures
