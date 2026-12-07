@@ -120,7 +120,8 @@ void main() {
       expect(
         readme,
         matches(RegExp('\\| `$tag` \\| NOT_RUN\\.')),
-        reason: '$runbook must keep the $tag row NOT_RUN until a run is recorded.',
+        reason:
+            '$runbook must keep the $tag row NOT_RUN until a run is recorded.',
       );
     }
   });
