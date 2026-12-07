@@ -1270,6 +1270,60 @@ Future<void> main(List<String> args) async {
   );
 
   test(
+    'web image generation vendors the image assets and compares native pixels',
+    () async {
+      final result = await runLocalE2e(
+        [
+          '--scenario',
+          'web-image-generation',
+          '--model-path',
+          '/models/sdxs.gguf',
+          '--port',
+          '7357',
+          '--python',
+          'python3',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      final commands = result.stdout;
+      expect(
+        commands,
+        contains(
+          'dart run llamadart:web_setup --image --web-dir '
+          'build/web_image_generation',
+        ),
+      );
+      expect(
+        commands,
+        contains(
+          'LLAMADART_SDXS_MODEL=/models/sdxs.gguf '
+          'LLAMADART_IMAGE_WEB_REFERENCE_OUT='
+          '/repo/build/web_image_generation/reference.ppm dart test',
+        ),
+      );
+      expect(
+        commands,
+        contains(
+          'dart compile js test/e2e/webgpu/fixtures/image_generation.dart '
+          '-o build/web_image_generation/image_generation.js',
+        ),
+      );
+      expect(commands, contains('--coep require-corp &'));
+      expect(
+        commands,
+        contains(
+          'python3 tool/testing/playwright_web_image_generation.py '
+          'http://127.0.0.1:7357 --model-path /models/sdxs.gguf '
+          '--reference build/web_image_generation/reference.ppm',
+        ),
+      );
+    },
+  );
+
+  test(
     'staging smoke compiles its public Dart fixture and forwards options',
     () async {
       final result = await runLocalE2e(
@@ -2483,6 +2537,11 @@ Future<void> main(List<String> args) async {
         'image generation without an SDXS model',
         ['--scenario', 'image-generation-smoke', '--dry-run'],
         ['--model-path <sdxs.gguf> is required'],
+      ),
+      (
+        'web image generation without an SDXS model',
+        ['--scenario', 'web-image-generation', '--dry-run'],
+        ['--model-path <sdxs.gguf> is required for web-image-generation'],
       ),
       for (final (name, provided) in [
         ('model', ['--head-path', 'models/laya-head.safetensors']),

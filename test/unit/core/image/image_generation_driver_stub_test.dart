@@ -3,6 +3,9 @@ import 'package:test/test.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_driver_stub.dart';
+import 'package:llamadart/src/core/models/model_file_store.dart';
+import 'package:llamadart/src/core/models/model_load_options.dart';
+import 'package:llamadart/src/core/models/model_source.dart';
 
 void main() {
   test('reports the runtime unavailable and never starts', () async {
@@ -17,6 +20,14 @@ void main() {
       contains('not available on the web'),
     );
     expect(driver.fileSize('/models/sdxs.gguf'), isNull);
+    await expectLater(
+      driver.resolveFiles(
+        [ModelSource.path('/models/sdxs.gguf')],
+        store: ModelFileStore(),
+        download: ModelLoadOptions.defaults,
+      ),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
     await expectLater(
       driver.readFileRange('/models/sdxs.gguf', 0, 8),
       throwsA(isA<LlamaUnsupportedException>()),

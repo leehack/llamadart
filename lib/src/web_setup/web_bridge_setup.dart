@@ -263,13 +263,29 @@ Future<WebSetupResult> setUpWebBridge({
   );
 }
 
+/// Whether the bootstrap in `<webDir>/index.html` names the image-generation
+/// URLs, which is what a run with `includeImage` leaves there. `false` when
+/// there is no readable `index.html`.
+bool webBridgeSetupIncludesImage(Directory webDir) {
+  final File indexHtml = File(p.join(webDir.path, 'index.html'));
+  try {
+    return indexHtml.existsSync() &&
+        indexHtml.readAsStringSync().contains(_imageModuleGlobal);
+  } on FileSystemException {
+    return false;
+  } on FormatException {
+    return false;
+  }
+}
+
 /// Verifies an existing setup without network access.
 ///
 /// Returns one actionable message per problem; empty means the assets match
 /// the [pin]ned manifest and `index.html` carries the current snippet (when
 /// [checkIndexHtml] is true). [includeImage] also checks [webBridgeImageFiles]
-/// and their bootstrap URLs. Throws [WebSetupException] when [webDir] or its
-/// `index.html` is missing.
+/// and their bootstrap URLs, and so does a bootstrap that already names them:
+/// a check never reads an image setup as a stale default one. Throws
+/// [WebSetupException] when [webDir] or its `index.html` is missing.
 Future<List<String>> checkWebBridgeSetup({
   required Directory webDir,
   WebBridgePin pin = pinnedWebBridge,
@@ -277,6 +293,8 @@ Future<List<String>> checkWebBridgeSetup({
   bool includeImage = false,
 }) async {
   final File indexHtml = _requireWebDir(webDir, needIndexHtml: checkIndexHtml);
+  final bool image =
+      includeImage || (checkIndexHtml && webBridgeSetupIncludesImage(webDir));
   final String assetsPath = p.join(webDir.path, webBridgeAssetsDirName);
   final File manifestFile = File(p.join(assetsPath, _manifestFileName));
   final List<int>? manifestBytes = _readIfPinned(manifestFile, pin);
@@ -289,10 +307,10 @@ Future<List<String>> checkWebBridgeSetup({
   final Map<String, _AssetDigest> digests = _parseManifest(
     manifestBytes,
     pin,
-    includeImage: includeImage,
+    includeImage: image,
   );
   final problems = <String>[];
-  for (final String name in _assetNames(includeImage)) {
+  for (final String name in _assetNames(image)) {
     final File file = File(p.join(assetsPath, name));
     if (!file.existsSync()) {
       problems.add('${file.path} is missing');
@@ -303,8 +321,7 @@ Future<List<String>> checkWebBridgeSetup({
   if (checkIndexHtml) {
     final String html = _readText(indexHtml);
     try {
-      if (patchWebBridgeIndexHtml(html, pin, includeImage: includeImage) !=
-          html) {
+      if (patchWebBridgeIndexHtml(html, pin, includeImage: image) != html) {
         problems.add(
           '${indexHtml.path} lacks the current llamadart bridge bootstrap',
         );
@@ -547,6 +564,7 @@ String _indentedSnippet(
 }
 
 const String _imageUrlsPlaceholder = '{{IMAGE_URLS}}';
+const String _imageModuleGlobal = 'window.__llamadartImageBridgeModuleUrl';
 
 const List<String> _imageBootstrapLines = <String>[
   "    window.__llamadartImageBridgeModuleUrl = asset('llama_webgpu_image_bridge.js');",

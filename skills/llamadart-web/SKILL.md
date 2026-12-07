@@ -55,8 +55,9 @@ Future<void> printBrowserSetupReport() async {
   problems; `dart run` may still run native build hooks that download on a
   cold pub cache) and `--no-index-html` leaves the page alone. `--image`
   also vendors and verifies the opt-in image generation files (about 47 MB,
-  npm route only; no llamadart runtime uses them yet) and adds their URLs to
-  the bootstrap; pass it to `--check` too. Do not hand-edit the generated block. When switching from a hand-written loader,
+  npm route only; `ImageGenerationEngine` uses them, with cross-origin
+  isolation) and adds their URLs to the bootstrap; `--check` detects an image
+  bootstrap by itself. Do not hand-edit the generated block. When switching from a hand-written loader,
   remove it first: the tool refuses a page that already imports
   `llama_webgpu_bridge.js` or assigns `LlamaWebGpuBridge` outside its block.
 - llamadart never injects the bridge. Load it in `web/index.html` before

@@ -17,6 +17,7 @@ import 'package:test/test.dart';
 
 import '../../../example/basic_app/test/fixtures/image_original_container_model.dart';
 import '../../support/image_model_headers.dart';
+import '../../support/native_image_file_resolution.dart';
 
 void main() {
   test(
@@ -95,7 +96,9 @@ void main() {
   );
 }
 
-final class _RecordingDriver implements ImageGenerationDriver {
+final class _RecordingDriver
+    with NativeImageFileResolution
+    implements ImageGenerationDriver {
   final List<ImageGenerationSessionConfig> started = [];
   @override
   String get operatingSystem => 'macos';

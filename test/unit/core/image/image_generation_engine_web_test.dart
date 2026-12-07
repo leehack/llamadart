@@ -1,49 +1,596 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
+import 'dart:js_interop';
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/webgpu/webgpu_image_bridge.dart'
+    show webGpuImageBridgeMinimumTag;
+
+import '../../../support/fake_webgpu_image_bridge.dart';
+import '../../../support/image_model_headers.dart';
+
+const _checkpointUrl = 'https://models.example.com/sdxs.gguf';
+const _taesdUrl = 'https://models.example.com/taesd.safetensors';
+const _turboUrl = 'https://models.example.com/sd-turbo.gguf';
 
 void main() {
-  test(
-    'checkRuntime reports image generation unsupported on the web',
-    () async {
-      final capabilities = await ImageGenerationEngine.checkRuntime();
+  late void Function() restore;
+  late FakeWebGpuImageBridge bridge;
+  late _RecordingDownloads downloads;
 
-      expect(capabilities.isSupported, isFalse);
-      expect(capabilities.unsupportedReason, contains('web'));
+  Future<void> useBridge(FakeWebGpuImageBridge fake) async {
+    bridge = fake;
+    restore = fake.install();
+  }
+
+  FakeWebGpuImageBridge defaultBridge() => FakeWebGpuImageBridge(
+    files: {
+      _checkpointUrl: _padded(ImageModelHeaders.sdxsCheckpoint),
+      _taesdUrl: _padded(ImageModelHeaders.taesd),
+      _turboUrl: _padded(ImageModelHeaders.sdTurboCheckpoint),
     },
   );
 
-  test('load throws LlamaUnsupportedException on the web before anything '
-      'downloads', () async {
-    final downloads = _RecordingDownloads();
+  setUp(() {
+    downloads = _RecordingDownloads();
+    restore = () {};
+  });
 
-    for (final model in [
-      ImageGenerationModel(ModelSource.parse('hf://owner/sdxs@main/sdxs.gguf')),
-      ImageGenerationModel(
-        ModelSource.path('flux.gguf'),
-        components: [ImageModelComponent.auto(ModelSource.path('ae.gguf'))],
+  tearDown(() async {
+    restore();
+  });
+
+  ImageGenerationModel sdxs() =>
+      ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl)));
+
+  Future<ImageGenerationEngine> loadSdxs({
+    ImageGenerationModel? model,
+    ImageModelParams params = const ImageModelParams(),
+  }) => ImageGenerationEngine.load(
+    model ?? sdxs(),
+    params: params,
+    store: ModelFileStore(downloadManager: downloads),
+  );
+
+  group('checkRuntime', () {
+    test(
+      'reports image generation supported with a version 1 bridge',
+      () async {
+        await useBridge(defaultBridge());
+
+        final capabilities = await ImageGenerationEngine.checkRuntime();
+
+        expect(capabilities.isSupported, isTrue);
+        expect(capabilities.backendName, 'WebGPU');
+        expect(capabilities.deviceNames, ['WebGPU']);
+        expect(capabilities.runtimeVersion, 'master-1104-5dcfa79');
+        expect(capabilities.supportsCancellation, isTrue);
+        expect(capabilities.maxConcurrentTasks, 1);
+        expect(bridge.calls, ['getImageGenerationCapabilities']);
+      },
+    );
+
+    test('names the assets to vendor when the bridge is missing', () async {
+      final capabilities = await ImageGenerationEngine.checkRuntime();
+
+      expect(capabilities.isSupported, isFalse);
+      expect(
+        capabilities.unsupportedReason,
+        allOf(
+          contains('web_setup --image'),
+          contains(webGpuImageBridgeMinimumTag),
+          contains('LlamaWebGpuImageBridge'),
+        ),
+      );
+    });
+
+    final skew = <String, (FakeWebGpuImageBridge, String)>{
+      'a newer static version': (
+        FakeWebGpuImageBridge(staticVersion: 2),
+        'API version 2',
       ),
-    ]) {
+      'a newer capabilities version': (
+        FakeWebGpuImageBridge(capabilitiesVersion: 2),
+        'API version 2',
+      ),
+      'a missing method': (
+        FakeWebGpuImageBridge(missingMethods: {'readImageModelRange'}),
+        'lacks readImageModelRange',
+      ),
+      'a string supported flag': (
+        FakeWebGpuImageBridge(supportedValue: 'true'.toJS),
+        'supported flag is true',
+      ),
+      'a numeric supported flag': (
+        FakeWebGpuImageBridge(supportedValue: 1.toJS),
+        'supported flag is 1',
+      ),
+    };
+    for (final MapEntry(:key, value: (fake, expected)) in skew.entries) {
+      test('reports unsupported for $key', () async {
+        await useBridge(fake);
+
+        final capabilities = await ImageGenerationEngine.checkRuntime();
+
+        expect(capabilities.isSupported, isFalse);
+        expect(capabilities.unsupportedReason, contains(expected));
+        expect(
+          bridge.calls.where((call) => call.startsWith('prefetch')),
+          isEmpty,
+        );
+      });
+    }
+
+    final reasons = <String, String>{
+      'WEBGPU_UNAVAILABLE': 'no WebGPU',
+      'WEBGPU_ADAPTER_UNAVAILABLE': 'no WebGPU adapter',
+      'SHADER_F16_UNAVAILABLE': 'shader-f16',
+      'CROSS_ORIGIN_ISOLATION_REQUIRED': 'cross-origin isolated',
+      'WORKER_UNAVAILABLE': 'Worker',
+      'OPFS_UNAVAILABLE': 'OPFS',
+    };
+    for (final MapEntry(:key, :value) in reasons.entries) {
+      test('names $key', () async {
+        await useBridge(
+          FakeWebGpuImageBridge(supported: false, reasons: [key]),
+        );
+
+        final capabilities = await ImageGenerationEngine.checkRuntime();
+
+        expect(capabilities.isSupported, isFalse);
+        expect(capabilities.unsupportedReason, contains(value));
+      });
+    }
+
+    test('names every reason the bridge gives', () async {
+      await useBridge(
+        FakeWebGpuImageBridge(
+          supported: false,
+          reasons: const ['SHADER_F16_UNAVAILABLE', 'OPFS_UNAVAILABLE'],
+        ),
+      );
+
+      final reason =
+          (await ImageGenerationEngine.checkRuntime()).unsupportedReason;
+
+      expect(reason, allOf(contains('shader-f16'), contains('OPFS')));
+    });
+  });
+
+  group('load', () {
+    test('requests nothing before the probe passes', () async {
+      await useBridge(
+        FakeWebGpuImageBridge(
+          supported: false,
+          reasons: const ['CROSS_ORIGIN_ISOLATION_REQUIRED'],
+          files: {_checkpointUrl: _padded(ImageModelHeaders.sdxsCheckpoint)},
+        ),
+      );
+
       await expectLater(
-        ImageGenerationEngine.load(
-          model,
-          store: ModelFileStore(downloadManager: downloads),
+        loadSdxs(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('cross-origin isolated'),
+          ),
+        ),
+      );
+
+      expect(downloads.requested, isEmpty);
+      expect(bridge.calls, ['getImageGenerationCapabilities']);
+    });
+
+    final refusals =
+        <
+          String,
+          (
+            ImageGenerationModel,
+            ImageModelParams,
+            ImageModelPlacement,
+            ModelLoadOptions,
+            String,
+          )
+        >{
+          'ComputeDevice.cpu': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(device: ComputeDevice.cpu),
+            const ImageModelPlacement(),
+            ModelLoadOptions.defaults,
+            'ComputeDevice.cpu',
+          ),
+          'a text encoder placed on the CPU': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(),
+            const ImageModelPlacement(textEncoderOnCpu: true),
+            ModelLoadOptions.defaults,
+            'textEncoderOnCpu',
+          ),
+          'a GPU memory cap': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(),
+            const ImageModelPlacement(maxGpuMemoryGiB: 4),
+            ModelLoadOptions.defaults,
+            'maxGpuMemoryGiB',
+          ),
+          'a local path': (
+            ImageGenerationModel(ModelSource.path('/models/sdxs.gguf')),
+            const ImageModelParams(),
+            const ImageModelPlacement(),
+            ModelLoadOptions.defaults,
+            'Local image model paths',
+          ),
+          'a local component': (
+            ImageGenerationModel(
+              ModelSource.url(Uri.parse(_checkpointUrl)),
+              components: [
+                ImageModelComponent.auto(ModelSource.path('taesd.safetensors')),
+              ],
+            ),
+            const ImageModelParams(),
+            const ImageModelPlacement(),
+            ModelLoadOptions.defaults,
+            'Local image model paths',
+          ),
+          'a bearer token': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(),
+            const ImageModelPlacement(),
+            ModelLoadOptions(bearerToken: 'secret'),
+            'Authenticated',
+          ),
+          'a checksum': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(),
+            const ImageModelPlacement(),
+            ModelLoadOptions(sha256: 'a' * 64),
+            'Checksum',
+          ),
+          'a cache directory': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(),
+            const ImageModelPlacement(),
+            ModelLoadOptions(cacheDirectory: '/cache'),
+            'cacheDirectory',
+          ),
+          'flash attention': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageModelParams(flashAttention: true),
+            const ImageModelPlacement(),
+            ModelLoadOptions.defaults,
+            'flashAttention',
+          ),
+          'a conditioning cache': (
+            ImageGenerationModel(ModelSource.url(Uri.parse(_checkpointUrl))),
+            const ImageConditioningCacheParams(capacity: 4),
+            const ImageModelPlacement(),
+            ModelLoadOptions.defaults,
+            'ImageConditioningCacheParams',
+          ),
+        };
+    for (final MapEntry(
+          :key,
+          value: (model, params, placement, options, expected),
+        )
+        in refusals.entries) {
+      test('refuses $key before anything downloads', () async {
+        await useBridge(defaultBridge());
+
+        await expectLater(
+          ImageGenerationEngine.load(
+            model,
+            params: params,
+            placement: placement,
+            download: options,
+            store: ModelFileStore(downloadManager: downloads),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(expected),
+            ),
+          ),
+        );
+
+        expect(downloads.requested, isEmpty);
+        expect(bridge.calls, ['getImageGenerationCapabilities']);
+      });
+    }
+
+    test('prefetches, loads and generates a seeded image', () async {
+      await useBridge(defaultBridge());
+      final progress = <ModelDownloadProgress>[];
+
+      final engine = await ImageGenerationEngine.load(
+        sdxs(),
+        store: ModelFileStore(downloadManager: downloads),
+        onProgress: progress.add,
+      );
+      addTearDown(engine.dispose);
+
+      final capabilities = await engine.capabilities;
+      expect(capabilities.isSupported, isTrue);
+      expect(capabilities.backendName, 'WebGPU');
+      expect(capabilities.supportsImageEditing, isFalse);
+      expect(capabilities.supportsHiresFix, isFalse);
+      expect(engine.roles.keys, [ImageModelRole.checkpoint]);
+      expect(downloads.requested, isEmpty);
+      expect(bridge.calls.where((call) => call.startsWith('prefetch')), [
+        'prefetchImageModel $_checkpointUrl',
+      ]);
+      expect(bridge.calls, contains('loadImageModel'));
+      expect(progress.last.receivedBytes, progress.last.totalBytes);
+
+      final events = <ImageGenerationEvent>[];
+      final task = await engine.generate(
+        const ImageGenerationRequest(
+          prompt: 'a red fox in autumn leaves',
+          width: 64,
+          height: 64,
+          steps: 2,
+          guidanceScale: 1,
+          seed: 42,
+        ),
+      );
+      final listening = task.events.listen(events.add).asFuture<void>();
+      final result = await task.result;
+      await listening;
+
+      expect(result.seed, 42);
+      expect(result.images.single.width, 64);
+      expect(result.images.single.channels, 3);
+      expect(result.images.single.pixels, hasLength(64 * 64 * 3));
+      expect(result.images.single.pixels.every((byte) => byte == 127), isTrue);
+      expect(result.images.single.toPng(), isNotEmpty);
+      expect(bridge.requests.single, {
+        'prompt': 'a red fox in autumn leaves',
+        'negativePrompt': '',
+        'width': 64,
+        'height': 64,
+        'seed': 42,
+        'steps': 2,
+        'cfgScale': 1,
+      });
+      expect(
+        events.whereType<ImageGenerationProgressEvent>().map(
+          (event) => (event.phase, event.step, event.steps),
+        ),
+        containsAllInOrder([
+          (ImageGenerationPhase.encodingPrompt, 0, 2),
+          (ImageGenerationPhase.sampling, 1, 2),
+          (ImageGenerationPhase.sampling, 2, 2),
+          (ImageGenerationPhase.decoding, 0, 1),
+        ]),
+      );
+    });
+
+    test('loads a separate tiny autoencoder next to its checkpoint', () async {
+      await useBridge(defaultBridge());
+
+      final engine = await ImageGenerationEngine.load(
+        ImageGenerationModel(
+          ModelSource.url(Uri.parse(_turboUrl)),
+          components: [
+            ImageModelComponent.auto(ModelSource.url(Uri.parse(_taesdUrl))),
+          ],
+        ),
+        store: ModelFileStore(downloadManager: downloads),
+      );
+      addTearDown(engine.dispose);
+
+      expect(engine.roles.keys, [
+        ImageModelRole.checkpoint,
+        ImageModelRole.taesd,
+      ]);
+      expect(bridge.loadedFiles?.dartify(), {
+        'model': _turboUrl,
+        'taesd': _taesdUrl,
+      });
+    });
+
+    test('refuses a model that decodes with a full VAE', () async {
+      await useBridge(defaultBridge());
+
+      await expectLater(
+        loadSdxs(
+          model: ImageGenerationModel(ModelSource.url(Uri.parse(_turboUrl))),
         ),
         throwsA(
           isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
-            contains('not available on the web'),
+            allOf(contains('full VAE'), contains('all-white')),
           ),
         ),
       );
+
+      expect(bridge.calls, isNot(contains('loadImageModel')));
+    });
+
+    test(
+      'refuses files that are not a checkpoint and a tiny decoder',
+      () async {
+        await useBridge(defaultBridge());
+        bridge.files['https://models.example.com/ae.safetensors'] = _padded(
+          ImageModelHeaders.fluxVae,
+        );
+
+        await expectLater(
+          loadSdxs(
+            model: ImageGenerationModel(
+              ModelSource.url(Uri.parse(_checkpointUrl)),
+              components: [
+                ImageModelComponent.auto(
+                  ModelSource.url(
+                    Uri.parse('https://models.example.com/ae.safetensors'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          throwsA(isA<LlamaException>()),
+        );
+
+        expect(bridge.calls, isNot(contains('loadImageModel')));
+      },
+    );
+
+    test('a cancelled download stops the load', () async {
+      await useBridge(defaultBridge());
+      final token = ModelDownloadCancelToken();
+      bridge.abortWith('prefetchImageModel');
+
+      await expectLater(
+        ImageGenerationEngine.load(
+          sdxs(),
+          download: ModelLoadOptions(cancelToken: token),
+          store: ModelFileStore(downloadManager: downloads),
+        ),
+        throwsA(isA<LlamaStateException>()),
+      );
+
+      expect(bridge.calls, isNot(contains('loadImageModel')));
+    });
+
+    test('a rejected load leaves the page free to load again', () async {
+      await useBridge(defaultBridge());
+      bridge.failWith('loadImageModel', 'MODEL_LOAD_FAILED', 'no memory');
+
+      await expectLater(
+        loadSdxs(),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.message,
+            'message',
+            contains('no memory'),
+          ),
+        ),
+      );
+
+      final engine = await loadSdxs();
+      addTearDown(engine.dispose);
+      expect((await engine.capabilities).isSupported, isTrue);
+    });
+  });
+
+  group('generate', () {
+    Future<ImageGenerationEngine> loaded() async {
+      await useBridge(defaultBridge());
+      final engine = await loadSdxs();
+      addTearDown(engine.dispose);
+      return engine;
     }
-    expect(downloads.requested, isEmpty);
+
+    const request = ImageGenerationRequest(
+      prompt: 'a lighthouse',
+      width: 64,
+      height: 64,
+      steps: 4,
+      guidanceScale: 1,
+      seed: 7,
+    );
+
+    test('cancels between sampling steps and generates again', () async {
+      final engine = await loaded();
+      bridge.holdGeneration = Completer<void>();
+
+      final task = await engine.generate(request);
+      final done = task.done;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      task.cancel();
+      bridge.holdGeneration!.complete();
+      final completion = await done;
+
+      expect(completion.state, ImageGenerationCompletionState.cancelled);
+      bridge.holdGeneration = null;
+      final next = await engine.generateImage(request);
+      expect(next.images, hasLength(1));
+    });
+
+    test('refuses image editing and hires fix like any unqualified '
+        'session', () async {
+      final engine = await loaded();
+
+      await expectLater(
+        engine.generate(
+          const HiresFixImageGenerationRequest(
+            prompt: 'a lighthouse',
+            width: 64,
+            height: 64,
+            steps: 4,
+            guidanceScale: 1,
+            hiresFix: ImageHiresFix.size(
+              width: 128,
+              height: 128,
+              steps: 2,
+              denoisingStrength: 0.5,
+            ),
+          ),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+    });
+
+    test('maps the sampler and scheduler to the core names', () async {
+      final engine = await loaded();
+
+      await engine.generateImage(
+        const ImageGenerationRequest(
+          prompt: 'a',
+          width: 64,
+          height: 64,
+          steps: 1,
+          guidanceScale: 1,
+          sampler: ImageGenerationSampler.eulerAncestral,
+          scheduler: ImageGenerationScheduler.sgmUniform,
+          count: 2,
+          seed: 10,
+        ),
+      );
+
+      expect(bridge.requests.map((r) => r['seed']), [10, 11]);
+      expect(bridge.requests.first['sampleMethod'], 'euler_a');
+      expect(bridge.requests.first['scheduler'], 'sgm_uniform');
+    });
+
+    test('warms up with one real step, as on any GPU', () async {
+      final engine = await loaded();
+
+      await engine.warmUp(width: 64, height: 64, guidanceScale: 1);
+
+      expect(bridge.requests.single['steps'], 1);
+      expect(bridge.requests.single['prompt'], 'warm-up');
+    });
+
+    test('a dispose frees the bridge so the page can load again', () async {
+      final engine = await loaded();
+
+      await engine.dispose();
+
+      expect(bridge.disposeCount, 1);
+      final again = await loadSdxs();
+      await again.dispose();
+      expect(bridge.disposeCount, 2);
+    });
+
+    test('a second engine is refused while one is loaded', () async {
+      await loaded();
+      bridge.failWith('loadImageModel', 'MODEL_ALREADY_LOADED', 'one model');
+
+      await expectLater(loadSdxs(), throwsA(isA<LlamaStateException>()));
+    });
   });
 }
+
+Uint8List _padded(Uint8List header) =>
+    Uint8List(header.length + 64)..setRange(0, header.length, header);
 
 final class _RecordingDownloads extends ThrowingModelDownloadManager {
   final List<ModelSource> requested = [];

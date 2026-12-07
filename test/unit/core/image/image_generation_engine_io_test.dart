@@ -8,6 +8,7 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import '../../../support/native_image_file_resolution.dart';
 
 void main() {
   late Directory directory;
@@ -58,7 +59,9 @@ void main() {
 }
 
 /// A driver that only probes and sizes files; nothing reaches the runtime.
-final class _ProbeOnlyDriver implements ImageGenerationDriver {
+final class _ProbeOnlyDriver
+    with NativeImageFileResolution
+    implements ImageGenerationDriver {
   @override
   String get operatingSystem => 'linux';
 

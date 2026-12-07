@@ -1047,6 +1047,25 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     useWhen: 'JS-backed staging, its capability gates or bridge assets change.',
   ),
   TestMatrixRow(
+    id: 'web-image-generation',
+    tier: 'targeted',
+    mode: 'local-only, WebGPU Chromium',
+    covers:
+        'SDXS through ImageGenerationEngine on pinned-asset WebGPU in an '
+        'isolated page with the vendored image bootstrap: pixels within 40 dB '
+        'PSNR of a native Metal reference from the same model, seed and '
+        'steps, repeat, cancel between sampling steps and reload from OPFS '
+        'with one model download, and a non-isolated launch that is refused '
+        'before the image model or core is requested; Chromium on Apple '
+        'silicon only',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-image-generation --model-path <sdxs.gguf>',
+    useWhen:
+        'Web ImageGenerationDriver, the image bridge pin or web_setup --image '
+        'changes.',
+  ),
+  TestMatrixRow(
     id: 'web-safari-cache-warm-reload',
     tier: 'targeted',
     mode: 'local-only, macOS or iOS Safari',

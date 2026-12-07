@@ -58,8 +58,10 @@ description: >-
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Platforms: Android arm64 (CPU only; Armv8.2 dot-product and fp16), iOS 16.4+
   and macOS 13.3+ (Metal), Linux arm64/x64 and Windows x64 (CPU or Vulkan; x64
-  CPUs need AVX2, FMA, F16C and BMI2). Web, Android x64 and Windows arm64
-  are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
+  CPUs need AVX2, FMA, F16C and BMI2). The Web runs one checkpoint (plus an
+  optional TAESD) on WebGPU in a worker with `web_setup --image` assets and
+  cross-origin isolation, with no local paths, no memory check and a full-VAE
+  model refused (all-white); Android x64 and Windows arm64 are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
 - For repeating textures use `SeamlessImageGenerationRequest`, with independent
   `circularX` and `circularY` flags (both default off). Its initial supported
   recipe is native-detected SDXS (512-DS) with header-detected embedded tiny
@@ -227,8 +229,8 @@ description: >-
   (during the native load, once it returns, freeing the model); a
   failed download throws what the download manager throws (usually
   `LlamaModelException`). The runtime check, `params` checks and local-file
-  checks run before anything downloads, so the web and unsupported devices
-  download nothing. Loads are atomic: on failure nothing stays loaded. The
+  checks run before anything downloads, so unsupported devices and web
+  requests the bridge cannot honour download nothing. Loads are atomic: on failure nothing stays loaded. The
   default download manager caches where `LlamaEngine`'s does (on Android and
   iOS, `llamadart/models` in the app's cache directory, or
   `DefaultModelDownloadManager.globalCacheDirectory`); pass `store:
@@ -293,7 +295,7 @@ description: >-
 - `load(placement: ImageModelPlacement(...))` on Metal or Vulkan sets
   `textEncoderOnCpu`, `vaeOnCpu`, `maxGpuMemoryGiB` (whole GiB) and `autoFit`
   (off: fail instead of spilling); moved modules and a tiled decode change
-  pixels slightly. CPU engines, the Web, and a budget with the fit off or on
+  pixels slightly. CPU engines, the Web (any non-default placement), and a budget with the fit off or on
   Vulkan without a discrete GPU throw `LlamaUnsupportedException`.
 - `load` loads weights eagerly, but GPU shaders compile on first use: the first
   runtime probe in a process (`checkRuntime()` or `load()`, both off the

@@ -30,6 +30,8 @@ import 'fixtures/image_warmup_comparison.dart';
 // and T5-XXL; the engine assigns their roles and generates 4 steps at 512.
 // LLAMADART_IMAGE_CHECKPOINT_FORMATS and LLAMADART_TAESD_FORMATS compare
 // comma-separated same-weight container variants on the CPU, baseline first.
+// LLAMADART_IMAGE_WEB_REFERENCE_OUT names the PPM that the web-image-generation
+// scenario compares the WebGPU pixels against.
 void main() {
   final sdxsPath = Platform.environment['LLAMADART_SDXS_MODEL'];
   final sdTurboPath = Platform.environment['LLAMADART_SD_TURBO_MODEL'];
@@ -40,6 +42,8 @@ void main() {
   final hfCache = Platform.environment['LLAMADART_IMAGE_HF_CACHE'];
   final splitModel = Platform.environment['LLAMADART_IMAGE_SPLIT_MODEL'];
   final outputDir = Platform.environment['LLAMADART_IMAGE_OUTPUT_DIR'];
+  final webReference =
+      Platform.environment['LLAMADART_IMAGE_WEB_REFERENCE_OUT'];
   if (outputDir != null) {
     Directory(outputDir).createSync(recursive: true);
   }
@@ -1099,6 +1103,34 @@ void main() {
       ).writeAsBytesSync(result.images.single.toPng());
     }
   });
+
+  test(
+    'writes the SDXS 512 pixels the web image scenario compares against',
+    () async {
+      final engine = await ImageGenerationEngine.load(
+        _sdxs(ModelSource.path(sdxsPath!)),
+      );
+      addTearDown(engine.dispose);
+      final result = await engine.generateImage(
+        const ImageGenerationRequest(
+          prompt: 'a red fox in autumn leaves',
+          width: 512,
+          height: 512,
+          steps: 1,
+          guidanceScale: 1,
+          seed: 42,
+        ),
+      );
+      final image = result.images.single;
+      expect((image.width, image.height, image.channels), (512, 512, 3));
+      File(
+        webReference!,
+      ).writeAsBytesSync([...'P6\n512 512\n255\n'.codeUnits, ...image.pixels]);
+    },
+    skip: sdxsPath == null || webReference == null
+        ? 'Set LLAMADART_SDXS_MODEL and LLAMADART_IMAGE_WEB_REFERENCE_OUT'
+        : false,
+  );
 
   test('dispose during a generation cancels it', () async {
     final engine = await ImageGenerationEngine.load(

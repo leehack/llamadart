@@ -2016,6 +2016,110 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'web-image-generation',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Generate with SDXS on pinned-asset WebGPU in an isolated Chromium '
+          'page through ImageGenerationEngine: the vendored image bootstrap, '
+          'pixels against a native Metal reference from the same model, seed '
+          'and steps, cancel between sampling steps, reload from OPFS, and an '
+          'unsupported non-isolated launch that requests no image model or '
+          'core; --model-path names the SDXS GGUF and needs a WebGPU adapter.',
+      requiresDevice: false,
+      stepsBuilder: (context) {
+        const build = 'build/web_image_generation';
+        return [
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const [
+              '-c',
+              'mkdir -p $build/models && '
+                  'cp test/e2e/webgpu/fixtures/image_generation_index.html '
+                  '$build/index.html',
+            ],
+            description: 'Stage the page the image bootstrap is added to',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'run',
+              'llamadart:web_setup',
+              '--image',
+              '--web-dir',
+              build,
+            ],
+            description: 'Vendor and verify the pinned image bridge assets',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: '${context.projectRoot}/example/basic_app',
+            executable: 'dart',
+            arguments: const [
+              'test',
+              '--configuration',
+              'test/image_generation_smoke.yaml',
+              '-t',
+              'local-only',
+              'test/image_generation_e2e_test.dart',
+              '--name',
+              'writes the SDXS 512 pixels the web image scenario compares '
+                  'against',
+            ],
+            environment: {
+              'LLAMADART_SDXS_MODEL': context.modelPath!,
+              'LLAMADART_IMAGE_WEB_REFERENCE_OUT':
+                  '${context.projectRoot}/$build/reference.ppm',
+            },
+            description: 'Write the native Metal reference pixels',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'compile',
+              'js',
+              'test/e2e/webgpu/fixtures/image_generation.dart',
+              '-o',
+              '$build/image_generation.js',
+            ],
+            description: 'Compile the public Dart image generation fixture',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: [
+              'tool/testing/serve_static_with_headers.dart',
+              '--port',
+              '${context.port}',
+              '--directory',
+              context.projectRoot,
+              '--coep',
+              'require-corp',
+            ],
+            description: 'Serve the page, bridge files and model',
+            background: true,
+            waitForPort: context.port,
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: context.python,
+            arguments: [
+              'tool/testing/playwright_web_image_generation.py',
+              'http://127.0.0.1:${context.port}',
+              '--model-path',
+              context.modelPath!,
+              '--reference',
+              '$build/reference.ppm',
+            ],
+            description:
+                'Verify WebGPU pixels, cancel, reload and the unsupported '
+                'launch',
+          ),
+        ];
+      },
+    ),
+    LocalE2eScenario(
       name: _safariCacheWarmReload,
       group: LocalE2eScenarioGroup.webSmoke,
       description:
@@ -4276,6 +4380,7 @@ Future<LocalE2eResult> runLocalE2e(
   }
   if ((scenario.name == 'image-generation-smoke' ||
           scenario.name == 'image-seamless-textures' ||
+          scenario.name == 'web-image-generation' ||
           scenario.name == 'image-editing') &&
       parsed.modelPath == null) {
     return LocalE2eResult(

@@ -432,6 +432,11 @@ on macOS: it builds a throwaway consumer against the new pin and probes the
 runtime it bundles. Then run the `image-generation-smoke` and
 `image-exit-teardown` rows of `doc/testing_matrix.md`.
 
+A bridge repin that moves the image files (`webBridgeImageFiles`) or the
+`LlamaWebGpuImageBridge` API reruns the local-only `web-image-generation` row
+on a machine with WebGPU. The image bridge is probed, not versioned by tag:
+its static `imageGenerationApiVersion` and capabilities version must stay `1`.
+
 ## Native version update checklist
 
 LiteRT-LM 0.19 changes C function signatures to status returns and output

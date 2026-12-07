@@ -149,7 +149,8 @@ analyze and the relevant tests before the final commit.
 - A WebGPU bridge change is verified across the pinned tag/manifest, direct and
   worker paths, Dart interop, public API, docs and examples together; capability
   floors and changelog entries keep their own versions. Bridge behavior and
-  browser-storage durability: `doc/webgpu_bridge.md`.
+  browser-storage durability, and the separate image bridge:
+  `doc/webgpu_bridge.md`.
 - Native or web pins, bindings, sync scripts, `hook/`, or companion SwiftPM
   changes: `website/docs/maintainers/native-and-web-sync.md`. Native release
   tags: `latest` accepts only unsuffixed `vMAJOR.MINOR.PATCH`; new nightly

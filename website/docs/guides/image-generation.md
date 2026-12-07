@@ -14,8 +14,11 @@ Image generation is a Preview.
 - Earlier runtimes ran SDXS and SD-Turbo on macOS, iOS, Android, Linux x64
   and Windows x64. Desktop presets have Dart qualification on macOS Metal.
   See [device qualification and timings](../maintainers/feature-validation#image-generation).
-- Open limits: no web runtime yet
-  ([#969](https://github.com/leehack/llamadart/issues/969)); the
+- The web runs the same engine on a WebGPU worker bridge, with one fixed
+  configuration and a smaller option set; see
+  [Web](#web). It has no memory check, and only a
+  checked SDXS run on macOS (Chromium) qualifies it.
+- Open limits: the
   [memory check](./image-generation-memory-and-limits#memory-check)'s warning, refusal and two-GPU paths have not
   been checked on physical Vulkan hardware
   ([#1024](https://github.com/leehack/llamadart/issues/1024)).
@@ -52,7 +55,40 @@ image-generation API yet.
 | Android arm64 | CPU | Not set by llamadart | Needs Armv8.2 dot-product and fp16 (`asimddp`, `fphp`, `asimdhp`); validated on Pixel 9 Pro, Galaxy S24 and Galaxy A53; no x64 runtime |
 | Linux (arm64, x64) | CPU, or Vulkan with the Vulkan build | Not set by llamadart | x64 CPUs need AVX2, FMA, F16C and BMI2; validated on x64 with CPU and an NVIDIA L4 |
 | Windows x64 | CPU, or Vulkan with the Vulkan build | Not set by llamadart | Needs AVX2 and bundles the Visual C++ runtime DLLs; the Vulkan build needs a GPU driver that provides `vulkan-1.dll`; validated on Windows Server 2022 with CPU and an NVIDIA L4; no arm64 runtime |
-| Web | None | | `load` throws `LlamaUnsupportedException` |
+| Web | WebGPU, in a worker | Chromium with WebGPU `shader-f16` and cross-origin isolation | [See below](#web); checked on macOS Apple silicon (Chromium, SDXS) |
+
+### Web
+
+The web runs stable-diffusion.cpp on WebGPU through the bridge's separate,
+worker-only image entry. Vendor it with
+`dart run llamadart:web_setup --image`
+([Image generation assets](../platforms/webgpu-bridge#image-generation-assets)),
+and serve the page with cross-origin isolation
+(`Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Embedder-Policy: require-corp`).
+`checkRuntime()` names the missing piece when a page cannot run it: the image
+assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
+
+- The bridge downloads each `ModelSource.url` or `ModelSource.huggingFace`
+  file into the browser's private storage (OPFS) once; a reload reads it back.
+  Local paths, local checkpoint sets and download options other than
+  `cancelToken` throw `LlamaUnsupportedException` before anything downloads.
+- The core loads one checkpoint, and optionally a tiny autoencoder (TAESD)
+  component. A model that decodes with a full VAE throws
+  `LlamaUnsupportedException` because WebGPU renders it all white.
+- The core runs one configuration: `ComputeDevice.cpu`,
+  `flashAttention: true`, `vaeDirectConvolution: true`, non-zero `threads`,
+  `ImageConditioningCacheParams` and any non-default `ImageModelPlacement`
+  throw `LlamaUnsupportedException`.
+- One bridge serves the page, so a second `ImageGenerationEngine` load while
+  another model is loaded throws `LlamaStateException`. `dispose` terminates
+  the worker.
+- Progress reports the sampling steps only. `count` runs the requests one
+  after another with seeds `seed`, `seed + 1`, and so on. `cancel` stops the
+  current image, the task completes `cancelled` and `result` throws
+  `LlamaStateException`.
+- There is no memory check: the browser reports no budget, and the weights
+  are split across buffers.
 
 `await ImageGenerationEngine.checkRuntime()` reports whether this build and
 device can generate images, and why not, without loading a model or blocking
@@ -295,8 +331,8 @@ wrong file costs its download; it stays in the cache.
   A failed download throws what the download manager throws, usually
   `LlamaModelException`, with URL secrets redacted.
 - The runtime check, `params:` checks and the check that every local file
-  exists run first, so an unsupported platform, including the web, downloads
-  nothing.
+  exists run first, so an unsupported platform, or a request the web cannot
+  honour, downloads nothing.
 - A load is atomic: when it throws, nothing stays loaded.
 - `store: ModelFileStore(resolver: ..., downloadManager: ...)` replaces the
   defaults, as for `LlamaEngine`. The default download manager caches in the

@@ -7,6 +7,11 @@ import '../../backends/stable_diffusion/stable_diffusion_runtime_io.dart';
 import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import '../llama_logging.dart';
 import '../models/config/log_level.dart';
+import '../models/download/model_download_manager.dart';
+import '../models/model_file_store.dart';
+import '../models/model_load_options.dart';
+import '../models/model_source.dart';
+import '../models/model_target_file.dart';
 import 'image_generation_driver.dart';
 
 /// Probes the runtime, recording its log at a level.
@@ -57,6 +62,23 @@ class _NativeImageGenerationDriver implements ImageGenerationDriver {
     final logLevel = imageRuntimeLogLevel();
     return Isolate.run(() => probe(logLevel: logLevel));
   }
+
+  @override
+  Future<List<String>> resolveFiles(
+    List<ModelSource> sources, {
+    required ModelFileStore store,
+    required ModelLoadOptions download,
+    ModelDownloadProgressCallback? onProgress,
+    Map<int, int> knownSizes = const <int, int>{},
+  }) => resolveModelSourceFiles(
+    sources,
+    store: store,
+    download: download,
+    onProgress: onProgress,
+    operation: 'Image model loading',
+    knownSizes: knownSizes,
+    assetType: 'image model',
+  );
 
   @override
   int? fileSize(String path) => stableDiffusionFileSize(path);

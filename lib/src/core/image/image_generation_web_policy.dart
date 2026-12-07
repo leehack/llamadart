@@ -1,0 +1,108 @@
+import '../exceptions.dart';
+import '../models/config/compute_device.dart';
+import '../models/model_load_options.dart';
+import '../models/model_target_file.dart';
+import 'image_generation_model.dart';
+import 'image_model_classifier.dart';
+import 'image_model_params.dart';
+import 'image_model_placement.dart';
+import 'local_image_set_model.dart';
+
+/// Throws [LlamaUnsupportedException] for what the web image bridge cannot
+/// honour, before any file resolves or downloads.
+///
+/// The web core runs one fixed stable-diffusion.cpp configuration on WebGPU
+/// and loads only http(s) and Hugging Face files that the bridge downloads
+/// into OPFS.
+void checkWebImageLoad(
+  ImageGenerationModel model, {
+  required ImageModelParams params,
+  required ImageModelPlacement placement,
+  required ModelLoadOptions download,
+}) {
+  if (params.device == ComputeDevice.cpu) {
+    throw LlamaUnsupportedException(
+      'ComputeDevice.cpu is not supported for image generation on the web: '
+      'the image core runs on WebGPU only and has no CPU path. Use '
+      'ComputeDevice.auto or ComputeDevice.gpu.',
+    );
+  }
+  final fixed = [
+    if (params.flashAttention == true) 'flashAttention: true',
+    if (params.vaeDirectConvolution == true) 'vaeDirectConvolution: true',
+    if (params.threads != 0) 'threads',
+    if (params is ImageConditioningCacheParams) 'ImageConditioningCacheParams',
+  ];
+  if (fixed.isNotEmpty) {
+    throw LlamaUnsupportedException(
+      'ImageModelParams ${fixed.join(', ')} cannot be applied on the web: '
+      'the image core runs a fixed configuration with one thread, no flash '
+      'attention, no direct VAE convolution and no conditioning cache. Leave '
+      'them at their defaults.',
+    );
+  }
+  final moved = [
+    if (placement.textEncoderOnCpu) 'textEncoderOnCpu',
+    if (placement.vaeOnCpu) 'vaeOnCpu',
+    if (placement.maxGpuMemoryGiB != null) 'maxGpuMemoryGiB',
+    if (!placement.autoFit) 'autoFit: false',
+  ];
+  if (moved.isNotEmpty) {
+    throw LlamaUnsupportedException(
+      'ImageModelPlacement ${moved.join(', ')} is not supported on the web: '
+      'the image core places the whole model on WebGPU and the browser '
+      'reports no memory budget. Load with the default ImageModelPlacement.',
+    );
+  }
+  if (model is LocalImageSetModel) {
+    throw LlamaUnsupportedException(
+      'Local checkpoint sets are not supported on the web: the image bridge '
+      'reads only files it downloaded into the browser. Load an http(s) or '
+      'Hugging Face source.',
+    );
+  }
+  final sources = [
+    model.source,
+    for (final component in model.components) component.source,
+  ];
+  if (sources.any((source) => source.isLocal)) {
+    throw LlamaUnsupportedException(
+      'Local image model paths are not supported on the web: the image '
+      'bridge downloads each file into the browser (OPFS). Use '
+      'ModelSource.url or ModelSource.huggingFace.',
+    );
+  }
+  rejectUnsupportedUrlBackendOptions(
+    download,
+    assetType: 'image model',
+    allowCancelToken: true,
+  );
+}
+
+/// Throws [LlamaUnsupportedException] for a checked file set the web core
+/// cannot load or decode.
+///
+/// The core takes one checkpoint and optionally a tiny autoencoder. A full
+/// VAE decode produces an all-white image on WebGPU (measured with SD-Turbo
+/// without its tiny autoencoder), so a set that decodes with one is refused.
+void checkWebImageAssignment(ImageModelAssignment assignment) {
+  final unsupported = [
+    for (final role in assignment.roles.keys)
+      if (role != ImageModelRole.checkpoint && role != ImageModelRole.taesd)
+        role.name,
+  ];
+  if (unsupported.isNotEmpty) {
+    throw LlamaUnsupportedException(
+      'Image generation on the web loads one checkpoint and optionally a '
+      'tiny autoencoder, but this model also has ${unsupported.join(', ')} '
+      'files.',
+    );
+  }
+  if (!assignment.decodesWithTinyAutoencoder) {
+    throw LlamaUnsupportedException(
+      'This image model decodes with a full VAE, which produces an all-white '
+      'image on WebGPU. Use a checkpoint with an embedded tiny autoencoder, '
+      'or add a tiny autoencoder (TAESD) file as a component.',
+    );
+  }
+}

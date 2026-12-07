@@ -179,6 +179,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox and Pocket TTS, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
+| Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (needs a WebGPU adapter and the SDXS GGUF) |
 | Complete image checkpoint formats or explicit role transport | `image-container-formats` (local hashed inputs and independent CPU references) |
 | `stable_diffusion` runtime pin, image worker native calls, progress polling, exit or isolate shutdown | `image-exit-teardown`, `image-generation-smoke` |
 | Chat-app image screen or image model downloads | `chat-app-image-generation-smoke` |
@@ -1714,6 +1715,36 @@ attempt retries on memory64, the smoke verifies requests for both matching
 single-thread binaries. The run reports the loaded core, execution mode,
 model size, loader and thread count. Other models, browsers and
 hardware require their own measurements.
+
+## Web image generation
+
+Needs Apple-silicon Chromium with a WebGPU adapter, Playwright (select its
+Python with `--python`), the SDXS GGUF as `--model-path`, and the native
+`stable_diffusion` runtime that `example/basic_app` bundles. Run
+`dart run tool/testing/run_local_e2e.dart --scenario web-image-generation --model-path /path/to/sdxs-512-tinySDdistilled_Q8_0.gguf --dry-run`
+first, then omit `--dry-run`.
+
+The scenario starts a page from `test/e2e/webgpu/fixtures/image_generation_index.html`,
+runs `dart run llamadart:web_setup --image` on it (downloads about 47 MB from
+the npm package, verified against the pinned manifest) and writes the native
+pixels of the same prompt, seed and one step to `build/web_image_generation/reference.ppm`
+through the public `ImageGenerationEngine` on Metal. Chromium then loads the
+compiled `ImageGenerationEngine` fixture in a cross-origin isolated page and
+checks:
+
+- the first image is within 40 dB PSNR of the native reference, and a repeat,
+  an image after a cancel, and an image after a dispose and reload are
+  byte-identical to it;
+- a four-step generation cancelled at its first sampling event ends
+  `cancelled` before its last step;
+- the SDXS file is requested over the network once: the reload reads OPFS;
+- a page that is not cross-origin isolated reports image generation
+  unsupported, its `load` throws `LlamaUnsupportedException`, and neither the
+  model nor `sd_webgpu_core.*` nor the image worker is requested.
+
+Hosted CI runners have no hardware WebGPU adapter, so only the model-free Chrome
+unit tests run there. The result covers Chromium on Apple silicon; other
+browsers and GPUs are unqualified.
 
 ## Web JS-backed model staging
 

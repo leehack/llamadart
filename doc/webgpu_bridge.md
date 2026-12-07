@@ -413,6 +413,26 @@ The Dart backend always sends an explicit layer count, including zero for CPU.
 WebGPU availability still depends on the device and browser settings; CPU runs
 through the same bridge.
 
+## Image generation bridge
+
+`LlamaWebGpuImageBridge` is a separate, worker-only entry (the first assets that carry it;
+`web_setup --image`); `ImageGenerationEngine` is its only consumer. Dart
+accepts it when the static `imageGenerationApiVersion` is `1`, all nine
+methods are present and `getImageGenerationCapabilities()` reports a boolean
+`supported` with its own version `1`. A probe that fails becomes
+`LlamaUnsupportedException` naming the missing piece (assets, WebGPU, adapter,
+`shader-f16`, cross-origin isolation, Worker, OPFS). The page creates one
+bridge: a second load while a model is loaded is `MODEL_ALREADY_LOADED`, and
+`dispose` terminates the worker.
+
+The bridge keys model files by URL in OPFS. Dart prefetches each file, keeps
+the returned sizes for the engine's synchronous size lookups, and reads the
+header in ranges clamped to the stored size and chunked at 16 MiB. It does not
+check memory before the load: weights are split across buffers, so a total
+against `maxBufferSize` is the wrong rule. Verified by
+`web-image-generation` in `doc/testing_matrix.md` (local-only; SDXS pixels
+against the native Metal reference).
+
 ## Model caching
 
 Bridge model fetches use browser Cache Storage by default (`useCache: true` in
