@@ -1231,7 +1231,10 @@ when applicable credit cannot be verified.
   SIGSEGV in the NVIDIA driver at process exit (exit 134), after the journal is
   complete. The journal's `case_timeout` and `cleanup ERROR` rows are the
   finding; the crash is tracked in
-  [#2911](https://github.com/leehack/llamadart/issues/2911).
+  [#2911](https://github.com/leehack/llamadart/issues/2911). With litert-lm-native
+  `v0.20.1-2` and later, the engine whose creation outlived the timed-out
+  dispose is freed when that creation returns, before the process exits; the L4
+  result is recorded on that issue.
 - Each `qwen35-litert-gpu` engine create appends about 0.5 GB of program cache
   beside the model on Linux, because the cache cannot be read back
   ([#552](https://github.com/leehack/llamadart/issues/552)); nine creates

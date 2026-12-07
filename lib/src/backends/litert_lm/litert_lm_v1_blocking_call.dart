@@ -12,8 +12,13 @@ import 'litert_lm_npu_placement.dart';
 typedef LiteRtLmV1ErrorAddresses = ({int message, int clear});
 
 /// A sendable request for a status/out constructor with one configuration.
+///
+/// A non-zero [slotAddress] makes [createAddress] the engine slot's
+/// `litert_lm_native_engine_slot_create_engine`, which keeps the engine in the
+/// slot instead of returning it.
 typedef LiteRtLmV1CreateRequest = ({
   int createAddress,
+  int slotAddress,
   bool npuPreflight,
   int configAddress,
   int deleteAddress,
@@ -21,7 +26,8 @@ typedef LiteRtLmV1CreateRequest = ({
   List<String> diagnosticPaths,
 });
 
-/// Explicit native completion, with any failing partial owner already deleted.
+/// Explicit native completion. Without a slot, any failing partial owner is
+/// already deleted; with one, the slot keeps it.
 final class LiteRtLmV1CreateResult {
   /// Captures a returned status and an owner only on native success.
   const LiteRtLmV1CreateResult({
@@ -34,7 +40,8 @@ final class LiteRtLmV1CreateResult {
   /// Canonical status returned by the constructor.
   final int status;
 
-  /// Successful owner address, or zero for a failure or null-success result.
+  /// Successful owner address, or zero for a failure, a null-success result or
+  /// a slot-held engine.
   final int ownerAddress;
 
   /// Copied, redacted failure detail from the calling native thread.
@@ -128,9 +135,11 @@ runLiteRtLmV1CreateFromConfig({
   required int configAddress,
   required int deleteAddress,
   required LiteRtLmV1ErrorAddresses errors,
+  int slotAddress = 0,
   List<String> diagnosticPaths = const [],
 }) => runLiteRtLmV1Create((
   createAddress: createAddress,
+  slotAddress: slotAddress,
   npuPreflight: false,
   configAddress: configAddress,
   deleteAddress: deleteAddress,
@@ -144,6 +153,7 @@ Future<LiteRtLmBlockingCallResult<LiteRtLmV1CreateResult>> runLiteRtLmV1Create(
 ) {
   final snapshot = (
     createAddress: request.createAddress,
+    slotAddress: request.slotAddress,
     npuPreflight: request.npuPreflight,
     configAddress: request.configAddress,
     deleteAddress: request.deleteAddress,
@@ -167,6 +177,7 @@ LiteRtLmV1CreateResult _create(LiteRtLmV1CreateRequest request) {
       Pointer<NativeFunction<Void Function(Pointer<Void>)>>.fromAddress(
         request.deleteAddress,
       ).asFunction<void Function(Pointer<Void>)>();
+  if (request.slotAddress != 0) return _createInSlot(request);
   final output = calloc<Pointer<Void>>();
   var transferred = false;
   try {
@@ -208,6 +219,32 @@ LiteRtLmV1CreateResult _create(LiteRtLmV1CreateRequest request) {
     if (!transferred && output.value != nullptr) delete(output.value);
     calloc.free(output);
   }
+}
+
+/// Runs the slot's create. The slot keeps the engine, or a failing partial
+/// owner, until its owner reference is released after the error is copied.
+LiteRtLmV1CreateResult _createInSlot(LiteRtLmV1CreateRequest request) {
+  liteRtLmV1LastErrorFromAddresses(request.errors).clear();
+  final createInSlot =
+      Pointer<
+            NativeFunction<Int Function(Pointer<Void>, Pointer<Void>)>
+          >.fromAddress(request.createAddress)
+          .asFunction<int Function(Pointer<Void>, Pointer<Void>)>();
+  final status = createInSlot(
+    Pointer<Void>.fromAddress(request.slotAddress),
+    Pointer<Void>.fromAddress(request.configAddress),
+  );
+  return LiteRtLmV1CreateResult(
+    status: status,
+    ownerAddress: 0,
+    nativeError: status == 0
+        ? null
+        : liteRtLmV1CopyError(
+            addresses: request.errors,
+            status: status,
+            diagnosticPaths: request.diagnosticPaths,
+          ),
+  );
 }
 
 int _createEngine(

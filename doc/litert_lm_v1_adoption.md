@@ -210,6 +210,22 @@ completion. Settled failures retain the existing typed engine-creation retry and
 fallback behavior. Model-free barriers/TLS fixtures and killed subprocesses test
 these boundaries; they do not substitute actual artifact/model qualification.
 
+With a runtime that exports the engine slot (litert-lm-native `v0.20.1-2`+: the
+six `litert_lm_native_engine_slot_*` exports and ABI version 1, probed
+all-or-nothing), the create publishes its engine into a native slot, and the
+worker holds the slot's owner reference through a `NativeFinalizer`. The helper
+copies a failure's error from its thread, and the partial owner stays in the
+slot until the worker releases it. On success the worker adopts the borrowed
+engine, detaches the finalizer and calls `forget`; `forget` follows the
+completion receipt, because a create still running would store its engine after
+the slot dropped it. If the worker is gone before the create returns, the engine
+is deleted on the creating thread; otherwise at isolate-group shutdown at the
+latest. A lost receipt leaves the owner attached for that reason. Older or
+partial runtimes keep the helper's local cell. The slot covers neither NPU
+preflight, nor v1 embedding engines, nor an engine adopted and never disposed
+before `main` returns, nor an old engine retained during a reload
+([#2911](https://github.com/leehack/llamadart/issues/2911)).
+
 ## Internal media admission
 
 Image/audio JSON accepts one existing local file path or nonempty standard base64

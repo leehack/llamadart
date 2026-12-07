@@ -12,11 +12,11 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
-static _Atomic int async_hold, async_entered, async_mode, async_calls, settings_deleted, engines_deleted;
+static _Atomic int async_hold, async_entered, async_mode, async_calls, settings_deleted, engines_deleted, engines_created;
 static _Thread_local char async_error[512] = "main thread stale error";
 static int legacy_code_reads;
 void fixture_async_reset(void) {
- assert(live==0);atomic_store(&async_hold,0);atomic_store(&async_entered,0);atomic_store(&async_mode,0);atomic_store(&async_calls,0);atomic_store(&settings_deleted,0);atomic_store(&engines_deleted,0);fixture_reset_settings();
+ assert(live==0);atomic_store(&async_hold,0);atomic_store(&async_entered,0);atomic_store(&async_mode,0);atomic_store(&async_calls,0);atomic_store(&settings_deleted,0);atomic_store(&engines_deleted,0);atomic_store(&engines_created,0);fixture_reset_settings();
 }
 void fixture_async_hold(int value) { atomic_store(&async_hold,value); }
 void fixture_async_mode(int value) { atomic_store(&async_mode,value); }
@@ -24,6 +24,7 @@ int fixture_async_entered(void) { return atomic_load(&async_entered); }
 int fixture_async_calls(void) { return atomic_load(&async_calls); }
 int fixture_async_settings_deleted(void) { return atomic_load(&settings_deleted); }
 int fixture_async_engines_deleted(void) { return atomic_load(&engines_deleted); }
+int fixture_async_engines_created(void) { return atomic_load(&engines_created); }
 const char* litert_lm_get_last_error_message(void) { return async_error; }
 #ifdef LEGACY_CODE_TRAP
 int litert_lm_get_last_error_code(void) { legacy_code_reads++;return 15; }
@@ -36,7 +37,7 @@ void litert_lm_engine_settings_delete(void* settings) {
 void litert_lm_engine_delete(void* engine) {
  if(engine)atomic_fetch_add(&engines_deleted,1);snprintf(async_error,sizeof async_error,"partial-owner cleanup overwrote thread error");fixture_base_engine_delete(engine);
 }
-int litert_lm_engine_create(void* settings,void** output) {
+static int async_engine_create(void* settings,void** output) {
  int call=atomic_fetch_add(&async_calls,1)+1;atomic_store(&async_entered,1);*output=NULL;
  while(atomic_load(&async_hold))usleep(1000);
  int mode=atomic_load(&async_mode);
@@ -48,4 +49,9 @@ int litert_lm_engine_create(void* settings,void** output) {
   return 9;
  }
  return fixture_base_engine_create(settings,output);
+}
+int litert_lm_engine_create(void* settings,void** output) {
+ int status=async_engine_create(settings,output);
+ if(*output)atomic_fetch_add(&engines_created,1);
+ return status;
 }

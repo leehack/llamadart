@@ -341,7 +341,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.1.1-1` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-1` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-2` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-2`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter` |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -353,7 +353,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.1.1-1` and
-`litert-lm-native` tag `v0.20.1-1` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.20.1-2` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-1`
 XCFramework.
@@ -361,7 +361,7 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; unknown
 or future versions are refused before engine calls. The pin is published native
-v0.20.1-1 (owner `d8072b81` / upstream `12e5b654`) and reports C API 1.1.0.
+v0.20.1-2 (owner `cd320366` / upstream `12e5b654`) and reports C API 1.1.0.
 The selected loader requires macOS 14+
 before loading any core or companion library, including legacy libraries and
 custom paths. The Web default is `@litert-lm/core@0.20.0`. Backend IDs

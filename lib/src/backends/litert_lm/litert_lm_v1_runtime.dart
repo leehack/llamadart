@@ -16,6 +16,7 @@ import '../../core/models/inference/embedding.dart';
 import 'litert_lm_blocking_call.dart';
 import 'litert_lm_c_api_version.dart';
 import 'litert_lm_deferred_tools.dart';
+import 'litert_lm_engine_slot.dart';
 import 'litert_lm_platform.dart';
 import 'litert_lm_last_error.dart';
 import 'litert_lm_v1_blocking_call.dart';
@@ -163,6 +164,8 @@ final class LiteRtLmV1Runtime {
   late final _readUsage = liteRtLmUsageReader(_library);
   late final _readNpuTurnProgress = liteRtLmNpuTurnProgressReader(_library);
   final LiteRtLmV1CreateRunner _createRunner;
+  late final LiteRtLmEngineSlotApi? _engineSlotApi =
+      LiteRtLmEngineSlotApi.probe(_library);
   LiteRtLmNativeSettlement _creationSettlement =
       LiteRtLmNativeSettlement.settled;
   _V1EngineCreationResources? _pendingCreation;
