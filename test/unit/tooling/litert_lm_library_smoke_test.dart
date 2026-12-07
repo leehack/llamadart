@@ -79,6 +79,7 @@ void main() {
     expect(liteRtLmSmokeUsesCApiV1('v0.20.0-2'), isTrue);
     expect(liteRtLmSmokeUsesCApiV1('v0.20.1'), isTrue);
     expect(liteRtLmSmokeUsesCApiV1('v0.20.1-1'), isTrue);
+    expect(liteRtLmSmokeUsesCApiV1('v0.20.1-2'), isTrue);
     expect(liteRtLmSmokeUsesCApiV1('v0.18.1-4'), isFalse);
     for (final tag in [
       'v0.19.0-1',

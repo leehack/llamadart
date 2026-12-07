@@ -8,6 +8,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_engine_slot.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
@@ -17,14 +18,45 @@ import '../../../support/dart_script_snapshot.dart';
 
 void main() {
   late Directory directory;
-  late String path, script;
-  late DynamicLibrary library;
+  late String path, slotPath, script;
+  late DynamicLibrary library, slotLibrary;
+  final slotSkew = <String, DynamicLibrary>{};
+  int countOn(DynamicLibrary native, String name) =>
+      native.lookupFunction<Int Function(), int Function()>('fixture_$name')();
+  void resetOn(DynamicLibrary native) {
+    for (final name in ['async_reset', 'slot_reset']) {
+      native.lookupFunction<Void Function(), void Function()>(
+        'fixture_$name',
+      )();
+    }
+  }
+
+  Future<DynamicLibrary> buildSlotFixture(
+    String name,
+    List<String> defines,
+  ) async {
+    final output =
+        '${directory.path}/$name.${Platform.isMacOS ? 'dylib' : 'so'}';
+    final built = await Process.run('cc', [
+      '-shared',
+      '-fPIC',
+      '-pthread',
+      for (final define in defines) '-D$define',
+      'test/fixtures/litert_lm/c_api_v1_engine_slot.c',
+      '-o',
+      output,
+    ]);
+    expect(built.exitCode, 0, reason: '${built.stderr}');
+    return DynamicLibrary.open(output);
+  }
+
   int count(String name) =>
       library.lookupFunction<Int Function(), int Function()>('fixture_$name')();
-  void set(String name, int value) =>
-      library.lookupFunction<Void Function(Int), void Function(int)>(
+  void setOn(DynamicLibrary native, String name, int value) =>
+      native.lookupFunction<Void Function(Int), void Function(int)>(
         'fixture_$name',
       )(value);
+  void set(String name, int value) => setOn(library, name, value);
   setUpAll(() async {
     directory = await Directory.systemTemp.createTemp('v1_async_create_');
     path = '${directory.path}/fixture.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -38,16 +70,101 @@ void main() {
     ]);
     expect(built.exitCode, 0, reason: '${built.stderr}');
     library = DynamicLibrary.open(path);
+    slotPath = '${directory.path}/slot.${Platform.isMacOS ? 'dylib' : 'so'}';
+    slotLibrary = await buildSlotFixture('slot', const []);
+    for (final (name, defines) in const [
+      ('no_slot', ['OMIT_ENGINE_SLOT']),
+      ('no_forget', ['OMIT_ENGINE_SLOT_FORGET']),
+      ('abi_2', ['ENGINE_SLOT_ABI=2']),
+      ('abi_0', ['ENGINE_SLOT_ABI=0']),
+    ]) {
+      slotSkew[name] = await buildSlotFixture(name, defines);
+    }
     script = await compileDartScript(
       'test/fixtures/litert_lm_v1_async_creation.dart',
     );
   });
   tearDownAll(() => directory.delete(recursive: true));
-  setUp(
-    () => library.lookupFunction<Void Function(), void Function()>(
+  setUp(() {
+    library.lookupFunction<Void Function(), void Function()>(
       'fixture_async_reset',
-    )(),
+    )();
+    for (final native in [slotLibrary, ...slotSkew.values]) {
+      resetOn(native);
+    }
+  });
+  Future<void> initializeCpu(LiteRtLmV1RuntimeClient client) =>
+      client.initialize(
+        modelPath: '/secret/models/m.litertlm',
+        backend: 'cpu',
+        cacheDir: '/secret/cache',
+        numberOfThreads: 2,
+        speculativeDecoding: false,
+      );
+  test(
+    'creation keeps the engine in a native slot until it is adopted',
+    () async {
+      final client = LiteRtLmV1RuntimeClient(slotLibrary);
+      await initializeCpu(client);
+      expect(client.nativeSettlement, LiteRtLmNativeSettlement.settled);
+      expect(countOn(slotLibrary, 'slot_created'), 1);
+      expect(countOn(slotLibrary, 'slot_freed'), 1);
+      expect(countOn(slotLibrary, 'slot_forget_violations'), 0);
+      expect(countOn(slotLibrary, 'async_engines_created'), 1);
+      expect(countOn(slotLibrary, 'async_engines_deleted'), 0);
+      client.dispose();
+      expect(countOn(slotLibrary, 'async_engines_deleted'), 1);
+      expect(countOn(slotLibrary, 'live'), 0);
+    },
   );
+  for (final mode in [2, 3, 4]) {
+    test(
+      'slot engine failure $mode keeps the typed error and frees the slot',
+      () async {
+        setOn(slotLibrary, 'async_mode', mode);
+        final client = LiteRtLmV1RuntimeClient(slotLibrary);
+        addTearDown(client.dispose);
+        await expectLater(
+          initializeCpu(client),
+          throwsA(
+            isA<LiteRtLmEngineCreateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('engine creation failed'),
+                mode == 4 ? anything : contains('worker engine failure'),
+                isNot(contains('/secret/')),
+                isNot(contains('overwrote')),
+              ),
+            ),
+          ),
+        );
+        expect(client.nativeSettlement, LiteRtLmNativeSettlement.settled);
+        expect(countOn(slotLibrary, 'slot_created'), 1);
+        expect(countOn(slotLibrary, 'slot_freed'), 1);
+        expect(countOn(slotLibrary, 'slot_forget_violations'), 0);
+        expect(
+          countOn(slotLibrary, 'async_engines_deleted'),
+          countOn(slotLibrary, 'async_engines_created'),
+        );
+        expect(countOn(slotLibrary, 'live'), 0);
+        expect(countOn(slotLibrary, 'async_settings_deleted'), 1);
+      },
+    );
+  }
+  for (final name in ['no_slot', 'no_forget', 'abi_2', 'abi_0']) {
+    test('$name runtime keeps the direct engine creation', () async {
+      final native = slotSkew[name]!;
+      expect(LiteRtLmEngineSlotApi.probe(native), isNull);
+      final client = LiteRtLmV1RuntimeClient(native);
+      await initializeCpu(client);
+      expect(countOn(native, 'slot_created'), 0);
+      expect(countOn(native, 'async_engines_created'), 1);
+      client.dispose();
+      expect(countOn(native, 'async_engines_deleted'), 1);
+      expect(countOn(native, 'live'), 0);
+    });
+  }
   for (final mode in [2, 3, 4]) {
     test(
       'client engine failure $mode preserves typed service retry classification',
@@ -151,7 +268,7 @@ void main() {
     final scratch = await Directory.systemTemp.createTemp('v1_async_child_');
     final process = await Process.start(Platform.resolvedExecutable, [
       script,
-      path,
+      slotPath,
       mode,
       scratch.path,
     ]);
@@ -212,6 +329,9 @@ void main() {
         expect(result['state'], 'quarantined');
         expect(result['settingsDeleted'], 0);
         expect(result['live'], mode == 'lost-before' ? 1 : 2);
+        expect(result['slotsCreated'], 1);
+        expect(result['slotsFreed'], 0);
+        expect(result['forgetViolations'], 0);
       },
     );
   }

@@ -510,3 +510,9 @@ work. Restart the process before retrying that runtime; creating another backend
 in the same process does not establish that the old native operation stopped.
 
 A Dart timeout or killed isolate does not interrupt a blocking native call.
+An engine whose creation was still running at an unsettled unload or dispose is
+freed when the creation returns, if the program has ended in the meantime
+(return from `main`, Flutter shutdown). The process still waits for the
+creation, which cannot be interrupted. This needs litert-lm-native `v0.20.1-2`
+or later; older runtimes leave that engine alive at exit. `exit()` from
+`dart:io` frees nothing and runs no native exit handlers.

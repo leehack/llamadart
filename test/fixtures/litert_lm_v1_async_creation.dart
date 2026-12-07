@@ -142,6 +142,9 @@ Future<void> main(List<String> args) async {
       'live': count('live'),
       'settingsDeleted': count('async_settings_deleted'),
       'engineCalls': count('async_calls'),
+      'slotsCreated': count('slot_created'),
+      'slotsFreed': count('slot_freed'),
+      'forgetViolations': count('slot_forget_violations'),
     });
     await Future<void>.delayed(const Duration(days: 1));
     return;

@@ -111,6 +111,7 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     for (final (name, source, defines) in [
       ('v1', 'npu_placement', <String>[]),
+      ('slot', 'engine_slot', ['SLOT_OVER_NPU_PLACEMENT']),
       ('skew', 'npu_placement', ['NPU_ABI=2']),
       ('partial', 'npu_placement', ['OMIT_NPU_READ']),
       ('missing', 'client', <String>[]),
@@ -266,6 +267,14 @@ void main() {
       expect(count('npu_live_turns'), 0);
     },
   );
+
+  test('NPU preflight creates no engine slot', () async {
+    client = open('slot');
+    preflight(1, 1);
+    await initialize();
+    expect(count('npu_preflights'), 1);
+    expect(count('slot_created'), 0);
+  });
 
   test('NPU progress cancellation drops queued live output', () async {
     client = open('progress');

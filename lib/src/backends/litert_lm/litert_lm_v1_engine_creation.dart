@@ -4,6 +4,10 @@ part of 'litert_lm_v1_runtime.dart';
 final class _V1EngineCreationResources {
   Pointer<Void> settings = nullptr;
   final List<Pointer<Utf8>> strings = [];
+
+  /// Keeps the slot owner, and so its finalizer, reachable while the creation
+  /// is unsettled.
+  LiteRtLmEngineSlotOwner? slot;
   bool _released = false;
 
   Pointer<Utf8> owned(String? value) {
@@ -110,17 +114,24 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
     ];
     _diagnosticPaths = [...oldDiagnosticPaths, ...diagnosticPaths];
     _V1EngineCreationResources? resources;
+    final slot = npu ? null : _engineSlotApi?.createOwner();
     try {
       final errors = liteRtLmV1ErrorAddressesForLibrary(_library);
       resources = _prepareEngineCreation(modelPath, options);
+      resources.slot = slot;
       _pendingCreation = resources;
       _creationSettlement = LiteRtLmNativeSettlement.pending;
       final request = (
-        createAddress: _library
-            .lookup<Void>(
-              npu ? liteRtLmNpuPreflightSymbol : 'litert_lm_engine_create',
-            )
-            .address,
+        createAddress: slot != null
+            ? _engineSlotApi!.createEngineAddress
+            : _library
+                  .lookup<Void>(
+                    npu
+                        ? liteRtLmNpuPreflightSymbol
+                        : 'litert_lm_engine_create',
+                  )
+                  .address,
+        slotAddress: slot?.slot.address ?? 0,
         npuPreflight: npu,
         configAddress: resources.settings.address,
         deleteAddress: _library.lookup<Void>('litert_lm_engine_delete').address,
@@ -140,6 +151,7 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
         );
       }
       _creationSettlement = LiteRtLmNativeSettlement.settled;
+      slot?.createReturned();
       if (completion.error case final error?) {
         Error.throwWithStackTrace(error, completion.stackTrace!);
       }
@@ -156,23 +168,28 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
         }
         requireLiteRtLmNpuAdmission(placement);
       }
+      final ownerAddress = slot != null && result.status == 0
+          ? slot.engine.address
+          : result.ownerAddress;
       legacy.liteRtLmCheckEngineCreated(
-        result.ownerAddress,
+        ownerAddress,
         backend: options.backend.name,
         modelPath: modelPath,
         nativeError: result.nativeError,
       );
       _adoptEngine(
-        Pointer<Void>.fromAddress(result.ownerAddress),
+        Pointer<Void>.fromAddress(ownerAddress),
         options,
         diagnosticPaths,
         npuPlacement: _lastNpuPreflight,
       );
+      slot?.forget();
     } on Object {
       _diagnosticPaths = oldDiagnosticPaths;
       rethrow;
     } finally {
       if (_creationSettlement == LiteRtLmNativeSettlement.settled) {
+        slot?.release();
         resources?.release(this);
         _pendingCreation = null;
       }
