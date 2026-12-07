@@ -47,6 +47,11 @@ const _s24LiteRtInProcessProvenance = {
     manifest:
         '97396d967cadf8304d7a54789c8e919b7ee479d8dcc08e85581d1c5795606a27',
   ),
+  'v0.20.1': (
+    ownerCommit: '119799850f76b7f86d367a8cb02b04bd69c7975d',
+    manifest:
+        '33e58a0bd9bf762465285cda7051f3b110b63fa8e1411b764aaf4294ca9c65e0',
+  ),
 };
 
 /// Owner runtime tags the S24 binding admits. `v0.19.1-2` changes only the
@@ -57,6 +62,7 @@ const _s24LiteRtInProcessProvenance = {
 /// `v0.19.1-6` is admitted for S24 requalification of the recurrent-state fix (#672).
 /// `v0.19.1-7` is admitted for S24 requalification of the GPU binding fix (#2134).
 /// `v0.20.0-2` is admitted for S24 requalification of the NPU progress rebuild (#2602).
+/// `v0.20.1` is admitted for S24 requalification at the core pin (#2886).
 const s24LiteRtRuntimeTags = {
   'v0.19.1',
   'v0.19.1-1',
@@ -69,6 +75,7 @@ const s24LiteRtRuntimeTags = {
   'v0.20.0',
   'v0.20.0-1',
   'v0.20.0-2',
+  'v0.20.1',
 };
 
 // Pin the exact Android archive for every tag, including rebuilds that share
@@ -140,6 +147,12 @@ const _s24LiteRtPublishedDigests =
             '65ce08ee4054d3ed2f59a5c7d446d44bc15aff815d3ee5da6846fec57e4df58e',
         libraries:
             'b9f390b28620534eb3f48e6116856c88dda8355ff1f0187fd8872fea607f54af',
+      ),
+      'v0.20.1': (
+        archive:
+            'af1bf6405293e2186127ae90835a56969f217e039b1bf7ee5da6a3c4471de090',
+        libraries:
+            'aea1f6777d61e5901f31298d98019b8b6c144ca06ff63c917455f2ff737762e5',
       ),
     };
 
@@ -309,7 +322,9 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
     inventory.keys.toSet().containsAll(requiredLibraries),
     'Incomplete Android owner runtime inventory',
   );
-  if (runtimeTag == 'v0.20.0-1' || runtimeTag == 'v0.20.0-2') {
+  if (runtimeTag == 'v0.20.0-1' ||
+      runtimeTag == 'v0.20.0-2' ||
+      runtimeTag == 'v0.20.1') {
     _require(
       !inventory.containsKey('libLiteRt.so') &&
           !s24LiteRtNativeLibraries
