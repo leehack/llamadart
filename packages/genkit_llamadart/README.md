@@ -29,11 +29,11 @@ For Flutter apps, use `flutter pub add` instead. Follow the
 [llamadart installation guide](https://llamadart.leehack.com/) for runtime and
 platform setup. Apple apps using Swift Package Manager need the runtime
 companion for their model family at the same minor version as llamadart. For
-llamadart 0.25.x, use these commands.
+llamadart 0.26.x, use these commands.
 
 ```bash
-flutter pub add 'llamadart_llama_cpp_flutter:^0.25.0'
-flutter pub add 'llamadart_litert_lm_flutter:^0.25.0'
+flutter pub add 'llamadart_llama_cpp_flutter:^0.26.0'
+flutter pub add 'llamadart_litert_lm_flutter:^0.26.0'
 ```
 
 Choose the GGUF companion, the LiteRT-LM companion, or both if your app uses
