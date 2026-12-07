@@ -1936,6 +1936,37 @@ void main() {
         ]);
       });
 
+      test('forwarded runtime logs redact the LoRA path', () async {
+        const path = '/adapters/lcm.safetensors';
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(
+          config: const ImageGenerationSessionConfig(
+            files: {'model': '/models/sd15.safetensors'},
+            backend: 'cpu',
+            threads: 1,
+            loras: {'lcm': path},
+            loraRecipeVerified: true,
+          ),
+          logLevel: LlamaLogLevel.info,
+        );
+        final logged = records();
+        runtime.log(2, utf8.encode("loading LoRA '$path'"));
+
+        await worker.generate(_request(), (_, _) {});
+
+        expect(
+          logged,
+          contains((
+            LlamaLogLevel.info,
+            "stable_diffusion: loading LoRA '<LoRA lcm file>'",
+          )),
+        );
+        expect(
+          logged.map((record) => record.$2),
+          everyElement(isNot(contains(path))),
+        );
+      });
+
       test('the runtime records nothing below the level, and the logger of '
           'the calling isolate applies its own level again', () async {
         final worker = await loaded(logLevel: LlamaLogLevel.info);
