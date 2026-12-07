@@ -1170,7 +1170,7 @@
         "supports_system_role": true,
         "supports_tool_calls": true,
         "supports_tools": true,
-        "supports_typed_content": false
+        "supports_typed_content": true
       },
       "conversation": "media_reasoning_only",
       "media": true,
@@ -1203,7 +1203,8 @@
           }
         ]
       },
-      "prompt": "[SYSTEM_PROMPT]# HOW YOU SHOULD THINK AND ANSWER\n\nFirst draft your thinking process (inner monologue) until you arrive at a response. Format your response using Markdown, and use LaTeX for any mathematical equations. Write both your thoughts and the response in the same language as the input.\n\nYour thinking process must follow the template below:[THINK]Your thoughts or/and draft, like working through an exercise on scratch paper. Be as casual and as long as you want until you are confident to generate the response to the user.[/THINK]Here, provide a self-contained response.[/SYSTEM_PROMPT][INST]<__media_qdNZdiJBFgQqfw0VXPJIQfcO03t35eJC__>Describe[/INST][THINK]Let me look.[/THINK]<|im_end|>[INST]More?[/INST]"
+      "prompt": "[SYSTEM_PROMPT]# HOW YOU SHOULD THINK AND ANSWER\n\nFirst draft your thinking process (inner monologue) until you arrive at a response. Format your response using Markdown, and use LaTeX for any mathematical equations. Write both your thoughts and the response in the same language as the input.\n\nYour thinking process must follow the template below:[THINK]Your thoughts or/and draft, like working through an exercise on scratch paper. Be as casual and as long as you want until you are confident to generate the response to the user.[/THINK]Here, provide a self-contained response.[/SYSTEM_PROMPT][INST]<__media_EJFsbtLD5bLJyzwQkSjn02nk69rdwsVu__>Describe[/INST][THINK]Let me look.[/THINK]<|im_end|>[INST]More?[/INST]",
+      "upstream_commit": "1579b0254"
     },
     {
       "issue": 720,
@@ -1325,7 +1326,7 @@
         "supports_system_role": true,
         "supports_tool_calls": true,
         "supports_tools": true,
-        "supports_typed_content": false
+        "supports_typed_content": true
       },
       "conversation": "media_empty_assistant",
       "media": true,
@@ -1357,7 +1358,8 @@
           }
         ]
       },
-      "prompt": "[SYSTEM_PROMPT]# HOW YOU SHOULD THINK AND ANSWER\n\nFirst draft your thinking process (inner monologue) until you arrive at a response. Format your response using Markdown, and use LaTeX for any mathematical equations. Write both your thoughts and the response in the same language as the input.\n\nYour thinking process must follow the template below:[THINK]Your thoughts or/and draft, like working through an exercise on scratch paper. Be as casual and as long as you want until you are confident to generate the response to the user.[/THINK]Here, provide a self-contained response.[/SYSTEM_PROMPT][INST]<__media_RQmw7BpXLyl1Mc2uTw3Kkx2HwbgAowQq__>Describe[/INST]<|im_end|>[INST]More?[/INST]"
+      "prompt": "[SYSTEM_PROMPT]# HOW YOU SHOULD THINK AND ANSWER\n\nFirst draft your thinking process (inner monologue) until you arrive at a response. Format your response using Markdown, and use LaTeX for any mathematical equations. Write both your thoughts and the response in the same language as the input.\n\nYour thinking process must follow the template below:[THINK]Your thoughts or/and draft, like working through an exercise on scratch paper. Be as casual and as long as you want until you are confident to generate the response to the user.[/THINK]Here, provide a self-contained response.[/SYSTEM_PROMPT][INST]<__media_qQCrWLcIftSyJ8dcxBFCkmdbyRf2H0KV__>Describe[/INST]<|im_end|>[INST]More?[/INST]",
+      "upstream_commit": "1579b0254"
     }
   ],
   "tools": [
