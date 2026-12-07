@@ -556,6 +556,7 @@ class SynthesisSpeechEngine extends FakeSpeechEngine {
     this.decodeStep = decodeDelay,
     this.decodeTail = Duration.zero,
     this.coldDecode = Duration.zero,
+    this.coldFirstSynthesis = Duration.zero,
   }) {
     speechBackend
       ..textToSpeech = qwen3TtsCapabilities
@@ -572,6 +573,10 @@ class SynthesisSpeechEngine extends FakeSpeechEngine {
 
   /// Extra time the first decode takes after syntheses that never decoded.
   final Duration coldDecode;
+
+  /// Extra time the first synthesis of the engine takes, as backend warm-up.
+  final Duration coldFirstSynthesis;
+  var _warm = false;
   var _decoded = false;
   static const naturalFrames = 20;
   static const frameDelay = Duration(milliseconds: 4);
@@ -616,6 +621,8 @@ class SynthesisSpeechEngine extends FakeSpeechEngine {
     void Function(BackendTextToSpeechProgress progress)? onProgress,
   ) async {
     _cancelled = false;
+    final firstSynthesis = !_warm;
+    _warm = true;
     requestedFrames.add(request.maxFrames);
     final frames = math.min(naturalFrames, request.maxFrames);
     var generated = 0;
@@ -636,7 +643,8 @@ class SynthesisSpeechEngine extends FakeSpeechEngine {
       final cold = !_decoded && coldDecode > Duration.zero;
       _decoded = true;
       await _wait(
-        cold ? decodeStep + coldDecode : decodeStep,
+        (cold ? decodeStep + coldDecode : decodeStep) +
+            (firstSynthesis ? coldFirstSynthesis : Duration.zero),
         interruptible: decodeHonoursCancel,
       );
       if (decodeTail > Duration.zero) await Future<void>.delayed(decodeTail);
@@ -2431,6 +2439,91 @@ void main() {
     );
     expect(inFrameStep['cancel_after_reference_last_progress'], isFalse);
     expect(inFrameStep['ms_since_last_progress_at_cancel'], lessThan(40));
+  });
+
+  test('a cold first synthesis does not strand the TTS cancel lead', () async {
+    final engine = SynthesisSpeechEngine(
+      frameStep: const Duration(milliseconds: 100),
+      decodeStep: const Duration(milliseconds: 1000),
+      coldFirstSynthesis: const Duration(milliseconds: 6000),
+    );
+    final journal = await runInFakeTime((async) {
+      final adapter = edgeAdapter(
+        pack: 'tts',
+        engine: engine,
+        newStopwatch: () => FakeTimeStopwatch(async),
+      );
+      return runSpeechValidation(adapter, footprintBytes: stableFootprintBytes);
+    });
+    final checks = (journal['checks'] as List).cast<Map>();
+    Map row(String id) => checks.singleWhere((check) => check['id'] == id);
+    expect(row('generate')['elapsed_ms'], 9000);
+    final cancel = row('cancel');
+    expect(cancel['status'], 'PASS', reason: '${cancel['message']}');
+    expect(cancel['cancel_in_flight'], isTrue);
+    expect(cancel['reference_generation_ms'], 3000);
+    expect(cancel['cancel_after_ms'], 1500);
+    expect(cancel['stale_reference_generation_ms'], [9000]);
+    final bound = row('cancel_latency_bound');
+    expect(bound['status'], 'PASS', reason: '${bound['message']}');
+    expect(
+      (journal['bounds']! as Map<String, Object?>)['cancel_latency_ms'],
+      containsPair('samples', hasLength(9)),
+    );
+  });
+
+  group('a generation that ends before the cancel lead', () {
+    Future<Map<String, Object?>> cancelAfter(
+      String pack,
+      List<Duration> tokenDelays,
+    ) => runInFakeTime((async) async {
+      final adapter = edgeAdapter(
+        pack: pack,
+        engine: CancellableSpeechEngine(completedTokenDelays: tokenDelays),
+        newStopwatch: () => FakeTimeStopwatch(async),
+      );
+      await adapter.load();
+      await adapter.execute();
+      try {
+        return await adapter.execute(cancel: true);
+      } finally {
+        await adapter.dispose();
+      }
+    });
+
+    test('becomes the reference for one more cancel', () async {
+      for (final pack in ['stt', 'tts']) {
+        final cancelled = await cancelAfter(pack, const [
+          Duration(milliseconds: 40),
+          Duration(milliseconds: 10),
+        ]);
+        expect(cancelled['cancelled'], isTrue, reason: pack);
+        expect(cancelled['cancel_in_flight'], isTrue, reason: pack);
+        expect(cancelled['reference_generation_ms'], 50, reason: pack);
+        expect(cancelled['cancel_after_ms'], 25, reason: pack);
+        expect(cancelled['stale_reference_generation_ms'], [200], reason: pack);
+      }
+    });
+
+    test('is not retried twice', () async {
+      for (final pack in ['stt', 'tts']) {
+        await expectLater(
+          cancelAfter(pack, const [
+            Duration(milliseconds: 40),
+            Duration(milliseconds: 10),
+            Duration(milliseconds: 1),
+          ]),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              'Generation ended before its cancellation lead',
+            ),
+          ),
+          reason: pack,
+        );
+      }
+    });
   });
 
   test('the TTS cancel check journals where each cancel landed', () async {

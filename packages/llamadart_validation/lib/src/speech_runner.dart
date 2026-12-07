@@ -394,9 +394,11 @@ class PublicSpeechValidationAdapter
   /// so a lead measured on [watch] is completed by re-arming.
   Future<void> _finishWaitingUntil(
     Stopwatch watch,
-    int targetMicroseconds,
-  ) async {
-    while (watch.elapsedMicroseconds < targetMicroseconds) {
+    int targetMicroseconds, {
+    bool Function()? stopWhen,
+  }) async {
+    while (watch.elapsedMicroseconds < targetMicroseconds &&
+        !(stopWhen?.call() ?? false)) {
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
   }
@@ -428,16 +430,25 @@ class PublicSpeechValidationAdapter
     );
     final leadMicroseconds =
         (reference * speechCancelInFlightLeadFraction * 1000).ceil();
-    await Future<void>.delayed(Duration(microseconds: leadMicroseconds));
-    await _finishWaitingUntil(watch, leadMicroseconds);
+    await Future.any<void>([
+      done.then<void>((_) {}, onError: (Object _) {}),
+      Future<void>.delayed(Duration(microseconds: leadMicroseconds)),
+    ]);
+    await _finishWaitingUntil(watch, leadMicroseconds, stopWhen: () => settled);
     final afterMs = watch.elapsedMicroseconds / 1000;
-    final inFlight = !settled;
+    if (settled) {
+      return {
+        'cancel_after_ms': afterMs,
+        'cancel_in_flight': false,
+        'reference_generation_ms': reference,
+      };
+    }
     final landed = landing?.call();
     cancelWatch.start();
     cancelTask();
     return {
       'cancel_after_ms': afterMs,
-      'cancel_in_flight': inFlight,
+      'cancel_in_flight': true,
       'reference_generation_ms': reference,
       ...?landed,
     };
@@ -449,6 +460,19 @@ class PublicSpeechValidationAdapter
     bool cancelImmediately = false,
     bool invalid = false,
     bool bytesInput = false,
+  }) => _execute(
+    cancel: cancel,
+    cancelImmediately: cancelImmediately,
+    invalid: invalid,
+    bytesInput: bytesInput,
+  );
+
+  Future<Map<String, Object?>> _execute({
+    bool cancel = false,
+    bool cancelImmediately = false,
+    bool invalid = false,
+    bool bytesInput = false,
+    List<double> staleReferences = const [],
   }) async {
     if (cancel && cancelImmediately) {
       throw ArgumentError('cancel and cancelImmediately are exclusive');
@@ -492,6 +516,14 @@ class PublicSpeechValidationAdapter
       }
       if (cancellation != null) {
         cancelWatch.stop();
+        if (cancellation['cancel_in_flight'] == false &&
+            completion.state == SpeechToTextCompletionState.completed) {
+          return _retryWithFresherReference(
+            cancellation,
+            staleReferences,
+            bytesInput: bytesInput,
+          );
+        }
         if (completion.state != SpeechToTextCompletionState.cancelled ||
             events.whereType<SpeechToTextFinalEvent>().isNotEmpty) {
           throw StateError('STT cancellation emitted a final result');
@@ -500,6 +532,8 @@ class PublicSpeechValidationAdapter
           'cancelled': true,
           'cancel_latency_ms': cancelWatch.elapsedMicroseconds / 1000,
           ...cancellation,
+          if (staleReferences.isNotEmpty)
+            'stale_reference_generation_ms': staleReferences,
         };
       }
       if (completion.state != SpeechToTextCompletionState.completed ||
@@ -581,6 +615,10 @@ class PublicSpeechValidationAdapter
     }
     if (cancellation != null) {
       cancelWatch.stop();
+      if (cancellation['cancel_in_flight'] == false &&
+          completion.state == TextToSpeechCompletionState.completed) {
+        return _retryWithFresherReference(cancellation, staleReferences);
+      }
       if (completion.state != TextToSpeechCompletionState.cancelled ||
           finals != 0) {
         throw StateError('TTS cancellation emitted a final result');
@@ -589,6 +627,8 @@ class PublicSpeechValidationAdapter
         'cancelled': true,
         'cancel_latency_ms': cancelWatch.elapsedMicroseconds / 1000,
         ...cancellation,
+        if (staleReferences.isNotEmpty)
+          'stale_reference_generation_ms': staleReferences,
       };
     }
     if (completion.state != TextToSpeechCompletionState.completed ||
@@ -613,6 +653,28 @@ class PublicSpeechValidationAdapter
           (metrics['audio_seconds'] as double),
       'streaming_audio': false,
     };
+  }
+
+  /// A generation that ends before its cancel lead was never cancelled, so its
+  /// own duration is the reference for one more attempt. The first generation
+  /// after a load can include one-time backend warm-up (Vulkan pipeline
+  /// compilation tripled it on an L4, #2898), leaving half of it longer than
+  /// every later generation.
+  Future<Map<String, Object?>> _retryWithFresherReference(
+    Map<String, Object?> missed,
+    List<double> staleReferences, {
+    bool bytesInput = false,
+  }) {
+    if (staleReferences.isNotEmpty) {
+      throw StateError('Generation ended before its cancellation lead');
+    }
+    final stale = missed['reference_generation_ms']! as double;
+    _lastGenerationMs = missed['cancel_after_ms']! as double;
+    return _execute(
+      cancel: true,
+      bytesInput: bytesInput,
+      staleReferences: [stale],
+    );
   }
 
   TextToSpeechRequest _synthesisRequest({String? text, int maxFrames = 384}) =>
@@ -946,7 +1008,8 @@ const speechLeakCycleGrowthBytes = 7 * 1024 * 1024;
 /// How long [PublicSpeechValidationAdapter] waits before cancelling with
 /// `cancel`, as a fraction of the elapsed time of its most recent completed
 /// generation. Its `cancel_after_ms` is never below that fraction, even when
-/// timers fire early.
+/// timers fire early. A generation that ends before the lead is not a
+/// cancellation: it becomes the reference for one more attempt.
 ///
 /// [PublicDedicatedSpeechAdapter] does not use it: that adapter pushes PCM
 /// until the first partial transcript arrives, or until the fixture is

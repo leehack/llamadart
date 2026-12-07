@@ -2164,7 +2164,11 @@ is handed back, the window in which `tts` cancellations were dropped until
 [#596](https://github.com/leehack/llamadart/pull/596), and once after a wait.
 The second must report `cancel_in_flight`, which is true only if the adapter
 had not seen the task finish when it cancelled; it cannot show that the
-generation had begun; `tts` also records where it landed (see the speech README, [#627](https://github.com/leehack/llamadart/issues/627)). Exceeding any budget fails the run; if the footprint
+generation had begun; `tts` also records where it landed (see the speech README, [#627](https://github.com/leehack/llamadart/issues/627)). A
+generation that ends before the wait is not a cancellation, as when a cold first
+generation outlasts the next one: its duration becomes the reference for one
+retry and the row records `stale_reference_generation_ms`
+([#2898](https://github.com/leehack/llamadart/issues/2898)). Exceeding any budget fails the run; if the footprint
 cannot be sampled, the memory bounds record `SKIP` with a reason, and they
 are the only checks a passing run may leave unmeasured or unapplied.
 GGUF STT additionally compares file and bytes inputs and runs four generated
@@ -2244,7 +2248,8 @@ any budget is exceeded:
 
 - **Cancellation, 500 ms**: from `cancel()` to the task's terminal state, for
   every cancel issued as soon as `transcribe` returns and every cancel issued
-  after half the duration of the most recent completed generation. This bounds
+  after half the duration of the most recent completed generation (refreshed
+  once when that generation was slower than the next). This bounds
   when the task ends for its caller, not when native work stops.
 - **Memory, 1.10x**: the largest whole-process memory footprint sampled after
   the checks that follow the first generation, as a multiple of the one sampled
