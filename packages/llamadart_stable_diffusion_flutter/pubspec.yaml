@@ -1,6 +1,6 @@
 name: llamadart_stable_diffusion_flutter
 description: 'Flutter iOS and macOS companion for llamadart image generation: links the prebuilt stable-diffusion.cpp XCFramework through Swift Package Manager.'
-version: 0.25.0
+version: 0.26.0
 repository: https://github.com/leehack/llamadart/tree/main/packages/llamadart_stable_diffusion_flutter
 homepage: https://llamadart.leehack.com
 documentation: https://llamadart.leehack.com/docs/platforms/apple-setup
@@ -20,7 +20,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  llamadart: '>=0.25.0 <0.26.0'
+  llamadart: '>=0.26.0 <0.27.0'
 
 dev_dependencies:
   flutter_test:

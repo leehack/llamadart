@@ -1,8 +1,12 @@
-## Unreleased
+## 0.26.0
 
+- Require core `0.26.x`.
 - Updated Apple SwiftPM native pin to `leehack/litert-lm-native@v0.20.1-2`.
-
 - Add pub.dev metadata: a description that names the XCFrameworks, topics `on-device`, `ios` and `macos`, a documentation link and the docs-site homepage. Reorganize the README under headings.
+
+## 0.25.1
+
+- Refresh the install example for core `0.25.1`. Apple SwiftPM still pins `leehack/litert-lm-native@v0.20.0-2`.
 
 ## 0.25.0
 

@@ -28,14 +28,14 @@ warning, which Xcode and `xcodebuild` show but plain `flutter build` and
 
 ## Install
 
-Use the companion that shares the core's `MAJOR.MINOR`: companion `0.25.x` pairs
-with core `0.25.x`. Upgrade both together. Earlier pairings are in the
+Use the companion that shares the core's `MAJOR.MINOR`: companion `0.26.x` pairs
+with core `0.26.x`. Upgrade both together. Earlier pairings are in the
 [changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
 
 ```yaml
 dependencies:
-  llamadart: ^0.25.0
-  llamadart_stable_diffusion_flutter: ^0.25.0
+  llamadart: ^0.26.0
+  llamadart_stable_diffusion_flutter: ^0.26.0
 ```
 
 The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.4.0-2`.
