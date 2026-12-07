@@ -1681,6 +1681,10 @@ class ImageGenerationEngine
           "LoRA '$id' is not a Safetensors or GGUF file whose header can be "
           'read.',
         );
+      } on LlamaException {
+        rethrow;
+      } catch (_) {
+        throw LlamaModelException("Cannot read the header of LoRA '$id'.");
       }
       if (classifyImageModelFile(header).kind != ImageModelFileKind.lora) {
         throw LlamaModelException(

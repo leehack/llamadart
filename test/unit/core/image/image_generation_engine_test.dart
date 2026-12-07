@@ -1575,6 +1575,22 @@ void main() {
       }
     });
 
+    test('unreadable adapter headers report the id without the path', () async {
+      driver.readErrors[_style] = Exception('Permission denied: $_style');
+
+      await expectLater(
+        load(loraModel()),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains("LoRA 'style'"), isNot(contains(_style))),
+          ),
+        ),
+      );
+      expect(driver.started, isEmpty);
+    });
+
     test('unqualified LoRA loads refuse before the native load', () async {
       for (final kind in [
         'macOS host',
@@ -4894,6 +4910,7 @@ final class _FakeDriver
 
   final List<String> fileSizePaths = [];
   final List<String> readPaths = [];
+  final Map<String, Exception> readErrors = {};
 
   @override
   int? fileSize(String path) {
@@ -4905,6 +4922,7 @@ final class _FakeDriver
   Future<Uint8List> readFileRange(String path, int offset, int length) async {
     readPaths.add(path);
     await readGate?.future;
+    if (readErrors[path] case final error?) throw error;
     final bytes = headers[path] ?? Uint8List(0);
     final start = offset.clamp(0, bytes.length);
     return Uint8List.sublistView(
