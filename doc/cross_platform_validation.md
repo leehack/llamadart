@@ -25,15 +25,16 @@ history qualification remains failed; Pixel 10 hardware execution is NOT_RUN.
 The quick diagnostic core is usable; the full platform/release suite is incomplete.
 Model-backed Mac, browser and Firebase runs have exposed actual product failures,
 and the reports retain failed assertions alongside useful timing and device evidence.
-Catalog 4 has 129 passing private harness tests at the reviewed pre-integration
-head `b13c545f`; fresh head/base checks remain required after merging main.
-Draft [PR #515](https://github.com/leehack/llamadart/pull/515) builds Linux x64,
-Windows x64 and macOS arm64 desktop bundles plus Android, Web and iOS inputs.
-Follow its current CI for exact-head results; build success and extracted CLI
-startup are not model execution or complete device qualification.
-Native GGUF Unicode corruption was fixed in merged
-[PR #516](https://github.com/leehack/llamadart/pull/516). Earlier failed journals
-remain historical evidence; reruns must identify the fixed source commit.
+Catalog 4 added the critical feature packs, and the 2026-12-07 desktop and
+Android runs recorded below ran at current pins. Merged
+[PR #515](https://github.com/leehack/llamadart/pull/515) builds Linux x64,
+Windows x64 and macOS arm64 desktop bundles plus Android, Web and iOS inputs;
+build success and extracted CLI startup are not model execution or complete
+device qualification. Native GGUF Unicode corruption was fixed in merged
+[PR #516](https://github.com/leehack/llamadart/pull/516). Earlier failed
+journals remain historical evidence; reruns must identify the fixed source
+commit. Remaining work is tracked per issue in the
+[validation plan](cross_platform_validation_plan.md#13-remaining-work).
 
 | Area | Current evidence | Remaining qualification |
 | --- | --- | --- |
