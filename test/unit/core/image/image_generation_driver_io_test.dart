@@ -107,7 +107,8 @@ void main() {
   test('resolves local files to their paths', () async {
     final directory = await Directory.systemTemp.createTemp('llamadart-img-');
     addTearDown(() => directory.delete(recursive: true));
-    final file = File('${directory.path}/model.gguf')..writeAsBytesSync([1]);
+    final file = File('${directory.path}${Platform.pathSeparator}model.gguf')
+      ..writeAsBytesSync([1]);
     final progress = <ModelDownloadProgress>[];
 
     final files = await createImageGenerationDriver().resolveFiles(
