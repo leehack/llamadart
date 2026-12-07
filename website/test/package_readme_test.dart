@@ -38,6 +38,16 @@ const _readmes = <String, ({int bytes, List<String> sections})>{
       'Fresh macOS builds',
     ],
   ),
+  '../packages/llamadart_litert_lm_flutter/README.md': (
+    bytes: 8 * 1024,
+    sections: [
+      'When to use it',
+      'Install',
+      'Requirements and limits',
+      'Apple privacy manifest',
+      'Fresh macOS builds',
+    ],
+  ),
 };
 
 final _fence = RegExp(r'(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\2(?=\n|$)');
