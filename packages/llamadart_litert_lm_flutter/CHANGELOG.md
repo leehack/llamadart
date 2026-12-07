@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Add pub.dev metadata: a description that names the XCFrameworks, topics `on-device`, `ios` and `macos`, a documentation link and the docs-site homepage. Reorganize the README under headings.
 - Updated Apple SwiftPM native pin to `leehack/litert-lm-native@v0.20.1`.
 
 ## 0.25.0

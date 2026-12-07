@@ -1,30 +1,37 @@
 # llamadart_litert_lm_flutter
 
-Flutter Apple Swift Package Manager companion package for
+Flutter Apple Swift Package Manager (SwiftPM) companion package for
 [`llamadart`](https://pub.dev/packages/llamadart) `.litertlm` / LiteRT-LM
 support.
 
-Add the package to a Flutter iOS or macOS app so it links the prebuilt
-LiteRT-LM Apple XCFrameworks through SwiftPM instead of relying on the core
-package's native-assets fallback. On macOS it also links the Dawn XCFramework,
-so the app bundle holds the complete runtime and a sandboxed or distributed app
-loads LiteRT-LM on CPU and GPU. Every macOS XCFramework is arm64 only; a universal build prints an
-`ignoring file ... required architecture 'x86_64'` linker warning for each.
-`LiteRtLm` embeds LiteRT and its GPU accelerator (Metal on iOS, WebGPU on
-macOS), so the package links no separate `LiteRt`, WebGPU accelerator or Metal
-accelerator.
+It links the prebuilt LiteRT-LM Apple XCFrameworks into a Flutter iOS or macOS
+app through SwiftPM instead of relying on the core package's native-assets
+fallback. On macOS it also links the Dawn XCFramework, so the app bundle holds
+the complete runtime and a sandboxed or distributed app loads LiteRT-LM on CPU
+and GPU. `LiteRtLm` embeds LiteRT and its GPU accelerator (Metal on iOS, WebGPU
+on macOS), so the package links no separate `LiteRt`, WebGPU accelerator or
+Metal accelerator.
 
-LiteRT-LM is not available on x86_64 macOS: `litert-lm-native` publishes
-arm64-only macOS runtimes. A universal app still launches on an Intel Mac or
-under Rosetta, where LiteRT-LM throws `LlamaUnsupportedException`. Building the
-macOS app for arm64 only, for example with `EXCLUDED_ARCHS = x86_64`, just
-silences the linker warnings. The core uses this macOS runtime when it
-recognizes this package's manifest and accepts its pin. If the companion pins
-a newer build than the core accepts, LiteRT-LM stays in the hook cache and the
-build warns.
+This package has no runtime Dart API of its own. Import `package:llamadart`
+normally from the core package and use `LlamaBackend()` / `LlamaEngine` there.
 
-The iOS artifacts include arm64 device and arm64 Simulator slices. Apps that
-also request an x86_64 Simulator slice must exclude x86_64 for LiteRT-LM builds.
+Source for this package lives in
+`packages/llamadart_litert_lm_flutter` in the
+[`llamadart`](https://github.com/leehack/llamadart) repository.
+
+## When to use it
+
+| | This package (SwiftPM) | Core native-assets fallback |
+| --- | --- | --- |
+| How LiteRT-LM is linked | Prebuilt XCFrameworks through SwiftPM; macOS also links Dawn | Dylibs bundled by the core package's build hook |
+| Apple privacy manifest | iOS frameworks carry their own | None in the dylibs |
+| App Store builds | Use this package for LiteRT-LM on iOS | Declare the privacy categories in the app's own `PrivacyInfo.xcprivacy` (see below) |
+
+## Install
+
+Companion `0.25.x` pairs with core `0.25.x`. The published `0.20.x` companion
+uses the `v0.19.1` runtime line. Earlier pairings are in the
+[changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
 
 ```yaml
 dependencies:
@@ -32,29 +39,43 @@ dependencies:
   llamadart_litert_lm_flutter: ^0.25.0
 ```
 
-This package has no runtime Dart API of its own. Import `package:llamadart`
-normally from the core package and use `LlamaBackend()` / `LlamaEngine` there.
-
 The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.1`.
 The runtime loads dedicated ASR `.litertlm` containers such as Whisper tiny.
 
-Companion `0.25.x` pairs with core `0.25.x`. The published `0.20.x` companion
-uses the `v0.19.1` runtime line. Earlier pairings are in the
-[changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
+## Requirements and limits
 
-These iOS artifacts omit the Gemma FST constraint provider. Gemma 3/4 and
-FunctionGemma conversations must use constrained decoding disabled, as the Dart
-adapter already does. Enabling it through the native C API fails conversation
-creation with a null handle and a build-time-disabled diagnostic. Ordinary
-generation, thinking and best-effort tool formatting remain available; automatic
-tool loops and strict structured output remain unsupported. On macOS,
-`LiteRtLm.framework` carries its own provider.
+**macOS is arm64 only.** Every macOS XCFramework is arm64 only; a universal
+build prints an `ignoring file ... required architecture 'x86_64'` linker
+warning for each. LiteRT-LM is not available on x86_64 macOS:
+`litert-lm-native` publishes arm64-only macOS runtimes. A universal app still
+launches on an Intel Mac or under Rosetta, where LiteRT-LM throws
+`LlamaUnsupportedException`. Building the macOS app for arm64 only, for example
+with `EXCLUDED_ARCHS = x86_64`, just silences the linker warnings.
 
-iOS 16.4 is the declared deployment floor, not a tested one: the Swift package
-requires an iOS 16.4 app target, but nothing has been run on iOS 16.4. On a
-device, model load and generation have run only on an iPhone 16 Pro with
-iOS 18.3.2. Device qualification is tracked in
+The core uses this macOS runtime when it recognizes this package's manifest and
+accepts its pin. If the companion pins a newer build than the core accepts,
+LiteRT-LM stays in the hook cache and the build warns.
+
+**iOS slices.** The iOS artifacts include arm64 device and arm64 Simulator
+slices. Apps that also request an x86_64 Simulator slice must exclude x86_64
+for LiteRT-LM builds.
+
+**Gemma constrained decoding.** These iOS artifacts omit the Gemma FST
+constraint provider. Gemma 3/4 and FunctionGemma conversations must use
+constrained decoding disabled, as the Dart adapter already does. Enabling it
+through the native C API fails conversation creation with a null handle and a
+build-time-disabled diagnostic. Ordinary generation, thinking and best-effort
+tool formatting remain available; automatic tool loops and strict structured
+output remain unsupported. On macOS, `LiteRtLm.framework` carries its own
+provider.
+
+**Device qualification.** iOS 16.4 is the declared deployment floor, not a
+tested one: the Swift package requires an iOS 16.4 app target, but nothing has
+been run on iOS 16.4. On a device, model load and generation have run only on an
+iPhone 16 Pro with iOS 18.3.2. Device qualification is tracked in
 [llamadart#514](https://github.com/leehack/llamadart/issues/514).
+
+## Apple privacy manifest
 
 Apps bound for the App Store should use this package for LiteRT-LM on iOS:
 its iOS frameworks carry Apple privacy manifests for the
@@ -68,10 +89,6 @@ app uses the fallback, declare those two categories and reasons in the app's own
 ([litert-lm-native#65](https://github.com/leehack/litert-lm-native/issues/65))
 and have not been verified with an App Store Connect upload. See
 [Apple privacy manifest](https://llamadart.leehack.com/docs/platforms/apple-setup#apple-privacy-manifest).
-
-Source for this package lives in
-`packages/llamadart_litert_lm_flutter` in the
-[`llamadart`](https://github.com/leehack/llamadart) repository.
 
 ## Fresh macOS builds
 
