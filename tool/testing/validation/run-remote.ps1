@@ -1,6 +1,24 @@
 param([Parameter(Mandatory=$true)][string]$Profile)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+
+# Windows PowerShell can inherit PowerShell 7 module paths through a launcher.
+function Get-BundleSha256 {
+    param([string]$Path)
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        try {
+            return [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha256.Dispose()
+    }
+}
+
 $exitCode = 1
 $ownsRun = $false
 try {
@@ -14,7 +32,7 @@ try {
         $file = Get-Item -LiteralPath $name
         if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Symlink in bundle' }
         if ($file.Length -ne $entry.Value.bytes) { throw 'Bundle size mismatch' }
-        if ((Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLower() -ne $entry.Value.sha256) {
+        if ((Get-BundleSha256 $file.FullName) -ne $entry.Value.sha256) {
             throw 'Bundle checksum mismatch'
         }
     }

@@ -2,6 +2,8 @@ param([string]$Wrapper, [string]$Engine, [int]$Report)
 
 function nvidia-smi { 'Mock GPU inventory' }
 
+function Get-FileHash { throw 'Get-FileHash is unavailable in this fixture' }
+
 function Start-Process {
     $process = [pscustomobject]@{ Retained = $false; Exited = $false; Engine = $Engine }
     $process | Add-Member ScriptProperty Handle {
@@ -25,9 +27,6 @@ function Invoke-TestReport {
     $global:LASTEXITCODE = $Report
 }
 Set-Alias -Name '.\bin\llamadart-report.exe' -Value Invoke-TestReport
-
-Write-Output "PowerShell executable: $((Get-Process -Id $PID).Path)"
-$PSVersionTable | Format-List | Out-String | Write-Output
 
 & $Wrapper -Profile 'tiny-gguf-cpu'
 exit $LASTEXITCODE
