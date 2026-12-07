@@ -538,6 +538,33 @@ void main() {
       );
     });
 
+    test('refuses a flow shift before the task starts', () async {
+      final engine = await loaded();
+
+      await expectLater(
+        engine.generate(
+          const ImageGenerationRequest(
+            prompt: 'a lighthouse',
+            width: 64,
+            height: 64,
+            steps: 4,
+            guidanceScale: 1,
+            flowShift: 3,
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('flowShift'),
+          ),
+        ),
+      );
+
+      expect(bridge.calls, isNot(contains('generateImage')));
+      expect((await engine.generateImage(request)).images, hasLength(1));
+    });
+
     test('maps the sampler and scheduler to the core names', () async {
       final engine = await loaded();
 

@@ -80,6 +80,8 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
   `flashAttention: true`, `vaeDirectConvolution: true`, non-zero `threads`,
   `ImageConditioningCacheParams` and any non-default `ImageModelPlacement`
   throw `LlamaUnsupportedException`.
+- `ImageGenerationRequest.flowShift` throws `LlamaUnsupportedException` from
+  `generate`, before the task starts: the bridge takes no flow shift.
 - One bridge serves the page, so a second `ImageGenerationEngine` load while
   another model is loaded throws `LlamaStateException`. `dispose` terminates
   the worker.

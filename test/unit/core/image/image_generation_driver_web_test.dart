@@ -360,9 +360,9 @@ void main() {
       expect(bridge.requests.single.containsKey('sampleMethod'), isFalse);
     });
 
-    test('refuses a flow shift the bridge cannot take', () async {
-      await expectLater(
-        session.generate(
+    test('refuses a flow shift the bridge cannot take', () {
+      expect(
+        () => (session as ImageRequestCheckSession).checkRequest(
           const ImageGenerationSessionRequest(
             prompt: 'p',
             negativePrompt: '',
@@ -374,7 +374,6 @@ void main() {
             count: 1,
             flowShift: 3,
           ),
-          (_, _) {},
         ),
         throwsA(isA<LlamaUnsupportedException>()),
       );

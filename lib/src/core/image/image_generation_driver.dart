@@ -283,6 +283,14 @@ abstract interface class ImageReferenceEditingSession {
   bool get supportsReferenceImageEditing;
 }
 
+/// Optional session check that refuses a request the session cannot honour
+/// before the engine starts the task.
+abstract interface class ImageRequestCheckSession {
+  /// Throws `LlamaUnsupportedException` for a part of [request] this session
+  /// cannot honour.
+  void checkRequest(ImageGenerationSessionRequest request);
+}
+
 /// A loaded native image-generation context.
 abstract interface class ImageGenerationSession {
   /// Model family the runtime detected, such as `SD 2.x`.

@@ -950,7 +950,8 @@ class ImageGenerationEngine
   /// break the [ImageHiresFix] limits, and a [ReferenceImageEditingRequest]
   /// whose references are not RGB at the output size within
   /// [ReferenceImageEditingRequest.maxPixels], and
-  /// [LlamaUnsupportedException] for an unqualified
+  /// [LlamaUnsupportedException] for an [ImageGenerationRequest.flowShift] on
+  /// the web, for an unqualified
   /// [SeamlessImageGenerationRequest] recipe, for a
   /// [ControlNetImageGenerationRequest] when no ControlNet is loaded or the
   /// request combines it with image editing, VAE tiling or circular axes,
@@ -1013,6 +1014,9 @@ class ImageGenerationEngine
           ? request.recipe
           : null,
     );
+    if (_session case final ImageRequestCheckSession session) {
+      session.checkRequest(resolved);
+    }
     validateSeamlessImageGenerationRecipe(
       resolved,
       _config,

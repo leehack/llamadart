@@ -60,8 +60,9 @@ description: >-
   and macOS 13.3+ (Metal), Linux arm64/x64 and Windows x64 (CPU or Vulkan; x64
   CPUs need AVX2, FMA, F16C and BMI2). The Web runs one checkpoint (plus an
   optional TAESD) on WebGPU in a worker with `web_setup --image` assets and
-  cross-origin isolation, with no local paths, no memory check and a full-VAE
-  model refused (all-white); Android x64 and Windows arm64 are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
+  cross-origin isolation, with no local paths, no memory check, no
+  `flowShift` (`generate` throws `LlamaUnsupportedException` before the task
+  starts) and a full-VAE model refused (all-white); Android x64 and Windows arm64 are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
 - For repeating textures use `SeamlessImageGenerationRequest`, with independent
   `circularX` and `circularY` flags (both default off). Its initial supported
   recipe is native-detected SDXS (512-DS) with header-detected embedded tiny
