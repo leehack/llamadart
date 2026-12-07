@@ -2488,6 +2488,20 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
     });
   });
 
+  test('Analyze installs the WebP tools before Pana scores screenshots', () {
+    final steps = readWorkflow('ci')['jobs']['analyze']['steps'] as List;
+    final names = [for (final step in steps) (step as Map)['name']];
+    final install = names.indexOf('Install WebP tools for Pana screenshots');
+    expect(install, isNonNegative);
+    expect(install, lessThan(names.indexOf('Install Pana')));
+    expect(install, lessThan(names.indexOf('Check Pana Score')));
+    final run = (steps[install] as Map)['run'] as String;
+    expect(run, contains('apt-get install -y --no-install-recommends webp'));
+    for (final tool in ['webpinfo', 'cwebp', 'dwebp', 'gif2webp', 'webpmux']) {
+      expect(run, contains(tool));
+    }
+  });
+
   test('Web Chat Contract installs no system packages', () {
     final steps =
         readWorkflow('ci')['jobs']['web-chat-contract']['steps'] as List;
