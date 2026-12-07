@@ -1140,6 +1140,16 @@ when applicable credit cannot be verified.
   (`libnvidia-gl-580-server`) also needs `libglvnd0 libgl1 libegl1 libglx0`.
   Without them `vulkaninfo` finds no NVIDIA device and llama.cpp silently runs
   on CPU.
+- Manual bootstrap used for the 2026-12-06 Linux L4 matrix (`g2-standard-4`,
+  `ubuntu-accelerator-2404-amd64-with-nvidia-580-v20261205`):
+  `apt-get install -y libgomp1 libglvnd0 libgl1 libegl1 libglx0 libnvidia-gl-580-server vulkan-tools`,
+  then install NVIDIA's `cuda-keyring` package for `ubuntu2404`
+  (`https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb`)
+  and `apt-get install -y cuda-cudart-12-6 libcublas-12-6; ldconfig`.
+  `libnvidia-gl-580-server` is not on the stock image: `vulkaninfo` lists only
+  `llvmpipe` without it.
+- Zones: `us-central1-a` and `-c` were out of L4 capacity on that date; `-b`
+  worked. `us-central1-f` has no `g2` shape.
 - Container link checks for the CUDA and HIP modules:
   `docker/validation/Dockerfile.cuda-linkcheck` and
   `docker/validation/Dockerfile.hip-linkcheck`.
