@@ -1804,6 +1804,7 @@ class ValidationRunner {
         final prompt = profile.isChat
             ? profile.fixtureText('cancel', 'chat_prompt')
             : profile.fixtureText('raw', 'prompt');
+        _operationPhase = 'cancel_control';
         final control = await _checked(
           () => engine.generate(
             prompt,
@@ -1812,6 +1813,8 @@ class ValidationRunner {
             maxTokens: (profile.fixtures['cancel'] as Map)['max_tokens'] as int,
           ),
         );
+        _partialCaseEvidence = {'uncancelled_control': control};
+        _operationPhase = 'cancel_inflight';
         final output = await _checked(
           () => engine.generate(
             prompt,
@@ -1824,6 +1827,11 @@ class ValidationRunner {
                 : null,
           ),
         );
+        _partialCaseEvidence = {
+          'uncancelled_control': control,
+          'cancelled': output,
+        };
+        _operationPhase = 'cancel_recovery';
         final recovery = await _short();
         final evidence = <String, dynamic>{
           ...output,

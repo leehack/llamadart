@@ -188,14 +188,16 @@ class ValidationProfile {
       );
     }
     final inflightTimeout = data['inflight_case_timeout_ms'];
+    final supportsInflightTimeout =
+        (runtime == 'litert' && backend == 'cpu') ||
+        (runtime == 'gguf' && backend == 'vulkan');
     if (data.containsKey('inflight_case_timeout_ms') &&
         (inflightTimeout is! int ||
             inflightTimeout < 60000 ||
             inflightTimeout > 180000 ||
-            runtime != 'litert' ||
-            backend != 'cpu')) {
+            !supportsInflightTimeout)) {
       throw const ValidationProfileException(
-        'inflight_case_timeout_ms requires a LiteRT CPU profile and an '
+        'inflight_case_timeout_ms requires a LiteRT CPU or GGUF Vulkan profile and an '
         'integer from 60000 to 180000',
       );
     }

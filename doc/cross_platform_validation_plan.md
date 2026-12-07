@@ -436,6 +436,8 @@ timeouts:
 
 GGUF raw timing uses `Once upon a time`; instruction-model timing uses the list
 prompt above. C05/C08 and feature packs override token budgets explicitly.
+LiteRT CPU and GGUF Vulkan profiles can set a 60000–180000 ms
+`inflight_case_timeout_ms` for `C08.cancel` and `C08.overlap`.
 By default benchmark only chat-gguf or chat-litert once per backend, with one
 warm-up and three measured samples total; do not multiply repetitions by case
 count. Tiny-gguf timings are packaging diagnostics unless explicitly selected as

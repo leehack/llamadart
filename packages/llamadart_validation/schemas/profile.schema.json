@@ -728,18 +728,36 @@
         ]
       },
       "then": {
-        "required": [
-          "runtime",
-          "backend"
-        ],
-        "properties": {
-          "runtime": {
-            "const": "litert"
+        "anyOf": [
+          {
+            "required": [
+              "runtime",
+              "backend"
+            ],
+            "properties": {
+              "runtime": {
+                "const": "litert"
+              },
+              "backend": {
+                "const": "cpu"
+              }
+            }
           },
-          "backend": {
-            "const": "cpu"
+          {
+            "required": [
+              "runtime",
+              "backend"
+            ],
+            "properties": {
+              "runtime": {
+                "const": "gguf"
+              },
+              "backend": {
+                "const": "vulkan"
+              }
+            }
           }
-        }
+        ]
       }
     },
     {
