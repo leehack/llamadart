@@ -119,6 +119,172 @@ void main() {
       expect(verified(entry.value), isFalse);
     });
   }
+  group('llama.cpp a591cbe17 shared projector context', () {
+    final shared = File(
+      'test/fixtures/embedding_placement/metal-mtmd.txt',
+    ).readAsStringSync();
+    final sharedCpu = File(
+      'test/fixtures/embedding_placement/cpu-mtmd.txt',
+    ).readAsStringSync();
+    const projector =
+        'load_hparams: projector:          gemma4v\n'
+        'load_hparams: projector:          gemma4a\n'
+        'mtmd_backends: using MTL0 backend\n'
+        'reserve_compute_meta: graph splits = 1, nodes = 846\n'
+        'reserve_compute_meta: graph splits = 1, nodes = 1545\n'
+        'mtmd_context:       MTL0 compute buffer size =   143.65 MiB\n'
+        'mtmd_context:        CPU compute buffer size =     6.77 MiB\n';
+    final reservation = RegExp(
+      r'sched_reserve: reserving \.\.\.[\s\S]*?sched_reserve: reserve took[^\r\n]*\n',
+    );
+    test('fixture sanity', () => expect(shared, contains(projector)));
+    test(
+      'real log attributes 34 allocations to one llama and one projector context',
+      () {
+        final result = inspectPlacement(manifest, cases, shared);
+        expect(result['verified'], isTrue, reason: '$result');
+        expect(result['compute_records'], hasLength(17));
+        expect(result['offload_records'], hasLength(1));
+      },
+    );
+    final negatives = <String, String>{
+      'CPU run': sharedCpu,
+      'projector buffer alone (no llama reservations)': shared.replaceAll(
+        reservation,
+        '',
+      ),
+      'llama reservations CPU-only beside a Metal projector': shared.replaceAll(
+        RegExp(r'^sched_reserve:\s*MTL0 compute buffer.*\n', multiLine: true),
+        '',
+      ),
+      'first llama reservation CPU-only': shared.replaceFirst(
+        RegExp(r'^sched_reserve:\s*MTL0 compute buffer.*\n', multiLine: true),
+        '',
+      ),
+      'projector on CPU': shared.replaceFirst(
+        'mtmd_backends: using MTL0 backend',
+        'mtmd_backends: using CPU backend',
+      ),
+      'projector buffer missing': shared.replaceFirst(
+        RegExp(r'^mtmd_context:\s*MTL0 compute buffer.*\n', multiLine: true),
+        '',
+      ),
+      'projector buffer CPU-only': shared.replaceFirst(
+        'mtmd_context:       MTL0',
+        'mtmd_context:        CPU',
+      ),
+      'projector buffer zero': shared.replaceFirst('143.65', '0.00'),
+      'projector buffer malformed': shared.replaceFirst('143.65', 'unknown'),
+      'projector context missing': shared.replaceFirst(projector, ''),
+      'projector backend missing': shared.replaceFirst(
+        'mtmd_backends: using MTL0 backend\n',
+        '',
+      ),
+      'second projector context': shared.replaceFirst(
+        projector,
+        '$projector$projector',
+      ),
+      'second projector buffer': shared.replaceFirst(
+        'mtmd_context:        CPU',
+        'mtmd_context:       MTL0 compute buffer size =   143.65 MiB\nmtmd_context:        CPU',
+      ),
+      'projector before its load':
+          '$projector${shared.replaceFirst(projector, '')}',
+      'projector before its llama context': shared
+          .replaceFirst(projector, '')
+          .replaceFirst(
+            'llama_context: constructing llama_context\n',
+            '${projector}llama_context: constructing llama_context\n',
+          ),
+      'missing audio type': shared.replaceFirst(
+        'load_hparams: projector:          gemma4a\n',
+        '',
+      ),
+      'swapped types': shared
+          .replaceFirst('gemma4v', 'gemma4x')
+          .replaceFirst('gemma4a', 'gemma4v')
+          .replaceFirst('gemma4x', 'gemma4a'),
+      'wrong type': shared.replaceFirst('gemma4a', 'qwen3vl_merger'),
+      'type after the backend': shared
+          .replaceFirst('load_hparams: projector:          gemma4a\n', '')
+          .replaceFirst(
+            'mtmd_backends: using MTL0 backend\n',
+            'mtmd_backends: using MTL0 backend\nload_hparams: projector:          gemma4a\n',
+          ),
+      'trailing type': '${shared}load_hparams: projector:          gemma4v\n',
+      'wrong projector device': shared
+          .replaceFirst(
+            'mtmd_backends: using MTL0',
+            'mtmd_backends: using MTL1',
+          )
+          .replaceFirst('mtmd_context:       MTL0', 'mtmd_context:       MTL1'),
+      'buffer on another device than the backend line': shared.replaceFirst(
+        'mtmd_context:       MTL0',
+        'mtmd_context:       MTL1',
+      ),
+      'legacy buffer owner': shared.replaceFirst(
+        'mtmd_context:       MTL0',
+        'reserve_compute_meta:       MTL0',
+      ),
+      'mixed with a legacy CLIP context':
+          '${shared}clip_ctx: CLIP using MTL0 backend\n',
+      'legacy log with an mtmd record':
+          '${metal}mtmd_backends: using MTL0 backend\n',
+      'zero offload': shared.replaceFirst('25/25', '0/25'),
+      'partial offload': shared.replaceFirst('25/25', '24/25'),
+      'missing offload': shared.replaceFirst(
+        'load_tensors: offloaded 25/25 layers to GPU\n',
+        '',
+      ),
+      'extra offload': 'load_tensors: offloaded 25/25 layers to GPU\n$shared',
+      'trailing offload':
+          '${shared}load_tensors: offloaded 25/25 layers to GPU\n',
+      'extra llama context':
+          '${shared}llama_context: constructing llama_context\n',
+      'missing llama context': shared.replaceFirst(
+        'llama_context: constructing llama_context\n',
+        '',
+      ),
+      'orphan buffer':
+          'sched_reserve: MTL0 compute buffer size = 1.00 MiB\n$shared',
+      'unattributed buffer':
+          '${shared}unknown: MTL0 compute buffer size = 1.00 MiB\n',
+      'buffer after its reservation':
+          '${shared}sched_reserve: MTL0 compute buffer size = 1.00 MiB\n',
+      'truncated reservation': shared.replaceFirst(
+        RegExp(r'^sched_reserve: reserve took.*\n', multiLine: true),
+        '',
+      ),
+      'nested reservation start': shared.replaceFirst(
+        'sched_reserve: reserving ...',
+        'sched_reserve: reserving ...\nsched_reserve: reserving ...',
+      ),
+      'CPU scratch zero': shared.replaceFirst('32.05', '0.00'),
+      'unknown accelerator': '${shared}CUDA0 compute buffer size = 1.00 MiB\n',
+      'every record on another Metal device': shared.replaceAll('MTL0', 'MTL1'),
+      'wrong scratch device': shared.replaceFirst(
+        'CPU compute',
+        'CUDA0 compute',
+      ),
+      'llama context before the first load':
+          'llama_context: constructing llama_context\n$shared',
+      'two records on one line': shared.replaceFirst(
+        'sched_reserve:        CPU compute buffer size =    32.05 MiB',
+        'sched_reserve:        CPU compute buffer size =    32.05 MiB '
+            'sched_reserve:       MTL0 compute buffer size =   244.04 MiB',
+      ),
+      'reservation end without a start': shared.replaceFirst(
+        'sched_reserve: reserving ...\n',
+        '',
+      ),
+    };
+    for (final entry in negatives.entries) {
+      test('rejects ${entry.key}', () {
+        expect(entry.value, isNot(shared));
+        expect(verified(entry.value), isFalse);
+      });
+    }
+  });
   test(
     'every existing non-embedding accelerator profile retains exact buffer counts',
     () {

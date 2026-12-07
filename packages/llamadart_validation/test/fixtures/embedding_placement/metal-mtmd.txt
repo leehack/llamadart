@@ -1,0 +1,89 @@
+load_tensors: offloaded 25/25 layers to GPU
+llama_context: constructing llama_context
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.04 MiB
+sched_reserve:        CPU compute buffer size =    32.05 MiB
+sched_reserve: graph: nodes = 1146, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 15.57 ms, sched copies = 1
+load_hparams: projector:          gemma4v
+load_hparams: projector:          gemma4a
+mtmd_backends: using MTL0 backend
+reserve_compute_meta: graph splits = 1, nodes = 846
+reserve_compute_meta: graph splits = 1, nodes = 1545
+mtmd_context:       MTL0 compute buffer size =   143.65 MiB
+mtmd_context:        CPU compute buffer size =     6.77 MiB
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 15.30 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.52 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.53 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 3.26 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.51 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.63 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.80 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.78 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.63 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.99 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 3.05 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.47 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.69 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.54 ms, sched copies = 1
+sched_reserve: reserving ...
+sched_reserve:       MTL0 compute buffer size =   244.54 MiB
+sched_reserve:        CPU compute buffer size =    32.55 MiB
+sched_reserve: graph: nodes = 1149, splits = 2, input objects = 5, input tensors = 10
+sched_reserve: reserve took 2.50 ms, sched copies = 1
