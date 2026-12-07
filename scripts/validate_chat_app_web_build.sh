@@ -101,4 +101,14 @@ fi
   fi
 )
 
+for vendored_file in "$BRIDGE_DIR"/*; do
+  [[ -f "$vendored_file" ]] || continue
+  vendored_name="${vendored_file##*/}"
+  case "$vendored_name" in sha256sums.txt|manifest.json) continue ;; esac
+  if ! grep -Eq "^[0-9a-f]{64}[[:space:]]+\*?${vendored_name//./\.}\$" "$BRIDGE_DIR/sha256sums.txt"; then
+    echo "[chat-app-web] error: bridge asset is not listed in sha256sums.txt: $vendored_name" >&2
+    exit 1
+  fi
+done
+
 echo "[chat-app-web] validated build artifact: $BUILD_DIR"
