@@ -8383,6 +8383,11 @@ void main() {
           throwsA(isA<LlamaInferenceException>()),
         );
         await Future<void>.delayed(settle);
+        expect(
+          waiterService.nativeSettlement,
+          LiteRtLmNativeSettlement.pending,
+        );
+        expect(waiterService.dispose, throwsA(isA<LlamaStateException>()));
         waiterService.cancelGeneration();
         await cancelled.timeout(const Duration(seconds: 1));
         expect(waiter.initializeStarted.isCompleted, isFalse);
@@ -9002,7 +9007,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(client.initializeStarted.isCompleted, isFalse);
       expect(pending(), isEmpty);
-      expect(runtime.nativeSettlement, LiteRtLmNativeSettlement.settled);
+      expect(runtime.nativeSettlement, LiteRtLmNativeSettlement.pending);
 
       await lock.release();
       await client.initializeStarted.future;

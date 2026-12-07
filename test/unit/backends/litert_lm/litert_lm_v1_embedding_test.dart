@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
@@ -129,6 +130,11 @@ void main() {
             .listSync(recursive: true)
             .whereType<File>()
             .map((file) => file.path)
+            .where(
+              (path) => !File(path).uri.pathSegments.last.startsWith(
+                liteRtLmCacheCreationLockPrefix,
+              ),
+            )
             .toList();
         expect(files, isNotEmpty);
         fake.settlement = unsettled

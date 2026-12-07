@@ -252,6 +252,7 @@ class LiteRtLmService {
   bool _nativeResourcesQuarantined = false;
   bool _embeddingPreparing = false;
   bool _nativeInitializationPending = false;
+  bool _awaitingCreationLock = false;
   bool _engineSettled = false;
   LiteRtLmNpuPlacementReport? _rejectedNpuPlacement;
   bool _npuTurnPlacementCleared = false;
@@ -262,7 +263,9 @@ class LiteRtLmService {
   /// Native lifetime; failed Dart requests can still own live callbacks.
   LiteRtLmNativeSettlement get nativeSettlement => _nativeResourcesQuarantined
       ? LiteRtLmNativeSettlement.quarantined
-      : _nativeInitializationPending || _embeddingPreparing
+      : _nativeInitializationPending ||
+            _embeddingPreparing ||
+            _awaitingCreationLock
       ? LiteRtLmNativeSettlement.pending
       : _client?.nativeSettlement ?? LiteRtLmNativeSettlement.settled;
 
@@ -3054,25 +3057,33 @@ class LiteRtLmService {
     final modelName = p.basename(runtimeModelPath);
     var logged = false;
     _creationWaitCancelled = false;
-    final lock = await _cacheCreationLocker(
-      liteRtLmCacheCreationLockPath(directory, modelName),
-      throwIfCancelled: () {
-        if (_creationWaitCancelled) {
-          throw LlamaInferenceException(
-            'LiteRT-LM engine creation cancelled while waiting for another '
-            'engine to finish creating the caches of "$modelName" in '
-            '$directory.',
-          );
-        }
-        if (!logged) {
-          logged = true;
-          LlamaLogger.instance.info(
-            'Waiting for another LiteRT-LM engine to finish creating the '
-            'caches of "$modelName" in $directory.',
-          );
-        }
-      },
-    );
+    final ModelCacheEntryLock? lock;
+    // Reported as pending so that the service refuses disposal while a queued
+    // create would otherwise start an engine on a disposed model.
+    _awaitingCreationLock = true;
+    try {
+      lock = await _cacheCreationLocker(
+        liteRtLmCacheCreationLockPath(directory, modelName),
+        throwIfCancelled: () {
+          if (_creationWaitCancelled) {
+            throw LlamaInferenceException(
+              'LiteRT-LM engine creation cancelled while waiting for another '
+              'engine to finish creating the caches of "$modelName" in '
+              '$directory.',
+            );
+          }
+          if (!logged) {
+            logged = true;
+            LlamaLogger.instance.info(
+              'Waiting for another LiteRT-LM engine to finish creating the '
+              'caches of "$modelName" in $directory.',
+            );
+          }
+        },
+      );
+    } finally {
+      _awaitingCreationLock = false;
+    }
     if (lock == null) {
       LlamaLogger.instance.debug(
         'Could not lock LiteRT-LM cache creation in $directory; creating '
