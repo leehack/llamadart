@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.97`.
+Default pinned tag in the example is `v0.1.98`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.97 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.98 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -101,17 +101,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.97';
+  window.__llamadartBridgeAssetsTag = 'v0.1.98';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-1`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.97` differs from the native runtime tag
-`v1.1.1-1`. Provenance for this immutable consumer artifact: release `469974506`,
-tag commit `3454d9ff6df763eb4cb94563a1b4a3296f26efe5`, bridge source
-`bd0e2a97c3386bd0e4adde2494307d1d62a06a81`, and manifest SHA-256
-`4278002c874a1968121a21243a45b9b656431d46e55745c77952bbbc56eb7ddb`.
+even though the bridge asset tag `v0.1.98` differs from the native runtime tag
+`v1.1.1-1`. Provenance for this immutable consumer artifact: release `471993256`,
+tag commit `d018e7365434091b916a1eddd6f1a2337d7e23bb`, bridge source
+`33e98e91bc25c7bf1275bf50b63b32c43971677f`, and manifest SHA-256
+`01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
