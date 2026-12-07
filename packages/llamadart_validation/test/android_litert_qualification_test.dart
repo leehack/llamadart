@@ -175,7 +175,7 @@ void main() {
       'v0.19.2',
       'v0.20.0-pr131',
       'v0.20.0-3',
-      'v0.20.1-1',
+      'v0.20.1-2',
       'v0.20.2',
       'v0.21.0',
       'V0.20.1',
@@ -214,22 +214,22 @@ void main() {
     requireS24LiteRtBinding(qualified);
   });
   test('the core default runtime binds its own published artifact', () {
-    expect(liteRtLmReleaseTag, 'v0.20.1');
+    expect(liteRtLmReleaseTag, 'v0.20.1-1');
     expect(s24LiteRtRuntimeTags, contains(liteRtLmReleaseTag));
     final pinned = binding(liteRtLmReleaseTag);
     expect(
       pinned['runtime_archive_sha256'],
-      'af1bf6405293e2186127ae90835a56969f217e039b1bf7ee5da6a3c4471de090',
+      '8046247bcb0400743948338b6b22c0766df25a030081f5ba910dd868404a0374',
     );
     expect(
       (pinned['owner_libraries'] as Map)['libLiteRtLm.so']['sha256'],
-      '1ba578180cf6ead62387b55342d840d5b7e4c1c8855042aef3eaae56cb7d658d',
+      'ae97755acb2ba5690693c60cb999a560e51b64d1bc16e16e0a1f442c961560f6',
     );
     requireS24LiteRtBinding(pinned);
   });
   test('the admitted core default matches the archived owner manifest', () {
     final manifestFile = File(
-      '../../test/fixtures/native/litert_lm_v0_20_1_manifest.json',
+      '../../test/fixtures/native/litert_lm_v0_20_1_1_manifest.json',
     );
     final manifest =
         jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
@@ -279,10 +279,31 @@ void main() {
       expect(() => requireS24LiteRtBinding(invalid), throwsFormatException);
     }
   });
+  test('v0.20.1-1 binds the published owner and manifest', () {
+    final published = binding('v0.20.1-1');
+    for (final key in ['owner_commit', 'runtime_manifest_sha256']) {
+      final changed = {
+        ...published,
+        key: repeated('f', key == 'owner_commit' ? 40 : 64),
+      };
+      expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
+    }
+  });
+  test('v0.20.1-1 and v0.20.1 reject each other under either tag', () {
+    final rebuild = binding('v0.20.1-1');
+    final base = binding('v0.20.1');
+    for (final invalid in [
+      {...base, 'runtime_tag': 'v0.20.1-1'},
+      {...rebuild, 'runtime_tag': 'v0.20.1'},
+    ]) {
+      expect(() => requireS24LiteRtBinding(invalid), throwsFormatException);
+    }
+  });
   for (final (tag, previousTag) in const [
     ('v0.20.0-1', 'v0.20.0'),
     ('v0.20.0-2', 'v0.20.0-1'),
     ('v0.20.1', 'v0.20.0-2'),
+    ('v0.20.1-1', 'v0.20.1'),
   ]) {
     test('$tag rejects its predecessor and split runtime libraries', () {
       final candidate = binding(tag);

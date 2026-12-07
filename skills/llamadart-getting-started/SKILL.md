@@ -24,11 +24,11 @@ interface does not establish backend/model support; read `await engine.capabilit
 
 ## Guidelines
 
-- Use the pinned native LiteRT-LM v0.20.1 runtime. Direct calls, service
+- Use the pinned native LiteRT-LM v0.20.1-1 runtime. Direct calls, service
   probes and speech share ABI-aware discovery. Public selection admits legacy
   runtimes and C API 1.0.x and 1.1.x. Unknown versions are refused before engine
-  calls. The pin is published native v0.20.1
-  (owner `11979985` / upstream `12e5b654`) and reports C API 1.1.0. The selected
+  calls. The pin is published native v0.20.1-1
+  (owner `d8072b81` / upstream `12e5b654`) and reports C API 1.1.0. The selected
   loader requires macOS 14+ even for legacy libraries and custom paths. Web uses
   `@litert-lm/core@0.20.0`.
 
