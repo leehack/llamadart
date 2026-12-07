@@ -108,7 +108,7 @@ Future<({ValidationReport report, List<Map<String, dynamic>> events})> _run(
 }) => harness.run(
   engine,
   selected: selected ?? _profile(_litert),
-  environment: {'web': true, 'bridge_tag': 'v0.1.97'},
+  environment: {'web': true, 'bridge_tag': 'fixture-bridge'},
 );
 
 Map<String, dynamic> _record(List<Map<String, dynamic>> events, String id) =>
