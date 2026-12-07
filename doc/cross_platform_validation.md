@@ -2362,6 +2362,45 @@ seconds while they run.
   Qwen3.5 program cache was not pruned by a second process loading Qwen3 under
   the cap, and a third process deleted that cache once the first had exited.
 
+## Galaxy S24 and Pixel 9 Pro on Developer Device Platform (#2870, 2026-12-07)
+
+Pixel 9 Pro `caiman-35` (API 35, ARM Mali-G715) and Galaxy S24 `sc-51e-36`
+(API 36, Adreno 750), one profile per session, debug APKs, no resubmissions.
+Every session finished with collection `COMPLETE` and cleanup `VERIFIED`.
+Spend is estimated from session wall time at $0.083 per minute: about $12.62
+of the $14.50 stop limit. Wave sources: wave 1 `ab5a180b7a`, wave 2
+`f7766c1917`, wave 3 `cee9754555` (LiteRT-LM `0.20.1-2`), confirmation
+`24f772d513`; llama.cpp native `v1.1.1-1`.
+
+| Profile | Pixel 9 Pro | Galaxy S24 |
+| --- | --- | --- |
+| `chat-gguf-cpu` | 20/20 PASS, qualified | 20/20 PASS, qualified |
+| `chat-gguf-vulkan` | 20/20 PASS, qualified (`offloaded 25/25 layers`, 497.02 MiB `Vulkan0` compute buffer on three loads) | 20/20 PASS, **not qualified**: `offloaded 0/25 layers`, `accelerator_evidence_missing` |
+| `gemma4-gguf-cpu` | 20/20 PASS, qualified | wave 2: `C08.cancel` `case_timeout`, 6 PASS, **not qualified**; wave 3: 20/20 PASS, qualified |
+| `gemma4-gguf-vulkan` | wave 2 and wave 3: `C08.cancel` `case_timeout`, 6 PASS, **not qualified**; confirmation: 20/20 PASS, qualified (`36/36` layers, 524.01 MiB compute buffer on three loads) | 20/20 PASS, **not qualified**: `offloaded 0/36 layers`, `accelerator_evidence_missing` |
+| `qwen35-litert-cpu` | 17/17 PASS, qualified | 17/17 PASS, qualified |
+| `qwen35-litert-gpu` | 1 PASS, 16 `NOT_RUN`, **not qualified**: Scudo out of memory and `SIGABRT` during native initialization after `C01.load` | 17/17 PASS, **not qualified**: no placement evidence collected and the engine cleanup timed out |
+| `gemma4-litert-cpu` | 17/17 PASS, qualified | 17/17 PASS, qualified |
+| `gemma4-litert-gpu` | 17/17 PASS, qualified (Mali-G715 OpenCL on three loads) | 17/17 PASS, qualified (Adreno 750 OpenCL on three loads) |
+
+Qualified OpenCL rows verify delegate initialization per load, not per-request
+execution. The Galaxy `gemma4-gguf-cpu` confirmation after
+[#2939](https://github.com/leehack/llamadart/issues/2939) passed on the
+device, but the local runner kept a polling `TimeoutException`, so its summary
+stays `qualified: false` ([#2948](https://github.com/leehack/llamadart/issues/2948)).
+
+The Galaxy Vulkan gap is the Qualcomm proprietary-driver refusal
+([#2348](https://github.com/leehack/llamadart/issues/2348)), a named gap, not a
+regression. Gemma 4 GGUF `C08.cancel` and `C08.overlap` now pass on the Pixel
+after the 180 s deadline (73.7 s and 83.6 s; the uncancelled control takes
+57 s), and the Galaxy cancel case takes 16.7 s
+([#2939](https://github.com/leehack/llamadart/issues/2939)). The Pixel
+`qwen35-litert-gpu` abort is tracked in
+[#2946](https://github.com/leehack/llamadart/issues/2946); the Qwen3.5 GPU
+cleanup timeout seen on the Galaxy and on Windows in
+[#2942](https://github.com/leehack/llamadart/issues/2942). The logs showed no
+Adreno Vulkan shader-compiler crash.
+
 ## Planned platform/backend coverage
 
 Inspect the model/use-case coverage catalog without downloading models or
