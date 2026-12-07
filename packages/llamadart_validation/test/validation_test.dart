@@ -15,6 +15,7 @@ ValidationProfile profile({String backend = 'cpu', bool release = false}) {
           )
           as Map<String, dynamic>;
   json['backend'] = backend;
+  if (backend != 'cpu') json.remove('inflight_case_timeout_ms');
   json['selection'] = release ? 'release' : 'quick';
   return ValidationProfile.fromJson(json);
 }
@@ -72,6 +73,9 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
   var timeout = false;
   bool tokenizeTimeout = false;
   Duration? tokenizeDelay;
+
+  /// Delay of the uncancelled 256-token control that C08 runs first.
+  Duration? controlDelay;
   String? featureFault;
   bool toolsSeen = false;
   var cleanupFails = false;
@@ -146,6 +150,13 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
     String? grammar,
   }) async {
     generated++;
+    if (controlDelay != null &&
+        maxTokens == 256 &&
+        !cancelAfterFirst &&
+        !cancelOnListen &&
+        cancelAfterMs == null) {
+      await Future<void>.delayed(controlDelay!);
+    }
     if (grammar != null) {
       _grammarSeen = true;
       final fixture = profile.fixtures['invalid_grammar'] as Map;
@@ -928,7 +939,9 @@ void main() {
       );
       expect(web.report.cases.last['status'], 'NOT_RUN');
       expect(web.report.cases.last['reason'], contains('browser'));
-      final data = focused(['batching']).toJson()..['backend'] = 'npu';
+      final data = focused(['batching']).toJson()
+        ..['backend'] = 'npu'
+        ..remove('inflight_case_timeout_ms');
       for (final native in [false, true]) {
         if (native) data['execution_path'] = 'native_c_api';
         final result = await run(
@@ -1337,6 +1350,64 @@ void main() {
     expect(profile(backend: 'npu').enableThinking, true);
   });
 
+  test(
+    'Qwen3.5 LiteRT history uses the reference-qualified numeric secret',
+    () async {
+      ValidationProfile load(String name) => ValidationProfile.fromJson(
+        jsonDecode(File('assets/profiles/$name.json').readAsStringSync())
+            as Map<String, dynamic>,
+      );
+      for (final backend in ['cpu', 'gpu']) {
+        final selected = load('qwen35-litert-$backend');
+        expect(
+          selected.fixtureText('history', 'user'),
+          'The secret code is 7391.',
+          reason: backend,
+        );
+        expect(selected.fixtureText('history', 'expected'), '7391');
+        for (final field in ['system', 'assistant', 'prompt']) {
+          expect(
+            selected.fixtureText('history', field),
+            (validationFixtures['history'] as Map)[field],
+            reason: '$backend $field',
+          );
+        }
+        for (final entry in {
+          '7391': 'PASS',
+          '17': 'FAIL',
+          'cedar17': 'FAIL',
+          '739': 'FAIL',
+          'The secret code is 7391.': 'FAIL',
+        }.entries) {
+          final result = await run(
+            FakeEngine()
+              ..historyOutput = entry.value == 'PASS' ? null : entry.key,
+            selected: selected,
+          );
+          final history = result.report.cases.singleWhere(
+            (c) => c['case_id'] == 'C06.history',
+          );
+          expect(
+            history['status'],
+            entry.value,
+            reason: '$backend ${entry.key}',
+          );
+        }
+      }
+      for (final name in [
+        'chat-litert-cpu',
+        'gemma4-litert-cpu',
+        'chat-gguf-cpu',
+      ]) {
+        expect(
+          load(name).fixtureText('history', 'expected'),
+          'cedar17',
+          reason: name,
+        );
+      }
+    },
+  );
+
   test('Gemma3 q4 profiles use the int4-qualified history fixture', () {
     for (final name in ['gemma3-litert-cpu', 'npu-qualcomm-sm8650']) {
       final gemma = ValidationProfile.fromJson(
@@ -1546,7 +1617,9 @@ void main() {
   test(
     'WASM CPU diagnostics require a CPU-only core and zero GPU layers',
     () async {
-      final selected = profile().toJson()..['runtime'] = 'gguf';
+      final selected = profile().toJson()
+        ..['runtime'] = 'gguf'
+        ..remove('inflight_case_timeout_ms');
       final model = Map<String, dynamic>.from(selected['model'] as Map);
       model['filename'] = 'model.gguf';
       model['url'] = (model['url'] as String).replaceAll('.litertlm', '.gguf');
@@ -2043,10 +2116,10 @@ void main() {
     for (final patch in <Map<String, dynamic>>[
       {'backend': 'gpu', 'engine_create_case_timeout_ms': '120000'},
       {'backend': 'gpu', 'engine_create_case_timeout_ms': 59999},
-      {'backend': 'gpu', 'engine_create_case_timeout_ms': 180001},
+      {'backend': 'gpu', 'engine_create_case_timeout_ms': 300001},
       {'backend': 'cpu', 'engine_create_case_timeout_ms': '120000'},
       {'backend': 'cpu', 'engine_create_case_timeout_ms': 59999},
-      {'backend': 'cpu', 'engine_create_case_timeout_ms': 180001},
+      {'backend': 'cpu', 'engine_create_case_timeout_ms': 300001},
       {'backend': 'npu', 'engine_create_case_timeout_ms': 120000},
     ]) {
       expect(
@@ -2063,6 +2136,120 @@ void main() {
     expect(() => ValidationProfile.fromJson(gguf), throwsFormatException);
   });
 
+  test('engine create deadline override accepts the 300 s ceiling', () {
+    for (final backend in ['cpu', 'gpu']) {
+      final selected = ValidationProfile.fromJson(
+        profile(backend: backend).toJson()
+          ..['engine_create_case_timeout_ms'] = 300000,
+      );
+      final runner = ValidationRunner(
+        profile: selected,
+        engine: FakeEngine(),
+        emit: (_) async {},
+      );
+      expect(
+        runner.caseDeadline('C09.reload'),
+        const Duration(seconds: 300),
+        reason: backend,
+      );
+      expect(
+        runner.caseDeadline('C03.raw'),
+        const Duration(seconds: 60),
+        reason: backend,
+      );
+    }
+  });
+
+  test('in-flight deadline override rejects invalid contracts', () {
+    for (final patch in <Map<String, dynamic>>[
+      {'inflight_case_timeout_ms': '120000'},
+      {'inflight_case_timeout_ms': 59999},
+      {'inflight_case_timeout_ms': 180001},
+      {'backend': 'gpu', 'inflight_case_timeout_ms': 120000},
+      {'backend': 'npu', 'inflight_case_timeout_ms': 120000},
+    ]) {
+      expect(
+        () => ValidationProfile.fromJson(profile().toJson()..addAll(patch)),
+        throwsFormatException,
+        reason: '$patch',
+      );
+    }
+    final gguf =
+        jsonDecode(
+                File('assets/profiles/chat-gguf-cpu.json').readAsStringSync(),
+              )
+              as Map<String, dynamic>
+          ..['inflight_case_timeout_ms'] = 120000;
+    expect(() => ValidationProfile.fromJson(gguf), throwsFormatException);
+  });
+
+  test('in-flight deadline override bounds only the control cases', () async {
+    ValidationProfile litert({int? inflight}) {
+      final json = profile().toJson()..remove('inflight_case_timeout_ms');
+      if (inflight != null) json['inflight_case_timeout_ms'] = inflight;
+      return ValidationProfile.fromJson(json);
+    }
+
+    Future<Map<String, Map<String, dynamic>>> inflightCases(
+      ValidationProfile selected,
+      FakeEngine engine,
+    ) async {
+      final result = await run(engine, selected: selected);
+      return {
+        for (final c in result.report.cases)
+          if ((c['case_id'] as String).startsWith('C08.') ||
+              c['case_id'] == 'C03.raw')
+            c['case_id'] as String: c,
+      };
+    }
+
+    final base = await inflightCases(
+      litert(),
+      FakeEngine()..controlDelay = const Duration(milliseconds: 120),
+    );
+    expect(base['C08.cancel']!['reason'], 'case_timeout');
+    expect(base['C08.cancel']!['timeout_ms'], 30);
+
+    final extended = await inflightCases(
+      litert(inflight: 60000),
+      FakeEngine()..controlDelay = const Duration(milliseconds: 120),
+    );
+    for (final id in ['C08.cancel', 'C08.overlap']) {
+      expect(extended[id]!['reason'], isNot('case_timeout'), reason: id);
+      expect(extended[id]!['status'], 'PASS', reason: id);
+    }
+
+    final hung = await inflightCases(
+      litert(inflight: 60000),
+      FakeEngine()..timeout = true,
+    );
+    expect(hung['C03.raw']!['reason'], 'case_timeout');
+    expect(hung['C03.raw']!['timeout_ms'], 30);
+
+    final runner = ValidationRunner(
+      profile: ValidationProfile.fromJson(
+        litert(inflight: 90000).toJson()
+          ..['engine_create_case_timeout_ms'] = 120000,
+      ),
+      engine: FakeEngine(),
+      emit: (_) async {},
+      caseTimeout: const Duration(milliseconds: 30),
+    );
+    expect(
+      runner.caseDeadline('C08.cancel.early'),
+      const Duration(milliseconds: 30),
+    );
+    expect(
+      runner.caseDeadline('C08.cancel.restart'),
+      const Duration(milliseconds: 30),
+    );
+    expect(runner.caseDeadline('C08.overlap'), const Duration(seconds: 90));
+    expect(
+      runner.caseDeadline('C08.overlap', firstUse: true),
+      const Duration(seconds: 120),
+    );
+  });
+
   test('engine create deadline override is accepted for LiteRT CPU', () {
     final cpu = ValidationProfile.fromJson(
       profile().toJson()..['engine_create_case_timeout_ms'] = 90000,
@@ -2077,11 +2264,15 @@ void main() {
     expect(runner.caseDeadline('C03.raw'), const Duration(seconds: 60));
   });
 
-  test('only measured profiles extend engine create deadlines', () {
+  test('only measured profiles extend case deadlines', () {
     const measured = {
-      'qwen35-litert-gpu': Duration(seconds: 120),
+      'qwen35-litert-gpu': Duration(seconds: 300),
       'qwen35-litert-cpu': Duration(seconds: 180),
       'qwen3vl-gguf-webgpu': Duration(seconds: 180),
+    };
+    const measuredInflight = {
+      'chat-litert-cpu': Duration(seconds: 120),
+      'chat-litert-cpu-unicode': Duration(seconds: 120),
     };
     for (final file in Directory(
       'assets/profiles',
@@ -2090,7 +2281,9 @@ void main() {
         jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
       );
       final extended = measured[selected.id];
+      final inflight = measuredInflight[selected.id];
       expect(selected.engineCreateCaseTimeout, extended, reason: selected.id);
+      expect(selected.inflightCaseTimeout, inflight, reason: selected.id);
       final runner = ValidationRunner(
         profile: selected,
         engine: FakeEngine(),
@@ -2111,6 +2304,9 @@ void main() {
                     (ValidationRunner.engineReloadCaseIds.contains(id) ||
                         (id == 'C01.load' && selected.isWebPackProfile))
               ? extended
+              : inflight != null &&
+                    validationCase(id).fixtures.contains('inflight')
+              ? inflight
               : const Duration(seconds: 60),
           reason: '${selected.id} $id',
         );

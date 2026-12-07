@@ -740,10 +740,12 @@ class ValidationRunner {
     'C12.recovery',
   };
 
-  /// Deadline applied to [id]. The profile override, when declared, applies to
-  /// [engineReloadCaseIds] and to the [firstUse] case that follows `C01.load`,
-  /// and on a Web pack profile to `C01.load` too: the browser runtime fetches
-  /// the model and projector again inside the public load.
+  /// Deadline applied to [id]. The profile's engine create override, when
+  /// declared, applies to [engineReloadCaseIds] and to the [firstUse] case that
+  /// follows `C01.load`, and on a Web pack profile to `C01.load` too: the
+  /// browser runtime fetches the model and projector again inside the public
+  /// load. Its in-flight override applies to the cases that run the uncancelled
+  /// in-flight control; a case in both groups gets the longer bound.
   /// The embedding pack instead locks a deadline for every selected case.
   Duration caseDeadline(String id, {bool firstUse = false}) {
     if (profile.isMultimodalChat && id.startsWith('V')) {
@@ -761,12 +763,23 @@ class ValidationRunner {
             textEmbeddingValidationFixture['matryoshka_timeout_ms'] as int,
       );
     }
-    return profile.embeddingCaseTimeout ??
-        (firstUse ||
-                engineReloadCaseIds.contains(id) ||
-                (id == 'C01.load' && profile.isWebPackProfile)
-            ? profile.engineCreateCaseTimeout ?? caseTimeout
-            : caseTimeout);
+    final embedding = profile.embeddingCaseTimeout;
+    if (embedding != null) return embedding;
+    final engineCreate =
+        firstUse ||
+        engineReloadCaseIds.contains(id) ||
+        (id == 'C01.load' && profile.isWebPackProfile);
+    final inflight =
+        catalogDeclaresCase(id, validationCatalogVersion) &&
+        validationCase(id).fixtures.contains('inflight');
+    final overrides = [
+      if (engineCreate) profile.engineCreateCaseTimeout,
+      if (inflight) profile.inflightCaseTimeout,
+    ].nonNulls;
+    return overrides.fold(
+      caseTimeout,
+      (longest, bound) => bound > longest ? bound : longest,
+    );
   }
 
   var _sequence = 0;

@@ -325,7 +325,8 @@ tokenizer latency. The runner records this timing scope, separate detokenization
 latency, and the active public operation on errors/timeouts. A first-use timeout
 does not establish a tokenizer defect. Case deadlines remain 60s unless the embedding pack locks its 300s deadline or a LiteRT
 CPU or GPU profile sets `engine_create_case_timeout_ms` for engine-create
-cases; provider process deadlines can additionally include model preparation and host startup.
+cases, or a LiteRT CPU profile sets `inflight_case_timeout_ms` for the
+`C08.cancel` and `C08.overlap` controls; provider process deadlines can additionally include model preparation and host startup.
 
 Profiles select `quick`, `focused` or `release`. Focused profiles require a
 nonempty, unique `focus_features` list; `tiny-gguf-lifecycle` adds the second
@@ -336,7 +337,9 @@ from catalog 8, `structured_output`. Unimplemented selected cases stay NOT_RUN.
 Journal schema 2 includes the versioned case/feature catalog, resolved synthetic
 fixtures, explicit omissions and a catalog hash. Each terminal case carries its
 case version and fixture hash. Defaults live in `lib/src/case_catalog.dart` and
-compile into every host; model overrides remain in the locked JSON profiles.
+compile into every host; model overrides remain in the locked JSON profiles, such as
+the numeric history secret `7391` of `qwen35-litert-{cpu,gpu}`
+([#2897](https://github.com/leehack/llamadart/issues/2897)).
 The reporter validates metadata against the executable catalog and still imports
 schema-1 journals with their original inventory. It does not invent missing
 catalog provenance for those older runs.

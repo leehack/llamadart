@@ -198,6 +198,14 @@ untrusted producer's report.
 | `gemma3-litert-cpu` | Gemma3 1B IT q4 LiteRT-LM, 584,417,280 bytes | CPU semantic counterpart to the S24 NPU fixture; gated, supply a local authorized model |
 | `decision-gguf-{cpu,metal,vulkan,cuda,webgpu}` | Laya ModernBERT F16, 791,461,088 bytes (`webgpu`: Q8_0, 421,407,968 bytes), plus head, 106,052,840 bytes | `DecisionEngine` parity with Laya 0.3.5; see [Decision profiles](#decision-profiles) |
 
+`qwen35-litert-{cpu,gpu}` override the `C06.history` secret with `7391`: Qwen3.5
+0.8B shortens a word-plus-digits code such as `cedar17` to `17` when told to
+reply with only the code, unless a repetition penalty that covers the prompt
+pushes it off the digits. llama.cpp's covers it and native LiteRT-LM's never
+does, so the GGUF reference with `penalty: 1.0` gives the same `17`; `7391` is
+returned by the reference and by LiteRT CPU and GPU
+([#2897](https://github.com/leehack/llamadart/issues/2897)).
+
 Full revisions and SHA256 values live in profile JSON. The instruction GGUF is
 [ggml-org's Q4_0 artifact](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/blob/8fea620810c4afa23dd6443f999a48574c1611a3/Qwen3.5-0.8B-Q4_0.gguf),
 so its results are a distinct cohort from the Q4_K_M candidate in the original plan.
@@ -248,19 +256,34 @@ delegate's explicit cancellation AbortError is also recorded as interruption evi
 is not a pass; missing interruption evidence is NOT_RUN. Case timeouts are 60s;
 disposal has a 10s bound and unresolved work cannot report successful cleanup.
 A LiteRT CPU or GPU profile may set `engine_create_case_timeout_ms`
-(60000 to 180000), which replaces the 60s bound only for the cases that include an engine create:
+(60000 to 300000), which replaces the 60s bound only for the cases that include an engine create:
 the first case executed after C01.load (LiteRT defers creation to first use) and
 C09.reload, C09.reload.second, C12.guards and C12.recovery. A timeout there still
 records `case_timeout` with the applied `timeout_ms`. `qwen35-litert-gpu` sets
-it to 120000: on macOS arm64 (M4 Max, LiteRT-LM 0.17.0-6) those cases took
+it to 300000: on macOS arm64 (M4 Max, LiteRT-LM 0.17.0-6) those cases took
 48.7 to 51.9 s, about 32 s of it WebGPU shader initialization for the one engine
-create, so 120 s is 2.3 times the slowest measured case (#521).
-`qwen35-litert-cpu` sets it to 180000, the maximum: on Linux arm64 t2a-standard-8
+create (#521), but on Linux x64 g2-standard-4 with an L4 (2 cores, LiteRT-LM
+0.20.1, driver 580.196.07) one engine create took 122.8 to 132.4 s (164.5 s with
+both cores busy), because the ML Drift kernel compile runs on one CPU thread and
+the program cache is not read back
+([#552](https://github.com/leehack/llamadart/issues/552)). 300 s is 2.3 times
+the slowest uncontended create
+([#2895](https://github.com/leehack/llamadart/issues/2895)).
+`qwen35-litert-cpu` sets it to 180000: on Linux arm64 t2a-standard-8
 (Neoverse-N1, LiteRT-LM 0.18.1-2) those cases took 75.4 to 80.5 s over eight runs
 with cold and warm page cache, against 21.2 to 22.9 s on c4a-standard-8, so 180 s
 is 2.2 times the slowest (#760). On t2a, `gemma4-litert-cpu` engine creates took
 at most 20.8 s and the first `chat-litert-cpu` one 2.6 s, so both keep 60 s; the
 gated `gemma3-litert-cpu` was not measured.
+The field is part of the profile hash.
+A LiteRT CPU profile may also set `inflight_case_timeout_ms` (60000 to 180000)
+for the cases that run the uncancelled 256-token control (`C08.cancel` and
+`C08.overlap`, found from the case catalog's `inflight` fixture); every other
+case keeps its bound, and a case in both groups gets the longer one.
+`chat-litert-cpu` and its Unicode twin set 120000: on Linux x64 g2-standard-4 (2
+cores, LiteRT-LM 0.20.1) Qwen3 0.6B decodes at 5.7 to 6.0 tok/s, the control takes
+44.6 to 46.4 s and `C08.overlap` 58.96 s to just over 60 s, so 120 s is 2.0 times
+the slowest complete case ([#2896](https://github.com/leehack/llamadart/issues/2896)).
 The field is part of the profile hash.
 Native Flutter model acquisition has a ten-minute deadline within the
 18-minute integration test and 20-minute Test Lab execution limits. CLI downloads
@@ -1204,6 +1227,16 @@ when applicable credit cannot be verified.
   (`libnvidia-gl-580-server`) also needs `libglvnd0 libgl1 libegl1 libglx0`.
   Without them `vulkaninfo` finds no NVIDIA device and llama.cpp silently runs
   on CPU.
+- A LiteRT GPU run that times out during the engine create can end with a
+  SIGSEGV in the NVIDIA driver at process exit (exit 134), after the journal is
+  complete. The journal's `case_timeout` and `cleanup ERROR` rows are the
+  finding; the crash is tracked in
+  [#2911](https://github.com/leehack/llamadart/issues/2911).
+- Each `qwen35-litert-gpu` engine create appends about 0.5 GB of program cache
+  beside the model on Linux, because the cache cannot be read back
+  ([#552](https://github.com/leehack/llamadart/issues/552)); nine creates
+  reached 4.8 GB. Size the disk for repeated runs or clear
+  `*_mldrift_program_cache.bin`.
 - Manual bootstrap used for the 2026-12-06 Linux L4 matrix (`g2-standard-4`,
   `ubuntu-accelerator-2404-amd64-with-nvidia-580-v20261205`):
   `apt-get install -y libgomp1 libglvnd0 libgl1 libegl1 libglx0 libnvidia-gl-580-server vulkan-tools`,

@@ -198,6 +198,14 @@ Track the distinct findings:
   LiteRT Qwen3 arithmetic failure. The original `Qwen/Qwen3-0.6B` weights also
   answer `2` with thinking disabled, so this is model behavior; `chat-litert`
   now uses the reference-qualified C04 fixture below.
+- [llamadart #2897](https://github.com/leehack/llamadart/issues/2897):
+  `qwen35-litert` answers `17` for the C06 secret `cedar17`. The GGUF reference
+  does the same once its repetition penalty is off and native LiteRT-LM never
+  penalizes prompt tokens, so both profiles use the secret `7391`.
+- [llamadart #2895](https://github.com/leehack/llamadart/issues/2895):
+  `qwen35-litert-gpu` engine create takes 123 to 132 s on two Linux x64 cores
+  against the 120 s bound, so the profile sets 300 s. The NVIDIA exit crash that
+  followed the timeout is [#2911](https://github.com/leehack/llamadart/issues/2911).
 - [litert-lm-native #51](https://github.com/leehack/litert-lm-native/issues/51):
   Android GPU output divergence. OpenCL was unavailable, then WebGPU selected an
   Adreno 750 Vulkan adapter. The fallback is evidence, not an established cause.
@@ -332,7 +340,7 @@ the model manifest determines supported positive rows and typed negative rows.
 | C03 raw stream | Tiny GGUF: `Once upon a time`, max 32; native chat-capable models use their locked raw fixture | One nonempty valid, finite ordered stream with no crash/hang. Benchmark repetitions are scheduled once separately, not repeated for every case. A stories model need not answer instructions. |
 | C04 visible chat and thinking control | `Reply with one short sentence saying hello.` and `What is 2+2? Answer only with the number.`; thinking disabled | Greeting contains `hello` case-insensitively; arithmetic trimmed matches `^4[.!]?$`; no hidden-thinking leakage. `chat-litert` asks `What is 3 + 4? Reply with only the number.` and matches `^(?:3 \+ 4 = )?7[.!]?$`: original Qwen3-0.6B answers `2` to 2 + 2 with thinking disabled ([#509](https://github.com/leehack/llamadart/issues/509)). |
 | C05 thinking and budget | Same arithmetic prompt with thinking on, max 256; native GGUF budget 0 and 32 on a qualified reasoning fixture | Final visible answer; correctly separated thinking when emitted; no leaked delimiters. Budget behavior checked against native counters/reference semantics, not character count. LiteRT/Web reject native GGUF-only budget controls. |
-| C06 conversation and system messages | System `Answer briefly.`; user `Remember this code: cedar-17.`; assistant acknowledgement; user `What code did I ask you to remember? Reply only with the code.` | Native/GGUF history retains `cedar-17`; captured serialized messages preserve system role. LiteRT Web single-turn limitation is explicitly reported; no claimed history pass. |
+| C06 conversation and system messages | System `Answer briefly.`; user `Remember this code: cedar-17.`; assistant acknowledgement; user `What code did I ask you to remember? Reply only with the code.` | Native/GGUF history retains `cedar-17`; captured serialized messages preserve system role. LiteRT Web single-turn limitation is explicitly reported; no claimed history pass. `qwen35-litert-{cpu,gpu}` use the secret `7391`: without a prompt-covering repetition penalty Qwen3.5 0.8B shortens `cedar17` to `17` ([#2897](https://github.com/leehack/llamadart/issues/2897)). |
 | C07 tools | Tool `get_weather(city: string)`; user `Call get_weather for Montréal.`; modes auto, required, none; fixed tool response | Required emits the named tool and parsed `{"city":"Montréal"}` where supported; none emits no tool; auto accepts permitted text or valid call. Tool response continuation tested where supported. Unsupported constrained modes fail explicitly. |
 | C08 cancellation and reuse | Start long generation; cancel after first nonempty delta, await completion, then issue hello on a new/reset conversation | Stream terminates within 5 seconds, engine remains usable, no late deltas after completion; regeneration passes. If generation already finished, mark cancel subcase NOT_RUN and use the locked longer fixture. |
 | C09 dispose and reload | Load/generate/dispose, then new engine/load/generate once in quick core; twice for lifecycle-focused changes or release selection | Clean shutdown; no live worker/stream handles; repeat completion. Record memory after each cycle without demanding identical RSS. |

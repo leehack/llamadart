@@ -15,7 +15,7 @@
   "context_size": 1024,
   "threads": 4,
   "max_tokens": 32,
-  "engine_create_case_timeout_ms": 120000,
+  "engine_create_case_timeout_ms": 300000,
   "fixtures": {
     "hello": {
       "prompt": "Reply with one short sentence saying hello.",
@@ -24,6 +24,10 @@
     "arithmetic": {
       "prompt": "What is 2 + 2? Reply with only the number.",
       "regex": "^4[.!]?$"
+    },
+    "history": {
+      "user": "The secret code is 7391.",
+      "expected": "7391"
     }
   },
   "enable_thinking": false

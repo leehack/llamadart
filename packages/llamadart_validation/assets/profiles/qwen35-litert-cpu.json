@@ -24,6 +24,10 @@
     "arithmetic": {
       "prompt": "What is 2 + 2? Reply with only the number.",
       "regex": "^4[.!]?$"
+    },
+    "history": {
+      "user": "The secret code is 7391.",
+      "expected": "7391"
     }
   },
   "enable_thinking": false

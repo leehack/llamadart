@@ -178,13 +178,25 @@ class ValidationProfile {
     if (data.containsKey('engine_create_case_timeout_ms') &&
         (reloadTimeout is! int ||
             reloadTimeout < 60000 ||
-            reloadTimeout > 180000 ||
+            reloadTimeout > 300000 ||
             !(runtime == 'litert'
                 ? backend == 'gpu' || backend == 'cpu'
                 : backend == 'webgpu' && data.containsKey('projector')))) {
       throw const ValidationProfileException(
         'engine_create_case_timeout_ms requires a LiteRT CPU or GPU profile or '
-        'a WebGPU media profile and an integer from 60000 to 180000',
+        'a WebGPU media profile and an integer from 60000 to 300000',
+      );
+    }
+    final inflightTimeout = data['inflight_case_timeout_ms'];
+    if (data.containsKey('inflight_case_timeout_ms') &&
+        (inflightTimeout is! int ||
+            inflightTimeout < 60000 ||
+            inflightTimeout > 180000 ||
+            runtime != 'litert' ||
+            backend != 'cpu')) {
+      throw const ValidationProfileException(
+        'inflight_case_timeout_ms requires a LiteRT CPU profile and an '
+        'integer from 60000 to 180000',
       );
     }
     if (!const ['quick', 'focused', 'release'].contains(selection)) {
@@ -464,6 +476,13 @@ class ValidationProfile {
   /// Deadline for cases that include an engine create, when overridden.
   Duration? get engineCreateCaseTimeout {
     final value = data['engine_create_case_timeout_ms'] as int?;
+    return value == null ? null : Duration(milliseconds: value);
+  }
+
+  /// Deadline for the cases that run the uncancelled in-flight control, when
+  /// overridden.
+  Duration? get inflightCaseTimeout {
+    final value = data['inflight_case_timeout_ms'] as int?;
     return value == null ? null : Duration(milliseconds: value);
   }
 
