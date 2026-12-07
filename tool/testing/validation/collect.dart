@@ -58,7 +58,7 @@ Future<bool> assessCollectedRun(
       ], timeout: const Duration(minutes: 2));
     }
   }
-  if (plan.firebase) {
+  if (plan.mobile) {
     final profileBytes = File(
       p.join(plan.bundle, 'profile.json'),
     ).readAsBytesSync();
@@ -75,7 +75,7 @@ Future<bool> assessCollectedRun(
               sha256.convert(profileBytes).toString() &&
           profile['id'] == plan.profile &&
           bundle['profile'] == plan.profile &&
-          bundle['target'] == plan.target.substring('firebase-'.length) &&
+          bundle['target'] == plan.mobilePlatform &&
           gradeCollectedImageRun(run, profile, bundle);
     }
   }
@@ -95,6 +95,8 @@ Future<bool> assessCollectedRun(
   for (final file in files) {
     if (file.lengthSync() > 16 * 1024 * 1024) continue;
     final name = p.basename(file.path).toLowerCase();
+    // A DDP device log is never a journal, and its lines may be cut short.
+    if (name == 'logcat.txt') continue;
     if (!(name.endsWith('.jsonl') ||
         name.endsWith('.log') ||
         name.endsWith('.txt'))) {
@@ -156,7 +158,8 @@ Future<bool> assessCollectedRun(
         ? stderrLogs.single
         : (retainedLog..writeAsStringSync(consoleLogs.single, flush: true))
               .path;
-  } else if (plan.target == 'firebase-android' &&
+  } else if (plan.mobile &&
+      plan.mobilePlatform == 'android' &&
       !files.any(
         (f) => const {
           'stderr.log',
@@ -167,7 +170,8 @@ Future<bool> assessCollectedRun(
     // device log is read only for runs that produced neither.
     final logcats = [
       for (final f in files)
-        if (p.basename(f.path) == 'logcat' && p.isWithin(source.path, f.path))
+        if (const {'logcat', 'logcat.txt'}.contains(p.basename(f.path)) &&
+            p.isWithin(source.path, f.path))
           f,
     ];
     if (logcats.length == 1 &&
@@ -235,7 +239,7 @@ Future<bool> assessCollectedRun(
     File(
       p.join(
         plan.bundle,
-        plan.firebase ? 'profile.json' : 'assets/profiles/${plan.profile}.json',
+        plan.mobile ? 'profile.json' : 'assets/profiles/${plan.profile}.json',
       ),
     ).readAsStringSync(),
   );
@@ -265,7 +269,7 @@ Future<bool> assessCollectedRun(
             bundle.containsKey(key) &&
             (manifest['environment'] as Map?)?[key] == bundle[key],
       ) &&
-      (plan.firebase ||
+      (plan.mobile ||
           (manifest['environment'] as Map?)?['runtime_bundle_sha256'] ==
               plan.json['bundle_sha256']) &&
       (!plan.androidStagedModel ||

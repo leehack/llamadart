@@ -24,20 +24,23 @@ Object? _freeze(Object? value) => value is Map
 
 // Budget inputs are decimal USD. Scaling their binary doubles can cross a cent
 // boundary, so round the canonical decimal form with integer arithmetic.
-BigInt _usdCents(num value, {required bool roundUp}) {
+BigInt _usdScaled(num value, int digits, {required bool roundUp}) {
   final parts = value.toString().toLowerCase().split('e');
   final decimal = parts.first.split('.');
   final coefficient = BigInt.parse(decimal.join());
   final exponent = parts.length == 1 ? 0 : int.parse(parts.last);
   final fractionalDigits = decimal.length == 1 ? 0 : decimal.last.length;
-  final shift = exponent + 2 - fractionalDigits;
+  final shift = exponent + digits - fractionalDigits;
   if (shift >= 0) return coefficient * BigInt.from(10).pow(shift);
   final divisor = BigInt.from(10).pow(-shift);
-  final cents = coefficient ~/ divisor;
+  final scaled = coefficient ~/ divisor;
   return roundUp && coefficient.remainder(divisor) != BigInt.zero
-      ? cents + BigInt.one
-      : cents;
+      ? scaled + BigInt.one
+      : scaled;
 }
+
+BigInt _usdCents(num value, {required bool roundUp}) =>
+    _usdScaled(value, 2, roundUp: roundUp);
 
 /// Explicit provider/account configuration and immutable upload identity.
 class RemotePlan {
@@ -56,9 +59,14 @@ class RemotePlan {
   bool get firebase => target.startsWith('firebase-');
   bool get blaze => firebase && settings['billing_mode'] == 'blaze';
   bool get windows => target == 'gce-windows-cuda';
+  bool get ddp => target.startsWith('ddp-');
+  bool get mobile => firebase || ddp;
+  String get mobilePlatform => target.endsWith('-ios') ? 'ios' : 'android';
+  String get ddpBucket => 'ddp-$runId';
   bool get androidStagedModel => json['android_staged_model'] == true;
 
   static const firebaseTimeoutMinutes = 20;
+  static const ddpMaxTimeoutMinutes = 30;
   static const firebasePhysicalHourlyUsd = 5;
   int get testTimeoutMinutes =>
       settings['test_timeout_minutes'] as int? ?? firebaseTimeoutMinutes;
@@ -68,10 +76,17 @@ class RemotePlan {
   /// Gross cost reservation, before any free allowance or promotional credit.
   /// Fractional cents round up; exact decimal cents remain unchanged.
   int get reservedUsdCents {
-    final cents = _usdCents(
-      (settings['budget'] as Map)['maximum_run_usd'] as num,
-      roundUp: true,
-    );
+    // A DDP session is billed per minute, so its reservation is the rate times
+    // the timeout, not the budget receipt's own cap.
+    final cents = ddp
+        ? (_usdScaled(settings['usd_per_minute'] as num, 6, roundUp: true) *
+                      BigInt.from(testTimeoutMinutes) +
+                  BigInt.from(9999)) ~/
+              BigInt.from(10000)
+        : _usdCents(
+            (settings['budget'] as Map)['maximum_run_usd'] as num,
+            roundUp: true,
+          );
     if (!cents.isValidInt) {
       throw StateError('USD reservation exceeds the supported integer range');
     }
@@ -85,6 +100,8 @@ class RemotePlan {
           'firebase-ios',
           'gce-linux-cuda',
           'gce-windows-cuda',
+          'ddp-android',
+          'ddp-ios',
         ].contains(target)) {
       throw const FormatException('Invalid remote target/schema');
     }
@@ -137,6 +154,23 @@ class RemotePlan {
           throw FormatException('Exact Firebase $field required');
         }
       }
+    } else if (ddp) {
+      if (runId.length > 56) {
+        throw const FormatException('DDP run ID must fit the bucket name');
+      }
+      if (!RegExp(
+        r'^[a-z0-9][a-z0-9-]{0,62}$',
+      ).hasMatch(settings['device'] as String? ?? '')) {
+        throw const FormatException('Exact DDP device ID required');
+      }
+      final timeout = settings['test_timeout_minutes'];
+      if (timeout is! int || timeout < 1 || timeout > ddpMaxTimeoutMinutes) {
+        throw const FormatException('DDP timeout must be 1-30 minutes');
+      }
+      final rate = settings['usd_per_minute'];
+      if (rate is! num || !rate.isFinite || rate <= 0) {
+        throw const FormatException('DDP requires a positive USD per minute');
+      }
     } else {
       for (final field in ['zone', 'machine_type', 'network', 'iap_tag']) {
         if (!RegExp(
@@ -174,6 +208,7 @@ class RemotePlan {
 
   /// Enforces dated quota/credit evidence; this is not a billing guarantee.
   void validateBudget(DateTime now) {
+    if (ddp) return _validateDdpBudget(now);
     final receipt = _receipt(firebase ? 'quota' : 'credit', now);
     if (firebase) {
       if ((receipt['remaining_physical'] as int? ?? 0) < 1) {
@@ -217,6 +252,28 @@ class RemotePlan {
         balance < maximum * 2) {
       throw StateError(
         'Credit must cover all run costs with reserve and expiry margin',
+      );
+    }
+  }
+
+  void _validateDdpBudget(DateTime now) {
+    final budget = _receipt('budget', now);
+    final start = DateTime.tryParse(budget['window_start'] as String? ?? '');
+    final end = DateTime.tryParse(budget['expires_at'] as String? ?? '');
+    final perRun = budget['maximum_run_usd'] as num? ?? 0;
+    final total = budget['maximum_total_usd'] as num? ?? 0;
+    if (start == null ||
+        end == null ||
+        start.isAfter(now) ||
+        end.difference(now) < const Duration(hours: 1) ||
+        end.difference(start) > const Duration(hours: 24) ||
+        !perRun.isFinite ||
+        !total.isFinite ||
+        perRun <= 0 ||
+        total < perRun ||
+        _usdCents(perRun, roundUp: false) < BigInt.from(reservedUsdCents)) {
+      throw StateError(
+        'DDP requires a bounded budget covering the timeout at the per-minute rate',
       );
     }
   }
@@ -346,19 +403,19 @@ class _OperationLock {
 
 /// Binds uploaded and replayed bundles to the saved target, including GCE ABI.
 void requireRemoteBundleTarget(RemotePlan plan, Map<String, dynamic> manifest) {
-  final expectedTarget = plan.firebase
-      ? (plan.windows ? 'invalid' : plan.target.substring(9))
+  final expectedTarget = plan.mobile
+      ? (plan.windows ? 'invalid' : plan.mobilePlatform)
       : 'desktop';
   if (manifest['target'] != expectedTarget) {
     throw StateError('Bundle target mismatch');
   }
-  if (plan.firebase && manifest['profile'] != plan.profile) {
+  if (plan.mobile && manifest['profile'] != plan.profile) {
     throw StateError('Compiled mobile profile mismatch');
   }
   if (plan.androidStagedModel != (manifest['android_staged_model'] == true)) {
     throw StateError('Android staged model plan and bundle mismatch');
   }
-  if (!plan.firebase &&
+  if (!plan.mobile &&
       (manifest['build_os'] != (plan.windows ? 'windows' : 'linux') ||
           manifest['build_abi'] !=
               (plan.windows ? 'windows_x64' : 'linux_x64'))) {
@@ -407,7 +464,7 @@ class RemoteController {
     final profileFile = File(
       p.join(
         bundle.path,
-        plan.firebase ? 'profile.json' : 'assets/profiles/${plan.profile}.json',
+        plan.mobile ? 'profile.json' : 'assets/profiles/${plan.profile}.json',
       ),
     );
     final profile = jsonDecode(profileFile.readAsStringSync()) as Map;
@@ -444,7 +501,7 @@ class RemoteController {
       await verifyNpuApks(checkout.path, bundle);
     }
     if (profile['id'] != plan.profile ||
-        (!plan.firebase &&
+        (!plan.mobile &&
             (profile['backend'] != 'cuda' || profile['runtime'] != 'gguf'))) {
       throw StateError('Profile/backend is incompatible with remote target');
     }
@@ -563,6 +620,9 @@ class RemoteController {
             'Four physical submissions already dispatched in the last 24 hours',
           );
         }
+      } else if (plan.ddp) {
+        state['reserved_usd_cents'] = plan.reservedUsdCents;
+        _requireDdpBudgetRoom(plan);
       }
       await _verifyUpload(plan);
       await provider.preflight(plan);
@@ -575,7 +635,11 @@ class RemoteController {
           .toUtc()
           .add(
             Duration(
-              minutes: plan.firebase && !plan.androidStagedModel ? 45 : 60,
+              minutes: plan.ddp
+                  ? plan.testTimeoutMinutes + 30
+                  : plan.firebase && !plan.androidStagedModel
+                  ? 45
+                  : 60,
             ),
           )
           .toIso8601String();
@@ -664,7 +728,7 @@ class RemoteController {
         try {
           final cleanup = await provider.cleanup(
             plan,
-            Map<String, dynamic>.from(state['remote'] as Map),
+            _cleanupRemote(plan, state),
           );
           state['cleanup_details'] = cleanup;
           state['cleanup'] = cleanup['verified'] == true
@@ -715,6 +779,46 @@ class RemoteController {
     }
     return state;
   }
+
+  /// Earlier DDP reservations in this window plus this one must fit the total.
+  void _requireDdpBudgetRoom(RemotePlan plan) {
+    final budget = plan.settings['budget'] as Map;
+    final start = DateTime.parse(budget['window_start'] as String);
+    var reserved = BigInt.from(plan.reservedUsdCents);
+    for (final directory in root.listSync().whereType<Directory>()) {
+      final file = File(p.join(directory.path, 'orchestration.json'));
+      if (!file.existsSync()) continue;
+      final previous = jsonDecode(file.readAsStringSync()) as Map;
+      final earlier = previous['plan'] as Map?;
+      if (DateTime.tryParse(
+                previous['dispatched_at'] as String? ?? '',
+              )?.isBefore(start) !=
+              false ||
+          earlier?['project'] != plan.project ||
+          !((earlier?['target'] as String? ?? '').startsWith('ddp-'))) {
+        continue;
+      }
+      final cost = previous['reserved_usd_cents'];
+      if (cost is! int || cost <= 0) {
+        throw StateError('Earlier DDP submission has no cost reservation');
+      }
+      reserved += BigInt.from(cost);
+    }
+    if (reserved >
+        _usdCents(budget['maximum_total_usd'] as num, roundUp: false)) {
+      throw StateError('DDP budget is already reserved by earlier submissions');
+    }
+  }
+
+  /// DDP results live in the run's own bucket, so cleanup must know whether
+  /// they were retrieved before it may delete that bucket.
+  Map<String, dynamic> _cleanupRemote(
+    RemotePlan plan,
+    Map<String, dynamic> state,
+  ) => {
+    ...Map<String, dynamic>.from(state['remote'] as Map),
+    if (plan.ddp) 'results_collected': state['collection'] == 'COMPLETE',
+  };
 
   _OperationLock _lock() {
     root.createSync(recursive: true);
@@ -825,7 +929,11 @@ class RemoteController {
             'Reconciliation requires a submitted run and remote ID',
           );
         }
-        final key = plan.firebase ? 'matrix_id' : 'instance_id';
+        final key = plan.ddp
+            ? 'session_id'
+            : plan.firebase
+            ? 'matrix_id'
+            : 'instance_id';
         if (remote[key] != null && remote[key] != remoteId) {
           throw StateError('Cannot replace an established remote identity');
         }
@@ -845,12 +953,12 @@ class RemoteController {
         state['collection'] = 'INCOMPLETE';
         state['qualified'] = false;
         _save(id, state);
-        if (plan.firebase) {
+        if (plan.mobile) {
           remote.addAll(await provider.status(plan, remote));
           state['remote'] = remote;
           _save(id, state);
           if (remote['terminal'] != true) {
-            throw StateError('Firebase collection requires terminal status');
+            throw StateError('Mobile collection requires terminal status');
           }
         }
         await provider.collect(
@@ -867,7 +975,10 @@ class RemoteController {
           state['qualified'] = false;
           _save(id, state);
         }
-        final result = await provider.cleanup(plan, remote);
+        final result = await provider.cleanup(
+          plan,
+          _cleanupRemote(plan, state),
+        );
         state['cleanup_details'] = result;
         state['cleanup'] = result['verified'] == true ? 'VERIFIED' : 'UNKNOWN';
         File(p.join(root.path, id, 'cleanup.json')).writeAsStringSync(
@@ -909,16 +1020,19 @@ class GcloudProvider implements RemoteProvider {
     this.execute = executeCommand,
     this.gcloud = 'gcloud',
     http.Client Function()? createHttpClient,
-  }) : createHttpClient = createHttpClient ?? http.Client.new;
+  }) : createHttpClient = createHttpClient ?? http.Client.new,
+       _ddp = DdpProvider(execute: execute, gcloud: gcloud);
   final CommandExecutor execute;
   final String gcloud;
   final http.Client Function() createHttpClient;
+  final DdpProvider _ddp;
 
   @override
   Future<Map<String, dynamic>> identify(
     RemotePlan plan,
     String remoteId,
   ) async {
+    if (plan.ddp) return _ddp.identify(plan, remoteId);
     if (plan.firebase) {
       final value = await matrix(plan, remoteId);
       final labels =
@@ -1030,6 +1144,7 @@ class GcloudProvider implements RemoteProvider {
 
   @override
   Future<void> preflight(RemotePlan plan) async {
+    if (plan.ddp) return _ddp.preflight(plan);
     if (Platform.isWindows && !plan.firebase) {
       throw UnsupportedError(
         'Run the GCE controller on macOS/Linux; Windows is supported as a test guest',
@@ -1143,6 +1258,7 @@ class GcloudProvider implements RemoteProvider {
     RemotePlan plan,
     void Function(Map<String, dynamic>) checkpoint,
   ) async {
+    if (plan.ddp) return _ddp.start(plan, checkpoint);
     if (!plan.firebase) return _startVm(plan, checkpoint);
     final ios = plan.target == 'firebase-ios';
     final profile =
@@ -1214,6 +1330,7 @@ class GcloudProvider implements RemoteProvider {
     RemotePlan plan,
     Map<String, dynamic> remote,
   ) async {
+    if (plan.ddp) return _ddp.status(plan, remote);
     if (!plan.firebase) return _vmStatus(plan, remote);
     final id = remote['matrix_id'] as String?;
     if (id == null) {
@@ -1238,6 +1355,7 @@ class GcloudProvider implements RemoteProvider {
     Map<String, dynamic> remote,
     Directory output,
   ) async {
+    if (plan.ddp) return _ddp.collect(plan, remote, output);
     output.createSync(recursive: true);
     if (!plan.firebase) {
       final result = await command(plan, [
@@ -1291,6 +1409,7 @@ class GcloudProvider implements RemoteProvider {
     RemotePlan plan,
     Map<String, dynamic> remote,
   ) async {
+    if (plan.ddp) return _ddp.cleanup(plan, remote);
     if (!plan.firebase) return _deleteVm(plan, remote);
     final id = remote['matrix_id'] as String?;
     if (id == null) {
@@ -1570,8 +1689,415 @@ class GcloudProvider implements RemoteProvider {
   }
 }
 
+/// Developer Device Platform transport: one private bucket and one session per
+/// run, both labelled or named after the run so every later call can prove it
+/// owns them.
+class DdpProvider implements RemoteProvider {
+  DdpProvider({
+    this.execute = executeCommand,
+    this.gcloud = 'gcloud',
+    Future<void> Function(Duration)? delay,
+  }) : delay = delay ?? Future<void>.delayed;
+  final CommandExecutor execute;
+  final String gcloud;
+  final Future<void> Function(Duration) delay;
+
+  static const _ownerLabel = 'llamadart-validation';
+  static const _androidTest = 'com.example.llamadart_chat_example';
+
+  Future<CommandResult> command(
+    RemotePlan plan,
+    List<String> args, {
+    Duration? timeout,
+  }) => execute(gcloud, [
+    ...args,
+    '--project=${plan.project}',
+    '--account=${plan.account}',
+    '--quiet',
+  ], timeout: timeout);
+
+  List<String> _deviceRun(List<String> args) => [
+    'alpha',
+    'device-run',
+    ...args,
+  ];
+
+  /// The bucket resource, or null when it provably does not exist.
+  Future<Map<String, dynamic>?> _bucket(RemotePlan plan) async {
+    final result = await command(plan, [
+      'storage',
+      'buckets',
+      'describe',
+      'gs://${plan.ddpBucket}',
+      '--format=json',
+    ]);
+    if (result.code == 0) {
+      final value = jsonDecode(result.output);
+      if (value is! Map<String, dynamic>) {
+        throw const RemoteProviderFailure(RemoteFailureKind.invalidResponse);
+      }
+      return value;
+    }
+    if (result.error.contains('404')) return null;
+    throw const RemoteProviderFailure(RemoteFailureKind.transport);
+  }
+
+  Map<String, dynamic> _ownedBucket(
+    RemotePlan plan,
+    Map<String, dynamic> bucket,
+  ) {
+    if (bucket['name'] != plan.ddpBucket ||
+        (bucket['labels'] as Map?)?[_ownerLabel] != plan.runId) {
+      throw StateError('Bucket name or run label mismatch');
+    }
+    return bucket;
+  }
+
+  /// A session that is this run's, proven by project, ID, run label, device
+  /// and output bucket; never trusts an ID alone.
+  Future<Map<String, dynamic>> _session(RemotePlan plan, String id) async {
+    if (!RegExp(r'^session-[A-Za-z0-9-]+$').hasMatch(id)) {
+      throw const FormatException('Expected a DDP session ID');
+    }
+    final result = await command(
+      plan,
+      _deviceRun(['sessions', 'describe', id, '--full', '--format=json']),
+      timeout: const Duration(minutes: 2),
+    );
+    if (result.code != 0) {
+      throw const RemoteProviderFailure(RemoteFailureKind.transport);
+    }
+    final Object? value;
+    try {
+      value = jsonDecode(result.output);
+    } on FormatException {
+      throw const RemoteProviderFailure(RemoteFailureKind.invalidResponse);
+    }
+    if (value is! Map<String, dynamic>) {
+      throw const RemoteProviderFailure(RemoteFailureKind.invalidResponse);
+    }
+    final config = value['sessionConfig'] as Map?;
+    final jobs = (config?['jobConfigs'] as List? ?? []).whereType<Map>();
+    final devices = [
+      for (final job in jobs)
+        for (final device
+            in ((job['allocationConfig'] as Map?)?['deviceConfigs'] as List? ??
+                    [])
+                .whereType<Map>())
+          (device['requirement'] as Map?)?['deviceId'],
+    ];
+    final output =
+        ((config?['outputDirectoryConfig'] as Map?)?['gcsOutputDirectory']
+                as Map?)?['path']
+            as String?;
+    if (value['name'] !=
+            'projects/${plan.project}/locations/global/sessions/$id' ||
+        jobs.length != 1 ||
+        (jobs.single['labels'] as Map?)?[_ownerLabel] != plan.runId ||
+        devices.length != 1 ||
+        devices.single != plan.settings['device'] ||
+        output != 'gs://${plan.ddpBucket}/automation/sessions') {
+      throw StateError(
+        'Session project, ID, run label, device or bucket mismatch',
+      );
+    }
+    return value;
+  }
+
+  @override
+  Future<Map<String, dynamic>> identify(
+    RemotePlan plan,
+    String remoteId,
+  ) async {
+    final session = await _session(plan, remoteId);
+    return {'session_id': remoteId, 'session_name': session['name']};
+  }
+
+  @override
+  Future<void> preflight(RemotePlan plan) async {
+    final billing = jsonObject(
+      await command(plan, [
+        'billing',
+        'projects',
+        'describe',
+        plan.project,
+        '--format=json',
+      ]),
+    );
+    if (billing['billingEnabled'] != true) {
+      throw StateError('DDP project has no active billing/credit link');
+    }
+    final device = jsonObject(
+      await command(
+        plan,
+        _deviceRun([
+          'devices',
+          'describe',
+          '${plan.settings['device']}',
+          '--format=json',
+        ]),
+      ),
+    );
+    final platform = plan.mobilePlatform == 'ios' ? 'ios' : 'android';
+    if (device['id'] != plan.settings['device'] ||
+        device['hardware_type'] != 'PHYSICAL' ||
+        '${device['platform']}'.toLowerCase() != platform ||
+        device['availability'] == 'NONE' ||
+        !(device['supportedProducts'] as List? ?? []).whereType<Map>().any(
+          (product) => product['product'] == 'AUTOMATION',
+        )) {
+      throw StateError(
+        'Selected DDP device is not an available physical automation device',
+      );
+    }
+    if (await _bucket(plan) != null) {
+      throw StateError('DDP result bucket already exists or is not ours');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> start(
+    RemotePlan plan,
+    void Function(Map<String, dynamic>) checkpoint,
+  ) async {
+    final remote = <String, dynamic>{};
+    void record(Map<String, dynamic> update) {
+      remote.addAll(update);
+      checkpoint(Map<String, dynamic>.from(update));
+    }
+
+    final bucket = plan.ddpBucket;
+    final ios = plan.mobilePlatform == 'ios';
+    final profile =
+        jsonDecode(File(p.join(plan.bundle, 'profile.json')).readAsStringSync())
+            as Map;
+    record({'bucket': bucket, 'bucket_requested': true});
+    final created = await command(plan, [
+      'storage',
+      'buckets',
+      'create',
+      'gs://$bucket',
+      '--location=US',
+      '--uniform-bucket-level-access',
+      '--public-access-prevention',
+      '--soft-delete-duration=0',
+      '--labels=$_ownerLabel=${plan.runId}',
+    ]);
+    if (created.code != 0) throw StateError('DDP bucket creation failed');
+    final owned = await _bucket(plan);
+    if (owned == null) throw StateError('DDP bucket is missing after creation');
+    _ownedBucket(plan, owned);
+    record({'bucket_confirmed': true});
+    final inputs = ios ? ['tests.zip'] : ['app.apk', 'test.apk'];
+    final upload = await command(plan, [
+      'storage',
+      'cp',
+      for (final input in inputs) p.join(plan.bundle, input),
+      'gs://$bucket/inputs/',
+    ], timeout: const Duration(minutes: 15));
+    if (upload.code != 0) throw StateError('DDP input upload failed');
+    final minutes = plan.testTimeoutMinutes;
+    final labels =
+        '--labels=$_ownerLabel=${plan.runId},llamadart-profile=${plan.profile}';
+    final args = _deviceRun([
+      'sessions',
+      'submit',
+      ios ? 'xctest' : 'instrumentation',
+      '--device=${plan.settings['device']}',
+      '--bucket-name=$bucket',
+      '--async',
+      '--format=json',
+      '--flaky-test-attempts=1',
+      labels,
+      if (ios) ...[
+        '--test=gs://$bucket/inputs/tests.zip',
+        '--xctest-timeout=${minutes}m',
+      ] else ...[
+        '--target-app=gs://$bucket/inputs/app.apk',
+        '--test=gs://$bucket/inputs/test.apk',
+        '--test-targets=class=$_androidTest.MainActivityTest',
+        '--test-runner-class=androidx.test.runner.AndroidJUnitRunner',
+        '--instrumentation-timeout=${minutes}m',
+        '--paths-to-pull=${isImageGenerationProfile(profile) ? androidImageProfileDirectory(profile) : androidValidationDirectory}',
+      ],
+    ]);
+    record({'submission_attempted': true});
+    final result = await command(
+      plan,
+      args,
+      timeout: const Duration(minutes: 10),
+    );
+    // Only the creation receipt names the session. Without exactly one ID the
+    // submission is uncertain and must be reconciled, never repeated.
+    final ids = RegExp(
+      r'^Creating session \[(session-[A-Za-z0-9-]+)\]',
+      multiLine: true,
+    ).allMatches('${result.error}\n${result.output}').map((m) => m[1]!).toSet();
+    if (ids.length != 1) {
+      throw StateError(
+        'Submission response lacks session ID; reconcile without resubmitting',
+      );
+    }
+    final id = ids.single;
+    record({'submission_candidate_id': id});
+    record(await identify(plan, id));
+    if (result.code != 0) {
+      throw StateError('Submission failed after creating a verified session');
+    }
+    return remote;
+  }
+
+  @override
+  Future<Map<String, dynamic>> status(
+    RemotePlan plan,
+    Map<String, dynamic> remote,
+  ) async {
+    final id = remote['session_id'] as String?;
+    if (id == null) {
+      throw StateError('Unknown session ID; manual reconciliation required');
+    }
+    final report = (await _session(plan, id))['sessionReport'] as Map?;
+    final state = (report?['status'] as Map?)?['statusType'] as String?;
+    return {
+      'state': state ?? 'PENDING',
+      'result': (report?['result'] as Map?)?['resultType'],
+      'terminal': state == 'DONE',
+    };
+  }
+
+  @override
+  Future<void> collect(
+    RemotePlan plan,
+    Map<String, dynamic> remote,
+    Directory output,
+  ) async {
+    final id = remote['session_id'] as String?;
+    if (id == null) {
+      throw StateError('Unknown session ID; manual reconciliation required');
+    }
+    final session = await _session(plan, id);
+    if (((session['sessionReport'] as Map?)?['status']
+            as Map?)?['statusType'] !=
+        'DONE') {
+      throw StateError('DDP collection requires a terminal session');
+    }
+    final owned = await _bucket(plan);
+    if (owned == null) throw StateError('DDP result bucket is gone');
+    _ownedBucket(plan, owned);
+    output.createSync(recursive: true);
+    final transfer = await command(plan, [
+      'storage',
+      'cp',
+      '--recursive',
+      'gs://${plan.ddpBucket}/automation/sessions/$id',
+      output.path,
+    ], timeout: const Duration(minutes: 10));
+    if (transfer.code != 0) throw StateError('DDP result retrieval failed');
+    List<String> children(Directory directory, String prefix) => directory
+        .listSync(followLinks: false)
+        .whereType<Directory>()
+        .map((entry) => p.basename(entry.path))
+        .where((name) => name.startsWith(prefix))
+        .toList();
+    final root = Directory(p.join(output.path, id));
+    if (!root.existsSync() ||
+        children(root, 'job-').join() != 'job-000' ||
+        children(
+              Directory(p.join(root.path, 'job-000')),
+              'execution-',
+            ).join() !=
+            'execution-000') {
+      throw StateError('DDP results are not exactly one job and execution');
+    }
+    File(
+      p.join(output.path, 'session.json'),
+    ).writeAsStringSync(jsonEncode(session));
+  }
+
+  @override
+  Future<Map<String, dynamic>> cleanup(
+    RemotePlan plan,
+    Map<String, dynamic> remote,
+  ) async {
+    if (remote['bucket_requested'] != true) {
+      return {'verified': true, 'reason': 'no DDP resource was requested'};
+    }
+    final id = remote['session_id'] as String?;
+    String? result;
+    if (id == null) {
+      if (remote['submission_attempted'] == true) {
+        return {
+          'verified': false,
+          'reason': 'uncertain submission; reconcile the session ID first',
+        };
+      }
+    } else {
+      var value = await status(plan, remote);
+      if (value['terminal'] != true) {
+        final cancel = await command(
+          plan,
+          _deviceRun(['sessions', 'cancel', id]),
+        );
+        if (cancel.code != 0) {
+          return {'verified': false, 'reason': 'session cancellation failed'};
+        }
+        for (var i = 0; i < 20 && value['terminal'] != true; i++) {
+          await delay(const Duration(seconds: 3));
+          value = await status(plan, remote);
+        }
+      }
+      if (value['terminal'] != true) {
+        return {
+          'verified': false,
+          'session_id': id,
+          'reason': 'session is still running after cancellation',
+        };
+      }
+      result = value['result'] as String?;
+    }
+    final bucket = await _bucket(plan);
+    if (bucket != null) {
+      _ownedBucket(plan, bucket);
+      if (id != null &&
+          remote['results_collected'] != true &&
+          result != 'CANCELLED') {
+        return {
+          'verified': false,
+          'session_id': id,
+          'reason': 'results are not collected; run collect before cleanup',
+        };
+      }
+      final removed = await command(plan, [
+        'storage',
+        'rm',
+        '--recursive',
+        'gs://${plan.ddpBucket}',
+      ], timeout: const Duration(minutes: 10));
+      if (removed.code != 0) {
+        return {'verified': false, 'reason': 'bucket deletion failed'};
+      }
+    }
+    final remaining = await command(plan, [
+      'storage',
+      'buckets',
+      'list',
+      '--filter=name=${plan.ddpBucket}',
+      '--format=json',
+    ]);
+    return {
+      'verified':
+          remaining.code == 0 && (jsonDecode(remaining.output) as List).isEmpty,
+      'bucket': plan.ddpBucket,
+      'session_id': id,
+    };
+  }
+}
+
 /// Interprets a captured provider result; this does not refresh remote status.
 bool savedProviderPassed(RemotePlan plan, Map remote) {
+  if (plan.ddp) {
+    return remote['state'] == 'DONE' && remote['result'] == 'PASSED';
+  }
   if (plan.firebase) {
     return remote['state'] == 'FINISHED' &&
         (remote['matrix'] as Map?)?['outcomeSummary'] == 'SUCCESS';

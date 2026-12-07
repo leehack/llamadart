@@ -6,9 +6,13 @@ runtime pins. It does not replace the release matrix, qualify unrun platforms,
 or schedule paid work. The broader [validation plan](cross_platform_validation_plan.md)
 retains the later feature and device milestones.
 
-Firebase is the primary physical Android/iOS qualification route. The personal
+The Developer Device Platform (DDP, `gcloud alpha device-run`) is the primary
+physical Android/iOS qualification route, through the `ddp-android` and
+`ddp-ios` targets of the [remote runner](#developer-device-platform-setup-submission-and-collection).
+Firebase Test Lab is the legacy route: it is deprecated, shuts down on
+2027-09-30, and its iOS catalog is down to two models. The personal
 Pixel and iPad are optional debugging devices; the Mac remains the local build,
-iOS signing and desktop/browser test host. The next milestone includes Firebase
+iOS signing and desktop/browser test host. The earlier milestone included Firebase
 NPU qualification on Galaxy S24 (Qualcomm SM8650) and Pixel 10 (Tensor G5).
 The two SoC-specific model locks and offline input preflight are implemented.
 The Android builder now embeds verified model/vendor inputs, and the installed
@@ -805,9 +809,60 @@ timeout. A dirty build with a 10-minute case timeout passed 13 cases with
 bridge reported `model_cache_store_failed`. There is no Gemma 4 WebGPU
 profile until its loads fit a case bound.
 
+## Developer Device Platform setup, submission and collection
+
+`ddp-android` and `ddp-ios` use the same `plan`, `run`, `status`, `collect`,
+`cleanup` and `reconcile` commands and the same run journal as the other
+targets. Copy `tool/testing/validation/ddp.example.json` to an ignored local
+path and fill the account, project, exact device ID from
+`gcloud alpha device-run devices list`, the timeout (1-30 minutes) and the
+per-minute rate. Only a physical automation device whose platform matches the
+target is accepted. Use the `android` bundle for `ddp-android` and the signed
+`ios` bundle for `ddp-ios`.
+
+```sh
+dart run tool/testing/validation.dart plan --target ddp-android --config .dart_tool/validation/ddp.json --bundle .dart_tool/validation/bundles/android --out .dart_tool/validation/plan.json
+dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
+```
+
+- **Budget.** The reservation is the per-minute rate times the timeout, rounded
+  up to a cent and recorded as `reserved_usd_cents`. The dated `budget`
+  receipt (checked within 15 minutes, a fixed window of at most 24 hours) must
+  cover it per run, and every earlier DDP reservation in the window counts
+  against `maximum_total_usd`. It is a gross-cost guard, not a billing
+  guarantee; the physical rate recorded on 2026-12-05 is USD 0.083 per minute.
+- **Resources.** Each run creates one private bucket named `ddp-<run-id>`
+  (uniform access, public access prevented, no soft delete, labelled
+  `llamadart-validation=<run-id>`), uploads the APKs or `tests.zip` to it, and
+  submits one asynchronous session with the same label, no flaky retries and
+  the Android journal directory (or, for images, its profile directory) pulled
+  from the device. Intent is journaled before each step and the session ID as
+  soon as it is known.
+- **Ownership.** Every status, collection and cleanup call re-reads the session
+  and requires the project, session name, run label, device and output bucket
+  to match, and cleanup requires the bucket label to match. A submission that
+  returns no session ID is `UNKNOWN`: it is never repeated, it blocks later
+  runs, and cleanup keeps the bucket until `reconcile --remote-id session-...`
+  proves the session the console shows for the run label.
+- **Collection.** `collect` needs a terminal session and copies
+  `automation/sessions/<id>/` into `remote-results/`, which must hold exactly
+  `job-000/execution-000/` (`logcat.txt`, `instrument.log`, the pulled
+  `validation/runs` directory or the XCTest output). The device log is read
+  only to bind a LiteRT GPU journal; the journal itself always comes from the
+  pulled files or the XCTest console.
+- **Cleanup.** A running session is cancelled first. The bucket is deleted only
+  after its results were collected (or the session was cancelled), and cleanup
+  is `VERIFIED` only when a bucket listing no longer shows it. Collect before
+  cleanup if either step failed.
+- **Verdict.** `remote-summary.json` is `qualified` only when the session
+  result is `PASSED`, the shared report validates the collected journal and
+  provenance, and cleanup is verified; the provider result alone never
+  qualifies a run. A staged model (`--model`) is not carried by DDP plans yet.
+
 ## Firebase setup, submission and collection
 
-The [device rotation and NPU cases](cross_platform_validation_plan.md#8-firebase-device-selection-and-free-rotation)
+Firebase Test Lab is the legacy physical route; prefer the DDP targets above.
+The [device rotation and NPU cases](cross_platform_validation_plan.md#8-device-selection-developer-device-platform-and-firebase-rotation)
 include S24, Tab P12, iPhone 16 Pro, iPhone SE 3, Pixel 10 and iPad 10. The planned
 initial selection is 16 CPU/GPU core executions, six NPU reference/public-Dart/CPU
 control executions and two targeted iPad GPU/lifecycle executions: **24 across
@@ -1192,7 +1247,8 @@ operation. Reusing a run ID cannot submit twice. A missing creation/submission
 response is UNKNOWN, never permission to retry. If no remote ID was received,
 inspect the provider console using the exact project/run label, preserve the
 journal, and use `reconcile` before recovery; do not delete the journal to bypass
-the blocker. Reconciliation checks the Firebase project/matrix/run label, or the
+the blocker. Reconciliation checks the Firebase project/matrix/run label, the DDP
+session name, run label, device and output bucket, or the
 GCE numeric instance ID, zone, label and owned automatic boot disk. It cannot
 replace an established identity and does not erase the original failure. Then
 run `status`, `collect` and `cleanup`. Recovery commands never submit a replacement.
