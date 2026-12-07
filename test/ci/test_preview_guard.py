@@ -116,7 +116,7 @@ class PreviewGuardTest(unittest.TestCase):
                         else:
                             preview.artifact()
                             self.assertEqual(calls.call_args.args[0], ['bash',
-                                'scripts/validate_chat_app_web_build.sh', 'preview-artifact'])
+                                'scripts/validate_chat_app_web_build.sh', '--image', 'preview-artifact'])
                             self.assertEqual(Path('preview-artifact/index.html').read_text(), '<base href="/">')
                     import shutil
                     shutil.rmtree('preview-artifact')

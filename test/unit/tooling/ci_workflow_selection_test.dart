@@ -169,11 +169,8 @@ void main() {
       );
       final jobs = readWorkflow('ci')['jobs'] as Map;
       const main = "github.ref == 'refs/heads/main'";
-      final artifact = (jobs['web-chat-contract']['steps'] as List)
-          .cast<Map>()
-          .singleWhere((step) => step['id'] == 'production-artifact');
       expect(jobs['deploy-chat-app']['if'], contains(main));
-      expect(artifact['if'], contains(main));
+      expect(jobs['build-chat-app-deploy']['if'], contains(main));
     },
   );
 
@@ -351,22 +348,38 @@ void main() {
           '-c',
           r"""
 import itertools,json,sys
-changes,aggregate,qualification,deploy=json.loads(sys.argv[1])
-for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull_request','workflow_dispatch'),(False,True),(False,True),(1,2),(False,True),(False,True),(False,True)):
- values={'github.event_name':repr(event),'inputs.native_default_qualification':repr(mode),'github.repository':repr('leehack/llamadart' if owner else 'elsewhere/fork'),'github.run_attempt':repr(attempt),'cancelled()':repr(cancel),'always()':'True','github.ref':repr('refs/heads/main' if main else 'refs/heads/reviewed'),'needs.test-linux-web.result':repr('success' if good else 'failure'),'needs.web-chat-contract.result':repr('success' if good else 'failure')}
- def run(expression):
-  expression=expression.removeprefix('${{').removesuffix('}}').strip()
-  for key,value in sorted(values.items(),key=lambda item:-len(item[0])): expression=expression.replace(key,value)
-  return eval(expression.replace('&&',' and ').replace('||',' or ').replace('!=','@NE@').replace('!',' not ').replace('@NE@','!=').replace('true','True').replace('false','False').strip(),{'__builtins__':{}},{})
- assert run(changes)==(not mode)
- assert run(aggregate)==(not mode)
- assert run(qualification)==(event=='workflow_dispatch' and mode and owner and attempt==1)
- assert run(deploy)==(not cancel and not mode and event in ('push','workflow_dispatch') and owner and main and good)
+changes,aggregate,qualification,builder,deploy=json.loads(sys.argv[1])
+for event,attempt in itertools.product(('push','pull_request','workflow_dispatch'),(1,2)):
+ for mode,owner,cancel,main,selected,checks,contract,built in itertools.product((False,True),repeat=8):
+  hosted = event in ('push','workflow_dispatch') and owner and main and not mode
+  values = {
+   'github.event_name': repr(event),
+   'inputs.native_default_qualification': repr(mode),
+   'github.repository': repr('leehack/llamadart' if owner else 'elsewhere/fork'),
+   'github.run_attempt': repr(attempt),
+   'cancelled()': repr(cancel),
+   'always()': 'True',
+   'github.ref': repr('refs/heads/main' if main else 'refs/heads/reviewed'),
+   'needs.changes.outputs.web-chat-contract': repr('true' if selected else 'false'),
+   'needs.test-linux-web.result': repr('success' if checks else 'failure'),
+   'needs.web-chat-contract.result': repr('success' if contract else 'failure'),
+   'needs.build-chat-app-deploy.result': repr('success' if built else 'failure'),
+  }
+  def run(expression):
+   expression=expression.removeprefix('${{').removesuffix('}}').strip()
+   for key,value in sorted(values.items(),key=lambda item:-len(item[0])): expression=expression.replace(key,value)
+   return eval(expression.replace('&&',' and ').replace('||',' or ').replace('!=','@NE@').replace('!',' not ').replace('@NE@','!=').replace('true','True').replace('false','False').strip(),{'__builtins__':{}},{})
+  assert run(changes)==(not mode)
+  assert run(aggregate)==(not mode)
+  assert run(qualification)==(event=='workflow_dispatch' and mode and owner and attempt==1)
+  assert run(builder)==(hosted and selected)
+  assert run(deploy)==(hosted and not cancel and checks and contract and built)
 """,
           jsonEncode([
             jobs['changes']['if'],
             jobs['test-linux-web']['if'],
             jobs['native-default-consumer-qualification']['if'],
+            jobs['build-chat-app-deploy']['if'],
             jobs['deploy-chat-app']['if'],
           ]),
         ],
@@ -578,11 +591,15 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
   });
 
   test(
-    'production deployment consumes the gated same-run artifact without rebuild',
+    'production deployment consumes the smoked image build from the same run',
     () {
       final jobs = readWorkflow('ci')['jobs'] as Map;
       final deploy = jobs['deploy-chat-app'] as Map;
-      expect(deploy['needs'], ['test-linux-web', 'web-chat-contract']);
+      expect(deploy['needs'], [
+        'test-linux-web',
+        'web-chat-contract',
+        'build-chat-app-deploy',
+      ]);
       // GitHub's implicit success() includes skipped ancestors of the aggregate.
       // Explicit cancellation status lets direct successful needs decide eligibility.
       expect(
@@ -600,29 +617,66 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
         "github.repository == 'leehack/llamadart'",
         "needs.test-linux-web.result == 'success'",
         "needs.web-chat-contract.result == 'success'",
+        "needs.build-chat-app-deploy.result == 'success'",
       ]) {
         expect(deploy['if'], contains(guard));
       }
       expect(
         deploy['with']['artifact_id'],
-        r'${{ needs.web-chat-contract.outputs.artifact-id }}',
+        r'${{ needs.build-chat-app-deploy.outputs.artifact-id }}',
       );
       expect(
         deploy['with']['artifact_digest'],
-        r'${{ needs.web-chat-contract.outputs.artifact-digest }}',
+        r'${{ needs.build-chat-app-deploy.outputs.artifact-digest }}',
       );
-      final steps = jobs['web-chat-contract']['steps'] as List;
+      final producer = jobs['build-chat-app-deploy'] as Map;
+      expect(producer['needs'], 'changes');
+      for (final guard in [
+        "needs.changes.outputs.web-chat-contract == 'true'",
+        'inputs.native_default_qualification != true',
+        mainOnly,
+        "github.repository == 'leehack/llamadart'",
+      ]) {
+        expect(producer['if'], contains(guard));
+      }
+      expect(producer['outputs'], {
+        'artifact-id': r'${{ steps.production-artifact.outputs.artifact-id }}',
+        'artifact-digest':
+            r'${{ steps.production-artifact.outputs.artifact-digest }}',
+      });
+      final steps = producer['steps'] as List;
+      final build = steps.indexWhere(
+        (step) => step['run'] == './scripts/build_chat_app_web.sh --image',
+      );
+      expect(build, isNonNegative);
+      expect(steps[build]['env'], {
+        'CHAT_APP_BASE_HREF': '/',
+        'CHAT_APP_BUILD_SHA': r'${{ github.sha }}',
+      });
       final smoke = steps.indexWhere(
         (step) => '${step['run']}'.contains(
-          '--scenario chat-app-web-production-smoke',
+          '--scenario chat-app-web-production-smoke \\',
         ),
       );
       final upload = steps.indexWhere(
         (step) => step['id'] == 'production-artifact',
       );
-      expect(smoke, greaterThanOrEqualTo(0));
+      expect(smoke, greaterThan(build));
+      expect(steps[smoke]['run'], contains('--skip-build'));
       expect(upload, greaterThan(smoke));
-      expect(steps[upload]['if'], mainOnly);
+      expect(steps[upload]['with']['path'], 'example/chat_app/build/web/');
+      final contract = jobs['web-chat-contract'] as Map;
+      final contractSteps = contract['steps'] as List;
+      expect(
+        contractSteps.map((step) => step['run']),
+        contains('./scripts/build_chat_app_web.sh'),
+      );
+      expect(
+        contractSteps.map((step) => step['run']),
+        contains(steps[smoke]['run']),
+      );
+      expect(jsonEncode(contract), isNot(contains('--image')));
+      expect(contract['outputs'], isNull);
       final workflow = readWorkflow('chat_app_hf_static_deploy');
       expect((workflow['on'] as Map).keys, ['workflow_call']);
       final callee = workflow['jobs']['deploy'];
@@ -632,6 +686,12 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
       );
       final text = jsonEncode(callee);
       expect(text, contains('web_deployment.py verify'));
+      expect(
+        text,
+        contains(
+          './scripts/validate_chat_app_web_build.sh --image web-artifact',
+        ),
+      );
       expectGuardedUpload(callee as Map<String, dynamic>, 'chat-app');
       expect(text, isNot(contains('build_chat_app_web.sh')));
       expect(text, isNot(contains('flutter-action')));
@@ -713,6 +773,15 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
       );
       expect(select, lessThan(sdk));
       expect(steps[sdk]['if'], "steps.select.outputs.action == 'build'");
+      final imageBuild = steps.indexWhere(
+        (step) => '${step['run']}'.contains(
+          './scripts/build_chat_app_web.sh --image',
+        ),
+      );
+      final upload = steps.indexWhere((step) => step['id'] == 'artifact');
+      expect(imageBuild, greaterThan(sdk));
+      expect(upload, greaterThan(imageBuild));
+      expect(steps[imageBuild]['if'], "steps.select.outputs.action == 'build'");
       final deploy = workflow['jobs']['preview'];
       expect(deploy['needs'], 'build');
       expect(deploy['if'], contains("needs.build.result == 'success'"));
@@ -1059,6 +1128,7 @@ for event,mode,owner,attempt,cancel,good,main in itertools.product(('push','pull
         'studio-macos',
         'changes',
         'test-linux-web',
+        'build-chat-app-deploy',
         'deploy-chat-app',
         'native-default-consumer-qualification',
       });

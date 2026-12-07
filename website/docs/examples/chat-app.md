@@ -92,14 +92,14 @@ save. A model that does not fit in memory shows the engine's refusal, with an
 offer to unload the chat model. Targets without the runtime show why generation
 is unavailable.
 
-On the web the screen needs a build with the opt-in image assets,
-`./scripts/build_chat_app_web.sh --image` (about 47 MB more than the default
-build, from the `llama-web-bridge` npm package), served with cross-origin
-isolation, and a Chromium with WebGPU `shader-f16`. The browser downloads each
-model into its own storage on the first **Generate**, with a progress bar and
-**Cancel**, and reuses it afterwards, so the models have no download or delete
-buttons there. The default build and the hosted app do not vendor the image
-assets, so the screen shows why generation is unavailable. See [Image generation](../guides/image-generation),
+Open the live demo directly in Chromium with WebGPU `shader-f16` and choose
+**Image generation**. The hosted build includes the image bridge and serves it
+with cross-origin isolation. The browser downloads each model into its own
+storage on the first **Generate**, with a progress bar and **Cancel**, and
+reuses it afterwards. To self-host, run
+`./scripts/build_chat_app_web.sh --image` (about 47 MB of additional assets from
+npm) and serve with cross-origin isolation. The screen explains when browser
+requirements or image bridge assets are missing. See [Image generation](../guides/image-generation)
 and the [model licenses](./basic-app#model-licenses).
 
 ## Test

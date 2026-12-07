@@ -38,6 +38,10 @@ required_urls=(
   "$APP_URL/webgpu_bridge/llama_webgpu_core.wasm"
   "$APP_URL/webgpu_bridge/llama_webgpu_core_mem64.js"
   "$APP_URL/webgpu_bridge/llama_webgpu_core_mem64.wasm"
+  "$APP_URL/webgpu_bridge/llama_webgpu_image_bridge.js"
+  "$APP_URL/webgpu_bridge/llama_webgpu_image_bridge_worker.js"
+  "$APP_URL/webgpu_bridge/sd_webgpu_core.js"
+  "$APP_URL/webgpu_bridge/sd_webgpu_core.wasm"
 )
 
 for asset_url in "${required_urls[@]}"; do

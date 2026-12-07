@@ -148,7 +148,8 @@ class Preview:
         tree = subprocess.check_output(['git', 'rev-parse', self.sha + '^{tree}'], text=True).strip()
         flutter = subprocess.check_output(['git', 'show', self.sha + ':.flutter-version'], text=True).strip()
         verify_build('preview-artifact', self.sha, tree, flutter)
-        subprocess.check_call(['bash', 'scripts/validate_chat_app_web_build.sh', 'preview-artifact'])
+        subprocess.check_call(['bash', 'scripts/validate_chat_app_web_build.sh',
+                               '--image', 'preview-artifact'])
 
     def mutate(self, action, api, space, folder):
         if action == 'build':

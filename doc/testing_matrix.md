@@ -1741,7 +1741,7 @@ checks:
 - the SDXS file is requested over the network once: the reload reads OPFS;
 - a page that is not cross-origin isolated reports image generation
   unsupported, its `load` throws `LlamaUnsupportedException`, and neither the
-  model nor `sd_webgpu_core.*` nor the image worker is requested.
+model nor `sd_webgpu_core.*` nor the image worker is requested.
 
 Hosted CI runners have no hardware WebGPU adapter, so only the model-free Chrome
 unit tests run there. The result covers Chromium on Apple silicon; other
@@ -1755,15 +1755,15 @@ Needs the same Apple-silicon Chromium, Playwright and SDXS GGUF as
 first, then omit `--dry-run`.
 
 The scenario builds the chat app with `scripts/build_chat_app_web.sh --image`
-(the only build that vendors the image assets: about 47 MB from the npm
-package, verified against `sha256sums.txt`), serves it cross-origin isolated
+(about 47 MB of additional assets from the npm package, verified against
+`sha256sums.txt`), serves it cross-origin isolated
 and drives the image screen in Chromium. `--model-path` is served in place of
 the profile's Hugging Face URL. It checks that the tile offers **Downloads on
 first use** without install or delete buttons, that **Generate** produces
 `Seed N · 512×512 · … s · SDXS-512`, that a second image generates, and that
-the SDXS file is requested once. The default build, the CI artifact and the
-required `Web Chat Contract` job never run it and never fetch image assets or
-models.
+the SDXS file is requested once. The required `Web Chat Contract` job uses
+the default build without the image assets. Production and PR preview builds
+include the image assets. Image-model inference remains a local check.
 
 ## Web JS-backed model staging
 

@@ -563,15 +563,18 @@ lane's reporter recovery. Keep Model Store's Dart runner and diagnostics.
 
 ## Tested Web deployment and previews
 
-On canonical-repository main pushes and manual main runs, Web Chat Contract
-builds the production root (`/`) once, runs mock and real tiny-GGUF browser smokes against those files,
-and uploads the successful artifact. The production reusable workflow waits for
-both Web Chat and the existing all-selected-checks aggregate to succeed. An
+Web Chat Contract builds the production root (`/`) without image assets and
+runs mock and real tiny-GGUF browser smokes. On canonical-repository main pushes
+and manual main runs that select Web Chat, Build chat app for Hugging Face
+builds with `--image`, runs the same smokes against that artifact, and uploads
+it. The production reusable workflow waits for both jobs and the existing
+all-selected-checks aggregate to succeed. An
 explicit cancellation status check prevents intentionally skipped ancestors from
 triggering GitHub’s implicit `success()` skip propagation; failed or skipped
 direct requirements still block deployment. It
 verifies the same run's artifact ID, archive digest, source commit/tree, pinned
-Flutter version and production build target before uploading those files to HF.
+Flutter version, production build target, and image asset checksums before
+uploading those files to HF.
 It does not install Flutter or rebuild. HF's README remains hosting metadata.
 
 Directly before the upload, `tool/ci/deploy_guard.py` fetches `main` and
@@ -645,7 +648,8 @@ PR previews default to non-draft same-repository changes selected for Web Chat
 (including shared runtime dependencies and conservative unknown inputs).
 Docs-only and mobile-only changes skip the build. A `preview` label explicitly
 opts in, including drafts. Forks and Dependabot remain excluded. Selection runs
-before Flutter setup; the build job has no deployment secrets. Deployment uses
+before Flutter setup. The build job includes image assets and has no deployment
+secrets. Deployment uses
 the resulting artifact and verification scripts from the PR base. Closing a PR
 always attempts cleanup regardless of paths, labels or draft status. Converting
 a PR to draft or removing the label skips future ineligible builds; an existing

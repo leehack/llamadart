@@ -1141,22 +1141,21 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web-chat-contract == 'true'
     name: Web Chat Contract
-    outputs:
-      artifact-id: ${{ steps.production-artifact.outputs.artifact-id }}
-      artifact-digest: ${{ steps.production-artifact.outputs.artifact-digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Flutter
+      - &chat-web-flutter
+        name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.1
           channel: 'stable'
           cache: true
 
-      - name: Setup Python
+      - &chat-web-python
+        name: Setup Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -1204,20 +1203,22 @@ jobs:
       - name: Restore the chat app pubspec
         run: git checkout -- example/chat_app/pubspec.yaml
 
-      - name: Build and validate deployable Web artifact
+      - name: Build and validate the Web contract artifact
         env:
           CHAT_APP_BASE_HREF: /
           CHAT_APP_BUILD_SHA: ${{ github.sha }}
         run: ./scripts/build_chat_app_web.sh
 
-      - name: Cache tiny GGUF browser model
+      - &chat-web-model-cache
+        name: Cache tiny GGUF browser model
         id: web-tiny-gguf-cache
         uses: actions/cache@v6
         with:
           path: .dart_tool/test_models/stories15M.gguf
           key: tiny-gguf-stories15M-${{ runner.os }}-v1
 
-      - name: Download tiny GGUF browser model
+      - &chat-web-model-download
+        name: Download tiny GGUF browser model
         if: steps.web-tiny-gguf-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
@@ -1232,30 +1233,20 @@ jobs:
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M.gguf" \
             --output .dart_tool/test_models/stories15M.gguf
 
-      - name: Install Playwright Chromium
+      - &chat-web-playwright
+        name: Install Playwright Chromium
         run: |
           # Hosted images already ship Chromium's libraries; system package installs let mirror outages fail this required job.
           python -m venv .dart_tool/playwright-python
           .dart_tool/playwright-python/bin/pip install "playwright==1.61.0"
           .dart_tool/playwright-python/bin/python -m playwright install chromium
 
-      - name: Smoke-test the production Web artifact
+      - &chat-web-smoke
+        name: Smoke-test the production Web layout
         run: |
           dart run tool/testing/run_local_e2e.dart \
             --scenario chat-app-web-production-smoke \
             --skip-build
-
-      - name: Keep tested production artifact
-        id: production-artifact
-        if: >-
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-          github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: chat-app-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: example/chat_app/build/web/
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Upload Web contract diagnostics
         if: ${{ failure() }}
@@ -1567,19 +1558,59 @@ jobs:
       expected_sha: ${{ inputs.native_default_expected_sha }}
       expected_native_tag: ${{ inputs.native_default_expected_native_tag }}
 
+  build-chat-app-deploy:
+    name: Build chat app for Hugging Face
+    needs: changes
+    if: >-
+      needs.changes.outputs.web-chat-contract == 'true' &&
+      inputs.native_default_qualification != true &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' && github.repository == 'leehack/llamadart'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.production-artifact.outputs.artifact-id }}
+      artifact-digest: ${{ steps.production-artifact.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *chat-web-flutter
+      - *chat-web-python
+      - name: Build and validate the image-enabled production artifact
+        env:
+          CHAT_APP_BASE_HREF: /
+          CHAT_APP_BUILD_SHA: ${{ github.sha }}
+        run: ./scripts/build_chat_app_web.sh --image
+      - *chat-web-model-cache
+      - *chat-web-model-download
+      - *chat-web-playwright
+      - *chat-web-smoke
+      - name: Keep tested production artifact
+        id: production-artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chat-app-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: example/chat_app/build/web/
+          if-no-files-found: error
+          retention-days: 7
+
   deploy-chat-app:
-    needs: [test-linux-web, web-chat-contract]
+    needs: [test-linux-web, web-chat-contract, build-chat-app-deploy]
     if: >-
       !cancelled() && inputs.native_default_qualification != true &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/main' && github.repository == 'leehack/llamadart' &&
-      needs.test-linux-web.result == 'success' && needs.web-chat-contract.result == 'success'
+      needs.test-linux-web.result == 'success' && needs.web-chat-contract.result == 'success' &&
+      needs.build-chat-app-deploy.result == 'success'
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/chat_app_hf_static_deploy.yml
     with:
-      artifact_id: ${{ needs.web-chat-contract.outputs.artifact-id }}
-      artifact_digest: ${{ needs.web-chat-contract.outputs.artifact-digest }}
+      artifact_id: ${{ needs.build-chat-app-deploy.outputs.artifact-id }}
+      artifact_digest: ${{ needs.build-chat-app-deploy.outputs.artifact-digest }}
     secrets:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
