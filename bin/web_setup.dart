@@ -17,7 +17,8 @@ Options:
   --web-dir <dir>   Web directory of the app (default: web)
   --no-index-html   Fetch the assets but leave index.html unchanged
   --image           Also vendor the image generation bridge (about 47 MB) and
-                    add its URLs to the bootstrap; verified like the rest
+                    add its URLs to the bootstrap; verified like the rest. A
+                    bootstrap that already names them keeps them without it
   --check           Verify the existing setup offline; change nothing. A
                     bootstrap that names the image URLs is checked with them
   -h, --help        Show this help

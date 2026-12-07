@@ -88,8 +88,9 @@ the `llama-web-bridge` npm package through jsDelivr
 checks every file against the release manifest whose SHA-256 the package pins,
 and adds a marked bootstrap block to `web/index.html` before
 `flutter_bootstrap.js`. Files that already match are kept and an up-to-date
-`index.html` is left alone, so rerun it after each `llamadart` upgrade. Nothing
-is replaced unless it verifies.
+`index.html` is left alone, so rerun it after each `llamadart` upgrade; a page
+set up with `--image` keeps its image files on that plain rerun. Nothing is
+replaced unless it verifies.
 
 | Option | Effect |
 | --- | --- |
@@ -130,8 +131,11 @@ assets, with the same manifest check: `llama_webgpu_image_bridge.js`, its
 worker and `.d.ts`, and the stable-diffusion.cpp core `sd_webgpu_core.js` and
 `sd_webgpu_core.wasm` (about 46 MB). It adds
 `window.__llamadartImageBridgeModuleUrl`, `...WorkerUrl`, `...CoreModuleUrl`
-and `...WasmUrl` to the bootstrap block and loads nothing at startup. Without
-`--image` no image file is downloaded or advertised.
+and `...WasmUrl` to the bootstrap block and loads nothing at startup. On a page
+that never used `--image`, no image file is downloaded or advertised. Once the
+bootstrap names the image URLs, a plain `web_setup` run keeps vendoring,
+verifying and advertising the image files, so the rerun after an upgrade needs
+no flag; delete the marked block from `index.html` to drop image generation.
 
 The core is too large for jsDelivr's GitHub route (20 MB per file), so these
 files come only from the `llama-web-bridge` npm package of an official stable
