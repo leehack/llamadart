@@ -384,9 +384,16 @@ on top of the upstream compile rule, and its failure-marker list is not
 exhaustive. `--native-log` for such a journal must name logcat `threadtime`
 records; evidence counts only under the `native` and `litert` tags.
 
+Android LiteRT-LM `0.20.1-1` selects OpenCL instead of WebGPU on devices with
+a GPU-type OpenCL device. The reporter verifies the same placement label from
+one `OpenCL device: name=…, vendor=…, type=GPU` record per load (a hardware
+name and vendor, identical across loads) and the same positive number of
+delegate-kernel and initialization records in every load. Earlier `0.20.x`
+tags log no device name and stay unqualified.
+
 It does not observe CPU engines created elsewhere in the process, the
 accelerator mask (inferred from the requested backend and the self-reported
-LiteRT-LM tag), subgraphs LiteRT lets delegation skip, the closed ML Drift
+LiteRT-LM tag), subgraphs LiteRT lets delegation skip, the ML Drift
 delegate internals, or the identity of the shipped binary, and the embedding
 and other side models run on the XNNPACK CPU delegate, not the GPU. The
 predicate and its limits are in `doc/cross_platform_validation.md`.

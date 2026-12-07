@@ -7,6 +7,9 @@ const liteRtGpuFailureMarkers = [
   'VK_ERROR_',
   'Validation error',
   'Falling back to CPU',
+  'Delegate kernel initialization failed',
+  'Failed to get or create delegate OpenCL environment',
+  'OpenCL is not supported on this platform',
 ];
 
 /// Whether [text] carries one of the markers by which a LiteRT GPU log

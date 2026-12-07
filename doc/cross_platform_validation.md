@@ -1414,9 +1414,50 @@ The residual limits are:
   delegate and no GPU delegate for them. Audio and vision encoders, which
   these runs did not load, are outside this evidence too.
 
-iOS (Metal, no adapter record), OpenCL, desktop and Web LiteRT GPU and browser
-accelerator proof still require qualified evidence adapters; they remain
-incomplete.
+LiteRT-LM `0.20.1-1` on Android prefers OpenCL whenever the device has a
+GPU-type OpenCL device, and logs no adapter. For that tag the reporter
+verifies the same placement label from the OpenCL records instead, when the
+environment, the load cases, the log format and the failure markers above
+hold, and every expected load has:
+
+- one `OpenCL device: name=<name>, vendor=<vendor>, type=<type>` record under
+  `litert` (added by the owner runtime in `0.20.1-1`, once per engine load),
+  identical across loads, with `type=GPU`, a recognized hardware vendor in the
+  name or vendor (a revision suffix such as `Mali-G715 r0p0` is accepted) and
+  no software, CPU or virtual name;
+- the load's delegate-kernel records and `Initializing OpenCL-based API from
+  serialized data.` (or `from graph.`) records under `native`, as many
+  initializations as kernels, and the same positive kernel count in every
+  load. Each device record opens its load's window; a record before the first
+  window leaves placement unverified. The count is a consistency check: the
+  Qwen models log no `Loaded:` record to compare it with, and the Pixel 9 Pro
+  and Galaxy S24 captures show two kernels per load.
+
+`Selected adapter:` and `Created a WebGPU environment.` anywhere in the log,
+or `Delegate kernel initialization failed`, `Failed to get or create delegate
+OpenCL environment` or `OpenCL is not supported on this platform`, leave
+placement unverified. The result also carries `gpu_api: OpenCL`, `device`,
+`device_records`, `delegates_per_load` and `delegate_records`.
+
+Three source rules, read at LiteRT-LM `12e5b654`, LiteRT `28e1e805` and ML
+Drift `1b18771f` (the `v0.20.1` pins), connect those records to the device:
+the executor still requests the GPU accelerator alone and LiteRT still refuses
+an undelegated node unless the CPU accelerator was requested
+(`llm_executor_settings_utils.cc`, `compiled_model.cc`); LiteRT's unified GPU
+accelerator selects OpenCL when a GPU-type OpenCL device exists and WebGPU
+otherwise (`ml_drift_gpu_accelerator.cc`); and ML Drift's default device is the
+first GPU of the first OpenCL platform, which nothing in LiteRT-LM overrides
+(`cl_device.cc`, `delegate_opencl.cc`). The `0.20.1` tag and the wrapper
+rebuilds before `0.20.1-1` log no device name at any level and stay
+unqualified, as does WebGPU on Android at `0.20.x`. The residual limits above
+apply, with ML Drift's delegate now open source in the LiteRT archive. A model
+whose vision or audio encoders initialize GPU delegates outside the load
+windows fails closed.
+
+iOS (Metal, no adapter record), desktop and Web LiteRT GPU and browser
+accelerator proof, and per-request execution proof on any LiteRT GPU path,
+still require qualified evidence adapters; they remain incomplete
+([#1019](https://github.com/leehack/llamadart/issues/1019)).
 
 Normal model runs are opt-in. Model-free suite/provider tests run in CI. Before
 claiming another platform qualified, attach the exact commit, model/backend,
@@ -1975,6 +2016,28 @@ Both provider journal aliases contained final completion and matched SHA-256
 `2620142dae76a9e9e46ce4f6fa71f81b549a3e9424afa09ac8f962d8ae7d0e16`.
 The decoder verified 259 embedded captures and replayed the 15 sidecars
 omitted by the provider export.
+
+## Android LiteRT-LM OpenCL placement on Pixel 9 Pro and Galaxy S24 (2026-12-07)
+
+[#2864](https://github.com/leehack/llamadart/issues/2864): Developer Device
+Platform runs of `chat-litert-gpu` at source `a3d7af88` (clean tree, LiteRT-LM
+`0.20.1-1`, native `v1.1.1-1`), with the staged Qwen3-0.6B bundle
+(`c5f39b41…`, 613,722,264 bytes) and the personal Device Platform project,
+graded by the reporter with the device `logcat` as `--native-log`:
+
+| Device | Session | Run | Result | OpenCL device record, three loads |
+| --- | --- | --- | --- | --- |
+| Pixel 9 Pro (`caiman-35`, API 35) | `session-f95b2528-d520-4702-9d62-2412cf635937` | `app-1796632050122021` | `qualified: true`, `accelerator_verified: true`, no gaps | `name=Mali-G715 r0p0, vendor=ARM, type=GPU` |
+| Galaxy S24 (`e1q-36`, API 36) | `session-161a5c7c-e6a3-4aaa-ac1f-b1a186ef1f88` | `app-1796632070441276` | `qualified: true`, `accelerator_verified: true`, no gaps | `name=QUALCOMM Adreno(TM) 750, vendor=QUALCOMM, type=GPU` |
+
+Each load logged two delegate-kernel and two OpenCL initialization records.
+The trimmed logs and journals are
+`packages/llamadart_validation/test/fixtures/android_logcat/{pixel9pro,galaxys24}-chat-litert-gpu-0.20.1-1.*`,
+with the `0.20.1` Pixel run (no device record) as the unqualified control. A
+diagnostic `gemma4-litert-gpu` run on the Pixel 9 Pro
+(`session-7227bb22-4972-434c-97c7-edb4d4bd92bd`) also verified, with four
+kernel records per load and no GPU delegate outside the load windows. The
+fixtures replay binding and reporting; they do not qualify a new device run.
 
 ## Qwen3 LiteRT-LM Unicode (#554)
 
