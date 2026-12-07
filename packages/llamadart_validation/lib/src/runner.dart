@@ -692,6 +692,8 @@ class PublicValidationEngine
 }
 
 /// Single model/profile run. Assertion failures do not suppress later cases.
+const _defaultCleanupTimeout = Duration(seconds: 10);
+
 class ValidationRunner {
   ValidationRunner({
     required this.profile,
@@ -898,11 +900,14 @@ class ValidationRunner {
       }
     } finally {
       _closed = true;
+      final cleanupTimeout = profile.cleanupTimeout ?? _defaultCleanupTimeout;
+      final cleanupWatch = Stopwatch()..start();
       try {
-        await engine.dispose().timeout(const Duration(seconds: 10));
+        await engine.dispose().timeout(cleanupTimeout);
         await emit({
           'type': 'cleanup',
           'status': _settled ? 'PASS' : 'ERROR',
+          'elapsed_ms': cleanupWatch.elapsedMilliseconds,
           if (!_settled)
             'message': 'Timed-out backend operation has not settled',
           'sequence': _sequence++,
@@ -911,6 +916,9 @@ class ValidationRunner {
         await emit({
           'type': 'cleanup',
           'status': 'ERROR',
+          'elapsed_ms': cleanupWatch.elapsedMilliseconds,
+          if (error is TimeoutException)
+            'timeout_ms': cleanupTimeout.inMilliseconds,
           'sequence': _sequence++,
           'message': redactDiagnostic('$error'),
         });

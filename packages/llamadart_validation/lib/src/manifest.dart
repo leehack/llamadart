@@ -187,6 +187,18 @@ class ValidationProfile {
         'a WebGPU media profile and an integer from 60000 to 300000',
       );
     }
+    final cleanupTimeout = data['cleanup_timeout_ms'];
+    if (data.containsKey('cleanup_timeout_ms') &&
+        (cleanupTimeout is! int ||
+            cleanupTimeout < 10000 ||
+            cleanupTimeout > 60000 ||
+            runtime != 'litert' ||
+            backend != 'gpu')) {
+      throw const ValidationProfileException(
+        'cleanup_timeout_ms requires a LiteRT GPU profile and an integer '
+        'from 10000 to 60000',
+      );
+    }
     final inflightTimeout = data['inflight_case_timeout_ms'];
     final supportsInflightTimeout =
         (runtime == 'litert' && backend == 'cpu') ||
@@ -478,6 +490,12 @@ class ValidationProfile {
   /// Deadline for cases that include an engine create, when overridden.
   Duration? get engineCreateCaseTimeout {
     final value = data['engine_create_case_timeout_ms'] as int?;
+    return value == null ? null : Duration(milliseconds: value);
+  }
+
+  /// Bound on engine disposal during cleanup, when overridden.
+  Duration? get cleanupTimeout {
+    final value = data['cleanup_timeout_ms'] as int?;
     return value == null ? null : Duration(milliseconds: value);
   }
 
