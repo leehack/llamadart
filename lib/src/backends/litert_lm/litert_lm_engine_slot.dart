@@ -80,9 +80,10 @@ final class LiteRtLmEngineSlotApi {
 
 /// Holds a slot's owner reference through a [NativeFinalizer].
 ///
-/// While this owner is reachable, the finalizer deletes the slot's engine when
-/// the owning isolate dies or at isolate-group shutdown, including while the
-/// engine creation is still running. The [NativeFinalizer] belongs to the
+/// The finalizer deletes the slot's engine once this owner is collected or,
+/// while it is still reachable, when the owning isolate dies or at
+/// isolate-group shutdown, including while the engine creation is still
+/// running. The [NativeFinalizer] belongs to the
 /// runtime's [LiteRtLmEngineSlotApi]: an owner collected together with that API
 /// never runs it, so a quarantined runtime stays referenced for the worker's
 /// lifetime. A creation that outlives its owner deletes its engine on the
