@@ -49,7 +49,11 @@ The single-shot checks and every cycle each cancel twice:
   report `cancel_in_flight`, which is true only if it had not seen the task
   finish when it cancelled; the dedicated LiteRT adapter also requires that at
   least one PCM chunk was accepted. It cannot show that the generation had
-  begun. The `tts` adapter also records where the cancel landed:
+  begun. A generation that ends before the wait, as when a cold first
+  generation outlasts the next one, was not cancelled: its duration becomes the
+  reference for one retry, recorded as `stale_reference_generation_ms`
+  ([#2898](https://github.com/leehack/llamadart/issues/2898)). The `tts`
+  adapter also records where the cancel landed:
   `progress_events_before_cancel`, `ms_since_last_progress_at_cancel`,
   `reference_progress_events` and `cancel_after_reference_last_progress`. The
   worker emits no progress event for its final step, which on Metal includes
