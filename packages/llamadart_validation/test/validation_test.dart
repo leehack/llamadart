@@ -1350,6 +1350,64 @@ void main() {
     expect(profile(backend: 'npu').enableThinking, true);
   });
 
+  test(
+    'Qwen3.5 LiteRT history uses the reference-qualified numeric secret',
+    () async {
+      ValidationProfile load(String name) => ValidationProfile.fromJson(
+        jsonDecode(File('assets/profiles/$name.json').readAsStringSync())
+            as Map<String, dynamic>,
+      );
+      for (final backend in ['cpu', 'gpu']) {
+        final selected = load('qwen35-litert-$backend');
+        expect(
+          selected.fixtureText('history', 'user'),
+          'The secret code is 7391.',
+          reason: backend,
+        );
+        expect(selected.fixtureText('history', 'expected'), '7391');
+        for (final field in ['system', 'assistant', 'prompt']) {
+          expect(
+            selected.fixtureText('history', field),
+            (validationFixtures['history'] as Map)[field],
+            reason: '$backend $field',
+          );
+        }
+        for (final entry in {
+          '7391': 'PASS',
+          '17': 'FAIL',
+          'cedar17': 'FAIL',
+          '739': 'FAIL',
+          'The secret code is 7391.': 'FAIL',
+        }.entries) {
+          final result = await run(
+            FakeEngine()
+              ..historyOutput = entry.value == 'PASS' ? null : entry.key,
+            selected: selected,
+          );
+          final history = result.report.cases.singleWhere(
+            (c) => c['case_id'] == 'C06.history',
+          );
+          expect(
+            history['status'],
+            entry.value,
+            reason: '$backend ${entry.key}',
+          );
+        }
+      }
+      for (final name in [
+        'chat-litert-cpu',
+        'gemma4-litert-cpu',
+        'chat-gguf-cpu',
+      ]) {
+        expect(
+          load(name).fixtureText('history', 'expected'),
+          'cedar17',
+          reason: name,
+        );
+      }
+    },
+  );
+
   test('Gemma3 q4 profiles use the int4-qualified history fixture', () {
     for (final name in ['gemma3-litert-cpu', 'npu-qualcomm-sm8650']) {
       final gemma = ValidationProfile.fromJson(

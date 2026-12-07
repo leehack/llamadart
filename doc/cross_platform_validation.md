@@ -198,6 +198,14 @@ untrusted producer's report.
 | `gemma3-litert-cpu` | Gemma3 1B IT q4 LiteRT-LM, 584,417,280 bytes | CPU semantic counterpart to the S24 NPU fixture; gated, supply a local authorized model |
 | `decision-gguf-{cpu,metal,vulkan,cuda,webgpu}` | Laya ModernBERT F16, 791,461,088 bytes (`webgpu`: Q8_0, 421,407,968 bytes), plus head, 106,052,840 bytes | `DecisionEngine` parity with Laya 0.3.5; see [Decision profiles](#decision-profiles) |
 
+`qwen35-litert-{cpu,gpu}` override the `C06.history` secret with `7391`: Qwen3.5
+0.8B shortens a word-plus-digits code such as `cedar17` to `17` when told to
+reply with only the code, unless a repetition penalty that covers the prompt
+pushes it off the digits. llama.cpp's covers it and native LiteRT-LM's never
+does, so the GGUF reference with `penalty: 1.0` gives the same `17`; `7391` is
+returned by the reference and by LiteRT CPU and GPU
+([#2897](https://github.com/leehack/llamadart/issues/2897)).
+
 Full revisions and SHA256 values live in profile JSON. The instruction GGUF is
 [ggml-org's Q4_0 artifact](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/blob/8fea620810c4afa23dd6443f999a48574c1611a3/Qwen3.5-0.8B-Q4_0.gguf),
 so its results are a distinct cohort from the Q4_K_M candidate in the original plan.

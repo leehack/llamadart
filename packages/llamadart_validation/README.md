@@ -337,7 +337,9 @@ from catalog 8, `structured_output`. Unimplemented selected cases stay NOT_RUN.
 Journal schema 2 includes the versioned case/feature catalog, resolved synthetic
 fixtures, explicit omissions and a catalog hash. Each terminal case carries its
 case version and fixture hash. Defaults live in `lib/src/case_catalog.dart` and
-compile into every host; model overrides remain in the locked JSON profiles.
+compile into every host; model overrides remain in the locked JSON profiles, such as
+the numeric history secret `7391` of `qwen35-litert-{cpu,gpu}`
+([#2897](https://github.com/leehack/llamadart/issues/2897)).
 The reporter validates metadata against the executable catalog and still imports
 schema-1 journals with their original inventory. It does not invent missing
 catalog provenance for those older runs.
