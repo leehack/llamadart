@@ -21,6 +21,7 @@ const Set<String> behaviorlessSources = <String>{
   'core/engine/litert_lm_npu_placement_report.dart',
   'core/image/image_generation_driver.dart',
   'core/image/image_generation_model.dart',
+  'core/image/image_lora.dart',
   'core/image/image_model_params.dart',
   'core/image/image_model_placement.dart',
   'core/models/chat/chat_role.dart',

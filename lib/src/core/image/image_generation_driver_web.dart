@@ -31,6 +31,9 @@ final class _WebImageGenerationDriver implements ImageGenerationDriver {
   bool get isMacosX64 => false;
 
   @override
+  bool get isLinuxX64 => false;
+
+  @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() async {
     try {
       final capabilities = await (await WebGpuImageBridge.obtain()).probe();

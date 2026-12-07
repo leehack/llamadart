@@ -106,6 +106,7 @@ const _loadsFp8AsF16OnMetal = _controlInput + _controlInputBytes * 2;
 const _intrinsicTinyPolicy = _loadsFp8AsF16OnMetal + 1;
 const _intrinsicTinyMissingWorker = _loadsFp8AsF16OnMetal + 2;
 const _wrongAbiInWorker = _loadsFp8AsF16OnMetal + 3;
+const _noRequiredLoras = _loadsFp8AsF16OnMetal + 4;
 // Hires: enabled and ignore flags as bytes, then upscaler, target width and
 // height and steps as Int32, strength and scale as Float, the custom sigma
 // count as Int32 and the upscaler model path address as Int64.
@@ -293,6 +294,11 @@ final class FakeStableDiffusionRuntime {
   /// `StableDiffusionCalls.optionalNativeRelease`: no log and no device
   /// memory.
   set olderRelease(bool value) => _state[_olderRelease] = value ? 1 : 0;
+
+  /// Makes [resolver] return the calls of a runtime older than
+  /// `StableDiffusionCalls.requiredLorasNativeRelease`, which does not
+  /// export the required-LoRA generation.
+  set noRequiredLoras(bool value) => _state[_noRequiredLoras] = value ? 1 : 0;
 
   /// Makes [resolver] return the calls of a runtime that loads FP8 weights
   /// as F16 on Metal, as `StableDiffusionCalls.fp8MetalNativeRelease` does.
@@ -704,7 +710,23 @@ final class _FakeCalls {
               return _newContext(params);
             }
           : null,
-      generateImage: _generateImage,
+      generateImage: (context, params, imagesOut, countOut) => _generateImage(
+        'sd_dart_generate_image',
+        context,
+        params,
+        imagesOut,
+        countOut,
+      ),
+      generateImageRequiredLorasV1: _state[_noRequiredLoras] != 0
+          ? null
+          : (context, params, imagesOut, countOut) => _generateImage(
+              'sd_dart_generate_image_required_loras_v1'
+              ':${params.ref.lora_count}',
+              context,
+              params,
+              imagesOut,
+              countOut,
+            ),
       cancelGeneration: (context) {
         _record('sd_dart_cancel_generation');
         _state[_cancelled] = 1;
@@ -827,12 +849,13 @@ final class _FakeCalls {
   }
 
   bool _generateImage(
+    String call,
     Pointer<sd.sd_ctx_t> context,
     Pointer<sd.sd_img_gen_params_t> params,
     Pointer<Pointer<sd.sd_image_t>> imagesOut,
     Pointer<Int> countOut,
   ) {
-    _record('sd_dart_generate_image$_held');
+    _record('$call$_held');
     final tiling = params.ref.vae_tiling_params;
     _state[_vaeTiling] = tiling.enabled ? 1 : 0;
     _ints[(_vaeTiling + 4) ~/ 4] = tiling.tile_size_w;

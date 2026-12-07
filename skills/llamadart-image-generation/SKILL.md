@@ -24,7 +24,7 @@ description: >-
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
   FLUX.1 Kontext reference editing uses `ReferenceImageEditingRequest`.
-  LoRA has no public image-generation API.
+  SD 1.x LoRA adapters on Linux x64 use `LoraImageGenerationRequest`.
 - The app must bundle the runtime (about 40 to 70 MB per target); it is never
   included by default. In the app's `pubspec.yaml`:
 
@@ -104,6 +104,7 @@ description: >-
   is finite in [0, 2], default 0.9; 0 adds nothing. The ControlNet stays
   loaded until dispose; ordinary requests ignore it. A failed ControlNet pass
   fails the task with `LlamaInferenceException`.
+- For LoRA adapters (`LoraImageGenerationRequest`), see the llamadart-lora skill.
 - For a hires fix, check `(await engine.capabilities).supportsHiresFix` and
   pass `HiresFixImageGenerationRequest(prompt: ..., width: 512, height: 512,
   hiresFix: ImageHiresFix.scale(1.5, steps: 10, denoisingStrength: 0.55))`.

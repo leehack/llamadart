@@ -23,6 +23,7 @@ the user page's "Qualified on" line in step with what you can reproduce.
 | Local image sets | [`doc/local_image_sets.md`](https://github.com/leehack/llamadart/blob/main/doc/local_image_sets.md) |
 | Image editing | [`doc/image_editing.md`](https://github.com/leehack/llamadart/blob/main/doc/image_editing.md) |
 | ControlNet | [`doc/image_controlnet.md`](https://github.com/leehack/llamadart/blob/main/doc/image_controlnet.md) |
+| Diffusion LoRA adapters | [`doc/image_lora.md`](https://github.com/leehack/llamadart/blob/main/doc/image_lora.md) |
 | Hires fix | [`doc/image_hires_fix.md`](https://github.com/leehack/llamadart/blob/main/doc/image_hires_fix.md) |
 | Reference image editing | [`doc/image_reference_editing.md`](https://github.com/leehack/llamadart/blob/main/doc/image_reference_editing.md) |
 

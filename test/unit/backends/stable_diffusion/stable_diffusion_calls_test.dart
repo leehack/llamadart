@@ -120,6 +120,7 @@ void main() {
         ..._fp8MetalSymbols,
         ..._graphSplitSymbols,
         'sd_dart_new_sd_ctx_intrinsic_tiny_v1',
+        'sd_dart_generate_image_required_loras_v1',
       ]),
     );
     expect(StableDiffusionCalls.wrapperSymbols, unorderedEquals(_symbols));

@@ -426,6 +426,212 @@ void main() {
       },
     );
 
+    group('LoRA', () {
+      const loraConfig = ImageGenerationSessionConfig(
+        files: {'model': '/models/sd15.safetensors'},
+        backend: 'cpu',
+        threads: 1,
+        loras: {
+          'lcm': '/models/lcm.safetensors',
+          'style': '/models/style.safetensors',
+        },
+        loraRecipeVerified: true,
+      );
+      ImageGenerationSessionRequest loraRequest(
+        List<ImageGenerationSessionLora> loras,
+      ) => ImageGenerationSessionRequest(
+        prompt: 'an apple',
+        negativePrompt: '',
+        width: 8,
+        height: 8,
+        steps: 2,
+        guidanceScale: 1,
+        seed: 7,
+        count: 1,
+        loras: loras,
+      );
+      const lcm = ImageGenerationSessionLora(
+        id: 'lcm',
+        path: '/models/lcm.safetensors',
+        scale: 1,
+      );
+      const style = ImageGenerationSessionLora(
+        id: 'style',
+        path: '/models/style.safetensors',
+        scale: .5,
+      );
+
+      test('adapters go through the required-LoRA call, other requests '
+          'through the plain one', () async {
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(config: loraConfig);
+        expect(worker.supportsLoras, isTrue);
+        runtime.clearCalls();
+        expect(await worker.generate(loraRequest([lcm, style]), (_, _) {}), [
+          isA<GeneratedImage>(),
+        ]);
+        expect(await worker.generate(_request(), (_, _) {}), [
+          isA<GeneratedImage>(),
+        ]);
+        await runtime.flush();
+        expect(
+          runtime
+              .calls('worker')
+              .where((c) => c.startsWith('sd_dart_generate_image')),
+          [
+            'sd_dart_generate_image_required_loras_v1:2+held',
+            'sd_dart_generate_image+held',
+          ],
+        );
+      });
+
+      test('a refused adapter is LlamaImageLoraException naming it, and the '
+          'model stays usable', () async {
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(config: loraConfig);
+        for (final (line, id) in [
+          (
+            'required LoRA applied no tensor to the model: '
+                '/models/style.safetensors',
+            'style',
+          ),
+          (
+            "cannot register required LoRA source '/models/lcm.safetensors'",
+            'lcm',
+          ),
+          ('required LoRAs: 1 of 2 resolved', null),
+        ]) {
+          runtime.generationErrors = line;
+          await expectLater(
+            worker.generate(loraRequest([lcm, style]), (_, _) {}),
+            throwsA(
+              isA<LlamaImageLoraException>().having(
+                (error) => error.loraId,
+                'loraId',
+                id,
+              ),
+            ),
+            reason: line,
+          );
+        }
+        runtime.generationErrors = null;
+        expect(await worker.generate(loraRequest([lcm]), (_, _) {}), [
+          isA<GeneratedImage>(),
+        ]);
+      });
+
+      test(
+        'a failure that names no LoRA stays a plain failed generation',
+        () async {
+          runtime.modelVersion = 'SD 1.x';
+          final worker = await start(config: loraConfig);
+          runtime.generationErrors = 'stable-diffusion.cpp:1 - sampling failed';
+          expect(await worker.generate(loraRequest([lcm]), (_, _) {}), isNull);
+        },
+      );
+
+      test(
+        'adapters are refused before any native call without the '
+        'verified recipe, the SD 1.x family or the required-LoRA call',
+        () async {
+          for (final kind in ['recipe', 'family', 'older']) {
+            runtime.modelVersion = kind == 'family' ? 'SD 2.x' : 'SD 1.x';
+            runtime.noRequiredLoras = kind == 'older';
+            final worker = await start(
+              config: kind == 'recipe'
+                  ? const ImageGenerationSessionConfig(
+                      files: {'model': '/models/sd15.safetensors'},
+                      backend: 'cpu',
+                      threads: 1,
+                      loras: {'lcm': '/models/lcm.safetensors'},
+                    )
+                  : loraConfig,
+            );
+            expect(worker.supportsLoras, isFalse, reason: kind);
+            await runtime.flush();
+            runtime.clearCalls();
+            await expectLater(
+              worker.generate(loraRequest([lcm]), (_, _) {}),
+              throwsA(isA<LlamaUnsupportedException>()),
+              reason: kind,
+            );
+            await runtime.flush();
+            expect(runtime.calls('worker'), isEmpty, reason: kind);
+            await worker.dispose();
+            runtime.noRequiredLoras = false;
+          }
+        },
+      );
+
+      test('the refusal parser matches only the adapters of the request', () {
+        // The runtime appends the source location to every recorded error.
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: '
+            '/models/style.safetensors --- diffusion_engine.cpp:1914',
+            [lcm, style],
+          ),
+          'style',
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: '
+            '/models/style.safetensors.bak --- diffusion_engine.cpp:1914',
+            [lcm, style],
+          ),
+          isNull,
+        );
+        // A path that only starts another one, before a space, is not it.
+        const short = ImageGenerationSessionLora(
+          id: 'short',
+          path: '/models/my',
+          scale: 1,
+        );
+        const spaced = ImageGenerationSessionLora(
+          id: 'spaced',
+          path: '/models/my lora.safetensors',
+          scale: 1,
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: '
+            '/models/my lora.safetensors --- diffusion_engine.cpp:1914',
+            [short, spaced],
+          ),
+          'spaced',
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: /models/my',
+            [short, spaced],
+          ),
+          'short',
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA has no tensor for any model component: '
+            '/models/style.safetensors',
+            [lcm, style],
+          ),
+          'style',
+        );
+        expect(
+          stableDiffusionRefusedLora(
+            'required LoRA applied no tensor to the model: /other.safetensors',
+            [lcm, style],
+          ),
+          isNull,
+        );
+        expect(
+          stableDiffusionRefusedLora('unrelated: /models/lcm.safetensors', [
+            lcm,
+          ]),
+          isNull,
+        );
+        expect(stableDiffusionLoraRefusalLogged('sampling failed'), isFalse);
+      });
+    });
+
     group('ControlNet', () {
       const controlConfig = ImageGenerationSessionConfig(
         files: {
@@ -1728,6 +1934,37 @@ void main() {
             'stable_diffusion: stable-diffusion.cpp:3391 - generating',
           ),
         ]);
+      });
+
+      test('forwarded runtime logs redact the LoRA path', () async {
+        const path = '/adapters/lcm.safetensors';
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(
+          config: const ImageGenerationSessionConfig(
+            files: {'model': '/models/sd15.safetensors'},
+            backend: 'cpu',
+            threads: 1,
+            loras: {'lcm': path},
+            loraRecipeVerified: true,
+          ),
+          logLevel: LlamaLogLevel.info,
+        );
+        final logged = records();
+        runtime.log(2, utf8.encode("loading LoRA '$path'"));
+
+        await worker.generate(_request(), (_, _) {});
+
+        expect(
+          logged,
+          contains((
+            LlamaLogLevel.info,
+            "stable_diffusion: loading LoRA '<LoRA lcm file>'",
+          )),
+        );
+        expect(
+          logged.map((record) => record.$2),
+          everyElement(isNot(contains(path))),
+        );
       });
 
       test('the runtime records nothing below the level, and the logger of '

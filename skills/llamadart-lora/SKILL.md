@@ -6,7 +6,9 @@ description: >-
   scaling or removing adapters at runtime with setLoraSource,
   removeLoraSource and clearLoras, downloading adapters from a URL or Hugging
   Face, passing ModelParams.loras, or checking LoRA support on native
-  llama.cpp, WebGPU and LiteRT-LM.
+  llama.cpp, WebGPU and LiteRT-LM, or applying diffusion LoRA adapters to
+  image generation with ImageGenerationModel.loras and
+  LoraImageGenerationRequest.
 ---
 
 # LoRA adapters with llamadart
@@ -175,6 +177,22 @@ Future<void> loadLiteRtLmWithAdapter(LlamaEngine engine) {
   );
 }
 ```
+
+## Image generation adapters
+
+- List diffusion LoRA adapters at load in `ImageGenerationModel(loras:
+  [ImageLoraAdapter(ModelSource..., id: 'lcm')])` and check
+  `(await engine.capabilities).supportsLoras`. Only an SD 1.x checkpoint with
+  embedded full VAE and no other component loads them, on Linux x64 with
+  `ComputeDevice.cpu` or a Vulkan GPU, at most eight plain LoRAs (no LoHa,
+  LoKr, DoRA, LoCon or full-difference adapters); anything else throws
+  `LlamaUnsupportedException` at load (`doc/image_lora.md`). Apply them per request with
+  `LoraImageGenerationRequest(prompt: ..., loras: [ImageLoraWeight('lcm',
+  1)])`; they apply in the model's order, ordinary requests apply none, an
+  unknown or repeated id or a non-finite scale throws
+  `LlamaImageGenerationException`. An adapter that applies no tensor fails the
+  task with `LlamaImageLoraException` (`loraId`); the model stays loaded. One
+  that matches some weights (another SD family's) is applied, not refused.
 
 ## More
 

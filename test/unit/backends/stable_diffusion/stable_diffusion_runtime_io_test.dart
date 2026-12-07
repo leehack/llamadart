@@ -134,6 +134,19 @@ void main() {
       expect(absent.supportsIntrinsicTinyDecoderV1(), isFalse);
     });
 
+    test('reports whether the runtime fails a generation whose LoRA '
+        'changes nothing', () {
+      for (final supported in [false, true]) {
+        final status = probeStableDiffusionRuntime(
+          abi: Abi.macosArm64,
+          api: _FakeApi(requiredLorasV1: supported),
+        );
+        expect(status.supportsRequiredLorasV1, supported);
+      }
+      final absent = BundledStableDiffusionApi(resolveCalls: () => null);
+      expect(absent.supportsRequiredLorasV1(), isFalse);
+    });
+
     test('reports whether the runtime splits graphs on Metal', () {
       for (final splits in [false, true]) {
         final status = probeStableDiffusionRuntime(
@@ -789,6 +802,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
     this.fp8Metal = false,
     this.intrinsicTinyV1 = false,
     this.graphSplit = false,
+    this.requiredLorasV1 = false,
   });
 
   final String devices;
@@ -798,6 +812,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
   final bool fp8Metal;
   final bool intrinsicTinyV1;
   final bool graphSplit;
+  final bool requiredLorasV1;
   int calls = 0;
   final List<String> order = [];
 
@@ -844,4 +859,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsIntrinsicTinyDecoderV1() => _call(intrinsicTinyV1);
+
+  @override
+  bool supportsRequiredLorasV1() => _call(requiredLorasV1);
 }

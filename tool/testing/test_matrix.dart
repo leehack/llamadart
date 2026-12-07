@@ -920,6 +920,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'ControlNetImageGenerationRequest, ImageModelRole.controlNet admission, supportsControlNet, worker ControlNet probe/failure detection or control_net_path/control_image/control_strength native mapping changes.',
   ),
   TestMatrixRow(
+    id: 'image-lora',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'LoRA adapters with an SD 1.x full-VAE checkpoint on Linux x64 CPU or Vulkan: effect and scale, no carry-over into later requests, two adapters, a refused adapter that applies no tensor, cancellation/reuse and reload; other families, hosts and devices refused',
+    command:
+        'LLAMADART_SD15_LORA=<lora.safetensors> LLAMADART_LORA_DEVICE=<cpu|gpu> dart run tool/testing/run_local_e2e.dart --scenario image-lora --model-path <sd15.safetensors>',
+    useWhen:
+        'ImageLoraAdapter, LoraImageGenerationRequest, supportsLoras, LoRA load admission, the worker refusal or sd_lora_t native mapping changes.',
+  ),
+  TestMatrixRow(
     id: 'image-hires-fix',
     tier: 'targeted',
     mode: 'local-only',

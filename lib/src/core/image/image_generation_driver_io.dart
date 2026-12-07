@@ -57,6 +57,9 @@ class _NativeImageGenerationDriver implements ImageGenerationDriver {
   bool get isMacosX64 => stableDiffusionHostIsMacosX64();
 
   @override
+  bool get isLinuxX64 => stableDiffusionHostIsLinuxX64();
+
+  @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() {
     final probe = _probe;
     final logLevel = imageRuntimeLogLevel();

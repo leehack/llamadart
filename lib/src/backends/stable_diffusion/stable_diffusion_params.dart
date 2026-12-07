@@ -171,6 +171,18 @@ void applyStableDiffusionGenerationParams(
       ..custom_sigmas = nullptr
       ..custom_sigmas_count = 0;
   }
+  if (request.loras.isNotEmpty) {
+    final loras = allocator<sd.sd_lora_t>(request.loras.length);
+    for (final (index, lora) in request.loras.indexed) {
+      loras[index]
+        ..is_high_noise = false
+        ..multiplier = lora.scale
+        ..path = lora.path.toNativeUtf8(allocator: allocator).cast();
+    }
+    params.ref
+      ..loras = loras
+      ..lora_count = request.loras.length;
+  }
   final tiling = request.vaeTiling;
   if (tiling != null) {
     params.ref.vae_tiling_params

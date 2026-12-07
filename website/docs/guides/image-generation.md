@@ -43,8 +43,9 @@ Bounded image-to-image and binary-mask editing are available through
 SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
 [bounded CPU recipe](./image-generation-advanced#controlnet). The v0.4.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the
-[FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing). LoRA has no public
-image-generation API yet.
+[FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing). LoRA adapters
+apply through `LoraImageGenerationRequest` on the
+[bounded Linux recipe](./image-generation-advanced#lora-adapters).
 
 ## Support
 
@@ -189,7 +190,8 @@ upstream and FP8 CPU qualification are tracked upstream.
 `checkRuntime()` reports runtime/device availability, not support for every
 model. Use [Support](#support) and the recipe's platform evidence separately.
 The public model roles do not include LoRA, upscaler or external tokenizer
-inputs; `controlNet` loads only in the [ControlNet recipe](./image-generation-advanced#controlnet).
+inputs (adapters load through `ImageGenerationModel.loras` in the
+[LoRA recipe](./image-generation-advanced#lora-adapters)); `controlNet` loads only in the [ControlNet recipe](./image-generation-advanced#controlnet).
 
 FP8 image weights (`F8_E4M3`/`F8_E5M2` in Safetensors, types 43/44 in
 GGUF) load on Metal with stable-diffusion-native `v0.3.0-1` or later, which
@@ -298,8 +300,8 @@ The set needs exactly one `checkpoint` or `diffusionModel` and at most one
 file per role. `load` throws `LlamaModelException`, naming files by position
 (the main file, component 1, ...) and never by path, for:
 
-- a LoRA adapter, upscaler or vision projector, which text to image does not
-  load;
+- a LoRA adapter, upscaler or vision projector as a component (list a LoRA
+  in `ImageGenerationModel.loras` instead);
 - `taesd_decoder.safetensors`, a decoder-only export the runtime rejects
   (use `diffusion_pytorch_model.safetensors`);
 - two files in one role, a checkpoint plus separate diffusion weights, or no

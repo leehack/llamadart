@@ -3845,6 +3845,49 @@ dev_dependencies:
       expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
     });
 
+    test('LoRA qualification requires a checkpoint and an adapter and '
+        'selects the maintained suite', () async {
+      for (final (arguments, environment) in [
+        (
+          const ['--scenario', 'image-lora', '--dry-run'],
+          const {'LLAMADART_SD15_LORA': '/lcm.safetensors'},
+        ),
+        (
+          const [
+            '--scenario',
+            'image-lora',
+            '--model-path',
+            '/sd15.safetensors',
+            '--dry-run',
+          ],
+          const <String, String>{},
+        ),
+      ]) {
+        final missing = await runLocalE2e(
+          arguments,
+          projectRoot: '/repo',
+          environment: environment,
+        );
+        expect(missing.exitCode, 64);
+        expect(missing.stderr, contains('LLAMADART_SD15_LORA'));
+      }
+      final ready = await runLocalE2e(
+        const [
+          '--scenario',
+          'image-lora',
+          '--model-path',
+          '/sd15.safetensors',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+        environment: const {'LLAMADART_SD15_LORA': '/lcm.safetensors'},
+      );
+      expect(ready.exitCode, 0);
+      expect(ready.stdout, contains('test/image_lora_e2e_test.dart'));
+      expect(ready.stdout, contains('LLAMADART_SD15_MODEL=/sd15.safetensors'));
+    });
+
     test('reference-editing refusal requires the transformer and '
         'every component, and selects the maintained suite', () async {
       const components = {

@@ -75,8 +75,8 @@ image runtime and disables Image Studio with the returned reason.
 The table’s phone, Linux and Windows image-generation measurements predate v0.4.0.
 Per-platform requirements, validated
 models, memory figures and the bounded recipes for tiling, editing, ControlNet,
-hires fix, reference editing, seamless textures, module placement, the
-conditioning cache, FP8 weights and local checkpoint sets are in
+LoRA adapters, hires fix, reference editing, seamless textures, module
+placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support). On iOS, the pinned
 `v0.4.0` runtime splits Metal graphs, so full-VAE decoding is admitted;
 device qualification on v0.4.0 is pending. Earlier runtimes decoded SD-Turbo with its embedded full VAE at 512×512 on iPhone
