@@ -19,15 +19,15 @@ tests. Only this recipe is qualified.
   own files (downloads included) and counts toward the memory check. Its
   header must classify as a LoRA (`lora_up`/`lora_down`, `lora_A`/`lora_B`,
   `lora_unet_`/`lora_te`); LoHa (`hada_`), LoKr (`lokr_`), DoRA
-  (`dora_scale`, which the pinned runtime ignores), LoCon (`lora_mid`) and
-  full-difference (`.diff`) tensors, and one path listed under two ids, are
+  (`dora_scale`, which the pinned runtime ignores), Tucker LoCon (`lora_mid`) and
+  full-difference (`.diff`, `.diff_b`) tensors, and one path listed under two ids, are
   refused. Duplicates are found by path, not by file identity. The checkpoint must be the only
   role, with its full VAE and no tiny decoder; after the native load the
   runtime must report `SD 1.x`, or the context is freed and the load refused.
 - Runtime: `sd_dart_generate_image_required_loras_v1` and the log functions
   must be exported (`StableDiffusionRuntimeStatus.supportsRequiredLorasV1`).
   The plain `sd_dart_generate_image` warns and generates without an adapter
-  that changes nothing; the required call fails the generation, returns no
+  that applies no tensor; the required call fails the generation, returns no
   image and names the adapter's path in `sd_dart_last_error`. The worker
   matches that path to the adapter's id for `LlamaImageLoraException.loraId`
   (null when the runtime names none, as for "N of M resolved").

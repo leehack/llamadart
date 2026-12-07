@@ -327,7 +327,7 @@ abstract interface class ImageRequestCheckSession {
 /// Optional active-session capability for the bounded LoRA recipe.
 abstract interface class ImageLoraSession {
   /// Whether this loaded session can apply LoRA adapters and fail a
-  /// generation whose adapter changes nothing.
+  /// generation whose adapter applies no tensor.
   bool get supportsLoras;
 }
 

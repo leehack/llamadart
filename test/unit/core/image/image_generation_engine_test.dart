@@ -31,6 +31,7 @@ const _sdxsFile = '/models/sdxs.gguf';
 const _dora = '/models/dora.safetensors';
 const _locon = '/models/locon.safetensors';
 const _fullDiff = '/models/diff.safetensors';
+const _biasDiff = '/models/diff-b.safetensors';
 const _gib = 1 << 30;
 
 ModelSource _local(String path) => ModelSource.path(path);
@@ -1543,6 +1544,10 @@ void main() {
           [ImageLoraAdapter(_local(_fullDiff), id: 'diff')],
           isA<LlamaUnsupportedException>(),
         ),
+        'bias difference': (
+          [ImageLoraAdapter(_local(_biasDiff), id: 'diff_b')],
+          isA<LlamaUnsupportedException>(),
+        ),
         'same file': (
           [
             ImageLoraAdapter(_local(_lcm), id: 'a'),
@@ -1692,7 +1697,13 @@ void main() {
       () async {
         await expectLater(
           load(loraModel(), download: ModelLoadOptions(sha256: 'a' * 64)),
-          throwsA(isA<LlamaException>()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              contains('ModelLoadOptions.sha256 cannot apply'),
+            ),
+          ),
         );
         expect(driver.started, isEmpty);
       },
@@ -4819,6 +4830,7 @@ final class _FakeDriver
     _dora: 64 << 20,
     _locon: 64 << 20,
     _fullDiff: 64 << 20,
+    _biasDiff: 64 << 20,
   };
   final Map<String, Uint8List> headers = {
     _model: ImageModelHeaders.sdTurboCheckpoint,
@@ -4846,6 +4858,11 @@ final class _FakeDriver
       ('lora_unet_mid_block_attentions_0_proj_in.lora_down.weight', [4, 320]),
       ('lora_unet_mid_block_attentions_0_proj_in.lora_up.weight', [320, 4]),
       ('lora_unet_mid_block_attentions_0_proj_out.diff', [320, 320]),
+    ]),
+    _biasDiff: safetensorsHeader([
+      ('lora_unet_mid_block_attentions_0_proj_in.lora_down.weight', [4, 320]),
+      ('lora_unet_mid_block_attentions_0_proj_in.lora_up.weight', [320, 4]),
+      ('lora_unet_mid_block_attentions_0_proj_out.diff_b', [320]),
     ]),
     _lcm: ImageModelHeaders.lora,
     _style: ImageModelHeaders.lora,

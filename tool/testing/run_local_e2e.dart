@@ -1693,7 +1693,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       description:
           'Qualify LoRA adapters with an SD 1.x full-VAE checkpoint on Linux '
           'x64 CPU or Vulkan: effect and scale, no adapter carried into later '
-          'requests, two adapters, a refused adapter that changes nothing, '
+          'requests, two adapters, a refused adapter that applies no tensor, '
           'cancellation and reload; LLAMADART_SD15_LORA names the adapter and '
           'LLAMADART_LORA_DEVICE (cpu, gpu) the device.',
       requiresDevice: false,

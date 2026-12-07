@@ -900,7 +900,7 @@ class ImageGenerationEngine
         throw LlamaUnsupportedException(
           'The model did not load as the qualified SD 1.x LoRA recipe: the '
           'runtime detected ${session.modelVersion.isEmpty ? 'no model family' : session.modelVersion}, '
-          'or cannot fail a generation whose adapter changes nothing.',
+          'or cannot fail a generation whose adapter applies no tensor.',
         );
       }
       if (snapshot != null && session.modelVersion != 'SD 2.x') {
@@ -1609,7 +1609,7 @@ class ImageGenerationEngine
       LlamaUnsupportedException(
         'LoRA adapters require the pinned stable_diffusion v0.4.0 runtime '
         '(stable-diffusion-native v0.4.0-2 or later, which fails a '
-        'generation whose adapter changes nothing) on Linux x64 with '
+        'generation whose adapter applies no tensor) on Linux x64 with '
         'ComputeDevice.cpu or a Vulkan GPU, and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '
@@ -1690,24 +1690,25 @@ class ImageGenerationEngine
       }
       if (header.tensors.any((tensor) => _unqualifiedLoraTensor(tensor.name))) {
         throw LlamaUnsupportedException(
-          "LoRA '$id' is a LoHa, LoKr, DoRA, LoCon or full-difference "
-          'adapter; only plain LoRA adapters (lora_up/lora_down or '
-          'lora_A/lora_B tensors) are qualified.',
+          "LoRA '$id' is a LoHa, LoKr, DoRA, Tucker LoCon (lora_mid) or "
+          'full-difference adapter; only plain LoRA adapters (lora_up/'
+          'lora_down or lora_A/lora_B tensors) are qualified.',
         );
       }
     }
   }
 
   /// A tensor of an adapter kind outside the plain-LoRA recipe. The pinned
-  /// stable-diffusion.cpp reads LoHa, LoKr, LoCon (`lora_mid`) and full
-  /// differences (`.diff`) but none was measured, and it ignores DoRA's
+  /// stable-diffusion.cpp reads LoHa, LoKr, Tucker LoCon (`lora_mid`) and
+  /// full differences (`.diff`, `.diff_b`) but none was measured, and it ignores DoRA's
   /// `dora_scale`, which would apply the adapter without its magnitude.
   static bool _unqualifiedLoraTensor(String name) =>
       name.contains('hada_') ||
       name.contains('lokr_') ||
       name.contains('dora_scale') ||
       name.contains('.lora_mid') ||
-      name.endsWith('.diff');
+      name.endsWith('.diff') ||
+      name.endsWith('.diff_b');
 
   static bool _isMetal(String deviceName) {
     final name = deviceName.toLowerCase();

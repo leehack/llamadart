@@ -131,7 +131,7 @@ final class StableDiffusionImageWorker
       _config.referenceEditingRecipeVerified && modelVersion == 'Flux';
 
   /// Whether the load verified the LoRA recipe and the runtime can refuse an
-  /// adapter that changes nothing and say which one it was.
+  /// adapter that applies no tensor and say which one it was.
   @override
   bool get supportsLoras =>
       _config.loraRecipeVerified &&
@@ -284,7 +284,7 @@ final class StableDiffusionImageWorker
       throw LlamaUnsupportedException(
         'This image-generation worker cannot apply LoRA adapters: the load '
         'did not verify the SD 1.x LoRA recipe, or the stable_diffusion '
-        'runtime cannot fail a generation whose adapter changes nothing '
+        'runtime cannot fail a generation whose adapter applies no tensor '
         '(stable-diffusion-native '
         '${StableDiffusionCalls.requiredLorasNativeRelease} or later).',
       );
