@@ -160,7 +160,7 @@ final engine = await ImageGenerationEngine.load(model);
 | `LlamaModelException` | A file is missing, fails to download or is not an image-model component, two files share a role, a decoder does not match the diffusion model, or the runtime cannot load the model. A load the runtime rejects quotes the errors it logged, with files named by role, such as `tensor '...' extends beyond its model file`; a rejected split model also names the roles it lacks, such as a VAE or text encoder, and `details` lists the roles passed |
 | `LlamaImageGenerationException` | An invalid request or `params:` |
 | `LlamaStateException` | The load's cancel token cancelled it, another generation or load is running, or the engine is disposed |
-| `LlamaInferenceException` | The runtime failed a generation, for example by running out of memory; the engine runs the next request. A failed Metal command buffer leaves the backend in an error state: from then on every generation on the engine fails with a message saying so. Dispose the engine and load the model again to recover |
+| `LlamaInferenceException` | The runtime failed a generation, for example by running out of memory; the engine runs the next request. A failed Metal command buffer leaves the backend in an error state: from then on every generation on the engine fails with a message saying so. Dispose the engine and load the model again to recover. On the web, a worker crash does the same: the engine is unusable until the model is loaded again |
 
 ## Known limits
 

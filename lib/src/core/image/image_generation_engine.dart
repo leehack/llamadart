@@ -968,7 +968,10 @@ class ImageGenerationEngine
   /// not have the final size; the engine stays usable. A failed
   /// Metal command buffer leaves the backend in an error state instead: from
   /// then on every task fails with a [LlamaInferenceException] that says so,
-  /// until the engine is disposed and the model loaded again.
+  /// until the engine is disposed and the model loaded again. On the web, a
+  /// crashed worker stops the bridge: the task fails with
+  /// [LlamaInferenceException] and the engine is unusable until the model is
+  /// loaded again.
   Future<ImageGenerationTask> generate(ImageGenerationRequest request) async {
     final effective = _resolve(request);
     final hiresFix = request is HiresFixImageGenerationRequest

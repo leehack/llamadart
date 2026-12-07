@@ -363,7 +363,9 @@ description: >-
   `LlamaInferenceException`; the engine stays usable for the next request.
   A failed Metal command buffer is the exception: it leaves the backend in
   an error state. From then on every generation on that engine fails with a
-  message saying so, and only `dispose()` plus a new `load()` recovers.
+  message saying so, and only `dispose()` plus a new `load()` recovers. On the
+  web a worker crash is the same: the engine is unusable until the model is
+  loaded again.
 - A load the runtime rejects (`LlamaModelException`) quotes the errors
   stable-diffusion.cpp logged, with files named by role, such as
   `<checkpoint file>`. For a split checkpoint it also names the missing roles
