@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 404" width="720" height="404" role="img" aria-labelledby="t d">
+  <title id="t">llamadart overview</title>
+  <desc id="d">A Flutter or Dart app calls one llamadart API with five engines. llamadart runs GGUF models on llama.cpp, .litertlm bundles on LiteRT-LM and image models on stable-diffusion.cpp, and uses a WebGPU bridge in the browser, on Android, iOS, macOS, Linux, Windows and the web.</desc>
+  <rect width="720" height="404" rx="16" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="719" height="403" rx="15.5" fill="none" stroke="#e2e8f0"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" text-anchor="middle">
+    <rect x="20" y="20" width="680" height="44" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="360" y="47.5" font-size="15" font-weight="600" fill="#0f172a">Your Flutter or Dart app</text>
+    <path d="M360 64 V80" stroke="#94a3b8" stroke-width="2"/>
+    <path d="M355 79 L360 86 L365 79 Z" fill="#94a3b8"/>
+    <rect x="20" y="86" width="680" height="96" rx="12" fill="#0f52ba"/>
+    <text x="360" y="113" font-size="17" font-weight="700" fill="#ffffff">llamadart · one Dart API</text>
+    <rect x="32" y="126" width="124.8" height="44" rx="8" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="94.4" y="145" font-size="12" font-weight="600" fill="#ffffff">LlamaEngine</text>
+    <text x="94.4" y="161" font-size="11" fill="#dbeafe">chat, tools, RAG</text>
+    <rect x="164.8" y="126" width="124.8" height="44" rx="8" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="227.2" y="145" font-size="12" font-weight="600" fill="#ffffff">SpeechToTextEngine</text>
+    <text x="227.2" y="161" font-size="11" fill="#dbeafe">transcription</text>
+    <rect x="297.6" y="126" width="124.8" height="44" rx="8" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="360" y="145" font-size="12" font-weight="600" fill="#ffffff">TextToSpeechEngine</text>
+    <text x="360" y="161" font-size="11" fill="#dbeafe">speech output</text>
+    <rect x="430.4" y="126" width="124.8" height="44" rx="8" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="492.8" y="145" font-size="12" font-weight="600" fill="#ffffff">DecisionEngine</text>
+    <text x="492.8" y="161" font-size="11" fill="#dbeafe">typed answers</text>
+    <rect x="563.2" y="126" width="124.8" height="44" rx="8" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="625.6" y="145" font-size="10.5" font-weight="600" fill="#ffffff">ImageGenerationEngine</text>
+    <text x="625.6" y="161" font-size="11" fill="#dbeafe">text to image</text>
+    <path d="M360 182 V198" stroke="#94a3b8" stroke-width="2"/>
+    <path d="M355 197 L360 204 L365 197 Z" fill="#94a3b8"/>
+    <rect x="20.0" y="204" width="164.0" height="50" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="102" y="226" font-size="14" font-weight="600" fill="#1d4ed8">llama.cpp</text>
+    <text x="102" y="242" font-size="12" font-weight="400" fill="#475569">GGUF models</text>
+    <rect x="192.0" y="204" width="164.0" height="50" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="274" y="226" font-size="14" font-weight="600" fill="#1d4ed8">LiteRT-LM</text>
+    <text x="274" y="242" font-size="12" font-weight="400" fill="#475569">.litertlm bundles</text>
+    <rect x="364.0" y="204" width="164.0" height="50" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="446" y="226" font-size="14" font-weight="600" fill="#1d4ed8">stable-diffusion.cpp</text>
+    <text x="446" y="242" font-size="12" font-weight="400" fill="#475569">image models</text>
+    <rect x="536.0" y="204" width="164.0" height="50" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="618" y="226" font-size="14" font-weight="600" fill="#1d4ed8">Web bridge</text>
+    <text x="618" y="242" font-size="12" font-weight="400" fill="#475569">GGUF in the browser</text>
+    <text x="360" y="282" font-size="12" font-weight="600" fill="#64748b" letter-spacing="0.06em">RUNS ON CPU EVERYWHERE, PLUS</text>
+    <rect x="20.0" y="294" width="106.66666666666667" height="50" rx="10" fill="#f0f9ff" stroke="#7dd3fc"/>
+    <text x="73.3333" y="316.5" font-size="14" font-weight="600" fill="#0369a1">Android</text>
+    <text x="73.3333" y="331.5" font-size="11" font-weight="400" fill="#475569">Vulkan · NPU</text>
+    <rect x="134.66666666666669" y="294" width="106.66666666666667" height="50" rx="10" fill="#f0f9ff" stroke="#7dd3fc"/>
+    <text x="188" y="316.5" font-size="14" font-weight="600" fill="#0369a1">iOS</text>
+    <text x="188" y="331.5" font-size="11" font-weight="400" fill="#475569">Metal</text>
+    <rect x="249.33333333333334" y="294" width="106.66666666666667" height="50" rx="10" fill="#f0f9ff" stroke="#7dd3fc"/>
+    <text x="302.667" y="316.5" font-size="14" font-weight="600" fill="#0369a1">macOS</text>
+    <text x="302.667" y="331.5" font-size="11" font-weight="400" fill="#475569">Metal</text>
+    <rect x="364.0" y="294" width="106.66666666666667" height="50" rx="10" fill="#f0f9ff" stroke="#7dd3fc"/>
+    <text x="417.333" y="316.5" font-size="14" font-weight="600" fill="#0369a1">Linux</text>
+    <text x="417.333" y="331.5" font-size="11" font-weight="400" fill="#475569">Vulkan · CUDA</text>
+    <rect x="478.6666666666667" y="294" width="106.66666666666667" height="50" rx="10" fill="#f0f9ff" stroke="#7dd3fc"/>
+    <text x="532" y="316.5" font-size="14" font-weight="600" fill="#0369a1">Windows</text>
+    <text x="532" y="331.5" font-size="11" font-weight="400" fill="#475569">Vulkan · CUDA</text>
+    <rect x="593.3333333333334" y="294" width="106.66666666666667" height="50" rx="10" fill="#f0f9ff" stroke="#7dd3fc"/>
+    <text x="646.667" y="316.5" font-size="14" font-weight="600" fill="#0369a1">Web</text>
+    <text x="646.667" y="331.5" font-size="11" font-weight="400" fill="#475569">WebGPU</text>
+    <text x="360" y="378" font-size="12" fill="#64748b">Prompts and models stay on the device. Web support is experimental.</text>
+  </g>
+</svg>
