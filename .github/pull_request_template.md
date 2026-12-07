@@ -28,7 +28,7 @@ Use either bullets or a specific standalone N/A reason.
 ## Completeness checklist
 - [ ] Declared scope is fully implemented, or explicitly reduced above.
 - [ ] Unsupported platform/option combinations fail loudly with actionable diagnostics or are clearly documented as unavailable.
-- [ ] Public API docs, README/website docs, examples, support matrices, and the PR changelog section are updated where relevant.
+- [ ] Public API docs, website docs, examples, support matrices, and the PR changelog section are updated where relevant. `README.md` changes only for a feature or platform table row, an install snippet or a runtime pin.
 - [ ] Regression coverage covers the original issue plus key negative/version-skew paths where relevant.
 - [ ] Public capability changes update the validation coverage registry with a pack or a reasoned, issue-linked exemption; inventory checks pass (or N/A with scope).
 - [ ] Security/privacy review completed: no secrets, bearer tokens, signed URLs, or raw secret-bearing paths leak through logs, cache keys, metadata, errors, or snapshots.
