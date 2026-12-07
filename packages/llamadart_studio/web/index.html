@@ -494,6 +494,17 @@
       window.__llamadartBridgeCoreModuleUrlMem64 = coreModuleUrlMem64;
       window.__llamadartBridgeWasmUrl = wasmUrl;
       window.__llamadartBridgeWasmUrlMem64 = wasmUrlMem64;
+      // Present only in a build made with `tool/build_web.sh --image`;
+      // otherwise Image Studio reports the assets as missing.
+      const imageAsset = (filename) => {
+        const url = new URL(runtimeAssetModuleUrl, window.location.href);
+        url.pathname = url.pathname.replace(/llama_webgpu_bridge\.js$/, filename);
+        return url.href;
+      };
+      window.__llamadartImageBridgeModuleUrl ??= imageAsset('llama_webgpu_image_bridge.js');
+      window.__llamadartImageBridgeWorkerUrl ??= imageAsset('llama_webgpu_image_bridge_worker.js');
+      window.__llamadartImageBridgeCoreModuleUrl ??= imageAsset('sd_webgpu_core.js');
+      window.__llamadartImageBridgeWasmUrl ??= imageAsset('sd_webgpu_core.wasm');
       window.__llamadartBridgeWorkerUrl = workerModuleUrl;
       window.__llamadartBridgePreferMemory64 = preferMemory64;
       window.__llamadartBridgeWorkerFallbackReason = null;

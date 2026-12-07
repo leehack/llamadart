@@ -150,19 +150,6 @@ class ImageWorkspaceController {
   Future<void> initialize() async {
     if (_disposed) return;
     final generation = _generation;
-    if (isWeb) {
-      _store.update(
-        (ImageWorkspaceState s) => s.copyWith(
-          runtimeCapabilities: const ImageGenerationCapabilities(
-            isSupported: false,
-            unsupportedReason:
-                'Stable Diffusion runs natively on macOS, Windows, Linux, iOS, '
-                'and Android.',
-          ),
-        ),
-      );
-      return;
-    }
     try {
       await _runtimeLock.synchronized(() async {
         if (!_isCurrent(generation)) return;
