@@ -198,6 +198,10 @@ Track the distinct findings:
   LiteRT Qwen3 arithmetic failure. The original `Qwen/Qwen3-0.6B` weights also
   answer `2` with thinking disabled, so this is model behavior; `chat-litert`
   now uses the reference-qualified C04 fixture below.
+- [llamadart #2895](https://github.com/leehack/llamadart/issues/2895):
+  `qwen35-litert-gpu` engine create takes 123 to 132 s on two Linux x64 cores
+  against the 120 s bound, so the profile sets 300 s. The NVIDIA exit crash that
+  followed the timeout is [#2911](https://github.com/leehack/llamadart/issues/2911).
 - [litert-lm-native #51](https://github.com/leehack/litert-lm-native/issues/51):
   Android GPU output divergence. OpenCL was unavailable, then WebGPU selected an
   Adreno 750 Vulkan adapter. The fallback is evidence, not an established cause.

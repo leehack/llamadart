@@ -2009,10 +2009,10 @@ void main() {
     for (final patch in <Map<String, dynamic>>[
       {'backend': 'gpu', 'engine_create_case_timeout_ms': '120000'},
       {'backend': 'gpu', 'engine_create_case_timeout_ms': 59999},
-      {'backend': 'gpu', 'engine_create_case_timeout_ms': 180001},
+      {'backend': 'gpu', 'engine_create_case_timeout_ms': 300001},
       {'backend': 'cpu', 'engine_create_case_timeout_ms': '120000'},
       {'backend': 'cpu', 'engine_create_case_timeout_ms': 59999},
-      {'backend': 'cpu', 'engine_create_case_timeout_ms': 180001},
+      {'backend': 'cpu', 'engine_create_case_timeout_ms': 300001},
       {'backend': 'npu', 'engine_create_case_timeout_ms': 120000},
     ]) {
       expect(
@@ -2027,6 +2027,30 @@ void main() {
               as Map<String, dynamic>
           ..['engine_create_case_timeout_ms'] = 120000;
     expect(() => ValidationProfile.fromJson(gguf), throwsFormatException);
+  });
+
+  test('engine create deadline override accepts the 300 s ceiling', () {
+    for (final backend in ['cpu', 'gpu']) {
+      final selected = ValidationProfile.fromJson(
+        profile(backend: backend).toJson()
+          ..['engine_create_case_timeout_ms'] = 300000,
+      );
+      final runner = ValidationRunner(
+        profile: selected,
+        engine: FakeEngine(),
+        emit: (_) async {},
+      );
+      expect(
+        runner.caseDeadline('C09.reload'),
+        const Duration(seconds: 300),
+        reason: backend,
+      );
+      expect(
+        runner.caseDeadline('C03.raw'),
+        const Duration(seconds: 60),
+        reason: backend,
+      );
+    }
   });
 
   test('in-flight deadline override rejects invalid contracts', () {
@@ -2135,7 +2159,7 @@ void main() {
 
   test('only measured profiles extend case deadlines', () {
     const measured = {
-      'qwen35-litert-gpu': Duration(seconds: 120),
+      'qwen35-litert-gpu': Duration(seconds: 300),
       'qwen35-litert-cpu': Duration(seconds: 180),
       'qwen3vl-gguf-webgpu': Duration(seconds: 180),
     };

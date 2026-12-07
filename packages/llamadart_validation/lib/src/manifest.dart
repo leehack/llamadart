@@ -178,13 +178,13 @@ class ValidationProfile {
     if (data.containsKey('engine_create_case_timeout_ms') &&
         (reloadTimeout is! int ||
             reloadTimeout < 60000 ||
-            reloadTimeout > 180000 ||
+            reloadTimeout > 300000 ||
             !(runtime == 'litert'
                 ? backend == 'gpu' || backend == 'cpu'
                 : backend == 'webgpu' && data.containsKey('projector')))) {
       throw const ValidationProfileException(
         'engine_create_case_timeout_ms requires a LiteRT CPU or GPU profile or '
-        'a WebGPU media profile and an integer from 60000 to 180000',
+        'a WebGPU media profile and an integer from 60000 to 300000',
       );
     }
     final inflightTimeout = data['inflight_case_timeout_ms'];

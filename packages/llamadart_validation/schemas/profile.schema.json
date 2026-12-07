@@ -59,7 +59,7 @@
     "engine_create_case_timeout_ms": {
       "type": "integer",
       "minimum": 60000,
-      "maximum": 180000
+      "maximum": 300000
     },
     "inflight_case_timeout_ms": {
       "type": "integer",

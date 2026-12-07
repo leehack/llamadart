@@ -248,14 +248,20 @@ delegate's explicit cancellation AbortError is also recorded as interruption evi
 is not a pass; missing interruption evidence is NOT_RUN. Case timeouts are 60s;
 disposal has a 10s bound and unresolved work cannot report successful cleanup.
 A LiteRT CPU or GPU profile may set `engine_create_case_timeout_ms`
-(60000 to 180000), which replaces the 60s bound only for the cases that include an engine create:
+(60000 to 300000), which replaces the 60s bound only for the cases that include an engine create:
 the first case executed after C01.load (LiteRT defers creation to first use) and
 C09.reload, C09.reload.second, C12.guards and C12.recovery. A timeout there still
 records `case_timeout` with the applied `timeout_ms`. `qwen35-litert-gpu` sets
-it to 120000: on macOS arm64 (M4 Max, LiteRT-LM 0.17.0-6) those cases took
+it to 300000: on macOS arm64 (M4 Max, LiteRT-LM 0.17.0-6) those cases took
 48.7 to 51.9 s, about 32 s of it WebGPU shader initialization for the one engine
-create, so 120 s is 2.3 times the slowest measured case (#521).
-`qwen35-litert-cpu` sets it to 180000, the maximum: on Linux arm64 t2a-standard-8
+create (#521), but on Linux x64 g2-standard-4 with an L4 (2 cores, LiteRT-LM
+0.20.1, driver 580.196.07) one engine create took 122.8 to 132.4 s (164.5 s with
+both cores busy), because the ML Drift kernel compile runs on one CPU thread and
+the program cache is not read back
+([#552](https://github.com/leehack/llamadart/issues/552)). 300 s is 2.3 times
+the slowest uncontended create
+([#2895](https://github.com/leehack/llamadart/issues/2895)).
+`qwen35-litert-cpu` sets it to 180000: on Linux arm64 t2a-standard-8
 (Neoverse-N1, LiteRT-LM 0.18.1-2) those cases took 75.4 to 80.5 s over eight runs
 with cold and warm page cache, against 21.2 to 22.9 s on c4a-standard-8, so 180 s
 is 2.2 times the slowest (#760). On t2a, `gemma4-litert-cpu` engine creates took
@@ -1206,6 +1212,16 @@ when applicable credit cannot be verified.
   (`libnvidia-gl-580-server`) also needs `libglvnd0 libgl1 libegl1 libglx0`.
   Without them `vulkaninfo` finds no NVIDIA device and llama.cpp silently runs
   on CPU.
+- A LiteRT GPU run that times out during the engine create can end with a
+  SIGSEGV in the NVIDIA driver at process exit (exit 134), after the journal is
+  complete. The journal's `case_timeout` and `cleanup ERROR` rows are the
+  finding; the crash is tracked in
+  [#2911](https://github.com/leehack/llamadart/issues/2911).
+- Each `qwen35-litert-gpu` engine create appends about 0.5 GB of program cache
+  beside the model on Linux, because the cache cannot be read back
+  ([#552](https://github.com/leehack/llamadart/issues/552)); nine creates
+  reached 4.8 GB. Size the disk for repeated runs or clear
+  `*_mldrift_program_cache.bin`.
 - Manual bootstrap used for the 2026-12-06 Linux L4 matrix (`g2-standard-4`,
   `ubuntu-accelerator-2404-amd64-with-nvidia-580-v20261205`):
   `apt-get install -y libgomp1 libglvnd0 libgl1 libegl1 libglx0 libnvidia-gl-580-server vulkan-tools`,

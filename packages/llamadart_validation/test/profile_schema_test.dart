@@ -384,9 +384,13 @@ void main() {
 
   test('engine create timeout is accepted on LiteRT CPU and GPU', () {
     for (final name in ['chat-litert-cpu.json', 'qwen35-litert-gpu.json']) {
-      final profile = patched(name, {'engine_create_case_timeout_ms': 90000});
-      expect(_violations(profile, schema), isEmpty, reason: name);
-      expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+      for (final timeout in [90000, 300000]) {
+        final profile = patched(name, {
+          'engine_create_case_timeout_ms': timeout,
+        });
+        expect(_violations(profile, schema), isEmpty, reason: '$name $timeout');
+        expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+      }
     }
   });
 
@@ -583,6 +587,9 @@ void main() {
       }),
       'engine create timeout on GGUF cpu': patched('chat-gguf-cpu.json', {
         'engine_create_case_timeout_ms': 120000,
+      }),
+      'engine create timeout above range': patched('qwen35-litert-gpu.json', {
+        'engine_create_case_timeout_ms': 300001,
       }),
       'in-flight timeout on LiteRT gpu': patched('chat-litert-gpu.json', {
         'inflight_case_timeout_ms': 120000,
