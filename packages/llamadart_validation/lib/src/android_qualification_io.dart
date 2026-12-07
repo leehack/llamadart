@@ -189,7 +189,7 @@ class AndroidQualificationStderr {
   AndroidQualificationStderr._(this._saved);
 
   /// Redirects only for a serialized test stage, restoring on [close].
-  factory AndroidQualificationStderr.capture(File output) {
+  factory AndroidQualificationStderr.capture(File output, {int mode = 384}) {
     final libc = DynamicLibrary.process();
     final creat = libc.lookupFunction<_CreatNative, _Creat>('creat');
     final dup = libc.lookupFunction<_DupNative, _Dup>('dup');
@@ -200,7 +200,7 @@ class AndroidQualificationStderr {
       throw StateError('Cannot save native stderr');
     }
     try {
-      final descriptor = creat(path, 384);
+      final descriptor = creat(path, mode);
       if (descriptor < 0) throw StateError('Cannot open native stderr');
       try {
         if (_dup2(descriptor, 2) != 2) {

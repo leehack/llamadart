@@ -1,0 +1,142 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart_chat_example/validation/host_native.dart';
+import 'package:llamadart_validation/llamadart_validation.dart';
+import 'package:path/path.dart' as p;
+
+const _fixtures =
+    '../../packages/llamadart_validation/test/fixtures/android_stderr';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<Directory> stage() async {
+    final directory = await Directory.systemTemp.createTemp('validation-log-');
+    addTearDown(() => directory.delete(recursive: true));
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      pathProvider,
+      (call) async => directory.path,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
+    return directory;
+  }
+
+  ValidationProfile stageModel(Directory directory, Map<String, dynamic> data) {
+    const bytes = [1, 3, 5, 7];
+    final lock = data['model'] as Map<String, dynamic>;
+    lock['bytes'] = bytes.length;
+    lock['sha256'] = sha256.convert(bytes).toString();
+    final profile = ValidationProfile.fromJson(data);
+    File(
+        p.join(
+          directory.path,
+          'validation',
+          'models',
+          profile.modelHash,
+          pid.toString(),
+          profile.filename,
+        ),
+      )
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(bytes);
+    return profile;
+  }
+
+  Future<File> run(String profileId, String runId) async {
+    final directory = await stage();
+    final profile = stageModel(
+      directory,
+      jsonDecode(
+            await rootBundle.loadString(
+              'packages/llamadart_validation/assets/profiles/$profileId.json',
+            ),
+          )
+          as Map<String, dynamic>,
+    );
+    final host = createHost(
+      androidStagedModel: true,
+      captureNativeStderr: true,
+    );
+    await host.start(runId);
+    var finished = false;
+    addTearDown(() async {
+      if (!finished) await host.finish();
+    });
+    await host.prepare(profile);
+    stderr.writeln('load_tensors: offloaded 7/7 layers to GPU');
+    await stderr.flush();
+    try {
+      await host.finish();
+    } finally {
+      finished = true;
+    }
+    stderr.writeln('after the run');
+    await stderr.flush();
+    return File(
+      p.join(directory.path, 'validation', 'runs', runId, 'stderr.log'),
+    );
+  }
+
+  test(
+    'a GGUF Vulkan run keeps its native stderr beside the journal',
+    () async {
+      final log = await run('tiny-gguf-vulkan', 'native-log-vulkan');
+      expect(
+        log.readAsStringSync(),
+        'load_tensors: offloaded 7/7 layers to GPU\n',
+      );
+      // The device provider pulls the run directory as another user.
+      expect(log.statSync().mode & 0x20, 0x20);
+    },
+    skip: Platform.isWindows,
+  );
+
+  test('the device report grades the captured log', () async {
+    final directory = await stage();
+    final events = [
+      for (final line in File(
+        '$_fixtures/pixel9pro-tiny-gguf-vulkan.events.jsonl',
+      ).readAsLinesSync())
+        if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, dynamic>,
+    ];
+    final recorded = Map<String, dynamic>.from(
+      (events.first['profile'] as Map)['model'] as Map,
+    );
+    final profile = stageModel(
+      directory,
+      Map<String, dynamic>.from(events.first['profile'] as Map),
+    );
+    (events.first['profile'] as Map)['model'] = recorded;
+    final host = createHost(
+      androidStagedModel: true,
+      captureNativeStderr: true,
+    );
+    await host.start('native-log-report');
+    await host.prepare(profile);
+    stderr.write(
+      File(
+        '$_fixtures/pixel9pro-tiny-gguf-vulkan.stderr.txt',
+      ).readAsStringSync(),
+    );
+    await stderr.flush();
+    for (final event in events) {
+      await host.emit(event);
+    }
+    final report = await host.finish();
+    expect(report.acceleratorVerified, isTrue, reason: '${report.placement}');
+  }, skip: Platform.isWindows);
+
+  for (final profile in ['tiny-gguf-cpu', 'chat-litert-gpu']) {
+    test('$profile leaves native stderr alone', () async {
+      final log = await run(profile, 'native-log-$profile');
+      expect(log.existsSync(), isFalse);
+    }, skip: Platform.isWindows);
+  }
+}

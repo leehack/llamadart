@@ -171,10 +171,12 @@ Map<String, dynamic> inspectPlacement(
     ).allMatches(log)) {
       addDevice(match[1]!, match[2]!, discovery: true);
     }
+    // Devices without a PCI bus id, such as Android's, log `(unknown id)`.
     for (final match in RegExp(
       r'^llama_prepare_model_devices: using device Vulkan(\d+) '
       r'\(((?:[^()\r\n]|\([^()\r\n]*\))+)\)'
-      r'(?: \([0-9a-fA-F:.]+\))? - [0-9]+(?:\.[0-9]+)? MiB free\r?$',
+      r'(?: \((?:[0-9a-fA-F:.]+|unknown id)\))?'
+      r' - [0-9]+(?:\.[0-9]+)? MiB free\r?$',
       multiLine: true,
     ).allMatches(log)) {
       addDevice(match[1]!, match[2]!);
