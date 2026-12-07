@@ -1,14 +1,17 @@
 name: llamadart_llama_cpp_flutter
-description: Flutter Apple SwiftPM runtime companion package for llamadart llama.cpp and GGUF support.
+description: 'Flutter iOS and macOS companion for llamadart: links the prebuilt llama.cpp (GGUF) XCFramework through Swift Package Manager, with its Apple privacy manifest.'
 version: 0.25.0
 repository: https://github.com/leehack/llamadart/tree/main/packages/llamadart_llama_cpp_flutter
-homepage: https://github.com/leehack/llamadart
+homepage: https://llamadart.leehack.com
+documentation: https://llamadart.leehack.com/docs/platforms/apple-setup
 issue_tracker: https://github.com/leehack/llamadart/issues
 
 topics:
   - llm
   - llama-cpp
-  - flutter
+  - gguf
+  - ios
+  - macos
 
 environment:
   sdk: ^3.10.7

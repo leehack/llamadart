@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Forward audio from tool results when the loaded core reports audio tool-result support, including HTTP(S) audio fetched through the application resolver on native runtimes.
+- Link the documentation site from the pub.dev package page.
 
 ## 3.15.0 - 2026-12-03
 

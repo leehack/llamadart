@@ -21,3 +21,6 @@ test/fixtures/templates/LFM2_5-1_2B-Thinking-ba551d58630a.jinja -text
 
 # The qualification input manifests bind exact portable fixture bytes.
 test/fixtures/windows_ggml_registry_qualification/** -text
+
+# Browser-produced journal bytes (integral doubles as integers) are the import fixture.
+packages/llamadart_validation/test/fixtures/web_journals/** -text

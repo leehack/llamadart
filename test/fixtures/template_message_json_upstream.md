@@ -24,7 +24,11 @@ native runtime), returned from `POST /apply-template` for each case's
   (typed content only), Ministral 3 and TranslateGemma 2B with an image
   followed by a reasoning-only assistant turn, and Ministral 3 14B with an
   image followed by an assistant turn without text. These cases record the
-  `chat_template_caps` that `/props` reported. SmolVLM-500M-Instruct.jinja is
+  `chat_template_caps` that `/props` reported. The two Ministral 3 cases carry
+  `"upstream_commit": "1579b0254"` (`v1.1.1`): they were captured again there
+  with the same server arguments, which reports `supports_typed_content: true`
+  where `7fe450e19` reported `false`, and the same prompts.
+  SmolVLM-500M-Instruct.jinja is
   the template in `SmolVLM-500M-Instruct-Q8_0.gguf` from
   [ggml-org/SmolVLM-500M-Instruct-GGUF](https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF)
   (SHA256

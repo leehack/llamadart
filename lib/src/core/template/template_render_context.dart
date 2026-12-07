@@ -93,6 +93,10 @@ class TemplateRenderContext {
   /// list of parts, every string `content` becomes a list holding one text
   /// part, as llama.cpp's `messages_inp_normalizer` does.
   ///
+  /// With [typedTextParts], a message of several text parts keeps them as
+  /// separate typed parts instead of one joined string, as llama.cpp passes
+  /// them to a template that reads typed content.
+  ///
   /// A tool result's `content` becomes text with [mediaMarker] at each
   /// media part, as [withToolResultMediaMarkers] describes. Text-only
   /// `content` stays a list of text parts, or, when [stringContentOnly] marks
@@ -121,6 +125,7 @@ class TemplateRenderContext {
     String mediaMarker = mtmdMediaMarker,
     bool objectArguments = false,
     bool typedContentOnly = false,
+    bool typedTextParts = false,
     bool stringContentOnly = false,
     bool toolResultsAsUser = false,
     bool toolCallsAsContent = false,
@@ -143,6 +148,14 @@ class TemplateRenderContext {
       final rendered = message.toJson();
       rendered['content'] ??= '';
       final toolResults = message.parts.whereType<LlamaToolResultContent>();
+      if (typedTextParts &&
+          toolResults.isEmpty &&
+          rendered['content'] is String) {
+        final text = message.parts.whereType<LlamaTextContent>();
+        if (text.length > 1) {
+          rendered['content'] = [for (final part in text) part.toJson()];
+        }
+      }
       if (toolResults.isNotEmpty) {
         rendered['content'] = _toolResultContent(
           toolResults.first,

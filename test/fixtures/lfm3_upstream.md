@@ -17,17 +17,10 @@ unmodified `llama-server` reports the same seven shared capabilities in
 whose template equals the file here except for one trailing newline.
 
 `template_caps_cache_fixtures_test.dart` compares `TemplateCaps.detect` with
-the seven keys Dart also reports. It differs on one:
-
-- `supports_typed_content` is `true` upstream and `false` in Dart.
-  llama.cpp `eb7818c0b` (in `v1.1.1`) probes it with one text part holding a
-  marker, because LFM3 tests `message.get("content")` for truth before it
-  reads the parts. `JinjaAnalyzer` still renders an empty part list, as
-  llama.cpp `7fe450e19` did. Aligning it moves media requests of several
-  template families, so it is tracked in
-  [#2846](https://github.com/leehack/llamadart/issues/2846). LFM3 prompts do
-  not change: the typed-content requests render the same prompt before and
-  after.
+the seven keys Dart also reports; they are equal. `supports_typed_content` is
+`true` because llama.cpp `eb7818c0b` (in `v1.1.1`) probes it with one text part
+holding a marker: LFM3 tests `message.get("content")` for truth before it reads
+the parts.
 
 `supports_thinking` is Dart-only. `supports_preserve_reasoning` and
 `supports_reasoning_effort` have no Dart counterpart.

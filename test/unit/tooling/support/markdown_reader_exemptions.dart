@@ -111,7 +111,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/check_released_changelog_sections.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @fc949f72',
   'tool/testing/check_webgpu_bridge_tag.dart':
-      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @5abfd8ae',
+      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @a0e9700c',
   'tool/testing/classify_high_risk_changes.dart':
       '.md | AGENTS | CONTRIBUTING | doc/ | git diff @3cbdb94d',
   'tool/testing/high_risk_readiness.dart':
@@ -127,7 +127,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
-  'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
+  'tool/testing/validation/remote.dart': 'listSync @98b30580',
   'tool/testing/verify_release_docs_versions.dart':
       '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
   'website/lib/src/layouts/docs_layout.dart': '.md | doc/ | website/ @c566a98f',
@@ -620,7 +620,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
+      'tool/testing/validation/remote.dart': 'listSync @98b30580',
     },
     gate: null,
   ),
@@ -631,7 +631,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._validationFiles,
       ..._pinTableFiles,
       'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
-      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
+      'tool/testing/validation/remote.dart': 'listSync @98b30580',
     },
     gate: null,
   ),
@@ -643,7 +643,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._pinTableFiles,
       'test/unit/tooling/validation_image_profile_test.dart':
           'git checkout @b7f52263',
-      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
+      'tool/testing/validation/remote.dart': 'listSync @98b30580',
     },
     gate: null,
   ),
@@ -669,9 +669,9 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'test/unit/tooling/validation_remote_test.dart': 'listSync @024eac77',
+      'test/unit/tooling/validation_remote_test.dart': 'listSync @b6adfe65',
       'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
-      'tool/testing/validation/remote.dart': 'listSync @5eabaf7d',
+      'tool/testing/validation/remote.dart': 'listSync @98b30580',
     },
     gate: null,
   ),

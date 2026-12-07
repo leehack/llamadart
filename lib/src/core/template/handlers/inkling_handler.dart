@@ -151,15 +151,23 @@ class InklingHandler extends ChatTemplateHandler {
         'Inkling image content requires a user message.',
       );
     }
+    final text = StringBuffer();
+    var afterMedia = false;
+    for (final part in message.parts) {
+      if (part is LlamaImageContent) {
+        text.write('<$sentinel-image>');
+        afterMedia = true;
+      } else if (part is LlamaTextContent) {
+        if (!afterMedia && text.isNotEmpty) text.write('\n');
+        text.write(part.text);
+        afterMedia = false;
+      }
+    }
     return message.copyWith(
       parts: [
-        LlamaTextContent('<$sentinel-start>'),
+        LlamaTextContent('<$sentinel-start>$text<$sentinel-end>'),
         for (final part in message.parts)
-          if (part is LlamaImageContent)
-            LlamaTextContent('<$sentinel-image>')
-          else
-            part,
-        LlamaTextContent('<$sentinel-end>'),
+          if (part is! LlamaImageContent && part is! LlamaTextContent) part,
       ],
     );
   }
@@ -178,7 +186,11 @@ class InklingHandler extends ChatTemplateHandler {
       metadata: metadata,
       defaults: {if (!enableThinking) 'reasoning_effort': 'none'},
       context: {
-        'messages': templateMessages(messages, templateSource: templateSource),
+        'messages': templateMessages(
+          messages,
+          templateSource: templateSource,
+          typedTextParts: true,
+        ),
         'add_generation_prompt': addAssistant,
         'tools': tools?.map((tool) => tool.toJson()).toList(),
         'bos_token': metadata['tokenizer.ggml.bos_token'] ?? '',

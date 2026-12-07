@@ -174,7 +174,12 @@ void main() {
       'v0.19.1-8',
       'v0.19.2',
       'v0.20.0-pr131',
-      liteRtLmReleaseTag,
+      'v0.20.0-3',
+      'v0.20.1-1',
+      'v0.20.2',
+      'v0.21.0',
+      'V0.20.1',
+      'v0.20.1 ',
       '0.19.1-1',
       'v0.19.1 ',
       null,
@@ -197,8 +202,6 @@ void main() {
     }
   });
   test('the S24 rebuild is bound independently of the core default', () {
-    expect(liteRtLmReleaseTag, 'v0.20.1');
-    expect(s24LiteRtRuntimeTags, isNot(contains(liteRtLmReleaseTag)));
     final qualified = binding('v0.20.0-2');
     expect(
       qualified['runtime_archive_sha256'],
@@ -210,9 +213,76 @@ void main() {
     );
     requireS24LiteRtBinding(qualified);
   });
+  test('the core default runtime binds its own published artifact', () {
+    expect(liteRtLmReleaseTag, 'v0.20.1');
+    expect(s24LiteRtRuntimeTags, contains(liteRtLmReleaseTag));
+    final pinned = binding(liteRtLmReleaseTag);
+    expect(
+      pinned['runtime_archive_sha256'],
+      'af1bf6405293e2186127ae90835a56969f217e039b1bf7ee5da6a3c4471de090',
+    );
+    expect(
+      (pinned['owner_libraries'] as Map)['libLiteRtLm.so']['sha256'],
+      '1ba578180cf6ead62387b55342d840d5b7e4c1c8855042aef3eaae56cb7d658d',
+    );
+    requireS24LiteRtBinding(pinned);
+  });
+  test('the admitted core default matches the archived owner manifest', () {
+    final manifestFile = File(
+      '../../test/fixtures/native/litert_lm_v0_20_1_manifest.json',
+    );
+    final manifest =
+        jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
+    final published = publishedRuntimeDigests[liteRtLmReleaseTag] as Map;
+    expect(
+      sha256.convert(manifestFile.readAsBytesSync()).toString(),
+      published['manifest_sha256'],
+    );
+    expect((manifest['native'] as Map)['commit'], published['owner_commit']);
+    expect({
+      for (final artifact in (manifest['artifacts'] as List).cast<Map>().where(
+        (artifact) =>
+            artifact['platform'] == 'android' && artifact['arch'] == 'arm64',
+      ))
+        artifact['fileName']: artifact['sha256'],
+    }, published['libraries']);
+  });
+  test('v0.20.1 binds the published owner and manifest', () {
+    final published = binding('v0.20.1');
+    for (final key in ['owner_commit', 'runtime_manifest_sha256']) {
+      final changed = {
+        ...published,
+        key: repeated('f', key == 'owner_commit' ? 40 : 64),
+      };
+      expect(() => requireS24LiteRtBinding(changed), throwsFormatException);
+    }
+  });
+  test('v0.20.1 rejects v0.20.0-2 metadata and bytes under either tag', () {
+    final current = binding('v0.20.1');
+    final previous = binding('v0.20.0-2');
+    final forged = [
+      {...previous, 'runtime_tag': 'v0.20.1'},
+      {...current, 'runtime_tag': 'v0.20.0-2'},
+      {
+        ...current,
+        'runtime_archive_sha256': previous['runtime_archive_sha256'],
+      },
+      {
+        ...current,
+        'owner_commit': previous['owner_commit'],
+        'runtime_manifest_sha256': previous['runtime_manifest_sha256'],
+      },
+      {...current, 'runtime_tag': 'v0.20.1-1'},
+      {...current, 'runtime_tag': null},
+    ];
+    for (final invalid in forged) {
+      expect(() => requireS24LiteRtBinding(invalid), throwsFormatException);
+    }
+  });
   for (final (tag, previousTag) in const [
     ('v0.20.0-1', 'v0.20.0'),
     ('v0.20.0-2', 'v0.20.0-1'),
+    ('v0.20.1', 'v0.20.0-2'),
   ]) {
     test('$tag rejects its predecessor and split runtime libraries', () {
       final candidate = binding(tag);

@@ -189,6 +189,24 @@ void main() {
     );
   });
 
+  group('JinjaAnalyzer typed content probe', () {
+    test('reads parts a template reaches only for non-empty content', () {
+      const template = '''
+{%- for message in messages -%}
+{%- if message.get('content') -%}
+{%- if message.content is string -%}{{ message.content }}
+{%- else -%}{%- for part in message.content -%}{{ part['text'] }}{%- endfor -%}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}''';
+
+      final caps = JinjaAnalyzer.analyze(template);
+
+      expect(caps.supportsStringContent, isTrue);
+      expect(caps.supportsTypedContent, isTrue);
+    });
+  });
+
   group('JinjaAnalyzer media parts', () {
     String template({
       String strings = '{{ message.content }}',
