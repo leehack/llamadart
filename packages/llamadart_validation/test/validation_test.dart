@@ -1830,6 +1830,55 @@ void main() {
     expect(inspectPlacement(manifest, cases, 'llvmpipe')['required'], false);
   });
 
+  test('Android Vulkan identity accepts the unknown id of a captured run', () {
+    const fixtures = 'test/fixtures/android_stderr';
+    final events = [
+      for (final line in File(
+        '$fixtures/pixel9pro-tiny-gguf-vulkan.events.jsonl',
+      ).readAsLinesSync())
+        if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, dynamic>,
+    ];
+    final manifest = events.first;
+    final cases = [
+      for (final event in events)
+        if (event['type'] == 'case') event,
+    ];
+    final log = File(
+      '$fixtures/pixel9pro-tiny-gguf-vulkan.stderr.txt',
+    ).readAsStringSync();
+    final placement = inspectPlacement(manifest, cases, log);
+    expect(placement['verified'], true, reason: '${placement['reason']}');
+    expect(placement['expected_loads'], 3);
+    expect(placement['offload_records'], hasLength(3));
+    expect(placement['compute_records'], hasLength(3));
+
+    String replaceFirst(String from, String to) {
+      expect(log, contains(from));
+      return log.replaceFirst(from, to);
+    }
+
+    for (final invalid in [
+      log.replaceAll('(unknown id)', '(not an id)'),
+      log.replaceAll('Mali-G715', 'SwiftShader Device'),
+      replaceFirst(
+        'using device Vulkan0 (Mali-G715)',
+        'using device Vulkan0 (Adreno (TM) 750)',
+      ),
+      replaceFirst('7/7', '0/7'),
+      log.replaceAll('Mali-G715', 'Mali CPU'),
+    ]) {
+      expect(inspectPlacement(manifest, cases, invalid)['verified'], false);
+    }
+    expect(
+      inspectPlacement(
+        manifest,
+        cases,
+        log.replaceAll('Mali-G715', 'SwiftShader Device'),
+      )['reason'],
+      contains('software Vulkan'),
+    );
+  });
+
   for (final selection in ['focused', 'release']) {
     test('$selection GPU proof includes every selected reload', () {
       final data =

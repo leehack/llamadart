@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:llamadart_validation/android_qualification_io.dart';
 import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/npu_io.dart';
@@ -19,10 +20,17 @@ ValidationHost createHost({
   bool androidStagedModel = const bool.fromEnvironment(
     'VALIDATION_ANDROID_STAGED_MODEL',
   ),
-}) => _NativeHost(androidStagedModel);
+  bool? captureNativeStderr,
+}) =>
+    _NativeHost(androidStagedModel, captureNativeStderr ?? Platform.isAndroid);
 
 class _NativeHost implements ValidationHost {
-  _NativeHost(this._androidStagedModel);
+  _NativeHost(this._androidStagedModel, this._captureNativeStderr);
+
+  static const _nativeStderrLimit = 8 * 1024 * 1024;
+  static const _groupReadableMode = 420; // 0644
+  final bool _captureNativeStderr;
+  AndroidQualificationStderr? _nativeStderr;
 
   static const _npuChannel = MethodChannel('llamadart_validation/npu');
   final bool _androidStagedModel;
@@ -64,6 +72,18 @@ class _NativeHost implements ValidationHost {
     _probeLibrary = null;
     _decision = null;
     _embeddingProjector = null;
+    if (_captureNativeStderr &&
+        _journal != null &&
+        _nativeStderr == null &&
+        profile.runtime == 'gguf' &&
+        profile.backend == 'vulkan') {
+      // Android discards stderr, where llama.cpp logs placement. The device
+      // provider cannot pull a file its shell user cannot read.
+      _nativeStderr = AndroidQualificationStderr.capture(
+        File(p.join(_output!.path, 'stderr.log')),
+        mode: _groupReadableMode,
+      );
+    }
     if (profile.backend == 'npu') {
       if (!Platform.isAndroid) {
         throw UnsupportedError('NPU app validation requires Android');
@@ -242,7 +262,16 @@ class _NativeHost implements ValidationHost {
   Future<ValidationReport> finish() async {
     if (_diagnostic != null) return _diagnostic!.finish();
     _journal!.close();
-    return writeReports(_output!);
+    String? nativeLog;
+    if (_nativeStderr != null) {
+      _nativeStderr!.close();
+      _nativeStderr = null;
+      final log = File(p.join(_output!.path, 'stderr.log'));
+      if (log.lengthSync() <= _nativeStderrLimit) {
+        nativeLog = utf8.decode(log.readAsBytesSync(), allowMalformed: true);
+      }
+    }
+    return writeReports(_output!, nativeLog: nativeLog);
   }
 
   @override
