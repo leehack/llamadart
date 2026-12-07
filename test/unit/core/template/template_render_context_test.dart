@@ -9,6 +9,38 @@ import 'package:test/test.dart';
 
 void main() {
   group('TemplateRenderContext', () {
+    for (final typedTextParts in [false, true]) {
+      test('keeps several text parts apart only with '
+          'typedTextParts=$typedTextParts', () {
+        final rendered = TemplateRenderContext.messagesForTemplate(const [
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [LlamaTextContent('Hello'), LlamaTextContent('world')],
+          ),
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [LlamaTextContent('Alone')],
+          ),
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(id: 'c', name: 'f', result: 'RESULT'),
+            ],
+          ),
+        ], typedTextParts: typedTextParts);
+        expect(
+          rendered[0]['content'],
+          typedTextParts
+              ? [
+                  {'type': 'text', 'text': 'Hello'},
+                  {'type': 'text', 'text': 'world'},
+                ]
+              : 'Helloworld',
+        );
+        expect(rendered[1]['content'], 'Alone');
+        expect(rendered[2]['content'], 'RESULT');
+      });
+    }
     for (final payload in <Object?>[
       {
         'city': 'Montréal 👋',
