@@ -79,6 +79,17 @@ final class FakeWebGpuImageBridge {
   /// Holds `generateImage` until completed, to cancel it.
   Completer<void>? holdGeneration;
 
+  /// Holds `prefetchImageModel` until completed, or rejects it with an
+  /// `AbortError` once its signal aborts.
+  Completer<void>? holdPrefetch;
+
+  /// The abort signal of the last `prefetchImageModel`.
+  JSObject? lastPrefetchSignal;
+
+  /// Stages, besides `sampling`, that `generateImage` reports progress for
+  /// before it samples, as the core does.
+  List<String> extraStages = const <String>[];
+
   /// The abort signal of the last `generateImage`.
   JSObject? lastSignal;
 
@@ -151,6 +162,15 @@ final class FakeWebGpuImageBridge {
         ..['error'] = error;
     }
 
+    for (final stage in extraStages) {
+      onProgress?.callAsFunction(
+        null,
+        JSObject()
+          ..['stage'] = stage.toJS
+          ..['completed'] = 99.toJS
+          ..['total'] = 100.toJS,
+      );
+    }
     for (var step = 0; step <= steps; step++) {
       if (abortMarker() case final marker?) return marker;
       onProgress?.callAsFunction(
@@ -178,6 +198,38 @@ final class FakeWebGpuImageBridge {
       ..['generationMs'] = 5.toJS);
   }
 
+  Future<JSAny?> _heldPrefetch(String url, JSObject? signal) {
+    final settled = Completer<JSAny?>();
+    JSObject abortError() {
+      final error = _jsError('aborted');
+      error['name'] = 'AbortError'.toJS;
+      return JSObject()
+        ..['fakeReject'] = true.toJS
+        ..['error'] = error;
+    }
+
+    if (signal?.getProperty<JSAny?>('aborted'.toJS).dartify() == true) {
+      return Future<JSAny?>.value(abortError());
+    }
+    signal?.callMethod<JSAny?>(
+      'addEventListener'.toJS,
+      'abort'.toJS,
+      (() {
+        if (!settled.isCompleted) settled.complete(abortError());
+      }).toJS,
+    );
+    holdPrefetch!.future.then((_) {
+      if (settled.isCompleted) return;
+      settled.complete(
+        JSObject()
+          ..['url'] = url.toJS
+          ..['bytes'] = (files[url]?.length ?? 1024).toJS
+          ..['downloaded'] = true.toJS,
+      );
+    });
+    return settled.future;
+  }
+
   /// Defines `window.LlamaWebGpuImageBridge` and returns a function that
   /// restores the previous one.
   void Function() install() {
@@ -200,6 +252,16 @@ final class FakeWebGpuImageBridge {
       }).toJS,
       'prefetchImageModel': ((String url, [JSObject? options]) {
         calls.add('prefetchImageModel $url');
+        final signal = options?.getProperty<JSAny?>('signal'.toJS);
+        lastPrefetchSignal = signal.isA<JSObject>() ? signal as JSObject : null;
+        if (holdPrefetch != null &&
+            !failures.containsKey('prefetchImageModel')) {
+          return _rejectMarked.callAsFunction(
+                null,
+                _heldPrefetch(url, lastPrefetchSignal).toJS,
+              )
+              as JSPromise<JSAny?>;
+        }
         return _answer('prefetchImageModel', () {
           final bytes = files[url]?.length ?? 1024;
           final callback = options?.getProperty<JSAny?>(
