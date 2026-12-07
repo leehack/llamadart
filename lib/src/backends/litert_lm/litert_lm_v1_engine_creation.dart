@@ -114,10 +114,11 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
     ];
     _diagnosticPaths = [...oldDiagnosticPaths, ...diagnosticPaths];
     _V1EngineCreationResources? resources;
-    final slot = npu ? null : _engineSlotApi?.createOwner();
+    LiteRtLmEngineSlotOwner? slot;
     try {
       final errors = liteRtLmV1ErrorAddressesForLibrary(_library);
       resources = _prepareEngineCreation(modelPath, options);
+      slot = npu ? null : _engineSlotApi?.createOwner();
       resources.slot = slot;
       _pendingCreation = resources;
       _creationSettlement = LiteRtLmNativeSettlement.pending;

@@ -37,6 +37,17 @@ void refused(void Function() operation) {
   require(rejected, 'unsettled disposal was allowed');
 }
 
+// Collects any slot owner that the quarantined runtime does not retain.
+Future<void> _collectGarbage() async {
+  final clock = Stopwatch()..start();
+  var garbage = <List<int>>[];
+  while (clock.elapsed < const Duration(seconds: 2)) {
+    garbage.add(List<int>.filled(1 << 14, 0));
+    if (garbage.length > 256) garbage = <List<int>>[];
+    if (garbage.length % 64 == 0) await Future<void>.delayed(Duration.zero);
+  }
+}
+
 void report(Map<String, Object?> values) =>
     stdout.writeln('ASYNC_CREATION ${jsonEncode(values)}');
 
@@ -136,6 +147,7 @@ Future<void> main(List<String> args) async {
       'lost scope was not quarantined',
     );
     refused(client.dispose);
+    await _collectGarbage();
     report({
       'mode': mode,
       'state': client.nativeSettlement.name,
@@ -144,6 +156,7 @@ Future<void> main(List<String> args) async {
       'engineCalls': count('async_calls'),
       'slotsCreated': count('slot_created'),
       'slotsFreed': count('slot_freed'),
+      'slotsReleased': count('slot_released'),
       'forgetViolations': count('slot_forget_violations'),
     });
     await Future<void>.delayed(const Duration(days: 1));

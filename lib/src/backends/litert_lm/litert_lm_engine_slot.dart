@@ -80,9 +80,12 @@ final class LiteRtLmEngineSlotApi {
 
 /// Holds a slot's owner reference through a [NativeFinalizer].
 ///
-/// The finalizer deletes the slot's engine when the owning isolate dies, or at
-/// isolate-group shutdown at the latest, including while the engine creation is
-/// still running. A creation that outlives its owner deletes its engine on the
+/// While this owner is reachable, the finalizer deletes the slot's engine when
+/// the owning isolate dies or at isolate-group shutdown, including while the
+/// engine creation is still running. The [NativeFinalizer] belongs to the
+/// runtime's [LiteRtLmEngineSlotApi]: an owner collected together with that API
+/// never runs it, so a quarantined runtime stays referenced for the worker's
+/// lifetime. A creation that outlives its owner deletes its engine on the
 /// creating thread before it returns.
 final class LiteRtLmEngineSlotOwner implements Finalizable {
   LiteRtLmEngineSlotOwner._(this._api, this.slot) {
@@ -100,7 +103,12 @@ final class LiteRtLmEngineSlotOwner implements Finalizable {
   void createReturned() => _createReturned = true;
 
   /// The engine the slot holds once creation has returned, or null.
-  Pointer<Void> get engine => _api._engine(slot);
+  ///
+  /// Throws [StateError] after [forget] or [release] dropped the slot.
+  Pointer<Void> get engine {
+    if (_consumed) throw StateError('Engine slot already dropped.');
+    return _api._engine(slot);
+  }
 
   /// Takes the engine over and drops the slot.
   ///
