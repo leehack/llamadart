@@ -615,20 +615,27 @@ Important fields:
   penalized. `drySequenceBreakers` defaults to newline, `:`, `"` and `*`
   (`GenerationParams.defaultDrySequenceBreakers`); an empty list uses none,
   and a list holds at most 64 distinct non-empty strings of at most 40 UTF-8
-  bytes without NUL characters. DRY runs right after the penalties, before
-  top-n-sigma and the other samplers, and also with Mirostat. While
+  bytes without NUL characters. DRY runs right after the penalties and
+  runtime suppression, before a grammar, its strict-grammar fast path or a
+  thinking budget and before top-n-sigma and the other samplers, and also
+  with Mirostat. While
   `dryMultiplier` is 0 the other DRY fields are ignored and not validated, so
   `copyWith(dryMultiplier: 0)` turns DRY off. Invalid values throw
-  `LlamaArgumentException` before decoding, and a non-empty grammar
-  (including one from tools or `responseFormat`) or a thinking budget throws
-  `LlamaUnsupportedException`, because the penalty can leave no valid
-  candidate. With token bans or runtime suppression, llamadart rejects the
-  settings with `LlamaArgumentException` before decoding when the remaining
-  candidate count, DRY window and temperature cannot guarantee a finite
-  candidate. A sparse mask can allow a longer window because DRY needs
-  distinct repeat continuations to exhaust the remaining candidates. If
-  validation rejects the settings, lower `dryMultiplier`, `dryBase` or
-  `dryPenaltyLastN`, or allow more tokens. Sampler setup scans the vocabulary
+  `LlamaArgumentException` before decoding. With token bans or runtime
+  suppression, llamadart rejects the settings with `LlamaArgumentException`
+  before decoding when the remaining candidate count, DRY window and
+  temperature cannot guarantee a finite candidate. A sparse mask can allow a
+  longer window because DRY needs distinct repeat continuations to exhaust
+  the remaining candidates. A non-empty grammar (including one from tools or
+  `responseFormat`) or a thinking budget can leave a single valid token, so
+  llamadart applies the same check with one remaining candidate: it accepts
+  settings only when `2 * dryMultiplier * dryBase ^ (window - 1 -
+  dryAllowedLength)`, divided by `temp` when `temp` is below 1, stays a finite
+  32-bit float. The defaults (0.8, 1.75, 2, 64) pass at any valid `temp`. If
+  validation rejects the settings, it names `dryMultiplier`; lower
+  `dryMultiplier`, `dryBase` or `dryPenaltyLastN`, raise `temp`, or allow
+  more tokens. A grammar or thinking budget seeds DRY with the prompt
+  wherever it seeds the repeat penalties. Sampler setup scans the vocabulary
   for the breakers on each request that enables DRY.
 - `presencePenalty`: llama.cpp presence penalty (finite, -100 to 100 on native
   llama.cpp); `0.0` preserves the

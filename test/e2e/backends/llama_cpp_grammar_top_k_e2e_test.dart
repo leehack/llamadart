@@ -47,6 +47,14 @@ integer ::= [0-9]{1,3}
 number ::= "-"? integer ("." [0-9]{1,4})?
 ws ::= [ \\t\\n\\r]{0,4}
 ''';
+const _repeatPrompt =
+    'Repeat the word echo ten times, separated by commas. '
+    'Output only the words.\necho, echo, echo, echo, echo, echo, echo, echo, '
+    'echo, echo\nAgain:\n';
+const _repeatGrammar = '''
+root ::= word ("," " " word){9}
+word ::= [a-z]{1,10}
+''';
 const _params = GenerationParams(
   maxTokens: 128,
   topK: 1,
@@ -334,8 +342,83 @@ void main() {
     timeout: const Timeout(Duration(minutes: 15)),
   );
 
-  for (final withBudget in [if (gemmaThinking) true, false]) {
-    final label = withBudget ? 'Gemma 4 thinking budget' : 'top logprobs';
+  test(
+    'DRY ahead of strict grammar keeps raw and wrapped token parity',
+    () async {
+      if (modelPath == null || !File(modelPath).existsSync()) {
+        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to an existing GGUF.');
+      }
+      LlamaCppService().initializeBackend();
+      final cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      final full = _GenerationProbe(modelPath, fast: false);
+      addTearDown(full.dispose);
+      final fast = _GenerationProbe(modelPath, fast: true);
+      addTearDown(fast.dispose);
+
+      for (final (label, base) in [
+        ('greedy', _params.copyWith(topK: 40)),
+        ('temp 0.1', _studioParams.copyWith(temp: 0.1)),
+        ('studio seed=7', _studioParams),
+      ]) {
+        final withoutDry = base.copyWith(grammar: _repeatGrammar);
+        final params = withoutDry.copyWith(dryMultiplier: 0.8);
+        final baseline = await full.run(
+          withoutDry,
+          cancel,
+          prompt: _repeatPrompt,
+        );
+        final reference = await full.run(params, cancel, prompt: _repeatPrompt);
+        expect(full._names, containsAllInOrder(['dry', 'grammar', 'top-k']));
+        expect(reference.ids, isNot(baseline.ids), reason: label);
+        expect(
+          reference.text,
+          matches(RegExp(r'^[a-z]{1,10}(, [a-z]{1,10}){9}$')),
+          reason: label,
+        );
+
+        final fullSamples = <double>[];
+        final fastSamples = <double>[];
+        for (final fastFirst in [false, true, false, true]) {
+          final first = await (fastFirst ? fast : full).run(
+            params,
+            cancel,
+            prompt: _repeatPrompt,
+          );
+          final second = await (fastFirst ? full : fast).run(
+            params,
+            cancel,
+            prompt: _repeatPrompt,
+          );
+          expect(first.ids, reference.ids, reason: label);
+          expect(second.ids, reference.ids, reason: label);
+          fullSamples.add((fastFirst ? second : first).sampleMs);
+          fastSamples.add((fastFirst ? first : second).sampleMs);
+        }
+        expect(fast._names, containsAllInOrder(['dry', _wrapperName, 'top-k']));
+        final fullMedian = _median(fullSamples);
+        final fastMedian = _median(fastSamples);
+        expect(fastMedian, lessThan(fullMedian), reason: label);
+        stdout.writeln(
+          'DRY $label, ${fullSamples.length} pairs, '
+          '${reference.ids.length} samples including EOG, '
+          'without DRY "${baseline.text}", with DRY "${reference.text}", '
+          'full ${fullMedian.toStringAsFixed(3)} ms/token, '
+          'fast ${fastMedian.toStringAsFixed(3)} ms/token',
+        );
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  for (final (withBudget, withDry) in [
+    if (gemmaThinking) (true, false),
+    if (gemmaThinking) (true, true),
+    (false, false),
+  ]) {
+    final label = withBudget
+        ? 'Gemma 4 thinking budget${withDry ? ' and DRY' : ''}'
+        : 'top logprobs';
     test('strict grammar parity with $label', () async {
       if (modelPath == null || !File(modelPath).existsSync()) {
         fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to an existing GGUF.');
@@ -360,6 +443,7 @@ void main() {
                 forcedMessage: _forcedClose,
               ),
               preservedTokens: const [_thoughtEnd],
+              dryMultiplier: withDry ? 0.8 : 0,
             )
           : _studioParams.copyWith(grammar: grammar, topLogprobs: 5);
       final prompt = withBudget

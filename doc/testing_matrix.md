@@ -154,7 +154,7 @@ Pick targeted rows based on the touched surface:
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
-| Strict grammar routing, grammar interactions with thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
+| Strict grammar routing, grammar interactions with DRY, thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
 | Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
@@ -805,7 +805,8 @@ model, pass its GGUF with `--model-path` and set
 `LLAMADART_GRAMMAR_BENCH_THINKING=0` to skip the case that needs Gemma 4 thinking
 tags. The benchmark compares sampled tokens, including EOG, against raw grammar,
 validates JSON, and requires faster median sampling after warmup and
-alternating full-first and fast-first pairs. Set
+alternating full-first and fast-first pairs. A repeating-prompt case also
+checks that DRY ahead of the grammar changes the output. Set
 `LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
 pair and token counts, medians, speedup, parity and the model basename.
 The logprob parity field is null for cases without logprob comparison.

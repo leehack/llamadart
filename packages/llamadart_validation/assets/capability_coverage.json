@@ -596,7 +596,8 @@
       "surfaces": [
         "matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, drySequenceBreakers"
       ],
-      "pack": "sampler_controls"
+      "pack": "sampler_controls",
+      "notes": "Catalog 18 G15.dry qualifies DRY without a grammar or thinking budget. DRY with strict and lazy grammars and thinking budgets (#2710) is covered by model-free VM tests of the one-candidate overflow bound, temperature bound, sampler order and prompt seeding, and by the local CPU gemma4-grammar-sampling row, which checks that DRY changes a repeating Gemma 4 E2B grammar output with identical raw and wrapped token IDs through EOG. No validation pack case combines DRY with a grammar or thinking budget."
     },
     {
       "surfaces": [
@@ -633,7 +634,7 @@
       "exemption": {
         "id": "native-large-vocab-strict-grammar-shortlist",
         "issue": "https://github.com/leehack/llamadart/issues/2444",
-        "reason": "Model-free native tests cover routing from llama_dart_sampler_init_grammar_top_k_p to llama_dart_sampler_init_grammar_top_k and raw grammar, including thinkingBudget and raw-distribution topLogprobs (#2580, #2658). The local CPU gemma4-grammar-sampling row checks seeded parity against raw grammar and measures latency on Gemma 4 and below the former vocabulary floor. Neither structured_output (S01–S08) nor sampler_controls (32k-vocabulary Stories15M) compares the native fast path against raw grammar. Physical Pixel 11 Pro XL 5-pair A/B qualification remains open on #2444."
+        "reason": "Model-free native tests cover routing from llama_dart_sampler_init_grammar_top_k_p to llama_dart_sampler_init_grammar_top_k and raw grammar, including DRY, thinkingBudget and raw-distribution topLogprobs (#2580, #2658, #2710). The local CPU gemma4-grammar-sampling row checks seeded parity against raw grammar and measures latency on Gemma 4 and below the former vocabulary floor. Neither structured_output (S01–S08) nor sampler_controls (32k-vocabulary Stories15M) compares the native fast path against raw grammar. Physical Pixel 11 Pro XL 5-pair A/B qualification remains open on #2444."
       }
     },
     {

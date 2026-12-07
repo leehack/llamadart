@@ -28,8 +28,9 @@ also supports `typicalP`, `topNSigma`, XTC (`xtcProbability`,
 `xtcThreshold`), dynamic temperature (`dynatempRange`, `dynatempExponent`)
 and Mirostat (`mirostat`, `mirostatTau`, `mirostatEta`), plus DRY repetition
 penalties (`dryMultiplier`, `dryBase`, `dryAllowedLength`, `dryPenaltyLastN`,
-`drySequenceBreakers`). DRY settings that can exhaust the candidates left by
-token bans or runtime suppression throw `LlamaArgumentException`. To disable
+`drySequenceBreakers`), also with a grammar or thinking budget. DRY settings
+whose penalty can overflow the candidates left by token bans, runtime
+suppression, a grammar or a thinking budget throw `LlamaArgumentException`. To disable
 XTC, dynamic temperature or Mirostat, set `xtcProbability`, `dynatempRange`
 or `mirostat` to zero and reset its tuning fields to their defaults.
 

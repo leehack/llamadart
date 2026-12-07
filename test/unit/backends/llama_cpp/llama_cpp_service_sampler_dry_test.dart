@@ -56,12 +56,6 @@ const _dry = GenerationParams(
 const _b = 98;
 const _eos = 0;
 
-const _dryWithMasking =
-    'GenerationParams.dryMultiplier cannot be combined with a grammar '
-    '(including one from tools or responseFormat) or a thinking budget: the '
-    'penalty can leave no valid candidate. Remove them or set dryMultiplier '
-    'to 0.';
-
 // Byte tokens of the synthetic vocabulary start at id 3; '\n' (id 13) is a
 // default sequence breaker and ids 10-12 and 14 are not.
 const _breaker = 13;
@@ -103,11 +97,18 @@ void main() {
   Future<List<int>> generate(
     GenerationParams params, {
     String prompt = 'ab',
+    bool countPromptTokensInPenalties = false,
   }) async {
     final cancel = calloc<Int8>();
     try {
       return await service
-          .generate(context, prompt, params, cancel.address)
+          .generate(
+            context,
+            prompt,
+            params,
+            cancel.address,
+            countPromptTokensInPenalties: countPromptTokensInPenalties,
+          )
           .expand((piece) => piece)
           .toList();
     } finally {
@@ -537,7 +538,6 @@ void main() {
   });
 
   group('masked candidates', () {
-    const abGrammar = 'root ::= "a"+';
     const budget = ThinkingBudget(
       maxTokens: 1,
       startTag: 'a',
@@ -545,31 +545,70 @@ void main() {
       forcedMessage: 'b',
     );
 
-    for (final (label, params) in [
+    const lazyTriggers = [
+      GenerationGrammarTrigger.typed(type: GrammarTriggerType.word, value: 'a'),
+    ];
+    const abGrammar = 'root ::= [ab]{12}';
+    final masked = [
       ('a grammar', _dry.copyWith(grammar: abGrammar)),
       (
         'a lazy grammar',
         _dry.copyWith(
           grammar: abGrammar,
           grammarLazy: true,
-          grammarTriggers: const [
-            GenerationGrammarTrigger.typed(
-              type: GrammarTriggerType.word,
-              value: 'a',
-            ),
-          ],
+          grammarTriggers: lazyTriggers,
         ),
       ),
       ('a thinking budget', _dry.copyWith(thinkingBudget: budget)),
-    ]) {
-      test('rejects $label before decoding', () async {
+    ];
+
+    for (final (label, params) in masked) {
+      for (final temp in [0.0, 0.1, 0.01, 1e-6]) {
+        test('accepts default DRY with $label at temp $temp', () async {
+          final output = await generate(params.copyWith(temp: temp));
+          expect(output, isNotEmpty);
+          expect(decodes, greaterThan(0));
+        });
+      }
+
+      // Without the bound the penalty overflows float32 and leaves the only
+      // valid token at negative infinity.
+      test(
+        'rejects an overflowing penalty with $label before decoding',
+        () async {
+          await expectLater(
+            generate(
+              params.copyWith(
+                maxTokens: 40,
+                dryMultiplier: 100,
+                dryBase: 100,
+                dryAllowedLength: 0,
+              ),
+            ),
+            throwsA(
+              isA<LlamaArgumentException>()
+                  .having((e) => e.name, 'name', 'dryMultiplier')
+                  .having((e) => e.message, 'message', contains('grammar')),
+            ),
+          );
+          expect(decodes, 0);
+        },
+      );
+
+      // 4^61 = 2^122 fits float32 after division by 0.1 but not by 0.01.
+      test('bounds temperature scaling with $label', () async {
+        final steep = params.copyWith(dryBase: 4, dryMultiplier: 1);
+        for (final temp in [0.0, 1.0, 0.1]) {
+          expect(await generate(steep.copyWith(temp: temp)), isNotEmpty);
+        }
+        decodes = 0;
         await expectLater(
-          generate(params),
+          generate(steep.copyWith(temp: 0.01)),
           throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (e) => e.message,
-              'message',
-              _dryWithMasking,
+            isA<LlamaArgumentException>().having(
+              (e) => e.name,
+              'name',
+              'dryMultiplier',
             ),
           ),
         );
@@ -577,23 +616,50 @@ void main() {
       });
     }
 
-    // Without the refusal this aborts the process: the penalty overflows
-    // float32, no candidate is left and the grammar sees an invalid token
-    // ("Unexpected empty grammar stack").
-    test('rejects an overflowing penalty on a long grammar', () async {
-      await expectLater(
-        generate(
+    test('changes grammar-constrained output', () async {
+      final params = _greedy.copyWith(grammar: abGrammar);
+      final baseline = await generate(params);
+      expect(baseline, List.filled(12, _b));
+      final output = await generate(params.copyWith(dryMultiplier: 0.8));
+      expect(String.fromCharCodes(output), matches(RegExp(r'^[ab]{12}$')));
+      expect(output, isNot(baseline));
+    });
+
+    group('prompt history', () {
+      const prompt = 'bbbbbbbbbbbb';
+
+      for (final (label, params, seeded) in [
+        ('a grammar', _dry.copyWith(grammar: abGrammar), true),
+        ('a grammar', _dry.copyWith(grammar: abGrammar), false),
+        (
+          'a lazy grammar',
           _dry.copyWith(
-            maxTokens: 40,
-            grammar: 'root ::= "a"{40}',
-            dryMultiplier: 100,
-            dryBase: 100,
-            dryAllowedLength: 0,
+            grammar: abGrammar,
+            grammarLazy: true,
+            grammarTriggers: lazyTriggers,
           ),
+          true,
         ),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-      expect(decodes, 0);
+        ('a thinking budget', _dry.copyWith(thinkingBudget: budget), false),
+      ]) {
+        final when = seeded ? 'when' : 'unless';
+        test('seeds DRY with the prompt with $label $when penalties count '
+            'it', () async {
+          final output = await generate(
+            params,
+            prompt: prompt,
+            countPromptTokensInPenalties: seeded,
+          );
+          final withoutDry = await generate(
+            params.copyWith(dryMultiplier: 0),
+            prompt: prompt,
+            countPromptTokensInPenalties: seeded,
+          );
+          expect(withoutDry.first, _b);
+          final expectSeeded = seeded || params.thinkingBudget != null;
+          expect(output.isNotEmpty && output.first == _b, !expectSeeded);
+        });
+      }
     });
 
     test('allows a grammar while DRY is disabled', () async {
