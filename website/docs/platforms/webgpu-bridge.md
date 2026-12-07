@@ -56,6 +56,19 @@ after load. The bridge ignores negative `mainGpu` values, including with
 A supported browser version does not guarantee that a GGUF loads with WebGPU
 offload; the GPU, driver, OS, flags and memory pressure all matter.
 
+Which GGUF core a page gets depends on whether it can share Wasm memory with
+workers:
+
+```mermaid
+flowchart TD
+    Load["GGUF load"] --> Shared["Can the page post shared Wasm memory to workers?<br/>Cross-origin isolation or a usable SharedArrayBuffer"]
+    Shared -->|"Yes"| Threaded["Threaded core"]
+    Shared -->|"No"| Policy["__llamadartBridgeAllowSingleThreadCore"]
+    Policy -->|"Unset"| Single["Single-thread core, one console warning"]
+    Policy -->|"true"| Quiet["Single-thread core, no warning"]
+    Policy -->|"false"| Fail["LlamaUnsupportedException naming the COOP/COEP headers"]
+```
+
 ## Add the bridge to your app
 
 `llamadart` does not inject the bridge script. The app must load it in
@@ -270,6 +283,20 @@ failure is slower and best-effort. Both fields apply only on the web and need
 the memory64 core URL from
 [Add the bridge to your app](#add-the-bridge-to-your-app). Qwen3-TTS needs
 memory64.
+
+The core choice for a GGUF load, from the first rule that applies:
+
+```mermaid
+flowchart TD
+    Explicit["ModelParams.preferMemory64"] -->|"true"| Mem64["memory64 core"]
+    Explicit -->|"false"| W32["32-bit core"]
+    Explicit -->|"null"| Hint["modelBytesHint of at least 2 GiB?"]
+    Hint -->|"Yes"| Mem64
+    Hint -->|"No or unset"| Bridge["Bridge default"]
+    Bridge -->|"memory64 core URL set and __llamadartBridgePreferMemory64 not false"| Mem64
+    Bridge -->|"Otherwise"| W32
+    W32 -->|"Aborts or runs out of memory"| Mem64
+```
 
 ## JS-backed model and projector staging
 
