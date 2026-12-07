@@ -905,6 +905,8 @@ void main() {
       Directory? bundleDirectory,
       Map<String, dynamic>? settings,
       DateTime? at,
+      String profile = 'tiny-gguf-cpu',
+      bool staged = false,
     }) {
       final directory = bundleDirectory ?? bundle;
       final evidence = (at ?? now).toIso8601String();
@@ -914,7 +916,8 @@ void main() {
         'target': target,
         'project': 'test-project',
         'account': 'tester@example.com',
-        'profile': 'tiny-gguf-cpu',
+        'profile': profile,
+        if (staged) 'android_staged_model': true,
         'bundle': directory.path,
         'bundle_sha256': sha256
             .convert(
@@ -991,10 +994,14 @@ void main() {
         expect(() => ddpPlan(id: 'qa-${'1' * 60}'), throwsFormatException);
       });
 
-      test('rejects staged models, which only Firebase Android carries', () {
-        final json = Map<String, dynamic>.from(ddpPlan().json)
+      test('carries staged models on Android only', () {
+        expect(ddpPlan(staged: true).androidStagedModel, true);
+        final ios = Map<String, dynamic>.from(ddpPlan(target: 'ddp-ios').json)
           ..['android_staged_model'] = true;
-        expect(() => RemotePlan(json), throwsFormatException);
+        expect(() => RemotePlan(ios), throwsFormatException);
+        final falsy = Map<String, dynamic>.from(ddpPlan().json)
+          ..['android_staged_model'] = false;
+        expect(() => RemotePlan(falsy), throwsFormatException);
       });
 
       test('budget must cover the reservation within a bounded window', () {
@@ -1292,6 +1299,86 @@ void main() {
             '--test-targets=class=com.example.llamadart_chat_example.MainActivityTest',
             '--paths-to-pull=$androidValidationDirectory',
           ]),
+        );
+      });
+
+      test('a staged Android plan uploads and pushes the locked payload', () async {
+        final staged = Directory(p.join(scratch.path, 'staged-bundle'))
+          ..createSync();
+        const bytes = [1, 3, 5, 7];
+        final profile =
+            jsonDecode(
+                  File(
+                    'packages/llamadart_validation/assets/profiles/gemma4-gguf-cpu.json',
+                  ).readAsStringSync(),
+                )
+                as Map<String, dynamic>;
+        final lock = (profile['model'] as Map<String, dynamic>)
+          ..['bytes'] = bytes.length
+          ..['sha256'] = sha256.convert(bytes).toString();
+        File(
+          p.join(staged.path, 'profile.json'),
+        ).writeAsStringSync(jsonEncode(profile));
+        File(p.join(staged.path, 'app.apk')).writeAsStringSync('app');
+        File(p.join(staged.path, 'test.apk')).writeAsStringSync('test');
+        File(p.join(staged.path, 'staged-model.gguf')).writeAsBytesSync(bytes);
+        await writeBundleManifest(staged, {
+          'target': 'android',
+          'profile': 'gemma4-gguf-cpu',
+          'source_dirty': false,
+          'android_staged_model': true,
+        });
+        final selected = ddpPlan(
+          bundleDirectory: staged,
+          profile: 'gemma4-gguf-cpu',
+          staged: true,
+          settings: {'test_timeout_minutes': 25},
+        );
+        requireRemoteBundleTarget(selected, await verifyBundle(staged));
+        final fake = _DdpFake(scratch);
+        await fake.ddp().preflight(selected);
+        await fake.ddp().start(selected, (_) {});
+        final upload = fake.calls.singleWhere(
+          (call) => call.take(2).join(' ') == 'storage cp',
+        );
+        expect(
+          upload.map((arg) => p.basename(arg)),
+          containsAll(['app.apk', 'test.apk', 'staged-model.gguf']),
+        );
+        final submit = fake.calls.singleWhere(
+          (call) => call.contains('submit'),
+        );
+        expect(
+          submit,
+          containsAll([
+            'instrumentation',
+            '--instrumentation-timeout=25m',
+            '--other-files-to-push=gs://ddp-qa-ddp/inputs/staged-model.gguf=/data/local/tmp/llamadart-validation-model.gguf',
+            '--additional-test-options=validationStageModelName=${lock['filename']},validationStageModelSha256=${lock['sha256']},validationStageModelBytes=${bytes.length}',
+          ]),
+        );
+        expect(
+          fake.calls
+              .singleWhere((call) => call.contains('submit'))
+              .any((arg) => arg.startsWith('--other-files=')),
+          false,
+        );
+      });
+
+      test('an unstaged Android plan pushes no model', () async {
+        final fake = _DdpFake(scratch);
+        await fake.ddp().preflight(ddpPlan());
+        await fake.ddp().start(ddpPlan(), (_) {});
+        final submit = fake.calls.singleWhere(
+          (call) => call.contains('submit'),
+        );
+        expect(
+          submit.where(
+            (arg) =>
+                arg.startsWith('--other-files-to-push') ||
+                arg.startsWith('--additional-test-options'),
+          ),
+          isEmpty,
         );
       });
 
@@ -2817,9 +2904,21 @@ void main() {
         Map<String, dynamic> bound, {
         bool staged = false,
         String? preparationSource,
+        bool ddp = false,
       }) => assessCollectedRun(
         Directory.current.path,
-        RemotePlan({...plan().json, if (staged) 'android_staged_model': true}),
+        RemotePlan({
+          ...plan().json,
+          if (ddp) ...{
+            'target': 'ddp-android',
+            'settings': {
+              'device': 'caiman-35',
+              'test_timeout_minutes': 10,
+              'usd_per_minute': 0.083,
+            },
+          },
+          if (staged) 'android_staged_model': true,
+        }),
         run,
         execute:
             (executable, arguments, {directory, timeout, environment}) async {
@@ -2846,6 +2945,17 @@ void main() {
       expect(
         await assess(
           identity,
+          staged: true,
+          preparationSource: 'android_staged',
+        ),
+        true,
+      );
+      expect(await assess(identity, ddp: true), true);
+      expect(await assess(identity, ddp: true, staged: true), false);
+      expect(
+        await assess(
+          identity,
+          ddp: true,
           staged: true,
           preparationSource: 'android_staged',
         ),

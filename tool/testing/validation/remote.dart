@@ -11,9 +11,6 @@ import 'image_profile.dart';
 import 'npu.dart';
 import 'process.dart';
 
-const _androidStagedModelDevicePath =
-    '/data/local/tmp/llamadart-validation-model.litertlm';
-
 Object? _freeze(Object? value) => value is Map
     ? Map<String, dynamic>.unmodifiable(
         value.map((key, item) => MapEntry(key as String, _freeze(item))),
@@ -114,9 +111,10 @@ class RemotePlan {
       throw const FormatException('Explicit account email required');
     }
     if (json.containsKey('android_staged_model') &&
-        (!androidStagedModel || target != 'firebase-android')) {
+        (!androidStagedModel ||
+            (target != 'firebase-android' && target != 'ddp-android'))) {
       throw const FormatException(
-        'Staged model plans require Firebase Android',
+        'Staged model plans require Firebase or DDP Android',
       );
     }
     if (!p.isAbsolute(bundle) ||
@@ -1268,6 +1266,9 @@ class GcloudProvider implements RemoteProvider {
     final stagedModel = plan.androidStagedModel
         ? profile['model'] as Map
         : null;
+    final stagedPayload = stagedModel == null
+        ? null
+        : androidStagedModelPayloadFor(stagedModel);
     final args = [
       'firebase',
       'test',
@@ -1290,7 +1291,7 @@ class GcloudProvider implements RemoteProvider {
         '--no-use-orchestrator',
       ],
       if (stagedModel != null) ...[
-        '--other-files=$_androidStagedModelDevicePath=$androidStagedModelPayload',
+        '--other-files=${androidStagedModelDevicePath(stagedPayload!)}=$stagedPayload',
         '--environment-variables=validationStageModelName=${stagedModel['filename']},'
             'validationStageModelSha256=${stagedModel['sha256']},'
             'validationStageModelBytes=${stagedModel['bytes']}',
@@ -1888,13 +1889,22 @@ class DdpProvider implements RemoteProvider {
     if (owned == null) throw StateError('DDP bucket is missing after creation');
     _ownedBucket(plan, owned);
     record({'bucket_confirmed': true});
-    final inputs = ios ? ['tests.zip'] : ['app.apk', 'test.apk'];
+    final stagedModel = plan.androidStagedModel
+        ? profile['model'] as Map
+        : null;
+    final stagedPayload = stagedModel == null
+        ? null
+        : androidStagedModelPayloadFor(stagedModel);
+    final inputs = [
+      ...ios ? ['tests.zip'] : ['app.apk', 'test.apk'],
+      ?stagedPayload,
+    ];
     final upload = await command(plan, [
       'storage',
       'cp',
       for (final input in inputs) p.join(plan.bundle, input),
       'gs://$bucket/inputs/',
-    ], timeout: const Duration(minutes: 15));
+    ], timeout: Duration(minutes: stagedModel == null ? 15 : 30));
     if (upload.code != 0) throw StateError('DDP input upload failed');
     final minutes = plan.testTimeoutMinutes;
     final labels =
@@ -1918,6 +1928,13 @@ class DdpProvider implements RemoteProvider {
         '--test-targets=class=$_androidTest.MainActivityTest',
         '--test-runner-class=androidx.test.runner.AndroidJUnitRunner',
         '--instrumentation-timeout=${minutes}m',
+        if (stagedModel != null) ...[
+          '--other-files-to-push=gs://$bucket/inputs/$stagedPayload='
+              '${androidStagedModelDevicePath(stagedPayload!)}',
+          '--additional-test-options=validationStageModelName=${stagedModel['filename']},'
+              'validationStageModelSha256=${stagedModel['sha256']},'
+              'validationStageModelBytes=${stagedModel['bytes']}',
+        ],
         '--paths-to-pull=${isImageGenerationProfile(profile) ? androidImageProfileDirectory(profile) : androidValidationDirectory}',
       ],
     ]);
