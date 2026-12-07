@@ -238,13 +238,19 @@ void main() {
       );
     });
 
-    test('ordinary tools under ToolChoice.none keep the default template', () {
+    test('a variant of another format keeps the default template', () {
       final rendered = ChatTemplateEngine.render(
         templateSource: defaultTemplate,
         messages: const [
           LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
         ],
-        metadata: variantMetadata,
+        metadata: {
+          'tokenizer.ggml.bos_token': variant['bos_token'] as String,
+          'tokenizer.chat_template.tool_use': File(
+            'test/fixtures/llama_cpp_templates/'
+            'NousResearch-Hermes-2-Pro-Llama-3-8B-tool_use.jinja',
+          ).readAsStringSync(),
+        },
         tools: const [
           ToolDefinition(name: 'buy', description: 'Buy', parameters: []),
         ],

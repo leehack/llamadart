@@ -54,7 +54,8 @@ tested set, not a general guarantee.
 Dart refuses a `ToolDefinition.fromJsonSchema` tool on LFM3 at render under
 `ToolChoice.auto` and `required`: the Qwen XML format does not qualify canonical
 JSON Schema tools. Under `ToolChoice.none` a tool the factory accepts renders
-with its declaration left out of the prompt and no grammar. The factory
+in the prompt as llama-server renders it, with no grammar
+([qwen_xml_none_tools_upstream.md](qwen_xml_none_tools_upstream.md)). The factory
 rejects five shapes (`$defs`, `pattern`, numeric bounds, `oneOf`, `allOf`)
 under every choice. The refusal is intentional and tested in
 `lfm3_template_upstream_test.dart`.

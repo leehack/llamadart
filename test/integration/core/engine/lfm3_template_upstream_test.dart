@@ -396,39 +396,6 @@ void main() {
       });
     }
 
-    final factoryValidAutoRows = rows.where(
-      (row) =>
-          (row['name'] as String).endsWith('-auto') &&
-          !factoryKeywords.keys.any(
-            (key) => (row['name'] as String).startsWith(key),
-          ),
-    );
-
-    test('ToolChoice.none renders every factory-valid shape', () {
-      expect(factoryValidAutoRows, hasLength(10));
-      final withoutTools = ChatTemplateEngine.render(
-        templateSource: source,
-        messages: const [user],
-        metadata: metadata,
-        toolChoice: ToolChoice.none,
-        enableThinking: false,
-      );
-      for (final row in factoryValidAutoRows) {
-        final name = row['name'] as String;
-        final rendered = ChatTemplateEngine.render(
-          templateSource: source,
-          messages: const [user],
-          metadata: metadata,
-          tools: [schemaTool(row)],
-          toolChoice: ToolChoice.none,
-          enableThinking: false,
-        );
-        expect(rendered.grammar, isNull, reason: name);
-        expect(rendered.format, ChatFormat.qwen3CoderXml.index, reason: name);
-        expect(rendered.prompt, withoutTools.prompt, reason: name);
-      }
-    });
-
     for (final row in rows.where(
       (row) => (row['name'] as String).startsWith('s01-'),
     )) {
