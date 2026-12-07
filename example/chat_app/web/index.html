@@ -505,6 +505,12 @@
       window.__llamadartBridgeWasmUrlSt ??= singleThreadAsset('llama_webgpu_core_st.wasm');
       window.__llamadartBridgeCoreModuleUrlMem64St ??= singleThreadAsset('llama_webgpu_core_mem64_st.js');
       window.__llamadartBridgeWasmUrlMem64St ??= singleThreadAsset('llama_webgpu_core_mem64_st.wasm');
+      // Present only in a build made with `scripts/build_chat_app_web.sh
+      // --image`; otherwise the image screen reports the assets as missing.
+      window.__llamadartImageBridgeModuleUrl ??= singleThreadAsset('llama_webgpu_image_bridge.js');
+      window.__llamadartImageBridgeWorkerUrl ??= singleThreadAsset('llama_webgpu_image_bridge_worker.js');
+      window.__llamadartImageBridgeCoreModuleUrl ??= singleThreadAsset('sd_webgpu_core.js');
+      window.__llamadartImageBridgeWasmUrl ??= singleThreadAsset('sd_webgpu_core.wasm');
       window.__llamadartBridgeWorkerUrl = workerModuleUrl;
       window.__llamadartBridgePreferMemory64 = preferMemory64;
       window.__llamadartBridgeWorkerFallbackReason = null;

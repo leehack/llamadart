@@ -180,6 +180,7 @@ Pick targeted rows based on the touched surface:
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (needs a WebGPU adapter and the SDXS GGUF) |
+| Chat-app or Studio Web image screen, or `build_chat_app_web.sh --image` | `chat-app-web-image-generation` (needs a WebGPU adapter and the SDXS GGUF; never part of the required `Web Chat Contract` job) |
 | Complete image checkpoint formats or explicit role transport | `image-container-formats` (local hashed inputs and independent CPU references) |
 | `stable_diffusion` runtime pin, image worker native calls, progress polling, exit or isolate shutdown | `image-exit-teardown`, `image-generation-smoke` |
 | Chat-app image screen or image model downloads | `chat-app-image-generation-smoke` |
@@ -1745,6 +1746,24 @@ checks:
 Hosted CI runners have no hardware WebGPU adapter, so only the model-free Chrome
 unit tests run there. The result covers Chromium on Apple silicon; other
 browsers and GPUs are unqualified.
+
+## Chat app Web image generation
+
+Needs the same Apple-silicon Chromium, Playwright and SDXS GGUF as
+[Web image generation](#web-image-generation). Run
+`dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-image-generation --model-path /path/to/sdxs-512-tinySDdistilled_Q8_0.gguf --dry-run`
+first, then omit `--dry-run`.
+
+The scenario builds the chat app with `scripts/build_chat_app_web.sh --image`
+(the only build that vendors the image assets: about 47 MB from the npm
+package, verified against `sha256sums.txt`), serves it cross-origin isolated
+and drives the image screen in Chromium. `--model-path` is served in place of
+the profile's Hugging Face URL. It checks that the tile offers **Downloads on
+first use** without install or delete buttons, that **Generate** produces
+`Seed N · 512×512 · … s · SDXS-512`, that a second image generates, and that
+the SDXS file is requested once. The default build, the CI artifact and the
+required `Web Chat Contract` job never run it and never fetch image assets or
+models.
 
 ## Web JS-backed model staging
 

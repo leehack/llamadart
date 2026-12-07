@@ -549,22 +549,25 @@ List<LocalE2eCommandStep> _webSpeechToTextSteps(
 bool _isWebDriverBrowser(String? browser) =>
     browser == 'safari' || browser == 'firefox';
 
-LocalE2eCommandStep _prepareChatAppWebBuild(LocalE2eRunContext context) =>
-    LocalE2eCommandStep(
-      workingDirectory: context.projectRoot,
-      executable: 'bash',
-      arguments: [
-        context.skipBuild
-            ? 'scripts/validate_chat_app_web_build.sh'
-            : 'scripts/build_chat_app_web.sh',
-      ],
-      environment: context.skipBuild
-          ? const {}
-          : const {'CHAT_APP_BASE_HREF': '/example/chat_app/build/web/'},
-      description: context.skipBuild
-          ? 'Validate existing Flutter web chat app build'
-          : 'Build and validate Flutter web chat app',
-    );
+LocalE2eCommandStep _prepareChatAppWebBuild(
+  LocalE2eRunContext context, {
+  bool image = false,
+}) => LocalE2eCommandStep(
+  workingDirectory: context.projectRoot,
+  executable: 'bash',
+  arguments: [
+    context.skipBuild
+        ? 'scripts/validate_chat_app_web_build.sh'
+        : 'scripts/build_chat_app_web.sh',
+    if (image) '--image',
+  ],
+  environment: context.skipBuild
+      ? const {}
+      : const {'CHAT_APP_BASE_HREF': '/example/chat_app/build/web/'},
+  description: context.skipBuild
+      ? 'Validate existing Flutter web chat app build'
+      : 'Build and validate Flutter web chat app',
+);
 
 /// Scenarios that run the Qwen3-ASR Web speech smoke and need its fixture and
 /// transcript.
@@ -3666,6 +3669,48 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       },
     ),
     LocalE2eScenario(
+      name: 'chat-app-web-image-generation',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Build chat_app web with the opt-in image assets (--image), open '
+          'its image screen on WebGPU in a cross-origin isolated Chromium '
+          'page and generate SDXS images; --model-path serves the SDXS GGUF '
+          'in place of its Hugging Face URL and needs a WebGPU adapter.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        _prepareChatAppWebBuild(context, image: true),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'tool/testing/serve_static_with_headers.dart',
+            '--directory',
+            '.',
+            '--port',
+            '${context.port}',
+            '--coep',
+            'require-corp',
+            '--cors-origin',
+            '*',
+          ],
+          description: 'Serve repo root with COOP/COEP headers',
+          background: true,
+          waitForPort: context.port,
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: context.python,
+          arguments: [
+            'tool/testing/playwright_chat_app_image_generation.py',
+            context.webBuildUrl,
+            '--model-path',
+            context.modelPath!,
+          ],
+          description: 'Generate SDXS images through the chat app image screen',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'chat-app-web-mock-smoke',
       group: LocalE2eScenarioGroup.webSmoke,
       description:
@@ -4381,6 +4426,7 @@ Future<LocalE2eResult> runLocalE2e(
   if ((scenario.name == 'image-generation-smoke' ||
           scenario.name == 'image-seamless-textures' ||
           scenario.name == 'web-image-generation' ||
+          scenario.name == 'chat-app-web-image-generation' ||
           scenario.name == 'image-editing') &&
       parsed.modelPath == null) {
     return LocalE2eResult(

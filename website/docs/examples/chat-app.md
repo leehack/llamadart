@@ -89,8 +89,17 @@ screen on the opt-in `stable_diffusion` runtime, which the app bundles. It
 downloads SDXS-512 (683 MB) or SD-Turbo with TAESD (2.0 GB), then generates
 at 256 or 512 px with phase progress, cancellation, a reusable seed and PNG
 save. A model that does not fit in memory shows the engine's refusal, with an
-offer to unload the chat model. The web and targets without the runtime show
-why generation is unavailable. See [Image generation](../guides/image-generation),
+offer to unload the chat model. Targets without the runtime show why generation
+is unavailable.
+
+On the web the screen needs a build with the opt-in image assets,
+`./scripts/build_chat_app_web.sh --image` (about 47 MB more than the default
+build, from the `llama-web-bridge` npm package), served with cross-origin
+isolation, and a Chromium with WebGPU `shader-f16`. The browser downloads each
+model into its own storage on the first **Generate**, with a progress bar and
+**Cancel**, and reuses it afterwards, so the models have no download or delete
+buttons there. The default build and the hosted app do not vendor the image
+assets, so the screen shows why generation is unavailable. See [Image generation](../guides/image-generation),
 and the [model licenses](./basic-app#model-licenses).
 
 ## Test
@@ -103,6 +112,10 @@ flutter test --platform chrome test/audio_recording_service_web_test.dart \
   test/image_generation_screen_test.dart test/unit_test.dart \
   test/conversation_state_service_test.dart
 ```
+
+On a Mac with a WebGPU adapter and the SDXS GGUF,
+`dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-image-generation --model-path <sdxs.gguf>`
+builds the app with `--image` and generates through the screen.
 
 `test_vm/` holds VM-only tests that cannot compile for the Web, so a Chrome
 run covers `test/` only. The second command covers Web-only paths.

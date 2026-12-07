@@ -330,7 +330,9 @@ class _ImageGenerationScreenState extends State<ImageGenerationScreen> {
     final children = <Widget>[];
     if (_provider.isBusy) {
       final progress = _provider.progress;
-      final value = progress == null || progress.steps <= 0
+      final value = _provider.stage == ImageGenerationStage.loadingModel
+          ? _provider.loadProgress
+          : progress == null || progress.steps <= 0
           ? null
           : (progress.step / progress.steps).clamp(0.0, 1.0);
       children.add(
@@ -410,7 +412,11 @@ class _ImageGenerationScreenState extends State<ImageGenerationScreen> {
 
   String _progressLabel() {
     if (_provider.stage == ImageGenerationStage.loadingModel) {
-      return 'Loading ${_provider.selectedProfile.name}…';
+      final name = _provider.selectedProfile.name;
+      return switch (_provider.loadProgress) {
+        final fraction? => 'Downloading $name · ${(fraction * 100).round()}%',
+        null => 'Loading $name…',
+      };
     }
     final progress = _provider.progress;
     if (progress == null) {
@@ -533,7 +539,10 @@ class _ImageModelTile extends StatelessWidget {
                           [
                             profile.sizeLabel,
                             if (profile.isRecommended) 'Recommended',
-                            if (installed) 'Installed',
+                            if (provider.fetchesDuringLoad)
+                              'Downloads on first use'
+                            else if (installed)
+                              'Installed',
                           ].join(' · '),
                           style: textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
@@ -549,6 +558,8 @@ class _ImageModelTile extends StatelessWidget {
                       onPressed: provider.cancelInstall,
                       icon: const Icon(Icons.close_rounded),
                     )
+                  else if (installed && provider.fetchesDuringLoad)
+                    const SizedBox.shrink()
                   else if (installed)
                     IconButton(
                       key: ValueKey<String>('delete_${profile.id}'),

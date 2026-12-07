@@ -17,6 +17,9 @@ class IoImageModelService implements ImageModelService {
   bool get isSupported => true;
 
   @override
+  bool get fetchesDuringLoad => false;
+
+  @override
   Future<InstalledImageModel?> resolve(ImageModelProfile profile) async {
     final modelsDir = await _modelService.getModelsDirectory();
     for (final source in profile.sources) {

@@ -331,9 +331,20 @@ layouts) opens a separate screen for the experimental `ImageGenerationEngine`
   model** so the next attempt has its memory. Windows reports no memory
   figure, and macOS compares with physical memory, so there a loaded chat
   model is not counted.
+- Web: build with `./scripts/build_chat_app_web.sh --image`, which also vendors
+  the image bridge assets (about 47 MB, verified against the pinned
+  `sha256sums.txt`; only the npm route serves them). Serve the build with
+  cross-origin isolation in a Chromium with WebGPU `shader-f16`. The browser
+  downloads the Hugging Face files into its own storage on the first
+  **Generate** (with a download percentage and **Cancel**), so the tiles show
+  "Downloads on first use" and have no download or delete buttons. A build
+  without `--image`, including the default build and the CI artifact, shows
+  the missing-assets reason. Local check:
+  `dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-image-generation --model-path <sdxs.gguf>`.
 - Support: Android arm64 (CPU), iOS 16.4+ and macOS (Metal), Linux and
-  Windows x64 (Vulkan build). The screen shows the runtime's reason instead of
-  the controls on the web, on targets without a `stable_diffusion` build, on
+  Windows x64 (Vulkan build), and the web as above. The screen shows the
+  runtime's reason instead of
+  the controls on a web page without the image assets, on targets without a `stable_diffusion` build, on
   CPUs without the required instructions, and when a library the runtime
   needs is missing, such as the Vulkan loader on Linux or Windows. The
   Windows bundle includes the required Visual C++ runtime DLLs.
