@@ -56,4 +56,103 @@ void main() {
       );
     }
   });
+
+  group('catalog 28 Web pack profiles', () {
+    const litertRevision = 'e6687177e00897731e7716267eebd4eba0dde7c2';
+    const vlRevision = 'ea6a11058182570be6436b9a2e4ee7f7b49f908d';
+    Map<String, dynamic> lock(
+      String revision,
+      String filename,
+      String sha256,
+      int bytes, {
+      String host = 'https://huggingface.co/locked',
+    }) => {
+      'filename': filename,
+      'revision': revision,
+      'sha256': sha256,
+      'bytes': bytes,
+      'url': '$host/resolve/$revision/$filename',
+    };
+    Map<String, dynamic> litert(String backend, {String? host}) => {
+      'schema_version': 1,
+      'id': 'chat-litert-$backend',
+      'runtime': 'litert',
+      'backend': backend,
+      'model': {
+        ...lock(
+          litertRevision,
+          'Qwen3-0.6B.litertlm',
+          'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108',
+          613722264,
+          host: host ?? 'https://huggingface.co/locked',
+        ),
+        'kind': 'chat',
+      },
+      if (backend == 'web_cpu') ...{
+        'selection': 'focused',
+        'focus_features': ['history', 'tools'],
+        'enable_thinking': true,
+      },
+    };
+    Map<String, dynamic> vision(String backend, {String? host}) => {
+      'schema_version': 1,
+      'id': 'qwen3vl-gguf-$backend',
+      'runtime': 'gguf',
+      'backend': backend,
+      'model': {
+        ...lock(
+          vlRevision,
+          'Qwen3-VL-2B-Instruct-Q8_0.gguf',
+          'b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39',
+          1834427296,
+          host: host ?? 'https://huggingface.co/locked',
+        ),
+        'kind': 'chat',
+      },
+      'projector': lock(
+        vlRevision,
+        'mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf',
+        '69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b',
+        445053056,
+        host: host ?? 'https://huggingface.co/locked',
+      ),
+      'selection': 'focused',
+      'focus_features': ['tool_result_media'],
+      'context_size': 4096,
+    };
+
+    test('native LiteRT-LM and native media profiles stay refused', () async {
+      await expectLater(
+        createValidationHost().prepare(
+          ValidationProfile.fromJson(litert('cpu')),
+        ),
+        throwsA(isA<UnsupportedError>()),
+      );
+      await expectLater(
+        createValidationHost().prepare(
+          ValidationProfile.fromJson(vision('cpu')),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+    });
+
+    for (final (label, json) in [
+      ('LiteRT-LM Web CPU', litert('web_cpu', host: 'https://127.0.0.1:1')),
+      ('WebGPU media', vision('webgpu', host: 'https://127.0.0.1:1')),
+    ]) {
+      test('$label reaches locked-download verification', () async {
+        Object? error;
+        try {
+          await createValidationHost().prepare(
+            ValidationProfile.fromJson(json),
+          );
+        } catch (caught) {
+          error = caught;
+        }
+        expect(error, isNotNull);
+        expect(error, isNot(isA<UnsupportedError>()));
+        expect(error, isNot(isA<LlamaUnsupportedException>()));
+      });
+    }
+  });
 }

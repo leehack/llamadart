@@ -23,8 +23,8 @@ Proposed later coverage is not an assertion that those rows now pass.
 
 The objective is a small, repeatable test of the **public llamadart package**,
 including native-library packaging, model routing and application lifecycle.
-Use free CI and the Mac for routine checks, and **Firebase as the primary
-physical Android/iOS test route**. The personal Pixel and iPad are optional
+Use free CI and the Mac for routine checks, and the **Developer Device Platform
+as the primary physical Android/iOS test route** (Firebase Test Lab is legacy). The personal Pixel and iPad are optional
 debugging devices, never prerequisites for mobile qualification. Include
 Qualcomm and Tensor LiteRT-LM NPU qualification in the next milestone. Keep the
 operating budget at **$0 out of pocket**, even after promotional GCP credit expires.
@@ -449,7 +449,16 @@ behavior; if it cannot be disabled or verified, label the cohort as warm-cache
 and do not compare it to uncached prefill. Native initialization may be lazy:
 `loadModel` return time and first inference readiness are separate measurements.
 
-## 8. Firebase device selection and free rotation
+## 8. Device selection, Developer Device Platform and Firebase rotation
+
+The Developer Device Platform (DDP) is the primary physical route; the
+`ddp-android` and `ddp-ios` targets of the remote runner reserve its
+per-minute rate (USD 0.083 for physical devices on 2026-12-05) times the
+timeout against a dated budget receipt and a fixed total for the window. See the
+runbook's [DDP section](cross_platform_validation.md#developer-device-platform-setup-submission-and-collection).
+Firebase Test Lab is legacy (shutdown 2027-09-30). The rotation below was
+written for it: pick the same devices on DDP by their `gcloud alpha device-run
+devices list` IDs, and read its free-quota arithmetic as Test Lab history.
 
 The live `gcloud firebase test ... models list` catalog on **2026-09-17** contained
 205 Android entries (196 physical, nine virtual) and six iOS models. Counts

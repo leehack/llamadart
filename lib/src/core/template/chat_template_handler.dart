@@ -54,6 +54,9 @@ abstract class ChatTemplateHandler {
   /// reads them as objects, and string content becomes a text part when it
   /// reads content only as parts, as llama.cpp does. A handler that builds
   /// typed parts itself passes `typedContent: false` to keep string content.
+  /// A handler whose template renders each typed text part itself passes
+  /// `typedTextParts: true`, and a message of several text parts keeps them
+  /// separate for a template that reads typed content.
   /// Inside [renderWithToolResultsAsUserTurns], tool results become user
   /// turns, with tool calls in `content` when [TemplateCaps] finds the
   /// template cannot render them. With
@@ -65,6 +68,7 @@ abstract class ChatTemplateHandler {
     String mediaMarker = mtmdMediaMarker,
     String? templateSource,
     bool typedContent = true,
+    bool typedTextParts = false,
     bool liteRtLmToolParts = false,
   }) {
     final caps = templateSource == null
@@ -84,6 +88,8 @@ abstract class ChatTemplateHandler {
             caps != null &&
             caps.supportsTypedContent &&
             !caps.supportsStringContent,
+        typedTextParts:
+            typedTextParts && caps != null && caps.supportsTypedContent,
         stringContentOnly:
             caps != null &&
             caps.supportsStringContent &&

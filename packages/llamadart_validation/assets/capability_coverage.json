@@ -51,8 +51,10 @@
         "C06.history"
       ],
       "profiles": [
-        "assets/profiles/chat-gguf-cpu.json"
-      ]
+        "assets/profiles/chat-gguf-cpu.json",
+        "assets/profiles/chat-litert-web-cpu.json"
+      ],
+      "notes": "Catalog 28 adds chat-litert-web-cpu: Qwen3-0.6B LiteRT-LM on the Web CPU runtime (@litert-lm/core@0.20.0) through LlamaBackend.withTextHistory(), run in Chrome by the Web validation host. Each load records the public capability report and the runtime metadata, and the importer pins them: LiteRT-LM web cpu, system-user-assistant-text-and-tools chat scope and supportsMultiTurnChat true, so a single-turn LlamaBackend() load fails the pack. C06.history must recall the code from the ordered system, user and assistant text. LiteRT-LM Web exposes no thinking control, so the profile keeps the model default and its prompts carry Qwen3's /no_think switch; C02, C03, C04, C08, C10 and B01 are outside its scope. Safari, Firefox, WebGPU LiteRT-LM, media and template parity are not covered; the litert-lm-web-text-history local runner still compares a pinned JS reference and preface-bypass controls. Mapping is not qualification of another browser, model or host."
     },
     {
       "id": "lifecycle",
@@ -159,9 +161,12 @@
       ],
       "profiles": [
         "assets/profiles/chat-gguf-cpu.json",
+        "assets/profiles/chat-litert-web-cpu.json",
         "assets/profiles/qwen3vl-gguf-cpu.json",
-        "assets/profiles/qwen3vl-gguf-metal.json"
-      ]
+        "assets/profiles/qwen3vl-gguf-metal.json",
+        "assets/profiles/qwen3vl-gguf-webgpu.json"
+      ],
+      "notes": "Catalog 28 adds two Chrome profiles. chat-litert-web-cpu runs C07.tools and C07.tools.auto_text on LiteRT-LM Web CPU: auto must return a parsed get_weather call answered from its tool result, none must answer in text, and required must end in LiteRT-LM Web's typed ToolChoice.required refusal, which the importer pins. qwen3vl-gguf-webgpu runs the GGUF core and M01.tool_result_image on Qwen3-VL-2B Q8_0 with its projector on the pinned WebGPU bridge; the host verifies and forwards the projector and the importer pins the loaded vision capabilities. The Web host keeps no native log, so qwen3vl-gguf-webgpu reports cannot verify WebGPU placement; chat-litert-web-cpu needs no placement proof. Mapping is not qualification of another browser, model or host."
     },
     {
       "id": "unicode",
@@ -801,11 +806,8 @@
         "capability:LlamaEngineCapabilities.supportsMultiTurnChat",
         "matrix:Multi-turn ChatSession"
       ],
-      "exemption": {
-        "issue": "https://github.com/leehack/llamadart/issues/1196",
-        "reason": "The existing C06.history pack covers native GGUF profiles, not the LiteRT-LM Web preface path that carries history and system prompts (and the tool turns of litert-web-tool-calling-profile). Production-path Chrome tests cover ordered text, old/missing APIs, typed rejection and reset/cancellation isolation; the maintained litert-lm-web-text-history local runner compares a pinned JS reference and preface-bypass controls on an identified browser/model. No versioned Web validation profile exists yet (#1196); media/template parity stays out of scope. No model qualification is inferred from these inventory bindings.",
-        "id": "litert-web-text-history-profile"
-      }
+      "pack": "history",
+      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.20.0); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests still cover old or missing runtime APIs, typed rejection and reset/cancellation isolation, and the litert-lm-web-text-history local runner compares a pinned JS reference. Media and template parity stay out of scope."
     },
     {
       "surfaces": [
@@ -872,11 +874,8 @@
       "surfaces": [
         "matrix:Tool calling"
       ],
-      "exemption": {
-        "issue": "https://github.com/leehack/llamadart/issues/1196",
-        "reason": "The row's native and WebGPU columns are the tools pack's routes (bound through capability:supportsToolCalling); its LiteRT-LM Web column has no versioned Web validation profile. That column (manual tool calling, #1790) is covered by production-path Chrome tests of the preface.tools probe, declaration/call/result wire shapes, runtime tool_calls carried beside text in either order, typed refusals and cancel/reset, and by the maintained litert-lm-web-tool-calling local runner, which compares a pinned @litert-lm/core@0.20.0 reference and a no-tools control on an identified browser/model. Automatic loops and truncation are covered by the automatic-tool-loops exemption (#919). No model qualification is inferred.",
-        "id": "litert-web-tool-calling-profile"
-      }
+      "pack": "tools",
+      "notes": "The tools pack binds the LiteRT-LM Web column through chat-litert-web-cpu (manual calls, results and the typed ToolChoice.required refusal, #1790); the coverage check fails when the tools pack lists no web_cpu profile. The litert-lm-web-tool-calling local runner still compares a pinned @litert-lm/core@0.20.0 reference and a no-tools control. Automatic loops and truncation stay in the automatic-tool-loops exemption (#919)."
     },
     {
       "surfaces": [
@@ -889,11 +888,8 @@
       "surfaces": [
         "matrix:Tool-result media"
       ],
-      "exemption": {
-        "id": "web-tool-result-image-profile",
-        "issue": "https://github.com/leehack/llamadart/issues/1196",
-        "reason": "The tools pack case M01.tool_result_image covers native GGUF on CPU and Metal. Web has no versioned validation profile. Production-route Chrome tests cover byte order, marker placement, media limits and typed refusals. The web-tool-result-image local scenario checks pinned Qwen3-VL red/blue history and handler loops, execution placement and refusal on older bridge assets. This mapping does not establish qualification."
-      }
+      "pack": "tools",
+      "notes": "The tools pack binds native CPU and Metal through qwen3vl-gguf-cpu and qwen3vl-gguf-metal and Web through qwen3vl-gguf-webgpu (M01.tool_result_image in Chrome on the pinned WebGPU bridge); the coverage check fails when the tools pack lists no WebGPU projector profile. The web-tool-result-image local scenario still checks handler loops, direct and worker routes, wasm32 and memory64 and refusal on older bridge assets. Web tool-result audio, Qwen XML and Gemma 4 Web tool results are not covered."
     },
     {
       "surfaces": [

@@ -44,6 +44,22 @@ llama-server returned the prompts without the template's leading `bos_token`.
 SmolVLM is the template that reads content only as a part list; the others
 read strings too.
 
+Cases with `"upstream_commit": "1579b0254"` (`v1.1.1`, a macOS arm64 CPU
+build) were captured with the same arguments and models for the seven
+templates whose `supports_typed_content` llamadart changed to `true` with
+[#2846](https://github.com/leehack/llamadart/issues/2846): `LFM3.jinja`, the
+two LFM2.5 templates, the two Ministral 3 Reasoning templates and the two
+Inkling templates. llama-server reports string and typed content for all
+seven. These captures are left out:
+
+- The Inkling `audio_then_text` and `text_then_audio` conversations: the
+  server renders them, and the Inkling handler throws
+  `LlamaUnsupportedException` because Inkling takes still images only.
+- The Inkling `literal_marker_in_user_text` conversation: llama.cpp's
+  `inkling_split_media` splits a quoted `<__media__>` into its own message
+  block, though the server's marker is random, and the Inkling handler
+  keeps it as text.
+
 The templates under `test/fixtures/media_templates/` are the
 `tokenizer.chat_template` of:
 

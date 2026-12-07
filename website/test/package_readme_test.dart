@@ -28,6 +28,26 @@ const _readmes = <String, ({int bytes, List<String> sections})>{
     bytes: 8 * 1024,
     sections: ['Runnable examples', 'More', 'License'],
   ),
+  '../packages/llamadart_llama_cpp_flutter/README.md': (
+    bytes: 4 * 1024,
+    sections: [
+      'When to use it',
+      'Install',
+      'Requirements and limits',
+      'Apple privacy manifest',
+      'Fresh macOS builds',
+    ],
+  ),
+  '../packages/llamadart_litert_lm_flutter/README.md': (
+    bytes: 8 * 1024,
+    sections: [
+      'When to use it',
+      'Install',
+      'Requirements and limits',
+      'Apple privacy manifest',
+      'Fresh macOS builds',
+    ],
+  ),
   '../packages/llamadart_stable_diffusion_flutter/README.md': (
     bytes: 6 * 1024,
     sections: [

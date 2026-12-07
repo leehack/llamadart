@@ -64,6 +64,30 @@ continues the turn without a new user message. `completeWithTools(parts)`
 does the same for multimodal parts, and `completeWithTools(const [])`
 continues the current turn.
 
+One round of the loop, as `sendWithTools` runs it:
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant Session as ChatSession
+    participant Model as Engine and model
+    participant Handler as Tool handlers
+
+    App->>Session: sendWithTools(prompt, tools)
+    loop Each round, up to maxRounds tool rounds
+        Session->>Model: create(history, tool definitions)
+        Model-->>Session: Reply with text or tool calls
+        alt No tool calls
+            Session-->>App: stopReason completed, with the answer
+        else Tool calls
+            Session->>Handler: Run the calls concurrently
+            Handler-->>Session: Results, or an error map
+            Session->>Session: Add one tool message per call
+        end
+    end
+    Note over Session,App: Any other stop returns stopReason and pendingToolCalls
+```
+
 - **No handler:** a call to a tool without a `handler` runs `onToolCall`.
   Without `onToolCall`, the loop stops before running any call of that reply,
   with `unhandledToolCalls`; `result.pendingToolCalls` lists them. Add a tool

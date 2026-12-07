@@ -19,6 +19,12 @@ const requalificationSection =
 const qualificationSource =
     'packages/llamadart_validation/lib/android_litert_qualification.dart';
 
+const runbook = 'packages/llamadart_validation/native/android_litert/README.md';
+
+/// Admitted so the fixed graph can run; move each to [recordedRuns] with its
+/// passing matrix in the PR that records it.
+const pendingRuntimes = {'v0.20.1'};
+
 Map<String, String> readRuntimeAliases() {
   final source = parseString(
     content: File(qualificationSource).readAsStringSync(),
@@ -99,11 +105,25 @@ void main() {
     ),
   ];
 
-  test('each admitted S24 runtime maps to exactly one recorded run', () {
-    expect(
-      recordedRuns.expand((record) => record.tags),
-      unorderedEquals(s24LiteRtRuntimeTags),
-    );
+  test('each admitted S24 runtime has one recorded run or a pending row', () {
+    final recorded = recordedRuns.expand((record) => record.tags).toList();
+    expect(recorded.toSet().intersection(pendingRuntimes), isEmpty);
+    expect([
+      ...recorded,
+      ...pendingRuntimes,
+    ], unorderedEquals(s24LiteRtRuntimeTags));
+  });
+
+  test('each pending S24 runtime is documented as NOT_RUN', () {
+    final readme = File(runbook).readAsStringSync();
+    for (final tag in pendingRuntimes) {
+      expect(
+        readme,
+        matches(RegExp('\\| `$tag` \\| NOT_RUN\\.')),
+        reason:
+            '$runbook must keep the $tag row NOT_RUN until a run is recorded.',
+      );
+    }
   });
 
   test('each Android rebuild alias maps to its recorded runtime', () {

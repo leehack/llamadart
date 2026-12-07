@@ -6,9 +6,13 @@ runtime pins. It does not replace the release matrix, qualify unrun platforms,
 or schedule paid work. The broader [validation plan](cross_platform_validation_plan.md)
 retains the later feature and device milestones.
 
-Firebase is the primary physical Android/iOS qualification route. The personal
+The Developer Device Platform (DDP, `gcloud alpha device-run`) is the primary
+physical Android/iOS qualification route, through the `ddp-android` and
+`ddp-ios` targets of the [remote runner](#developer-device-platform-setup-submission-and-collection).
+Firebase Test Lab is the legacy route: it is deprecated, shuts down on
+2027-09-30, and its iOS catalog is down to two models. The personal
 Pixel and iPad are optional debugging devices; the Mac remains the local build,
-iOS signing and desktop/browser test host. The next milestone includes Firebase
+iOS signing and desktop/browser test host. The earlier milestone included Firebase
 NPU qualification on Galaxy S24 (Qualcomm SM8650) and Pixel 10 (Tensor G5).
 The two SoC-specific model locks and offline input preflight are implemented.
 The Android builder now embeds verified model/vendor inputs, and the installed
@@ -197,8 +201,10 @@ untrusted producer's report.
 Full revisions and SHA256 values live in profile JSON. The instruction GGUF is
 [ggml-org's Q4_0 artifact](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/blob/8fea620810c4afa23dd6443f999a48574c1611a3/Qwen3.5-0.8B-Q4_0.gguf),
 so its results are a distinct cohort from the Q4_K_M candidate in the original plan.
-Native LiteRT files cannot qualify LiteRT Web; that requires a Web model bundle.
-The app reports this explicitly before downloading a native LiteRT fixture in Web.
+Native LiteRT profiles cannot qualify LiteRT Web; a Web profile must be locked
+for it, such as `chat-litert-web-cpu` (see
+[Catalog 28](#catalog-28-web-history-tool-and-tool-result-media-profiles)). The
+app reports this explicitly before downloading a native LiteRT fixture in Web.
 
 The Gemma CPU profile uses the same pinned model repository revision as the NPU
 profile, with a distinct CPU artifact hash and conversion. It aligns context
@@ -803,9 +809,60 @@ timeout. A dirty build with a 10-minute case timeout passed 13 cases with
 bridge reported `model_cache_store_failed`. There is no Gemma 4 WebGPU
 profile until its loads fit a case bound.
 
+## Developer Device Platform setup, submission and collection
+
+`ddp-android` and `ddp-ios` use the same `plan`, `run`, `status`, `collect`,
+`cleanup` and `reconcile` commands and the same run journal as the other
+targets. Copy `tool/testing/validation/ddp.example.json` to an ignored local
+path and fill the account, project, exact device ID from
+`gcloud alpha device-run devices list`, the timeout (1-30 minutes) and the
+per-minute rate. Only a physical automation device whose platform matches the
+target is accepted. Use the `android` bundle for `ddp-android` and the signed
+`ios` bundle for `ddp-ios`.
+
+```sh
+dart run tool/testing/validation.dart plan --target ddp-android --config .dart_tool/validation/ddp.json --bundle .dart_tool/validation/bundles/android --out .dart_tool/validation/plan.json
+dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
+```
+
+- **Budget.** The reservation is the per-minute rate times the timeout, rounded
+  up to a cent and recorded as `reserved_usd_cents`. The dated `budget`
+  receipt (checked within 15 minutes, a fixed window of at most 24 hours) must
+  cover it per run, and every earlier DDP reservation in the window counts
+  against `maximum_total_usd`. It is a gross-cost guard, not a billing
+  guarantee; the physical rate recorded on 2026-12-05 is USD 0.083 per minute.
+- **Resources.** Each run creates one private bucket named `ddp-<run-id>`
+  (uniform access, public access prevented, no soft delete, labelled
+  `llamadart-validation=<run-id>`), uploads the APKs or `tests.zip` to it, and
+  submits one asynchronous session with the same label, no flaky retries and
+  the Android journal directory (or, for images, its profile directory) pulled
+  from the device. Intent is journaled before each step and the session ID as
+  soon as it is known.
+- **Ownership.** Every status, collection and cleanup call re-reads the session
+  and requires the project, session name, run label, device and output bucket
+  to match, and cleanup requires the bucket label to match. A submission that
+  returns no session ID is `UNKNOWN`: it is never repeated, it blocks later
+  runs, and cleanup keeps the bucket until `reconcile --remote-id session-...`
+  proves the session the console shows for the run label.
+- **Collection.** `collect` needs a terminal session and copies
+  `automation/sessions/<id>/` into `remote-results/`, which must hold exactly
+  `job-000/execution-000/` (`logcat.txt`, `instrument.log`, the pulled
+  `validation/runs` directory or the XCTest output). The device log is read
+  only to bind a LiteRT GPU journal; the journal itself always comes from the
+  pulled files or the XCTest console.
+- **Cleanup.** A running session is cancelled first. The bucket is deleted only
+  after its results were collected (or the session was cancelled), and cleanup
+  is `VERIFIED` only when a bucket listing no longer shows it. Collect before
+  cleanup if either step failed.
+- **Verdict.** `remote-summary.json` is `qualified` only when the session
+  result is `PASSED`, the shared report validates the collected journal and
+  provenance, and cleanup is verified; the provider result alone never
+  qualifies a run. A staged model (`--model`) is not carried by DDP plans yet.
+
 ## Firebase setup, submission and collection
 
-The [device rotation and NPU cases](cross_platform_validation_plan.md#8-firebase-device-selection-and-free-rotation)
+Firebase Test Lab is the legacy physical route; prefer the DDP targets above.
+The [device rotation and NPU cases](cross_platform_validation_plan.md#8-device-selection-developer-device-platform-and-firebase-rotation)
 include S24, Tab P12, iPhone 16 Pro, iPhone SE 3, Pixel 10 and iPad 10. The planned
 initial selection is 16 CPU/GPU core executions, six NPU reference/public-Dart/CPU
 control executions and two targeted iPad GPU/lifecycle executions: **24 across
@@ -1140,6 +1197,16 @@ when applicable credit cannot be verified.
   (`libnvidia-gl-580-server`) also needs `libglvnd0 libgl1 libegl1 libglx0`.
   Without them `vulkaninfo` finds no NVIDIA device and llama.cpp silently runs
   on CPU.
+- Manual bootstrap used for the 2026-12-06 Linux L4 matrix (`g2-standard-4`,
+  `ubuntu-accelerator-2404-amd64-with-nvidia-580-v20261205`):
+  `apt-get install -y libgomp1 libglvnd0 libgl1 libegl1 libglx0 libnvidia-gl-580-server vulkan-tools`,
+  then install NVIDIA's `cuda-keyring` package for `ubuntu2404`
+  (`https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb`)
+  and `apt-get install -y cuda-cudart-12-6 libcublas-12-6; ldconfig`.
+  `libnvidia-gl-580-server` is not on the stock image: `vulkaninfo` lists only
+  `llvmpipe` without it.
+- Zones: `us-central1-a` and `-c` were out of L4 capacity on that date; `-b`
+  worked. `us-central1-f` has no `g2` shape.
 - Container link checks for the CUDA and HIP modules:
   `docker/validation/Dockerfile.cuda-linkcheck` and
   `docker/validation/Dockerfile.hip-linkcheck`.
@@ -1190,7 +1257,8 @@ operation. Reusing a run ID cannot submit twice. A missing creation/submission
 response is UNKNOWN, never permission to retry. If no remote ID was received,
 inspect the provider console using the exact project/run label, preserve the
 journal, and use `reconcile` before recovery; do not delete the journal to bypass
-the blocker. Reconciliation checks the Firebase project/matrix/run label, or the
+the blocker. Reconciliation checks the Firebase project/matrix/run label, the DDP
+session name, run label, device and output bucket, or the
 GCE numeric instance ID, zone, label and owned automatic boot disk. It cannot
 replace an established identity and does not erase the original failure. Then
 run `status`, `collect` and `cleanup`. Recovery commands never submit a replacement.
@@ -2301,8 +2369,9 @@ Catalog 7 selects `C08.cancel.restart` and `C08.overlap` for LiteRT profiles
 requested after a cancel waits for the cancelled run to end, and one requested
 during an uncancelled run throws `LlamaStateException`, on native and Web. Case
 versions, fixtures and predicates are unchanged. LiteRT journals from catalogs
-5 and 6 keep both cases omitted as `litert_restart_contract_undefined`. The Web
-host rejects native LiteRT fixtures, so no LiteRT Web profile runs them yet.
+5 and 6 keep both cases omitted as `litert_restart_contract_undefined`. No
+LiteRT Web profile runs them yet: the Web host rejects native LiteRT profiles,
+and `chat-litert-web-cpu` selects only history and tool cases.
 
 Local macOS arm64 (M4 Max) JIT runs on 2026-10-24 with Qwen3-0.6B, clean
 source and LiteRT-LM `0.18.1-2` (diagnostic, not qualification):
@@ -2890,6 +2959,50 @@ dart run tool/testing/validation.dart local --profile litert-gemma4-routing-cpu
 Use an isolated `TMPDIR` so the engines do not prune a shared LiteRT-LM cache.
 These local runs exercise the locked artifacts and CPU path. GPU, NPU, other
 bundles and non-macOS hosts require separate qualification.
+
+## Catalog 28: Web history, tool and tool-result media profiles
+
+Catalog 28 adds no case. It admits two focused Web profiles that run existing
+cases in the Chrome validation host; earlier catalogs reject both profiles and
+keep their fixtures, inventories and hashes. Every load case on these profiles
+records the engine's public capability report next to its diagnostics, and
+the importer compares both with pinned values: the backend name, the runtime
+metadata that names the route the loaded engine took, and the runtime, chat,
+tool and media capabilities.
+
+| Profile | Selected cases | Required observation |
+| --- | --- | --- |
+| `chat-litert-web-cpu` | `C01.load`, `C06.history`, `C07.tools`, `C07.tools.auto_text`, `C09.reload`, `C12.recovery` | Qwen3-0.6B LiteRT-LM on the Web CPU runtime (`@litert-lm/core@0.20.0`) loaded through `LlamaBackend.withTextHistory()`: backend `LiteRT-LM web cpu`, chat scope `system-user-assistant-text-and-tools`, structured chat, and `supportsMultiTurnChat` and `supportsToolCalling` true. `C06.history` recalls `cedar17` from the ordered system, user and assistant messages. `C07.tools` returns a parsed `get_weather` call for `auto`, answers `17` from its tool result, answers in text for `none`, and gets the typed refusal `LiteRT-LM Web @litert-lm/core@0.20.0 exposes neither ToolChoice.required enforcement nor a parallel tool-call switch.` for `required`. |
+| `qwen3vl-gguf-webgpu` | GGUF quick core and `M01.tool_result_image` | Qwen3-VL-2B Q8_0 with its Q8_0 projector on the pinned WebGPU bridge: backend `WebGPU, CPU`, `n_gpu_layers` 999, the locked model size, a loaded projector and vision, and `toolResultMedia` `image`. The Web host verifies the projector's SHA-256 and size and forwards its URL. `M01.tool_result_image` names the red and blue tool-result images. |
+
+LiteRT-LM Web rejects every thinking control and hides the reasoning it
+generates, so `chat-litert-web-cpu` keeps the model default
+(`enable_thinking: true`) and its `hello`, `history` and `tools` prompts end
+with Qwen3's `/no_think` switch; without it, the 32-token budget ends inside
+hidden reasoning with no visible answer. The runtime exposes no tokenizer or
+native token counters, so the profile omits `C02.unicode`
+(`litert_web_tokenize_unsupported`) and the raw, single-turn text, cancellation,
+limit and benchmark cases (`outside_litert_web_history_tools_scope`).
+`qwen3vl-gguf-webgpu` sets `engine_create_case_timeout_ms` to 180000: the
+bridge fetches both files again inside `C01.load`, which took about 70 s from
+a warm browser cache. The Web host keeps no native log, so
+`qwen3vl-gguf-webgpu` cannot verify WebGPU placement or qualify.
+`chat-litert-web-cpu` needs no placement proof, like the native CPU profiles; a
+clean bundle run that passes every case qualifies that profile in that browser
+only.
+
+```sh
+dart run tool/testing/validation.dart build --target web --profile chat-litert-web-cpu --out <new-directory>
+dart run tool/testing/validation.dart build --target web --profile qwen3vl-gguf-webgpu --out <new-directory>
+dart tool/testing/serve_static_with_headers.dart --directory <bundle> --port 7367
+```
+
+Open the served page in Chrome, select the profile, run the tests and use
+Export JSON. The page re-verifies the journal when the run ends. The console
+log carries `LLAMADART_VALIDATION` records up to 32 KiB, which excludes the
+manifest; the exported report carries the manifest and every case record.
+Safari, Firefox, LiteRT-LM WebGPU, Web tool-result audio and other models
+require separate qualification.
 
 ## Speech and image capability packs
 

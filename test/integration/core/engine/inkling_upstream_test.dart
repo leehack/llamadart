@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:llamadart/llamadart.dart';
@@ -97,6 +98,20 @@ void main() {
                     part == '@image' ? _image : LlamaTextContent(part),
                 ],
               ),
+            ],
+            metadata: const {},
+          );
+          expect(rendered.prompt, row['prompt']);
+        });
+      }
+
+      for (final row in record['typedText'] as List<dynamic>) {
+        test('matches upstream typed text parts ${row['case']}', () {
+          final rendered = ChatTemplateEngine.render(
+            templateSource: source,
+            messages: [
+              for (final message in row['messages'] as List<dynamic>)
+                _message(message as Map<String, dynamic>),
             ],
             metadata: const {},
           );
@@ -255,6 +270,41 @@ void main() {
       });
     });
   }
+}
+
+LlamaChatMessage _message(Map<String, dynamic> json) {
+  final role = LlamaChatRole.values.byName(json['role'] as String);
+  final content = json['content'];
+  final calls = json['tool_calls'] as List<dynamic>?;
+  if (role == LlamaChatRole.tool) {
+    return LlamaChatMessage.withContent(
+      role: role,
+      content: [
+        LlamaToolResultContent(
+          id: json['tool_call_id'] as String,
+          name: 'special_function',
+          result: content as String,
+        ),
+      ],
+    );
+  }
+  if (content is String && calls == null) {
+    return LlamaChatMessage.fromText(role: role, text: content);
+  }
+  return LlamaChatMessage.withContent(
+    role: role,
+    content: [
+      if (content is List<dynamic>)
+        for (final part in content) LlamaTextContent(part['text'] as String),
+      for (final call in calls ?? const <dynamic>[])
+        LlamaToolCallContent(
+          id: call['id'] as String,
+          name: call['function']['name'] as String,
+          arguments: jsonDecode(call['function']['arguments'] as String),
+          rawJson: call['function']['arguments'] as String,
+        ),
+    ],
+  );
 }
 
 List<Map<String, String?>> _calls(

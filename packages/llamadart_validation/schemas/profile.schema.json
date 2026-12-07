@@ -723,15 +723,31 @@
         ]
       },
       "then": {
-        "properties": {
-          "runtime": {
-            "const": "litert"
-          },
-          "backend": {
-            "enum": [
-              "cpu",
-              "gpu"
-            ]
+        "if": {
+          "properties": {
+            "runtime": {
+              "const": "litert"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "backend": {
+              "enum": [
+                "cpu",
+                "gpu"
+              ]
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "projector"
+          ],
+          "properties": {
+            "backend": {
+              "const": "webgpu"
+            }
           }
         }
       }
@@ -1160,6 +1176,130 @@
           },
           "execution_path": {
             "const": "public_api"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend": {
+            "const": "web_cpu"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "selection",
+          "focus_features",
+          "enable_thinking"
+        ],
+        "properties": {
+          "runtime": {
+            "const": "litert"
+          },
+          "selection": {
+            "const": "focused"
+          },
+          "enable_thinking": {
+            "const": true
+          },
+          "history_controls": {
+            "const": false
+          },
+          "focus_features": {
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "history",
+                "tools"
+              ]
+            }
+          },
+          "model": {
+            "properties": {
+              "kind": {
+                "const": "chat"
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "threads"
+              ]
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "execution_path"
+              ],
+              "properties": {
+                "execution_path": {
+                  "const": "native_c_api"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "projector"
+        ]
+      },
+      "then": {
+        "required": [
+          "focus_features"
+        ],
+        "properties": {
+          "runtime": {
+            "const": "gguf"
+          },
+          "backend": {
+            "enum": [
+              "cpu",
+              "metal",
+              "webgpu"
+            ]
+          },
+          "model": {
+            "properties": {
+              "kind": {
+                "const": "chat"
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "backend": {
+              "const": "webgpu"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "focus_features": {
+              "contains": {
+                "const": "tool_result_media"
+              }
+            }
+          },
+          "not": {
+            "properties": {
+              "focus_features": {
+                "contains": {
+                  "const": "multimodal_chat"
+                }
+              }
+            }
           }
         }
       }

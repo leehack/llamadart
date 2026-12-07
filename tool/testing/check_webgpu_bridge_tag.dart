@@ -1226,6 +1226,7 @@ const List<String> tagHistoryFiles = <String>[
   'packages/llamadart_validation/test/fixtures/windows_native_log/tiny.events.jsonl',
   'packages/llamadart_validation/test/fixtures/android_logcat/galaxys24-gemma4-litert-gpu.events.jsonl',
   'packages/llamadart_validation/test/fixtures/android_logcat/pixel9pro-gemma4-litert-gpu.events.jsonl',
+  'packages/llamadart_validation/test/fixtures/web_journals/chat_litert_web_cpu_browser.jsonl',
 ];
 
 /// Frozen documentation snapshots.
