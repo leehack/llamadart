@@ -19,7 +19,7 @@ feature. For which runtime supports which feature, see the
   nothing has been run on iOS 16.4. On a device, model load and generation have run only
   on an iPhone 16 Pro with iOS 18.3.2 (CPU and GPU); simulator evidence is
   iOS 26.4, CPU only. No other iOS version is device-verified
-  ([#514](https://github.com/leehack/llamadart/issues/514)).
+  ([#2882](https://github.com/leehack/llamadart/issues/2882)).
 - Flutter macOS LiteRT-LM needs `llamadart_litert_lm_flutter` to put the runtime
   in the app bundle. Without it, an unsandboxed app run on the build machine
   from the project loads the runtime from the hook cache, and a sandboxed (the

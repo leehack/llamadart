@@ -25,15 +25,16 @@ history qualification remains failed; Pixel 10 hardware execution is NOT_RUN.
 The quick diagnostic core is usable; the full platform/release suite is incomplete.
 Model-backed Mac, browser and Firebase runs have exposed actual product failures,
 and the reports retain failed assertions alongside useful timing and device evidence.
-Catalog 4 has 129 passing private harness tests at the reviewed pre-integration
-head `b13c545f`; fresh head/base checks remain required after merging main.
-Draft [PR #515](https://github.com/leehack/llamadart/pull/515) builds Linux x64,
-Windows x64 and macOS arm64 desktop bundles plus Android, Web and iOS inputs.
-Follow its current CI for exact-head results; build success and extracted CLI
-startup are not model execution or complete device qualification.
-Native GGUF Unicode corruption was fixed in merged
-[PR #516](https://github.com/leehack/llamadart/pull/516). Earlier failed journals
-remain historical evidence; reruns must identify the fixed source commit.
+Catalog 4 added the critical feature packs, and the 2026-12-07 desktop and
+Android runs recorded below ran at current pins. Merged
+[PR #515](https://github.com/leehack/llamadart/pull/515) builds Linux x64,
+Windows x64 and macOS arm64 desktop bundles plus Android, Web and iOS inputs;
+build success and extracted CLI startup are not model execution or complete
+device qualification. Native GGUF Unicode corruption was fixed in merged
+[PR #516](https://github.com/leehack/llamadart/pull/516). Earlier failed
+journals remain historical evidence; reruns must identify the fixed source
+commit. Remaining work is tracked per issue in the
+[validation plan](cross_platform_validation_plan.md#13-remaining-work).
 
 | Area | Current evidence | Remaining qualification |
 | --- | --- | --- |
@@ -2186,6 +2187,220 @@ gap. Two earlier probe sessions showed why the file is group-readable: a
 0600 capture was not pulled at all. No Adreno Vulkan capture exists yet. The
 earlier probe's journal and log are replayed from
 `packages/llamadart_validation/test/fixtures/android_stderr/`.
+
+## macOS arm64 matrix (#2868, 2026-12-07)
+
+Apple M4 Max, 64 GB, macOS 27.2.1, Flutter 3.47.1, Dart 3.13.1. GGUF and
+speech rows ran at `ab5a180b7a` (`llamadart-native` `v1.1.1-1`, LiteRT-LM
+`0.20.1-1`); the LiteRT rows were rebuilt and rerun at
+`17bc646f57` (LiteRT-LM `0.20.1-2`, after
+[#2929](https://github.com/leehack/llamadart/pull/2929)). Each profile ran
+serially from a desktop bundle with a fresh `--out`, a shared model cache with
+SHA-256 equal to the locks, and no other heavy work on the host. The first
+`gemma4-gguf`, `embedding-gguf` and `qwen3vl-gguf` attempts hit the 5-minute
+model-download deadline on a slow link; the models were pre-fetched into the
+cache and those rows rerun clean.
+
+GGUF: 26 profiles, 24 qualified, 2 with a named gap. Every case of every
+profile passed.
+
+| Profile group | Backends | Result |
+| --- | --- | --- |
+| `tiny-gguf` (`cpu`, `metal`, `lifecycle`, `batching`), `chat-gguf`, `gemma4-gguf`, `decision-gguf`, `structured-gguf` | CPU and Metal where the profile has both | all qualified |
+| `qwen3vl-gguf-cpu`, `embedding-gguf-cpu`, `multimodal-chat-gemma4-cpu` | CPU | qualified |
+| `clock`, `diagnostics`, `lora`, `sampler`, `scoring`, `speculative`, `state`, `text-embedder`, `tokenization` (`-gguf-cpu`) | CPU | qualified; `sampler-gguf-cpu` passed 32/32, so no capability-gate failure |
+| `embedding-gguf-metal` | Metal | 11/11 PASS, **not qualified**: `accelerator_evidence_missing` |
+| `qwen3vl-gguf-metal` | Metal | 19/19 PASS, **not qualified**: `accelerator_evidence_missing` |
+
+Both gaps log real Metal offload (`offloaded 25/25` and `29/29` layers), but
+the verifier counts the extra `MTL0` and projector (`mtmd_context`) compute
+buffers as additional loads and finds the records contradictory. Predicates
+were not loosened. Tracked in
+[#2934](https://github.com/leehack/llamadart/issues/2934).
+
+LiteRT-LM: 11 profiles, 8 CPU rows qualified, 3 GPU rows functional only.
+
+| Profile | Backend | Result |
+| --- | --- | --- |
+| `chat-litert-cpu`, `qwen35-litert-cpu`, `gemma4-litert-cpu`, `scoring-litert-cpu`, `speculative-litert-cpu`, `lora-litert-cpu`, `litert-qwen3-routing-cpu`, `litert-gemma4-routing-cpu` | CPU | all cases PASS, qualified |
+| `chat-litert-gpu`, `qwen35-litert-gpu`, `gemma4-litert-gpu` | GPU | 17/17 PASS each, **not qualified**: `accelerator_evidence_missing` (LiteRT GPU placement evidence has no macOS shape, [#1019](https://github.com/leehack/llamadart/issues/1019)) |
+
+Speech (diagnostic, never `qualified`):
+
+| Pack | Backend | Result |
+| --- | --- | --- |
+| `stt` | CPU, Metal | `functional_pass`, 29 checks each |
+| `tts` | CPU, Metal | `functional_pass`, 26 checks each |
+| voice round trip (STT, Gemma 4 CPU, TTS) | CPU | `functional_pass`; microphone, playback and listening are `NOT_RUN` by design |
+| `litert-asr` | CPU | `functional_pass=false`: 20 of 22 checks pass; `peak_memory_bound` (1.27 against a 1.1 budget) and `leak_slope_bound` (15.3 MB per cycle against 7.34) fail, reproduced on a rerun and at `312cbde8` |
+
+The `litert-asr` memory growth is tracked in
+[#2937](https://github.com/leehack/llamadart/issues/2937). The packaged
+`validation-voice-round-trip` scenario timed out downloading its chat model;
+the same `validation.dart voice` command with the cached Gemma 4 file passed.
+
+## Windows x64 NVIDIA L4 matrix (#2869, 2026-12-07)
+
+Commit `e7aa02581ed4` (`origin/main`, #2928), `llamadart-native` `v1.1.1-1`,
+LiteRT-LM `0.20.1-1`, Dart 3.13.1. Bundle: the
+`validation-desktop-Windows-X64-e7aa02581ed4…` artifact of the `Validation
+bundles` run [47861573072](https://github.com/leehack/llamadart/actions/runs/47861573072),
+`bundle.tar.gz` SHA-256
+`a375696e45e61ba443627fa6c24f12a1909f7627cb9c46178a817d7c334aaec3`. The
+bundle ships `cudart64_12.dll`, `cublas64_12.dll` and `cublaslt64_12.dll`, so
+the VM needs no CUDA toolkit and the `tiny-gguf-cuda` negative control does not
+apply on Windows.
+
+VM: `g2-standard-8` with one `nvidia-l4` in `us-central1-b`, Windows Server
+2022 Datacenter build 20348, 150 GB `pd-balanced`,
+`--maintenance-policy=TERMINATE --max-run-duration=5h
+--instance-termination-action=DELETE`, 2.45 h, about $3.3 at list price. The
+instance, its disk and the temporary SSH firewall rule were deleted and the
+instance, disk, address, image and snapshot lists re-read empty. Driver:
+NVIDIA GRID/vGPU 21.1 `621.40` (`nvidia-smi`: `NVIDIA L4`, WDDM; `dxdiag`:
+card `NVIDIA L4`, DDI 12, feature level 12_2). The project has no
+`NVIDIA_L4_VWS_GPUS` quota, so the plain `nvidia-l4` accelerator is used.
+
+Result: 15 of 18 profiles qualified (12 of 12 GGUF, 3 of 3 LiteRT CPU). Each
+GGUF GPU row logs `offloaded N/N layers`, a positive `CUDA0` or `Vulkan0`
+compute buffer on every load and `NVIDIA L4`, and verifies placement.
+
+| Profile | CPU | CUDA | Vulkan | Cases |
+| --- | --- | --- | --- | --- |
+| `tiny-gguf` | qualified | qualified (7/7 layers) | qualified (7/7) | 15 PASS each |
+| `chat-gguf` | qualified | qualified (25/25) | qualified (25/25) | 20 PASS each |
+| `decision-gguf` | qualified | qualified (29/29) | qualified (29/29) | 8 PASS each |
+| `gemma4-gguf` | qualified | qualified (36/36) | qualified (36/36) | 20 PASS each |
+
+| Profile | Backend | Result |
+| --- | --- | --- |
+| `chat-litert-cpu`, `qwen35-litert-cpu`, `gemma4-litert-cpu` | CPU | 17/17 PASS, qualified |
+| `chat-litert-gpu`, `gemma4-litert-gpu` | GPU (Direct3D 12) | 17/17 PASS, **not qualified**: `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)) |
+| `qwen35-litert-gpu` | GPU (Direct3D 12) | 17/17 PASS, **not qualified**: `accelerator_evidence_missing` and `journal_or_lifecycle_incomplete` (engine cleanup timeout, [#2942](https://github.com/leehack/llamadart/issues/2942)) |
+
+Speech, functional only: `stt` passed on CPU, CUDA and Vulkan; `tts` passed on
+CPU and CUDA; `tts --backend vulkan` failed `leak_slope_bound` once (14.1 MB
+per cycle against 7.34) and passed two reruns ([#2943](https://github.com/leehack/llamadart/issues/2943));
+`litert-asr` passed on CPU.
+
+Findings: a second process failing to map a cold LiteRT-LM weight cache
+([#2940](https://github.com/leehack/llamadart/issues/2940)) and
+`run-remote.ps1` reporting success for unqualified profiles
+([#2941](https://github.com/leehack/llamadart/issues/2941)); the verdicts
+above come from `results.json`, not exit codes. The other two are linked in
+the rows above.
+
+### Windows L4 bootstrap
+
+1. Create the instance with metadata `enable-windows-ssh=TRUE` and
+   `sysprep-specialize-script-cmd=googet -noconfirm=true install
+   google-compute-engine-ssh`, plus a `windows-startup-script-ps1` that
+   downloads and installs the driver. Open tcp:22 from the operator address
+   only, and delete the rule afterwards. Stock-outs are common: retry across
+   `us-central1-a`, `-b` and `-c`. `gcloud compute ssh` lands in `cmd.exe`;
+   `gcloud compute scp` needs `--scp-flag=-O`.
+2. Download the driver with `curl.exe -L`, not `Invoke-WebRequest`, whose
+   progress bar slowed the 817 MB installer to about 1 MB per minute:
+
+   ```powershell
+   $ver = '621.40'
+   $uri = "https://storage.googleapis.com/nvidia-drivers-us-public/GRID/vGPU21.1/${ver}_grid_win10_win11_server2022_server_2025_dch_64bit_international.exe"
+   curl.exe -sS -L -o C:\w\nvidia-grid.exe $uri
+   Start-Process C:\w\nvidia-grid.exe -ArgumentList '-s','-noreboot' -Wait
+   Restart-Computer -Force
+   ```
+
+   List `gs://nvidia-drivers-us-public/GRID/` for the current Server 2022
+   installer, compare its SHA-256 with the bucket's `.sha256` file, and record
+   the version installed. After the reboot check `nvidia-smi` and
+   `dxdiag /t`.
+3. Import the Windows Update root certificates before any model download. The
+   stock image fails every Dart download with `CERTIFICATE_VERIFY_FAILED`:
+
+   ```powershell
+   certutil -generateSSTFromWU C:\w\roots.sst
+   Import-Certificate -FilePath C:\w\roots.sst -CertStoreLocation Cert:\LocalMachine\Root
+   ```
+4. Copy the bundle with `gcloud compute scp --scp-flag=-O` and extract it with
+   `tar xzf bundle.tar.gz --strip-components=1`. Run each profile from a fresh
+   copy of the extracted bundle, with `mklink /J model-cache` pointing at one
+   shared directory, through the bundle's `run-remote.ps1 <profile>`. A process
+   started with `Start-Process` over SSH dies with the session, so run the
+   matrix as one long-lived `gcloud compute ssh --command`, skipping profiles
+   that already have results.
+5. Speech needs a Dart SDK, a checkout of the commit (a source zip works; the
+   VM has no git), `dart pub get` in `packages/llamadart_validation`, and
+   Python on `PATH`: `validation.dart speech` runs
+   `tool/testing/validation/process_host.py`. The embeddable Python 3.12 zip is
+   enough. Preparation takes about 10 minutes.
+
+### LiteRT-LM cache-lease recipe on Windows
+
+The recipe moved from [#514](https://github.com/leehack/llamadart/issues/514)
+and covers the lease and prune code in
+`lib/src/backends/litert_lm/litert_lm_cache.dart`
+([#552](https://github.com/leehack/llamadart/issues/552)). Start two processes
+that share one cache directory, the second about 20 seconds after the first,
+and snapshot the directory (`Get-ChildItem` names, sizes, times) every 5
+seconds while they run.
+
+- Two copies of the validation bundle sharing `model-cache`, both running
+  `chat-litert-gpu`, never take a lease: on Windows the validation profiles set
+  no `liteRtLmCacheDir`, so the effective cache directory is `null` and the
+  lease and prune are skipped. Both runs completed with no sharing error. Pass
+  an explicit `LiteRtLmModelParams(cacheDir: ...)` from a small Dart program
+  that holds the model for a fixed time to exercise the lease.
+- Qwen3 0.6B (`chat-litert` model), cold shared cache: each process held its
+  own `.llamadart_litert_lm_lease_<pid>_<token>` and `.lock`, both were gone 10
+  seconds after exit, and the directory ended at 602,869,272 bytes.
+- Qwen3.5 0.8B, cold shared cache, run twice: the second process failed both
+  times with `Could not map file ... weight_cache.bin: Access is denied` after
+  the first process was still writing the cache. The lease only protects
+  against pruning. Tracked in
+  [#2940](https://github.com/leehack/llamadart/issues/2940).
+- Prune with a lease held, using a 256 MiB cap because the default 1 GiB cap
+  was not reached (largest program cache 1.02 GB): a process holding a 540 MB
+  Qwen3.5 program cache was not pruned by a second process loading Qwen3 under
+  the cap, and a third process deleted that cache once the first had exited.
+
+## Galaxy S24 and Pixel 9 Pro on Developer Device Platform (#2870, 2026-12-07)
+
+Pixel 9 Pro `caiman-35` (API 35, ARM Mali-G715) and Galaxy S24 `sc-51e-36`
+(API 36, Adreno 750), one profile per session, debug APKs, no resubmissions.
+Every session finished with collection `COMPLETE` and cleanup `VERIFIED`.
+Spend is estimated from session wall time at $0.083 per minute: about $12.62
+of the $14.50 stop limit. Wave sources: wave 1 `ab5a180b7a`, wave 2
+`f7766c1917`, wave 3 `cee9754555` (LiteRT-LM `0.20.1-2`), confirmation
+`24f772d513`; llama.cpp native `v1.1.1-1`.
+
+| Profile | Pixel 9 Pro | Galaxy S24 |
+| --- | --- | --- |
+| `chat-gguf-cpu` | 20/20 PASS, qualified | 20/20 PASS, qualified |
+| `chat-gguf-vulkan` | 20/20 PASS, qualified (`offloaded 25/25 layers`, 497.02 MiB `Vulkan0` compute buffer on three loads) | 20/20 PASS, **not qualified**: `offloaded 0/25 layers`, `accelerator_evidence_missing` |
+| `gemma4-gguf-cpu` | 20/20 PASS, qualified | wave 2: `C08.cancel` `case_timeout`, 6 PASS, **not qualified**; wave 3: 20/20 PASS, qualified |
+| `gemma4-gguf-vulkan` | wave 2 and wave 3: `C08.cancel` `case_timeout`, 6 PASS, **not qualified**; confirmation: 20/20 PASS, qualified (`36/36` layers, 524.01 MiB compute buffer on three loads) | 20/20 PASS, **not qualified**: `offloaded 0/36 layers`, `accelerator_evidence_missing` |
+| `qwen35-litert-cpu` | 17/17 PASS, qualified | 17/17 PASS, qualified |
+| `qwen35-litert-gpu` | 1 PASS, 16 `NOT_RUN`, **not qualified**: Scudo out of memory and `SIGABRT` during native initialization after `C01.load` | 17/17 PASS, **not qualified**: no placement evidence collected and the engine cleanup timed out |
+| `gemma4-litert-cpu` | 17/17 PASS, qualified | 17/17 PASS, qualified |
+| `gemma4-litert-gpu` | 17/17 PASS, qualified (Mali-G715 OpenCL on three loads) | 17/17 PASS, qualified (Adreno 750 OpenCL on three loads) |
+
+Qualified OpenCL rows verify delegate initialization per load, not per-request
+execution. The Galaxy `gemma4-gguf-cpu` confirmation after
+[#2939](https://github.com/leehack/llamadart/issues/2939) passed on the
+device, but the local runner kept a polling `TimeoutException`, so its summary
+stays `qualified: false` ([#2948](https://github.com/leehack/llamadart/issues/2948)).
+
+The Galaxy Vulkan gap is the Qualcomm proprietary-driver refusal
+([#2348](https://github.com/leehack/llamadart/issues/2348)), a named gap, not a
+regression. Gemma 4 GGUF `C08.cancel` and `C08.overlap` now pass on the Pixel
+after the 180 s deadline (73.7 s and 83.6 s; the uncancelled control takes
+57 s), and the Galaxy cancel case takes 16.7 s
+([#2939](https://github.com/leehack/llamadart/issues/2939)). The Pixel
+`qwen35-litert-gpu` abort is tracked in
+[#2946](https://github.com/leehack/llamadart/issues/2946); the Qwen3.5 GPU
+cleanup timeout seen on the Galaxy and on Windows in
+[#2942](https://github.com/leehack/llamadart/issues/2942). The logs showed no
+Adreno Vulkan shader-compiler crash.
 
 ## Planned platform/backend coverage
 
