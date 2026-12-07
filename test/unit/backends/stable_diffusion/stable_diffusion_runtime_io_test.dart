@@ -138,7 +138,7 @@ void main() {
         'changes nothing', () {
       for (final supported in [false, true]) {
         final status = probeStableDiffusionRuntime(
-          abi: Abi.linuxX64,
+          abi: Abi.macosArm64,
           api: _FakeApi(requiredLorasV1: supported),
         );
         expect(status.supportsRequiredLorasV1, supported);
