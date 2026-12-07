@@ -1,11 +1,27 @@
 # llamadart_llama_cpp_flutter
 
-Flutter Apple Swift Package Manager companion package for
+Flutter Apple Swift Package Manager (SwiftPM) companion package for
 [`llamadart`](https://pub.dev/packages/llamadart) GGUF / llama.cpp support.
 
-Add this package to a Flutter iOS/macOS app when the app should link the
-prebuilt llama.cpp Apple XCFramework through SwiftPM instead of relying on the
-core package's native-assets fallback.
+It links the prebuilt llama.cpp Apple XCFramework into a Flutter iOS or macOS
+app through SwiftPM instead of relying on the core package's native-assets
+fallback. This package has no runtime Dart API of its own: import
+`package:llamadart` normally from the core package and use `LlamaBackend()` /
+`LlamaEngine` there.
+
+Source for this package lives in
+`packages/llamadart_llama_cpp_flutter` in the
+[`llamadart`](https://github.com/leehack/llamadart) repository.
+
+## When to use it
+
+| | This package (SwiftPM) | Core native-assets fallback |
+| --- | --- | --- |
+| How llama.cpp is linked | Prebuilt XCFramework through SwiftPM | Dylibs bundled by the core package's build hook |
+| Apple privacy manifest | Ships inside the XCFramework | None in the dylibs |
+| App Store builds | Use this package | Declare the privacy category in the app's own `PrivacyInfo.xcprivacy` (see below) |
+
+## Install
 
 Use the companion that shares the core's `MAJOR.MINOR`: companion `0.25.x` pairs
 with core `0.25.x`. Upgrade both together. Earlier pairings are in the
@@ -17,10 +33,16 @@ dependencies:
   llamadart_llama_cpp_flutter: ^0.25.0
 ```
 
-This package has no runtime Dart API of its own. Import `package:llamadart`
-normally from the core package and use `LlamaBackend()` / `LlamaEngine` there.
-
 The Apple SwiftPM manifest pins `leehack/llamadart-native@v1.1.1-1`.
+
+## Requirements and limits
+
+- Flutter iOS and macOS only. Set the app's deployment target to iOS 16.4 or
+  newer and macOS 14.0 or newer; see
+  [Apple setup](https://llamadart.leehack.com/docs/platforms/apple-setup).
+- Android, Windows, Linux and web do not use this package.
+
+## Apple privacy manifest
 
 Apps bound for the App Store should use this package: the Apple privacy
 manifest for the llama.cpp runtime ships inside this XCFramework, never in the
@@ -30,10 +52,6 @@ embedded `llama.framework` in the built app has no `PrivacyInfo.xcprivacy`, or
 the app uses the fallback, declare that category and reason in the app's own
 `PrivacyInfo.xcprivacy`. See
 [Apple privacy manifest](https://llamadart.leehack.com/docs/platforms/apple-setup#apple-privacy-manifest).
-
-Source for this package lives in
-`packages/llamadart_llama_cpp_flutter` in the
-[`llamadart`](https://github.com/leehack/llamadart) repository.
 
 ## Fresh macOS builds
 
