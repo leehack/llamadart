@@ -30,6 +30,7 @@ import '../../core/models/model_format.dart';
 import '../../core/template/chat_template_engine.dart';
 import '../../core/template/template_render_context.dart';
 import '../../hook/native_release_pins.dart';
+import '../../platform/io/model_cache_entry_lock.dart';
 import '../backend.dart';
 import '../native/model_format_probe.dart';
 import 'litert_lm_bundle_template.dart';
@@ -161,6 +162,8 @@ class LiteRtLmService {
   /// [runtimeLibraryPath] selects a library for the default client in tests.
   /// [npuDispatchResolver] replaces Android NPU dispatch discovery in tests.
   /// [tensorNpuGuard] supplies the app-private Tensor guard in tests.
+  /// [cacheCreationLocker] replaces the file lock that serializes engine
+  /// creation per model file and cache directory in tests.
   LiteRtLmService({
     LiteRtLmRuntimeClient Function()? clientFactory,
     LiteRtLmRuntimeClientContract Function()? runtimeClientFactory,
@@ -176,7 +179,9 @@ class LiteRtLmService {
     String? runtimeLibraryPath,
     LiteRtLmNpuDispatchResolver? npuDispatchResolver,
     LiteRtLmTensorNpuGuard? tensorNpuGuard,
-  }) : _tensorNpuGuard =
+    ModelCacheEntryLocker? cacheCreationLocker,
+  }) : _cacheCreationLocker = cacheCreationLocker ?? acquireModelCacheEntryLock,
+       _tensorNpuGuard =
            tensorNpuGuard ??
            (Platform.isAndroid ? const LiteRtLmTensorNpuGuard() : null),
        _npuDispatchResolver =
@@ -247,6 +252,7 @@ class LiteRtLmService {
   bool _nativeResourcesQuarantined = false;
   bool _embeddingPreparing = false;
   bool _nativeInitializationPending = false;
+  bool _awaitingCreationLock = false;
   bool _engineSettled = false;
   LiteRtLmNpuPlacementReport? _rejectedNpuPlacement;
   bool _npuTurnPlacementCleared = false;
@@ -257,7 +263,9 @@ class LiteRtLmService {
   /// Native lifetime; failed Dart requests can still own live callbacks.
   LiteRtLmNativeSettlement get nativeSettlement => _nativeResourcesQuarantined
       ? LiteRtLmNativeSettlement.quarantined
-      : _nativeInitializationPending || _embeddingPreparing
+      : _nativeInitializationPending ||
+            _embeddingPreparing ||
+            _awaitingCreationLock
       ? LiteRtLmNativeSettlement.pending
       : _client?.nativeSettlement ?? LiteRtLmNativeSettlement.settled;
 
@@ -286,6 +294,9 @@ class LiteRtLmService {
   final Set<String> Function() _jsonSchemaQualifiedBackends;
   LiteRtLmEmbeddingRuntimeSession? _embedding;
   LiteRtLmCacheLease? _cacheLease;
+  final ModelCacheEntryLocker _cacheCreationLocker;
+  ModelCacheEntryLock? _retainedCreationLock;
+  bool _creationWaitCancelled = false;
   final LiteRtLmTensorNpuGuard? _tensorNpuGuard;
   LiteRtLmTensorNpuAttempt? _tensorNpuAttempt;
   ModelParams? _modelParams;
@@ -486,31 +497,43 @@ class LiteRtLmService {
     }
     final params = _modelParams!;
     final cache = _effectiveCacheDir(params) ?? liteRtLmNoCacheDirectory;
-    final client = _clientFactory();
-    final lease = _leaseCacheDirectory(cache, _modelPath!);
-    _client = client;
-    _cacheLease = lease;
-    _embeddingPreparing = true;
+    final runtimePath = _modelLink?.path ?? _modelPath!;
+    final creationLock = await _lockCacheCreation(cache, runtimePath);
+    var unsettled = false;
     try {
-      final session = await client.createEmbeddingSession(
-        modelPath: _modelLink?.path ?? _modelPath!,
-        backend: _activeBackend!,
-        cacheDir: cache,
-        maxInputLength: params.contextSize,
-        numberOfThreads: params.numberOfThreads,
-      );
-      _engineSettled = true;
-      return _embedding = session;
-    } catch (_) {
-      _embeddingPreparing = false;
-      if (client.nativeSettlement != LiteRtLmNativeSettlement.settled) {
-        quarantineNativeResources();
-      } else {
-        _disposeClient();
+      final client = _clientFactory();
+      final lease = _leaseCacheDirectory(cache, _modelPath!);
+      _client = client;
+      _cacheLease = lease;
+      _embeddingPreparing = true;
+      try {
+        final session = await client.createEmbeddingSession(
+          modelPath: runtimePath,
+          backend: _activeBackend!,
+          cacheDir: cache,
+          maxInputLength: params.contextSize,
+          numberOfThreads: params.numberOfThreads,
+        );
+        _engineSettled = true;
+        return _embedding = session;
+      } catch (_) {
+        _embeddingPreparing = false;
+        if (client.nativeSettlement != LiteRtLmNativeSettlement.settled) {
+          unsettled = true;
+          quarantineNativeResources();
+        } else {
+          _disposeClient();
+        }
+        rethrow;
+      } finally {
+        _embeddingPreparing = false;
       }
-      rethrow;
     } finally {
-      _embeddingPreparing = false;
+      if (unsettled) {
+        _retainedCreationLock = creationLock;
+      } else {
+        await creationLock?.release();
+      }
     }
   }
 
@@ -1217,6 +1240,7 @@ class LiteRtLmService {
   /// Cancels the active LiteRT-LM conversation if one is running.
   void cancelGeneration() {
     _cancelRequested = true;
+    _creationWaitCancelled = true;
     _client?.cancel();
     // Late subscription cancels can follow a settled image turn, so cancelling
     // an idle image-enabled engine also costs one reinitialization before reuse.
@@ -1937,7 +1961,12 @@ class LiteRtLmService {
     late ({LiteRtLmRuntimeClientContract client, String? audioBackend}) engine;
     var engineBackend = backend;
     var created = false;
+    ModelCacheEntryLock? creationLock;
     try {
+      creationLock = await _lockCacheCreation(
+        options.runtimeCacheDir,
+        runtimeModelPath,
+      );
       try {
         engine = await createEngine(backend, options, resolvedNpuDispatch);
       } catch (gpuError, gpuStackTrace) {
@@ -2014,6 +2043,11 @@ class LiteRtLmService {
         stackTrace,
       );
     } finally {
+      if (initializationUnsettled) {
+        _retainedCreationLock = creationLock;
+      } else {
+        await creationLock?.release();
+      }
       if (!created && !initializationUnsettled) {
         cacheLease?.release();
       }
@@ -3004,6 +3038,65 @@ class LiteRtLmService {
     _recreateClientAfterImageCancellation = false;
     _cacheLease?.release();
     _cacheLease = null;
+    _retainedCreationLock?.release().ignore();
+    _retainedCreationLock = null;
+  }
+
+  /// Takes the lock that keeps other engines, in this process or another, from
+  /// creating the caches of [runtimeModelPath] in [runtimeCacheDir] at the
+  /// same time: the runtime writes them without coordination.
+  Future<ModelCacheEntryLock?> _lockCacheCreation(
+    String? runtimeCacheDir,
+    String runtimeModelPath,
+  ) async {
+    final directory =
+        runtimeCacheDir ?? File(runtimeModelPath).absolute.parent.path;
+    _creationWaitCancelled = false;
+    _awaitingCreationLock = true;
+    try {
+      if (runtimeCacheDir == liteRtLmNoCacheDirectory) {
+        // Keep disposal blocked across the caller's await even without a lock.
+        await Future<void>.value();
+        return null;
+      }
+      final modelName = p.basename(runtimeModelPath);
+      LlamaInferenceException cancelled() => LlamaInferenceException(
+        'LiteRT-LM engine creation cancelled while waiting for another '
+        'engine to finish creating the caches of "$modelName" in '
+        '$directory.',
+      );
+
+      var logged = false;
+      final lock = await _cacheCreationLocker(
+        liteRtLmCacheCreationLockPath(directory, modelName),
+        throwIfCancelled: () {
+          if (_creationWaitCancelled) {
+            throw cancelled();
+          }
+          if (!logged) {
+            logged = true;
+            LlamaLogger.instance.info(
+              'Waiting for another LiteRT-LM engine to finish creating the '
+              'caches of "$modelName" in $directory.',
+            );
+          }
+        },
+      );
+      // A successful lock attempt skips the busy callback.
+      if (_creationWaitCancelled) {
+        await lock?.release();
+        throw cancelled();
+      }
+      if (lock == null) {
+        LlamaLogger.instance.debug(
+          'Could not lock LiteRT-LM cache creation in $directory; creating '
+          'without coordination with other engines.',
+        );
+      }
+      return lock;
+    } finally {
+      _awaitingCreationLock = false;
+    }
   }
 
   /// Marks the caches of [modelPath] in [cacheDir] as in use until the client

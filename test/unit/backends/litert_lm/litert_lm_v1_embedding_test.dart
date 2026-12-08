@@ -7,11 +7,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:test/test.dart';
 
 import '../../../support/dart_script_snapshot.dart';
@@ -105,6 +107,10 @@ void main() {
         final fake = _BlockedEmbeddingClient();
         final cache = Directory('${suite().path}/cache-$unsettled')
           ..createSync();
+        final lockPath = liteRtLmCacheCreationLockPath(
+          cache.path,
+          File(model).uri.pathSegments.last,
+        );
         final service = LiteRtLmService(runtimeClientFactory: () => fake);
         final params = ModelParams(
           liteRtLmEmbeddingEngine: true,
@@ -129,6 +135,11 @@ void main() {
             .listSync(recursive: true)
             .whereType<File>()
             .map((file) => file.path)
+            .where(
+              (path) => !File(path).uri.pathSegments.last.startsWith(
+                liteRtLmCacheCreationLockPrefix,
+              ),
+            )
             .toList();
         expect(files, isNotEmpty);
         fake.settlement = unsettled
@@ -146,9 +157,22 @@ void main() {
           expect(fake.disposals, 0);
           expect(service.dispose, throwsA(isA<LlamaStateException>()));
           expect(files.every((path) => File(path).existsSync()), isTrue);
+          await expectLater(
+            acquireModelCacheEntryLock(
+              lockPath,
+              throwIfCancelled: () => throw StateError('creation lock held'),
+            ),
+            throwsStateError,
+          );
         } else {
           expect(fake.disposals, 1);
           expect(files.any((path) => File(path).existsSync()), isFalse);
+          final lock = await acquireModelCacheEntryLock(
+            lockPath,
+            throwIfCancelled: () => throw StateError('creation lock held'),
+          );
+          expect(lock, isNotNull);
+          await lock!.release();
           service.dispose();
         }
       },

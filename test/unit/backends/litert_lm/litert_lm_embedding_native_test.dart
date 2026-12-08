@@ -8,11 +8,13 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/worker.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../../support/suite_system_temp.dart';
@@ -454,7 +456,14 @@ void main() {
         throwsA(isA<LlamaUnsupportedException>()),
       );
       expect(client.disposed, isTrue);
-      expect(cache.listSync(), isEmpty);
+      expect(
+        [for (final entry in cache.listSync()) p.basename(entry.path)],
+        [
+          p.basename(
+            liteRtLmCacheCreationLockPath(cache.path, p.basename(model)),
+          ),
+        ],
+      );
     },
   );
   test(

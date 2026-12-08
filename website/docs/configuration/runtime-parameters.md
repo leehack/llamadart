@@ -458,6 +458,27 @@ tokenization after `loadModel`, not at `loadModel` itself. Until then another
 engine pruning the same directory may delete that model's program caches,
 which costs a one-time recompile on the first generation.
 
+The runtime writes its cache files without coordinating writers, so two
+engines creating the same model's caches at once can fail or, on macOS, run
+with corrupted weights and produce garbage text without an error.
+llamadart therefore takes an exclusive file lock around every native engine
+create (conversation and embedding engines), keyed on the cache directory and
+the model file name. Engines of one process or several that create the same
+model in the same directory wait for each other, warm or cold; engines of
+other models or directories do not. A waiting engine logs one `info` record
+and stops waiting when `cancelGeneration()` or dispose is called. There is no
+timeout: the operating system drops the lock when its holder exits or
+crashes. An engine whose native create is left unsettled keeps the lock until
+the process exits, as it keeps its lease. A `:nocache` directory takes no
+lock, and neither does an engine whose cache directory cannot be locked, such
+as an unwritable directory or a file system without locks.
+
+The lock is `.llamadart_litert_lm_create_<hash>.lock` in the cache directory,
+or next to the model file when `cacheDir` is unset and the runtime caches
+there. llamadart never deletes it; delete it only while no engine is loading.
+Only llamadart builds with this lock coordinate: an older llamadart or another
+LiteRT-LM application using the same directory still races.
+
 A lease left by a process that crashed is taken for one of the pruning
 process when the two share a process ID, as can happen when a container
 restarts with the same PID. That lease never expires, so its model's program
