@@ -10,7 +10,9 @@ import 'dart:io';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_engine_slot.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_blocking_call.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:test/test.dart';
 
@@ -152,6 +154,37 @@ void main() {
       },
     );
   }
+  test('a settings failure creates no slot', () async {
+    setOn(slotLibrary, 'fail', 2);
+    addTearDown(() => setOn(slotLibrary, 'fail', 0));
+    final client = LiteRtLmV1RuntimeClient(slotLibrary);
+    addTearDown(client.dispose);
+    await expectLater(
+      initializeCpu(client),
+      throwsA(isA<LiteRtLmEngineSettingsException>()),
+    );
+    expect(client.nativeSettlement, LiteRtLmNativeSettlement.settled);
+    expect(countOn(slotLibrary, 'slot_created'), 0);
+    expect(countOn(slotLibrary, 'async_calls'), 0);
+    expect(countOn(slotLibrary, 'async_settings_deleted'), 1);
+  });
+  test('a refused slot create reports no earlier error', () async {
+    final api = LiteRtLmEngineSlotApi.probe(slotLibrary)!;
+    final owner = api.createOwner()!..release();
+    final result = await runLiteRtLmV1CreateFromConfig(
+      createAddress: api.createEngineAddress,
+      slotAddress: owner.slot.address,
+      configAddress: 1,
+      deleteAddress: slotLibrary
+          .lookup<Void>('litert_lm_engine_delete')
+          .address,
+      errors: liteRtLmV1ErrorAddressesForLibrary(slotLibrary),
+    );
+    expect(result.error, isNull);
+    expect(result.value!.status, 3);
+    expect(countOn(slotLibrary, 'async_clears'), 1);
+    expect(result.value!.nativeError, isNot(contains('stale error')));
+  });
   for (final name in ['no_slot', 'no_forget', 'abi_2', 'abi_0']) {
     test('$name runtime keeps the direct engine creation', () async {
       final native = slotSkew[name]!;
@@ -331,6 +364,7 @@ void main() {
         expect(result['live'], mode == 'lost-before' ? 1 : 2);
         expect(result['slotsCreated'], 1);
         expect(result['slotsFreed'], 0);
+        expect(result['slotsReleased'], 0);
         expect(result['forgetViolations'], 0);
       },
     );

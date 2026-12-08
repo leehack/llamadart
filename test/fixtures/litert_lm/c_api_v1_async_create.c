@@ -12,11 +12,11 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
-static _Atomic int async_hold, async_entered, async_mode, async_calls, settings_deleted, engines_deleted, engines_created;
+static _Atomic int async_hold, async_entered, async_mode, async_calls, settings_deleted, engines_deleted, engines_created, async_clears;
 static _Thread_local char async_error[512] = "main thread stale error";
 static int legacy_code_reads;
 void fixture_async_reset(void) {
- assert(live==0);atomic_store(&async_hold,0);atomic_store(&async_entered,0);atomic_store(&async_mode,0);atomic_store(&async_calls,0);atomic_store(&settings_deleted,0);atomic_store(&engines_deleted,0);atomic_store(&engines_created,0);fixture_reset_settings();
+ assert(live==0);atomic_store(&async_hold,0);atomic_store(&async_entered,0);atomic_store(&async_mode,0);atomic_store(&async_calls,0);atomic_store(&settings_deleted,0);atomic_store(&engines_deleted,0);atomic_store(&engines_created,0);atomic_store(&async_clears,0);fixture_reset_settings();
 }
 void fixture_async_hold(int value) { atomic_store(&async_hold,value); }
 void fixture_async_mode(int value) { atomic_store(&async_mode,value); }
@@ -30,7 +30,8 @@ const char* litert_lm_get_last_error_message(void) { return async_error; }
 int litert_lm_get_last_error_code(void) { legacy_code_reads++;return 15; }
 #endif
 int fixture_async_legacy_code_reads(void) { return legacy_code_reads; }
-void litert_lm_clear_last_error(void) { async_error[0]=0; }
+int fixture_async_clears(void) { return atomic_load(&async_clears); }
+void litert_lm_clear_last_error(void) { atomic_fetch_add(&async_clears,1);async_error[0]=0; }
 void litert_lm_engine_settings_delete(void* settings) {
  atomic_fetch_add(&settings_deleted,1);snprintf(async_error,sizeof async_error,"cleanup overwrote thread error");fixture_base_settings_delete(settings);
 }

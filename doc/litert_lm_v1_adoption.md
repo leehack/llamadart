@@ -219,8 +219,13 @@ slot until the worker releases it. On success the worker adopts the borrowed
 engine, detaches the finalizer and calls `forget`; `forget` follows the
 completion receipt, because a create still running would store its engine after
 the slot dropped it. If the worker is gone before the create returns, the engine
-is deleted on the creating thread; otherwise at isolate-group shutdown at the
-latest. A lost receipt leaves the owner attached for that reason. Older or
+is deleted on the creating thread; otherwise the finalizer deletes it, as long
+as the runtime that holds the finalizer is still reachable: when an unreachable
+owner is collected, or, for an owner still reachable, when the isolate dies or
+at isolate-group shutdown. A lost receipt leaves the owner
+attached for that reason, and the service retains the quarantined client for the
+worker's lifetime. The slot is created only after the settings are prepared, so
+a settings failure leaves no slot behind. Older or
 partial runtimes keep the helper's local cell. The slot covers neither NPU
 preflight, nor v1 embedding engines, nor an engine adopted and never disposed
 before `main` returns, nor an old engine retained during a reload
