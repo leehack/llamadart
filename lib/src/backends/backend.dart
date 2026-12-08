@@ -836,6 +836,12 @@ enum BackendTextToSpeechModel {
 
   /// Pocket TTS through llama.cpp mtmd.
   pocketTts,
+
+  /// Kokoro through llama.cpp mtmd.
+  kokoro,
+
+  /// VoxCPM2 through llama.cpp mtmd.
+  voxCpm2,
 }
 
 /// Phase reported while a backend synthesizes speech.

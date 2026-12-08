@@ -34,9 +34,9 @@ unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Android (arm64, x64) | CPU by default; Vulkan experimental, [Qualcomm and Imagination proprietary drivers excluded](./known-platform-issues#android); OpenCL opt-in on supported Adreno GPUs; [Qualcomm Hexagon HTP opt-in on arm64](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64) (experimental, device and teardown evidence in the guide) | CPU, GPU ([Qwen3.5 0.8B int8 refused on Pixel 9 Pro](./known-platform-issues#android)), [NPU on arm64 with placement ABI 1](../guides/android-npu) | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | arm64 CPU; validated on Pixel 9 Pro, Galaxy S24 and A53 | Supported |
 | iOS (arm64, arm64 simulator, x86_64 simulator) | CPU, Metal; on a simulator the GPU cannot run llama.cpp's Metal kernels, so it uses the CPU and `ComputeDevice.gpu` throws ([#950](https://github.com/leehack/llamadart/issues/950)) | CPU, GPU; none on the x86_64 simulator | iOS 16.4 deployment target; LiteRT-LM run on a device only on iOS 18.3.2 | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | Metal, iOS 16.4; validated on iPhone 16 Pro and SE 3; `vaeDirectConvolution: true` throws on Metal ([#1044](https://github.com/leehack/llamadart/issues/1044)) | Supported |
-| macOS (arm64, x86_64) | CPU, Metal; on x86_64, Rosetta included, `auto` uses the CPU because Metal returns garbled output on Intel Macs with AMD GPUs ([#1597](https://github.com/leehack/llamadart/issues/1597)) | arm64: CPU, GPU; x86_64: none ([litert-lm-native#72](https://github.com/leehack/litert-lm-native/issues/72)) | macOS 14.0 (Flutter) | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Validated on Metal and CPU | Metal, macOS 13.3; validated on arm64 | Supported |
-| Linux (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA, HIP opt-in; [experimental OpenVINO NPU opt-in](../guides/backend-selection#openvino-npu-on-linux-x64), Intel hardware qualification pending [#2554](https://github.com/leehack/llamadart/issues/2554) | arm64: CPU; x64: CPU, explicit GPU | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | CPU or Vulkan; x64 needs AVX2; validated on x64 (CPU, NVIDIA L4) | Supported |
-| Windows (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA opt-in | x64: CPU, explicit GPU (Qwen3-0.6B and Gemma 4 E2B run on an NVIDIA L4 over Direct3D 12, GRID 596.86, runtime `v0.19.1-5`; [details](./known-platform-issues#linux-and-windows)); arm64: none | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR on x64 | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | x64 CPU or Vulkan, needs AVX2; validated on Windows Server 2022 (CPU, NVIDIA L4) | Supported |
+| macOS (arm64, x86_64) | CPU, Metal; on x86_64, Rosetta included, `auto` uses the CPU because Metal returns garbled output on Intel Macs with AMD GPUs ([#1597](https://github.com/leehack/llamadart/issues/1597)) | arm64: CPU, GPU; x86_64: none ([litert-lm-native#72](https://github.com/leehack/litert-lm-native/issues/72)) | macOS 14.0 (Flutter) | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Validated on Metal and CPU | Metal, macOS 13.3; validated on arm64 | Supported |
+| Linux (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA, HIP opt-in; [experimental OpenVINO NPU opt-in](../guides/backend-selection#openvino-npu-on-linux-x64), Intel hardware qualification pending [#2554](https://github.com/leehack/llamadart/issues/2554) | arm64: CPU; x64: CPU, explicit GPU | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Untested | CPU or Vulkan; x64 needs AVX2; validated on x64 (CPU, NVIDIA L4) | Supported |
+| Windows (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA opt-in | x64: CPU, explicit GPU (Qwen3-0.6B and Gemma 4 E2B run on an NVIDIA L4 over Direct3D 12, GRID 596.86, runtime `v0.19.1-5`; [details](./known-platform-issues#linux-and-windows)); arm64: none | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR on x64 | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Untested | x64 CPU or Vulkan, needs AVX2; validated on Windows Server 2022 (CPU, NVIDIA L4) | Supported |
 | Web | WebGPU, WebAssembly CPU | CPU, GPU through `@litert-lm/core` | Chrome 128, Firefox 129, Safari 17.4 (llama.cpp measured on Safari 27, Firefox 160 and Linux NVIDIA Chrome 157: [known issues](./known-platform-issues#vulkan-and-the-web); threaded GGUF uses `require-corp` isolation; LiteRT-LM GPU text, history and chat app checked in Safari 27 on Apple silicon with `@litert-lm/core@0.19.0`; CPU [differs](./known-platform-issues#vulkan-and-the-web), [#1802](https://github.com/leehack/llamadart/issues/1802)) | Qwen3-ASR, WAV, MP3 or FLAC bytes | Qwen3-TTS, memory64 | Checked in headless Chromium on macOS | WebGPU worker, `--image` assets, cross-origin isolation; [limits](../guides/image-generation#web) ([#969](https://github.com/leehack/llamadart/issues/969)) | Experimental |
 
 Studio on Android arm64 recommends the pinned Gemma 4 E2B Model Hub bundle
@@ -56,7 +56,7 @@ copy of each shared DLL, using the newest file version.
 
 Streamed text-to-speech PCM (`TextToSpeechRequest.streamAudio`) is native only
 and needs llamadart-native `v1.0.0-1`: Qwen3-TTS, LFM3-Audio and Pocket TTS
-stream, Soprano and Chatterbox do not, and Web refuses
+stream, Soprano, Chatterbox, Kokoro and VoxCPM2 do not, and Web refuses
 ([details](../guides/text-to-speech#streaming-audio)).
 
 With the pinned bridge assets, Web speech-to-text and text-to-speech
@@ -288,7 +288,7 @@ and Web real-model results are pending. See the
 | Multimodal | Image and audio with a projector | Image and audio with a projector URL | Image and audio files or bytes, when the bundle supports them | No |
 | Video | No | No | No | No |
 | Tool-result media | Images with a vision projector and a Hermes-style, Qwen3.5/Qwen3-Coder XML or Gemma 4 template. On macOS CPU and Metal, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image`. With F16 projectors and embedded XML templates, `Qwen3.5-0.8B Q4_K_M` passed seeded history and `Qwen3.5-2B Q4_K_M` passed the handler loop, both with thinking on and off. Qwen3-Coder rendering is covered by upstream prompt fixtures. `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector passed history and handler loops on macOS CPU and Metal in both thinking modes. Audio with an audio projector passed seeded history and handler loops on `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector on macOS CPU and Metal, thinking on and off. Audio in Hermes, Qwen XML and the older interleaved Gemma 4 31B template has prompt-parity evidence. | Images as bytes only, with a vision projector and bridge assets v0.1.75+ reporting `lazyGrammar`. Uses the standard Web media limits. The bridge accepts Hermes-style, Qwen XML and Gemma 4 templates when these checks pass. Only Qwen3-VL Q8_0 with a Hermes-style template has real-model Web qualification. It passed in Chrome 158 on CPU Wasm and WebGPU in direct and worker runtimes, with memory64 and with JS-backed staging on wasm32. Qwen XML and Gemma 4 are unqualified on Web. Audio is unsupported. | No | No |
-| llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.1.1-1`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 generated on Galaxy S24 (SM8650/v75, API 34) and S25 Ultra (SM8750/v79, API 35) with the earlier `v1.1.0-6` sidecar; `v1.1.1-1` has not run on a device yet. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
+| llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.1.1-2`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 generated on Galaxy S24 (SM8650/v75, API 34) and S25 Ultra (SM8750/v79, API 35) with the earlier `v1.1.0-6` sidecar; `v1.1.1-2` has not run on a device yet. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
 | llama.cpp OpenVINO NPU (Linux x64, opt-in) | Experimental Intel NPU with `openvino` bundled and `ComputeDevice.npu`. The model-free `probeLlamaCppOpenVino()` reports typed prerequisites. Intel hardware and Windows qualification are pending ([#2554](https://github.com/leehack/llamadart/issues/2554)). | No | N/A | N/A |
 
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
@@ -346,7 +346,7 @@ across both automatic-selection lifetimes.
 
 | Runtime | Pinned release |
 | --- | --- |
-| llama.cpp native | `leehack/llamadart-native@v1.1.1-1` |
+| llama.cpp native | `leehack/llamadart-native@v1.1.1-2` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-3` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-2`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter` |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
@@ -358,10 +358,10 @@ that serves valid HTTP byte ranges. The single-thread core cannot use this path.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 
 The native-assets hook currently pins `llamadart-native` tag
-`v1.1.1-1` and
+`v1.1.1-2` and
 `litert-lm-native` tag `v0.20.1-3` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
-architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-1`
+architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-2`
 XCFramework.
 
 The direct native client, service probes and speech worker share ABI-aware

@@ -170,7 +170,7 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 
 | Runtime | Pin |
 | --- | --- |
-| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.1-1` |
+| Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.1-2` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.1-3` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.99` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
