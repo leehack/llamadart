@@ -126,6 +126,7 @@ class GptOssHandler extends ChatTemplateHandler {
           final reasoning = json['reasoning_content'];
           final toolCalls = json['tool_calls'];
           if (reasoning is String &&
+              reasoning.isNotEmpty &&
               toolCalls is List &&
               toolCalls.isNotEmpty) {
             json['thinking'] = reasoning;

@@ -284,6 +284,42 @@ void main() {
     }
   });
 
+  test('a GPT-OSS call message with empty reasoning keeps its text', () {
+    {
+      final result = _render(
+        template: File(_gptOssFixture).readAsStringSync(),
+        tools: [_special],
+        messages: [
+          const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.assistant,
+            content: [
+              LlamaThinkingContent(''),
+              LlamaTextContent('note'),
+              LlamaToolCallContent(
+                id: 'c1',
+                name: 'special_function',
+                arguments: {'arg1': 1},
+                rawJson: '{"arg1":1}',
+              ),
+            ],
+          ),
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(
+                id: 'c1',
+                name: 'special_function',
+                result: 'ok',
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(result.prompt, contains('note'));
+    }
+  });
+
   test('the rendered result streams like the parse', () async {
     final result = _render(tools: [_special], parallelToolCalls: true);
     final output = '$_thoughts$_call{"arg1": 1}<|end|>$_call{"arg1": 2}';
