@@ -5351,6 +5351,48 @@ void main() {
       }
     }, testOn: '!windows');
 
+    test('a load cancelled while the CPU retry waits for the temp cache '
+        'lock surfaces the cancellation', () async {
+      if (skipWithoutGpu()) return;
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final gpu = _FakeLiteRtLmRuntimeClient(
+        initializeError: LiteRtLmEngineCreateError('no gpu.'),
+      );
+      final clients = [gpu, _FakeLiteRtLmRuntimeClient()];
+      var nextClient = 0;
+      late final LiteRtLmService service;
+      service = LiteRtLmService(
+        clientFactory: () => clients[nextClient++],
+        useTempCacheDir: false,
+        cacheCreationLocker: (path, {required throwIfCancelled}) async {
+          if (path.contains(liteRtLmFallbackCacheDirectoryName())) {
+            service.cancelGeneration();
+            throwIfCancelled();
+          }
+          return null;
+        },
+      );
+      try {
+        const params = ModelParams(preferredBackend: GpuBackend.metal);
+        final model = await service.loadModel(bundle.path, params);
+        service.createContext(model, params);
+
+        await expectLater(
+          service.tokenize(model, 'hi', true),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (e) => e.message,
+              'message',
+              contains('cancelled'),
+            ),
+          ),
+        );
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
     test('the CPU retry after a working GPU audio engine runs the vision '
         'and audio executors on the CPU', () async {
       if (skipWithoutGpu()) return;

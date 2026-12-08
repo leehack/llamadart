@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 
 import '../../core/exceptions.dart';
 import '../../core/models/model_format.dart';
@@ -249,40 +250,56 @@ const int _writeOk = 2;
 /// Name of the per-user fallback cache directory under the system temp
 /// directory. The user id keeps users of a shared temp directory apart; it is
 /// omitted where the platform has none.
-String liteRtLmFallbackCacheDirectoryName() {
-  final uid = _getuid?.call();
+String liteRtLmFallbackCacheDirectoryName({
+  @visibleForTesting int? Function()? getuid,
+}) {
+  final uid = (getuid ?? _getuid)?.call();
   return uid == null ? 'llamadart_litert_lm' : 'llamadart_litert_lm_$uid';
 }
 
-/// Returns the private fallback cache directory under [systemTemp], creating
-/// it with mode 0700, or null when this process cannot trust it.
+/// Returns the private fallback cache directory under [systemTemp], or null
+/// when this process cannot trust it.
 ///
 /// The runtime loads the XNNPACK weight cache by a predictable name as
 /// trusted packed weights, so a directory another user could write, a
 /// symlink, or one the runtime would refuse as unwritable is rejected.
-/// Ownership follows from the 0700 mode with the `access(2)` check: a
-/// directory another user created is not writable by this one.
-String? prepareLiteRtLmFallbackCacheDirectory(Directory systemTemp) {
+///
+/// The directory is created with [Directory.createTempSync] (exclusive, mode
+/// 0700 whatever the umask) and renamed to its final name, so no other user
+/// can write into it before it is private, and a symlink planted at the name
+/// makes the rename fail instead of being followed. The result is rechecked
+/// with no-follow semantics. Ownership of a pre-existing directory is not
+/// readable without a platform-specific `stat` layout, so it is inferred from
+/// mode 0700 plus `access(2)`, which a root process passes for any owner; the
+/// fallback is therefore skipped for uid 0.
+String? prepareLiteRtLmFallbackCacheDirectory(
+  Directory systemTemp, {
+  @visibleForTesting int? Function()? getuid,
+  @visibleForTesting void Function()? beforeCreate,
+}) {
+  final uid = (getuid ?? _getuid)?.call();
+  if (uid == 0) return null;
   final path =
       '${systemTemp.path}${Platform.pathSeparator}'
-      '${liteRtLmFallbackCacheDirectoryName()}';
+      '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}';
+  Directory? staging;
   try {
-    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    var type = FileSystemEntity.typeSync(path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
-      Directory(path).createSync(recursive: true);
-      final chmod = _chmod;
-      if (chmod != null) {
-        final native = path.toNativeUtf8();
-        try {
-          if (chmod(native, _privateDirectoryMode) != 0) return null;
-        } finally {
-          malloc.free(native);
-        }
+      beforeCreate?.call();
+      staging = systemTemp.createTempSync(
+        '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}.',
+      );
+      try {
+        staging.renameSync(path);
+        staging = null;
+      } on FileSystemException {
+        // Lost a race or the name is taken: judge what is there instead.
       }
-    } else if (type != FileSystemEntityType.directory) {
-      return null;
+      type = FileSystemEntity.typeSync(path, followLinks: false);
     }
-    if (_chmod != null &&
+    if (type != FileSystemEntityType.directory) return null;
+    if (uid != null &&
         FileStat.statSync(path).mode & _permissionMask !=
             _privateDirectoryMode) {
       return null;
@@ -290,6 +307,12 @@ String? prepareLiteRtLmFallbackCacheDirectory(Directory systemTemp) {
     return _runtimeAcceptsCacheDirectory(path) ? path : null;
   } on FileSystemException {
     return null;
+  } finally {
+    try {
+      staging?.deleteSync();
+    } on FileSystemException {
+      // Best effort: an empty uniquely named directory is harmless.
+    }
   }
 }
 
@@ -300,15 +323,6 @@ final int Function()? _getuid = () {
   final libc = DynamicLibrary.process();
   if (Platform.isWindows || !libc.providesSymbol('getuid')) return null;
   return libc.lookupFunction<Int Function(), int Function()>('getuid');
-}();
-
-final int Function(Pointer<Utf8>, int)? _chmod = () {
-  final libc = DynamicLibrary.process();
-  if (Platform.isWindows || !libc.providesSymbol('chmod')) return null;
-  return libc.lookupFunction<
-    Int Function(Pointer<Utf8>, Int),
-    int Function(Pointer<Utf8>, int)
-  >('chmod');
 }();
 
 final int Function(Pointer<Utf8>, int)? _access = () {

@@ -2025,18 +2025,25 @@ class LiteRtLmService {
           'or ComputeDevice.gpu to fail instead.',
           gpuError,
         );
+        var cpuLockCancelled = false;
         try {
           final cpuOptions = engineOptions(liteRtLmCpuBackend);
           if (cpuOptions.runtimeCacheDir != options.runtimeCacheDir) {
             await creationLock?.release();
             creationLock = null;
-            creationLock = await _lockCacheCreation(
-              cpuOptions.runtimeCacheDir,
-              runtimeModelPath,
-            );
+            try {
+              creationLock = await _lockCacheCreation(
+                cpuOptions.runtimeCacheDir,
+                runtimeModelPath,
+              );
+            } on LlamaInferenceException {
+              cpuLockCancelled = _creationWaitCancelled;
+              rethrow;
+            }
           }
           engine = await createEngine(liteRtLmCpuBackend, cpuOptions, null);
         } catch (_) {
+          if (cpuLockCancelled) rethrow;
           Error.throwWithStackTrace(gpuError, gpuStackTrace);
         }
         engineBackend = liteRtLmCpuBackend;
