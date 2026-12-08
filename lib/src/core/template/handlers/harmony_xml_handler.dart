@@ -14,7 +14,8 @@ class HarmonyXmlHandler extends GptOssHandler {
   ChatFormat get format => ChatFormat.harmonyXml;
 
   @override
-  bool consumesFrameHeader(String header) => header.startsWith(_recipientPrefix);
+  bool consumesFrameHeader(String header) =>
+      header.startsWith(_recipientPrefix);
 
   @override
   ChatParseResult parse(
