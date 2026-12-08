@@ -2417,6 +2417,18 @@ cleanup timeout seen on the Galaxy and on Windows in
 [#2942](https://github.com/leehack/llamadart/issues/2942). The logs showed no
 Adreno Vulkan shader-compiler crash.
 
+On December 8, Firebase DDP session `session-60337575-ee42-404e-8915-3f8027e5cf4c`
+ran the same `qwen35-litert-gpu` profile on Pixel 9 Pro `caiman-35` (API 35)
+at `4419854eca` with LiteRT-LM native `v0.20.1-3`. The device verified the
+locked Qwen3.5 0.8B int8 model bytes. All GPU attempts returned
+`LlamaUnsupportedException` carrying `FAILED_PRECONDITION`,
+`Android GPU safety restriction`, and CPU guidance. The journal records one
+load pass, 15 errors, and one cancellation-restart case whose first request
+was refused before it could issue a second request. The run reached
+`run_end` with cleanup `PASS`. Logcat and the collected artifacts showed
+zero Scudo errors, aborts, or tombstones. Firebase recorded `FAILED` because
+the profile expects generation to succeed.
+
 ## Planned platform/backend coverage
 
 Inspect the model/use-case coverage catalog without downloading models or
