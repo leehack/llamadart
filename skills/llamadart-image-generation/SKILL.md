@@ -54,7 +54,7 @@ description: >-
   opts the app into the runtime (about 37 MB per Apple target).
 - Both prompts treat `<image:...>` as text. The engine escapes native image markers.
 - Upgrade core and the Apple companion together. The core accepts the
-  companion framework pinned to `v0.4.0-2` with the matching checksum.
+  companion framework pinned to `v0.4.0-3` with the matching checksum.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Platforms: Android arm64 (CPU only; Armv8.2 dot-product and fp16), iOS 16.4+
   and macOS 13.3+ (Metal), Linux arm64/x64 and Windows x64 (CPU or Vulkan; x64
