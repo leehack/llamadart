@@ -13,6 +13,43 @@ import 'package:test/test.dart';
 
 void main() {
   group('FunctionGemmaHandler', () {
+    test('parses a LiteRT-LM JSON tool envelope', () {
+      const output =
+          '{"tool_calls":[{"type":"function","function":'
+          '{"name":"get_weather","arguments":{"location":"Seoul"}}}]}';
+      final parsed = ChatTemplateEngine.parse(
+        ChatFormat.functionGemma.index,
+        output,
+      );
+
+      expect(parsed.content, isEmpty);
+      final function = parsed.toolCalls.single.function!;
+      expect(function.name, 'get_weather');
+      expect(jsonDecode(function.arguments!), {'location': 'Seoul'});
+    });
+
+    test('holds an incomplete LiteRT-LM JSON tool envelope', () {
+      final parsed = ChatTemplateEngine.parse(
+        ChatFormat.functionGemma.index,
+        '{"tool_calls":[{"type":"function","function":{"name":"get_weather"',
+        isPartial: true,
+      );
+
+      expect(parsed.content, isEmpty);
+      expect(parsed.toolCalls, isEmpty);
+    });
+
+    test('preserves prose with braces when tools are enabled', () {
+      const output = 'Use {city} or {"city":"Seoul"} in the example.';
+      final parsed = ChatTemplateEngine.parse(
+        ChatFormat.functionGemma.index,
+        output,
+      );
+
+      expect(parsed.content, output);
+      expect(parsed.toolCalls, isEmpty);
+    });
+
     test('parses pseudo-json arguments into valid json object', () {
       const output =
           '<start_function_call>call:get_current_weather{location:<escape>San Francisco, CA<escape>}<end_function_call>';

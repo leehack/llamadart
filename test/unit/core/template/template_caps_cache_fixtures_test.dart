@@ -134,6 +134,7 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/templates/gemma-3-4b-it.jinja': '10001100',
   'test/fixtures/templates/gemma-3n-E4B-it.jinja': '10001100',
   'test/fixtures/templates/gemma-4-E2B-it.jinja': '11111111',
+  'tool/litert_lm_templates/functiongemma.jinja': '10001100',
   'tool/litert_lm_templates/gemma.jinja': '10001100',
   'tool/litert_lm_templates/gemma3n.jinja': '10001100',
   'tool/litert_lm_templates/gemma4.jinja': '11111111',

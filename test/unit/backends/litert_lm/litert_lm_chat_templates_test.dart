@@ -6,6 +6,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_template.dart';
 import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/template_caps.dart';
@@ -224,6 +225,62 @@ void main() {
       expect(resolveId('Qwen3-0.6B.litertlm'), 'qwen3');
       expect(resolveId('Qwen3.5-2B.litertlm'), 'qwen3');
       expect(resolveId('Qwen2.5-1.5B-Instruct.litertlm'), 'qwen25');
+    });
+
+    test('FunctionGemma takes precedence over the Gemma 2 filename rule', () {
+      for (final name in [
+        'functiongemma-270m-ft-mobile-actions_Google_Tensor_G5.litertlm',
+        'functiongemma-270m-ft-mobile-actions_Google_Tensor_G6.litertlm',
+        'functiongemma-270M-it.litertlm',
+        'function_gemma-270m-it.litertlm',
+      ]) {
+        expect(resolveId(name), 'functiongemma', reason: name);
+      }
+      expect(resolveId('tiny_garden.litertlm'), isNull);
+      expect(resolveId('mobile-actions_q8_ekv1024.litertlm'), isNull);
+      expect(resolveId('gemma-3-270m-it.litertlm'), 'gemma');
+      expect(
+        resolveId('Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm'),
+        'gemma',
+      );
+    });
+
+    test('FunctionGemma renders its tool declarations and plain turns', () {
+      final template = resolveTemplate('functiongemma-270m-it.litertlm')!;
+      const messages = [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hello'),
+      ];
+      const plainPrompt =
+          '<start_of_turn>user\nHello<end_of_turn>\n<start_of_turn>model\n';
+      final plain = ChatTemplateEngine.render(
+        templateSource: template.template,
+        messages: messages,
+        metadata: const {},
+      );
+      expect(plain.format, ChatFormat.functionGemma.index);
+      expect(plain.prompt, plainPrompt);
+
+      final withTools = ChatTemplateEngine.render(
+        templateSource: template.template,
+        messages: messages,
+        metadata: const {},
+        tools: [
+          ToolDefinition(
+            name: 'show_map',
+            description: 'Shows a map.',
+            parameters: const [],
+            handler: (_) async => null,
+          ),
+        ],
+      );
+      expect(withTools.format, ChatFormat.functionGemma.index);
+      expect(
+        withTools.prompt,
+        '<start_of_turn>developer\n'
+        '<start_function_declaration>declaration:show_map'
+        '{description:<escape>Shows a map.<escape>,parameters:{type:<escape>OBJECT<escape>}}'
+        '<end_function_declaration><end_of_turn>\n$plainPrompt',
+      );
     });
 
     test('precedence: specific families win over broader ones', () {

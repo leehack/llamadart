@@ -56,6 +56,14 @@ const List<_Entry> _manifest = [
     stripLeadingBosToken: true,
   ),
   _Entry(
+    id: 'functiongemma',
+    jinja: 'functiongemma.jinja',
+    familyMatches: ['functiongemma', 'function-gemma'],
+    bosToken: '<bos>',
+    eosToken: '<end_of_turn>',
+    stripLeadingBosToken: true,
+  ),
+  _Entry(
     id: 'gemma3n',
     jinja: 'gemma3n.jinja',
     familyMatches: ['gemma-3n', 'gemma3n'],
