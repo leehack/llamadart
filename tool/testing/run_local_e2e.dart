@@ -691,6 +691,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           arguments: const [
             'test',
             'test/unit/tooling/validation_android_staged_model_test.dart',
+            'test/unit/tooling/validation_ios_staged_model_test.dart',
             'test/unit/tooling/validation_remote_test.dart',
             'test/unit/tooling/validation_image_profile_test.dart',
             'test/unit/tooling/validation_embedding_profile_test.dart',

@@ -255,6 +255,8 @@ Future<bool> assessCollectedRun(
     return jsonEncode(sort(value));
   }
 
+  final reportedPreparation = manifest['preparation'];
+  final preparation = reportedPreparation is Map ? reportedPreparation : null;
   return generated.code == 0 &&
       (result['summary'] as Map)['qualified'] == true &&
       const [
@@ -273,7 +275,11 @@ Future<bool> assessCollectedRun(
           (manifest['environment'] as Map?)?['runtime_bundle_sha256'] ==
               plan.json['bundle_sha256']) &&
       (!plan.androidStagedModel ||
-          (manifest['preparation'] as Map?)?['source'] == 'android_staged') &&
+          preparation?['source'] == 'android_staged') &&
+      (!plan.iosStagedModel ||
+          (preparation?['source'] == 'ios_staged' &&
+              preparation?['filename'] ==
+                  ((profile as Map)['model'] as Map?)?['filename'])) &&
       canonical(manifest['profile']) == canonical(profile);
 }
 

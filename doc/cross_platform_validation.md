@@ -879,10 +879,11 @@ dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
 - **Resources.** Each run creates one private bucket named `ddp-<run-id>`
   (uniform access, public access prevented, no soft delete, labelled
   `llamadart-validation=<run-id>`), uploads the APKs or `tests.zip` to it, and
-  submits one asynchronous session with the same label, no flaky retries and
-  the Android journal directory (or, for images, its profile directory) pulled
-  from the device. Intent is journaled before each step and the session ID as
-  soon as it is known.
+  submits one asynchronous session with the same label and no flaky retries.
+  Android pulls its journal directory or image profile directory. Non-image
+  iOS sessions pull the hosted app's journal with
+  `--paths-to-pull=com.example.llamaDartChatExample:/Documents/validation/runs`.
+  Intent is journaled before each step and the session ID as soon as it is known.
 - **Ownership.** Every status, collection and cleanup call re-reads the session
   and requires the project, session name, run label, device and output bucket
   to match, and cleanup requires the bucket label to match. A submission that
@@ -891,10 +892,11 @@ dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
   proves the session the console shows for the run label.
 - **Collection.** `collect` needs a terminal session and copies
   `automation/sessions/<id>/` into `remote-results/`, which must hold exactly
-  `job-000/execution-000/` (`logcat.txt`, `instrument.log`, the pulled
-  `validation/runs` directory or the XCTest output). The device log is read
-  only to bind a LiteRT GPU journal; the journal itself always comes from the
-  pulled files or the XCTest console.
+  `job-000/execution-000/`. The DDP iOS XCTest output includes `junit.xml`
+  and `system.log`. The journal is in the pulled `artifacts/` directory
+  because DDP iOS does not upload `.xcresult` or `xcodebuild_output.log`.
+  Android also returns `logcat.txt` and `instrument.log`. The collector
+  uses Android logcat to bind a LiteRT GPU journal to its native records.
 - **Cleanup.** A running session is cancelled first. The bucket is deleted only
   after its results were collected (or the session was cancelled), and cleanup
   is `VERIFIED` only when a bucket listing no longer shows it. Collect before
@@ -902,10 +904,10 @@ dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
 - **Verdict.** `remote-summary.json` is `qualified` only when the session
   result is `PASSED`, the shared report validates the collected journal and
   provenance, and cleanup is verified; the provider result alone never
-  qualifies a run. A staged Android model (`--model`, see
-  [private model staging](#private-model-staging-for-android-instrumentation))
-  is uploaded to `gs://ddp-<run-id>/inputs/` and pushed with
-  `--other-files-to-push`; iOS plans do not carry one yet.
+  qualifies a run. For staged models, DDP uploads the sidecar to
+  `gs://ddp-<run-id>/inputs/` and pushes it with `--other-files-to-push`.
+  See [Android staging](#private-model-staging-for-android-instrumentation)
+  and [iOS staging](#private-model-staging-for-ios-xctest-ddp).
 
 ## Firebase setup, submission and collection
 
@@ -976,6 +978,35 @@ adapter and push the file to
 `/data/local/tmp/llamadart-validation-model.litertlm` (or `.gguf`) before
 starting instrumentation. The interactive APK and bundles built without
 `--model` use the locked download path. NPU bundles use their own kit flow.
+
+### Private model staging for iOS XCTest (DDP)
+
+From a Mac with iOS signing configured, supply the exact locked model file to
+build a signed XCTest bundle:
+
+```sh
+dart run tool/testing/validation.dart build --target ios --profile chat-gguf-cpu \
+  --model /path/to/Qwen3.5-0.8B-Q4_0.gguf \
+  --out .dart_tool/validation/bundles/ios-chat-staged
+```
+
+Supported single-file chat profiles are GGUF CPU and Metal without a projector
+or LoRA, and LiteRT CPU, GPU and auto. The builder verifies the locked byte count
+and SHA-256 and seals the weights as a separate `staged-model.gguf` or
+`staged-model.litertlm` payload. The `tests.zip` archive stays model-free.
+
+Create a `ddp-ios` plan with this bundle. The provider pushes the weights to
+`com.example.llamaDartChatExample:/Documents/llamadart-staged/<sha256>/<filename>`.
+DDP-created directories can be read-only to the app. The sibling path lets
+the app create its own `Documents/validation/runs` directory. Both the XCTest
+attachments and the DDP pull are limited to journal and report files under
+`Documents/validation/runs`.
+
+The app requires the exact locked filename, size and SHA-256. Missing or
+altered staged bytes fail preparation. Collection requires
+`preparation.source: ios_staged` and the locked filename, byte count and
+SHA-256. Firebase Test Lab iOS has no model push option, so a staged bundle
+requires `ddp-ios`.
 
 ### Explicit Blaze runs
 

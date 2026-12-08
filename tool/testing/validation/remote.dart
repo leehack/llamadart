@@ -61,6 +61,7 @@ class RemotePlan {
   String get mobilePlatform => target.endsWith('-ios') ? 'ios' : 'android';
   String get ddpBucket => 'ddp-$runId';
   bool get androidStagedModel => json['android_staged_model'] == true;
+  bool get iosStagedModel => json['ios_staged_model'] == true;
 
   static const firebaseTimeoutMinutes = 20;
   static const ddpMaxTimeoutMinutes = 30;
@@ -116,6 +117,10 @@ class RemotePlan {
       throw const FormatException(
         'Staged model plans require Firebase or DDP Android',
       );
+    }
+    if (json.containsKey('ios_staged_model') &&
+        (!iosStagedModel || target != 'ddp-ios')) {
+      throw const FormatException('iOS staged model plans require DDP iOS');
     }
     if (!p.isAbsolute(bundle) ||
         !RegExp(
@@ -412,6 +417,9 @@ void requireRemoteBundleTarget(RemotePlan plan, Map<String, dynamic> manifest) {
   }
   if (plan.androidStagedModel != (manifest['android_staged_model'] == true)) {
     throw StateError('Android staged model plan and bundle mismatch');
+  }
+  if (plan.iosStagedModel != (manifest['ios_staged_model'] == true)) {
+    throw StateError('iOS staged model plan and bundle mismatch');
   }
   if (!plan.mobile &&
       (manifest['build_os'] != (plan.windows ? 'windows' : 'linux') ||
@@ -1922,7 +1930,7 @@ class DdpProvider implements RemoteProvider {
     if (owned == null) throw StateError('DDP bucket is missing after creation');
     _ownedBucket(plan, owned);
     record({'bucket_confirmed': true});
-    final stagedModel = plan.androidStagedModel
+    final stagedModel = (ios ? plan.iosStagedModel : plan.androidStagedModel)
         ? profile['model'] as Map
         : null;
     final stagedPayload = stagedModel == null
@@ -1955,6 +1963,11 @@ class DdpProvider implements RemoteProvider {
       if (ios) ...[
         '--test=gs://$bucket/inputs/tests.zip',
         '--xctest-timeout=${minutes}m',
+        if (stagedModel != null)
+          '--other-files-to-push=gs://$bucket/inputs/$stagedPayload='
+              '${iosStagedModelDevicePath(stagedModel)}',
+        if (!isImageGenerationProfile(profile))
+          '--paths-to-pull=$iosValidationRunsDevicePath',
       ] else ...[
         '--target-app=gs://$bucket/inputs/app.apk',
         '--test=gs://$bucket/inputs/test.apk',
