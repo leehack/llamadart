@@ -73,6 +73,39 @@ void main() {
       });
     }
 
+    test('FunctionGemma streams a bare declared call as content only', () async {
+      const output = 'weather(city="Paris")';
+      final chunks = await ChatCompletionStreamParser.parse(
+        tokenStream: Stream.fromIterable(['weather', '(city=', '"Paris")']),
+        templateResult: LlamaChatTemplateResult(
+          prompt: 'prompt',
+          format: ChatFormat.functionGemma.index,
+        ),
+        parseToolCallsEnabled: true,
+        enableThinking: false,
+        modelName: 'test-model',
+        completionId: 'functiongemma-python',
+        tools: [_weatherTool],
+      ).toList();
+
+      final streamed = chunks
+          .map((chunk) => chunk.choices.single.delta.content ?? '')
+          .join();
+      final calls = chunks
+          .expand((chunk) => chunk.choices.single.delta.toolCalls ?? const [])
+          .toList();
+      final parsed = ChatTemplateEngine.parse(
+        ChatFormat.functionGemma.index,
+        output,
+        tools: [_weatherTool],
+      );
+
+      expect(streamed, output);
+      expect(calls, isEmpty);
+      expect(parsed.content, streamed);
+      expect(parsed.toolCalls, isEmpty);
+    });
+
     for (final valid in [true, false]) {
       test(
         'fixed-clock prompt preserves split tool output (valid=$valid)',

@@ -8,6 +8,8 @@ import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
+import 'package:llamadart/src/core/models/tools/tool_definition.dart';
+import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:test/test.dart';
 
@@ -26,6 +28,55 @@ void main() {
       final function = parsed.toolCalls.single.function!;
       expect(function.name, 'get_weather');
       expect(jsonDecode(function.arguments!), {'location': 'Seoul'});
+    });
+
+    group('with declared tools', () {
+      final tools = [
+        ToolDefinition(
+          name: 'weather',
+          description: 'Weather',
+          parameters: [ToolParam.string('city', required: true)],
+          handler: (_) async => null,
+        ),
+      ];
+
+      test('keeps a JSON envelope for an undeclared tool as content', () {
+        const output =
+            '{"tool_call":{"name":"foo","arguments":{"city":"Paris"}}}';
+        final parsed = ChatTemplateEngine.parse(
+          ChatFormat.functionGemma.index,
+          output,
+          tools: tools,
+        );
+
+        expect(parsed.toolCalls, isEmpty);
+        expect(parsed.content, output);
+      });
+
+      test('parses a JSON envelope for a declared tool', () {
+        final parsed = ChatTemplateEngine.parse(
+          ChatFormat.functionGemma.index,
+          '{"tool_call":{"name":"weather","arguments":{"city":"Paris"}}}',
+          tools: tools,
+        );
+
+        expect(parsed.content, isEmpty);
+        expect(parsed.toolCalls.single.function!.name, 'weather');
+      });
+
+      for (final name in ['foo', 'weather']) {
+        test('keeps a bare $name(...) reply as content', () {
+          final output = '$name(city="Paris")';
+          final parsed = ChatTemplateEngine.parse(
+            ChatFormat.functionGemma.index,
+            output,
+            tools: tools,
+          );
+
+          expect(parsed.toolCalls, isEmpty);
+          expect(parsed.content, output);
+        });
+      }
     });
 
     test('holds an incomplete LiteRT-LM JSON tool envelope', () {

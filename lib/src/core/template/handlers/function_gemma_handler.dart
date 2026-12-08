@@ -20,7 +20,8 @@ import '../tool_call_parsing_utils.dart';
 /// with `<escape>` tokens instead of double quotes.
 ///
 /// Tool declarations use `<start_function_declaration>` / `<end_function_declaration>`.
-class FunctionGemmaHandler extends ChatTemplateHandler {
+class FunctionGemmaHandler extends ChatTemplateHandler
+    implements ToolSchemaAwareChatTemplateHandler {
   /// Finds the first possible tagged call or LiteRT-LM JSON envelope.
   static int toolCallOpening(String text, [int from = 0]) {
     final tagged = ToolCallParsingUtils.literalOpening(text, const [
@@ -195,6 +196,20 @@ class FunctionGemmaHandler extends ChatTemplateHandler {
     bool isPartial = false,
     bool parseToolCalls = true,
     bool thinkingForcedOpen = false,
+  }) => parseWithTools(
+    output,
+    isPartial: isPartial,
+    parseToolCalls: parseToolCalls,
+    thinkingForcedOpen: thinkingForcedOpen,
+  );
+
+  @override
+  ChatParseResult parseWithTools(
+    String output, {
+    List<ToolDefinition>? tools,
+    bool isPartial = false,
+    bool parseToolCalls = true,
+    bool thinkingForcedOpen = false,
   }) {
     if (!parseToolCalls) {
       return ChatParseResult(content: output.trim());
@@ -253,6 +268,11 @@ class FunctionGemmaHandler extends ChatTemplateHandler {
         preserveJsonProse: true,
         isPartial: isPartial,
         holdRecoveredCallSuffix: isPartial,
+        // Raw streaming cannot retract content, so a bare call stays content.
+        recognizeFunctionCallSyntax: false,
+        allowedToolNames: tools == null
+            ? null
+            : {for (final tool in tools) tool.name},
       );
       return ChatParseResult(
         content: fallback.content.trim(),
