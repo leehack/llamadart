@@ -90,8 +90,8 @@ cd ../..
 python3 packages/llamadart_validation/native/android_qualification/build_probe.py \
   --dart /path/to/pinned-flutter/bin/cache/dart-sdk/bin/dart \
   --ndk /path/to/android-ndk-28.2.13676358 \
-  --native-archive /path/to/llamadart-native-android-arm64-v1.1.1-1.tar.gz \
-  --headers-archive /path/to/llamadart-native-headers-v1.1.1-1.tar.gz \
+  --native-archive /path/to/llamadart-native-android-arm64-v1.1.1-2.tar.gz \
+  --headers-archive /path/to/llamadart-native-headers-v1.1.1-2.tar.gz \
   --plan /tmp/a35-plan.json --out .dart_tool/android-qualification/a35
 ```
 
@@ -219,7 +219,7 @@ replace the chat app's complete `hooks.user_defines.llamadart` map with:
 
 ```yaml
 llamadart_native_runtimes: llama_cpp
-llamadart_native_tag: v1.1.1-1
+llamadart_native_tag: v1.1.1-2
 llamadart_native_backends:
   platforms:
     android-arm64:
@@ -248,7 +248,7 @@ not device dispatch authorization. From each clean committed checkout:
 ```sh
 python3 packages/llamadart_validation/native/android_qualification/prepare_consumer.py \
   --dart /path/to/pinned-flutter/bin/cache/dart-sdk/bin/dart \
-  --native-archive /path/to/llamadart-native-android-arm64-v1.1.1-1.tar.gz \
+  --native-archive /path/to/llamadart-native-android-arm64-v1.1.1-2.tar.gz \
   --profile full --out .dart_tool/android-consumer/full
 ```
 
@@ -370,7 +370,7 @@ qualification or final 0.18 release acceptance is implied. Rerun against the fin
 release-prep artifact or independently admit a complete source/artifact mapping;
 keep unrelated native-family, Vulkan and LiteRT gates separate.
 
-The maintained staging commands now bind native `v1.1.1-1`. They require new
+The maintained staging commands now bind native `v1.1.1-2`. They require new
 source/plan/runtime receipts before final-runtime acceptance; retained native2
 Pixel observations, earlier runtime runs and captured library-name fixtures
 remain historical evidence.

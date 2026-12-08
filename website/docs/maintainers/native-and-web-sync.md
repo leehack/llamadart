@@ -980,6 +980,11 @@ refusal names its cause from the model type the probe still reports, with no
 further projector read.
 The live ASR migration to extended batches is internal to the wrapper.
 
+The `v1.1.1-2` wrapper rebuild keeps the same upstream commit and adds the
+Kokoro and VoxCPM2 text-to-speech model types (values 6 and 7 of
+`llama_dart_tts_model_type`, bits 6 and 7 of the accepted-types mask). The
+headers change by those two enum values only.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

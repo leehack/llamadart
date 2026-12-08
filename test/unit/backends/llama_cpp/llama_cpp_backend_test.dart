@@ -1087,6 +1087,12 @@ void main() {
         ),
         isNull,
       );
+      expect(
+        await backend.textToSpeechModelUnsupportedReason(
+          BackendTextToSpeechModel.kokoro,
+        ),
+        'needs v0.9.0',
+      );
       await expectLater(
         backend.textToSpeechModelUnsupportedReason(
           BackendTextToSpeechModel.pocketTts,
@@ -1106,6 +1112,7 @@ void main() {
         <BackendTextToSpeechModel>[
           BackendTextToSpeechModel.chatterbox,
           BackendTextToSpeechModel.qwen3Tts,
+          BackendTextToSpeechModel.kokoro,
           BackendTextToSpeechModel.pocketTts,
         ],
       );

@@ -1442,8 +1442,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'text-to-speech-models-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Run typed native LFM3-Audio, Soprano, Chatterbox and Pocket TTS '
-          'synthesis with voices, speaker references, languages, '
+          'Run typed native LFM3-Audio, Soprano, Chatterbox, Pocket TTS, '
+          'Kokoro and VoxCPM2 synthesis with voices, speaker references, languages, '
           'refusals, seed repeats and an ASR round trip, for each model whose '
           'LLAMADART_TTS_<MODEL>_MODEL_PATH and _MMPROJ_PATH are set.',
       requiresDevice: false,
@@ -4081,6 +4081,7 @@ Future<LocalE2eResult> runLocalE2e(
       'v1.1.0-6',
       'v1.1.1',
       'v1.1.1-1',
+      'v1.1.1-2',
     ];
     if (sha.length != 40 ||
         !RegExp(r'^[0-9a-f]{40}$').hasMatch(sha) ||

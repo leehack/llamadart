@@ -176,7 +176,7 @@ Pick targeted rows based on the touched surface:
 | Speech-to-text API or adapter | `speech-to-text-smoke`, `speech-to-text-stream-smoke`, `web-speech-to-text-smoke`, plus `litert-lm-asr-smoke` and `litert-lm-asr-preservation` for the dedicated LiteRT-LM streaming engine |
 | Opt-in Qwen3-ASR windowed live PCM | `speech-to-text-windowed-smoke`, including quiet-noise tails, reduced-gain speech, a 300 s sustained stream, and absolute WER against the vendored [LibriSpeech dev-clean `1272-128104-0000` clip and official transcript](../test/fixtures/librispeech_dev_clean/README.md) |
 | Physical macOS microphone through the Dart speech SDK | [`macos-mic-asr`](#macos-physical-microphone-asr) |
-| Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox and Pocket TTS, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
+| Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (needs a WebGPU adapter and the SDXS GGUF) |
@@ -615,6 +615,10 @@ LLAMADART_TTS_CHATTERBOX_MULTILINGUAL_MODEL_PATH=/path/to/chatterbox-Q8_0.gguf \
 LLAMADART_TTS_CHATTERBOX_MULTILINGUAL_MMPROJ_PATH=/path/to/mmproj-chatterbox-F16.gguf \
 LLAMADART_TTS_POCKET_MODEL_PATH=/path/to/pocket-tts-english.gguf \
 LLAMADART_TTS_POCKET_MMPROJ_PATH=/path/to/mmproj-pocket-tts-english.gguf \
+LLAMADART_TTS_KOKORO_MODEL_PATH=/path/to/Kokoro-82M-F32.gguf \
+LLAMADART_TTS_KOKORO_MMPROJ_PATH=/path/to/mmproj-Kokoro-82M-F16.gguf \
+LLAMADART_TTS_VOXCPM2_MODEL_PATH=/path/to/VoxCPM2-Q8_0.gguf \
+LLAMADART_TTS_VOXCPM2_MMPROJ_PATH=/path/to/mmproj-VoxCPM2-BF16.gguf \
 LLAMADART_TTS_SPEAKER_REFERENCE_PATH=/path/to/ten-second-speech.wav \
 LLAMADART_STT_MODEL_PATH=/path/to/Qwen3-ASR-0.6B-Q8_0.gguf \
 LLAMADART_STT_MMPROJ_PATH=/path/to/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf \
@@ -1654,7 +1658,7 @@ it produces no qualification result. Before real local execution set all four:
 - `LLAMADART_DEFAULT_AOT_EXPECTED_NATIVE_TAG` must match the source pin. The
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
-  `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1` and `v1.1.1-1`.
+  `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1` and `v1.1.1-2`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

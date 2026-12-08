@@ -233,3 +233,80 @@ class PocketTtsAdapter extends TextToSpeechAdapter {
   bool supportsModel(BackendTextToSpeechModel? model) =>
       model == BackendTextToSpeechModel.pocketTts;
 }
+
+/// Kokoro-82M on llama.cpp, with the model's audio projector.
+///
+/// It speaks English only through the model's `tts` chat template, which
+/// turns text into phonemes: [TextToSpeechRequest.language] is `en-us` (or
+/// `en`, which maps to it) or `en-gb`, and [TextToSpeechRequest.voice] is a
+/// voice of the projector (the ggml-org conversion lists 54, starting with
+/// `af_heart`, which a request without a voice uses). Voices of other
+/// languages take a phoneme string as the text with that voice and no
+/// language. Speaker references are unsupported, and the model has no
+/// sampling: [TextToSpeechRequest.topK], `topP`, `minP` and `temperature`
+/// are validated but unused, and `seed` only changes the vocoder noise.
+///
+/// Synthesis is not autoregressive: it reports no generated frames, and the
+/// audio is decoded only when it ends, so it cannot stream PCM. Output is
+/// 24 kHz mono PCM. Needs llamadart-native v1.1.1-2 or later.
+class KokoroTtsAdapter extends TextToSpeechAdapter {
+  static const Set<String> _languageCodes = <String>{'en-us', 'en-gb'};
+
+  /// Creates the Kokoro adapter.
+  const KokoroTtsAdapter();
+
+  @override
+  String get name => 'Kokoro';
+
+  @override
+  Set<String> get supportedLanguages => _languageCodes;
+
+  @override
+  bool supportsModel(BackendTextToSpeechModel? model) =>
+      model == BackendTextToSpeechModel.kokoro;
+
+  @override
+  String normalizeLanguage(String language) {
+    final normalized = language.toLowerCase().replaceAll('_', '-');
+    final code = normalized == 'en' ? 'en-us' : normalized;
+    if (!_languageCodes.contains(code)) {
+      throw LlamaTextToSpeechException(
+        'Unsupported Kokoro language `$language`. Use one of: '
+        '${_languageCodes.join(', ')}. For another language, pass a phoneme '
+        'string as the text with that language\'s voice and no language.',
+      );
+    }
+    return code;
+  }
+}
+
+/// VoxCPM2 on llama.cpp, with the model's audio projector.
+///
+/// It speaks the text in the language of the text, so it reports no
+/// supported languages and a request language is unsupported. It has no
+/// predefined voices. Without a [TextToSpeechRequest.speakerReference] it
+/// designs a voice, which a prefix in the text guides, such as
+/// `(A calm male narrator) Good morning.`. A speaker reference needs a
+/// projector with the speaker encoder (`capabilities` reports it); the
+/// runtime uses at most the first 30 seconds of the clip at 16 kHz and
+/// ignores a transcript.
+///
+/// Each frame is 160 ms of audio and the model's own stop head ends the
+/// utterance, so a short prompt can run on; [TextToSpeechRequest.maxFrames]
+/// caps it and marks the result truncated. [TextToSpeechRequest.seed] seeds
+/// the flow noise, and [TextToSpeechRequest.topK], `topP`, `minP` and
+/// `temperature` are validated but unused. The projector runs a second
+/// llama.cpp context, and the files total about 3.6 GB. It does not stream
+/// PCM yet. Output is 48 kHz mono PCM. Needs llamadart-native v1.1.1-2
+/// or later.
+class VoxCpm2TtsAdapter extends TextToSpeechAdapter {
+  /// Creates the VoxCPM2 adapter.
+  const VoxCpm2TtsAdapter();
+
+  @override
+  String get name => 'VoxCPM2';
+
+  @override
+  bool supportsModel(BackendTextToSpeechModel? model) =>
+      model == BackendTextToSpeechModel.voxCpm2;
+}

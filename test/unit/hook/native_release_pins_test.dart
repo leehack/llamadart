@@ -16,8 +16,8 @@ import 'package:test/test.dart';
 void main() {
   final sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
-  test('llama.cpp pins the approved v1.1.1-1 release', () {
-    expect(llamaCppTag, 'v1.1.1-1');
+  test('llama.cpp pins the approved v1.1.1-2 release', () {
+    expect(llamaCppTag, 'v1.1.1-2');
   });
 
   test('llama.cpp tag follows the native release tag grammar', () {
@@ -76,11 +76,17 @@ void main() {
         firstPinning = section.group(1);
       }
     }
-    final expected = firstPinning == 'Unreleased'
-        ? '${version.group(1)}.${version.group(2)}.'
-              '${int.parse(version.group(3)!) + 1}'
-        : firstPinning;
-    expect(llamaCppAppleCompanionVersion, expected);
+    if (firstPinning == 'Unreleased') {
+      // Release-branch patches can already have used the next patches.
+      final parts = llamaCppAppleCompanionVersion.split('.');
+      expect(
+        parts.take(2).join('.'),
+        '${version.group(1)}.${version.group(2)}',
+      );
+      expect(int.parse(parts[2]), greaterThan(int.parse(version.group(3)!)));
+    } else {
+      expect(llamaCppAppleCompanionVersion, firstPinning);
+    }
   });
 
   test('llama.cpp pins a sha256 for exactly the bundles the hook selects', () {
