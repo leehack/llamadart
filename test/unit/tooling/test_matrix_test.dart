@@ -1255,6 +1255,7 @@ with TemporaryDirectory() as directory:
       expect(ids, contains('decision-model-smoke'));
       expect(ids, contains('decision-model-web-smoke'));
       expect(ids, contains('web-speech-task-cancel'));
+      expect(ids, contains('web-model-load-cancel'));
       expect(ids, contains('image-generation-smoke'));
       expect(ids, contains('image-container-formats'));
       expect(ids, contains('image-exit-teardown'));
@@ -1367,6 +1368,7 @@ with TemporaryDirectory() as directory:
       expect(referenced, contains('decision-model-smoke'));
       expect(referenced, contains('decision-model-web-smoke'));
       expect(referenced, contains('web-speech-task-cancel'));
+      expect(referenced, contains('web-model-load-cancel'));
       expect(referenced, contains('image-generation-smoke'));
       expect(referenced, contains('image-exit-teardown'));
       expect(referenced, contains('chat-app-macos-quit'));

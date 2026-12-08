@@ -1203,6 +1203,24 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'build/web_speech_task_cancel/config.json; see doc/testing_matrix.md.',
   ),
   TestMatrixRow(
+    id: 'web-model-load-cancel',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'cancelling an opt-in WasmFS (fetch-backed) GGUF load through the '
+        'pinned bridge worker on wasm32 and memory64 while a HEAD, range body '
+        'or second range is held: the held connection closes before any '
+        'release, no model request follows the cancel, the load throws '
+        'LlamaStateException and the engine reloads; v0.1.98 assets keep the '
+        'transfer open and log the version-skew warning',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-model-load-cancel --model-path <stories15M.gguf>',
+    useWhen:
+        'Web model-load cancellation, WasmFS fetch-backed loading, '
+        'supportsRemoteFetchAbort probing or bridge pin changes.',
+  ),
+  TestMatrixRow(
     id: 'web-text-to-speech-smoke',
     tier: 'targeted',
     mode: 'local-only',

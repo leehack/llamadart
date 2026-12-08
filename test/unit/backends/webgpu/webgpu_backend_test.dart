@@ -888,6 +888,228 @@ void main() {
         },
       );
 
+      group('fetch-backed transfer abort probe', () {
+        late List<String> warnings;
+        late Completer<void> transfer;
+        late bool instanceProbed;
+        late int cancelCalls;
+        late int cancelCallsAtCancel;
+
+        setUp(() async {
+          final console = globalContext['console'] as JSObject;
+          final originalWarn = console['warn'];
+          warnings = <String>[];
+          console['warn'] = ((String warning) => warnings.add(warning)).toJS;
+          addTearDown(() => console['warn'] = originalWarn);
+          await LlamaLogging.configure(level: LlamaLogLevel.warn);
+          addTearDown(LlamaLogging.configure);
+          transfer = Completer<void>();
+          addTearDown(() {
+            if (!transfer.isCompleted) transfer.complete();
+          });
+          instanceProbed = false;
+          cancelCalls = 0;
+          cancelCallsAtCancel = 0;
+        });
+
+        List<String> abortWarnings() => warnings
+            .where((warning) => warning.contains('WasmFS'))
+            .toList(growable: false);
+
+        void installHeldTransfer({
+          JSAny? staticFlag,
+          JSAny? Function()? instanceProbe,
+          bool forced = true,
+        }) {
+          if (forced) {
+            globalContext.setProperty(
+              '__llamadartBridgeForceRemoteFetchBackend'.toJS,
+              true.toJS,
+            );
+          }
+          final constructor = JSObject();
+          if (staticFlag != null) {
+            constructor['supportsRemoteFetchAbort'] = staticFlag;
+          }
+          bridge['constructor'] = constructor;
+          if (instanceProbe != null) {
+            bridge['supportsRemoteFetchAbort'] = (() {
+              instanceProbed = true;
+              return instanceProbe();
+            }).toJS;
+          }
+          bridge['cancel'] = (() => cancelCalls++).toJS;
+          bridge['loadModelFromUrl'] = ((String url, JSObject options) {
+            loads++;
+            if (loads != 1) return Future<void>.value().toJS;
+            final signal = options.getProperty<AbortSignal?>('signal'.toJS);
+            return JSPromise<JSAny?>(
+              ((JSFunction resolve, JSFunction reject) {
+                transfer.future.whenComplete(() {
+                  if (signal?.aborted == true) {
+                    reject.callAsFunction(
+                      null,
+                      DOMException('Model load was cancelled.', 'AbortError'),
+                    );
+                  } else {
+                    resolve.callAsFunction();
+                  }
+                });
+              }).toJS,
+            );
+          }).toJS;
+          bridgeRuntimeHints['llamadart.webgpu.runtime_notes'] =
+              'model_fetch_backend_cancel_armed';
+        }
+
+        Future<void> cancelAndSettle(
+          Future<void> result, {
+          required void Function() cancel,
+          bool expectPendingUntilRelease = false,
+        }) async {
+          final outcome = expectLater(
+            result,
+            throwsA(isA<LlamaStateException>()),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          cancel();
+          cancelCallsAtCancel = cancelCalls;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          if (expectPendingUntilRelease) {
+            var settled = false;
+            unawaited(
+              result.then(
+                (_) => settled = true,
+                onError: (_) => settled = true,
+              ),
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            expect(settled, isFalse);
+          }
+          transfer.complete();
+          await outcome;
+        }
+
+        test('supported bridge cancels without a warning', () async {
+          installHeldTransfer(
+            staticFlag: true.toJS,
+            instanceProbe: () => true.toJS,
+          );
+
+          await cancelAndSettle(load(), cancel: token.cancel);
+
+          expect(instanceProbed, isTrue);
+          expect(cancelCallsAtCancel, 1);
+          expect(abortWarnings(), isEmpty);
+          expect(loads, 1);
+          expect(disposals, 1);
+
+          await load(withToken: false);
+          expect(loads, 2);
+          expect(engine.isReady, isTrue);
+        });
+
+        test('v0.1.98 bridge shape warns and waits for the transfer', () async {
+          installHeldTransfer();
+
+          await cancelAndSettle(
+            load(),
+            cancel: token.cancel,
+            expectPendingUntilRelease: true,
+          );
+
+          expect(abortWarnings(), hasLength(1));
+          expect(abortWarnings().single, contains('v0.1.99+'));
+          expect(loads, 1);
+        });
+
+        final skew = <String, ({JSAny? flag, JSAny? Function()? probe})>{
+          'static true without an instance method': (
+            flag: true.toJS,
+            probe: null,
+          ),
+          'static true with instance false': (
+            flag: true.toJS,
+            probe: () => false.toJS,
+          ),
+          'string static flag': (flag: 'true'.toJS, probe: () => true.toJS),
+          'numeric instance result': (flag: true.toJS, probe: () => 1.toJS),
+          'missing static flag with instance true': (
+            flag: null,
+            probe: () => true.toJS,
+          ),
+        };
+        for (final entry in skew.entries) {
+          test('warns for ${entry.key}', () async {
+            installHeldTransfer(
+              staticFlag: entry.value.flag,
+              instanceProbe: entry.value.probe,
+            );
+
+            await cancelAndSettle(load(), cancel: token.cancel);
+
+            expect(abortWarnings(), hasLength(1));
+          });
+        }
+
+        test(
+          'streamed load on the old shape neither warns nor probes',
+          () async {
+            installHeldTransfer(forced: false, instanceProbe: () => false.toJS);
+
+            await cancelAndSettle(load(), cancel: token.cancel);
+
+            expect(abortWarnings(), isEmpty);
+            expect(instanceProbed, isFalse);
+          },
+        );
+
+        test('cancelGeneration warns on an unsupported bridge', () async {
+          installHeldTransfer();
+
+          await cancelAndSettle(
+            load(withToken: false),
+            cancel: backend.cancelGeneration,
+          );
+
+          expect(abortWarnings(), hasLength(1));
+        });
+
+        test('dispose warns on an unsupported bridge', () async {
+          installHeldTransfer();
+          final result = load(withToken: false);
+          final outcome = expectLater(
+            result,
+            throwsA(isA<LlamaStateException>()),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final disposed = engine.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          expect(abortWarnings(), hasLength(1));
+          transfer.complete();
+          await outcome;
+          await disposed;
+        });
+
+        test('warning text never carries URL query values', () async {
+          installHeldTransfer();
+          const canary = 'w0199-secret-canary';
+          final canaryModel = LlamaModel(
+            ModelSource.parse('$url?token=$canary'),
+          );
+          final result = engine.setModel(
+            canaryModel,
+            params: params,
+            download: ModelLoadOptions(cancelToken: token),
+          );
+
+          await cancelAndSettle(result, cancel: token.cancel);
+
+          expect(abortWarnings(), hasLength(1));
+          expect(warnings.join('\n'), isNot(contains(canary)));
+        });
+      });
+
       test('still refuses cancellation on a LiteRT-LM URL', () async {
         await expectLater(
           engine.setModel(

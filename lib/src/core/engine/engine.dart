@@ -562,8 +562,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// URL relative to the document, or a `blob:` URL. [download] must leave
   /// other options at their defaults. Its cancel token stops streamed GGUF
   /// transfers, including staging, and prevents another attempt. LiteRT-LM
-  /// Web rejects a cancel token. Opt-in WasmFS fetches can continue inside
-  /// the bridge until it settles. [onProgress] reports a fraction: the model's
+  /// Web rejects a cancel token. Opt-in WasmFS fetches stop at once with
+  /// bridge assets v0.1.99+; older assets log a warning and finish the
+  /// transfer first. [onProgress] reports a fraction: the model's
   /// fetch fills it, or with a projector its first half, and 1 once the
   /// projector has loaded.
   ///

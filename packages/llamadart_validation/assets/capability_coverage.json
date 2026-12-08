@@ -356,7 +356,7 @@
       "exemption": {
         "id": "web-streamed-gguf-load-cancellation",
         "issue": "https://github.com/leehack/llamadart/issues/2166",
-        "reason": "The WebGPU backend Chrome tests check signal transport, no retry, staged cleanup, late success, explicit reload and disposal. Validation-pack profiles do not encode browser transfer timing, staged memory ownership or WasmFS signal support."
+        "reason": "The WebGPU backend Chrome tests check signal transport, no retry, staged cleanup, late success, explicit reload, disposal and the supportsRemoteFetchAbort probe with its version-skew warning, and the local-only web-model-load-cancel scenario holds WasmFS requests in flight. Validation-pack profiles do not encode browser transfer timing, staged memory ownership or WasmFS signal support."
       }
     },
     {
