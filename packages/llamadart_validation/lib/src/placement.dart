@@ -709,8 +709,8 @@ Map<String, dynamic> _inspectLiteRtGpu(
 /// LiteRT-LM tags whose Android GPU accelerator logs the OpenCL device it
 /// created (`OpenCL device: name=…, vendor=…, type=…`, added by the owner
 /// runtime at `0.20.1-1`) and whose sources were read for the three rules
-/// [_inspectLiteRtOpenCl] rests on, at LiteRT-LM `12e5b654`, LiteRT
-/// `28e1e805` and ML Drift `1b18771f`:
+/// [_inspectLiteRtOpenCl] rests on, at LiteRT-LM `12e5b654` (`-1`, `-2`)
+/// and `e88157cd` (`-3`), LiteRT `28e1e805` and ML Drift `1b18771f`:
 ///
 /// - `llm_executor_settings_utils.cc` requests the GPU accelerator alone, and
 ///   LiteRT's `compiled_model.cc` refuses a model with an undelegated node
@@ -721,7 +721,7 @@ Map<String, dynamic> _inspectLiteRtGpu(
 ///   device of the first platform, and nothing in LiteRT-LM overrides it.
 ///
 /// Before adding a tag, re-read those files at that tag's pins.
-const _liteRtOpenClDelegationTags = {'0.20.1-1', '0.20.1-2'};
+const _liteRtOpenClDelegationTags = {'0.20.1-1', '0.20.1-2', '0.20.1-3'};
 
 /// Load-time evidence that LiteRT-LM's main model was delegated to one
 /// hardware OpenCL GPU on Android for every expected load.
