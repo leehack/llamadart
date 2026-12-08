@@ -170,7 +170,7 @@ void main() {
       ('model.diffusion_model.b.weight', <int>[4]),
     ];
 
-    test('is one byte per FP8 element', () async {
+    test('is one byte per FP8 element in linear weights', () async {
       for (final dtype in ['F8_E4M3', 'F8_E5M2']) {
         expect(await extra(safetensorsHeader(tensors, dtype: dtype)), 10);
       }
@@ -178,6 +178,33 @@ void main() {
         expect(await extra(ggufHeader(tensors: tensors, tensorType: type)), 10);
       }
     });
+
+    test(
+      'reserves F32 for FP8 lookup tables and F16 for linear weights',
+      () async {
+        const weights = [
+          ('text_encoders.t5xxl.transformer.shared.weight', <int>[8, 4]),
+          ('model.diffusion_model.linear.weight', <int>[4, 4]),
+        ];
+        expect(await extra(safetensorsHeader(weights, dtype: 'F8_E4M3')), 112);
+        expect(await extra(ggufHeader(tensors: weights, tensorType: 44)), 112);
+        expect(await extra(safetensorsHeader(weights)), 0);
+      },
+    );
+
+    for (final (name, extraBytes) in const [
+      ('encoder.embed_tokens.weight', 32),
+      ('text_encoders.t5xxl.transformer.encoder.embed_tokens.weight', 32),
+      ('shared.weight', 96),
+      ('model.embed_tokens.weight', 96),
+    ]) {
+      test('accounts for FP8 encoder tensor $name', () async {
+        final header = safetensorsHeader([
+          (name, [8, 4]),
+        ], dtype: 'F8_E4M3');
+        expect(await extra(header), extraBytes);
+      });
+    }
 
     test('is 0 for other dtypes and unreadable headers', () async {
       expect(await extra(safetensorsHeader(tensors)), 0);

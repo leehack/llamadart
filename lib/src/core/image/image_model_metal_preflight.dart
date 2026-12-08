@@ -74,9 +74,10 @@ LlamaUnsupportedException _uninspectable(String name) =>
       '(https://github.com/leehack/llamadart/issues/1446).',
     );
 
-/// The bytes a runtime that loads FP8 weights as F16 on Metal adds to the
-/// file size of [read]'s weights: one per FP8 element. 0 when the file is
-/// not a GGUF or Safetensors file whose header can be read.
+/// The bytes a runtime with Metal FP8 loading adds to the file size of
+/// [read]'s weights: three per FP8 lookup-table element loaded as F32 and
+/// one per other FP8 element estimated at F16 size. Returns zero without a
+/// readable GGUF or Safetensors header.
 Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
   final ImageModelFileHeader header;
   try {
@@ -89,7 +90,14 @@ Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
   }
   var bytes = 0;
   for (final tensor in header.tensors.where(_isFp8)) {
-    bytes += tensor.shape.fold(1, (count, dimension) => count * dimension);
+    final elements = tensor.shape.fold(1, (count, size) => count * size);
+    // Standalone encoders can store block names without a component prefix.
+    final name = '.${tensor.name}';
+    // T5 uses its shared table and ignores the encoder token-weight duplicate.
+    final isLookupTable =
+        !name.endsWith('.encoder.embed_tokens.weight') &&
+        _fp8LookupTableSuffixes.any(name.endsWith);
+    bytes += elements * (isLookupTable ? 3 : 1);
   }
   return bytes;
 }
@@ -99,3 +107,15 @@ bool _isFp8(ImageModelTensor tensor) =>
     tensor.dtype == 'F8_E5M2' ||
     tensor.ggufType == 43 ||
     tensor.ggufType == 44;
+
+// Keep in sync with stable-diffusion-native's fp8_metal_f16_load.patch.
+const _fp8LookupTableSuffixes = [
+  '.token_embedding.weight',
+  '.shared.weight',
+  '.embed_tokens.weight',
+  '.relative_attention_bias.weight',
+  '.pos_embed.weight',
+  '.embed.weight',
+  '.addition_t_embedding.weight',
+  '.embed_image_indicator.weight',
+];
