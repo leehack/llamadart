@@ -32,7 +32,7 @@ unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
 
 | Platform | GGUF backends | LiteRT-LM backends | Minimum OS | Speech to text | Text to speech | Decision models | Image generation (Preview) | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Android (arm64, x64) | CPU by default; Vulkan experimental, [Qualcomm and Imagination proprietary drivers excluded](./known-platform-issues#android); OpenCL opt-in on supported Adreno GPUs; [Qualcomm Hexagon HTP opt-in on arm64](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64) (experimental, device and teardown evidence in the guide) | CPU, GPU, [NPU on arm64 with placement ABI 1](../guides/android-npu) | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | arm64 CPU; validated on Pixel 9 Pro, Galaxy S24 and A53 | Supported |
+| Android (arm64, x64) | CPU by default; Vulkan experimental, [Qualcomm and Imagination proprietary drivers excluded](./known-platform-issues#android); OpenCL opt-in on supported Adreno GPUs; [Qualcomm Hexagon HTP opt-in on arm64](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64) (experimental, device and teardown evidence in the guide) | CPU, GPU ([Qwen3.5 0.8B int8 refused on Pixel 9 Pro](./known-platform-issues#android)), [NPU on arm64 with placement ABI 1](../guides/android-npu) | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | arm64 CPU; validated on Pixel 9 Pro, Galaxy S24 and A53 | Supported |
 | iOS (arm64, arm64 simulator, x86_64 simulator) | CPU, Metal; on a simulator the GPU cannot run llama.cpp's Metal kernels, so it uses the CPU and `ComputeDevice.gpu` throws ([#950](https://github.com/leehack/llamadart/issues/950)) | CPU, GPU; none on the x86_64 simulator | iOS 16.4 deployment target; LiteRT-LM run on a device only on iOS 18.3.2 | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | Metal, iOS 16.4; validated on iPhone 16 Pro and SE 3; `vaeDirectConvolution: true` throws on Metal ([#1044](https://github.com/leehack/llamadart/issues/1044)) | Supported |
 | macOS (arm64, x86_64) | CPU, Metal; on x86_64, Rosetta included, `auto` uses the CPU because Metal returns garbled output on Intel Macs with AMD GPUs ([#1597](https://github.com/leehack/llamadart/issues/1597)) | arm64: CPU, GPU; x86_64: none ([litert-lm-native#72](https://github.com/leehack/litert-lm-native/issues/72)) | macOS 14.0 (Flutter) | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Validated on Metal and CPU | Metal, macOS 13.3; validated on arm64 | Supported |
 | Linux (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA, HIP opt-in; [experimental OpenVINO NPU opt-in](../guides/backend-selection#openvino-npu-on-linux-x64), Intel hardware qualification pending [#2554](https://github.com/leehack/llamadart/issues/2554) | arm64: CPU; x64: CPU, explicit GPU | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | CPU or Vulkan; x64 needs AVX2; validated on x64 (CPU, NVIDIA L4) | Supported |
@@ -341,7 +341,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.1.1-1` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-2` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-3` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-2`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter` |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -353,7 +353,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.1.1-1` and
-`litert-lm-native` tag `v0.20.1-2` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.20.1-3` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-1`
 XCFramework.
@@ -361,7 +361,11 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; unknown
 or future versions are refused before engine calls. The pin is published native
-v0.20.1-2 (owner `cd320366` / upstream `12e5b654`) and reports C API 1.1.0.
+v0.20.1-3 (owner `7fd9aee1` / upstream `e88157cd`) and reports C API 1.1.0.
+On Pixel 9 Pro (Mali-G715), the exact Qwen3.5 0.8B int8 LiteRT-LM artifact
+throws `LlamaUnsupportedException` on first use with `ComputeDevice.gpu`.
+`ComputeDevice.auto` retries on the CPU. [#2946](https://github.com/leehack/llamadart/issues/2946),
+[upstream report](https://github.com/google-ai-edge/LiteRT-LM/issues/4178#issuecomment-7498182879).
 The selected loader requires macOS 14+
 before loading any core or companion library, including legacy libraries and
 custom paths. The Web default is `@litert-lm/core@0.20.0`. Backend IDs

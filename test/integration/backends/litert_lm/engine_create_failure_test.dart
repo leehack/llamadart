@@ -6,6 +6,7 @@ import 'dart:isolate';
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_last_error.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_platform.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
@@ -32,6 +33,8 @@ void main() {
   Future<({LlamaEngine engine, List<_NoEngineClient> clients})> load(
     ModelParams params, {
     Set<String> failingBackends = const {'cpu', 'gpu'},
+    String modelName = 'Qwen3-0.6B.litertlm',
+    String nativeError = _nativeError,
   }) async {
     final clients = <_NoEngineClient>[];
     final handshake = ReceivePort();
@@ -39,7 +42,7 @@ void main() {
       handshake.sendPort,
       LiteRtLmService(
         clientFactory: () {
-          final client = _NoEngineClient(failingBackends);
+          final client = _NoEngineClient(failingBackends, nativeError);
           clients.add(client);
           return client;
         },
@@ -51,7 +54,7 @@ void main() {
     final engine = LlamaEngine(
       LiteRtLmBackend(initialSendPort: await handshake.first as SendPort),
     );
-    final modelFile = File('${tempDir.path}/Qwen3-0.6B.litertlm');
+    final modelFile = File('${tempDir.path}/$modelName');
     await modelFile.writeAsString('fake model');
     await engine.loadModel(modelFile.path, modelParams: params);
     return (engine: engine, clients: clients);
@@ -82,6 +85,52 @@ void main() {
               contains('could not create a gpu engine'),
               contains('engine creation failed for backend "gpu"'),
               contains(_nativeError),
+              contains('ComputeDevice.cpu'),
+            ),
+          ),
+        ),
+      );
+      expect(loaded.clients.single.backend, 'gpu');
+      expect(loaded.clients.single.conversations, 0);
+    } finally {
+      await loaded.engine.dispose();
+    }
+  });
+
+  test('the Android safety refusal for Qwen3.5 int8 on Pixel 9 Pro '
+      'preserves the native diagnostic and CPU remedy', () async {
+    if (!liteRtLmNativeGpuSupportedOnCurrentPlatform()) {
+      markTestSkipped('No LiteRT-LM GPU backend on this platform.');
+      return;
+    }
+    final loaded = await load(
+      const ModelParams(device: ComputeDevice.gpu),
+      modelName: 'Qwen3.5-0.8B_int8.litertlm',
+      nativeError: liteRtLmNativeErrorDetail(
+        code: 9,
+        message:
+            'Android GPU safety restriction: observed Vulkan device '
+            'vendor=5045 device=3097624576 driver=213909504. Exact Qwen3.5-0.8B '
+            'int8 fixture SHA256 '
+            '684d4d34adf7176eb47f6026ff65c33d42584737254e5524a8d1ad62edc21b98 '
+            'compiles 12 GPU inference contexts whose host heap exhausts the '
+            'Mali-G715 process before engine creation completes, aborting the '
+            'app. Use CPU. See llamadart#2946.',
+      ),
+    );
+    try {
+      await expectLater(
+        loaded.engine.create(hello).drain<void>(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('FAILED_PRECONDITION'),
+              contains('Android GPU safety restriction'),
+              contains('Qwen3.5-0.8B_int8.litertlm'),
+              contains('Mali-G715'),
+              contains('Use CPU. See llamadart#2946.'),
               contains('ComputeDevice.cpu'),
             ),
           ),
@@ -174,9 +223,10 @@ void main() {
 const _nativeError = 'LiteRT-LM reported INTERNAL (13): no GPU device.';
 
 class _NoEngineClient extends LiteRtLmRuntimeClient {
-  _NoEngineClient(this.failingBackends);
+  _NoEngineClient(this.failingBackends, this.nativeError);
 
   final Set<String> failingBackends;
+  final String nativeError;
   String? backend;
   int conversations = 0;
 
@@ -205,7 +255,7 @@ class _NoEngineClient extends LiteRtLmRuntimeClient {
       0,
       backend: backend,
       modelPath: modelPath,
-      nativeError: _nativeError,
+      nativeError: nativeError,
     );
   }
 

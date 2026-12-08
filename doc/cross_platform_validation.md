@@ -74,9 +74,12 @@ GPU uses the LiteRT-LM GPU backend, not CUDA.
   ([#572](https://github.com/leehack/llamadart/issues/572)).
 - Pixel 9 Pro: the `v0.17.0-3` Android Dawn correction targets the Mali/Vulkan
   device-loss regression seen with Qwen3 0.6B and Gemma 4 E2B. Qwen3.5 0.8B
-  int8 GPU initialization still fails with out-of-memory, also reproduced on
-  the previous runtime. An OpenCL diagnostic crashed and is not qualified by
-  the Vulkan tests. `v0.18.0` keeps that Dawn build: in the owner's candidate
+  int8 GPU initialization ran out of memory on those Vulkan builds. The
+  December 7 OpenCL run with `v0.20.1-2` also aborted in Scudo on API 35.
+  Native `v0.20.1-3` refuses this exact model before GPU engine creation
+  ([#2946](https://github.com/leehack/llamadart/issues/2946),
+  [upstream report](https://github.com/google-ai-edge/LiteRT-LM/issues/4178#issuecomment-7498182879)).
+  `v0.18.0` keeps that Dawn build: in the owner's candidate
   runs, upstream's `v0.18` Dawn lost the Vulkan device during Qwen3 0.6B
   inference on a Pixel 9 Pro (API 35, Mali-G715), and Qwen3 0.6B and Gemma 4
   E2B passed with the kept one
