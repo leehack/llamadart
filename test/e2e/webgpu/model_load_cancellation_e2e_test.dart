@@ -176,7 +176,7 @@ void main() {
     expect(events.map((e) => e['event']), isNot(contains('held-closed')));
     expect(settled, isFalse);
     expect(
-      warnings.where((w) => w.contains('WasmFS') && w.contains('v0.1.99')),
+      warnings.where((w) => w.contains('WasmFS') && w.contains('v0.1.99+')),
       hasLength(1),
     );
 
