@@ -211,6 +211,13 @@ sequenceDiagram
   MoE `<|START_TEXT|>` or `<|START_ACTION|>` starts content in which thinking
   tags are text.
 
+`ChatFormat.harmonyXml` is detected before `ChatFormat.gptOss`, as in
+`llama.cpp`, when a template has `<|channel|>`, `<|constrain|>xml` and
+`rfl:parameter`. It shares GPT-OSS frame parsing and streaming, drops an
+unsolicited ` to=` frame, and refuses tool calls with
+`LlamaUnsupportedException` until
+[#1165](https://github.com/leehack/llamadart/issues/1165) ports its parser.
+
 Apertus v1.5 uses `ChatFormat.apertus15`. It normalizes every assistant turn to
 `content.blocks`, in thinking, response, then tool-call order. The parser takes
 a thought only at the start of the reply and accepts a complete tool-call

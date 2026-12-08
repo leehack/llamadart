@@ -133,6 +133,8 @@ Map<String, Object?> _traitsOf(ChatFormat format) {
     'routesThroughGeneric': traits.routesThroughGeneric,
     if (traits.rendersDisabledToolDefinitions)
       'rendersDisabledToolDefinitions': true,
+    if (traits.streamsHarmonyFrames) 'streamsHarmonyFrames': true,
+    if (traits.toolCallsUnsupportedReason != null) 'refusesToolCalls': true,
     'toolChoiceNoneRendersContentOnly': traits.toolChoiceNoneRendersContentOnly,
     'qualifiesJsonSchemaTools': traits.qualifiesJsonSchemaTools,
     'hasIncompleteToolCallCheck': traits.leavesIncompleteToolCall != null,

@@ -236,6 +236,7 @@
       "disabledByResponseSchema": false,
       "requiredKeepsLazyGrammar": false,
       "routesThroughGeneric": false,
+      "streamsHarmonyFrames": true,
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
@@ -767,6 +768,24 @@
       "disabledByResponseSchema": false,
       "requiredKeepsLazyGrammar": false,
       "routesThroughGeneric": false,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
+    },
+    "harmonyXml": {
+      "toolCallOpening": null,
+      "keepsThoughtTagsAsContent": false,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": false,
+      "handlerOwnsPartialToolContent": false,
+      "retainsTextAroundToolCalls": false,
+      "endsThoughtAtToolCallOpening": false,
+      "hasRepeatedContentChannels": false,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "streamsHarmonyFrames": true,
+      "refusesToolCalls": true,
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
@@ -1338,6 +1357,18 @@
       "text <tool_call>": "calls=0"
     },
     "inkling": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "harmonyXml": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -1926,6 +1957,18 @@
       "<tool_call:opensource>": "calls=0",
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
+    },
+    "harmonyXml": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
     }
   },
   "routing": {
@@ -2148,6 +2191,16 @@
       "responseSchema": "contentOnly lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "hermes lazy=true grammar=true"
+    },
+    "harmonyXml": {
+      "noTools": "harmonyXml lazy=false grammar=false",
+      "noToolsNone": "harmonyXml lazy=false grammar=false",
+      "auto": "LlamaUnsupportedException: Harmony XML tool calling (<|constrain|>xml with rfl:parameter arguments, e.g. Reflection Beam) is not implemented; plain chat and ToolChoice.none work. See https://github.com/leehack/llamadart/issues/1165.",
+      "required": "LlamaUnsupportedException: Harmony XML tool calling (<|constrain|>xml with rfl:parameter arguments, e.g. Reflection Beam) is not implemented; plain chat and ToolChoice.none work. See https://github.com/leehack/llamadart/issues/1165.",
+      "none": "harmonyXml lazy=false grammar=false",
+      "responseSchema": "harmonyXml lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.harmonyXml. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "gptOss": {
       "noTools": "gptOss lazy=false grammar=false",

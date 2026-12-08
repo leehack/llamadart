@@ -891,6 +891,48 @@ void main() {
       }
     });
 
+    test('Harmony XML streams GPT-OSS frames without tool parsing', () async {
+      for (final thinking in [false, true]) {
+        await _expectStreamMatchesParse(
+          ChatFormat.harmonyXml,
+          '<|channel|>analysis<|message|>Plan.<|end|><|start|>assistant<|channel|>final<|message|>4',
+          tools: false,
+          enableThinking: thinking,
+          openings: ['<|channel|>', '<|start|>assistant'],
+        );
+      }
+    });
+
+    test('Harmony XML streams drop unsolicited recipient frames', () async {
+      const frame =
+          ' to=get_weather<|channel|>analysis <|constrain|>xml<|message|>'
+          '<rfl:parameter name="city">Paris</rfl:parameter><|call|>';
+      for (final output in [
+        frame,
+        '<|start|>assistant$frame',
+        '<|channel|>analysis<|message|>think<|end|><|start|>assistant$frame',
+        '<|channel|>final<|message|>Hi<|end|><|start|>assistant$frame',
+        'to=foo is the query parameter',
+        'to=functions.get_weather is plain text',
+        '<|start|>assistant  to=foo<|channel|>analysis<|message|>body<|end|>',
+        '<|start|>assistant\nto=foo<|channel|>final<|message|>body<|end|>',
+      ]) {
+        for (final tools in [false, true]) {
+          await _expectStreamMatchesParse(
+            ChatFormat.harmonyXml,
+            output,
+            tools: tools,
+            openings: [
+              ' to=',
+              '<|channel|>',
+              '<|message|>',
+              '<|start|>assistant',
+            ],
+          );
+        }
+      }
+    });
+
     test('Llama 3 withholds leading JSON calls from streamed content', () async {
       const call = '{"name":"weather","parameters":{"city":"Montréal 🌧"}}';
       const typed =

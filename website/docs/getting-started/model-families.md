@@ -73,6 +73,12 @@ GGUF and `.litertlm`, see the [Chat app example](../examples/chat-app).
 
 Key format-specific behavior and exceptions:
 
+- **Harmony XML (Reflection Beam):** Templates with `<|constrain|>xml` and
+  `rfl:parameter` are detected before GPT-OSS, as in `llama.cpp`. Chat and
+  reasoning work; tool calling throws `LlamaUnsupportedException` until
+  [#1165](https://github.com/leehack/llamadart/issues/1165) lands, and
+  `ToolChoice.none` still renders. This is detection, not a supported-model
+  claim.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
