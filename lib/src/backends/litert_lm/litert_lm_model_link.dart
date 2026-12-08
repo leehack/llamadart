@@ -264,14 +264,16 @@ String liteRtLmFallbackCacheDirectoryName({
 /// trusted packed weights, so a directory another user could write, a
 /// symlink, or one the runtime would refuse as unwritable is rejected.
 ///
-/// The directory is created with [Directory.createTempSync] (exclusive, mode
-/// 0700 whatever the umask) and renamed to its final name, so no other user
-/// can write into it before it is private, and a symlink planted at the name
+/// The directory is created with `mkdtemp(3)` (exclusive, mode 0700 whatever
+/// the umask; [Directory.createTempSync] only does that from Dart 3.14) and
+/// renamed to its final name, so no other user can write into it before it is
+/// private, and a symlink planted at the name
 /// makes the rename fail instead of being followed. The result is rechecked
 /// with no-follow semantics. Ownership of a pre-existing directory is not
 /// readable without a platform-specific `stat` layout, so it is inferred from
 /// mode 0700 plus `access(2)`, which a root process passes for any owner; the
-/// fallback is therefore skipped for uid 0.
+/// fallback is therefore skipped for uid 0: a process running as root, such
+/// as in many containers, always runs the CPU engine uncached.
 String? prepareLiteRtLmFallbackCacheDirectory(
   Directory systemTemp, {
   @visibleForTesting int? Function()? getuid,
@@ -287,9 +289,11 @@ String? prepareLiteRtLmFallbackCacheDirectory(
     var type = FileSystemEntity.typeSync(path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
       beforeCreate?.call();
-      staging = systemTemp.createTempSync(
+      staging = _createPrivateStagingDirectory(
+        systemTemp,
         '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}.',
       );
+      if (staging == null) return null;
       try {
         staging.renameSync(path);
         staging = null;
@@ -313,6 +317,26 @@ String? prepareLiteRtLmFallbackCacheDirectory(
     } on FileSystemException {
       // Best effort: an empty uniquely named directory is harmless.
     }
+  }
+}
+
+Directory? _createPrivateStagingDirectory(Directory parent, String prefix) {
+  if (Platform.isWindows) return parent.createTempSync(prefix);
+  final mkdtemp = _mkdtemp;
+  if (mkdtemp == null) return null;
+  final template = '${parent.path}/${prefix}XXXXXX'.toNativeUtf8();
+  try {
+    final created = mkdtemp(template);
+    if (created == nullptr) {
+      throw FileSystemException(
+        'Cannot create a private directory',
+        parent.path,
+        _lastOsError(),
+      );
+    }
+    return Directory(created.toDartString());
+  } finally {
+    malloc.free(template);
   }
 }
 

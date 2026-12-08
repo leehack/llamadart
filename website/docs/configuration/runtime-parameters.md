@@ -405,7 +405,7 @@ persistent and app-private. When unset, attempt markers use the app's
 On Linux and iOS, when the model file is in a directory the process cannot
 write, such as an iOS app bundle or a directory a device-farm provider pushed
 it to, a CPU engine caches in a private per-user directory
-(`llamadart_litert_lm_<uid>`, mode 0700) under `Directory.systemTemp`. A `.litertlm` bundle keeps the
+(`llamadart_litert_lm_<uid>`, mode 0700) under `Directory.systemTemp`. A process running as root (uid 0, as in many containers) skips this directory and runs the CPU engine uncached. A `.litertlm` bundle keeps the
 runtime default when its XNNPACK weight cache is already next to the file. On
 the GPU backend, one named without `.litertlm` loads with the runtime caches
 turned off, so each engine create rebuilds what they would hold. One named
