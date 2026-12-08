@@ -12,6 +12,9 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   /// Initializes the selected core before any model request.
   external JSPromise<JSAny?>? preflightCore();
 
+  /// Whether this bridge instance can stop an in-flight fetch-backed load.
+  external JSAny? supportsRemoteFetchAbort();
+
   /// Loads a GGUF model from a URL.
   external JSPromise<JSAny?>? loadModelFromUrl(
     String url, [
@@ -211,6 +214,9 @@ extension type WebGpuBridgeConstructor._(JSObject _) implements JSObject {
 
   /// Whether the bridge offers a core preflight before model loading.
   external JSAny? get supportsCorePreflight;
+
+  /// Whether the bridge class stops fetch-backed model requests on abort.
+  external JSAny? get supportsRemoteFetchAbort;
 }
 
 /// Fields from the selected core that are safe to report in runtime notes.

@@ -372,9 +372,14 @@ or staging, releases the partial load, and settles with `LlamaStateException`.
 Wait for the load to settle before reusing the engine. Disposing the engine
 also aborts a streamed transfer and waits for its cleanup.
 
-With the opt-in WasmFS fetch backend, the bridge can continue fetching until
-the current load attempt settles. Dart stops its retry loop once cancelled.
-Use streamed loading when the transfer must stop promptly.
+With the opt-in WasmFS fetch backend, assets `v0.1.99+` stop the in-flight
+transfer at once on a cancel token, `cancelGeneration()` or disposal; llamadart
+reads the bridge's `supportsRemoteFetchAbort` probe and sends no extra option.
+Older assets log a warning and continue fetching until the current load
+attempt settles, so run `dart run llamadart:web_setup` to update them. Dart
+stops its retry loop once cancelled. llamadart running inside an
+application-owned worker is blocked for the transfer and cannot cancel it
+early.
 
 ## What differs from native
 
@@ -597,11 +602,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.98`, which include the
+This llamadart version pins bridge assets `v0.1.99`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.98` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-2`.
+- The pinned `v0.1.99` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-2`.
   The bridge asset tag differs from the native runtime tag.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
@@ -615,7 +620,10 @@ staging capability flag, API-version-1 media embedding contract, and
   [BOS and EOS in llama.cpp templates](../guides/chat-template-and-parsing#bos-and-eos-in-llamacpp-templates).
 - Opt-in fetch-backed loads use the full GGUF URL and reuse the same WasmFS
   fetch worker across model loads. The model origin must serve valid HTTP
-  byte ranges.
+  byte ranges. Cancelling such a load stops its in-flight requests.
+- A multimodal tokenizer or encoder error no longer retires the Web runtime, a
+  rejected GGUF header no longer leaks a file handle, and incomplete WebKit
+  model caches are repaired on prefetch.
 
 Provenance and the pinned manifest digest are in
 [`doc/webgpu_bridge.md`](https://github.com/leehack/llamadart/blob/main/doc/webgpu_bridge.md).
@@ -623,7 +631,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.98 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.99 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -631,7 +639,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.98';
+  window.__llamadartBridgeAssetsTag = 'v0.1.99';
 </script>
 ```
 
@@ -673,3 +681,4 @@ checks the probe.
 | `v0.1.84+` | A thinking budget keeps a grammar that takes the thought applied (`thinkingBudgetPauseGrammar`) | That combination throws `LlamaUnsupportedException` |
 | `v0.1.85+` | A page without cross-origin isolation rejects the load at once (`CrossOriginIsolationError`); `gpu_unavailable:<reason>` runtime note; 0 GPU layers skip the WebGPU backend | Minutes of init timeout, then a generic error; no reason note; the WebGPU backend is created anyway |
 | `v0.1.89+` | Format-independent model cache queries and cache-aware projector loads | Whole-response Cache Storage lookup and blob URLs for cached projectors |
+| `v0.1.99+` | Cancelling an opt-in WasmFS (fetch-backed) load stops its in-flight requests (`supportsRemoteFetchAbort`) | A warning is logged and the load ends when the transfer settles |

@@ -997,6 +997,23 @@ class WebGpuLlamaBackend
     return flag.isA<JSBoolean>() && (flag as JSBoolean).toDart;
   }
 
+  bool _bridgeSupportsRemoteFetchAbort(LlamaWebGpuBridge bridge) {
+    try {
+      final constructor = bridge['constructor'];
+      if (!constructor.isA<JSObject>()) return false;
+      final flag =
+          (constructor as WebGpuBridgeConstructor).supportsRemoteFetchAbort;
+      if (!flag.isA<JSBoolean>() || !(flag as JSBoolean).toDart) return false;
+      if (!_hasBridgeFunction(bridge, 'supportsRemoteFetchAbort')) {
+        return false;
+      }
+      final instance = bridge.supportsRemoteFetchAbort();
+      return instance.isA<JSBoolean>() && (instance as JSBoolean).toDart;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<({String variant, String notes})?> _probeCore(
     LlamaWebGpuBridge bridge, {
     required bool singleThread,
@@ -1909,8 +1926,37 @@ class WebGpuLlamaBackend
           ),
         );
 
-        if (loadPromise != null) {
-          await loadPromise.toDart;
+        final warnOnAbort =
+            forceRemoteFetchBackend == true ||
+            (forceRemoteFetchBackend == null && remoteFetchBackendOptedIn);
+        final abortListener = warnOnAbort
+            ? (Event _) {
+                if (_bridgeSupportsRemoteFetchAbort(bridge)) return;
+                _emitConsoleText(
+                  LlamaLogLevel.warn,
+                  'WebGpuLlamaBackend: the loaded bridge cannot stop a '
+                  'fetch-backed (WasmFS) model transfer in flight, so the '
+                  'load ends when the transfer settles. Bridge assets '
+                  'v0.1.99+ stop it at once; run dart run '
+                  'llamadart:web_setup.',
+                );
+              }.toJS
+            : null;
+        if (abortListener != null) {
+          signal.addEventListener(
+            'abort',
+            abortListener,
+            AddEventListenerOptions(once: true),
+          );
+        }
+        try {
+          if (loadPromise != null) {
+            await loadPromise.toDart;
+          }
+        } finally {
+          if (abortListener != null) {
+            signal.removeEventListener('abort', abortListener);
+          }
         }
         checkCancellation();
         if (tryAutomaticStaging &&
