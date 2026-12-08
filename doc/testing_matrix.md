@@ -163,6 +163,7 @@ Pick targeted rows based on the touched surface:
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
 | Web bridge bootstrap or interop | `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-safari-cache-warm-reload`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
+| Web model-load cancellation or WasmFS fetch-backed loading | `web-model-load-cancel` |
 | WebGPU multimodal | `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
 | Web microphone recorder (`record` bump, permission or interruption handling) | `web-microphone-lifecycle`, `chat-app-web-microphone-device-smoke` for real hardware |
 | Large WebGPU GGUF / wasm64 selection | `gemma4-webgpu-mem64` |
@@ -361,6 +362,25 @@ does not establish the behavior of other artifacts, an ordinary isolated
 production page or the native cause of the abort. To repeat it, use the recorded
 artifacts, set both optional batch values to 4096 and run the maintained
 `TTS 1-frame baseline without cancellation` test.
+
+## Web Model Load Cancellation
+
+`web-model-load-cancel` cancels opt-in WasmFS (fetch-backed) GGUF loads
+through the bridge-owned worker on wasm32 and memory64 (CPU Wasm, no GPU). It
+fetches the pinned assets into `build/web_model_load_cancel/bridge/` and the
+`v0.1.98` assets into `build/web_model_load_cancel/bridge_legacy/`, and needs a
+small GGUF such as Stories15M. A hybrid-isolate server holds one model
+response (`HEAD`, a range body or the second range) per case; cancelling must
+close the held connection before the server releases it, send no later model
+request, throw `LlamaStateException`, log no unsupported warning and leave the
+engine able to load again from the network. The `v0.1.98` case asserts the
+opposite: the held connection stays open until released and one warning is
+logged. Dry-run first:
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario web-model-load-cancel \
+  --model-path <stories15M.gguf> --dry-run
+```
 
 ## Qwen3 LiteRT-LM native Unicode fixtures
 

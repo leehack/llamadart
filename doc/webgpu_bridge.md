@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.98`.
+Default pinned tag in the example is `v0.1.99`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.98 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.99 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.98';
+  window.__llamadartBridgeAssetsTag = 'v0.1.99';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-2`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.98` differs from the native runtime tag
-`v1.1.1-2`. Provenance for this immutable consumer artifact: release `471993256`,
-tag commit `d018e7365434091b916a1eddd6f1a2337d7e23bb`, bridge source
-`33e98e91bc25c7bf1275bf50b63b32c43971677f`, and manifest SHA-256
-`01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b`.
+even though the bridge asset tag `v0.1.99` differs from the native runtime tag
+`v1.1.1-2`. Provenance for this immutable consumer artifact: release `474277802`,
+tag commit `d4a3e1d9f61c5594a1a8b0606243133aa8f77df5`, bridge source
+`27172154dcdc445cb5705bab5fe27e89d342b162`, and manifest SHA-256
+`da4bada08719cfcc1f4df526d6b2d8f1448a6a261e9d4707bca00056fa77be99`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -301,6 +301,17 @@ physical playback, intelligibility or speaker-reference fidelity.
   [Bridge #341](https://github.com/leehack/llama-web-bridge/pull/341),
   [#342](https://github.com/leehack/llama-web-bridge/pull/342),
   [#343](https://github.com/leehack/llama-web-bridge/pull/343).
+- `v0.1.99+`: `supportsRemoteFetchAbort` (constructor and instance) reports
+  that an aborted `signal` stops a fetch-backed WasmFS transfer at once, with
+  runtime notes `model_fetch_backend_cancel_armed`, `_cancel_unavailable` and
+  `_cancelled`. A multimodal tokenizer or encoder error no longer retires the
+  core, a rejected GGUF header closes its file, projector replacement keeps
+  the model, and the model cache reports `bypassed` and repairs incomplete
+  WebKit part stores. The image core decodes the full VAE correctly, but
+  llamadart still refuses it
+  ([#969](https://github.com/leehack/llamadart/issues/969)) until the bridge
+  publishes a probe
+  ([llama-web-bridge#400](https://github.com/leehack/llama-web-bridge/issues/400)).
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
@@ -347,12 +358,26 @@ memory64 stays recommended for headroom. See
 
 ### Model load cancellation
 
-The bridge accepts an operation `AbortSignal` for streamed loads. The
-pinned WasmFS path uses a separate fetch worker and does not forward the
-signal. When the owner adds support, probe the active bridge and worker for
-a published WasmFS cancellation capability. Older assets already accept the
-generic `signal` option. Qualify with a pending WasmFS request and verify
-that cancellation aborts it and starts no further request.
+A cancel token, `cancelGeneration()` or `dispose()` aborts the load's
+`AbortSignal`, which streamed loads and, with assets `v0.1.99+`, opt-in WasmFS
+(fetch-backed) loads honor: the bridge stops the in-flight transfer at once and
+starts no further request. Dart sends no extra option. It probes the bridge
+instead: a literal `true` on `LlamaWebGpuBridge.supportsRemoteFetchAbort` and
+a literal `true` from the instance's `supportsRemoteFetchAbort()` (a worker
+reports `false` until it is ready). Anything else, including a missing method
+or a truthy non-boolean, counts as unsupported, and on a fetch-backed load
+that is cancelled Dart then logs one warning that the transfer finishes
+first. Older assets reach the same `LlamaStateException`, but only after the
+transfer settles.
+
+llamadart running inside an application-owned worker is not covered: that
+worker, and Dart with it, is blocked for the transfer, and forwarding the
+bridge's `onRemoteFetchCancelHandle` would need new public API.
+
+The `web-model-load-cancel` scenario holds a HEAD, a range body and a second
+range on a local server, cancels, and checks that the bridge closes the held
+connection itself, sends no later request and leaves the engine reusable, on
+wasm32 and memory64, plus the `v0.1.98` warning path.
 
 ### Per-request cancellation
 
@@ -585,6 +610,8 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 `WebGpuLlamaBackend` can use these methods if present:
 
 - `preflightCore()` when the constructor reports `supportsCorePreflight: true`
+- `supportsRemoteFetchAbort()` when the constructor reports
+  `supportsRemoteFetchAbort: true`
 
 - `loadModelFromUrl(url, { nCtx, nThreads, nThreadsBatch, nBatch, nUbatch, nGpuLayers, nSeqMax, flashAttention, cacheTypeK, cacheTypeV, kvUnified, ropeFrequencyBase, ropeFrequencyScale, splitMode, mainGpu, useCache, forceRemoteFetchBackend, remoteFetchChunkBytes, loadMtp, speculativeRollbackTokenMax, progressCallback })`
 - `prefetchModelToCache(url, { useCache, force, cacheName, progressCallback })`
@@ -627,6 +654,11 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 
 `WebGpuLlamaBackend` gates these options on runtime probes, not on an asset
 tag:
+
+- Cancelling a fetch-backed load needs a literal `true` on both
+  `LlamaWebGpuBridge.supportsRemoteFetchAbort` and the instance's
+  `supportsRemoteFetchAbort()`; without them a cancelled fetch-backed load logs
+  a warning and ends when the transfer settles.
 
 - `ModelParams.jsBackedModelStaging: true` requires a literal `true` on
   `LlamaWebGpuBridge.supportsJsBackedModelStaging` before construction. A

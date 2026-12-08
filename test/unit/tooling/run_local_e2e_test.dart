@@ -1924,6 +1924,7 @@ Future<void> main(List<String> args) async {
       expect(result.stdout, contains('decision-model-smoke'));
       expect(result.stdout, contains('decision-model-web-smoke'));
       expect(result.stdout, contains('web-speech-task-cancel'));
+      expect(result.stdout, contains('web-model-load-cancel'));
       expect(result.stdout, contains('llama-cpp-speculative-benchmark'));
       expect(result.stdout, contains('llama-cpp-chat-template-smoke'));
       expect(result.stdout, contains('litert-lm-chat-features-smoke'));
@@ -4486,6 +4487,51 @@ dev_dependencies:
         ),
       );
     });
+
+    test(
+      'web-model-load-cancel needs a model and fetches both asset tags',
+      () async {
+        final missing = await runLocalE2e(
+          const ['--scenario', 'web-model-load-cancel', '--dry-run'],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(missing.exitCode, 64);
+        expect(missing.stderr, contains('--model-path is required'));
+
+        final result = await runLocalE2e(
+          const [
+            '--scenario',
+            'web-model-load-cancel',
+            '--model-path',
+            '/models/stories15M.gguf',
+            '--dry-run',
+          ],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+
+        expect(result.exitCode, 0);
+        expect(
+          result.stdout,
+          contains(
+            RegExp(
+              r'WEBGPU_BRIDGE_ASSETS_TAG=v0\.1\.98 '
+              r'WEBGPU_BRIDGE_OUT_DIR=/repo/build/web_model_load_cancel/'
+              r'bridge_legacy bash scripts/fetch_webgpu_bridge_assets\.sh',
+            ),
+          ),
+        );
+        expect(
+          result.stdout,
+          contains(
+            'LLAMADART_WEB_LOAD_CANCEL_MODEL=/models/stories15M.gguf '
+            'dart test -p chrome-webgpu --run-skipped -t local-only '
+            'test/e2e/webgpu/model_load_cancellation_e2e_test.dart',
+          ),
+        );
+      },
+    );
 
     test('defines the chrome-webgpu platform with WebGPU and '
         'SharedArrayBuffer', () {

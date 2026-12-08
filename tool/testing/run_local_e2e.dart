@@ -594,6 +594,7 @@ const Set<String> _dartWebE2eScenarios = {
   'web-tool-choice-grammar',
   'web-tool-result-image',
   'web-speech-task-cancel',
+  'web-model-load-cancel',
   'web-multimodal-embeddings',
   'web-multimodal-embeddings-webgpu',
   'web-webgpu-generation',
@@ -2424,6 +2425,47 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/webgpu/speech_task_cancellation_e2e_test.dart',
           ],
           description: 'Web speech task cancellation isolation and reuse',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-model-load-cancel',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Cancel opt-in WasmFS (fetch-backed) GGUF loads while a HEAD, range '
+          'body or second range is held, through the bridge-owned worker on '
+          'wasm32 and memory64, plus the v0.1.98 version-skew warning.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        for (final (tag, directory) in [
+          (webBridgeAssetsTag, 'bridge'),
+          ('v0.1.98', 'bridge_legacy'),
+        ])
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+            environment: {
+              'WEBGPU_BRIDGE_ASSETS_TAG': tag,
+              'WEBGPU_BRIDGE_OUT_DIR':
+                  '${context.projectRoot}/build/web_model_load_cancel/$directory',
+            },
+            description: 'Fetch WebGPU bridge assets $tag',
+          ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'chrome-webgpu',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/webgpu/model_load_cancellation_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_WEB_LOAD_CANCEL_MODEL': context.modelPath!},
+          description: 'Web fetch-backed model load cancellation',
         ),
       ],
     ),
@@ -4615,6 +4657,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'qwen3-litert-cpu-unicode' ||
           scenario.name == 'qwen3-litert-gpu-unicode' ||
           scenario.name == 'native-prompt-cancel' ||
+          scenario.name == 'web-model-load-cancel' ||
           scenario.name == 'native-exit-teardown' ||
           scenario.name == 'image-exit-teardown' ||
           scenario.name == 'chat-app-macos-quit' ||
