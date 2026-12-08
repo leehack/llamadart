@@ -5,6 +5,15 @@ import 'package:ffi/ffi.dart';
 /// Names the macOS and iOS footprint counter.
 const darwinFootprintSource = 'task_info(TASK_VM_INFO).phys_footprint';
 
+// libmalloc reads this at launch. Otherwise its cached free blocks still
+// count toward phys_footprint.
+const darwinFootprintEnvironment = {'MallocLargeCache': '0'};
+
+String darwinFootprintSourceFor(Map<String, String> environment) =>
+    environment['MallocLargeCache'] == '0'
+    ? '$darwinFootprintSource, MallocLargeCache=0'
+    : '$darwinFootprintSource, counting freed blocks libmalloc caches';
+
 /// `TASK_VM_INFO` in `<mach/task_info.h>`.
 const taskVmInfoFlavor = 22;
 

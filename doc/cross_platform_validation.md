@@ -2246,8 +2246,9 @@ Speech (diagnostic, never `qualified`):
 | voice round trip (STT, Gemma 4 CPU, TTS) | CPU | `functional_pass`; microphone, playback and listening are `NOT_RUN` by design |
 | `litert-asr` | CPU | `functional_pass=false`: 20 of 22 checks pass; `peak_memory_bound` (1.27 against a 1.1 budget) and `leak_slope_bound` (15.3 MB per cycle against 7.34) fail, reproduced on a rerun and at `312cbde8` |
 
-The `litert-asr` memory growth is tracked in
-[#2937](https://github.com/leehack/llamadart/issues/2937). The packaged
+The `litert-asr` footprint grew because libmalloc cached freed blocks. With
+`MallocLargeCache=0`, all 22 checks passed
+([#2937](https://github.com/leehack/llamadart/issues/2937)). The packaged
 `validation-voice-round-trip` scenario timed out downloading its chat model;
 the same `validation.dart voice` command with the cached Gemma 4 file passed.
 
@@ -2508,10 +2509,11 @@ cancel/dispose/load/generate cycles then run, and a `bounds` block records the
 measured cancellation latency, peak memory footprint and the least-squares
 footprint slope over cleanup cycles 1-8 against the budgets described in
 `packages/llamadart_validation/assets/speech/README.md`. The footprint is
-`phys_footprint` on macOS and iOS, `RssAnon + RssShmem + VmSwap` on Linux and
-Android, read after `malloc_trim(0)` where the C library provides it (glibc,
-not Android), and `PrivateUsage + SharedCommitUsage` on Windows, or `PrivateUsage`
-alone on Windows builds without `PROCESS_MEMORY_COUNTERS_EX2`. None counts
+`phys_footprint` on macOS and iOS. The macOS launcher starts the pack with
+`MallocLargeCache=0`. On Linux and Android, the footprint is
+`RssAnon + RssShmem + VmSwap`, read after `malloc_trim(0)` where the C library
+provides it (glibc). Windows uses `PrivateUsage + SharedCommitUsage`, or
+`PrivateUsage` alone on builds without `PROCESS_MEMORY_COUNTERS_EX2`. None counts
 file-backed pages, such as the mmapped weights, so evicting them under memory
 pressure does not shrink it
 ([#633](https://github.com/leehack/llamadart/issues/633)); the speech README

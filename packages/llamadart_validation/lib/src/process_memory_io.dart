@@ -15,7 +15,10 @@ final class FootprintCounter {
   String get source => describe();
 }
 
-String _darwinSource() => darwinFootprintSource;
+String _darwinSource() => darwinFootprintSourceFor(Platform.environment);
+
+Map<String, String>? footprintEnvironmentFor(String operatingSystem) =>
+    operatingSystem == 'macos' ? darwinFootprintEnvironment : null;
 
 /// The footprint counter for [operatingSystem], a `Platform.operatingSystem`
 /// value, or null when it has none.

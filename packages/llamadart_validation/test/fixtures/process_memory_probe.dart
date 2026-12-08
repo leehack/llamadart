@@ -26,10 +26,11 @@ Future<void> main(List<String> args) async {
     ['dirty', final kind, final size] => _dirty(kind, int.parse(size), sample),
     ['mapped', final path, final access] => _mapped(path, access, sample),
     ['leak', final kind, final size] => await _leak(kind, int.parse(size)),
+    ['churn', final size] => await _bounds(_ChurningSpeech(int.parse(size))),
     ['freed', final size] => _freed(int.parse(size)),
     _ => throw ArgumentError(
       'Usage: dirty <kind> <bytes> | mapped <file> <read|write|copy> | '
-      'leak <kind> <bytes> | freed <bytes>',
+      'leak <kind> <bytes> | churn <bytes> | freed <bytes>',
     ),
   };
   stdout.writeln(jsonEncode(samples));
@@ -382,9 +383,12 @@ Map<String, int> _freed(int size) {
   };
 }
 
-Future<Map<String, Object?>> _leak(String kind, int size) async {
+Future<Map<String, Object?>> _leak(String kind, int size) =>
+    _bounds(_LeakingSpeech(kind, size));
+
+Future<Map<String, Object?>> _bounds(SpeechValidationAdapter adapter) async {
   final result = await runSpeechValidation(
-    _LeakingSpeech(kind, size),
+    adapter,
     operatingSystem: Platform.operatingSystem,
     backend: 'cpu',
   );
@@ -401,6 +405,25 @@ Future<Map<String, Object?>> _leak(String kind, int size) async {
     'cycle_growth_bytes': leak['cycle_growth_bytes'],
     'slope_bytes_per_cycle': leak['slope_bytes_per_cycle'],
   };
+}
+
+/// Each load uses a new block size to avoid reusing cached free blocks.
+final class _ChurningSpeech extends _LeakingSpeech {
+  _ChurningSpeech(int size) : super('private', size);
+
+  var _loads = 0;
+
+  @override
+  Future<void> load() async {
+    const blocks = 4;
+    final block = size ~/ blocks + ++_loads * 256 * 1024;
+    final allocations = [
+      for (var i = 0; i < blocks; i++) allocate(kind, block),
+    ];
+    for (final allocation in allocations) {
+      malloc.free(allocation);
+    }
+  }
 }
 
 /// Passes every lifecycle check, and leaks [size] bytes of [kind] memory on
