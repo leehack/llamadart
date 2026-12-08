@@ -76,8 +76,8 @@ LlamaUnsupportedException _uninspectable(String name) =>
 
 /// The bytes a runtime with Metal FP8 loading adds to the file size of
 /// [read]'s weights: three per FP8 lookup-table element loaded as F32 and
-/// one per other FP8 element loaded as F16. Returns zero without a readable
-/// GGUF or Safetensors header.
+/// one per other FP8 element estimated at F16 size. Returns zero without a
+/// readable GGUF or Safetensors header.
 Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
   final ImageModelFileHeader header;
   try {
@@ -91,9 +91,13 @@ Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
   var bytes = 0;
   for (final tensor in header.tensors.where(_isFp8)) {
     final elements = tensor.shape.fold(1, (count, size) => count * size);
-    final extraBytesPerElement =
-        _fp8LookupTableSuffixes.any(tensor.name.endsWith) ? 3 : 1;
-    bytes += elements * extraBytesPerElement;
+    // Standalone encoders can store block names without a component prefix.
+    final name = '.${tensor.name}';
+    // T5 uses its shared table and ignores the encoder token-weight duplicate.
+    final isLookupTable =
+        !name.endsWith('.encoder.embed_tokens.weight') &&
+        _fp8LookupTableSuffixes.any(name.endsWith);
+    bytes += elements * (isLookupTable ? 3 : 1);
   }
   return bytes;
 }

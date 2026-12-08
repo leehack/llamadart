@@ -196,7 +196,7 @@ inputs (adapters load through `ImageGenerationModel.loras` in the
 FP8 image weights (`F8_E4M3`/`F8_E5M2` in Safetensors, types 43/44 in
 GGUF) load on Metal with stable-diffusion-native `v0.3.0-1` or later.
 `ImageModelParams.checkMemory` counts four bytes per FP8 lookup-table element
-loaded as F32 and two bytes per other FP8 element loaded as F16. On earlier
+loaded as F32 and estimates two bytes per other FP8 element. On earlier
 runtimes, Metal rejects FP8 weights, uninspectable GGUF/Safetensors headers,
 and ordinary JSON shard indexes with `LlamaUnsupportedException` before native
 context creation, including when `ComputeDevice.auto` selects Metal
