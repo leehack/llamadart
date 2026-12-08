@@ -243,6 +243,22 @@ void main() {
       );
     });
 
+    test('is the same for names that differ only in letter case', () {
+      final path = liteRtLmCacheCreationLockPath(
+        tempDir.path,
+        'model.litertlm',
+      );
+
+      expect(
+        liteRtLmCacheCreationLockPath(tempDir.path, 'MODEL.litertlm'),
+        path,
+      );
+      expect(
+        liteRtLmCacheCreationLockPath(tempDir.path, 'Модель.litertlm'),
+        liteRtLmCacheCreationLockPath(tempDir.path, 'модель.litertlm'),
+      );
+    });
+
     test('stays inside the directory for names with separators', () {
       final path = liteRtLmCacheCreationLockPath(
         tempDir.path,
