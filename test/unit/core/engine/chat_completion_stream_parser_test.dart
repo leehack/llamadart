@@ -891,6 +891,54 @@ void main() {
       }
     });
 
+    test('LLM-jp Harmony streams frames with tokenizer spaces', () async {
+      const call =
+          ' to=functions.get_weather<|channel|> commentary <|constrain|>  json'
+          '<|message|> {"city": "Paris"}';
+      for (final output in [
+        "<|channel|> final<|message|> Hello, world!\nWhat's up?",
+        '<|channel|> final<|message|>  padded',
+        "<|channel|> analysis<|message|> I'm\nthinking<|end|>"
+            '<|start|> assistant<|channel|> final<|message|> Hello',
+        "<|channel|> analysis<|message|> I'm\nthinking",
+        "<|channel|> analysis<|message|> I'm\nthinking<|end|><|start|> assistant$call",
+        '<|channel|> commentary to=functions.get_weather<|message|> {"city": "Paris"}',
+        "<|channel|> analysis<|message|> plan<|end|><|start|> assistant$call"
+            '<|end|><|start|> assistant$call',
+        call,
+        '<|channel|> analysis<|message|> a<|end|>'
+            '<|start|> assistant<|channel|> final <|constrain|>  json<|message|> {"a": 1}',
+        '<|channel|> commentary<|message|> Checking.<|end|>'
+            '<|start|>   assistant<|channel|>   final<|message|> Done',
+        '<|channel|>analysis<|message|>Plan.<|end|><|start|>assistant<|channel|>final<|message|>4',
+        '<|channel|> final<|message|> a <|start|> user is text<|end|>',
+        '<|channel|> final<|message|> a<|end|> stray <|start|> b <|start|>  assist',
+        '<|channel|> final<|message|> a<|end|><|start|> ',
+        '<|channel|> final<|message|> a<|end|><|start|>\nassistant<|channel|> analysis<|message|> b',
+        '<|channel|>\nanalysis<|message|> b',
+        'plain <|start|> assistant<|channel|> analysis<|message|> r<|end|> tail',
+      ]) {
+        for (final tools in [false, true]) {
+          for (final thinking in [false, true]) {
+            await _expectStreamMatchesParse(
+              ChatFormat.llmJpHarmony,
+              output,
+              tools: tools,
+              enableThinking: thinking,
+              everySplit: true,
+              openings: [
+                '<|channel|> ',
+                ' to=functions.',
+                '<|message|>',
+                '<|start|> assistant',
+                '<|start|>   assistant',
+              ],
+            );
+          }
+        }
+      }
+    });
+
     test('Harmony XML streams GPT-OSS frames without tool parsing', () async {
       for (final thinking in [false, true]) {
         await _expectStreamMatchesParse(

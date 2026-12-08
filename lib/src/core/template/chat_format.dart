@@ -165,6 +165,10 @@ enum ChatFormat {
   /// Harmony XML — GPT-OSS frames with `<|constrain|>xml` and
   /// `rfl:parameter` tool calls (Reflection Beam); only chat is supported.
   harmonyXml,
+
+  /// LLM-jp Harmony v1 — GPT-OSS frames with a space after every special
+  /// token and `<|end|>`-separated parallel tool calls (LLM-jp-4.1).
+  llmJpHarmony,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

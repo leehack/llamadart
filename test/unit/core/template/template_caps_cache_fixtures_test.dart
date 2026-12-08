@@ -40,6 +40,9 @@ const Map<String, String> _pinnedCaps = <String, String>{
   // RWKV World are pinned from llama-server 620d2225c `/props`.
   'test/fixtures/llama_cpp_templates/Apertus-8B-Instruct.jinja': '11111001',
   'test/fixtures/llama_cpp_templates/swiss-ai-Apertus-v1.5.jinja': '11111101',
+  // LLM-jp-4.1 is pinned from llama-server b1b770d90 `/props`.
+  'test/fixtures/llama_cpp_templates/llm-jp-llm-jp-4.1-8b-thinking.jinja':
+      '11111001',
   'test/fixtures/llama_cpp_templates/Apriel-1.6-15b-Thinker-fixed.jinja':
       '11111101',
   // Cohere2MoE, Kimi-K3, MiniMax-M3, Nemotron 3 Nano, MiniCPM5 and Hy3 are

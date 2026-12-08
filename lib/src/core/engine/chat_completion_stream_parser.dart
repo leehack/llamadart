@@ -12,6 +12,7 @@ import '../template/chat_parse_result.dart';
 import '../template/chat_template_engine.dart';
 import '../template/handlers/cohere2_moe_handler.dart';
 import '../template/handlers/command_r7b_handler.dart';
+import '../template/handlers/gpt_oss_handler.dart';
 import '../template/handlers/llama3_handler.dart';
 import '../template/peg_chat_parser.dart';
 import '../template/template_internal_metadata.dart';
@@ -267,6 +268,8 @@ class ChatCompletionStreamParser {
       parseToolCalls: parseToolCallsEnabled,
       dropsRecipientFrames:
           templateResult.format == ChatFormat.harmonyXml.index,
+      spacedSpecialTokens:
+          templateResult.format == ChatFormat.llmJpHarmony.index,
     );
     final thoughtTags = _ThoughtTagState();
     // Without tools, Cohere2 MoE and Command R7B content streams raw, but
@@ -1599,9 +1602,9 @@ class _GptOssFrameStream {
   _GptOssFrameStream({
     required this.parseToolCalls,
     this.dropsRecipientFrames = false,
+    this.spacedSpecialTokens = false,
   });
 
-  static const _assistantStart = '<|start|>assistant';
   static const _messageTag = '<|message|>';
   static const _endTag = '<|end|>';
   static const _continuations = ['<|channel|>', 'to=functions.'];
@@ -1612,6 +1615,10 @@ class _GptOssFrameStream {
   /// Whether a frame whose header starts with ` to=` is dropped, as Harmony
   /// XML's parse does.
   final bool dropsRecipientFrames;
+
+  /// Whether spaces may follow `<|start|>` and `<|channel|>`, as LLM-jp's
+  /// tokenizer emits them.
+  final bool spacedSpecialTokens;
   final _content = _JoinedParts();
   final _reasoning = _JoinedParts();
   var _pending = '';
@@ -1686,16 +1693,23 @@ class _GptOssFrameStream {
         _inBody = false;
         continue;
       }
-      final start = _pending.indexOf(_assistantStart);
-      if (start < 0) {
-        final hold = _trailingPrefixLength(_pending, _assistantStart);
+      final start = GptOssHandler.frameStart(
+        _pending,
+        0,
+        spaced: spacedSpecialTokens,
+      );
+      if (start == null) {
+        final hold = GptOssHandler.partialFrameStartLength(
+          _pending,
+          spaced: spacedSpecialTokens,
+        );
         release(_content, _pending.substring(0, _pending.length - hold));
         _pending = _pending.substring(_pending.length - hold);
         break;
       }
-      release(_content, _pending.substring(0, start));
+      release(_content, _pending.substring(0, start.start));
       _content.endPart();
-      _pending = _pending.substring(start + _assistantStart.length);
+      _pending = _pending.substring(start.end);
       _inHeader = true;
     }
     return (content: content.toString(), reasoning: reasoning.toString());
@@ -1708,9 +1722,10 @@ class _GptOssFrameStream {
     if (parseToolCalls && header.contains(RegExp(r'to=functions\.[^<\s]'))) {
       return null;
     }
-    final channel = RegExp(
-      r'<\|channel\|>([a-zA-Z0-9_-]+)',
-    ).firstMatch(header)?.group(1);
+    final channel = GptOssHandler.channelOf(
+      header,
+      spaced: spacedSpecialTokens,
+    );
     return channel == 'analysis' ? _reasoning : _content;
   }
 

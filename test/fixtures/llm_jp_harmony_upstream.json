@@ -1,0 +1,129 @@
+{
+ "llamaCpp": "b12359-b1b770d90 (llama-server)",
+ "model": "llm-jp/llm-jp-4.1-8b-thinking-gguf@7e48aef0 Q4_K_M",
+ "scenarios": {
+  "plain": {
+   "raw": "<|channel|> analysis<|message|> The user asks \"What is 17 + 25? Answer in one short sentence.\"\n\nWe need to give answer in one short sentence. So we can say \"The sum of 17 and 25 is 42.\" That's one short sentence. That satisfies.<|end|><|start|> assistant<|channel|> final<|message|> The sum of 17 and 25 is 42.",
+   "message": {
+    "content": "The sum of 17 and 25 is 42.",
+    "reasoning_content": "The user asks \"What is 17 + 25? Answer in one short sentence.\"\n\nWe need to give answer in one short sentence. So we can say \"The sum of 17 and 25 is 42.\" That's one short sentence. That satisfies."
+   }
+  },
+  "auto": {
+   "raw": "<|channel|> analysis<|message|> Okay, the user is asking for the current weather in Tokyo. They mentioned using the tool, so I need to check if there's a function available for that. Looking at the provided tools, there's a function called get_weather that takes a city name as a parameter. The parameters require a city string. Since the user specified Tokyo, I should call get_weather with \"Tokyo\" as the city argument. I don't need any other tools here because the get_weather function should handle retrieving the weather information. I'll structure the tool call accordingly.<|end|><|start|> assistant to=functions.get_weather<|channel|> commentary <|constrain|>  json<|message|> {\"city\": \"Tokyo\"}",
+   "message": {
+    "content": "",
+    "reasoning_content": "Okay, the user is asking for the current weather in Tokyo. They mentioned using the tool, so I need to check if there's a function available for that. Looking at the provided tools, there's a function called get_weather that takes a city name as a parameter. The parameters require a city string. Since the user specified Tokyo, I should call get_weather with \"Tokyo\" as the city argument. I don't need any other tools here because the get_weather function should handle retrieving the weather information. I'll structure the tool call accordingly.",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\": \"Tokyo\"}"
+      }
+     }
+    ]
+   },
+   "grammar": "char ::= [^\"\\\\\\x7F\\x00-\\x1F] | [\\\\] ([\"\\\\bfnrt] | \"u\" [0-9a-fA-F]{4})\nend ::= \"<|end|>\"\njson-array ::= \"[\" space (\"]\" | json-value (space \",\" space json-value)* space \"]\")\njson-bool ::= \"true\" | \"false\"\njson-null ::= \"null\"\njson-number ::= \"-\"? (\"0\" | [1-9] [0-9]*) (\".\" [0-9]+)? ((\"e\" | \"E\") [+-]? [0-9]+)?\njson-object ::= \"{\" space (\"}\" | json-string space \":\" space json-value (space \",\" space json-string space \":\" space json-value)* space \"}\")\njson-string ::= \"\\\"\" ( [^\"\\\\] | \"\\\\\" ( [\"\\\\/ bfnrt] | \"u\" [0-9a-fA-F]{4} ) )* \"\\\"\"\njson-value ::= json-object | json-array | json-string | json-number | json-bool | json-null\nroot ::= tool-call\nspace ::= | \" \" | \"\\n\"{1,2} [ \\t]{0,20}\nstart ::= \"<|start|>\" [ ]* \"assistant\"\nstring ::= \"\\\"\" char* \"\\\"\"\ntool-0 ::= (\" to=functions.\" \"get_weather\" \"<|channel|>\" [ ]* (\"commentary\" | \"analysis\") (space (\"<|constrain|>\" [ ]*)? [A-Za-z0-9_-]+)? \"<|message|>\" \" \"?) tool-0-schema | (\"<|channel|>\" [ ]* (\"commentary\" | \"analysis\") \" to=functions.\" \"get_weather\" (space (\"<|constrain|>\" [ ]*)? [A-Za-z0-9_-]+)? \"<|message|>\" \" \"?) tool-0-schema\ntool-0-schema ::= \"{\" space tool-0-schema-city-kv space \"}\"\ntool-0-schema-city-kv ::= \"\\\"city\\\"\" space \":\" space string\ntool-call ::= (tool-0) (end start (tool-0))*\n",
+   "grammarLazy": true,
+   "grammarTriggers": [
+    {
+     "type": 2,
+     "value": "^\\s+to$"
+    },
+    {
+     "type": 2,
+     "value": "^<\\|channel\\|>\\s*(?:commentary|analysis)\\s+to=functions$"
+    },
+    {
+     "type": 2,
+     "value": "<\\|start\\|>\\s*assistant(\\s+to)"
+    },
+    {
+     "type": 2,
+     "value": "<\\|start\\|>\\s*assistant(<\\|channel\\|>\\s*(?:commentary|analysis)\\s+to)"
+    }
+   ]
+  },
+  "auto_nocall": {
+   "raw": "<|channel|> analysis<|message|> Okay, the user is asking me to say hello in Japanese. Let me think. They specifically said not to use any tool, so I don't need to call any functions here. I know that \"Hello\" in Japanese is \"こんにちは\", which is read as \"konnichiwa\". I should just respond with that. Let me make sure there's no tool needed. The tools provided are for getting weather, which isn't relevant here. So I'll just give the Japanese greeting directly.<|end|><|start|> assistant<|channel|> final<|message|> こんにちは！",
+   "message": {
+    "content": "こんにちは！",
+    "reasoning_content": "Okay, the user is asking me to say hello in Japanese. Let me think. They specifically said not to use any tool, so I don't need to call any functions here. I know that \"Hello\" in Japanese is \"こんにちは\", which is read as \"konnichiwa\". I should just respond with that. Let me make sure there's no tool needed. The tools provided are for getting weather, which isn't relevant here. So I'll just give the Japanese greeting directly."
+   }
+  },
+  "parallel": {
+   "raw": "<|channel|> analysis<|message|> Okay, the user wants the weather for both Tokyo and Osaka. Let me check the tools available. There's a get_weather function that takes a city name. Since I need to get both cities, I should call the function twice, once for each city. The user mentioned doing it in parallel, so I'll make two separate tool calls. Let me structure each call properly with the city parameter. First for Tokyo, then for Osaka. Make sure the JSON is correctly formatted for each. Alright, that should cover both cities.<|end|><|start|> assistant to=functions.get_weather<|channel|> commentary <|constrain|>  json<|message|> {\"city\": \"Tokyo\"}<|end|><|start|> assistant to=functions.get_weather<|channel|> commentary <|constrain|>  json<|message|> {\"city\": \"Osaka\"}",
+   "message": {
+    "content": "",
+    "reasoning_content": "Okay, the user wants the weather for both Tokyo and Osaka. Let me check the tools available. There's a get_weather function that takes a city name. Since I need to get both cities, I should call the function twice, once for each city. The user mentioned doing it in parallel, so I'll make two separate tool calls. Let me structure each call properly with the city parameter. First for Tokyo, then for Osaka. Make sure the JSON is correctly formatted for each. Alright, that should cover both cities.",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\": \"Tokyo\"}"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\": \"Osaka\"}"
+      }
+     }
+    ]
+   }
+  },
+  "required": {
+   "raw": "<|channel|> analysis<|message|> Okay, the user is asking about the current weather in Tokyo. Let me check the tools available. There's a function called get_weather that takes a city name as a parameter. The user mentioned Tokyo, so I should call that function with \"Tokyo\" as the city argument. I need to make sure the parameters are correctly formatted. The function requires the city name, and it's a required parameter. Since the user didn't specify any other details, just the city, I can proceed with that. Let me structure the tool call properly.<|end|><|start|> assistant to=functions.get_weather<|channel|> commentary <|constrain|>  json<|message|> {\"city\": \"Tokyo\"}",
+   "message": {
+    "content": "",
+    "reasoning_content": "Okay, the user is asking about the current weather in Tokyo. Let me check the tools available. There's a function called get_weather that takes a city name as a parameter. The user mentioned Tokyo, so I should call that function with \"Tokyo\" as the city argument. I need to make sure the parameters are correctly formatted. The function requires the city name, and it's a required parameter. Since the user didn't specify any other details, just the city, I can proceed with that. Let me structure the tool call properly.",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\": \"Tokyo\"}"
+      }
+     }
+    ]
+   },
+   "grammar": "analysis ::= \"<|channel|>\" [ ]* \"analysis\" \"<|message|>\" \" \"? message-content end\nany ::= preamble | analysis\nchar ::= [^\"\\\\\\x7F\\x00-\\x1F] | [\\\\] ([\"\\\\bfnrt] | \"u\" [0-9a-fA-F]{4})\nend ::= \"<|end|>\"\njson-array ::= \"[\" space (\"]\" | json-value (space \",\" space json-value)* space \"]\")\njson-bool ::= \"true\" | \"false\"\njson-null ::= \"null\"\njson-number ::= \"-\"? (\"0\" | [1-9] [0-9]*) (\".\" [0-9]+)? ((\"e\" | \"E\") [+-]? [0-9]+)?\njson-object ::= \"{\" space (\"}\" | json-string space \":\" space json-value (space \",\" space json-string space \":\" space json-value)* space \"}\")\njson-string ::= \"\\\"\" ( [^\"\\\\] | \"\\\\\" ( [\"\\\\/ bfnrt] | \"u\" [0-9a-fA-F]{4} ) )* \"\\\"\"\njson-value ::= json-object | json-array | json-string | json-number | json-bool | json-null\nmessage-content ::= until-16\npreamble ::= \"<|channel|>\" [ ]* \"commentary\" \"<|message|>\" \" \"? message-content end\nroot ::= (start any)* start tool-call\nspace ::= | \" \" | \"\\n\"{1,2} [ \\t]{0,20}\nstart ::= \"<|start|>\" [ ]* \"assistant\"\nstring ::= \"\\\"\" char* \"\\\"\"\ntool-0 ::= (\" to=functions.\" \"get_weather\" \"<|channel|>\" [ ]* (\"commentary\" | \"analysis\") (space (\"<|constrain|>\" [ ]*)? [A-Za-z0-9_-]+)? \"<|message|>\" \" \"?) tool-0-schema | (\"<|channel|>\" [ ]* (\"commentary\" | \"analysis\") \" to=functions.\" \"get_weather\" (space (\"<|constrain|>\" [ ]*)? [A-Za-z0-9_-]+)? \"<|message|>\" \" \"?) tool-0-schema\ntool-0-schema ::= \"{\" space tool-0-schema-city-kv space \"}\"\ntool-0-schema-city-kv ::= \"\\\"city\\\"\" space \":\" space string\ntool-call ::= (tool-0) (end start (tool-0))*\nuntil-16 ::= | [<] until-16-01 | [^<] until-16\nuntil-16-01 ::= | [<] until-16-01 | [|] until-16-02 | [^<|] until-16\nuntil-16-02 ::= | [<] until-16-01 | [e] until-16-03 | [^<e] until-16\nuntil-16-03 ::= | [<] until-16-01 | [n] until-16-04 | [^<n] until-16\nuntil-16-04 ::= | [<] until-16-01 | [d] until-16-05 | [^<d] until-16\nuntil-16-05 ::= | [<] until-16-01 | [|] until-16-06 | [^<|] until-16\nuntil-16-06 ::= | [<] until-16-01 | [^<>] until-16\n",
+   "grammarLazy": false,
+   "grammarTriggers": [
+    {
+     "type": 2,
+     "value": "^\\s+to$"
+    },
+    {
+     "type": 2,
+     "value": "^<\\|channel\\|>\\s*(?:commentary|analysis)\\s+to=functions$"
+    },
+    {
+     "type": 2,
+     "value": "<\\|start\\|>\\s*assistant(\\s+to)"
+    },
+    {
+     "type": 2,
+     "value": "<\\|start\\|>\\s*assistant(<\\|channel\\|>\\s*(?:commentary|analysis)\\s+to)"
+    }
+   ]
+  },
+  "schema": {
+   "raw": "<|channel|> analysis<|message|> The user asks: \"Give me an invoice with amount 123.45 dated 2025-12-03.\"\n\nWe need to produce an invoice. The instructions: \"Follow the user's requested format, detail, and item count. Give a correct, sufficient answer. Unless detail is explicitly requested, answer only what was asked.\" So we should provide an invoice with those details. Probably include fields like Invoice Number, Date, Amount, maybe client info? But they didn't specify extra details. Should keep it simple but still look like an invoice.\n\nGiven no explicit format, we can assume a typical minimal invoice:\n\nInvoice #: [some number]\nDate: 2025-12-03\nAmount: $123.45\n\nMaybe also include \"Total\" line.\n\nI'll produce a plain text invoice. Ensure it's clear.<|end|><|start|> assistant<|channel|> final<|message|> {\n  \"amount\": 123.45,\n  \"date\": \"2025-12-03\"\n}",
+   "message": {
+    "content": "{\n  \"amount\": 123.45,\n  \"date\": \"2025-12-03\"\n}",
+    "reasoning_content": "The user asks: \"Give me an invoice with amount 123.45 dated 2025-12-03.\"\n\nWe need to produce an invoice. The instructions: \"Follow the user's requested format, detail, and item count. Give a correct, sufficient answer. Unless detail is explicitly requested, answer only what was asked.\" So we should provide an invoice with those details. Probably include fields like Invoice Number, Date, Amount, maybe client info? But they didn't specify extra details. Should keep it simple but still look like an invoice.\n\nGiven no explicit format, we can assume a typical minimal invoice:\n\nInvoice #: [some number]\nDate: 2025-12-03\nAmount: $123.45\n\nMaybe also include \"Total\" line.\n\nI'll produce a plain text invoice. Ensure it's clear."
+   }
+  },
+  "turn2": {
+   "raw": "<|channel|> analysis<|message|> Okay, the user asked for the weather in Tokyo. I used the get_weather tool with the city set to Tokyo. The response came back with a temperature of 21°C and sunny conditions. Now I need to present this information clearly. Let me check if there's any other info needed, but the tool only provided temperature and condition. So I'll just state that it's 21 degrees Celsius and sunny in Tokyo right now. Keep it simple and direct.<|end|><|start|> assistant<|channel|> final<|message|> The current weather in Tokyo is **21°C** with **sunny** conditions.",
+   "message": {
+    "content": "The current weather in Tokyo is **21°C** with **sunny** conditions.",
+    "reasoning_content": "Okay, the user asked for the weather in Tokyo. I used the get_weather tool with the city set to Tokyo. The response came back with a temperature of 21°C and sunny conditions. Now I need to present this information clearly. Let me check if there's any other info needed, but the tool only provided temperature and condition. So I'll just state that it's 21 degrees Celsius and sunny in Tokyo right now. Keep it simple and direct."
+   }
+  }
+ }
+}

@@ -218,6 +218,13 @@ unsolicited ` to=` frame, and refuses tool calls with
 `LlamaUnsupportedException` until
 [#1165](https://github.com/leehack/llamadart/issues/1165) ports its parser.
 
+`ChatFormat.llmJpHarmony` is detected before the other Harmony formats, as in
+`llama.cpp`, by the `chat_format=llm-jp-harmony-v1` marker in LLM-jp-4.1
+templates. Its tokenizer puts a space after `<|start|>` and `<|channel|>`, so
+the parser and stream accept those spaces; parallel calls are separated by
+`<|end|>`, and frame bodies are trimmed like GPT-OSS frames. Its tool grammar
+and triggers follow `llama.cpp`'s.
+
 Apertus v1.5 uses `ChatFormat.apertus15`. It normalizes every assistant turn to
 `content.blocks`, in thinking, response, then tool-call order. The parser takes
 a thought only at the start of the reply and accepts a complete tool-call
