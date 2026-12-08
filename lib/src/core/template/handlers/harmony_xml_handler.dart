@@ -9,13 +9,12 @@ import 'gpt_oss_handler.dart';
 /// call and is dropped, as llama.cpp's `unsolicited` rule does.
 class HarmonyXmlHandler extends GptOssHandler {
   static const _recipientPrefix = ' to=';
-  static final RegExp _recipient = RegExp(r'^\s+to=');
 
   @override
   ChatFormat get format => ChatFormat.harmonyXml;
 
   @override
-  bool consumesFrameHeader(String header) => _recipient.hasMatch(header);
+  bool consumesFrameHeader(String header) => header.startsWith(_recipientPrefix);
 
   @override
   ChatParseResult parse(

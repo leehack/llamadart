@@ -914,6 +914,8 @@ void main() {
         '<|channel|>final<|message|>Hi<|end|><|start|>assistant$frame',
         'to=foo is the query parameter',
         'to=functions.get_weather is plain text',
+        '<|start|>assistant  to=foo<|channel|>analysis<|message|>body<|end|>',
+        '<|start|>assistant\nto=foo<|channel|>final<|message|>body<|end|>',
       ]) {
         for (final tools in [false, true]) {
           await _expectStreamMatchesParse(
