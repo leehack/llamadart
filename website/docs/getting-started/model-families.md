@@ -4,10 +4,10 @@ sidebar_label: Model compatibility
 description: How llamadart recognizes model families from chat templates, what CI template tests vs runtime qualification prove, and format-specific exceptions.
 ---
 
-`llamadart` has no model allowlist. Any GGUF that the pinned `llama.cpp` runtime
-can load will generate text. What varies by family is how chat messages, tool
-calls and reasoning are formatted and parsed, and that follows from the
-model's chat template rather than a hardcoded model list.
+`llamadart` has no model allowlist. Text generation requires a GGUF that the
+pinned `llama.cpp` runtime can load and decode autoregressively. The model's
+chat template determines how chat messages, tool calls and reasoning are
+formatted and parsed.
 
 ## How a family is recognized
 
@@ -71,6 +71,9 @@ GGUF and `.litertlm`, see the [Chat app example](../examples/chat-app).
 
 Key format-specific behavior and exceptions:
 
+- **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
+  Dream and RND1 for embeddings. Text generation and next-token scoring throw
+  `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 - **Generic JSON fallback:** When a selected template has no recognized native
   tool-call format (for example, Gemma 2/3/3n, Phi-3.5, or SmolLM3),
   `llamadart` asks the model to answer with a `tool_call` or `response` JSON

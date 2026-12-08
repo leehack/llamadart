@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef _WIN32
@@ -13,6 +14,7 @@
 EXPORT void * llama_model_get_vocab(void * model) {
     return (void *) (uintptr_t) 0x2000;
 }
+EXPORT bool llama_model_is_diffusion(const void * model) { return false; }
 EXPORT void llama_model_free(void * model) {}
 EXPORT void llama_free(void * context) {}
 

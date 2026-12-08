@@ -860,7 +860,7 @@
       ],
       "exemption": {
         "id": "exact-token-prompts",
-        "reason": "The text pack sends strings. Synthetic GGUF tests capture exact IDs and positions at native decode and cover prefill-only, KV reuse, state restore, cancellation and overflow. A local Stories15M CPU test compares the integer prompt with upstream llama-server. VM and Chrome prove unsupported routing. There is no versioned token-ID validation profile.",
+        "reason": "The text pack sends strings. Synthetic GGUF tests capture exact IDs and positions at native decode and cover prefill-only, KV reuse, state restore, cancellation and overflow. A local Stories15M CPU test compares the integer prompt with upstream llama-server. VM and Chrome prove unsupported routing. Native LLaDA and Dream fixtures cover the diffusion-model refusal and false capability (https://github.com/leehack/llamadart/issues/2981). There is no versioned token-ID validation profile.",
         "issue": "https://github.com/leehack/llamadart/issues/2156"
       }
     },
@@ -1073,7 +1073,7 @@
       "exemption": {
         "id": "native-fim-infill",
         "issue": "https://github.com/leehack/llamadart/issues/2294",
-        "reason": "Native llama.cpp FIM / infill completion has VM unit tests covering PSM/SPM/extraContext framing, literal tokenization, infill sampler placement, missing FIM/EOG/encoder/version-skew/speculative/Mirostat/grammar (strict, lazy, and thinking-budget-wrapped)/overflow refusals, prefill/KV reuse, worker isolate round-trip, and Chrome/LiteRT-LM refusal tests, plus local-only real FIM, grammar-refusal, and non-FIM GGUF E2E tests. No validation-pack profile covers FIM code models yet; cross-device GPU qualification remains open on the issue."
+        "reason": "Native llama.cpp FIM / infill completion has VM unit tests covering PSM/SPM/extraContext framing, literal tokenization, infill sampler placement, missing FIM/EOG/encoder/version-skew/speculative/Mirostat/grammar (strict, lazy, and thinking-budget-wrapped)/overflow refusals, prefill/KV reuse, worker isolate round-trip, and Chrome/LiteRT-LM refusal tests, plus local-only real FIM, grammar-refusal, and non-FIM GGUF E2E tests. Native LLaDA and Dream fixtures with FIM tokens cover the diffusion-model refusal and false capability (https://github.com/leehack/llamadart/issues/2981). No validation-pack profile covers FIM code models yet; cross-device GPU qualification remains open on the issue."
       }
     },
     {

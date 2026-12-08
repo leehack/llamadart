@@ -18,6 +18,7 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
+- Native llama.cpp diffusion language models (LLaDA, LLaDA-MoE, Dream, RND1) support embeddings. Text generation and next-token scoring throw `LlamaUnsupportedException`, and token prompts and infill are unavailable. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 - Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
   Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.
@@ -40,7 +41,6 @@ modalities and speculative strategies before offering them.
   exclude diagnostics. All executable calls remain withheld at length.
   Natural EOF/cancellation expose no diagnostics and retain existing policy;
   none/parsing-disabled output stays literal.
-
 - Pick the entry point by who owns history:
   - `ChatSession.create(parts)` applies the system prompt, appends both turns
     and trims history to `maxContextTokens` (default: `engine.getContextSize()`).
