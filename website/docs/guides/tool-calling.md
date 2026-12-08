@@ -883,6 +883,10 @@ Harmony XML templates (Reflection Beam: `<|constrain|>xml` with
 implemented: a request with tools throws `LlamaUnsupportedException` unless
 `ToolChoice.none` is set ([#1165](https://github.com/leehack/llamadart/issues/1165)).
 
+LLM-jp-4.1 templates (`chat_format=llm-jp-harmony-v1`) call tools through
+GPT-OSS-style frames; set `parallelToolCalls` to allow several calls in one
+reply.
+
 MiniMax M3 recognizes its namespaced tool-call opener. Quoted markup such as
 `<tool_call>` stays visible before a namespaced call, including when it arrives
 in several chunks.

@@ -16,7 +16,9 @@ that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/integration/core/engine/forced_open_thought_upstream_test.dart`,
 `test/integration/core/engine/closed_thought_upstream_test.dart`,
 `test/integration/core/engine/ling3_tool_call_upstream_test.dart`,
-`test/integration/core/template/ling3_call_grammar_test.dart` and
+`test/integration/core/template/ling3_call_grammar_test.dart`,
+`test/integration/core/template/llm_jp_harmony_call_grammar_test.dart`,
+`test/unit/core/template/handlers/llm_jp_harmony_handler_test.dart` and
 `test/integration/core/engine/xml_parallel_tool_calls_upstream_test.dart` read live
 here, so those tests run on a clean checkout with no network.
 
@@ -36,6 +38,10 @@ both open the thought whatever the thinking flag.
 identical at the admitted native revision `17152752`. Its upstream MIT
 notice is in `LFM3.LICENSE`. Its upstream capabilities are recorded in
 [`../lfm3_upstream.md`](../lfm3_upstream.md).
+
+`llm-jp-llm-jp-4.1-8b-thinking.jinja` is copied verbatim from llama.cpp `v1.1.1`
+(`1579b025`), which the ref above predates. Its llama-server replies are in
+[`../llm_jp_harmony_upstream.json`](../llm_jp_harmony_upstream.json).
 
 `thinkingmachines-Inkling.jinja` and `thinkingmachines-Inkling-2-Small.jinja`
 are copied verbatim from [llama.cpp v1.1.1](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0/models/templates).

@@ -79,6 +79,10 @@ Key format-specific behavior and exceptions:
   [#1165](https://github.com/leehack/llamadart/issues/1165) lands, and
   `ToolChoice.none` still renders. This is detection, not a supported-model
   claim.
+- **LLM-jp-4.1 (Harmony v1):** Templates with `chat_format=llm-jp-harmony-v1`
+  are detected before the other Harmony formats, as in `llama.cpp`. Reasoning,
+  content, tool calls and parallel calls parse and stream; tool calls are
+  grammar-constrained. Qualified on `llm-jp-4.1-8b-thinking` Q4_K_M.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).

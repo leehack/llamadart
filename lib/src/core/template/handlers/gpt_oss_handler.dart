@@ -21,6 +21,11 @@ import '../tool_call_parsing_utils.dart';
 /// `to=functions.<name>` tool-routing headers.
 class GptOssHandler extends ChatTemplateHandler {
   static const String _assistantStart = '<|start|>assistant';
+  static final RegExp _spacedAssistantStart = RegExp(r'<\|start\|> *assistant');
+  static final RegExp _channel = RegExp(r'<\|channel\|>([a-zA-Z0-9_-]+)');
+  static final RegExp _spacedChannel = RegExp(
+    r'<\|channel\|> *([a-zA-Z0-9_-]+)',
+  );
   static const String _messageTag = '<|message|>';
   static const String _endTag = '<|end|>';
   static const List<String> _gptOssPreservedTokens = <String>[
@@ -39,8 +44,65 @@ class GptOssHandler extends ChatTemplateHandler {
         'to=functions.',
       ], from);
 
+  /// The first assistant frame start in [text] at or after [from], or null.
+  /// With [spaced], spaces may follow `<|start|>`.
+  static Match? frameStart(String text, int from, {required bool spaced}) {
+    final Pattern pattern = spaced ? _spacedAssistantStart : _assistantStart;
+    for (final match in pattern.allMatches(text, from)) {
+      return match;
+    }
+    return null;
+  }
+
+  /// The length of the end of [text] that may begin an assistant frame start.
+  static int partialFrameStartLength(String text, {required bool spaced}) {
+    if (spaced) {
+      final at = text.lastIndexOf('<|start|>');
+      if (at >= 0) {
+        var rest = at + '<|start|>'.length;
+        while (rest < text.length && text[rest] == ' ') {
+          rest++;
+        }
+        if ('assistant'.startsWith(text.substring(rest))) {
+          return text.length - at;
+        }
+      }
+    }
+    for (var length = _assistantStart.length - 1; length > 0; length--) {
+      if (text.endsWith(_assistantStart.substring(0, length))) return length;
+    }
+    return 0;
+  }
+
+  /// The channel a frame [header] names, or null. With [spaced], spaces may
+  /// follow `<|channel|>`.
+  static String? channelOf(String header, {required bool spaced}) =>
+      (spaced ? _spacedChannel : _channel).firstMatch(header)?.group(1);
+
   @override
   ChatFormat get format => ChatFormat.gptOss;
+
+  /// Whether the tokenizer puts spaces after special tokens, so a frame
+  /// header takes them after `<|start|>` and `<|channel|>`.
+  @protected
+  bool get spacedSpecialTokens => false;
+
+  /// The grammar for a call to one of [tools], or null without tools.
+  @protected
+  String? toolGrammar(
+    List<ToolDefinition>? tools, {
+    required bool required,
+    required bool parallel,
+  }) => _buildGrammarWithOptions(tools, toolCallsRequired: required);
+
+  /// The triggers of a lazy [toolGrammar].
+  @protected
+  List<GrammarTrigger> get toolGrammarTriggers => const <GrammarTrigger>[
+    GrammarTrigger(type: 0, value: '<|channel|>commentary to=functions.'),
+    GrammarTrigger(type: 0, value: '<|channel|>analysis to=functions.'),
+    GrammarTrigger(type: 0, value: '<|start|>assistant to=functions.'),
+    GrammarTrigger(type: 3, value: r'^( to=functions\.)[\s\S]*'),
+  ];
 
   /// Whether a frame header addresses a recipient that the handler consumes
   /// without content, reasoning or a call.
@@ -90,9 +152,10 @@ class GptOssHandler extends ChatTemplateHandler {
     return LlamaChatTemplateResult(
       prompt: prompt,
       format: format.index,
-      grammar: _buildGrammarWithOptions(
+      grammar: toolGrammar(
         tools,
-        toolCallsRequired: toolChoiceRequired,
+        required: toolChoiceRequired,
+        parallel: metadata[internalParallelToolCallsMetadataKey] == 'true',
       ),
       grammarLazy: hasTools && !toolChoiceRequired,
       additionalStops: getStops(
@@ -101,21 +164,7 @@ class GptOssHandler extends ChatTemplateHandler {
       ),
       preservedTokens: _gptOssPreservedTokens,
       grammarTriggers: hasTools
-          ? const <GrammarTrigger>[
-              GrammarTrigger(
-                type: 0,
-                value: '<|channel|>commentary to=functions.',
-              ),
-              GrammarTrigger(
-                type: 0,
-                value: '<|channel|>analysis to=functions.',
-              ),
-              GrammarTrigger(
-                type: 0,
-                value: '<|start|>assistant to=functions.',
-              ),
-              GrammarTrigger(type: 3, value: r'^( to=functions\.)[\s\S]*'),
-            ]
+          ? toolGrammarTriggers
           : const <GrammarTrigger>[],
     );
   }
@@ -141,8 +190,8 @@ class GptOssHandler extends ChatTemplateHandler {
 
     var cursor = 0;
     while (cursor < output.length) {
-      final start = output.indexOf(_assistantStart, cursor);
-      if (start == -1) {
+      final frame = frameStart(output, cursor, spaced: spacedSpecialTokens);
+      if (frame == null) {
         final trailing = output.substring(cursor).trim();
         if (trailing.isNotEmpty) {
           contentParts.add(trailing);
@@ -150,14 +199,14 @@ class GptOssHandler extends ChatTemplateHandler {
         break;
       }
 
-      if (start > cursor) {
-        final prelude = output.substring(cursor, start).trim();
+      if (frame.start > cursor) {
+        final prelude = output.substring(cursor, frame.start).trim();
         if (prelude.isNotEmpty) {
           contentParts.add(prelude);
         }
       }
 
-      final headerStart = start + _assistantStart.length;
+      final headerStart = frame.end;
       final messageIdx = output.indexOf(_messageTag, headerStart);
       if (messageIdx == -1) {
         break;
@@ -208,7 +257,7 @@ class GptOssHandler extends ChatTemplateHandler {
       return;
     }
 
-    final channel = _extractChannel(header);
+    final channel = channelOf(header, spaced: spacedSpecialTokens);
     final functionName = _extractFunctionRecipient(header);
 
     if (functionName != null && parseToolCalls) {
@@ -238,11 +287,6 @@ class GptOssHandler extends ChatTemplateHandler {
     contentParts.add(normalizedBody);
   }
 
-  String? _extractChannel(String header) {
-    final match = RegExp(r'<\|channel\|>([a-zA-Z0-9_-]+)').firstMatch(header);
-    return match?.group(1);
-  }
-
   String? _extractFunctionRecipient(String header) {
     final match = RegExp(r'to=functions\.([^<\s]+)').firstMatch(header);
     return match?.group(1);
@@ -259,7 +303,7 @@ class GptOssHandler extends ChatTemplateHandler {
 
   @override
   String? buildGrammar(List<ToolDefinition>? tools) {
-    return _buildGrammarWithOptions(tools, toolCallsRequired: false);
+    return toolGrammar(tools, required: false, parallel: true);
   }
 
   String? _buildGrammarWithOptions(

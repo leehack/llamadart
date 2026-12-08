@@ -789,6 +789,23 @@
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
+    },
+    "llmJpHarmony": {
+      "toolCallOpening": "GptOssHandler",
+      "keepsThoughtTagsAsContent": false,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": false,
+      "handlerOwnsPartialToolContent": false,
+      "retainsTextAroundToolCalls": false,
+      "endsThoughtAtToolCallOpening": false,
+      "hasRepeatedContentChannels": false,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "streamsHarmonyFrames": true,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
     }
   },
   "incompleteToolCalls": {
@@ -1369,6 +1386,18 @@
       "text <tool_call>": "calls=0"
     },
     "harmonyXml": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "llmJpHarmony": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -1969,6 +1998,18 @@
       "<tool_call:opensource>": "calls=0",
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
+    },
+    "llmJpHarmony": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
     }
   },
   "routing": {
@@ -2191,6 +2232,16 @@
       "responseSchema": "contentOnly lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "hermes lazy=true grammar=true"
+    },
+    "llmJpHarmony": {
+      "noTools": "llmJpHarmony lazy=false grammar=false",
+      "noToolsNone": "llmJpHarmony lazy=false grammar=false",
+      "auto": "llmJpHarmony lazy=true grammar=true",
+      "required": "llmJpHarmony lazy=false grammar=true",
+      "none": "llmJpHarmony lazy=false grammar=false",
+      "responseSchema": "llmJpHarmony lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.llmJpHarmony. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "harmonyXml": {
       "noTools": "harmonyXml lazy=false grammar=false",

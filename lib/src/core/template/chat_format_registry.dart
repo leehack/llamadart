@@ -30,6 +30,7 @@ import 'handlers/laguna_handler.dart';
 import 'handlers/lfm2_handler.dart';
 import 'handlers/ling3_handler.dart';
 import 'handlers/llama3_handler.dart';
+import 'handlers/llm_jp_harmony_handler.dart';
 import 'handlers/magistral_handler.dart';
 import 'handlers/minicpm5_handler.dart';
 import 'handlers/minimax_m1_m3_handler.dart';
@@ -524,6 +525,18 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       // Qualified on Qwen3-VL against llama-server's rendering (#1008).
       rendersToolResultContent: true,
       leavesIncompleteToolCall: _hermesLeavesIncompleteToolCall,
+    ),
+  ),
+  // As llama.cpp: the LLM-jp dialect is checked before the other Harmony
+  // formats, whose `<|channel|>` marker its template also carries.
+  ChatFormatRegistration(
+    ChatFormat.llmJpHarmony,
+    LlmJpHarmonyHandler.new,
+    detect: (s) => s.contains('chat_format=llm-jp-harmony-v1'),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      toolCallOpening: GptOssHandler.toolCallOpening,
+      streamsHarmonyFrames: true,
     ),
   ),
   // As llama.cpp: Harmony XML tool calls are checked before GPT-OSS JSON calls.

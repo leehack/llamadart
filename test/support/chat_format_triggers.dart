@@ -85,6 +85,10 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
     source: '<tool_call><tool_result><|tool_declare|>',
   ),
   'hermes': (format: ChatFormat.hermes, source: '<tool_call>'),
+  'llmJpHarmony': (
+    format: ChatFormat.llmJpHarmony,
+    source: '{#- chat_format=llm-jp-harmony-v1 -#}<|channel|>',
+  ),
   'harmonyXml': (
     format: ChatFormat.harmonyXml,
     source: '<|channel|><|constrain|>xml rfl:parameter',
