@@ -27,6 +27,15 @@ const androidStagedModelPayloads = [
 String androidStagedModelDevicePath(String payload) =>
     '/data/local/tmp/llamadart-validation-model.${payload.split('.').last}';
 
+const iosValidationBundleId = 'com.example.llamaDartChatExample';
+const iosValidationRunsDevicePath =
+    '$iosValidationBundleId:/Documents/validation/runs';
+
+/// The app-readable push path, separate from the app-owned journal directory.
+String iosStagedModelDevicePath(Map<dynamic, dynamic> model) =>
+    '$iosValidationBundleId:/Documents/llamadart-staged/'
+    '${model['sha256']}/${model['filename']}';
+
 /// The bundle payload for a locked model, chosen by its file extension.
 String androidStagedModelPayloadFor(Map<dynamic, dynamic> model) =>
     (model['filename'] as String).endsWith('.gguf')
@@ -38,7 +47,6 @@ bool _stagesPrivateNpuModel(Map profile) =>
     npuModelDelivery(profile['npu_target'] as Map) == appPrivateStage;
 
 Map<String, dynamic> _androidStagedModelLock(Map<String, dynamic> profile) {
-  final model = profile['model'];
   final litert =
       profile['runtime'] == 'litert' &&
       (const ['cpu', 'gpu', 'auto'].contains(profile['backend']) ||
@@ -47,6 +55,38 @@ Map<String, dynamic> _androidStagedModelLock(Map<String, dynamic> profile) {
       profile['runtime'] == 'gguf' &&
       const ['cpu', 'vulkan'].contains(profile['backend']) &&
       !profile.containsKey('projector');
+  return _lockedStagedModel(
+    profile,
+    litert: litert,
+    gguf: gguf,
+    platform: 'Android',
+  );
+}
+
+Map<String, dynamic> _iosStagedModelLock(Map<String, dynamic> profile) {
+  final litert =
+      profile['runtime'] == 'litert' &&
+      const ['cpu', 'gpu', 'auto'].contains(profile['backend']);
+  final gguf =
+      profile['runtime'] == 'gguf' &&
+      const ['cpu', 'metal'].contains(profile['backend']) &&
+      !profile.containsKey('projector') &&
+      !profile.containsKey('lora');
+  return _lockedStagedModel(
+    profile,
+    litert: litert,
+    gguf: gguf,
+    platform: 'iOS',
+  );
+}
+
+Map<String, dynamic> _lockedStagedModel(
+  Map<String, dynamic> profile, {
+  required bool litert,
+  required bool gguf,
+  required String platform,
+}) {
+  final model = profile['model'];
   if (!(litert || gguf) ||
       model is! Map<String, dynamic> ||
       model['kind'] != 'chat' ||
@@ -61,21 +101,22 @@ Map<String, dynamic> _androidStagedModelLock(Map<String, dynamic> profile) {
       model['bytes'] is! int ||
       (model['bytes'] as int) <= 0) {
     throw StateError(
-      'Android staged models require a locked LiteRT or GGUF chat profile',
+      '$platform staged models require a locked LiteRT or GGUF chat profile',
     );
   }
   return model;
 }
 
-Future<void> _stageAndroidModel(
+Future<void> _stageModel(
   String source,
   Directory destination,
   Map<String, dynamic> lock,
+  String platform,
 ) async {
   try {
     final input = File(source);
     if (await input.length() != lock['bytes']) {
-      throw StateError('Android staged model has the wrong byte size');
+      throw StateError('$platform staged model has the wrong byte size');
     }
     await destination.create(recursive: true);
     final copy = await input.copy(
@@ -85,15 +126,15 @@ Future<void> _stageAndroidModel(
         (await sha256.bind(copy.openRead()).first).toString() !=
             lock['sha256']) {
       throw StateError(
-        'Android staged model does not match the profile SHA256 and size',
+        '$platform staged model does not match the profile SHA256 and size',
       );
     }
   } on FileSystemException {
-    throw StateError('Cannot read or copy the Android staged model');
+    throw StateError('Cannot read or copy the $platform staged model');
   }
 }
 
-void _requireAndroidStagedModel(
+void _requireStagedModel(
   Directory directory,
   Map<String, dynamic> manifest,
   Map<String, dynamic> files,
@@ -101,28 +142,36 @@ void _requireAndroidStagedModel(
   final payloads = androidStagedModelPayloads
       .where(files.containsKey)
       .toList(growable: false);
-  if (manifest.containsKey('android_staged_model') || payloads.isNotEmpty) {
-    if (manifest['target'] != 'android' ||
-        manifest['android_staged_model'] != true ||
-        payloads.length != 1 ||
-        files[payloads.single] is! Map ||
-        !files.containsKey('profile.json')) {
-      throw StateError('Invalid Android staged model bundle');
-    }
-    final model = files[payloads.single] as Map;
-    final profile =
-        jsonDecode(
-              File(p.join(directory.path, 'profile.json')).readAsStringSync(),
-            )
-            as Map<String, dynamic>;
-    final lock = _androidStagedModelLock(profile);
-    if (payloads.single != androidStagedModelPayloadFor(lock) ||
-        model['bytes'] != lock['bytes'] ||
-        model['sha256'] != lock['sha256']) {
-      throw StateError(
-        'Android staged model inventory disagrees with the profile lock',
-      );
-    }
+  final android = manifest.containsKey('android_staged_model');
+  final ios = manifest.containsKey('ios_staged_model');
+  if (!android && !ios && payloads.isEmpty) return;
+
+  final platform = ios ? 'iOS' : 'Android';
+  if ((android && ios) ||
+      (ios
+          ? manifest['target'] != 'ios' || manifest['ios_staged_model'] != true
+          : manifest['target'] != 'android' ||
+                manifest['android_staged_model'] != true) ||
+      payloads.length != 1 ||
+      files[payloads.single] is! Map ||
+      !files.containsKey('profile.json')) {
+    throw StateError('Invalid $platform staged model bundle');
+  }
+  final model = files[payloads.single] as Map;
+  final profile =
+      jsonDecode(
+            File(p.join(directory.path, 'profile.json')).readAsStringSync(),
+          )
+          as Map<String, dynamic>;
+  final lock = ios
+      ? _iosStagedModelLock(profile)
+      : _androidStagedModelLock(profile);
+  if (payloads.single != androidStagedModelPayloadFor(lock) ||
+      model['bytes'] != lock['bytes'] ||
+      model['sha256'] != lock['sha256']) {
+    throw StateError(
+      '$platform staged model inventory disagrees with the profile lock',
+    );
   }
 }
 
@@ -262,6 +311,11 @@ Future<Directory> buildValidationBundle(
   if (internalDiagnosticRunId != null && target != 'android') {
     throw const FormatException('Internal diagnostic reports require Android');
   }
+  if (model != null && target != 'android' && target != 'ios') {
+    throw const FormatException(
+      '--model staging is supported only for android and ios bundles',
+    );
+  }
   final destination = Directory(output).absolute;
   if (destination.existsSync()) {
     throw StateError('Bundle destination already exists');
@@ -287,11 +341,14 @@ Future<Directory> buildValidationBundle(
       : 'integration_test/validation_test.dart';
   final npu = selectedProfile['backend'] == 'npu';
   final privateNpuModel = _stagesPrivateNpuModel(selectedProfile);
-  final stagedModel =
+  final androidStagedModel =
       target == 'android' && (!npu || privateNpuModel) && model != null
       ? _androidStagedModelLock(selectedProfile)
       : null;
-  if (stagedModel != null && internalDiagnosticRunId != null) {
+  final iosStagedModel = target == 'ios' && model != null
+      ? _iosStagedModelLock(selectedProfile)
+      : null;
+  if (androidStagedModel != null && internalDiagnosticRunId != null) {
     throw const FormatException(
       'Android staged models require the shared validation instrumentation target',
     );
@@ -320,114 +377,6 @@ Future<Directory> buildValidationBundle(
   final app = p.join(root, 'example', 'chat_app');
   final sourceIdentity = await readValidationProvenance(root, execute: execute);
   final source = sourceIdentity['source_commit'] as String;
-  final sdkResult = await execute('flutter', [
-    '--version',
-    '--machine',
-  ], directory: root);
-  final sdkJsonMatch = sdkResult.code == 0
-      ? RegExp(r'^[ \t]*\{', multiLine: true).firstMatch(sdkResult.output)
-      : null;
-  final sdk = jsonObject(
-    sdkJsonMatch == null
-        ? sdkResult
-        : CommandResult(
-            sdkResult.code,
-            sdkResult.output.substring(sdkJsonMatch.end - 1),
-            sdkResult.error,
-          ),
-  );
-  final expectedFlutter = File(
-    p.join(root, '.flutter-version'),
-  ).readAsStringSync().trim();
-  if (sdk['frameworkVersion'] != expectedFlutter ||
-      !(sdk['dartSdkVersion'] as String? ?? '').startsWith(
-        Platform.version.split(' ').first,
-      )) {
-    throw StateError(
-      'Build requires the repository-pinned Flutter and matching Dart SDK',
-    );
-  }
-  final provenance = <String, dynamic>{
-    ...sourceIdentity,
-    'build_os': Platform.operatingSystem,
-    'build_abi': Abi.current().toString(),
-    'dart_sdk': Platform.version,
-    'flutter_sdk': sdk['frameworkVersion'],
-    'target': target,
-    'profile': profile,
-    'execution_path': executionPath,
-    'mode': ['desktop', 'web', 'ios'].contains(target) ? 'release' : mode,
-    if (stagedModel != null) 'android_staged_model': true,
-    if (image) ...{
-      'test_target': testTarget,
-      'stable_diffusion_tag': readStableDiffusionTag(root),
-    },
-  };
-  final defines = [
-    'VALIDATION_PROFILE=$profile',
-    'VALIDATION_EXECUTION_PATH=$executionPath',
-    'VALIDATION_COMMIT=$source',
-    'VALIDATION_SOURCE_DIRTY=${provenance['source_dirty']}',
-    'VALIDATION_NATIVE_TAG=${provenance['native_tag']}',
-    'VALIDATION_LITERT_TAG=${provenance['litert_tag']}',
-    'VALIDATION_BRIDGE_TAG=${provenance['bridge_tag']}',
-    'VALIDATION_HOOK_SHA256=${provenance['hook_sha256']}',
-    if (image) ...imageProfileDefines(selectedProfile),
-  ];
-  if (internalDiagnosticRunId != null) {
-    final contract = await deriveInternalDiagnosticContract(
-      root,
-      internalDiagnosticRunId,
-      selectedProfile,
-      executionPath,
-      provenance,
-      execute: execute,
-    );
-    defines.addAll(contract.defines);
-    provenance['internal_diagnostic'] = contract.binding;
-  }
-  String? npuStage;
-  Future<void> command(
-    String binary,
-    List<String> args,
-    String cwd, {
-    Map<String, String> environment = const {},
-    bool retryMavenRateLimit = false,
-  }) async {
-    Future<CommandResult> run() => execute(
-      binary,
-      args,
-      directory: cwd,
-      timeout: const Duration(minutes: 30),
-      environment: {
-        'LLAMADART_VALIDATION_NPU_STAGE': ?npuStage,
-        ...environment,
-      },
-    );
-
-    var result = await run();
-    for (
-      var retry = 0;
-      retryMavenRateLimit &&
-          retry < _mavenRateLimitBackoff.length &&
-          isMavenCentralRateLimit(result);
-      retry++
-    ) {
-      stderr.writeln(
-        'Maven Central returned HTTP 429 for $binary; retrying in '
-        '${_mavenRateLimitBackoff[retry].inSeconds}s '
-        '(${retry + 1}/${_mavenRateLimitBackoff.length}).',
-      );
-      await delay(_mavenRateLimitBackoff[retry]);
-      result = await run();
-    }
-    if (result.code != 0) {
-      stdout.write(result.output);
-      stderr.write(result.error);
-      throw StateError('Bundle build failed: $binary (${result.code})');
-    }
-  }
-
   final scratch = Directory(
     p.join(
       root,
@@ -437,6 +386,118 @@ Future<Directory> buildValidationBundle(
     ),
   )..createSync(recursive: true);
   try {
+    if (iosStagedModel != null) {
+      await _stageModel(model!, destination, iosStagedModel, 'iOS');
+    }
+    final sdkResult = await execute('flutter', [
+      '--version',
+      '--machine',
+    ], directory: root);
+    final sdkJsonMatch = sdkResult.code == 0
+        ? RegExp(r'^[ \t]*\{', multiLine: true).firstMatch(sdkResult.output)
+        : null;
+    final sdk = jsonObject(
+      sdkJsonMatch == null
+          ? sdkResult
+          : CommandResult(
+              sdkResult.code,
+              sdkResult.output.substring(sdkJsonMatch.end - 1),
+              sdkResult.error,
+            ),
+    );
+    final expectedFlutter = File(
+      p.join(root, '.flutter-version'),
+    ).readAsStringSync().trim();
+    if (sdk['frameworkVersion'] != expectedFlutter ||
+        !(sdk['dartSdkVersion'] as String? ?? '').startsWith(
+          Platform.version.split(' ').first,
+        )) {
+      throw StateError(
+        'Build requires the repository-pinned Flutter and matching Dart SDK',
+      );
+    }
+    final provenance = <String, dynamic>{
+      ...sourceIdentity,
+      'build_os': Platform.operatingSystem,
+      'build_abi': Abi.current().toString(),
+      'dart_sdk': Platform.version,
+      'flutter_sdk': sdk['frameworkVersion'],
+      'target': target,
+      'profile': profile,
+      'execution_path': executionPath,
+      'mode': ['desktop', 'web', 'ios'].contains(target) ? 'release' : mode,
+      if (androidStagedModel != null) 'android_staged_model': true,
+      if (iosStagedModel != null) 'ios_staged_model': true,
+      if (image) ...{
+        'test_target': testTarget,
+        'stable_diffusion_tag': readStableDiffusionTag(root),
+      },
+    };
+    final defines = [
+      'VALIDATION_PROFILE=$profile',
+      'VALIDATION_EXECUTION_PATH=$executionPath',
+      'VALIDATION_COMMIT=$source',
+      'VALIDATION_SOURCE_DIRTY=${provenance['source_dirty']}',
+      'VALIDATION_NATIVE_TAG=${provenance['native_tag']}',
+      'VALIDATION_LITERT_TAG=${provenance['litert_tag']}',
+      'VALIDATION_BRIDGE_TAG=${provenance['bridge_tag']}',
+      'VALIDATION_HOOK_SHA256=${provenance['hook_sha256']}',
+      if (image) ...imageProfileDefines(selectedProfile),
+    ];
+    if (internalDiagnosticRunId != null) {
+      final contract = await deriveInternalDiagnosticContract(
+        root,
+        internalDiagnosticRunId,
+        selectedProfile,
+        executionPath,
+        provenance,
+        execute: execute,
+      );
+      defines.addAll(contract.defines);
+      provenance['internal_diagnostic'] = contract.binding;
+    }
+    String? npuStage;
+    Future<void> command(
+      String binary,
+      List<String> args,
+      String cwd, {
+      Map<String, String> environment = const {},
+      bool retryMavenRateLimit = false,
+    }) async {
+      Future<CommandResult> run() => execute(
+        binary,
+        args,
+        directory: cwd,
+        timeout: const Duration(minutes: 30),
+        environment: {
+          'LLAMADART_VALIDATION_NPU_STAGE': ?npuStage,
+          ...environment,
+        },
+      );
+
+      var result = await run();
+      for (
+        var retry = 0;
+        retryMavenRateLimit &&
+            retry < _mavenRateLimitBackoff.length &&
+            isMavenCentralRateLimit(result);
+        retry++
+      ) {
+        stderr.writeln(
+          'Maven Central returned HTTP 429 for $binary; retrying in '
+          '${_mavenRateLimitBackoff[retry].inSeconds}s '
+          '(${retry + 1}/${_mavenRateLimitBackoff.length}).',
+        );
+        await delay(_mavenRateLimitBackoff[retry]);
+        result = await run();
+      }
+      if (result.code != 0) {
+        stdout.write(result.output);
+        stderr.write(result.error);
+        throw StateError('Bundle build failed: $binary (${result.code})');
+      }
+    }
+
     if (npu) {
       final stage = Directory(p.join(scratch.path, 'npu'));
       provenance['npu'] = await stageNpuAndroid(
@@ -448,8 +509,8 @@ Future<Directory> buildValidationBundle(
       );
       npuStage = stage.path;
     }
-    if (stagedModel != null) {
-      await _stageAndroidModel(model!, destination, stagedModel);
+    if (androidStagedModel != null) {
+      await _stageModel(model!, destination, androidStagedModel, 'Android');
     }
     if (target == 'desktop') {
       await command(Platform.resolvedExecutable, ['pub', 'get'], package);
@@ -566,7 +627,7 @@ Future<Directory> buildValidationBundle(
           ),
         ).copySync(p.join(destination.path, 'qa-app.apk'));
       }
-      if (stagedModel != null) {
+      if (androidStagedModel != null) {
         defines.add('VALIDATION_ANDROID_STAGED_MODEL=true');
       }
       await command(
@@ -622,6 +683,9 @@ Future<Directory> buildValidationBundle(
       ], root);
       copyDirectory(Directory(p.join(app, 'build', 'web')), destination);
     } else if (target == 'ios') {
+      if (iosStagedModel != null) {
+        defines.add('VALIDATION_IOS_STAGED_MODEL=true');
+      }
       final configuredTeams = RegExp(r'DEVELOPMENT_TEAM = ([A-Z0-9]{10});')
           .allMatches(
             File(
@@ -752,8 +816,10 @@ Future<Directory> buildValidationBundle(
           ? 'The verified NPU model sidecar requires local Android instrumentation and app-private staging. See $tensorG6NpuScenario.'
           : npu
           ? 'NPU model and licensed vendor libraries are embedded and SHA256-verified.'
-          : stagedModel != null
+          : androidStagedModel != null
           ? 'The private model sidecar is SHA256-verified and sent with the instrumentation pair. The interactive app uses the download path.'
+          : iosStagedModel != null
+          ? 'DDP pushes the SHA256-verified model sidecar before XCTest. tests.zip contains no model weights.'
           : 'Models are downloaded and SHA256-verified; weights are not in this bundle.'}\n'
       '${image
           ? 'Image generation: app.apk plus test.apk (or tests.zip) run $testTarget; there is no qa-app.apk.'
@@ -809,7 +875,7 @@ Future<void> writeBundleManifest(
       'bytes': await entity.length(),
     };
   }
-  _requireAndroidStagedModel(directory, provenance, inventory);
+  _requireStagedModel(directory, provenance, inventory);
   File(p.join(directory.path, 'bundle-manifest.json')).writeAsStringSync(
     const JsonEncoder.withIndent(
       '  ',
@@ -862,6 +928,6 @@ Future<Map<String, dynamic>> verifyBundle(Directory directory) async {
       throw FormatException('Bundle checksum mismatch: ${entry.key}');
     }
   }
-  _requireAndroidStagedModel(directory, manifest, files);
+  _requireStagedModel(directory, manifest, files);
   return manifest;
 }

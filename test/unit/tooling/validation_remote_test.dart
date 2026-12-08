@@ -1020,6 +1020,34 @@ void main() {
       });
     }
 
+    Future<Directory> iosStagedBundle(String id, String payload) async {
+      final ios = Directory(p.join(scratch.path, 'ios-staged-bundle'))
+        ..createSync();
+      const bytes = [1, 3, 5, 7];
+      final profile =
+          jsonDecode(
+                File(
+                  'packages/llamadart_validation/assets/profiles/$id.json',
+                ).readAsStringSync(),
+              )
+              as Map;
+      (profile['model'] as Map)
+        ..['bytes'] = bytes.length
+        ..['sha256'] = sha256.convert(bytes).toString();
+      File(
+        p.join(ios.path, 'profile.json'),
+      ).writeAsStringSync(jsonEncode(profile));
+      File(p.join(ios.path, 'tests.zip')).writeAsStringSync('zip');
+      File(p.join(ios.path, payload)).writeAsBytesSync(bytes);
+      await writeBundleManifest(ios, {
+        'target': 'ios',
+        'profile': id,
+        'source_dirty': false,
+        'ios_staged_model': true,
+      });
+      return ios;
+    }
+
     RemoteController ddpController(
       RemoteProvider provider, {
       bool pass = true,
@@ -1077,6 +1105,108 @@ void main() {
         final falsy = Map<String, dynamic>.from(ddpPlan().json)
           ..['android_staged_model'] = false;
         expect(() => RemotePlan(falsy), throwsFormatException);
+      });
+
+      test('binds iOS staging to DDP iOS and the compiled bundle', () {
+        final base = ddpPlan(target: 'ddp-ios').json;
+        final staged = RemotePlan({...base, 'ios_staged_model': true});
+        final fixture = {'target': 'ios', 'profile': staged.profile};
+        requireRemoteBundleTarget(staged, {
+          ...fixture,
+          'ios_staged_model': true,
+        });
+        expect(
+          () => requireRemoteBundleTarget(staged, fixture),
+          throwsStateError,
+        );
+        expect(
+          () => requireRemoteBundleTarget(RemotePlan(base), {
+            ...fixture,
+            'ios_staged_model': true,
+          }),
+          throwsStateError,
+        );
+
+        for (final target in [
+          'firebase-ios',
+          'firebase-android',
+          'ddp-android',
+          'gce-linux-cuda',
+          'gce-windows-cuda',
+        ]) {
+          expect(
+            () => RemotePlan({
+              ...base,
+              'target': target,
+              'ios_staged_model': true,
+            }),
+            throwsA(
+              isA<FormatException>().having(
+                (error) => error.message,
+                'message',
+                'iOS staged model plans require DDP iOS',
+              ),
+            ),
+            reason: target,
+          );
+        }
+        expect(
+          () => RemotePlan({...base, 'ios_staged_model': false}),
+          throwsFormatException,
+        );
+        expect(
+          () => RemotePlan({
+            ...base,
+            'ios_staged_model': true,
+            'android_staged_model': true,
+          }),
+          throwsFormatException,
+        );
+      });
+
+      test('plan CLI carries the sealed iOS staging flag forward', () async {
+        const id = 'chat-gguf-cpu';
+        final ios = await iosStagedBundle(id, 'staged-model.gguf');
+        final at = DateTime.now().toUtc();
+        final config = ddpPlan(
+          target: 'ddp-ios',
+          bundleDirectory: ios,
+          profile: id,
+          settings: {
+            'device': 'iphone16pro-18-3',
+            'budget': {
+              'verified_at': at.toIso8601String(),
+              'window_start': at
+                  .subtract(const Duration(hours: 1))
+                  .toIso8601String(),
+              'expires_at': at.add(const Duration(hours: 2)).toIso8601String(),
+              'evidence': 'fixture receipt',
+              'maximum_run_usd': 1,
+              'maximum_total_usd': 2,
+            },
+          },
+        ).json;
+        final configFile = File(p.join(scratch.path, 'ddp-ios-config.json'))
+          ..writeAsStringSync(jsonEncode(config));
+        final planFile = File(p.join(scratch.path, 'ddp-ios-plan.json'));
+        final result = await Process.run(Platform.resolvedExecutable, [
+          '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+          'tool/testing/validation.dart',
+          'plan',
+          '--target',
+          'ddp-ios',
+          '--config',
+          configFile.path,
+          '--bundle',
+          ios.path,
+          '--out',
+          planFile.path,
+        ]);
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+        expect(
+          jsonDecode(planFile.readAsStringSync()),
+          containsPair('ios_staged_model', true),
+        );
       });
 
       test('budget must cover the reservation within a bounded window', () {
@@ -1598,8 +1728,11 @@ void main() {
             '--xctest-timeout=10m',
           ]),
         );
+        expect(submit.where((arg) => arg.startsWith('--paths-to-pull')), [
+          '--paths-to-pull=com.example.llamaDartChatExample:/Documents/validation/runs',
+        ]);
         expect(
-          submit.where((arg) => arg.startsWith('--paths-to-pull')),
+          submit.where((arg) => arg.startsWith('--other-files-to-push')),
           isEmpty,
         );
         expect(requireRemoteBundleTarget, isA<Function>());
@@ -1612,6 +1745,85 @@ void main() {
           throwsStateError,
         );
       });
+
+      for (final (id, payload) in [
+        ('chat-gguf-cpu', 'staged-model.gguf'),
+        ('qwen35-litert-gpu', 'staged-model.litertlm'),
+      ]) {
+        test(
+          'a staged iOS plan uploads and pushes $payload, then pulls the journal',
+          () async {
+            final ios = await iosStagedBundle(id, payload);
+            final model =
+                (jsonDecode(
+                          File(
+                            p.join(ios.path, 'profile.json'),
+                          ).readAsStringSync(),
+                        )
+                        as Map)['model']
+                    as Map;
+            final selected = RemotePlan({
+              ...ddpPlan(
+                target: 'ddp-ios',
+                bundleDirectory: ios,
+                profile: id,
+                settings: {'device': 'iphone16pro-18-3'},
+              ).json,
+              'ios_staged_model': true,
+            });
+            final fake = _DdpFake(scratch, platform: 'iOS')
+              ..device = 'iphone16pro-18-3';
+            Duration? uploadTimeout;
+            final provider = DdpProvider(
+              execute: (binary, args, {directory, timeout, environment}) {
+                if (args.take(2).join(' ') == 'storage cp') {
+                  uploadTimeout = timeout;
+                }
+                return fake.call(
+                  binary,
+                  args,
+                  directory: directory,
+                  timeout: timeout,
+                  environment: environment,
+                );
+              },
+            );
+            await provider.preflight(selected);
+            await provider.start(selected, (_) {});
+            expect(uploadTimeout, const Duration(minutes: 30));
+            final upload = fake.calls.singleWhere(
+              (call) => call.take(2).join(' ') == 'storage cp',
+            );
+            expect(
+              upload,
+              containsAll([
+                p.join(ios.path, 'tests.zip'),
+                p.join(ios.path, payload),
+                'gs://ddp-qa-ddp/inputs/',
+              ]),
+            );
+            final submit = fake.calls.singleWhere(
+              (call) => call.contains('submit'),
+            );
+            expect(
+              submit,
+              containsAll([
+                'xctest',
+                '--test=gs://ddp-qa-ddp/inputs/tests.zip',
+                '--other-files-to-push=gs://ddp-qa-ddp/inputs/$payload='
+                    'com.example.llamaDartChatExample:/Documents/llamadart-staged/${model['sha256']}/${model['filename']}',
+                '--paths-to-pull=com.example.llamaDartChatExample:/Documents/validation/runs',
+              ]),
+            );
+            expect(
+              submit.where(
+                (arg) => arg.startsWith('--additional-test-options'),
+              ),
+              isEmpty,
+            );
+          },
+        );
+      }
 
       test(
         'preflight refuses unbilled projects and unsuitable devices',
@@ -3058,6 +3270,113 @@ void main() {
             'build_abi': windows ? 'windows_x64' : 'linux_x64',
           }),
           returnsNormally,
+        );
+      }
+    },
+  );
+
+  test(
+    'DDP iOS collection requires staged source and exact locked filename',
+    () async {
+      const id = 'chat-gguf-cpu';
+      final identity = <String, dynamic>{
+        'source_commit': 'a' * 40,
+        'source_dirty': false,
+        'hook_sha256': 'b' * 64,
+        'native_tag': 'v0.4.0',
+        'litert_tag': '0.17.0-6',
+        'bridge_tag': 'fixture-bridge',
+      };
+      final profile =
+          jsonDecode(
+                File(
+                  'packages/llamadart_validation/assets/profiles/$id.json',
+                ).readAsStringSync(),
+              )
+              as Map;
+      File(
+        p.join(bundle.path, 'profile.json'),
+      ).writeAsStringSync(jsonEncode(profile));
+      await writeBundleManifest(bundle, {'target': 'ios', ...identity});
+      final selected = RemotePlan({
+        ...plan(profile: id).json,
+        'target': 'ddp-ios',
+        'ios_staged_model': true,
+        'settings': {
+          'device': 'iphone16pro-18-3',
+          'test_timeout_minutes': 10,
+          'usd_per_minute': 0.083,
+        },
+      });
+      final run = Directory(p.join(scratch.path, 'ios-collected'));
+      final execution = Directory(
+        p.join(
+          run.path,
+          'remote-results',
+          'session-fixture',
+          'job-000',
+          'execution-000',
+        ),
+      );
+      final app = Directory(p.join(execution.path, 'artifacts', 'app-1'))
+        ..createSync(recursive: true);
+      File(
+        p.join(execution.path, 'junit.xml'),
+      ).writeAsStringSync('<testsuite tests="1" failures="0" />');
+      File(
+        p.join(execution.path, 'system.log'),
+      ).writeAsStringSync('hosted XCTest passed');
+      File(
+        p.join(app.path, 'preparation.jsonl'),
+      ).writeAsStringSync('{"type":"preparation_progress"}\n');
+      final model = profile['model'] as Map;
+
+      for (final (source, filename, qualified) in [
+        (null, model['filename'], false),
+        ('android_staged', model['filename'], false),
+        ('ios_staged', null, false),
+        ('ios_staged', 'wrong.gguf', false),
+        ('ios_staged', model['filename'], true),
+      ]) {
+        final manifest = {
+          'type': 'manifest',
+          'profile': profile,
+          'environment': identity,
+          'preparation': {
+            'source': ?source,
+            'filename': ?filename,
+            'bytes': model['bytes'],
+            'sha256': model['sha256'],
+            'verified': true,
+            'download_ms': 0,
+          },
+        };
+        final pulled = '${jsonEncode(manifest)}\n{"type":"run_end"}\n';
+        File(p.join(app.path, 'events.jsonl')).writeAsStringSync(pulled);
+        final accepted = await assessCollectedRun(
+          Directory.current.path,
+          selected,
+          run,
+          execute: (executable, args, {directory, timeout, environment}) async {
+            if (args.first == 'pub') return const CommandResult(0, '', '');
+            expect(args, contains('bin/report.dart'));
+            expect(
+              File(p.join(args[2], 'events.jsonl')).readAsStringSync(),
+              pulled,
+            );
+            File(p.join(args[2], 'results.json')).writeAsStringSync(
+              jsonEncode({
+                'manifest': manifest,
+                'summary': {'qualified': true},
+              }),
+            );
+            return const CommandResult(0, '', '');
+          },
+        );
+        expect(
+          accepted,
+          qualified,
+          reason: 'source=$source filename=$filename',
         );
       }
     },

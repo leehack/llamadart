@@ -76,4 +76,164 @@ void main() {
       },
     );
   }
+
+  group('iOS model staging', () {
+    const bytes = [1, 3, 5, 7];
+    late Directory support;
+    late Directory documents;
+
+    setUp(() async {
+      final root = await Directory.systemTemp.createTemp(
+        'validation-ios-staged-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      support = Directory(p.join(root.path, 'support'))..createSync();
+      documents = Directory(p.join(root.path, 'documents'))..createSync();
+
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(pathProvider, (call) async {
+        return switch (call.method) {
+          'getApplicationSupportDirectory' => support.path,
+          'getApplicationDocumentsDirectory' => documents.path,
+          _ => throw StateError('Unexpected path request: ${call.method}'),
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
+    });
+
+    Future<ValidationProfile> lockedProfile(String id) async {
+      final data =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'packages/llamadart_validation/assets/profiles/$id.json',
+                ),
+              )
+              as Map<String, dynamic>;
+      (data['model'] as Map)
+        ..['bytes'] = bytes.length
+        ..['sha256'] = sha256.convert(bytes).toString();
+      return ValidationProfile.fromJson(data);
+    }
+
+    File stagedFile(ValidationProfile profile) => File(
+      p.join(
+        documents.path,
+        'llamadart-staged',
+        profile.modelHash,
+        profile.filename,
+      ),
+    );
+
+    for (final id in [
+      'chat-gguf-cpu',
+      'gemma4-gguf-metal',
+      'qwen35-litert-gpu',
+    ]) {
+      test('verifies the locked $id beside the journal directory', () async {
+        final profile = await lockedProfile(id);
+        final host = createHost(iosStagedModel: true);
+        await host.start('ios-staged');
+        addTearDown(host.finish);
+        for (final location in [
+          p.join(support.path, 'validation', 'models'),
+          p.join(documents.path, 'validation', 'staged'),
+        ]) {
+          File(p.join(location, profile.modelHash, profile.filename))
+            ..parent.createSync(recursive: true)
+            ..writeAsBytesSync(bytes);
+        }
+        await expectLater(
+          host.prepare(profile),
+          throwsA(isA<FileSystemException>()),
+        );
+
+        final staged = stagedFile(profile);
+        staged.parent.createSync(recursive: true);
+        for (final wrongName in [
+          'other-${profile.filename}',
+          profile.filename.toUpperCase(),
+        ]) {
+          final wrongFile = File(p.join(staged.parent.path, wrongName))
+            ..writeAsBytesSync(bytes);
+          await expectLater(
+            host.prepare(profile),
+            throwsA(isA<FileSystemException>()),
+          );
+          wrongFile.deleteSync();
+        }
+        if (!Platform.isWindows) {
+          final link = Link(staged.path)
+            ..createSync(
+              p.join(
+                support.path,
+                'validation',
+                'models',
+                profile.modelHash,
+                profile.filename,
+              ),
+            );
+          await expectLater(
+            host.prepare(profile),
+            throwsA(isA<FileSystemException>()),
+          );
+          link.deleteSync();
+        }
+
+        staged.writeAsBytesSync([0, 3, 5, 7]);
+        await expectLater(host.prepare(profile), throwsFormatException);
+        staged.writeAsBytesSync(bytes);
+        final result = await host.prepare(profile);
+        expect(result.path, staged.path);
+        expect(result.evidence, containsPair('source', 'ios_staged'));
+        expect(result.evidence, containsPair('filename', profile.filename));
+        expect(result.evidence, containsPair('sha256', profile.modelHash));
+        expect(result.evidence, containsPair('bytes', bytes.length));
+        expect(result.evidence, containsPair('verified', true));
+        expect(result.evidence, containsPair('download_ms', 0));
+      });
+    }
+
+    test(
+      'starts a journal beside a POSIX read-only staging directory',
+      () async {
+        final profile = await lockedProfile('chat-gguf-cpu');
+        final staged = stagedFile(profile)
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(bytes);
+        final dirs = [staged.parent.path, staged.parent.parent.path];
+
+        Future<void> chmod(String mode, List<String> paths) async {
+          final result = await Process.run('chmod', [mode, ...paths]);
+          expect(result.exitCode, 0, reason: result.stderr.toString());
+        }
+
+        addTearDown(() async {
+          await chmod('0755', dirs.reversed.toList());
+          await chmod('0644', [staged.path]);
+        });
+        await chmod('0444', [staged.path]);
+        await chmod('0555', dirs);
+        final host = createHost(iosStagedModel: true);
+        await host.start('ios-staged-ro');
+        addTearDown(host.finish);
+        expect(
+          host.outputLocation,
+          p.join(documents.path, 'validation', 'runs', 'ios-staged-ro'),
+        );
+        final result = await host.prepare(profile);
+        expect(result.path, staged.path);
+        expect(result.evidence, containsPair('source', 'ios_staged'));
+      },
+      skip: Platform.isWindows ? 'Requires POSIX permissions' : false,
+    );
+
+    test('refuses to enable Android and iOS staging together', () {
+      expect(
+        () => createHost(androidStagedModel: true, iosStagedModel: true),
+        throwsStateError,
+      );
+    });
+  });
 }

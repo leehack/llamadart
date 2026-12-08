@@ -26,6 +26,7 @@ Future<void> main(List<String> arguments) async {
         '  speech --pack stt|tts|litert-asr --backend cpu|metal|vulkan|cuda --out <new-directory> [--model <file>] [--projector <file>]\n'
         '  build --target desktop|android|web|ios|ios-inputs --out <new-directory> [--profile <id>] [--internal-diagnostic-run-id <new-id>]\n'
         '    Android LiteRT or GGUF (cpu, vulkan) chat staging: --model <private-local-file>\n'
+        '    DDP iOS LiteRT or GGUF (cpu, metal) chat staging: --model <private-local-file>\n'
         '    Android NPU: --kit <directory> --model <file> [--execution-path public_api|native_c_api]\n'
         '  local --profile <id> [--model <path>] [--projector <path>] [--out <new-directory>]\n'
         '  report --out <run-directory>\n'
@@ -259,6 +260,7 @@ Future<void> main(List<String> arguments) async {
         'bundle': bundle.path,
         if (manifest['android_staged_model'] == true)
           'android_staged_model': true,
+        if (manifest['ios_staged_model'] == true) 'ios_staged_model': true,
         'bundle_sha256':
             (await sha256
                     .bind(

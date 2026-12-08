@@ -20,12 +20,26 @@ ValidationHost createHost({
   bool androidStagedModel = const bool.fromEnvironment(
     'VALIDATION_ANDROID_STAGED_MODEL',
   ),
+  bool iosStagedModel = const bool.fromEnvironment(
+    'VALIDATION_IOS_STAGED_MODEL',
+  ),
   bool? captureNativeStderr,
-}) =>
-    _NativeHost(androidStagedModel, captureNativeStderr ?? Platform.isAndroid);
+}) => _NativeHost(
+  androidStagedModel,
+  iosStagedModel,
+  captureNativeStderr ?? Platform.isAndroid,
+);
 
 class _NativeHost implements ValidationHost {
-  _NativeHost(this._androidStagedModel, this._captureNativeStderr);
+  _NativeHost(
+    this._androidStagedModel,
+    this._iosStagedModel,
+    this._captureNativeStderr,
+  ) {
+    if (_androidStagedModel && _iosStagedModel) {
+      throw StateError('Cannot enable both Android and iOS staged models');
+    }
+  }
 
   static const _nativeStderrLimit = 8 * 1024 * 1024;
   static const _groupReadableMode = 420; // 0644
@@ -34,6 +48,7 @@ class _NativeHost implements ValidationHost {
 
   static const _npuChannel = MethodChannel('llamadart_validation/npu');
   final bool _androidStagedModel;
+  final bool _iosStagedModel;
   NpuDispatchHost? _npu;
   String? _embeddingProjector;
   String? _probeLibrary;
@@ -155,6 +170,40 @@ class _NativeHost implements ValidationHost {
       return (
         path: model.path,
         evidence: {...model.evidence, 'source': 'android_staged'},
+      );
+    }
+    if (_iosStagedModel) {
+      final documents = await getApplicationDocumentsDirectory();
+      final stagedDir = Directory(
+        p.join(documents.path, 'llamadart-staged', profile.modelHash),
+      );
+      File? stagedFile;
+      if (stagedDir.existsSync()) {
+        for (final entity in stagedDir.listSync(followLinks: false)) {
+          if (entity is File && p.basename(entity.path) == profile.filename) {
+            stagedFile = entity;
+            break;
+          }
+        }
+      }
+      if (stagedFile == null) {
+        throw const FileSystemException(
+          'Staged iOS validation model is missing or has the wrong filename',
+        );
+      }
+      final model = await prepareModel(
+        profile,
+        cache,
+        suppliedPath: stagedFile.path,
+        onProgress: _journal!.emitPreparation,
+      );
+      return (
+        path: model.path,
+        evidence: {
+          ...model.evidence,
+          'filename': profile.filename,
+          'source': 'ios_staged',
+        },
       );
     }
     _client = http.Client();

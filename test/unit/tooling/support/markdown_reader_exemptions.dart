@@ -658,6 +658,13 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
+  'test/unit/tooling/validation_ios_staged_model_test.dart': (
+    reason:
+        'Builds a temporary XCTest bundle from copied pins, an Xcode project, '
+        'and a JSON profile. Build commands use a fake executor.',
+    evidence: {..._studioSourceFiles, ..._validationFiles, ..._pinTableFiles},
+    gate: null,
+  ),
   'test/unit/tooling/validation_npu_test.dart': (
     reason: _validationTooling,
     evidence: {..._studioSourceFiles, ..._validationFiles, ..._pinTableFiles},
@@ -669,7 +676,7 @@ const Map<String, Exemption> suiteExemptions = {
       ..._studioSourceFiles,
       ..._validationFiles,
       ..._pinTableFiles,
-      'test/unit/tooling/validation_remote_test.dart': 'listSync @b6adfe65',
+      'test/unit/tooling/validation_remote_test.dart': 'listSync @77dc52cc',
       'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
       'tool/testing/validation/remote.dart': 'listSync @98b30580',
     },
