@@ -11,6 +11,7 @@ const Map<String, TextToSpeechAdapter> _adapters = {
   'chatterbox': ChatterboxTtsAdapter(),
   'pocket-tts': PocketTtsAdapter(),
   'kokoro': KokoroTtsAdapter(),
+  'voxcpm2': VoxCpm2TtsAdapter(),
 };
 
 Future<void> main(List<String> arguments) async {

@@ -787,12 +787,12 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only',
     covers:
         'real native LFM3-Audio, Soprano, Chatterbox Turbo/Multilingual, '
-        'Pocket TTS and Kokoro capabilities, listed voices, default-voice '
-        'identity, '
+        'Pocket TTS, Kokoro and VoxCPM2 capabilities, listed voices, '
+        'default-voice identity, '
         'speaker cloning, Multilingual language and guidance-sequence '
         'refusal, voice/language/speaker-reference refusals, seed repeat '
         'after a cancel, streamed PCM for LFM3-Audio and Pocket TTS with '
-        'Soprano, Chatterbox and Kokoro refusing it, and a Qwen3-ASR round trip of '
+        'Soprano, Chatterbox, Kokoro and VoxCPM2 refusing it, and a Qwen3-ASR round trip of '
         'the synthesized speech',
     command:
         'LLAMADART_TTS_LFM3_MODEL_PATH=<model.gguf> '

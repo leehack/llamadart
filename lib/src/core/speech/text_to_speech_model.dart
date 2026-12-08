@@ -279,3 +279,34 @@ class KokoroTtsAdapter extends TextToSpeechAdapter {
     return code;
   }
 }
+
+/// VoxCPM2 on llama.cpp, with the model's audio projector.
+///
+/// It speaks the text in the language of the text, so it reports no
+/// supported languages and a request language is unsupported. It has no
+/// predefined voices. Without a [TextToSpeechRequest.speakerReference] it
+/// designs a voice, which a prefix in the text guides, such as
+/// `(A calm male narrator) Good morning.`. A speaker reference needs a
+/// projector with the speaker encoder (`capabilities` reports it); the
+/// runtime uses at most the first 30 seconds of the clip at 16 kHz and
+/// ignores a transcript.
+///
+/// Each frame is 160 ms of audio and the model's own stop head ends the
+/// utterance, so a short prompt can run on; [TextToSpeechRequest.maxFrames]
+/// caps it and marks the result truncated. [TextToSpeechRequest.seed] seeds
+/// the flow noise, and [TextToSpeechRequest.topK], `topP`, `minP` and
+/// `temperature` are validated but unused. The projector runs a second
+/// llama.cpp context, and the files total about 3.6 GB. It does not stream
+/// PCM yet. Output is 48 kHz mono PCM. Needs llamadart-native v1.1.1-2
+/// or later.
+class VoxCpm2TtsAdapter extends TextToSpeechAdapter {
+  /// Creates the VoxCPM2 adapter.
+  const VoxCpm2TtsAdapter();
+
+  @override
+  String get name => 'VoxCPM2';
+
+  @override
+  bool supportsModel(BackendTextToSpeechModel? model) =>
+      model == BackendTextToSpeechModel.voxCpm2;
+}

@@ -143,6 +143,13 @@ const _specs = <_Spec>[
     reportsProgress: false,
     alternateVoice: 'bf_emma',
   ),
+  _Spec(
+    name: 'VoxCPM2',
+    key: 'VOXCPM2',
+    adapter: VoxCpm2TtsAdapter(),
+    sampleRateHz: 48000,
+    supportsSpeakerReference: true,
+  ),
 ];
 
 void main() {

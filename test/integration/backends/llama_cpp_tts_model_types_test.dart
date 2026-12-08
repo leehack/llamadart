@@ -31,6 +31,8 @@ const _soprano = 3;
 const _chatterbox = 4;
 const _pocketTts = 5;
 const _kokoro = 6;
+const _voxCpm2 = 7;
+const _speakerReferenceCapability = 2;
 const _voiceCapability = 4;
 const _languageCapability = 1;
 const _streamingCapability = 8;
@@ -188,7 +190,7 @@ void main() {
       expect(capabilities.supportsLanguage, isTrue);
       expect(capabilities.supportsVoice, isTrue);
       expect(capabilities.voices, ['af_heart', 'bf_emma']);
-      expect(h.acceptedMasks.toSet(), {0x7e});
+      expect(h.acceptedMasks.toSet(), {0xfe});
       expect(capabilities.supportsIncrementalAudio, isFalse);
       expect(
         capabilities.incrementalAudioUnsupportedReason,
@@ -196,12 +198,37 @@ void main() {
       );
     });
 
+    test('accepts VoxCPM2 with a speaker encoder and no voices', () {
+      h.runtimeTypes = 0xfe;
+      h.reportedType = _voxCpm2;
+      h.reportedCapabilities = _speakerReferenceCapability;
+      h.voices = [];
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+      expect(capabilities.model, BackendTextToSpeechModel.voxCpm2);
+      expect(capabilities.supportsSpeakerReference, isTrue);
+      expect(capabilities.supportsVoice, isFalse);
+      expect(capabilities.supportsLanguage, isFalse);
+      expect(capabilities.supportsIncrementalAudio, isFalse);
+      expect(h.acceptedMasks.toSet(), {0xfe});
+    });
+
+    test('maps the two newest model types apart', () {
+      h.runtimeTypes = 0xfe;
+      h.reportedType = _kokoro;
+      expect(h.capabilities().model, BackendTextToSpeechModel.kokoro);
+      h.reportedType = _voxCpm2;
+      expect(h.capabilities().model, BackendTextToSpeechModel.voxCpm2);
+    });
+
     test('accepts Kokoro when the runtime reports a higher unknown bit', () {
       h.runtimeTypes = 0x1fe;
       h.reportedType = _kokoro;
 
       expect(h.capabilities().isSupported, isTrue);
-      expect(h.acceptedMasks.toSet(), {0x7e});
+      expect(h.acceptedMasks.toSet(), {0xfe});
     });
 
     test('refuses Kokoro on a runtime without its model type', () {
@@ -215,7 +242,10 @@ void main() {
       expect(capabilities.isSupported, isFalse);
       expect(
         capabilities.reason,
-        contains('Kokoro (llamadart-native v1.1.1-2)'),
+        contains(
+          'Kokoro (llamadart-native v1.1.1-2), '
+          'VoxCPM2 (llamadart-native v1.1.1-2)',
+        ),
       );
       expect(
         h.service.textToSpeechModelUnsupportedReason(
@@ -223,6 +253,15 @@ void main() {
         ),
         allOf(
           contains('cannot drive Kokoro speech output'),
+          contains('llamadart-native v1.1.1-2'),
+        ),
+      );
+      expect(
+        h.service.textToSpeechModelUnsupportedReason(
+          BackendTextToSpeechModel.voxCpm2,
+        ),
+        allOf(
+          contains('cannot drive VoxCPM2 speech output'),
           contains('llamadart-native v1.1.1-2'),
         ),
       );

@@ -839,6 +839,9 @@ enum BackendTextToSpeechModel {
 
   /// Kokoro through llama.cpp mtmd.
   kokoro,
+
+  /// VoxCPM2 through llama.cpp mtmd.
+  voxCpm2,
 }
 
 /// Phase reported while a backend synthesizes speech.

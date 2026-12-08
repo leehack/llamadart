@@ -125,6 +125,20 @@ void main() {
     });
   });
 
+  test('the VoxCPM2 adapter drives its model only and lists no language', () {
+    const adapter = VoxCpm2TtsAdapter();
+
+    expect(adapter.name, 'VoxCPM2');
+    for (final model in BackendTextToSpeechModel.values) {
+      expect(
+        adapter.supportsModel(model),
+        model == BackendTextToSpeechModel.voxCpm2,
+      );
+    }
+    expect(adapter.supportsModel(null), isFalse);
+    expect(adapter.supportedLanguages, isEmpty);
+  });
+
   test('a minimal adapter lowercases languages and lists none', () {
     const adapter = _MinimalAdapter();
 

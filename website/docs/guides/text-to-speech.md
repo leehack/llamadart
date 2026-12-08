@@ -1,7 +1,7 @@
 ---
 title: On-device text to speech
 sidebar_label: Text to speech
-description: Generate complete PCM and WAV audio with the experimental typed llama.cpp text-to-speech API (Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro) on native and WebGPU runtimes.
+description: Generate complete PCM and WAV audio with the experimental typed llama.cpp text-to-speech API (Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2) on native and WebGPU runtimes.
 ---
 
 `TextToSpeechEngine` is the typed API for speech synthesis. It is separate from
@@ -10,8 +10,8 @@ progress, cancellation, and output buffering are not chat-token semantics.
 
 Text to speech is experimental and deliberately narrow. It supports
 Qwen3-TTS through native llama.cpp or WebGPU (pinned bridge assets), and
-LFM3-Audio, Soprano, Chatterbox Turbo, Chatterbox Multilingual, Pocket TTS and
-Kokoro through native llama.cpp, each with the matching
+LFM3-Audio, Soprano, Chatterbox Turbo, Chatterbox Multilingual, Pocket TTS,
+Kokoro and VoxCPM2 through native llama.cpp, each with the matching
 audio-generation projector. It reports prompt/frame progress, then returns one
 complete mono float32 PCM buffer. It does not stream playable audio chunks yet.
 
@@ -19,7 +19,7 @@ complete mono float32 PCM buffer. It does not stream playable audio chunks yet.
 
 | Runtime | Typed `TextToSpeechEngine` | Output |
 | --- | --- | --- |
-| Native llama.cpp / GGUF | Experimental Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS and Kokoro adapters | Complete float32 PCM; WAV helper |
+| Native llama.cpp / GGUF | Experimental Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2 adapters | Complete float32 PCM; WAV helper |
 | WebGPU / GGUF | Experimental Qwen3-TTS adapter (pinned bridge assets) | Complete float32 PCM; WAV helper |
 | Native LiteRT-LM / `.litertlm` | Unsupported by the pinned native artifact | None |
 | LiteRT-LM Web | Unsupported | None |
@@ -42,10 +42,11 @@ takes, and a request that asks for anything else throws before synthesis.
 | Chatterbox Multilingual | `ChatterboxTtsAdapter` | 24 kHz | Code such as `fr`, not validated | `default` | Yes | Request settings |
 | Pocket TTS | `PocketTtsAdapter` | 24 kHz | No (the weights' language) | The projector's, such as 25 in the Kyutai English pack | Only with a voice encoder | The weights' own; request settings are validated, unused |
 | Kokoro | `KokoroTtsAdapter` | 24 kHz | `en-us`, `en-gb` | 54, from `af_heart` (default) | No | None; request settings are validated, unused |
+| VoxCPM2 | `VoxCpm2TtsAdapter` | 48 kHz | No (the text's language) | None; a text prefix designs the voice | Only with the speaker encoder | Flow noise seeded by `seed`; request settings are validated, unused |
 
 LFM3-Audio and Soprano need native llama.cpp from llamadart-native v0.8.0, the
 release that added the model-type opt-in (`llama_dart_tts_init_ext`);
-Chatterbox and Pocket TTS need v0.9.0; Kokoro needs v1.1.1-2. An older runtime, such as an older
+Chatterbox and Pocket TTS need v0.9.0; Kokoro and VoxCPM2 need v1.1.1-2. An older runtime, such as an older
 Apple companion lock, keeps Qwen3-TTS working: `load` asks it which models it
 drives and throws `LlamaUnsupportedException` naming the required release
 before loading any file, and `capabilities` on an attached engine reports the
@@ -183,7 +184,8 @@ The runtime generates the audio itself and reports which audio-generation
 model it loaded, so an adapter can target only a model the runtime supports.
 `Qwen3TtsAdapter` accepts Qwen3-TTS and maps request languages to its codes;
 `Lfm3AudioTtsAdapter`, `SopranoTtsAdapter`, `ChatterboxTtsAdapter`,
-`PocketTtsAdapter` and `KokoroTtsAdapter` accept their models.
+`PocketTtsAdapter`, `KokoroTtsAdapter` and `VoxCpm2TtsAdapter` accept their
+models.
 `TextToSpeechAdapter` is open for another family once a runtime reports it:
 `supportsModel` accepts the `BackendTextToSpeechModel` it drives,
 `supportedLanguages` lists its codes, and `normalizeLanguage` maps a request
@@ -280,6 +282,46 @@ Kokoro samples nothing, so `topK`, `topP`, `minP` and `temperature` are
 validated but unused, and `seed` only changes the vocoder noise. It reports no
 generated frames and takes no speaker reference. It decodes its audio only when
 synthesis ends, so it cannot stream PCM. It has no speed control.
+
+### VoxCPM2
+
+`VoxCpm2TtsAdapter` drives VoxCPM2, for example `VoxCPM2-Q8_0.gguf` (1.6 GB)
+and `mmproj-VoxCPM2-BF16.gguf` (2.0 GB) from
+[`ggml-org/VoxCPM2-GGUF`](https://huggingface.co/ggml-org/VoxCPM2-GGUF):
+
+```dart
+final synthesizer = await TextToSpeechEngine.load(
+  TextToSpeechModel(
+    ModelSource.parse('hf://ggml-org/VoxCPM2-GGUF/VoxCPM2-Q8_0.gguf'),
+    projector: ModelSource.parse(
+      'hf://ggml-org/VoxCPM2-GGUF/mmproj-VoxCPM2-BF16.gguf',
+    ),
+    adapter: const VoxCpm2TtsAdapter(),
+  ),
+);
+final result = await synthesizer.synthesizeOnce(
+  const TextToSpeechRequest(
+    text: '(A calm male narrator) Hello from llamadart. How are you today?',
+  ),
+);
+```
+
+It speaks the text in the language of the text, so a request `language` is
+unsupported, and it lists no voices. Without a speaker reference it designs a
+voice; a parenthesized description at the start of the text guides it, as
+above. With the speaker encoder (`capabilities.supportsSpeakerReference`) a
+`speakerReference` clones a voice from the first 30 seconds of the clip,
+resampled to 16 kHz; a transcript is not used. Each frame is 160 ms of audio
+and the model's stop head ends the utterance, so use a sentence or more: a
+very short prompt can run on until `maxFrames`, which caps it and marks the
+result truncated. `seed` seeds the flow noise; `topK`, `topP`, `minP` and
+`temperature` are validated but unused, and the flow settings are the
+model's. It cannot stream PCM yet
+([llamadart-native#300](https://github.com/leehack/llamadart-native/issues/300)).
+
+The files total about 3.6 GB, and the projector runs a second llama.cpp
+context, so a load needs about 4 GB of memory. Run it on a GPU: a pure-CPU
+voice clone ran for over 20 minutes without audio in the upstream control.
 
 ## Synthesize and save WAV
 
@@ -440,7 +482,7 @@ the final event, about twice the audio, when `streamAudio` is true).
 | Qwen3-TTS | Yes | 72 frames, about 5.76 s of audio; shorter speech arrives as one chunk at the end |
 | Pocket TTS | Yes | 8 frames, about 0.64 s |
 | LFM3-Audio | Yes | 1 frame, about 0.08 s |
-| Soprano, Chatterbox, Kokoro | No | Decode the whole utterance at the end |
+| Soprano, Chatterbox, Kokoro, VoxCPM2 | No | Decode the whole utterance at the end |
 
 Native streaming needs llamadart-native `v1.0.0-1` or later; an older runtime
 or a backend without a positive `sampleRateHz` and `channelCount` reports
@@ -456,9 +498,10 @@ The [chat app](../examples/chat-app) has a Qwen3-TTS mode built on this API.
   output backpressure are unavailable, and incremental chunks need
   `streamAudio` on a supporting native runtime (see
   [Streaming audio](#streaming-audio)).
-- Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and llama.cpp audio
+- Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 and llama.cpp audio
   generation are experimental. The models other than Qwen3-TTS were checked on
-  macOS arm64 (CPU) with an ASR round trip; other hosts are unqualified. Voice
+  macOS arm64 (CPU) with an ASR round trip, and VoxCPM2 on Metal only; other
+  hosts are unqualified. Voice
   quality,
   latency, supported reference formats, and accelerator behavior remain
   model/device dependent.

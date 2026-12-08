@@ -18,7 +18,7 @@ capabilities and closes dependants before their underlying engine. No weights
 are loaded; normal Dart build hooks can still prepare native assets.
 
 To synthesize a WAV file with Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox,
-Pocket TTS or Kokoro, run `dart run bin/llamadart_text_to_speech_example.dart -m
+Pocket TTS, Kokoro or VoxCPM2, run `dart run bin/llamadart_text_to_speech_example.dart -m
 <model.gguf> -p <mmproj.gguf> -a pocket-tts --voice vera`. It prints the
 listed voices; `--speaker` clones a WAV, and Chatterbox Multilingual needs
 `--sequences 2`. Ctrl-C cancels the synthesis.
