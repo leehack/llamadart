@@ -194,12 +194,12 @@ inputs (adapters load through `ImageGenerationModel.loras` in the
 [LoRA recipe](./image-generation-advanced#lora-adapters)); `controlNet` loads only in the [ControlNet recipe](./image-generation-advanced#controlnet).
 
 FP8 image weights (`F8_E4M3`/`F8_E5M2` in Safetensors, types 43/44 in
-GGUF) load on Metal with stable-diffusion-native `v0.3.0-1` or later, which
-converts them to F16 there: they need twice their file size in memory, which
-`ImageModelParams.checkMemory` counts. FP8
-weights, uninspectable GGUF/Safetensors headers and ordinary JSON shard
-indexes are refused with `LlamaUnsupportedException` on Metal, including
-`ComputeDevice.auto` when it selects Metal, before native context creation
+GGUF) load on Metal with stable-diffusion-native `v0.3.0-1` or later.
+`ImageModelParams.checkMemory` counts four bytes per FP8 lookup-table element
+loaded as F32 and two bytes per other FP8 element loaded as F16. On earlier
+runtimes, Metal rejects FP8 weights, uninspectable GGUF/Safetensors headers,
+and ordinary JSON shard indexes with `LlamaUnsupportedException` before native
+context creation, including when `ComputeDevice.auto` selects Metal
 ([#1446](https://github.com/leehack/llamadart/issues/1446)); use
 `ComputeDevice.cpu` there. FP8 re-encodings of SD-Turbo are measured on
 macOS arm64 CPU and Metal; arbitrary FP8 models are not qualified.

@@ -151,11 +151,12 @@ description: >-
   compatible component files individually. The guide's
   **Weight formats and layouts** section gives the limits.
 - FP8 Safetensors (`F8_E4M3`/`F8_E5M2`) and GGUF types 43/44 load on Metal
-  with runtime `v0.3.0-1` or later, which converts them to F16 there (twice
-  their file size in memory; `checkMemory` counts it). A runtime without that
-  fix makes them, uninspectable GGUF/Safetensors headers and ordinary JSON
-  shard indexes throw `LlamaUnsupportedException` on Metal, including automatic
-  Metal selection, before native context creation; choose `ComputeDevice.cpu`
+  with runtime `v0.3.0-1` or later. `checkMemory` counts four bytes per FP8
+  lookup-table element loaded as F32 and two bytes per other FP8 element
+  loaded as F16. On earlier runtimes, FP8 weights, uninspectable
+  GGUF/Safetensors headers, and ordinary JSON shard indexes throw
+  `LlamaUnsupportedException` on Metal before native context creation, including
+  automatic Metal selection. Choose `ComputeDevice.cpu`
   there ([#1446](https://github.com/leehack/llamadart/issues/1446)). Arbitrary
   FP8 models remain unqualified.
 - Complete local checkpoint sets opt in with
