@@ -246,6 +246,71 @@ bool _runtimeAcceptsCacheDirectory(String directory) {
 
 const int _writeOk = 2;
 
+/// Name of the per-user fallback cache directory under the system temp
+/// directory. The user id keeps users of a shared temp directory apart; it is
+/// omitted where the platform has none.
+String liteRtLmFallbackCacheDirectoryName() {
+  final uid = _getuid?.call();
+  return uid == null ? 'llamadart_litert_lm' : 'llamadart_litert_lm_$uid';
+}
+
+/// Returns the private fallback cache directory under [systemTemp], creating
+/// it with mode 0700, or null when this process cannot trust it.
+///
+/// The runtime loads the XNNPACK weight cache by a predictable name as
+/// trusted packed weights, so a directory another user could write, a
+/// symlink, or one the runtime would refuse as unwritable is rejected.
+/// Ownership follows from the 0700 mode with the `access(2)` check: a
+/// directory another user created is not writable by this one.
+String? prepareLiteRtLmFallbackCacheDirectory(Directory systemTemp) {
+  final path =
+      '${systemTemp.path}${Platform.pathSeparator}'
+      '${liteRtLmFallbackCacheDirectoryName()}';
+  try {
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      Directory(path).createSync(recursive: true);
+      final chmod = _chmod;
+      if (chmod != null) {
+        final native = path.toNativeUtf8();
+        try {
+          if (chmod(native, _privateDirectoryMode) != 0) return null;
+        } finally {
+          malloc.free(native);
+        }
+      }
+    } else if (type != FileSystemEntityType.directory) {
+      return null;
+    }
+    if (_chmod != null &&
+        FileStat.statSync(path).mode & _permissionMask !=
+            _privateDirectoryMode) {
+      return null;
+    }
+    return _runtimeAcceptsCacheDirectory(path) ? path : null;
+  } on FileSystemException {
+    return null;
+  }
+}
+
+const int _privateDirectoryMode = 448;
+const int _permissionMask = 511;
+
+final int Function()? _getuid = () {
+  final libc = DynamicLibrary.process();
+  if (Platform.isWindows || !libc.providesSymbol('getuid')) return null;
+  return libc.lookupFunction<Int Function(), int Function()>('getuid');
+}();
+
+final int Function(Pointer<Utf8>, int)? _chmod = () {
+  final libc = DynamicLibrary.process();
+  if (Platform.isWindows || !libc.providesSymbol('chmod')) return null;
+  return libc.lookupFunction<
+    Int Function(Pointer<Utf8>, Int),
+    int Function(Pointer<Utf8>, int)
+  >('chmod');
+}();
+
 final int Function(Pointer<Utf8>, int)? _access = () {
   final libc = DynamicLibrary.process();
   if (Platform.isWindows || !libc.providesSymbol('access')) return null;

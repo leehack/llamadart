@@ -404,8 +404,8 @@ persistent and app-private. When unset, attempt markers use the app's
 
 On Linux and iOS, when the model file is in a directory the process cannot
 write, such as an iOS app bundle or a directory a device-farm provider pushed
-it to, a CPU engine caches in `llamadart_litert_lm` under
-`Directory.systemTemp`, as on macOS and Android. A `.litertlm` bundle keeps the
+it to, a CPU engine caches in a private per-user directory
+(`llamadart_litert_lm_<uid>`, mode 0700) under `Directory.systemTemp`. A `.litertlm` bundle keeps the
 runtime default when its XNNPACK weight cache is already next to the file. On
 the GPU backend, one named without `.litertlm` loads with the runtime caches
 turned off, so each engine create rebuilds what they would hold. One named
@@ -420,8 +420,9 @@ Without an XNNPACK weight cache, a CPU engine packs one copy of the weights
 per signature of the bundle. `Qwen3.5-0.8B_int8.litertlm` (0.96 GB, 12
 signatures) peaks at 7.5 GB uncached on macOS arm64 and 1.4 GB with a cold
 cache, enough to exhaust the memory of an iPhone. A CPU engine runs uncached
-only when `cacheDir` is `:nocache` or the temporary directory cannot be
-created, and logs a warning that names the cost.
+only when `cacheDir` is `:nocache` or that directory cannot be used (it cannot
+be created, is a symlink, is not mode 0700, or this process cannot write it),
+and logs a warning that names the cost.
 
 `maxProgramCacheBytes` caps the GPU program cache files of one cache
 directory. `null` (default) applies

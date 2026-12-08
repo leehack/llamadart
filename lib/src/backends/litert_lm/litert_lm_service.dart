@@ -2026,11 +2026,16 @@ class LiteRtLmService {
           gpuError,
         );
         try {
-          engine = await createEngine(
-            liteRtLmCpuBackend,
-            engineOptions(liteRtLmCpuBackend),
-            null,
-          );
+          final cpuOptions = engineOptions(liteRtLmCpuBackend);
+          if (cpuOptions.runtimeCacheDir != options.runtimeCacheDir) {
+            await creationLock?.release();
+            creationLock = null;
+            creationLock = await _lockCacheCreation(
+              cpuOptions.runtimeCacheDir,
+              runtimeModelPath,
+            );
+          }
+          engine = await createEngine(liteRtLmCpuBackend, cpuOptions, null);
         } catch (_) {
           Error.throwWithStackTrace(gpuError, gpuStackTrace);
         }
@@ -3067,15 +3072,8 @@ class LiteRtLmService {
   static String get _tempCacheDirPath =>
       '${Directory.systemTemp.path}/llamadart_litert_lm';
 
-  String? _createTempCacheDir() {
-    try {
-      final dir = Directory(_tempCacheDirPath);
-      if (!dir.existsSync()) dir.createSync(recursive: true);
-      return dir.path;
-    } on FileSystemException {
-      return null;
-    }
-  }
+  String? _createTempCacheDir() =>
+      prepareLiteRtLmFallbackCacheDirectory(Directory.systemTemp);
 
   void _disposeClient() {
     if (nativeSettlement != LiteRtLmNativeSettlement.settled) {
