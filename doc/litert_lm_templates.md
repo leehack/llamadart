@@ -25,6 +25,9 @@ the filename match.
 Without a usable filename match, the native backend recognizes
 Qwen 3 from its model-type declaration or the complete canonical Qwen 3
 template in `jinja_prompt_template` (field 7) or `ModelParams.chatTemplate`.
+It recognizes FunctionGemma from `LlmMetadata.llm_model_type.function_gemma`
+(field 3 inside the model type in field 6) when the filename is unrecognized
+or matches the broader Gemma 2/3/3n rules.
 It recognizes Gemma 4 from `LlmMetadata.llm_model_type.gemma4` (field 8
 inside the model type in field 6). Arbitrary ChatML and thinking markers
 are insufficient to identify a family. `ModelParams.chatTemplate` takes
@@ -192,7 +195,9 @@ See [#901](https://github.com/leehack/llamadart/issues/901) and
 `LiteRtLmService.getMetadata()` resolves the template in this order (later wins):
 
 1. **Built-in registry** — if the bundle filename matches a known family
-   (`kLiteRtLmChatTemplates`), its template is used. Without a filename match,
+   (`kLiteRtLmChatTemplates`), its template is used. A `function_gemma`
+   declaration selects FunctionGemma for an unrecognized filename or a
+   Gemma 2/3/3n filename match. Without a filename match,
    the Qwen 3 declaration or canonical-template match selects Qwen 3,
    followed by the Gemma 4 declaration for Gemma 4. Gemma 4 keeps its
    native bundle template and can use native JSON Schema chat on qualified
@@ -215,6 +220,7 @@ llama.cpp reads `tokenizer.chat_template` straight from the GGUF metadata.
 | Family | Detected as | Filename match | Chat | Tools | Thinking |
 | --- | --- | --- | --- | --- | --- |
 | Gemma 4 (E2B/E4B) | `gemma4` | `gemma-4`, `gemma4` | ✅ | ✅ native `<\|tool_call>` | ✅ `<\|channel>` |
+| FunctionGemma | `functionGemma` | `functiongemma`, `function-gemma` | ✅ | ✅ FunctionGemma tags and native runtime JSON | — |
 | Gemma 3n (E2B/E4B) | `gemma` | `gemma-3n`, `gemma3n` | ✅ | ⚠️ prompt-engineered, no schema¹ | — |
 | Gemma 3 / 2 / 1B / 270m | `gemma` | `gemma-3`, `gemma-2` | ✅ | ⚠️ prompt-engineered, no schema¹ | — |
 | Qwen 3 / 3.5 | `hermes` | `qwen3`, `qwen-3` | ✅ | ⚠️ best-effort `auto`; `required` unsupported on LiteRT-LM² | ✅ `<think>` |
@@ -238,8 +244,13 @@ family name. Without a matching name, identifying metadata, or a template
 override, the engine treats the reply as plain content. Set
 `ModelParams.chatTemplate` to supply a parsing template explicitly.
 
-The registry is ordered most-specific-first, so `gemma-4` and `gemma-3n` are
-matched before `gemma-3`, and `qwen3` is matched before the Qwen 2.5 rules.
+The registry matches `functiongemma` before `gemma-2` because names starting
+with `functiongemma-270m` contain both substrings. It matches `gemma-4` and
+`gemma-3n` before `gemma-3`, and `qwen3` before the Qwen 2.5 rules.
+The FunctionGemma template comes from [Google's FunctionGemma 270M IT
+template](https://huggingface.co/google/functiongemma-270m-it/blob/39eccb091651513a5dfb56892d3714c1b5b8276c/chat_template.jinja).
+Native conversations use the runtime's FunctionGemma processor. Dart parses
+its JSON tool calls and the model's `<start_function_call>` form.
 
 ## Real-model smoke coverage
 
@@ -317,6 +328,17 @@ means the representative Qwen/Gemma chat-template family can load on the chosen
 backend and that the high-risk streaming parser invariants hold for the tested
 artifact.
 
+The FunctionGemma smoke loads the same CPU mobile-actions bundle under its
+published filename and the G5 filename to test metadata routing, plain chat
+and streamed tool calls. Set `LITERT_LM_MODEL` to the local copy of
+[`mobile-actions_q8_ekv1024.litertlm`](https://huggingface.co/litert-community/functiongemma-mobile-actions_q8_ekv1024.litertlm/blob/5683618019f1025f4dd567d26f58dc0ebb6244f2/mobile-actions_q8_ekv1024.litertlm)
+and run:
+
+```bash
+TMPDIR="$(mktemp -d)" dart test -p vm -j 2 --run-skipped -t local-only \
+  test/e2e/backends/litert_lm_functiongemma_e2e_test.dart
+```
+
 ## Adding a model family
 
 Templates are committed as jinja under `tool/litert_lm_templates/` and embedded
@@ -348,8 +370,7 @@ part lists but rejects both kinds as reading strings only. Pin the result in
 
 - **Phi-4** has no dedicated handler (falls back to generic) and no canonical
   jinja vendored, so it is not seeded.
-- **TranslateGemma / FunctionGemma** have handlers but no vendored canonical
-  jinja yet.
+- **TranslateGemma** has a handler and no seeded canonical template.
 
 ## Runtime behavior (beyond templating)
 
