@@ -300,8 +300,7 @@ bool _preservesInactiveMarkdown(String base, String head) {
   return before != null &&
       after != null &&
       _sameRegions(before, after) &&
-      (before.isEmpty ||
-          _sameRegions(_markdownHtmlContext(base), _markdownHtmlContext(head)));
+      _sameRegions(_markdownHtmlContext(base), _markdownHtmlContext(head));
 }
 
 bool _sameRegions(List<String> before, List<String> after) =>

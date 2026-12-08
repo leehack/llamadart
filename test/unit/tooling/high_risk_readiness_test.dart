@@ -3426,6 +3426,92 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
       );
     });
 
+    test('unchanged HTML with CRLF keeps its source offsets', () async {
+      const html = '<p>\r\nInstallation overview.\r\n</p>';
+      final files = filesWithReadmeHeader(
+        baseHeader: 'See the overview.\r\n\r\n$html',
+        headHeader: 'Follow the overview.\r\n\r\n$html',
+      );
+      expect(
+        (await evaluateMetadata(files: files)).decision,
+        ReadinessDecision.unverifiedPrerequisites,
+      );
+    });
+
+    test('unchanged HTML comments allow a core patch bump', () async {
+      const comment = '<!-- Installation overview -->';
+      final files = filesWithReadmeHeader(
+        baseHeader: 'See the overview.\n\n$comment',
+        headHeader: 'Follow the overview.\n\n$comment',
+      );
+      expect(
+        (await evaluateMetadata(files: files)).decision,
+        ReadinessDecision.unverifiedPrerequisites,
+      );
+    });
+
+    Future<void> expectRejectedMetadataMarkup(
+      String path,
+      String markup,
+    ) async {
+      final files = metadataFiles();
+      final head = files[headSha]![path]!;
+      final contents = switch (path) {
+        'CHANGELOG.md' || 'website/docs/changelog/recent-releases.md' =>
+          head.contents.replaceFirst(
+            '$_metadataBaseline\n\n## 0.8.22',
+            '$_metadataBaseline\n\n$markup\n\n## 0.8.22',
+          ),
+        _ => '${head.contents}\n$markup',
+      };
+      files[headSha]![path] = (mode: head.mode, contents: contents);
+      final result = await evaluateMetadata(files: files);
+      expectFailure(
+        result,
+        ReadinessFailureClassification.invalidReleaseMetadata,
+      );
+      expect(result.message, contains(path));
+    }
+
+    for (final path in releaseMetadataDocs) {
+      for (final (description, markup) in [
+        (
+          'HTML with a backtick in an attribute',
+          '<i title="`"><em>Example</em> `',
+        ),
+        ('an unterminated HTML block opener', '<div'),
+        (
+          'HTML after a CRLF fence closer',
+          '```\nExample\n```\r\n<em>Example</em>\n```\r\n```',
+        ),
+      ]) {
+        test('rejects $description in $path', () async {
+          await expectRejectedMetadataMarkup(path, markup);
+        });
+      }
+    }
+
+    test(
+      'rejects an unchanged stray HTML end tag in a companion README',
+      () async {
+        const path = 'packages/llamadart_llama_cpp_flutter/README.md';
+        final files = metadataFiles();
+        for (final revision in files.values) {
+          final readme = revision[path]!;
+          revision[path] = (
+            mode: readme.mode,
+            contents: '${readme.contents}\nInstallation </script>\n',
+          );
+        }
+        final result = await evaluateMetadata(files: files);
+        expectFailure(
+          result,
+          ReadinessFailureClassification.invalidReleaseMetadata,
+        );
+        expect(result.message, contains(path));
+      },
+    );
+
     test('unchanged HTML cannot move out of an indented code block', () async {
       final files = filesWithReadmeHeader(
         baseHeader: '    <img src="overview.svg">',
