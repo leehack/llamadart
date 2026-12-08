@@ -332,6 +332,8 @@ class LiteRtLmService {
   bool _contextCreated = false;
   bool _cancelRequested = false;
 
+  String get _runtimeModelPath => _modelLink?.path ?? _modelPath!;
+
   /// Updates the current backend log level.
   void setLogLevel(LlamaLogLevel level) {
     _logLevel = level;
@@ -497,18 +499,18 @@ class LiteRtLmService {
     }
     final params = _modelParams!;
     final cache = _effectiveCacheDir(params) ?? liteRtLmNoCacheDirectory;
-    final runtimePath = _modelLink?.path ?? _modelPath!;
-    final creationLock = await _lockCacheCreation(cache, runtimePath);
+    final runtimeModelPath = _runtimeModelPath;
+    final creationLock = await _lockCacheCreation(cache, runtimeModelPath);
     var unsettled = false;
     try {
       final client = _clientFactory();
-      final lease = _leaseCacheDirectory(cache, _modelPath!);
+      final lease = _leaseCacheDirectory(cache, runtimeModelPath);
       _client = client;
       _cacheLease = lease;
       _embeddingPreparing = true;
       try {
         final session = await client.createEmbeddingSession(
-          modelPath: runtimePath,
+          modelPath: runtimeModelPath,
           backend: _activeBackend!,
           cacheDir: cache,
           maxInputLength: params.contextSize,
@@ -1743,7 +1745,7 @@ class LiteRtLmService {
     final resolvedNpuDispatch = resolveNpuDispatch(backend);
     final responseThinkingTags = _responseThinkingTagsForModel();
     final cacheDir = _effectiveCacheDir(modelParams);
-    final runtimeModelPath = _modelLink?.path ?? modelPath;
+    final runtimeModelPath = _runtimeModelPath;
     final cacheLease = _leaseCacheDirectory(cacheDir, runtimeModelPath);
 
     _LiteRtLmEngineOptions engineOptions(String engineBackend) {
@@ -3099,14 +3101,17 @@ class LiteRtLmService {
     }
   }
 
-  /// Marks the caches of [modelPath] in [cacheDir] as in use until the client
-  /// is disposed, so other engines pruning that directory keep them.
-  LiteRtLmCacheLease? _leaseCacheDirectory(String? cacheDir, String modelPath) {
+  /// Marks the caches of [runtimeModelPath] in [cacheDir] as in use until the
+  /// client is disposed, so other engines pruning that directory keep them.
+  LiteRtLmCacheLease? _leaseCacheDirectory(
+    String? cacheDir,
+    String runtimeModelPath,
+  ) {
     if (cacheDir == null || cacheDir == liteRtLmNoCacheDirectory) {
       return null;
     }
     try {
-      return LiteRtLmCacheLease.acquire(cacheDir, p.basename(modelPath));
+      return LiteRtLmCacheLease.acquire(cacheDir, p.basename(runtimeModelPath));
     } on FileSystemException catch (error) {
       // Other engines cannot delete from a directory this one cannot write.
       LlamaLogger.instance.debug(
