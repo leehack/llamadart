@@ -38,6 +38,7 @@ ToolCallFallbackParseResult parseToolCallsFromLooseText(
   bool preserveJsonProse = false,
   bool isPartial = false,
   bool holdRecoveredCallSuffix = false,
+  bool recognizeFunctionCallSyntax = true,
   Iterable<String>? allowedToolNames,
   ToolCallArgumentsNormalizer normalizeArguments = _defaultArgumentsNormalizer,
 }) {
@@ -52,7 +53,7 @@ ToolCallFallbackParseResult parseToolCallsFromLooseText(
   final allowedNames = allowedToolNames is Set<String>
       ? allowedToolNames
       : allowedToolNames?.toSet();
-  if (preserveJsonProse) {
+  if (preserveJsonProse && recognizeFunctionCallSyntax) {
     final function = _parseLeadingFunctionCall(
       input,
       allowedNames: allowedNames,

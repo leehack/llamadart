@@ -11,6 +11,8 @@ description: >-
 
 ## Guidelines
 
+- Native LiteRT-LM selects the FunctionGemma template by filename or declared model type and parses the runtime's JSON tool calls.
+
 - For the Apertus v1.5 template use `ToolChoice.required` when a call is
   mandatory, and set `parallelToolCalls: true` to permit multiple calls in
   the first `<|tools_prefix|>` envelope. A complete tool array can end before

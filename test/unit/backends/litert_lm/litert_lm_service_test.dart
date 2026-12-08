@@ -1950,6 +1950,40 @@ void main() {
     });
   }
 
+  group('FunctionGemma metadata routing', () {
+    for (final (name, modelType, family) in const [
+      ('tiny_garden.litertlm', 3, 'functiongemma'),
+      ('gemma-3-270m.litertlm', 3, 'functiongemma'),
+      ('gemma-3n-e2b.litertlm', 3, 'functiongemma'),
+      ('tiny_garden.litertlm', 4, null),
+      ('gemma-3-270m.litertlm', 4, 'gemma'),
+      ('gemma-2-2b.litertlm', null, 'gemma'),
+      ('gemma-3n-e2b.litertlm', null, 'gemma3n'),
+    ]) {
+      test('$name with type $modelType uses $family', () async {
+        final file = File('${tempDir.path}/$name');
+        await file.writeAsBytes(_thinkingBundle(modelType: modelType));
+        final service = LiteRtLmService(
+          clientFactory: _FakeLiteRtLmRuntimeClient.new,
+        );
+        addTearDown(service.dispose);
+        final model = await service.loadModel(
+          file.path,
+          const ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.cpu),
+        );
+
+        final metadata = service.getMetadata(model);
+        final expected = family == null
+            ? null
+            : kLiteRtLmChatTemplates.singleWhere((item) => item.id == family);
+        expect(metadata['tokenizer.chat_template'], expected?.template);
+        expect(metadata['tokenizer.ggml.bos_token'], expected?.bosToken);
+        expect(metadata['tokenizer.ggml.eos_token'], expected?.eosToken);
+        expect(metadata, isNot(contains(parsingChatTemplateMetadataKey)));
+      });
+    }
+  });
+
   group('renamed Gemma 4 routing', () {
     const params = ModelParams(device: ComputeDevice.cpu);
     const embedded = 'BUNDLE: {{ messages }}';

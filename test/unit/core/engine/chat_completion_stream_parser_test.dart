@@ -32,6 +32,83 @@ void main() {
   group('ChatCompletionStreamParser', () {
     _minimaxChunkBoundaryProperties();
 
+    for (final (key, envelope) in [
+      (
+        'tool_calls',
+        '{"tool_calls":[{"type":"function","function":'
+            '{"name":"weather","arguments":{"city":"Paris"}}}]}',
+      ),
+      (
+        'tool_call',
+        '{ "tool_call" : '
+            '{"name":"weather","arguments":{"city":"Paris"}}}',
+      ),
+    ]) {
+      test('FunctionGemma streams $key only as a tool call', () async {
+        for (var split = 1; split < envelope.length; split++) {
+          final chunks = await ChatCompletionStreamParser.parse(
+            tokenStream: Stream.fromIterable([
+              envelope.substring(0, split),
+              envelope.substring(split),
+            ]),
+            templateResult: LlamaChatTemplateResult(
+              prompt: 'prompt',
+              format: ChatFormat.functionGemma.index,
+            ),
+            parseToolCallsEnabled: true,
+            enableThinking: false,
+            modelName: 'test-model',
+            completionId: 'functiongemma-json',
+            tools: [_weatherTool],
+          ).toList();
+
+          expect(chunks, hasLength(1), reason: 'split $split');
+          final choice = chunks.single.choices.single;
+          expect(choice.delta.content ?? '', isEmpty, reason: 'split $split');
+          final call = choice.delta.toolCalls!.single.function!;
+          expect(call.name, 'weather');
+          expect(jsonDecode(call.arguments!), {'city': 'Paris'});
+          expect(choice.finishReason, 'tool_calls');
+        }
+      });
+    }
+
+    test(
+      'FunctionGemma streams a bare declared call as content only',
+      () async {
+        const output = 'weather(city="Paris")';
+        final chunks = await ChatCompletionStreamParser.parse(
+          tokenStream: Stream.fromIterable(['weather', '(city=', '"Paris")']),
+          templateResult: LlamaChatTemplateResult(
+            prompt: 'prompt',
+            format: ChatFormat.functionGemma.index,
+          ),
+          parseToolCallsEnabled: true,
+          enableThinking: false,
+          modelName: 'test-model',
+          completionId: 'functiongemma-python',
+          tools: [_weatherTool],
+        ).toList();
+
+        final streamed = chunks
+            .map((chunk) => chunk.choices.single.delta.content ?? '')
+            .join();
+        final calls = chunks
+            .expand((chunk) => chunk.choices.single.delta.toolCalls ?? const [])
+            .toList();
+        final parsed = ChatTemplateEngine.parse(
+          ChatFormat.functionGemma.index,
+          output,
+          tools: [_weatherTool],
+        );
+
+        expect(streamed, output);
+        expect(calls, isEmpty);
+        expect(parsed.content, streamed);
+        expect(parsed.toolCalls, isEmpty);
+      },
+    );
+
     for (final valid in [true, false]) {
       test(
         'fixed-clock prompt preserves split tool output (valid=$valid)',
@@ -1014,6 +1091,12 @@ void main() {
           ('Let me ', 'Let me'),
           ('check. <start_func', 'Let me check.'),
           ('tion_call>call:weather{', 'Let me check.'),
+        ]);
+
+        await _expectContentAfterEachToken(ChatFormat.functionGemma, [
+          ('Show {', 'Show'),
+          ('"tool_call_count": 2}', 'Show {"tool_call_count": 2}'),
+          (' in the example.', 'Show {"tool_call_count": 2} in the example.'),
         ]);
       },
     );

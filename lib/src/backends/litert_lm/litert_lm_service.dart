@@ -51,6 +51,7 @@ import 'litert_lm_speculative_options.dart';
 import 'litert_lm_tensor_npu_guard.dart';
 
 const int _gemma4DefaultVisualTokenBudget = 280;
+const int _functionGemmaModelType = 3;
 const int _qwen3ModelType = 5;
 
 // LlmModelType oneof fields for other named families. Some Gemma 4
@@ -1434,8 +1435,20 @@ class LiteRtLmService {
       modelPath,
     ).uri.pathSegments.last.toLowerCase().replaceAll('_', '-');
     final filenameTemplate = _resolveBuiltinTemplate(modelName);
-    if ((filenameTemplate?.id == 'gemma' ||
-            filenameTemplate?.id == 'gemma3n') &&
+    final olderGemmaFilename =
+        filenameTemplate?.id == 'gemma' || filenameTemplate?.id == 'gemma3n';
+    if ((filenameTemplate == null || olderGemmaFilename) &&
+        readLiteRtLmBundleMediaProcessor(modelPath)?.family ==
+            _functionGemmaModelType) {
+      return (
+        family: kLiteRtLmChatTemplates.singleWhere(
+          (item) => item.id == 'functiongemma',
+        ),
+        rendersFamilyText: false,
+        vetoedGemma4Filename: false,
+      );
+    }
+    if (olderGemmaFilename &&
         readLiteRtLmBundleMetadata(modelPath)?.isGemma4 == true) {
       return (
         family: kLiteRtLmChatTemplates.singleWhere(

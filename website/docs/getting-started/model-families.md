@@ -15,13 +15,15 @@ formatted and parsed.
   (`tokenizer.chat_template`, or `tokenizer.chat_template.tool_use` when tools
   are passed) and detects its format from marker strings, in `llama.cpp`'s
   priority order. It does not look at the model name or architecture.
-- **`.litertlm`:** `llamadart` picks a template from the file name (`gemma-4`,
-  `gemma-3n`, `gemma-3`/`gemma-2`, `qwen3` or `qwen2.5`) for format detection
-  and output parsing. Native LiteRT-LM discards a Gemma 4 filename match when
-  the bundle declares another named family. A conflicting Qwen 3 bundle
-  uses Qwen 3 parsing and reasoning markers. Other conflicts fall back to
-  plain content. Bundle metadata can also identify Gemma 4 and Qwen 3 under
-  unrecognized names. Set `ModelParams.chatTemplate` to override parsing.
+- **`.litertlm`:** Native LiteRT-LM picks a template from the file name
+  (`gemma-4`, `functiongemma`, `gemma-3n`, `gemma-3`/`gemma-2`, `qwen3` or
+  `qwen2.5`) for format detection and output parsing. It discards a Gemma 4
+  filename match when the bundle declares another named family. A conflicting
+  Qwen 3 bundle uses Qwen 3 parsing and reasoning markers. Other conflicts fall back to
+  plain content. Bundle metadata can also identify FunctionGemma, Gemma 4
+  and Qwen 3 under unrecognized names. A `function_gemma` declaration also
+  overrides a Gemma 2/3/3n filename match. Set `ModelParams.chatTemplate` to
+  override parsing.
   On native LiteRT-LM, `getMetadata()` reports the template the runtime renders
   as `tokenizer.chat_template`, and the parsing template, when it differs, as
   `llamadart.chat_template.parsing`. A bundle with no matching family and no
