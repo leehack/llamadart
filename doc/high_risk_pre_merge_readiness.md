@@ -272,14 +272,17 @@ not a `metadata_only` flag or a caller-provided inventory:
 
 - `pubspec.yaml` changes only its canonical stable version to the next patch;
   every other byte, including dependencies, SDK, hooks and overrides, is fixed.
-- Both current changelogs and the four maintained installation README/docs
-  pages are modified. Each changelog prepends one next-patch section. Historical numbered bytes,
-  structured runtime identities, frontmatter and already-prepared companion constraints remain
-  unchanged; current core snippets name the new patch. Mutable release prose
+- Both current changelogs, the root and three Apple companion READMEs, and the
+  website installation guide are modified. Each changelog prepends one
+  next-patch section. Historical numbered bytes, structured runtime identities,
+  frontmatter and already-prepared companion constraints remain unchanged.
+  Current core snippets name the new patch. Mutable release prose
   must be inactive Markdown with no MDX expressions/imports/exports or HTML
   outside inert code examples. Executable `mdx-code-block` fences are rejected.
   Historical changelog tails are excluded from that syntax check only after
   proving byte equality. Narrative prose still needs independent review.
+- `website/docs/integrations/choosing-an-api.md` changes only the published
+  `llamadart` version to the new core patch.
 - All three generated consumer locks are required: `example/chat_app/pubspec.lock`,
   `packages/llamadart_validation/pubspec.lock` and
   `website/examples/observability/pubspec.lock`. Each changes only the matching

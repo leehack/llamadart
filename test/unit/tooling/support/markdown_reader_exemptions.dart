@@ -102,7 +102,7 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | ls-files | website/ @0443a45d',
   'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
   'tool/release/patch_branch.dart':
-      '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @a2a62ce8',
+      '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @b47dec19',
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/release/verify_release_candidate.sh': 'git show @207af554',
@@ -119,7 +119,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/prepare_llama_cpp_source.sh':
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
-      '.md | CHANGELOG | README | website/ @c59cbcee',
+      '.md | CHANGELOG | README | website/ @abdd1367',
   'tool/testing/run_local_e2e.dart': '.md @e9da7520',
   'tool/testing/test_matrix.dart':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbfe0498',
@@ -484,10 +484,10 @@ const Map<String, Exemption> suiteExemptions = {
       ..._releaseToolFiles,
       'tool/release/stage_companion_package.dart': _stagingToolEvidence,
       'test/unit/tooling/companion_package_contents_test.dart':
-          '.md | CHANGELOG | README | SKILL | doc/ | skills/ @301b9236',
+          '.md | CHANGELOG | README | SKILL | doc/ | skills/ | website/ @16f402c7',
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
       'tool/testing/release_metadata_readiness.dart':
-          '.md | CHANGELOG | README | website/ @c59cbcee',
+          '.md | CHANGELOG | README | website/ @abdd1367',
     },
     gate: null,
   ),
