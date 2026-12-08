@@ -482,7 +482,8 @@ the final event, about twice the audio, when `streamAudio` is true).
 | Qwen3-TTS | Yes | 72 frames, about 5.76 s of audio; shorter speech arrives as one chunk at the end |
 | Pocket TTS | Yes | 8 frames, about 0.64 s |
 | LFM3-Audio | Yes | 1 frame, about 0.08 s |
-| Soprano, Chatterbox, Kokoro, VoxCPM2 | No | Decode the whole utterance at the end |
+| Soprano, Chatterbox, Kokoro | No | Decode the whole utterance at the end |
+| VoxCPM2 | No | Disabled until streamed PCM matches plain synthesis ([llamadart-native#300](https://github.com/leehack/llamadart-native/issues/300)) |
 
 Native streaming needs llamadart-native `v1.0.0-1` or later; an older runtime
 or a backend without a positive `sampleRateHz` and `channelCount` reports

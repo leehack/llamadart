@@ -212,6 +212,10 @@ void main() {
       expect(capabilities.supportsVoice, isFalse);
       expect(capabilities.supportsLanguage, isFalse);
       expect(capabilities.supportsIncrementalAudio, isFalse);
+      expect(
+        capabilities.incrementalAudioUnsupportedReason,
+        allOf(contains('VoxCPM2 streaming is disabled'), contains('#300')),
+      );
       expect(h.acceptedMasks.toSet(), {0xfe});
     });
 
