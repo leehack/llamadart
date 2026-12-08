@@ -7714,6 +7714,68 @@ void main() {
       expect(leaseFiles(cacheDir), isEmpty);
     });
 
+    test('pruning keeps a linked embedding model cache until its engine '
+        'is disposed', () async {
+      final cacheDir = Directory(p.join(tempDir.path, 'cache'))..createSync();
+      final bundle = File(p.join(tempDir.path, 'embedding.bin'))
+        ..writeAsStringSync('LITERTLM fake model');
+      final embeddingClient = _FakeEmbeddingRuntimeClient();
+      final embedding = LiteRtLmService(
+        runtimeClientFactory: () => embeddingClient,
+        linkParentDirectory: tempDir,
+      );
+      final chatClient = _FakeLiteRtLmRuntimeClient();
+      final chat = LiteRtLmService(clientFactory: () => chatClient);
+      const maxBytes = 32;
+
+      try {
+        final params = LiteRtLmModelParams(
+          embeddingEngine: true,
+          device: ComputeDevice.cpu,
+          cacheDir: cacheDir.path,
+        );
+        final model = await embedding.loadModel(bundle.path, params);
+        final context = embedding.createContext(model, params);
+        await embedding.embed(context, [
+          [
+            LiteRtLmEmbeddingPart(0, Uint8List.fromList([65])),
+          ],
+        ], normalize: false);
+
+        final runtimeModelName = p.basename(embeddingClient.modelPath!);
+        expect(runtimeModelName, endsWith('.litertlm'));
+        final inUse = writeCache(
+          cacheDir,
+          '${runtimeModelName}_1_2$liteRtLmProgramCacheSuffix',
+          64,
+        );
+        final unused = writeCache(
+          cacheDir,
+          'other.litertlm_1_2$liteRtLmProgramCacheSuffix',
+          64,
+        );
+
+        await createEngine(
+          chat,
+          chatClient,
+          ModelParams(
+            liteRtLmBackend: LiteRtLmBackendPreference.cpu,
+            liteRtLmCacheDir: cacheDir.path,
+            liteRtLmMaxProgramCacheBytes: maxBytes,
+          ),
+        );
+        expect(unused.existsSync(), isFalse);
+        expect(inUse.existsSync(), isTrue);
+
+        embedding.dispose();
+        pruneLiteRtLmProgramCaches(cacheDir.path, maxBytes);
+        expect(inUse.existsSync(), isFalse);
+      } finally {
+        embedding.dispose();
+        chat.dispose();
+      }
+    });
+
     for (final suffix in ['/', '//']) {
       test('pruning deletes the program caches of the model being loaded in '
           "a cache directory ending in '$suffix'", () async {
@@ -12025,6 +12087,7 @@ final class _FakeEmbeddingRuntimeClient
 
   final Completer<void>? _blocker;
   final Completer<void> createStarted = Completer<void>();
+  String? modelPath;
   String? cacheDir;
 
   void finish() {
@@ -12044,6 +12107,7 @@ final class _FakeEmbeddingRuntimeClient
     required int maxInputLength,
     required int numberOfThreads,
   }) async {
+    this.modelPath = modelPath;
     this.cacheDir = cacheDir;
     createStarted.complete();
     await _blocker?.future;
