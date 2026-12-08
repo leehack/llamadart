@@ -3049,28 +3049,29 @@ class LiteRtLmService {
     String? runtimeCacheDir,
     String runtimeModelPath,
   ) async {
-    if (runtimeCacheDir == liteRtLmNoCacheDirectory) {
-      return null;
-    }
     final directory =
         runtimeCacheDir ?? File(runtimeModelPath).absolute.parent.path;
-    final modelName = p.basename(runtimeModelPath);
-    var logged = false;
     _creationWaitCancelled = false;
-    final ModelCacheEntryLock? lock;
-    // Reported as pending so that the service refuses disposal while a queued
-    // create would otherwise start an engine on a disposed model.
     _awaitingCreationLock = true;
     try {
-      lock = await _cacheCreationLocker(
+      if (runtimeCacheDir == liteRtLmNoCacheDirectory) {
+        // Keep disposal blocked across the caller's await even without a lock.
+        await Future<void>.value();
+        return null;
+      }
+      final modelName = p.basename(runtimeModelPath);
+      LlamaInferenceException cancelled() => LlamaInferenceException(
+        'LiteRT-LM engine creation cancelled while waiting for another '
+        'engine to finish creating the caches of "$modelName" in '
+        '$directory.',
+      );
+
+      var logged = false;
+      final lock = await _cacheCreationLocker(
         liteRtLmCacheCreationLockPath(directory, modelName),
         throwIfCancelled: () {
           if (_creationWaitCancelled) {
-            throw LlamaInferenceException(
-              'LiteRT-LM engine creation cancelled while waiting for another '
-              'engine to finish creating the caches of "$modelName" in '
-              '$directory.',
-            );
+            throw cancelled();
           }
           if (!logged) {
             logged = true;
@@ -3081,16 +3082,21 @@ class LiteRtLmService {
           }
         },
       );
+      // A successful lock attempt skips the busy callback.
+      if (_creationWaitCancelled) {
+        await lock?.release();
+        throw cancelled();
+      }
+      if (lock == null) {
+        LlamaLogger.instance.debug(
+          'Could not lock LiteRT-LM cache creation in $directory; creating '
+          'without coordination with other engines.',
+        );
+      }
+      return lock;
     } finally {
       _awaitingCreationLock = false;
     }
-    if (lock == null) {
-      LlamaLogger.instance.debug(
-        'Could not lock LiteRT-LM cache creation in $directory; creating '
-        'without coordination with other engines.',
-      );
-    }
-    return lock;
   }
 
   /// Marks the caches of [modelPath] in [cacheDir] as in use until the client

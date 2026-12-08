@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dinja/dinja.dart';
@@ -24,6 +25,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_service.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
+import 'package:llamadart/src/backends/litert_lm/worker.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/engine/chat_template_renderer.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -8405,6 +8407,167 @@ void main() {
         waiterService.dispose();
         expect(leaseFiles(cacheDir), isEmpty);
       });
+
+      for (final embedding in [false, true]) {
+        final engine = embedding ? 'embedding' : 'conversation';
+        test('a cancelled $engine waiter releases a successful retry and '
+            'lets the worker dispose', () async {
+          final cacheDir = newCacheDir();
+          final lockPath = liteRtLmCacheCreationLockPath(
+            cacheDir.path,
+            'model.litertlm',
+          );
+          final holder = await hold(lockPath);
+          final queued = Completer<void>();
+          final acquired = Completer<ModelCacheEntryLock>();
+          final conversation = _FakeLiteRtLmRuntimeClient(
+            blockInitialize: true,
+          );
+          final embedder = _FakeEmbeddingRuntimeClient(block: true);
+          addTearDown(conversation.dispose);
+          final service = LiteRtLmService(
+            runtimeClientFactory: () => embedding
+                ? embedder
+                : LiteRtLmLegacyServiceClient(conversation),
+            cacheCreationLocker: (path, {required throwIfCancelled}) {
+              expect(path, lockPath);
+              throwIfCancelled();
+              queued.complete();
+              return acquired.future;
+            },
+          );
+          final params = LiteRtLmModelParams(
+            device: ComputeDevice.cpu,
+            cacheDir: cacheDir.path,
+            embeddingEngine: embedding,
+          );
+          final model = await service.loadModel(modelFile.path, params);
+          final context = service.createContext(model, params);
+          final handshake = ReceivePort();
+          final responses = ReceivePort();
+          final cancelled = ReceivePort();
+          final disposed = ReceivePort();
+          for (final port in [handshake, responses, cancelled, disposed]) {
+            addTearDown(port.close);
+          }
+          runLiteRtLmWorkerForTesting(
+            handshake.sendPort,
+            service,
+            exitOnDispose: false,
+            disposeTimeout: const Duration(seconds: 1),
+          );
+          final worker = await handshake.first.timeout(patience) as SendPort;
+          worker.send(
+            embedding
+                ? LiteRtLmEmbedRequest(
+                    context,
+                    [
+                      [
+                        LiteRtLmEmbeddingPart(0, Uint8List.fromList([65])),
+                      ],
+                    ],
+                    false,
+                    responses.sendPort,
+                  )
+                : LiteRtLmGenerateRequest(
+                    context,
+                    'hello',
+                    const GenerationParams(maxTokens: 1),
+                    responses.sendPort,
+                  ),
+          );
+          try {
+            await queued.future.timeout(patience);
+            worker.send(
+              embedding
+                  ? LiteRtLmCancelEmbeddingRequest(
+                      responses.sendPort,
+                      cancelled.sendPort,
+                    )
+                  : LiteRtLmCancelGenerationRequest(cancelled.sendPort),
+            );
+            expect(
+              await cancelled.first.timeout(patience),
+              isA<LiteRtLmDoneResponse>().having(
+                (response) => response.nativeSettlement,
+                'nativeSettlement',
+                LiteRtLmNativeSettlement.pending,
+              ),
+            );
+
+            // A successful retry returns without calling throwIfCancelled.
+            await holder.release();
+            final retry = _RecordingLock(await hold(lockPath));
+            acquired.complete(retry);
+            worker.send(LiteRtLmDisposeRequest(disposed.sendPort));
+            final result = await disposed
+                .firstWhere(
+                  (response) => response is! LiteRtLmNativeTeardownStarted,
+                )
+                .timeout(patience);
+            expect(
+              result,
+              isA<LiteRtLmDoneResponse>(),
+              reason: result is LiteRtLmErrorResponse ? result.message : null,
+            );
+            expect(
+              await responses.first.timeout(patience),
+              isA<LiteRtLmErrorResponse>()
+                  .having((response) => response.kind, 'kind', 'llamaInference')
+                  .having(
+                    (response) => response.nativeSettlement,
+                    'nativeSettlement',
+                    LiteRtLmNativeSettlement.settled,
+                  ),
+            );
+            expect(conversation.initializeStarted.isCompleted, isFalse);
+            expect(embedder.createStarted.isCompleted, isFalse);
+            expect(retry.released, isTrue);
+            expect(service.nativeSettlement, LiteRtLmNativeSettlement.settled);
+            expect(leaseFiles(cacheDir), isEmpty);
+          } finally {
+            conversation.completeInitialize();
+            embedder.finish();
+          }
+        });
+      }
+
+      for (final cacheEnabled in [false, true]) {
+        final scenario = cacheEnabled ? 'an unlockable cache' : ':nocache';
+        test(
+          'tokenizer creation with $scenario immediately refuses disposal',
+          () async {
+            final client = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+            final service = LiteRtLmService(
+              clientFactory: () => client,
+              cacheCreationLocker: (path, {required throwIfCancelled}) async =>
+                  null,
+            );
+            final params = ModelParams(
+              liteRtLmBackend: LiteRtLmBackendPreference.cpu,
+              liteRtLmCacheDir: cacheEnabled
+                  ? newCacheDir().path
+                  : liteRtLmNoCacheDirectory,
+            );
+            final model = await service.loadModel(modelFile.path, params);
+            service.createContext(model, params);
+            final tokenized = service.tokenize(model, 'one', false);
+            final settlement = service.nativeSettlement;
+            var refused = false;
+            try {
+              service.dispose();
+            } on LlamaStateException {
+              refused = true;
+            }
+            client.completeInitialize();
+            await tokenized.timeout(patience);
+            service.dispose();
+
+            expect(settlement, LiteRtLmNativeSettlement.pending);
+            expect(refused, isTrue);
+          },
+        );
+      }
 
       test('an unsettled create keeps the lock', () async {
         final locks = <_RecordingLock>[];
