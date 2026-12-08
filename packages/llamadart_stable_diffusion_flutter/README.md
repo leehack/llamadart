@@ -34,8 +34,8 @@ with core `0.26.x`. Upgrade both together. Earlier pairings are in the
 
 ```yaml
 dependencies:
-  llamadart: ^0.26.0
-  llamadart_stable_diffusion_flutter: ^0.26.0
+  llamadart: ^0.26.1
+  llamadart_stable_diffusion_flutter: ^0.26.1
 ```
 
 The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.4.0-2`.

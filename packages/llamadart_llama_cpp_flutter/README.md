@@ -29,8 +29,8 @@ with core `0.26.x`. Upgrade both together. Earlier pairings are in the
 
 ```yaml
 dependencies:
-  llamadart: ^0.26.0
-  llamadart_llama_cpp_flutter: ^0.26.0
+  llamadart: ^0.26.1
+  llamadart_llama_cpp_flutter: ^0.26.1
 ```
 
 The Apple SwiftPM manifest pins `leehack/llamadart-native@v1.1.1-1`.

@@ -1,6 +1,13 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.26.1
+
+- Engines creating LiteRT-LM caches for the same model in one cache directory now wait for each other, fixing garbled output on macOS and "Access is denied" engine failures on Windows when two processes cold-start together (#2940).
+- Keep the default WebGPU bridge assets at `v0.1.98` (unchanged from 0.26.0).
+
+Runtime baseline: native llama.cpp `v1.1.1-1` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.1-2` and stable-diffusion uses `v0.4.0-2`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b`.
+
 ## 0.26.0
 
 - Document how to choose a fixed GPT-OSS MXFP4 converter and retain GGUF provenance.
