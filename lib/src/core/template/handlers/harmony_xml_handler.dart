@@ -8,6 +8,7 @@ import 'gpt_oss_handler.dart';
 /// before rendering, so a frame that addresses a recipient is an unsolicited
 /// call and is dropped, as llama.cpp's `unsolicited` rule does.
 class HarmonyXmlHandler extends GptOssHandler {
+  static const _recipientPrefix = ' to=';
   static final RegExp _recipient = RegExp(r'^\s+to=');
 
   @override
@@ -23,9 +24,10 @@ class HarmonyXmlHandler extends GptOssHandler {
     bool parseToolCalls = true,
     bool thinkingForcedOpen = false,
   }) {
-    final leading = output.trimLeft();
     return super.parse(
-      leading.startsWith('to=') ? '<|start|>assistant $leading' : output,
+      output.startsWith(_recipientPrefix)
+          ? '<|start|>assistant$output'
+          : output,
       isPartial: isPartial,
       parseToolCalls: false,
       thinkingForcedOpen: thinkingForcedOpen,

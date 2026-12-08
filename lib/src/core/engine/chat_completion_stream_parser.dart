@@ -265,6 +265,8 @@ class ChatCompletionStreamParser {
     );
     final gptOssFrames = _GptOssFrameStream(
       parseToolCalls: parseToolCallsEnabled,
+      dropsRecipientFrames:
+          templateResult.format == ChatFormat.harmonyXml.index,
     );
     final thoughtTags = _ThoughtTagState();
     // Without tools, Cohere2 MoE and Command R7B content streams raw, but
@@ -1594,14 +1596,22 @@ class _ContentGate {
 /// newline, so leading whitespace of a part is dropped and trailing
 /// whitespace waits for more text.
 class _GptOssFrameStream {
-  _GptOssFrameStream({required this.parseToolCalls});
+  _GptOssFrameStream({
+    required this.parseToolCalls,
+    this.dropsRecipientFrames = false,
+  });
 
   static const _assistantStart = '<|start|>assistant';
   static const _messageTag = '<|message|>';
   static const _endTag = '<|end|>';
   static const _continuations = ['<|channel|>', 'to=functions.'];
+  static const _recipientPrefix = ' to=';
 
   final bool parseToolCalls;
+
+  /// Whether a frame whose header starts with ` to=` is dropped, as Harmony
+  /// XML's parse does.
+  final bool dropsRecipientFrames;
   final _content = _JoinedParts();
   final _reasoning = _JoinedParts();
   var _pending = '';
@@ -1626,6 +1636,14 @@ class _GptOssFrameStream {
 
     while (true) {
       if (_atOutputStart) {
+        if (dropsRecipientFrames) {
+          if (_pending.startsWith(_recipientPrefix)) {
+            _atOutputStart = false;
+            _inHeader = true;
+            continue;
+          }
+          if (_recipientPrefix.startsWith(_pending)) break;
+        }
         final leading = _pending.trimLeft();
         if (leading.isEmpty) break;
         if (_continuations.any(leading.startsWith)) {
@@ -1684,6 +1702,9 @@ class _GptOssFrameStream {
   }
 
   _JoinedParts? _bodyChannel(String header) {
+    if (dropsRecipientFrames && header.startsWith(_recipientPrefix)) {
+      return null;
+    }
     if (parseToolCalls && header.contains(RegExp(r'to=functions\.[^<\s]'))) {
       return null;
     }
