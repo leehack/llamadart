@@ -1,3 +1,7 @@
+import 'package:html/dom.dart' as html;
+import 'package:html/dom_parsing.dart' as html_syntax;
+import 'package:html/parser.dart' as html_parser;
+import 'package:markdown/markdown.dart' as md;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
@@ -133,11 +137,7 @@ String? validateReleaseMetadata(Map<String, ReadinessFilePair> files) {
         return 'Invalid release changelog: $path.';
       }
     }
-    // This exception is for Markdown prose/code examples, not active MDX.
-    // Deny active contexts altogether: fragment equality cannot establish JS
-    // equivalence (template literal attributes or script bodies can change).
-    if (_activeFragments(baseProse) != '' ||
-        _activeFragments(headProse) != '' ||
+    if (!_preservesInactiveMarkdown(baseProse, headProse) ||
         _frontMatter(pair.base.contents) != _frontMatter(pair.head.contents) ||
         (path != 'CHANGELOG.md' &&
             path != 'website/docs/changelog/recent-releases.md' &&
@@ -294,9 +294,103 @@ bool matchesReleaseLockVersions(
   return expected == pair.head.contents;
 }
 
-String? _activeFragments(String source) {
+bool _preservesInactiveMarkdown(String base, String head) {
+  final before = _htmlRegions(base);
+  final after = _htmlRegions(head);
+  return before != null &&
+      after != null &&
+      _sameRegions(before, after) &&
+      (before.isEmpty ||
+          _sameRegions(_markdownHtmlContext(base), _markdownHtmlContext(head)));
+}
+
+bool _sameRegions(List<String> before, List<String> after) =>
+    before.length == after.length &&
+    before.indexed.every((entry) => entry.$2 == after[entry.$1]);
+
+final _mdxSyntax = RegExp(
+  r'\{[^}]*\}|^\s*(?:import|export)\b[^\n]*',
+  multiLine: true,
+);
+final _angleSyntax = RegExp(r'<[^>]*>');
+
+List<String>? _htmlRegions(String source) {
+  final prose = _markdownProse(source);
+  if (prose == null || _mdxSyntax.hasMatch(prose)) return null;
+  final matches = _angleSyntax.allMatches(prose).toList();
+  if (matches.isEmpty) return [];
+
+  // The HTML parser collapses CRLF, which would shift the raw source offsets.
+  final fragment = html_parser.parseFragment(
+    prose.replaceAll('\r\n', ' \n'),
+    generateSpans: true,
+  );
+  final regions = <({int start, int end})>[];
+  for (final node in fragment.nodes) {
+    if (node is html.Text) continue;
+    final start = node.sourceSpan?.start.offset;
+    final end =
+        node is html.Element && !html_syntax.isVoidElement(node.localName)
+        ? node.endSourceSpan?.end.offset
+        : node.sourceSpan?.end.offset;
+    if (start == null || end == null) return null;
+    regions.add((start: start, end: end));
+  }
+  if (matches.any(
+    (match) => !regions.any(
+      (region) => region.start <= match.start && match.end <= region.end,
+    ),
+  )) {
+    return null;
+  }
+  // Compare the original bytes through the closing tag, including any
+  // backticks in attributes or script bodies masked by the Markdown scan.
+  return [
+    for (final region in regions) source.substring(region.start, region.end),
+  ];
+}
+
+List<String> _markdownHtmlContext(String source) {
+  // Unchanged tags can become active when surrounding Markdown changes, for
+  // example when an indented code example is converted to raw HTML.
+  final regions = <String>[];
+  md.Document(
+    blockSyntaxes: [_RecordedHtmlBlock(regions)],
+    inlineSyntaxes: [_RecordedInlineHtml(regions)],
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+  ).parse(source);
+  return regions;
+}
+
+class _RecordedHtmlBlock extends md.HtmlBlockSyntax {
+  _RecordedHtmlBlock(this.regions);
+
+  final List<String> regions;
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final node = super.parse(parser);
+    regions.add(node.textContent.trim());
+    return node;
+  }
+}
+
+class _RecordedInlineHtml extends md.InlineHtmlSyntax {
+  _RecordedInlineHtml(this.regions);
+
+  final List<String> regions;
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    regions.add(match[0]!);
+    return super.onMatch(parser, match);
+  }
+}
+
+String? _markdownProse(String source) {
   final prose = StringBuffer();
   String? fence;
+  // Preserve offsets so HTML spans in the masked Markdown map to raw source.
   for (final line in source.split('\n')) {
     final marker = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$').firstMatch(line);
     if (fence != null) {
@@ -306,6 +400,7 @@ String? _activeFragments(String source) {
           marker.group(2)!.trim().isEmpty) {
         fence = null;
       }
+      prose.writeln(' ' * line.length);
       continue;
     }
     if (marker != null) {
@@ -314,6 +409,7 @@ String? _activeFragments(String source) {
         return null;
       }
       fence = marker.group(1)!;
+      prose.writeln(' ' * line.length);
       continue;
     }
     // Mask only matching inline backtick runs. Unmatched or escaped delimiters
@@ -352,17 +448,14 @@ String? _activeFragments(String source) {
         prose.write(delimiter);
         offset = end;
       } else {
-        prose.write(' ');
+        prose.write(' ' * (closing - offset));
         offset = closing;
       }
     }
     prose.writeln();
   }
   if (fence != null) return null;
-  return RegExp(
-    r'<[^>]*>|\{[^}]*\}|^\s*(?:import|export)\b[^\n]*',
-    multiLine: true,
-  ).allMatches(prose.toString()).map((match) => match.group(0)).join('\n');
+  return prose.toString().substring(0, source.length);
 }
 
 String _frontMatter(String source) =>
