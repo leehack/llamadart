@@ -129,7 +129,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
   'tool/testing/validation/remote.dart': 'listSync @98b30580',
   'tool/testing/verify_release_docs_versions.dart':
-      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
+      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @c91e3a20',
   'website/lib/src/layouts/docs_layout.dart': '.md | doc/ | website/ @c566a98f',
   'website/lib/src/layouts/site_layout.dart': 'website/ @81dbe6b7',
   'website/lib/src/site/sidebar.dart': 'doc/ @96c2c58c',
@@ -151,7 +151,7 @@ const Map<String, String> _releaseToolFiles = {
   'tool/testing/check_released_changelog_sections.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @fc949f72',
   'tool/testing/verify_release_docs_versions.dart':
-      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @76f7725f',
+      '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @c91e3a20',
 };
 
 const Map<String, String> _pinTableFiles = {

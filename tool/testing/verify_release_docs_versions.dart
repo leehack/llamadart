@@ -54,6 +54,9 @@ const Map<String, List<String>> _currentDocDependencies =
         'llamadart_litert_lm_flutter',
         'llamadart_stable_diffusion_flutter',
       ],
+      'website/docs/guides/image-generation.md': <String>[
+        'llamadart_stable_diffusion_flutter',
+      ],
       'packages/llamadart_llama_cpp_flutter/README.md': <String>[
         'llamadart',
         'llamadart_llama_cpp_flutter',
@@ -875,6 +878,9 @@ final RegExp _dependencyLine = RegExp(
 );
 final RegExp _fenceLine = RegExp(r'^\s*```\s*([^\s`]*)?\s*$');
 final RegExp _versionLine = RegExp(r'^version:\s*(\S+)\s*$');
+final RegExp _publishedCoreVersion = RegExp(
+  r'\bPublished\s+`llamadart\s+([^`\s]+)`',
+);
 final RegExp _companionReadmePairing = RegExp(
   r'\bcompanion\s+`([^`]+)`\s+pairs\s+with\s+core\s+`([^`]+)`',
   caseSensitive: false,
@@ -1088,6 +1094,7 @@ void main(List<String> arguments) {
         errors: errors,
       );
     }
+    _checkCurrentPublishedCoreVersion(docVersions['llamadart']!, errors);
     nativePin = checkCurrentNativePins(Directory.current, errors);
     checkLiteRtLmDocs(Directory.current, errors);
     if (nativePin != null) {
@@ -1360,6 +1367,26 @@ String? _readPubspecVersion(String path, List<String> errors) {
 
   errors.add('$path does not contain a top-level version field.');
   return null;
+}
+
+void _checkCurrentPublishedCoreVersion(
+  String expectedVersion,
+  List<String> errors,
+) {
+  const path = 'website/docs/integrations/choosing-an-api.md';
+  final documentedVersion = _matchInFile(
+    Directory.current,
+    path,
+    _publishedCoreVersion,
+    'published llamadart version',
+    errors,
+  );
+  if (documentedVersion != null && documentedVersion != expectedVersion) {
+    errors.add(
+      '$path documents llamadart $documentedVersion, but the '
+      'install-version contract requires $expectedVersion.',
+    );
+  }
 }
 
 void _checkCurrentDoc({
