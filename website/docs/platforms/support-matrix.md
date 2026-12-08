@@ -294,6 +294,12 @@ and Web real-model results are pending. See the
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
 name any non-default tuning fields to reset in the exception.
 
+Native llama.cpp supports embeddings on diffusion language models (LLaDA,
+LLaDA-MoE, Dream and RND1). Text generation and next-token scoring throw
+`LlamaUnsupportedException`, and the loaded model reports exact token prompts
+and infill as unavailable. Follow
+[native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+
 Tool-result media are `LlamaToolResultContent.content` parts;
 `LlamaEngineCapabilities.toolResultMedia` reports the supported modalities.
 Video, URL-only images, Web audio and unsupported formats throw

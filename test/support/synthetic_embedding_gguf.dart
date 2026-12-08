@@ -69,8 +69,8 @@ File writeSyntheticModernBertGguf(
 /// raw `llama_pooling_type` value. [causalAttention] overrides the model's
 /// default causal attention; null leaves the optional metadata key absent.
 /// [eosTokenId] overrides the tokenizer default for special-token compatibility
-/// tests. [architecture] also accepts `llada`, whose tensors share this layout and
-/// whose runtime forces non-causal attention even with a true metadata value.
+/// tests. [architecture] also accepts `llada` and `dream`, whose tensors share
+/// this layout. The runtime forces non-causal attention for diffusion models.
 /// [uint32Metadata] adds keys the architecture loader ignores. [boolMetadata]
 /// adds boolean keys such as `tokenizer.ggml.add_bos_token`. [bosText]
 /// replaces the text of the `<s>` token. [tokenizerModel] replaces the

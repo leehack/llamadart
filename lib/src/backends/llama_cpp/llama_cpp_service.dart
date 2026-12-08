@@ -4284,6 +4284,10 @@ class LlamaCppService {
       );
     }
     _ensureModelUsable(model);
+    final isDiffusion = _isDiffusionModel(
+      modelHandle,
+      'Cannot verify native generation capabilities',
+    );
     return BackendGenerationCapabilities(
       penalty: true,
       presencePenalty: true,
@@ -4304,9 +4308,10 @@ class LlamaCppService {
       },
       tokenLogprobs: true,
       tokenPromptGeneration:
+          !isDiffusion &&
           model.vocabSize > 0 &&
           _calls.supportsTokenPromptGeneration(model.pointer),
-      infill: _supportsInfill(model),
+      infill: !isDiffusion && _supportsInfill(model),
       speculativeDecodingStrategies:
           _modelUsesOpenVinoNpu(modelHandle) ||
               _requiresQwen35VulkanRestriction(modelHandle)
@@ -6617,6 +6622,8 @@ class LlamaCppService {
     _ensureNoActiveTts(contextHandle, 'generate text');
     if (!parallel) ctx.performanceAvailable = false;
     _ensureContextUsable(contextHandle, ctx);
+    final modelHandle = _contextToModel[contextHandle]!;
+    _ensureAutoregressiveDecoding(modelHandle, 'Text generation');
     if (parallel) _calls.synchronize(ctx.pointer);
     _generatingContexts.update(
       contextHandle,
@@ -6644,7 +6651,6 @@ class LlamaCppService {
     }
 
     try {
-      final modelHandle = _contextToModel[contextHandle]!;
       final model = _models[modelHandle]!;
       final modelParams = _contextParams[contextHandle]!;
       final nCtx = _calls.contextSequenceCapacity(ctx.pointer);
@@ -7199,7 +7205,7 @@ class LlamaCppService {
   /// Throws [RangeError] for a candidate outside the vocabulary,
   /// [LlamaStateException] while text generation or text-to-speech is active
   /// on the context, and [LlamaUnsupportedException] for a model without a
-  /// decoder.
+  /// decoder or for a diffusion language model.
   LlamaNextTokenScores scoreNextToken(
     int contextHandle,
     String prompt, {
@@ -7226,6 +7232,7 @@ class LlamaCppService {
         'has none.',
       );
     }
+    _ensureAutoregressiveDecoding(modelHandle, 'Next-token scoring');
     final vocabSize = model.vocabSize;
     for (final token in candidates) {
       RangeError.checkValueInInterval(token, 0, vocabSize - 1, 'candidates');
@@ -7737,22 +7744,54 @@ class LlamaCppService {
     return null;
   }
 
+  bool _isDiffusionModel(
+    int modelHandle,
+    String diagnostic, {
+    bool Function(Pointer<llama_model>)? diffusionProbe,
+  }) {
+    try {
+      return (diffusionProbe ?? llama_model_is_diffusion)(
+        _models[modelHandle]!.pointer,
+      );
+    } on Object {
+      throw LlamaUnsupportedException(
+        '$diagnostic: the runtime does not expose the required '
+        'llama_model_is_diffusion probe. Use the pinned native runtime '
+        '$llamaCppTag or a compatible version before decoding.',
+      );
+    }
+  }
+
+  void _ensureAutoregressiveDecoding(int modelHandle, String capability) {
+    if (!_isDiffusionModel(
+      modelHandle,
+      'Cannot verify autoregressive decoding for $capability',
+    )) {
+      return;
+    }
+    final architecture = _getModelMetadataValue(
+      modelHandle,
+      'general.architecture',
+    );
+    throw LlamaUnsupportedException(
+      '$capability is not supported for diffusion language models '
+      '(general.architecture=${architecture ?? 'unknown'}) by llamadart-native '
+      '$llamaCppTag. These models require llama.cpp\'s diffusion sampling loop. '
+      'Embeddings are available. Diffusion decoding support is tracked at '
+      'https://github.com/leehack/llamadart-native/issues/299.',
+    );
+  }
+
   bool _embeddingModelHasCausalAttention(
     int modelHandle, {
     bool Function(Pointer<llama_model>)? diffusionProbe,
   }) {
-    try {
-      if ((diffusionProbe ?? llama_model_is_diffusion)(
-        _models[modelHandle]!.pointer,
-      )) {
-        return false;
-      }
-    } on Object {
-      throw LlamaUnsupportedException(
-        'Cannot verify causal attention for native embeddings: the runtime '
-        'does not expose the required llama_model_is_diffusion probe. '
-        'Use the pinned native runtime or a compatible version before decoding.',
-      );
+    if (_isDiffusionModel(
+      modelHandle,
+      'Cannot verify causal attention for native embeddings',
+      diffusionProbe: diffusionProbe,
+    )) {
+      return false;
     }
     final metadata = getMetadata(modelHandle);
     final architecture = metadata['general.architecture'];

@@ -140,7 +140,7 @@ tokens, and snapshots `extraContext` at call time.
   single finite candidate so infill prefix-merging has no effect; when
   `temp > 0`, the sampler's forced-EOT fallback can emit `eot`/`eos` even when
   `logitBias` or `ignoreEos` suppresses end-of-generation tokens.
-- **Refusals & limits:** WebGPU, LiteRT-LM, non-FIM or encoder-only models,
+- **Refusals & limits:** WebGPU, LiteRT-LM, non-FIM, encoder-only or diffusion models,
   models without `eot`/`eos`, older runtimes without infill symbols, speculative
   decoding, Mirostat, and grammar-constrained decoding
   (`GenerationParams.grammar` — strict, lazy, or combined with
@@ -845,6 +845,12 @@ prompt is reused unless `reusePromptPrefix` is false. Check
 `engine.supportsNextTokenScoring` first: native llama.cpp and WebGPU bridge
 assets that support it; LiteRT-LM and other bridge assets report false
 and throw `LlamaUnsupportedException`.
+
+Native llama.cpp diffusion language models (LLaDA, LLaDA-MoE, Dream and RND1)
+throw `LlamaUnsupportedException` for text generation and next-token scoring.
+They support embeddings. `engine.capabilities` reports token prompts and
+infill as unavailable for these models. Follow
+[native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 
 To read the probability of each token a generation produces instead, set
 `GenerationParams.topLogprobs` on native llama.cpp; see
