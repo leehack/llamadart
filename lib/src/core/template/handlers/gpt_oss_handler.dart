@@ -1,4 +1,5 @@
 import 'package:dinja/dinja.dart';
+import 'package:meta/meta.dart';
 
 import '../../grammar/json_schema_converter.dart';
 import '../../models/chat/chat_message.dart';
@@ -40,6 +41,11 @@ class GptOssHandler extends ChatTemplateHandler {
 
   @override
   ChatFormat get format => ChatFormat.gptOss;
+
+  /// Whether a frame header addresses a recipient that the handler consumes
+  /// without content, reasoning or a call.
+  @protected
+  bool consumesFrameHeader(String header) => false;
 
   @override
   List<String> get additionalStops => [];
@@ -198,7 +204,7 @@ class GptOssHandler extends ChatTemplateHandler {
     required List<LlamaCompletionChunkToolCall> toolCalls,
   }) {
     final normalizedBody = body.trim();
-    if (normalizedBody.isEmpty) {
+    if (normalizedBody.isEmpty || consumesFrameHeader(header)) {
       return;
     }
 

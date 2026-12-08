@@ -244,6 +244,13 @@ class ChatTemplateEngine {
       }
     }
 
+    if (!plainTemplate && allowToolCalls) {
+      final reason = chatFormatRegistration(
+        effectiveFormat,
+      ).traits.toolCallsUnsupportedReason;
+      if (reason != null) throw LlamaUnsupportedException(reason);
+    }
+
     final hasToolResultContent = carriesToolResultContent(messages);
     if (hasToolResultContent) {
       validateToolResultContent(messages);

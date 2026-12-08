@@ -891,6 +891,18 @@ void main() {
       }
     });
 
+    test('Harmony XML streams GPT-OSS frames without tool parsing', () async {
+      for (final thinking in [false, true]) {
+        await _expectStreamMatchesParse(
+          ChatFormat.harmonyXml,
+          '<|channel|>analysis<|message|>Plan.<|end|><|start|>assistant<|channel|>final<|message|>4',
+          tools: false,
+          enableThinking: thinking,
+          openings: ['<|channel|>', '<|start|>assistant'],
+        );
+      }
+    });
+
     test('Llama 3 withholds leading JSON calls from streamed content', () async {
       const call = '{"name":"weather","parameters":{"city":"Montréal 🌧"}}';
       const typed =

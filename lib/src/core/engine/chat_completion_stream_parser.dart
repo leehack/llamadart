@@ -182,7 +182,7 @@ class ChatCompletionStreamParser {
             ...bareCallOpenings,
           ], from);
     final toolCallOpening = parseToolCallsEnabled ? gatedOpening : null;
-    final isGptOss = templateResult.format == ChatFormat.gptOss.index;
+    final isGptOss = traits.streamsHarmonyFrames;
     final isFunctionaryV32 =
         templateResult.format == ChatFormat.functionaryV32.index;
     final thinkingForcedClosed =

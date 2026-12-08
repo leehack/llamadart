@@ -100,6 +100,9 @@ description: >-
   channel frames; literal `<think>`/`</think>` text stays literal, including in
   tool arguments. MiniMax M3 keeps quoted `<tool_call>` text visible across
   chunks and recognizes only its namespaced tool-call opener.
+- Harmony XML templates (`<|constrain|>xml` with `rfl:parameter`, such as
+  Reflection Beam) stream GPT-OSS-style frames, but tool calls throw
+  `LlamaUnsupportedException` (issue #1165); `ToolChoice.none` renders.
 - By hand, invoke through `tool.invoke(call.arguments)`, which wraps the
   arguments in `ToolParams` for typed access; schema-factory tools validate them, and
   throws `LlamaStateException` for a tool without a handler. Read required

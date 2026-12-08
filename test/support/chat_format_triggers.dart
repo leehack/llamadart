@@ -85,6 +85,10 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
     source: '<tool_call><tool_result><|tool_declare|>',
   ),
   'hermes': (format: ChatFormat.hermes, source: '<tool_call>'),
+  'harmonyXml': (
+    format: ChatFormat.harmonyXml,
+    source: '<|channel|><|constrain|>xml rfl:parameter',
+  ),
   'gptOss': (format: ChatFormat.gptOss, source: '<|channel|>'),
   'seedOss': (format: ChatFormat.seedOss, source: '<seed:think>'),
   'nemotronV2': (format: ChatFormat.nemotronV2, source: '<SPECIAL_10>'),

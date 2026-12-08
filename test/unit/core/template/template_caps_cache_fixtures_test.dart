@@ -113,6 +113,7 @@ const Map<String, String> _pinnedCaps = <String, String>{
       '11111101',
   'test/fixtures/llama_cpp_templates/thinkingmachines-Inkling.jinja':
       '11111101',
+  'test/fixtures/templates/Beam-1_0-501B-A23B.jinja': '11111001',
   'test/fixtures/templates/DeepSeek-R1-Distill-Llama-8B.jinja': '10001000',
   'test/fixtures/templates/DeepSeek-R1-Distill-Qwen-1_5B.jinja': '10001000',
   // Current LFM2.5 render fixture.

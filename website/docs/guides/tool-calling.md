@@ -878,6 +878,11 @@ Final parsing also recovers text and later calls after a malformed envelope
 with an unclosed string delimiter.
 Calls still arrive complete in the final chunk.
 
+Harmony XML templates (Reflection Beam: `<|constrain|>xml` with
+`rfl:parameter`) stream channel frames like GPT-OSS, but tool calling is not
+implemented: a request with tools throws `LlamaUnsupportedException` unless
+`ToolChoice.none` is set ([#1165](https://github.com/leehack/llamadart/issues/1165)).
+
 MiniMax M3 recognizes its namespaced tool-call opener. Quoted markup such as
 `<tool_call>` stays visible before a namespaced call, including when it arrives
 in several chunks.

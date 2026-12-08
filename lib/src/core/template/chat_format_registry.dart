@@ -20,6 +20,7 @@ import 'handlers/generic_handler.dart';
 import 'handlers/glm45_handler.dart';
 import 'handlers/gpt_oss_handler.dart';
 import 'handlers/granite_handler.dart';
+import 'handlers/harmony_xml_handler.dart';
 import 'handlers/hermes_handler.dart';
 import 'handlers/hunyuan_v3_handler.dart';
 import 'handlers/inkling_handler.dart';
@@ -110,6 +111,8 @@ final class ChatFormatTraits {
     this.rendersDisabledToolDefinitions = false,
     this.rendersToolResultContent = false,
     this.leavesIncompleteToolCall,
+    this.toolCallsUnsupportedReason,
+    this.streamsHarmonyFrames = false,
   });
 
   /// A format with every trait off.
@@ -212,6 +215,13 @@ final class ChatFormatTraits {
 
   /// Detects a tool call that a final parse left malformed or incomplete.
   final IncompleteToolCallCheck? leavesIncompleteToolCall;
+
+  /// Why tool calls are refused, or null when they are supported.
+  final String? toolCallsUnsupportedReason;
+
+  /// Whether the stream splits Harmony `<|channel|>` frames into reasoning and
+  /// content.
+  final bool streamsHarmonyFrames;
 
   /// Whether canonical JSON Schema tools are qualified for the format.
   /// Changing incomplete-call detection must not change schema admission.
@@ -516,6 +526,22 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       leavesIncompleteToolCall: _hermesLeavesIncompleteToolCall,
     ),
   ),
+  // As llama.cpp: Harmony XML tool calls are checked before GPT-OSS JSON calls.
+  ChatFormatRegistration(
+    ChatFormat.harmonyXml,
+    HarmonyXmlHandler.new,
+    detect: (s) =>
+        _hasAll(s, const ['<|channel|>', '<|constrain|>xml', 'rfl:parameter']),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      streamsHarmonyFrames: true,
+      toolCallsUnsupportedReason:
+          'Harmony XML tool calling (<|constrain|>xml with rfl:parameter '
+          'arguments, e.g. Reflection Beam) is not implemented; plain chat '
+          'and ToolChoice.none work. See '
+          'https://github.com/leehack/llamadart/issues/1165.',
+    ),
+  ),
   ChatFormatRegistration(
     ChatFormat.gptOss,
     GptOssHandler.new,
@@ -523,6 +549,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       toolCallOpening: GptOssHandler.toolCallOpening,
+      streamsHarmonyFrames: true,
     ),
   ),
   ChatFormatRegistration(

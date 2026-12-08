@@ -161,6 +161,10 @@ enum ChatFormat {
 
   /// Inkling 1 and 2 — message blocks for text, thinking and JSON tool calls.
   inkling,
+
+  /// Harmony XML — GPT-OSS frames with `<|constrain|>xml` and
+  /// `rfl:parameter` tool calls (Reflection Beam); only chat is supported.
+  harmonyXml,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string
