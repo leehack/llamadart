@@ -236,9 +236,11 @@ class ModelParams {
   /// `null` keeps the default: `llamadart_litert_lm` under the system
   /// temporary directory on macOS and Android, and no directory on other
   /// platforms, where the runtime writes its caches next to the model file.
-  /// On Linux and iOS, when the process cannot write that directory, an
-  /// engine that would have to write its caches runs uncached; see the
-  /// runtime parameters guide. A provided directory is created when
+  /// On Linux and iOS, when the process cannot write that directory, a CPU
+  /// engine caches in a private per-user directory of the temporary directory
+  /// instead, and a GPU engine that would have to write its caches runs
+  /// uncached; see the runtime parameters
+  /// guide. A provided directory is created when
   /// missing and forwarded to `litert_lm_engine_settings_set_cache_dir`.
   final String? liteRtLmCacheDir;
 
@@ -257,7 +259,8 @@ class ModelParams {
   ///
   /// Nothing is deleted when no cache directory is passed to the runtime:
   /// when [liteRtLmCacheDir] is `null` on a platform without a default cache
-  /// directory, or when the runtime runs uncached. Each deletion logs a Dart
+  /// directory that has no fallback directory for a CPU engine (see
+  /// [liteRtLmCacheDir]), or when the runtime runs uncached. Each deletion logs a Dart
   /// `warn` record. Values below `-1` are rejected by [validate].
   final int? liteRtLmMaxProgramCacheBytes;
 

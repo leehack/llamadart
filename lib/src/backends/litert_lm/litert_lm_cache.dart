@@ -11,6 +11,9 @@ const String liteRtLmProgramCacheSuffix = '_mldrift_program_cache.bin';
 /// File name suffix of the LiteRT-LM GPU weight cache.
 const String liteRtLmGpuWeightCacheSuffix = '_mldrift_weight_cache.bin';
 
+/// File name suffix of the LiteRT-LM XNNPACK CPU weight cache.
+const String liteRtLmXnnpackCacheSuffix = '.xnnpack_cache';
+
 /// Cache directory value that makes the LiteRT-LM runtime keep no cache.
 const String liteRtLmNoCacheDirectory = ':nocache';
 

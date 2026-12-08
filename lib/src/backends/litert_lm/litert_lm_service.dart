@@ -1759,7 +1759,8 @@ class LiteRtLmService {
     final responseThinkingTags = _responseThinkingTagsForModel();
     final cacheDir = _effectiveCacheDir(modelParams);
     final runtimeModelPath = _runtimeModelPath;
-    final cacheLease = _leaseCacheDirectory(cacheDir, runtimeModelPath);
+    var cacheLease = _leaseCacheDirectory(cacheDir, runtimeModelPath);
+    String? fallbackCacheDir;
 
     _LiteRtLmEngineOptions engineOptions(String engineBackend) {
       final vision = resolvedVisionEnabled
@@ -1774,21 +1775,41 @@ class LiteRtLmService {
         vision,
         audio,
       ].contains(liteRtLmGpuBackend);
+      final adjacentCacheDir =
+          cacheDir ??
+          _modelLink?.runtimeCacheDirectory() ??
+          liteRtLmUnlinkedCacheDirectory(
+            modelPath,
+            gpu: usesGpu,
+            textOnly:
+                !resolvedVisionEnabled &&
+                !resolvedAudioEnabled &&
+                !resolvedSpeculativeDecoding,
+          );
+      var runtimeCacheDir = adjacentCacheDir;
+      if (cacheDir == null &&
+          adjacentCacheDir == liteRtLmNoCacheDirectory &&
+          engineBackend == liteRtLmCpuBackend) {
+        // Without a weight cache the CPU backend packs one copy of the
+        // weights per signature of the bundle (#3014).
+        fallbackCacheDir ??= _createTempCacheDir();
+        runtimeCacheDir = fallbackCacheDir ?? adjacentCacheDir;
+      }
+      if (engineBackend == liteRtLmCpuBackend &&
+          runtimeCacheDir == liteRtLmNoCacheDirectory) {
+        _warn(
+          'LiteRT-LM runs the CPU engine without an XNNPACK weight cache, so '
+          'each signature of the bundle packs its own copy of the weights '
+          'and peak memory can be several times the model size. Set '
+          '${liteRtLmOptionName(modelParams, 'liteRtLmCacheDir')} to a '
+          'writable directory to cache them.',
+        );
+      }
       return (
         vision: vision,
         audio: audio,
         usesGpu: usesGpu,
-        runtimeCacheDir:
-            cacheDir ??
-            _modelLink?.runtimeCacheDirectory() ??
-            liteRtLmUnlinkedCacheDirectory(
-              modelPath,
-              gpu: usesGpu,
-              textOnly:
-                  !resolvedVisionEnabled &&
-                  !resolvedAudioEnabled &&
-                  !resolvedSpeculativeDecoding,
-            ),
+        runtimeCacheDir: runtimeCacheDir,
       );
     }
 
@@ -1805,8 +1826,15 @@ class LiteRtLmService {
           ? resolvedNpuDispatch?.dispatchLibDir ??
                 modelParams.liteRtLmDispatchLibDir
           : null;
+      if (cacheLease == null &&
+          cacheDir == null &&
+          fallbackCacheDir != null &&
+          cacheDirectory == fallbackCacheDir) {
+        cacheLease = _leaseCacheDirectory(fallbackCacheDir, runtimeModelPath);
+      }
       _pruneProgramCaches(
-        cacheDir,
+        cacheDir ??
+            (cacheDirectory == fallbackCacheDir ? cacheDirectory : null),
         modelParams.liteRtLmMaxProgramCacheBytes,
         cacheLease,
       );
@@ -1929,7 +1957,9 @@ class LiteRtLmService {
         // The GPU backend fails engine creation on a cache it rejects, such
         // as a truncated weight cache, when it cannot write a new one.
         final uncachedDir =
-            initialError is LiteRtLmEngineCreateError && runtimeCacheDir == null
+            initialError is LiteRtLmEngineCreateError &&
+                runtimeCacheDir == null &&
+                options.usesGpu
             ? liteRtLmUnlinkedCacheDirectory(
                 modelPath,
                 gpu: options.usesGpu,
@@ -1995,13 +2025,25 @@ class LiteRtLmService {
           'or ComputeDevice.gpu to fail instead.',
           gpuError,
         );
+        var cpuLockCancelled = false;
         try {
-          engine = await createEngine(
-            liteRtLmCpuBackend,
-            engineOptions(liteRtLmCpuBackend),
-            null,
-          );
+          final cpuOptions = engineOptions(liteRtLmCpuBackend);
+          if (cpuOptions.runtimeCacheDir != options.runtimeCacheDir) {
+            await creationLock?.release();
+            creationLock = null;
+            try {
+              creationLock = await _lockCacheCreation(
+                cpuOptions.runtimeCacheDir,
+                runtimeModelPath,
+              );
+            } on LlamaInferenceException {
+              cpuLockCancelled = _creationWaitCancelled;
+              rethrow;
+            }
+          }
+          engine = await createEngine(liteRtLmCpuBackend, cpuOptions, null);
         } catch (_) {
+          if (cpuLockCancelled) rethrow;
           Error.throwWithStackTrace(gpuError, gpuStackTrace);
         }
         engineBackend = liteRtLmCpuBackend;
@@ -3027,14 +3069,18 @@ class LiteRtLmService {
     if (configured == null && !_useTempCacheDir) {
       return null;
     }
-    final dir = Directory(
-      configured ?? '${Directory.systemTemp.path}/llamadart_litert_lm',
-    );
+    final dir = Directory(configured ?? _tempCacheDirPath);
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
     return dir.path;
   }
+
+  static String get _tempCacheDirPath =>
+      '${Directory.systemTemp.path}/llamadart_litert_lm';
+
+  String? _createTempCacheDir() =>
+      prepareLiteRtLmFallbackCacheDirectory(Directory.systemTemp);
 
   void _disposeClient() {
     if (nativeSettlement != LiteRtLmNativeSettlement.settled) {

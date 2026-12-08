@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 
 import '../../core/exceptions.dart';
 import '../../core/models/model_format.dart';
@@ -49,8 +50,8 @@ class LiteRtLmModelLink {
   /// From LiteRT-LM v0.18 the runtime creates no engine with a cache
   /// directory it refuses, and without one it would write the caches next to
   /// the link, where [dispose] deletes them. A bundle in a read-only
-  /// directory therefore runs uncached, as one named `.litertlm` does on the
-  /// CPU backend.
+  /// directory therefore runs uncached, unless the caller substitutes a
+  /// writable one.
   String runtimeCacheDirectory() =>
       _runtimeAcceptsCacheDirectory(_bundleDirectory)
       ? _bundleDirectory
@@ -175,23 +176,42 @@ class LiteRtLmModelLink {
 
 /// The cache directory to hand the runtime for a bundle named `.litertlm`
 /// when none is configured: `null`, so the runtime caches next to
-/// [modelPath], or [liteRtLmNoCacheDirectory] for a [gpu] engine whose caches
-/// the runtime would have to write in a directory the process cannot write.
+/// [modelPath], or [liteRtLmNoCacheDirectory] when the runtime would have to
+/// write its caches in a directory the process cannot write.
 ///
 /// Without a cache directory the GPU backend fails engine creation when it
-/// cannot write its caches next to the model, where the CPU backend runs
-/// uncached ([#976](https://github.com/leehack/llamadart/issues/976)). Caches
-/// already there are only read, so a [textOnly] engine keeps them when both
-/// GPU caches of this model file exist.
+/// cannot write its caches next to the model. The CPU backend runs without an
+/// XNNPACK weight cache instead, and packs one copy of the weights per
+/// signature of the bundle
+/// ([#3014](https://github.com/leehack/llamadart/issues/3014)); callers
+/// replace [liteRtLmNoCacheDirectory] with a writable directory for a CPU
+/// engine. Caches already there are only read, so a [textOnly] GPU engine
+/// keeps them when both GPU caches of this model file exist, and a CPU engine
+/// keeps its XNNPACK weight cache.
 String? liteRtLmUnlinkedCacheDirectory(
   String modelPath, {
   required bool gpu,
   required bool textOnly,
 }) {
-  if (!gpu) return null;
   final model = File(modelPath).absolute;
   if (_runtimeAcceptsCacheDirectory(model.parent.path)) return null;
+  if (!gpu) {
+    return _hasXnnpackWeightCache(model) ? null : liteRtLmNoCacheDirectory;
+  }
   return textOnly && _hasGpuTextCaches(model) ? null : liteRtLmNoCacheDirectory;
+}
+
+/// Whether the XNNPACK weight cache of [model] is next to it, named as the
+/// runtime names it: the model path, `_<mtime in seconds>_<size>` and a
+/// suffix.
+bool _hasXnnpackWeightCache(File model) {
+  final stat = model.statSync();
+  if (stat.type != FileSystemEntityType.file) return false;
+  final seconds = stat.modified.millisecondsSinceEpoch ~/ 1000;
+  return FileSystemEntity.typeSync(
+        '${model.path}_${seconds}_${stat.size}$liteRtLmXnnpackCacheSuffix',
+      ) ==
+      FileSystemEntityType.file;
 }
 
 /// Whether the GPU caches of the text model are next to [model], named as
@@ -226,6 +246,108 @@ bool _runtimeAcceptsCacheDirectory(String directory) {
 }
 
 const int _writeOk = 2;
+
+/// Name of the per-user fallback cache directory under the system temp
+/// directory. The user id keeps users of a shared temp directory apart; it is
+/// omitted where the platform has none.
+String liteRtLmFallbackCacheDirectoryName({
+  @visibleForTesting int? Function()? getuid,
+}) {
+  final uid = (getuid ?? _getuid)?.call();
+  return uid == null ? 'llamadart_litert_lm' : 'llamadart_litert_lm_$uid';
+}
+
+/// Returns the private fallback cache directory under [systemTemp], or null
+/// when this process cannot trust it.
+///
+/// The runtime loads the XNNPACK weight cache by a predictable name as
+/// trusted packed weights, so a directory another user could write, a
+/// symlink, or one the runtime would refuse as unwritable is rejected.
+///
+/// The directory is created with `mkdtemp(3)` (exclusive, mode 0700 whatever
+/// the umask; [Directory.createTempSync] only does that from Dart 3.14) and
+/// renamed to its final name, so no other user can write into it before it is
+/// private, and a symlink planted at the name
+/// makes the rename fail instead of being followed. The result is rechecked
+/// with no-follow semantics. Ownership of a pre-existing directory is not
+/// readable without a platform-specific `stat` layout, so it is inferred from
+/// mode 0700 plus `access(2)`, which a root process passes for any owner; the
+/// fallback is therefore skipped for uid 0: a process running as root, such
+/// as in many containers, always runs the CPU engine uncached.
+String? prepareLiteRtLmFallbackCacheDirectory(
+  Directory systemTemp, {
+  @visibleForTesting int? Function()? getuid,
+  @visibleForTesting void Function()? beforeCreate,
+}) {
+  final uid = (getuid ?? _getuid)?.call();
+  if (uid == 0) return null;
+  final path =
+      '${systemTemp.path}${Platform.pathSeparator}'
+      '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}';
+  Directory? staging;
+  try {
+    var type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      beforeCreate?.call();
+      staging = _createPrivateStagingDirectory(
+        systemTemp,
+        '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}.',
+      );
+      if (staging == null) return null;
+      try {
+        staging.renameSync(path);
+        staging = null;
+      } on FileSystemException {
+        // Lost a race or the name is taken: judge what is there instead.
+      }
+      type = FileSystemEntity.typeSync(path, followLinks: false);
+    }
+    if (type != FileSystemEntityType.directory) return null;
+    if (uid != null &&
+        FileStat.statSync(path).mode & _permissionMask !=
+            _privateDirectoryMode) {
+      return null;
+    }
+    return _runtimeAcceptsCacheDirectory(path) ? path : null;
+  } on FileSystemException {
+    return null;
+  } finally {
+    try {
+      staging?.deleteSync();
+    } on FileSystemException {
+      // Best effort: an empty uniquely named directory is harmless.
+    }
+  }
+}
+
+Directory? _createPrivateStagingDirectory(Directory parent, String prefix) {
+  if (Platform.isWindows) return parent.createTempSync(prefix);
+  final mkdtemp = _mkdtemp;
+  if (mkdtemp == null) return null;
+  final template = '${parent.path}/${prefix}XXXXXX'.toNativeUtf8();
+  try {
+    final created = mkdtemp(template);
+    if (created == nullptr) {
+      throw FileSystemException(
+        'Cannot create a private directory',
+        parent.path,
+        _lastOsError(),
+      );
+    }
+    return Directory(created.toDartString());
+  } finally {
+    malloc.free(template);
+  }
+}
+
+const int _privateDirectoryMode = 448;
+const int _permissionMask = 511;
+
+final int Function()? _getuid = () {
+  final libc = DynamicLibrary.process();
+  if (Platform.isWindows || !libc.providesSymbol('getuid')) return null;
+  return libc.lookupFunction<Int Function(), int Function()>('getuid');
+}();
 
 final int Function(Pointer<Utf8>, int)? _access = () {
   final libc = DynamicLibrary.process();

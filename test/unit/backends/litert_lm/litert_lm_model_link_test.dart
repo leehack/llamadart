@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
+import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:test/test.dart';
@@ -238,8 +239,8 @@ void main() {
       expect(cacheDir(gpu: false), isNull);
     });
 
-    test('turns a GPU engine uncached in a directory the process cannot '
-        'write, keeping a CPU engine on the runtime default', () {
+    test('turns every engine uncached in a directory the process cannot '
+        'write', () {
       if (!makeReadOnly(models)) {
         markTestSkipped(
           'This user writes a directory without write permission.',
@@ -248,12 +249,29 @@ void main() {
       }
       expect(cacheDir(gpu: true), ':nocache');
       expect(cacheDir(gpu: true, textOnly: false), ':nocache');
-      expect(cacheDir(gpu: false), isNull);
-      expect(cacheDir(gpu: false, textOnly: false), isNull);
+      expect(cacheDir(gpu: false), ':nocache');
+      expect(cacheDir(gpu: false, textOnly: false), ':nocache');
       expect(models.listSync().map((entry) => entry.path), [bundle.path]);
 
       Process.runSync('chmod', ['u+w', models.path]);
       expect(cacheDir(gpu: true), isNull);
+    }, testOn: '!windows');
+
+    test('keeps the XNNPACK weight cache of this model file for a CPU engine '
+        'in a directory the process cannot write', () {
+      final stat = bundle.statSync();
+      final seconds = stat.modified.millisecondsSinceEpoch ~/ 1000;
+      File(
+        '${bundle.path}_${seconds}_${stat.size}$liteRtLmXnnpackCacheSuffix',
+      ).writeAsStringSync('cache');
+      if (!makeReadOnly(models)) {
+        markTestSkipped(
+          'This user writes a directory without write permission.',
+        );
+        return;
+      }
+      expect(cacheDir(gpu: false), isNull);
+      expect(cacheDir(gpu: true), ':nocache');
     }, testOn: '!windows');
 
     test('keeps the GPU caches of this model file in a directory the process '
@@ -319,5 +337,79 @@ void main() {
     );
     expect(nameOf(link.path).length, 100 + 1 + 12 + '.litertlm'.length);
     expect(await File(link.path).readAsString(), 'LITERTLM');
+  }, testOn: '!windows');
+
+  group('prepareLiteRtLmFallbackCacheDirectory', () {
+    late Directory temp;
+    late String name;
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('llamadart_fallback_');
+      name = liteRtLmFallbackCacheDirectoryName();
+    });
+
+    tearDown(() {
+      temp.deleteSync(recursive: true);
+    });
+
+    String? prepare({int? Function()? getuid, void Function()? beforeCreate}) =>
+        prepareLiteRtLmFallbackCacheDirectory(
+          temp,
+          getuid: getuid,
+          beforeCreate: beforeCreate,
+        );
+
+    test('creates a private directory and leaves no staging directory', () {
+      final path = prepare();
+
+      expect(path, '${temp.path}/$name');
+      expect(FileStat.statSync(path!).mode & 511, 448);
+      expect(temp.listSync().map((e) => p.basename(e.path)), [name]);
+      expect(prepare(), path);
+    });
+
+    test('rejects a pre-existing symlink', () {
+      final target = Directory('${temp.path}/elsewhere')..createSync();
+      Process.runSync('chmod', ['0700', target.path]);
+      Link('${temp.path}/$name').createSync(target.path);
+
+      expect(prepare(), isNull);
+      expect(FileSystemEntity.isLinkSync('${temp.path}/$name'), isTrue);
+    });
+
+    test('rejects a symlink planted between the check and the create', () {
+      final target = Directory('${temp.path}/elsewhere')..createSync();
+      Process.runSync('chmod', ['0700', target.path]);
+
+      final path = prepare(
+        beforeCreate: () => Link('${temp.path}/$name').createSync(target.path),
+      );
+
+      expect(path, isNull);
+      expect(target.listSync(), isEmpty);
+      expect(temp.listSync().map((e) => p.basename(e.path)).toSet(), {
+        name,
+        'elsewhere',
+      });
+    });
+
+    test('rejects a directory open to other users', () {
+      Directory('${temp.path}/$name').createSync();
+      Process.runSync('chmod', ['0755', '${temp.path}/$name']);
+
+      expect(prepare(), isNull);
+    });
+
+    test('skips the fallback for root', () {
+      expect(prepare(getuid: () => 0), isNull);
+      expect(temp.listSync(), isEmpty);
+    });
+
+    test('names the directory after the user id', () {
+      expect(
+        liteRtLmFallbackCacheDirectoryName(getuid: () => 1234),
+        'llamadart_litert_lm_1234',
+      );
+    });
   }, testOn: '!windows');
 }

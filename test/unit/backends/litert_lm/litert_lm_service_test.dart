@@ -14,6 +14,7 @@ import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_templates.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_gpu_adapter.dart';
@@ -3933,8 +3934,8 @@ void main() {
 
     for (final fails in [false, true]) {
       test('a linked bundle in a directory the process cannot write runs '
-          'uncached${fails ? ', and its failed engine names no cache '
-                    'directory' : ''}', () async {
+          'on the temp cache directory${fails ? ', and its failed engine '
+                    'names a cache directory' : ''}', () async {
         final client = _FakeLiteRtLmRuntimeClient(
           initializeError: fails
               ? LiteRtLmEngineCreateError('no engine.')
@@ -3970,7 +3971,7 @@ void main() {
                 isA<LlamaModelException>().having(
                   (error) => error.message,
                   'message',
-                  'no engine.',
+                  allOf(startsWith('no engine.'), contains('cache directory')),
                 ),
               ),
             );
@@ -3981,7 +3982,10 @@ void main() {
             await Link(client.lastModelPath!).target(),
             extensionless.absolute.path,
           );
-          expect(client.lastCacheDir, ':nocache');
+          expect(
+            client.lastCacheDir,
+            '${suiteTemp().path}/${liteRtLmFallbackCacheDirectoryName()}',
+          );
         } finally {
           service.dispose();
         }
@@ -4508,9 +4512,14 @@ void main() {
   for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
     for (final caches in [false, true]) {
       final uncached = device == ComputeDevice.gpu && !caches;
+      final cpu = device == ComputeDevice.cpu;
       test('an unlinked bundle in a directory the process cannot write '
           '${caches ? 'with' : 'without'} GPU caches runs '
-          '${uncached ? 'uncached' : 'on the runtime cache default'} on '
+          '${uncached
+              ? 'uncached'
+              : cpu
+              ? 'on the temp cache directory'
+              : 'on the runtime cache default'} on '
           '${device.name}', () async {
         if (device == ComputeDevice.gpu &&
             !liteRtLmNativeGpuSupportedOnCurrentPlatform()) {
@@ -4531,7 +4540,14 @@ void main() {
           await startEngine(service, client, model, params);
 
           expect(client.lastModelPath, bundle.path);
-          expect(client.lastCacheDir, uncached ? ':nocache' : isNull);
+          expect(
+            client.lastCacheDir,
+            uncached
+                ? ':nocache'
+                : cpu
+                ? '${suiteTemp().path}/${liteRtLmFallbackCacheDirectoryName()}'
+                : isNull,
+          );
           expect(bundle.parent.listSync().map((e) => e.path).toSet(), entries);
         } finally {
           service.dispose();
@@ -4539,6 +4555,250 @@ void main() {
       }, testOn: '!windows');
     }
   }
+
+  group('a CPU engine in a directory the process cannot write', () {
+    final records = <LlamaLogRecord>[];
+    String tempCache() =>
+        '${suiteTemp().path}/${liteRtLmFallbackCacheDirectoryName()}';
+
+    void removeTempCache() {
+      final path = tempCache();
+      if (FileSystemEntity.typeSync(path, followLinks: false) ==
+          FileSystemEntityType.notFound) {
+        return;
+      }
+      Process.runSync('chmod', ['-R', 'u+w', path]);
+      FileSystemEntity.typeSync(path, followLinks: false) ==
+              FileSystemEntityType.link
+          ? Link(path).deleteSync()
+          : Directory(path).deleteSync(recursive: true);
+    }
+
+    setUp(() {
+      removeTempCache();
+      records.clear();
+      LlamaLogger.instance.setLevel(LlamaLogLevel.warn);
+      LlamaLogger.instance.setHandler(records.add);
+    });
+
+    tearDown(() {
+      removeTempCache();
+      LlamaLogger.instance.setLevel(LlamaLogLevel.none);
+      LlamaLogger.instance.setHandler(null);
+    });
+
+    test('keeps the runtime default when its XNNPACK weight cache is '
+        'already next to the bundle', () async {
+      final models = await Directory('${tempDir.path}/models').create();
+      final bundle = File('${models.path}/model.litertlm');
+      await bundle.writeAsString('LITERTLM fake model');
+      final stat = bundle.statSync();
+      final seconds = stat.modified.millisecondsSinceEpoch ~/ 1000;
+      File(
+        '${bundle.absolute.path}_${seconds}_${stat.size}'
+        '$liteRtLmXnnpackCacheSuffix',
+      ).writeAsStringSync('cache');
+      if (!makeReadOnly(models)) {
+        markTestSkipped(
+          'This user writes a directory without write permission.',
+        );
+        return;
+      }
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(client.lastCacheDir, isNull);
+        expect(records, isEmpty);
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    test('gets the temp cache directory for a linked bundle', () async {
+      final models = await Directory('${tempDir.path}/models').create();
+      final extensionless = File('${models.path}/download');
+      await extensionless.writeAsString('LITERTLM fake model');
+      if (!makeReadOnly(models)) {
+        markTestSkipped(
+          'This user writes a directory without write permission.',
+        );
+        return;
+      }
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        linkParentDirectory: await Directory('${tempDir.path}/links').create(),
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(extensionless.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(client.lastModelPath, isNot(extensionless.path));
+        expect(client.lastCacheDir, tempCache());
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    test('keeps an explicit :nocache and warns about the cost', () async {
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(
+          device: ComputeDevice.cpu,
+          liteRtLmCacheDir: liteRtLmNoCacheDirectory,
+        );
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(client.lastCacheDir, ':nocache');
+        expect(records, hasLength(1));
+        expect(records.single.level, LlamaLogLevel.warn);
+        expect(records.single.message, contains('weight cache'));
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    Future<void> expectUncachedFallback(
+      Future<void> Function(Directory tempCacheDir) arrange,
+    ) async {
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      await arrange(Directory(tempCache()));
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(client.lastCacheDir, ':nocache');
+        expect(records.map((record) => record.message), [
+          contains('weight cache'),
+        ]);
+      } finally {
+        service.dispose();
+      }
+    }
+
+    test('creates the temp cache directory private to the user', () async {
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(FileStat.statSync(tempCache()).mode & 511, 448);
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    test('runs uncached when the temp cache directory is open to other '
+        'users', () async {
+      await expectUncachedFallback((dir) async {
+        dir.createSync();
+        Process.runSync('chmod', ['0777', dir.path]);
+      });
+    }, testOn: '!windows');
+
+    test('runs uncached when the temp cache directory is not '
+        'writable', () async {
+      await expectUncachedFallback((dir) async {
+        dir.createSync();
+        Process.runSync('chmod', ['0500', dir.path]);
+        if (!makeReadOnly(dir)) {
+          markTestSkipped('This user writes a directory without permission.');
+        }
+      });
+    }, testOn: '!windows');
+
+    test('runs uncached when the temp cache directory is a symlink', () async {
+      await expectUncachedFallback((dir) async {
+        final target = await Directory('${tempDir.path}/elsewhere').create();
+        Process.runSync('chmod', ['0700', target.path]);
+        await Link(dir.path).create(target.path);
+      });
+    }, testOn: '!windows');
+
+    test('prunes program caches in the temp cache directory', () async {
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final dir = Directory(tempCache())..createSync();
+      Process.runSync('chmod', ['0700', dir.path]);
+      final stale = File(
+        '${dir.path}/other.litertlm_1_2_mldrift_program_cache.bin',
+      )..writeAsBytesSync(List<int>.filled(64, 0));
+      final client = _FakeLiteRtLmRuntimeClient();
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(
+          device: ComputeDevice.cpu,
+          liteRtLmMaxProgramCacheBytes: 0,
+        );
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(client.lastCacheDir, tempCache());
+        expect(stale.existsSync(), isFalse);
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    test('leases the temp cache directory while the engine runs', () async {
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final client = _FakeLiteRtLmRuntimeClient();
+      List<String>? leasesAtInitialize;
+      client.onInitialize = () => leasesAtInitialize = [
+        for (final entry in Directory(tempCache()).listSync())
+          if (entry.uri.pathSegments.last.startsWith(liteRtLmCacheLeasePrefix))
+            entry.path,
+      ];
+      final service = LiteRtLmService(
+        clientFactory: () => client,
+        useTempCacheDir: false,
+      );
+      try {
+        const params = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, client, model, params);
+
+        expect(client.lastCacheDir, tempCache());
+        expect(leasesAtInitialize, isNotEmpty);
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+  });
 
   test('an unlinked bundle in a directory the process cannot write runs a '
       'speculative GPU engine uncached despite its text GPU caches', () async {
@@ -5044,8 +5304,90 @@ void main() {
         expect(nextClient, 2);
         expect(gpu.lastCacheDir, ':nocache');
         expect(cpu.lastBackend, 'cpu');
-        expect(cpu.lastCacheDir, isNull);
+        expect(
+          cpu.lastCacheDir,
+          '${suiteTemp().path}/${liteRtLmFallbackCacheDirectoryName()}',
+        );
         expectOneFallbackWarning(gpuError);
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    test('the CPU retry locks the temp cache directory it falls back '
+        'to', () async {
+      if (skipWithoutGpu()) return;
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final gpu = _FakeLiteRtLmRuntimeClient(
+        initializeError: LiteRtLmEngineCreateError('no gpu.'),
+      );
+      final cpu = _FakeLiteRtLmRuntimeClient();
+      final clients = [gpu, cpu];
+      var nextClient = 0;
+      final lockedPaths = <String>[];
+      final service = LiteRtLmService(
+        clientFactory: () => clients[nextClient++],
+        useTempCacheDir: false,
+        cacheCreationLocker: (path, {required throwIfCancelled}) async {
+          lockedPaths.add(path);
+          return null;
+        },
+      );
+      try {
+        const params = ModelParams(preferredBackend: GpuBackend.metal);
+        final model = await service.loadModel(bundle.path, params);
+        await startEngine(service, cpu, model, params);
+
+        expect(cpu.lastBackend, 'cpu');
+        expect(lockedPaths, [
+          liteRtLmCacheCreationLockPath(
+            '${suiteTemp().path}/${liteRtLmFallbackCacheDirectoryName()}',
+            'model.litertlm',
+          ),
+        ]);
+      } finally {
+        service.dispose();
+      }
+    }, testOn: '!windows');
+
+    test('a load cancelled while the CPU retry waits for the temp cache '
+        'lock surfaces the cancellation', () async {
+      if (skipWithoutGpu()) return;
+      final bundle = await readOnlyBundle();
+      if (bundle == null) return;
+      final gpu = _FakeLiteRtLmRuntimeClient(
+        initializeError: LiteRtLmEngineCreateError('no gpu.'),
+      );
+      final clients = [gpu, _FakeLiteRtLmRuntimeClient()];
+      var nextClient = 0;
+      late final LiteRtLmService service;
+      service = LiteRtLmService(
+        clientFactory: () => clients[nextClient++],
+        useTempCacheDir: false,
+        cacheCreationLocker: (path, {required throwIfCancelled}) async {
+          if (path.contains(liteRtLmFallbackCacheDirectoryName())) {
+            service.cancelGeneration();
+            throwIfCancelled();
+          }
+          return null;
+        },
+      );
+      try {
+        const params = ModelParams(preferredBackend: GpuBackend.metal);
+        final model = await service.loadModel(bundle.path, params);
+        service.createContext(model, params);
+
+        await expectLater(
+          service.tokenize(model, 'hi', true),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (e) => e.message,
+              'message',
+              contains('cancelled'),
+            ),
+          ),
+        );
       } finally {
         service.dispose();
       }
@@ -5647,12 +5989,17 @@ void main() {
             isA<LlamaException>().having(
               (error) => error.message,
               'message',
-              readOnly ? 'no engine.' : contains('no engine.'),
+              contains('no engine.'),
             ),
           ),
         );
         expect(created, 1);
-        expect(client.lastCacheDir, isNull);
+        expect(
+          client.lastCacheDir,
+          readOnly
+              ? '${suiteTemp().path}/${liteRtLmFallbackCacheDirectoryName()}'
+              : isNull,
+        );
       } finally {
         service.dispose();
       }
@@ -8075,7 +8422,7 @@ void main() {
         );
         expect(client.lastCacheDir, liteRtLmNoCacheDirectory);
         expect(workingDirectoryNames().difference(before), isEmpty);
-        expect(records, isEmpty);
+        expect(records.map((record) => record.level), [LlamaLogLevel.warn]);
       } finally {
         service.dispose();
       }

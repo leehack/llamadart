@@ -3,7 +3,9 @@
 /// cannot write loads and generates with `ModelParams.liteRtLmCacheDir` unset
 /// (https://github.com/leehack/llamadart/pull/975,
 /// https://github.com/leehack/llamadart/issues/976), the case of a model
-/// shipped in an iOS app bundle.
+/// shipped in an iOS app bundle. A CPU engine caches in the temp directory
+/// there (https://github.com/leehack/llamadart/issues/3014), a GPU engine runs
+/// uncached.
 ///
 /// It downloads and hash-checks the locked `chat-litert-*` validation model,
 /// hard-links it into directories it then sets to mode 555, and loads it
@@ -77,111 +79,117 @@ const _cases = [
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('a LiteRT-LM bundle in a read-only directory runs uncached', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: Text('Running LiteRT-LM read-only bundle E2E')),
-      ),
-    );
-    final support = await getApplicationSupportDirectory();
-    final model = File(await _prepareModel(await _loadProfile('cpu'), support));
-    final root = Directory(
-      p.join(support.path, 'litert_lm_read_only_bundle_e2e'),
-    );
-    _deleteTree(root);
-    addTearDown(() => _deleteTree(root));
+  testWidgets(
+    'a LiteRT-LM bundle in a read-only directory leaves it untouched',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: Text('Running LiteRT-LM read-only bundle E2E')),
+        ),
+      );
+      final support = await getApplicationSupportDirectory();
+      final model = File(
+        await _prepareModel(await _loadProfile('cpu'), support),
+      );
+      final root = Directory(
+        p.join(support.path, 'litert_lm_read_only_bundle_e2e'),
+      );
+      _deleteTree(root);
+      addTearDown(() => _deleteTree(root));
 
-    final fileName = p.basename(model.path);
-    final bundles = {
-      'unsuffixed': p.join(
-        root.path,
-        'unsuffixed',
-        p.basenameWithoutExtension(fileName),
-      ),
-      'litertlm': p.join(root.path, 'litertlm', fileName),
-    };
-    final placements = <String>{};
-    for (final bundle in bundles.values) {
-      final directory = Directory(p.dirname(bundle))
-        ..createSync(recursive: true);
-      placements.add(_place(model, bundle));
-      _chmod(directory, _readOnlyMode);
-    }
-    debugPrint(
-      '$_logTag config os=${Platform.operatingSystem} '
-      'service=${_noTempCache ? 'no_temp_cache' : 'public'} '
-      'placement=${placements.join('+')}',
-    );
-
-    final origin = model.parent;
-    final originBefore = _entryNames(origin);
-    final failures = <String>[];
-    for (final (:id, :backend) in _cases) {
-      final label = 'case=$id backend=$backend';
-      final bundle = bundles[id]!;
-      final directory = Directory(p.dirname(bundle));
-      void expectUntouched(String when) {
-        final writable = _canCreateFile(directory);
-        final mode = directory.statSync().mode & 0x1ff;
-        final entries = _entryNames(directory);
-        debugPrint(
-          '$_logTag dir $label when=$when writable=$writable '
-          'mode=0${mode.toRadixString(8)} entries=${jsonEncode(entries)}',
-        );
-        expect(
-          writable,
-          isFalse,
-          reason: '$label: the app can write the directory $when the load',
-        );
-        expect(
-          mode,
-          _readOnlyMode,
-          reason: '$label: directory mode $when the load',
-        );
-        expect(entries, [
-          p.basename(bundle),
-        ], reason: '$label: directory entries $when the load');
-      }
-
-      expectUntouched('before');
-      final profile = await _loadProfile(backend);
-      expect(profile.loadParams.liteRtLmCacheDir, isNull);
-      debugPrint('$_logTag started $label');
-      final watch = Stopwatch()..start();
-      String outcome;
-      try {
-        final reply = await _reply(bundle, profile).timeout(_caseTimeout);
-        debugPrint('$_logTag reply $label text=${jsonEncode(reply)}');
-        outcome = reply.isEmpty ? 'empty_reply' : 'ok';
-      } on LlamaException catch (error) {
-        debugPrint(
-          '$_logTag error $label type=${error.runtimeType} '
-          'message=${jsonEncode(error.message)}',
-        );
-        outcome = 'typed_error:${error.runtimeType}';
+      final fileName = p.basename(model.path);
+      final bundles = {
+        'unsuffixed': p.join(
+          root.path,
+          'unsuffixed',
+          p.basenameWithoutExtension(fileName),
+        ),
+        'litertlm': p.join(root.path, 'litertlm', fileName),
+      };
+      final placements = <String>{};
+      for (final bundle in bundles.values) {
+        final directory = Directory(p.dirname(bundle))
+          ..createSync(recursive: true);
+        placements.add(_place(model, bundle));
+        _chmod(directory, _readOnlyMode);
       }
       debugPrint(
-        '$_logTag $label outcome=$outcome ms=${watch.elapsedMilliseconds}',
+        '$_logTag config os=${Platform.operatingSystem} '
+        'service=${_noTempCache ? 'no_temp_cache' : 'public'} '
+        'placement=${placements.join('+')}',
       );
-      if (outcome != 'ok') {
-        failures.add('$label: $outcome');
+
+      final origin = model.parent;
+      final originBefore = _entryNames(origin);
+      final failures = <String>[];
+      for (final (:id, :backend) in _cases) {
+        final label = 'case=$id backend=$backend';
+        final bundle = bundles[id]!;
+        final directory = Directory(p.dirname(bundle));
+        void expectUntouched(String when) {
+          final writable = _canCreateFile(directory);
+          final mode = directory.statSync().mode & 0x1ff;
+          final entries = _entryNames(directory);
+          debugPrint(
+            '$_logTag dir $label when=$when writable=$writable '
+            'mode=0${mode.toRadixString(8)} entries=${jsonEncode(entries)}',
+          );
+          expect(
+            writable,
+            isFalse,
+            reason: '$label: the app can write the directory $when the load',
+          );
+          expect(
+            mode,
+            _readOnlyMode,
+            reason: '$label: directory mode $when the load',
+          );
+          expect(entries, [
+            p.basename(bundle),
+          ], reason: '$label: directory entries $when the load');
+        }
+
+        expectUntouched('before');
+        final profile = await _loadProfile(backend);
+        expect(profile.loadParams.liteRtLmCacheDir, isNull);
+        debugPrint('$_logTag started $label');
+        final watch = Stopwatch()..start();
+        String outcome;
+        try {
+          final reply = await _reply(bundle, profile).timeout(_caseTimeout);
+          debugPrint('$_logTag reply $label text=${jsonEncode(reply)}');
+          outcome = reply.isEmpty ? 'empty_reply' : 'ok';
+        } on LlamaException catch (error) {
+          debugPrint(
+            '$_logTag error $label type=${error.runtimeType} '
+            'message=${jsonEncode(error.message)}',
+          );
+          outcome = 'typed_error:${error.runtimeType}';
+        }
+        debugPrint(
+          '$_logTag $label outcome=$outcome ms=${watch.elapsedMilliseconds}',
+        );
+        if (outcome != 'ok') {
+          failures.add('$label: $outcome');
+        }
+        expectUntouched('after');
       }
-      expectUntouched('after');
-    }
-    final originAfter = _entryNames(origin);
-    debugPrint(
-      '$_logTag origin when=before entries=${jsonEncode(originBefore)}',
-    );
-    debugPrint('$_logTag origin when=after entries=${jsonEncode(originAfter)}');
-    expect(failures, isEmpty, reason: failures.join('\n'));
-    expect(
-      originAfter,
-      originBefore,
-      reason: 'entries beside the original model file',
-    );
-  }, timeout: const Timeout(Duration(minutes: 15)));
+      final originAfter = _entryNames(origin);
+      debugPrint(
+        '$_logTag origin when=before entries=${jsonEncode(originBefore)}',
+      );
+      debugPrint(
+        '$_logTag origin when=after entries=${jsonEncode(originAfter)}',
+      );
+      expect(failures, isEmpty, reason: failures.join('\n'));
+      expect(
+        originAfter,
+        originBefore,
+        reason: 'entries beside the original model file',
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 15)),
+  );
 }
 
 /// The cache default of iOS and Linux, for a host that has a temp cache

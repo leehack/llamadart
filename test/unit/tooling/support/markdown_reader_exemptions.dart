@@ -284,7 +284,7 @@ const Map<String, Exemption> suiteExemptions = {
         'Lists model links, leases, creation locks and NPU attempt markers it creates in temp directories.',
     evidence: {
       'test/unit/backends/litert_lm/litert_lm_service_test.dart':
-          'listSync @69b455ac',
+          'listSync @c06b0c3e',
     },
     gate: null,
   ),
