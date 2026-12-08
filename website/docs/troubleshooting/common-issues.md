@@ -275,6 +275,24 @@ The readiness probe and fallback rules are in
 
 See [Performance tuning](../guides/performance-tuning).
 
+### LiteRT-LM first generation waits while another process creates the same model
+
+llamadart serializes LiteRT-LM engine creation per model file and cache
+directory, because the runtime corrupts its caches when two engines write them
+at once. A first generation, tokenization or embedding therefore waits while
+another engine, in this app or another process, is creating the same model
+there; it logs one `info` record naming the model and directory, and
+`cancelGeneration()` ends the wait. A cold GPU create can take minutes, so the
+wait is as long as that create. Give concurrent processes different `cacheDir`s
+to avoid it.
+
+Before this lock, two processes cold-starting the same model together
+failed on Windows with `Could not map file ... Access is denied` (engine
+creation `UNKNOWN (2)`) and produced garbled text without an error on macOS.
+Update llamadart on every process sharing the directory; older builds do not
+take the lock. See
+[LiteRT-LM cache directory](../configuration/runtime-parameters#litert-lm-cache-directory).
+
 ## Disk usage keeps growing
 
 ### LiteRT-LM GPU program cache grows with every load
