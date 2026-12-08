@@ -277,8 +277,10 @@ not a `metadata_only` flag or a caller-provided inventory:
   next-patch section. Historical numbered bytes, structured runtime identities,
   frontmatter and already-prepared companion constraints remain unchanged.
   Current core snippets name the new patch. Mutable release prose
-  must be inactive Markdown with no MDX expressions/imports/exports or HTML
-  outside inert code examples. Executable `mdx-code-block` fences are rejected.
+  must be inactive Markdown with no MDX expressions/imports/exports.
+  Existing HTML regions outside code examples must stay byte-identical,
+  including attributes and element contents. Executable `mdx-code-block`
+  fences are rejected.
   Historical changelog tails are excluded from that syntax check only after
   proving byte equality. Narrative prose still needs independent review.
 - `website/docs/integrations/choosing-an-api.md` changes only the published
