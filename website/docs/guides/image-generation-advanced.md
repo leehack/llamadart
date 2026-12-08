@@ -296,11 +296,11 @@ if ((await engine.capabilities).supportsLoras) {
 The bounded recipe requires stable-diffusion-native `v0.4.0-2` (upstream
 `5dcfa79`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan GPU, and exactly
 an SD 1.x checkpoint with its embedded full VAE and no other component. At
-most eight adapters, each a plain LoRA (`lora_up`/`lora_down` or
-`lora_A`/`lora_B` tensors) in Safetensors or GGUF; LoHa, LoKr, DoRA, LoCon
-and full-difference adapters,
-other families, components, platforms and devices throw
-`LlamaUnsupportedException` when the model loads. Qualified on SD 1.5
+most eight plain LoRA adapters (`lora_up`/`lora_down` or `lora_A`/`lora_B`
+tensors) in Safetensors or GGUF, including plain convolutional LoCon. Loading
+LoHa, LoKr, DoRA, Tucker LoCon (`lora_mid`), or full-difference adapters throws
+`LlamaUnsupportedException`, as do unsupported families, components,
+platforms and devices. Qualified on SD 1.5
 `v1-5-pruned-emaonly` with `latent-consistency/lcm-lora-sdv1-5`.
 
 Adapters apply in the order of `ImageGenerationModel.loras`, whatever the

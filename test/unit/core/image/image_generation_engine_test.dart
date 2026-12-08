@@ -27,6 +27,7 @@ const _diffusersCanny = '/models/diffusers_canny.safetensors';
 const _lcm = '/models/lcm-lora.safetensors';
 const _style = '/models/style-lora.safetensors';
 const _loha = '/models/loha.safetensors';
+const _lokr = '/models/lokr.safetensors';
 const _sdxsFile = '/models/sdxs.gguf';
 const _dora = '/models/dora.safetensors';
 const _locon = '/models/locon.safetensors';
@@ -1532,11 +1533,15 @@ void main() {
           [ImageLoraAdapter(_local(_loha), id: 'loha')],
           isA<LlamaUnsupportedException>(),
         ),
+        'LoKr': (
+          [ImageLoraAdapter(_local(_lokr), id: 'lokr')],
+          isA<LlamaUnsupportedException>(),
+        ),
         'DoRA': (
           [ImageLoraAdapter(_local(_dora), id: 'dora')],
           isA<LlamaUnsupportedException>(),
         ),
-        'LoCon': (
+        'Tucker LoCon': (
           [ImageLoraAdapter(_local(_locon), id: 'locon')],
           isA<LlamaUnsupportedException>(),
         ),
@@ -1590,6 +1595,35 @@ void main() {
       );
       expect(driver.started, isEmpty);
     });
+
+    test(
+      'an extra CLIP-L component is refused before reading adapters',
+      () async {
+        final result = await load(
+          loraModel(components: [ImageModelComponent.auto(_local(_clipL))]),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+        ).then<Object>((engine) => engine, onError: (Object error) => error);
+
+        expect(
+          driver.started,
+          isEmpty,
+          reason: 'The native load must not start',
+        );
+        expect(
+          driver.readPaths.where((path) => path == _lcm || path == _style),
+          isEmpty,
+          reason: 'Adapter headers must not be read',
+        );
+        expect(
+          result,
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('no other component'),
+          ),
+        );
+      },
+    );
 
     test('unqualified LoRA loads refuse before the native load', () async {
       for (final kind in [
@@ -4842,6 +4876,7 @@ final class _FakeDriver
     _lcm: 128 << 20,
     _style: 64 << 20,
     _loha: 64 << 20,
+    _lokr: 64 << 20,
     _sdxsFile: 400 << 20,
     _dora: 64 << 20,
     _locon: 64 << 20,
@@ -4885,6 +4920,10 @@ final class _FakeDriver
     _loha: safetensorsHeader([
       ('lora_unet_mid_block_attentions_0_proj_in.hada_w1_a', [4, 320]),
       ('lora_unet_mid_block_attentions_0_proj_in.hada_w1_b', [320, 4]),
+    ]),
+    _lokr: safetensorsHeader([
+      ('lora_unet_mid_block_attentions_0_proj_in.lokr_w1', [4, 4]),
+      ('lora_unet_mid_block_attentions_0_proj_in.lokr_w2', [80, 80]),
     ]),
   };
   ImageGenerationMemoryBudget? budget;

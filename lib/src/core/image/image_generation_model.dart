@@ -150,10 +150,16 @@ class ImageGenerationModel {
   ///
   /// The supported recipe is an SD 1.x checkpoint with its embedded full VAE
   /// and no other component, on Linux x64 with `ComputeDevice.cpu` or a
-  /// Vulkan GPU, with plain LoRA adapters (`lora_up`/`lora_down` or
-  /// `lora_A`/`lora_B` tensors; not LoHa or LoKr), at most [maxLoras], with
-  /// unique ids and files. `ImageGenerationEngine.load` refuses anything
-  /// else with a `LlamaUnsupportedException` before the native load.
+  /// Vulkan GPU. Use at most [maxLoras] plain LoRA adapters with unique ids and
+  /// files. Plain adapters use `lora_up`/`lora_down` or `lora_A`/`lora_B`
+  /// tensors, including plain convolutional LoCon.
+  ///
+  /// `ImageGenerationEngine.load` throws `LlamaUnsupportedException` for
+  /// unsupported recipes or adapter kinds such as LoHa, LoKr, DoRA, Tucker
+  /// LoCon (`lora_mid`), and full-difference adapters. It throws
+  /// `LlamaImageGenerationException` for an invalid adapter count or id, or
+  /// a file listed more than once, and `LlamaModelException` for missing,
+  /// unreadable, or non-LoRA adapter files.
   final List<ImageLoraAdapter> loras;
 
   /// Creates a model from its main [source] and other [components]. Set
