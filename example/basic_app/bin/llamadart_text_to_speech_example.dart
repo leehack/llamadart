@@ -10,6 +10,7 @@ const Map<String, TextToSpeechAdapter> _adapters = {
   'soprano': SopranoTtsAdapter(),
   'chatterbox': ChatterboxTtsAdapter(),
   'pocket-tts': PocketTtsAdapter(),
+  'kokoro': KokoroTtsAdapter(),
 };
 
 Future<void> main(List<String> arguments) async {

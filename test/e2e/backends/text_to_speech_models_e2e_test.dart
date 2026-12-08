@@ -48,6 +48,13 @@ class _Spec {
   /// Whether the model streams PCM chunks while it generates.
   final bool streamsAudio;
 
+  /// Whether synthesis reports progress events before it completes.
+  final bool reportsProgress;
+
+  /// A voice that speaks the English test text when the last listed one
+  /// does not.
+  final String? alternateVoice;
+
   /// Text in another language and its code, spoken and transcribed back.
   final (String, String)? otherLanguage;
   final double temperature;
@@ -64,6 +71,8 @@ class _Spec {
     this.supportsSpeakerReference = false,
     this.sequences = 1,
     this.streamsAudio = false,
+    this.reportsProgress = true,
+    this.alternateVoice,
     this.otherLanguage,
     this.temperature = 0.8,
   });
@@ -121,6 +130,18 @@ const _specs = <_Spec>[
     listedVoices: 25,
     defaultIsFirstVoice: true,
     streamsAudio: true,
+  ),
+  _Spec(
+    name: 'Kokoro',
+    key: 'KOKORO',
+    adapter: KokoroTtsAdapter(),
+    sampleRateHz: 24000,
+    voices: ['af_heart', 'af_alloy', 'af_aoede'],
+    listedVoices: 54,
+    defaultIsFirstVoice: true,
+    supportsLanguage: true,
+    reportsProgress: false,
+    alternateVoice: 'bf_emma',
   ),
 ];
 
@@ -255,16 +276,17 @@ void main() {
             markTestSkipped('${spec.name} lists fewer than two voices.');
             return;
           }
+          final other = spec.alternateVoice ?? voices.last;
           final first = await tts.synthesizeOnce(request(voice: voices.first));
           final last = await tts.synthesizeOnce(
-            request(voice: voices.last.toUpperCase()),
+            request(voice: other.toUpperCase()),
           );
           expect(last.samples, isNot(orderedEquals(first.samples)));
           await _expectTranscript(
             recognizer,
             last,
             _text,
-            '${spec.key}-${voices.last}',
+            '${spec.key}-$other',
           );
         },
       );
@@ -390,6 +412,10 @@ void main() {
       test('a fixed seed repeats after a cancelled task', () async {
         final tts = engine();
         if (tts == null) return;
+        if (!spec.reportsProgress) {
+          markTestSkipped('${spec.name} reports no progress to cancel on.');
+          return;
+        }
         final first = await tts.synthesizeOnce(request());
         final cancelled = await tts.synthesize(request());
         await cancelled.events.firstWhere(

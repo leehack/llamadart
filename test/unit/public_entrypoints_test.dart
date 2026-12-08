@@ -115,6 +115,7 @@ const _appNames = <String>{
   'ImageReferenceEditingRecipe',
   'ImageVaeTiling',
   'TiledImageGenerationRequest',
+  'KokoroTtsAdapter',
   'KvCacheType',
   'Lfm3AudioTtsAdapter',
   'LiteRtLmActivationDataType',

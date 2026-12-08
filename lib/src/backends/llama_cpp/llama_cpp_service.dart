@@ -12815,6 +12815,7 @@ class LlamaCppService {
     3: BackendTextToSpeechModel.soprano,
     4: BackendTextToSpeechModel.chatterbox,
     5: BackendTextToSpeechModel.pocketTts,
+    6: BackendTextToSpeechModel.kokoro,
   };
 
   /// The `_ext` mask of model types this core drives and the runtime can
@@ -12837,7 +12838,7 @@ class LlamaCppService {
       return '$base This runtime drives Qwen3-TTS only: other models need '
           'the model-type opt-in (`llama_dart_tts_init_ext`) of '
           'llamadart-native v0.8.0 or later (Chatterbox and Pocket TTS: '
-          'v0.9.0).';
+          'v0.9.0; Kokoro: v1.1.1-2).';
     }
     final missing = [
       for (final MapEntry(key: type, value: model) in _backendTtsModels.entries)
@@ -12857,6 +12858,7 @@ class LlamaCppService {
     BackendTextToSpeechModel.soprano: 'v0.8.0',
     BackendTextToSpeechModel.chatterbox: 'v0.9.0',
     BackendTextToSpeechModel.pocketTts: 'v0.9.0',
+    BackendTextToSpeechModel.kokoro: 'v1.1.1-2',
   };
 
   static String _ttsModelName(BackendTextToSpeechModel model) =>
@@ -12866,6 +12868,7 @@ class LlamaCppService {
         BackendTextToSpeechModel.soprano => 'Soprano',
         BackendTextToSpeechModel.chatterbox => 'Chatterbox',
         BackendTextToSpeechModel.pocketTts => 'Pocket TTS',
+        BackendTextToSpeechModel.kokoro => 'Kokoro',
       };
 
   bool _modelHasTtsTemplate(int contextHandle) {

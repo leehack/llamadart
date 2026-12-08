@@ -233,3 +233,49 @@ class PocketTtsAdapter extends TextToSpeechAdapter {
   bool supportsModel(BackendTextToSpeechModel? model) =>
       model == BackendTextToSpeechModel.pocketTts;
 }
+
+/// Kokoro-82M on llama.cpp, with the model's audio projector.
+///
+/// It speaks English only through the model's `tts` chat template, which
+/// turns text into phonemes: [TextToSpeechRequest.language] is `en-us` (or
+/// `en`, which maps to it) or `en-gb`, and [TextToSpeechRequest.voice] is a
+/// voice of the projector (the ggml-org conversion lists 54, starting with
+/// `af_heart`, which a request without a voice uses). Voices of other
+/// languages take a phoneme string as the text with that voice and no
+/// language. Speaker references are unsupported, and the model has no
+/// sampling: [TextToSpeechRequest.topK], `topP`, `minP` and `temperature`
+/// are validated but unused, and `seed` only changes the vocoder noise.
+///
+/// Synthesis is not autoregressive: it reports no generated frames, and the
+/// audio is decoded only when it ends, so it cannot stream PCM. Output is
+/// 24 kHz mono PCM. Needs llamadart-native v1.1.1-2 or later.
+class KokoroTtsAdapter extends TextToSpeechAdapter {
+  static const Set<String> _languageCodes = <String>{'en-us', 'en-gb'};
+
+  /// Creates the Kokoro adapter.
+  const KokoroTtsAdapter();
+
+  @override
+  String get name => 'Kokoro';
+
+  @override
+  Set<String> get supportedLanguages => _languageCodes;
+
+  @override
+  bool supportsModel(BackendTextToSpeechModel? model) =>
+      model == BackendTextToSpeechModel.kokoro;
+
+  @override
+  String normalizeLanguage(String language) {
+    final normalized = language.toLowerCase().replaceAll('_', '-');
+    final code = normalized == 'en' ? 'en-us' : normalized;
+    if (!_languageCodes.contains(code)) {
+      throw LlamaTextToSpeechException(
+        'Unsupported Kokoro language `$language`. Use one of: '
+        '${_languageCodes.join(', ')}. For another language, pass a phoneme '
+        'string as the text with that language\'s voice and no language.',
+      );
+    }
+    return code;
+  }
+}

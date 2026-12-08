@@ -86,6 +86,45 @@ void main() {
     expect(pocket.supportedLanguages, isEmpty);
   });
 
+  group('KokoroTtsAdapter', () {
+    const adapter = KokoroTtsAdapter();
+
+    test('drives the Kokoro model only', () {
+      expect(adapter.name, 'Kokoro');
+      for (final model in BackendTextToSpeechModel.values) {
+        expect(
+          adapter.supportsModel(model),
+          model == BackendTextToSpeechModel.kokoro,
+        );
+      }
+      expect(adapter.supportsModel(null), isFalse);
+      expect(adapter.supportedLanguages, {'en-us', 'en-gb'});
+    });
+
+    test('normalizes English variants', () {
+      expect(adapter.normalizeLanguage('EN_GB'), 'en-gb');
+      expect(adapter.normalizeLanguage('en'), 'en-us');
+      expect(adapter.normalizeLanguage('en-US'), 'en-us');
+    });
+
+    test('rejects other languages and points to phonemes', () {
+      expect(
+        () => adapter.normalizeLanguage('es'),
+        throwsA(
+          isA<LlamaTextToSpeechException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('Unsupported Kokoro language `es`'),
+              contains('en-us, en-gb'),
+              contains('phoneme string'),
+            ),
+          ),
+        ),
+      );
+    });
+  });
+
   test('a minimal adapter lowercases languages and lists none', () {
     const adapter = _MinimalAdapter();
 

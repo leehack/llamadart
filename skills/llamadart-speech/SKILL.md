@@ -4,7 +4,7 @@ description: >-
   Use when adding speech to a llamadart app: transcribing audio files with
   Qwen3-ASR through SpeechToTextEngine, streaming live PCM with native
   llama.cpp or LiteRT-LM, synthesizing speech with Qwen3-TTS, LFM3-Audio, Soprano,
-  Chatterbox or Pocket TTS through TextToSpeechEngine, selecting predefined voices, saving WAV output, handling LlamaAudioFormatException or
+  Chatterbox, Pocket TTS or Kokoro through TextToSpeechEngine, selecting predefined voices, saving WAV output, handling LlamaAudioFormatException or
   LlamaSpeechTranscriptTruncatedException, or checking speech support on
   native and Web runtimes.
 ---
@@ -136,8 +136,14 @@ description: >-
     English pack, first is the default); no language; speaker reference only
     with a voice-encoder projector; request sampling validated but unused.
     24 kHz.
+  - Kokoro: `KokoroTtsAdapter`; English only: `language` is `en-us` (or
+    `en`) or `en-gb`, anything else throws `LlamaTextToSpeechException`; 54
+    voices, `af_heart` default, and only the `a*` and `b*` voices take plain
+    English text (another language takes a phoneme string as `text` with that
+    language's voice and no `language`); no speaker reference; no sampling
+    (validated but unused); cannot stream PCM. 24 kHz.
   - All but Qwen3-TTS are native llama.cpp only. LFM3-Audio and Soprano need
-    llamadart-native v0.8.0 or later, Chatterbox and Pocket TTS v0.9.0. On an
+    llamadart-native v0.8.0 or later, Chatterbox and Pocket TTS v0.9.0, Kokoro v1.1.1-2. On an
     older runtime (or Apple companion lock) `load` throws
     `LlamaUnsupportedException` naming the release before loading any file.
     Web drives Qwen3-TTS only.
@@ -223,7 +229,7 @@ description: >-
   engine share a lease. Do not start chat generation on an attached engine
   until `task.done` completes. A LiteRT-LM recognizer allows one task per instance.
 - TTS returns one complete buffer of interleaved float32 PCM (24 kHz mono for
-  Qwen3-TTS, LFM3-Audio, Chatterbox and Pocket TTS, 32 kHz for Soprano; read
+  Qwen3-TTS, LFM3-Audio, Chatterbox, Pocket TTS and Kokoro, 32 kHz for Soprano; read
   `result.sampleRateHz` and `channelCount` rather than hard-coding).
   - `TextToSpeechProgressEvent` (`phase`, `promptTokensRemaining`,
     `framesGenerated`) is for status UI only.
@@ -233,7 +239,7 @@ description: >-
     to `result.samples`. Use each chunk's `sampleRateHz` and `channelCount`
     for playback. Check `capabilities.supportsIncrementalAudio` first:
     `synthesize` throws `LlamaUnsupportedException` without it (Soprano,
-    Chatterbox, Web, native runtimes before llamadart-native `v1.0.0-1`, or
+    Chatterbox, Kokoro, Web, native runtimes before llamadart-native `v1.0.0-1`, or
     backends without a positive sample rate and channel count; see
     `incrementalAudioUnsupportedReason`). Qwen3-TTS chunks are about 5.76 s
     apart. Match events with `is`, not an exhaustive `switch`. No output

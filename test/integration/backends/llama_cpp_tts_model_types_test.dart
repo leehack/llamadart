@@ -30,6 +30,7 @@ const _lfm3 = 2;
 const _soprano = 3;
 const _chatterbox = 4;
 const _pocketTts = 5;
+const _kokoro = 6;
 const _voiceCapability = 4;
 const _languageCapability = 1;
 const _streamingCapability = 8;
@@ -172,6 +173,59 @@ void main() {
       final pocket = h.capabilities();
       expect(pocket.isSupported, isTrue);
       expect(pocket.model, BackendTextToSpeechModel.pocketTts);
+    });
+
+    test('accepts Kokoro with its language and voices', () {
+      h.runtimeTypes = 0xfe;
+      h.reportedType = _kokoro;
+      h.reportedCapabilities = _languageCapability | _voiceCapability;
+      h.voices = ['af_heart', 'bf_emma'];
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+      expect(capabilities.model, BackendTextToSpeechModel.kokoro);
+      expect(capabilities.supportsLanguage, isTrue);
+      expect(capabilities.supportsVoice, isTrue);
+      expect(capabilities.voices, ['af_heart', 'bf_emma']);
+      expect(h.acceptedMasks.toSet(), {0x7e});
+      expect(capabilities.supportsIncrementalAudio, isFalse);
+      expect(
+        capabilities.incrementalAudioUnsupportedReason,
+        contains('Kokoro decodes its audio only when synthesis ends'),
+      );
+    });
+
+    test('accepts Kokoro when the runtime reports a higher unknown bit', () {
+      h.runtimeTypes = 0x1fe;
+      h.reportedType = _kokoro;
+
+      expect(h.capabilities().isSupported, isTrue);
+      expect(h.acceptedMasks.toSet(), {0x7e});
+    });
+
+    test('refuses Kokoro on a runtime without its model type', () {
+      h.runtimeTypes = 0x3e;
+      h.reportedType = 0;
+      h.infoStatus =
+          llama_dart_tts_status.LLAMA_DART_TTS_STATUS_UNSUPPORTED.value;
+
+      final capabilities = h.capabilities();
+
+      expect(capabilities.isSupported, isFalse);
+      expect(
+        capabilities.reason,
+        contains('Kokoro (llamadart-native v1.1.1-2)'),
+      );
+      expect(
+        h.service.textToSpeechModelUnsupportedReason(
+          BackendTextToSpeechModel.kokoro,
+        ),
+        allOf(
+          contains('cannot drive Kokoro speech output'),
+          contains('llamadart-native v1.1.1-2'),
+        ),
+      );
     });
 
     test('tells which models it drives without a loaded model', () {

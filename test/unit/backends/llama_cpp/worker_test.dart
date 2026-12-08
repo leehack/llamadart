@@ -867,9 +867,14 @@ void main() {
           'Soprano is not driven here.',
         );
         expect(await probe(BackendTextToSpeechModel.qwen3Tts), isNull);
+        expect(
+          await probe(BackendTextToSpeechModel.kokoro),
+          'Soprano is not driven here.',
+        );
         expect(service.probedModels, <BackendTextToSpeechModel>[
           BackendTextToSpeechModel.soprano,
           BackendTextToSpeechModel.qwen3Tts,
+          BackendTextToSpeechModel.kokoro,
         ]);
       } finally {
         await responses.cancel();
