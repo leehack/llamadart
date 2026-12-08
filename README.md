@@ -162,6 +162,10 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 - **Tuning:** [Runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters),
   [Performance tuning](https://llamadart.leehack.com/docs/guides/performance-tuning),
   [Observability](https://llamadart.leehack.com/docs/guides/observability).
+- **VRAM estimate:** live badge for a sample local model (Qwen3 8B, default Q4_K_M, 8K):
+
+  [![VRAM](https://quantized.uk/api/badge.svg?model=qwen3-8b)](https://quantized.uk/quant-hub/qwen3-8b/)
+
 - **Help:** [Troubleshooting](https://llamadart.leehack.com/docs/troubleshooting/common-issues),
   [Known platform issues](https://llamadart.leehack.com/docs/platforms/known-platform-issues),
   [Upgrade checklist](https://llamadart.leehack.com/docs/migration/upgrade-checklist).
