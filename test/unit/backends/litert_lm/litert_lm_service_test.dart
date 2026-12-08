@@ -7457,9 +7457,10 @@ void main() {
     Future<void> createEngine(
       LiteRtLmService service,
       _FakeLiteRtLmRuntimeClient client,
-      ModelParams params,
-    ) async {
-      final model = await service.loadModel(modelFile.path, params);
+      ModelParams params, {
+      File? file,
+    }) async {
+      final model = await service.loadModel((file ?? modelFile).path, params);
       final context = service.createContext(model, params);
       final chunks = service
           .generate(context, 'hello', const GenerationParams(maxTokens: 1))
@@ -7666,9 +7667,13 @@ void main() {
       expect(leaseFiles(cacheDir), isEmpty);
     });
 
-    test('pruning keeps the program caches of a model another engine is '
-        'using, until that engine is disposed', () async {
+    test('pruning keeps a cache leased under a differently cased model '
+        'name until the engine is disposed', () async {
       final cacheDir = Directory('${tempDir.path}/cache')..createSync();
+      final alias = File('${tempDir.path}/MODEL.litertlm');
+      if (!alias.existsSync()) {
+        modelFile.copySync(alias.path);
+      }
       final params = ModelParams(
         liteRtLmBackend: LiteRtLmBackendPreference.cpu,
         liteRtLmCacheDir: cacheDir.path,
@@ -7681,7 +7686,7 @@ void main() {
       final thirdClient = _FakeLiteRtLmRuntimeClient();
       final third = LiteRtLmService(clientFactory: () => thirdClient);
       try {
-        await createEngine(first, firstClient, params);
+        await createEngine(first, firstClient, params, file: alias);
         final inUse = writeCache(
           cacheDir,
           'model.litertlm_1_2_mldrift_program_cache.bin',

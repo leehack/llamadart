@@ -22,6 +22,8 @@ const String liteRtLmCacheLeasePrefix = '.llamadart_litert_lm_lease_';
 /// file in a cache directory.
 const String liteRtLmCacheCreationLockPrefix = '.llamadart_litert_lm_create_';
 
+String _foldCacheName(String name) => name.toLowerCase();
+
 /// Path of the creation lock for the runtime caches of [modelName] in
 /// [directory].
 ///
@@ -33,7 +35,7 @@ const String liteRtLmCacheCreationLockPrefix = '.llamadart_litert_lm_create_';
 /// spellings that differ only in letter case reach the same cache files.
 String liteRtLmCacheCreationLockPath(String directory, String modelName) {
   final key = sha256
-      .convert(utf8.encode(modelName.toLowerCase()))
+      .convert(utf8.encode(_foldCacheName(modelName)))
       .toString()
       .substring(0, 32);
   return p.join(directory, '$liteRtLmCacheCreationLockPrefix$key.lock');
@@ -132,10 +134,11 @@ void _deleteQuietly(File file) {
 /// Only regular files directly inside [directory] whose name ends with
 /// [liteRtLmProgramCacheSuffix] are considered; links are skipped. Files of a
 /// model with a [LiteRtLmCacheLease] in [directory], other than [ownLease],
-/// are neither deleted nor counted. Files larger than [maxBytes] on their own
-/// are deleted first, then the least recently modified ones until the rest
-/// fit. Leases of processes that ended are removed, as are lease files they
-/// left behind for more than an hour.
+/// are neither deleted nor counted. Lease matching compares lowercased names,
+/// using the same rule as [liteRtLmCacheCreationLockPath]. Files larger than
+/// [maxBytes] on their own are deleted first, then the least recently modified
+/// ones until the rest fit. Leases of processes that ended are removed, as are
+/// lease files they left behind for more than an hour.
 ///
 /// Each deletion is reported through [onDeleted] with the file path and its
 /// size in bytes. File system errors are reported through [onError] and never
@@ -182,7 +185,7 @@ void pruneLiteRtLmProgramCaches(
         continue;
       }
       try {
-        leasedModels.add(entry.readAsStringSync());
+        leasedModels.add(_foldCacheName(entry.readAsStringSync()));
       } on PathNotFoundException {
         // Released after the listing.
       } on FileSystemException catch (error) {
@@ -197,7 +200,7 @@ void pruneLiteRtLmProgramCaches(
       if (stat.type != FileSystemEntityType.file) continue;
       caches.add((
         file: entry,
-        name: name,
+        name: _foldCacheName(name),
         size: stat.size,
         modified: stat.modified,
       ));

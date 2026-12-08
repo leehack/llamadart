@@ -311,6 +311,20 @@ void main() {
       expect(other.existsSync(), isTrue);
     });
 
+    test('protect caches with a 0.26.1 lease', () {
+      final name = '.llamadart_litert_lm_lease_${pid}_0123456789abcdef';
+      final lock = write('$name.lock', 0).openSync(mode: FileMode.writeOnly);
+      addTearDown(lock.closeSync);
+      lock.lockSync(FileLock.exclusive);
+      final lease = write(name, 0)..writeAsStringSync('model.litertlm');
+      final cache = write('MODEL.litertlm_1_2_mldrift_program_cache.bin', 50);
+
+      pruneLiteRtLmProgramCaches(tempDir.path, 0);
+
+      expect(cache.existsSync(), isTrue);
+      expect(lease.readAsStringSync(), 'model.litertlm');
+    });
+
     test('do not protect the caches of the pruning engine', () {
       final lease = LiteRtLmCacheLease.acquire(tempDir.path, model);
       addTearDown(lease.release);

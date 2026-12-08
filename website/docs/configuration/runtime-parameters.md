@@ -446,13 +446,16 @@ delete each other's program caches. While a native engine is alive, llamadart
 keeps two `.llamadart_litert_lm_lease_*` files in its cache directory naming
 the model file, and holds a file lock on one of them. Pruning keeps, and does
 not count toward the cap, the program caches named after a model with a lease,
-including the vision encoder's. A lease of another process counts while that
-process holds its lock, so a process that ends releases it, and a later prune
-deletes its files. A lease of the same process counts until its engine is
-disposed, or until the process exits when the engine's worker was stopped
-without disposing it. An engine prunes the caches of its own model, since it
-disposes its previous native engine first, but while two engines use the same
-model file with one directory neither deletes that model's program caches.
+including the vision encoder's. Pruning compares lowercased names, using the
+same rule as the creation lock. On a case-sensitive filesystem, this can also
+protect caches of distinct models whose names differ only in letter case.
+A lease of another process counts while that process holds its lock. When the
+process ends, a later prune deletes its lease files. A lease of the same process
+counts until its engine is disposed, or until the process exits when the
+engine's worker was stopped without disposing it. An engine prunes the caches
+of its own model, since it disposes its previous native engine first, but while
+two engines use the same model file with one directory neither deletes that
+model's program caches.
 The native engine, and so its lease, starts at the first generation or
 tokenization after `loadModel`, not at `loadModel` itself. Until then another
 engine pruning the same directory may delete that model's program caches,
