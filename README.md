@@ -171,13 +171,13 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 | Runtime | Pin |
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.1.1-2` |
-| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.1-3` |
+| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.20.1-4` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.98` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.20.0` |
 
 The LiteRT-LM pin is published native
-[v0.20.1-3](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.1-3)
-(owner `7fd9aee1` / upstream `e88157cd`).
+[v0.20.1-4](https://github.com/leehack/litert-lm-native/releases/tag/v0.20.1-4)
+(owner `40bb85f7` / upstream `e88157cd`).
 
 Build-hook overrides must always name an explicit tag; `latest` is limited to
 maintainer synchronization and header/binding regeneration. A tag is a stable

@@ -214,22 +214,22 @@ void main() {
     requireS24LiteRtBinding(qualified);
   });
   test('the core default runtime binds its own published artifact', () {
-    expect(liteRtLmReleaseTag, 'v0.20.1-3');
+    expect(liteRtLmReleaseTag, 'v0.20.1-4');
     expect(s24LiteRtRuntimeTags, contains(liteRtLmReleaseTag));
     final pinned = binding(liteRtLmReleaseTag);
     expect(
       pinned['runtime_archive_sha256'],
-      '384ff36ffdff9946c883c5a91fd2a6dce6883b4e4c1de1584a32455dab3106e3',
+      'f81cf1a61130d143dce9229af87200a7741c13cc3413143a6c2ab2fbb6f71a2e',
     );
     expect(
       (pinned['owner_libraries'] as Map)['libLiteRtLm.so']['sha256'],
-      '79a0500380e9f8539231f08e05ca8bf9dd3894d4b950327ad587acb8d85d180b',
+      'ae7b31edc8efb0512f80262ca4c9d105e66366e68faa7c00db89e3839190e467',
     );
     requireS24LiteRtBinding(pinned);
   });
   test('the admitted core default matches the archived owner manifest', () {
     final manifestFile = File(
-      '../../test/fixtures/native/litert_lm_v0_20_1_3_manifest.json',
+      '../../test/fixtures/native/litert_lm_v0_20_1_4_manifest.json',
     );
     final manifest =
         jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;

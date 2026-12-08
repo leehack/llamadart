@@ -11,7 +11,7 @@
       "fileName": "libGemmaModelConstraintProvider.so",
       "path": "bin/android/arm64/libGemmaModelConstraintProvider.so",
       "platform": "android",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "c7c7188b831ae75fcc7ec6fe613118365b311995805423a4ca265372f07f4783",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -23,9 +23,9 @@
       "fileName": "libLiteRtLm.so",
       "path": "bin/android/arm64/libLiteRtLm.so",
       "platform": "android",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "79a0500380e9f8539231f08e05ca8bf9dd3894d4b950327ad587acb8d85d180b",
+      "sha256": "ae7b31edc8efb0512f80262ca4c9d105e66366e68faa7c00db89e3839190e467",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -37,7 +37,7 @@
       "fileName": "libwebgpu_dawn.so",
       "path": "bin/android/arm64/libwebgpu_dawn.so",
       "platform": "android",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -49,7 +49,7 @@
       "fileName": "libGemmaModelConstraintProvider.so",
       "path": "bin/android/x64/libGemmaModelConstraintProvider.so",
       "platform": "android",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "bf6ba9677729631005c921abdd75bb95396b3549814a1b5c3bdf74b5f6ae3a7d",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -61,9 +61,9 @@
       "fileName": "libLiteRtLm.so",
       "path": "bin/android/x64/libLiteRtLm.so",
       "platform": "android",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "db384a7fb0d86b5dc794a9ed94847f0c83e54a116063b9c06ad000093c84ae7d",
+      "sha256": "4edc7d0b8d015aa46fe5172561c7cd908db91f1ce28fb1dcaaf15be334a2eed4",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -75,7 +75,7 @@
       "fileName": "libwebgpu_dawn.so",
       "path": "bin/android/x64/libwebgpu_dawn.so",
       "platform": "android",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "fcfb9a0b902f7dd3f81f01295f381c10b22a2d5774f95ee0db813f284a0ab087",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -87,7 +87,7 @@
       "fileName": "CLiteRTLM",
       "path": "bin/ios/arm64/CLiteRTLM.framework/CLiteRTLM",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "6350484ce91fb1ab8d68ea78b90e806eac92274f06173deb15764df321403af6",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -99,7 +99,7 @@
       "fileName": "Info.plist",
       "path": "bin/ios/arm64/CLiteRTLM.framework/Info.plist",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "5873179cbb12c31c333fcbbac89d0f15c93e9befff03a32167f597e97d2fc5ae",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -111,7 +111,7 @@
       "fileName": "Info.plist",
       "path": "bin/ios/arm64/LiteRtLm.framework/Info.plist",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "c37c410a689a5450505826a0ad324404a5974166489c7727b98fbbdc71fc900a",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -123,9 +123,9 @@
       "fileName": "LiteRtLm",
       "path": "bin/ios/arm64/LiteRtLm.framework/LiteRtLm",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "7e75643794215463aaced19a9969f657a3f7a38d99b38835aa4db58ee4a5ce2f",
+      "sha256": "0068e870d917855edcb70409f0944f303f452f34c178dcbfd178379f33045b66",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -135,9 +135,9 @@
       "fileName": "libLiteRtLm.dylib",
       "path": "bin/ios/arm64/libLiteRtLm.dylib",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "4b47382c421dc346cd384d4129db58eec43e69262095d88425a449217f79188c",
+      "sha256": "248555410553adabd2d08c227eedbf1c6171f43162d1021abb9e800f587d4b2e",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -147,7 +147,7 @@
       "fileName": "CLiteRTLM",
       "path": "bin/ios/arm64-sim/CLiteRTLM.framework/CLiteRTLM",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "3206ca22c03d8ca9334ef1058e5e8e719564d2145ddff15c29ad7a409ed27a45",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -159,7 +159,7 @@
       "fileName": "Info.plist",
       "path": "bin/ios/arm64-sim/CLiteRTLM.framework/Info.plist",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "154d84161580ebee24030cb901d816f43edecee78b829feb942c98a7eb39b584",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -171,7 +171,7 @@
       "fileName": "Info.plist",
       "path": "bin/ios/arm64-sim/LiteRtLm.framework/Info.plist",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "025b44d8381f1346b86c57dadb6b9a1db39192c815e890ab8e04b39058135567",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -183,9 +183,9 @@
       "fileName": "LiteRtLm",
       "path": "bin/ios/arm64-sim/LiteRtLm.framework/LiteRtLm",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "6282d7e993606ea89411b4429f204c052efa31d47c6107828a28daf51e49ac00",
+      "sha256": "5857b27d19254f4b13be19f9562c8f9be0c3635782e5f87373f1c684918ec2cd",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -195,9 +195,9 @@
       "fileName": "libLiteRtLm.dylib",
       "path": "bin/ios/arm64-sim/libLiteRtLm.dylib",
       "platform": "ios",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "014393711b1337a4a0a686743333d5836251de0e8bba621c9d556f27bf3dd163",
+      "sha256": "6a62d5ea380471ba5eceb619a4add5c5dc5be5129c9524a729070b474afbaa0d",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -207,7 +207,7 @@
       "fileName": "libGemmaModelConstraintProvider.so",
       "path": "bin/linux/arm64/libGemmaModelConstraintProvider.so",
       "platform": "linux",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "37c5e71bd7012a65005d483a165c034975763758e0d27d97d926d8557c079e94",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -219,9 +219,9 @@
       "fileName": "libLiteRtLm.so",
       "path": "bin/linux/arm64/libLiteRtLm.so",
       "platform": "linux",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "65bb2ddf77d04fa098652dd68a044662efa283b69fb0c3da925993473585d6e8",
+      "sha256": "056f8c556dbd90c8a9faaec481ff62e594f51a4b1569fc9eeddb69e380ae10cb",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -233,7 +233,7 @@
       "fileName": "libwebgpu_dawn.so",
       "path": "bin/linux/arm64/libwebgpu_dawn.so",
       "platform": "linux",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "94d28a81d315c95c801c3af5ca9492d6156cd86beac602adf3a40d273ad1da2b",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -245,7 +245,7 @@
       "fileName": "libGemmaModelConstraintProvider.so",
       "path": "bin/linux/x64/libGemmaModelConstraintProvider.so",
       "platform": "linux",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "00718621486f3e498c8c6ef00d81236f51da7513f9279f3a02cd841624ea88fb",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -257,9 +257,9 @@
       "fileName": "libLiteRtLm.so",
       "path": "bin/linux/x64/libLiteRtLm.so",
       "platform": "linux",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "c65dce75bcd421d4520dd28763b039a2cc90b655d6d9ac3d846f4a7f80f90bcd",
+      "sha256": "1c577758497a2083add7eb407430337cb88d3075451870af849b11992ded64e0",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -271,7 +271,7 @@
       "fileName": "libwebgpu_dawn.so",
       "path": "bin/linux/x64/libwebgpu_dawn.so",
       "platform": "linux",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "5a580dad39418377e75a79e01501ca001611223c1b2f4f844ae6a16c372db0cc",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -283,7 +283,7 @@
       "fileName": "libCLiteRTLM_mac.dylib",
       "path": "bin/macos/arm64/libCLiteRTLM_mac.dylib",
       "platform": "macos",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "8fde094d7a7f4eac06c5602e61b8f5587beabf0278f98f59348030226c281052",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -295,7 +295,7 @@
       "fileName": "libGemmaModelConstraintProvider.dylib",
       "path": "bin/macos/arm64/libGemmaModelConstraintProvider.dylib",
       "platform": "macos",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "f98767361b14bb4ad12866b32d62611875134c8f2de7e64d071df5f4510fe64a",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -307,9 +307,9 @@
       "fileName": "libLiteRtLm.dylib",
       "path": "bin/macos/arm64/libLiteRtLm.dylib",
       "platform": "macos",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "3a3b012c66e70f925d92d365acc626f18aab10539b7b6899e133c991a5dee32f",
+      "sha256": "a8150483f0871b40ab52efaf56104cd4b73a6f52baa970cb556cb3ad0211f9f0",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -321,7 +321,7 @@
       "fileName": "libwebgpu_dawn.dylib",
       "path": "bin/macos/arm64/libwebgpu_dawn.dylib",
       "platform": "macos",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "b8d1fe558c84f31b596e67d030abf3d05dd0fa03e608cb50ed4797661b3b56ea",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -333,9 +333,9 @@
       "fileName": "LiteRtLm.dll",
       "path": "bin/windows/x64/LiteRtLm.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
-      "sha256": "459c29a210cb6afa83e578fe17f4a71fbba3e80862471f2607511cdef51babb6",
+      "sha256": "e0a6278cd3efd2e57dd16ce95f91f81a9cb58ded50113ebf1789e63e331a06c0",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -345,7 +345,7 @@
       "fileName": "dxcompiler.dll",
       "path": "bin/windows/x64/dxcompiler.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -357,7 +357,7 @@
       "fileName": "dxil.dll",
       "path": "bin/windows/x64/dxil.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -369,7 +369,7 @@
       "fileName": "libGemmaModelConstraintProvider.dll",
       "path": "bin/windows/x64/libGemmaModelConstraintProvider.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "49ca48d969ffcde4b56e0ef7a604d9cc5c7ad37a599f00dc81f093a687796d52",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -381,7 +381,7 @@
       "fileName": "libGemmaModelConstraintProvider.lib",
       "path": "bin/windows/x64/libGemmaModelConstraintProvider.lib",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "29c5ec68c097726a659d15cfff10d3344348f6d2094e2335c69b94bd9dcab786",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -393,7 +393,7 @@
       "fileName": "msvcp140.dll",
       "path": "bin/windows/x64/msvcp140.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "59d325227321d52b9a523ea401ce6787a5d59f78229a0ff3a6f124e5d3445685",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -405,7 +405,7 @@
       "fileName": "vcruntime140.dll",
       "path": "bin/windows/x64/vcruntime140.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -417,7 +417,7 @@
       "fileName": "vcruntime140_1.dll",
       "path": "bin/windows/x64/vcruntime140_1.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -429,7 +429,7 @@
       "fileName": "vcruntime140_threads.dll",
       "path": "bin/windows/x64/vcruntime140_threads.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "44a0a0b925242699f2b31bf40a43b54ab3513584dfe7869521d1983e40ea1f06",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -443,7 +443,7 @@
       "fileName": "webgpu_dawn.dll",
       "path": "bin/windows/x64/webgpu_dawn.dll",
       "platform": "windows",
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "native",
       "sha256": "8b694074db202ecc19a68a7e683f3d296b6ccdc75130fb42d6e2b03f6588070f",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -455,7 +455,7 @@
       "fileName": "CLiteRTLM.xcframework.zip",
       "path": "dist/official/v0.20.1/CLiteRTLM.xcframework.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
       "sha256": "f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -467,7 +467,7 @@
       "fileName": "CLiteRTLM_mac.xcframework.zip",
       "path": "dist/official/v0.20.1/CLiteRTLM_mac.xcframework.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
       "sha256": "218b155de9ec297c208033d53644250f535daba7f2338e7830eac4f7c8315095",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -479,7 +479,7 @@
       "fileName": "litert_lm_c_api-1.1.0.zip",
       "path": "dist/official/v0.20.1/litert_lm_c_api-1.1.0.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
       "sha256": "0868ebc7862bd75dba0199458b03f6cf8daeffb64024ecaef29c763ab1a5157d",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -491,7 +491,7 @@
       "fileName": "litert_lm_macos_arm64.tar.gz",
       "path": "dist/official/v0.20.1/litert_lm_macos_arm64.tar.gz",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
       "sha256": "89ac19ebb747cfc17f3de8ead4a6063003be71ff8e4e63df72f8ab0aa4c5cd33",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
@@ -500,48 +500,48 @@
     {
       "accelerators": [],
       "arch": null,
-      "fileName": "litert-lm-native-apple-CLiteRTLM-xcframework-v0.20.1-3.zip",
-      "path": "dist/spm/v0.20.1-3/litert-lm-native-apple-CLiteRTLM-xcframework-v0.20.1-3.zip",
+      "fileName": "litert-lm-native-apple-CLiteRTLM-xcframework-v0.20.1-4.zip",
+      "path": "dist/spm/v0.20.1-4/litert-lm-native-apple-CLiteRTLM-xcframework-v0.20.1-4.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
-      "sha256": "a6a0c7a2e1609ca37eebc8661510a5f4cd20eede444f181e846d48fbf16fbca2",
+      "sha256": "b18c1bdb13450b15e8c0bbc9e4f35760736cbf4a6453a84357b9564f3502fa90",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
     {
       "accelerators": [],
       "arch": null,
-      "fileName": "litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.20.1-3.zip",
-      "path": "dist/spm/v0.20.1-3/litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.20.1-3.zip",
+      "fileName": "litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.20.1-4.zip",
+      "path": "dist/spm/v0.20.1-4/litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.20.1-4.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
-      "sha256": "57d3476112f3439b61a2c88b140ac85b21830d6d42d89b9b17b3c084d7f7d124",
+      "sha256": "f6909edffcfd5e81725dff20cfb147fecc6ff10ea066b52fb7150089b44a592d",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
     {
       "accelerators": [],
       "arch": null,
-      "fileName": "litert-lm-native-apple-GemmaModelConstraintProvider-xcframework-v0.20.1-3.zip",
-      "path": "dist/spm/v0.20.1-3/litert-lm-native-apple-GemmaModelConstraintProvider-xcframework-v0.20.1-3.zip",
+      "fileName": "litert-lm-native-apple-GemmaModelConstraintProvider-xcframework-v0.20.1-4.zip",
+      "path": "dist/spm/v0.20.1-4/litert-lm-native-apple-GemmaModelConstraintProvider-xcframework-v0.20.1-4.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
-      "sha256": "c4985dbcfbeab03b835d59b77a1e50eb27760ab98d02883926336b612c8814a3",
+      "sha256": "8f336b86a08a74dcbd6ff4e408e48aeeeb21fd12493b3ae5fc8d6ac22c4fdcdc",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
     {
       "accelerators": [],
       "arch": null,
-      "fileName": "litert-lm-native-apple-LiteRtLm-xcframework-v0.20.1-3.zip",
-      "path": "dist/spm/v0.20.1-3/litert-lm-native-apple-LiteRtLm-xcframework-v0.20.1-3.zip",
+      "fileName": "litert-lm-native-apple-LiteRtLm-xcframework-v0.20.1-4.zip",
+      "path": "dist/spm/v0.20.1-4/litert-lm-native-apple-LiteRtLm-xcframework-v0.20.1-4.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
-      "sha256": "26350ca2bba4d03653c96071c9ceaae11d50d14eda657f833eb7a2356bcdfd23",
+      "sha256": "8f9626d7e66f17c5200aedf66a9ea688a94df6777514e4b0cfccda946fdee055",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     },
@@ -550,12 +550,12 @@
         "webgpu"
       ],
       "arch": null,
-      "fileName": "litert-lm-native-apple-WebgpuDawn-xcframework-v0.20.1-3.zip",
-      "path": "dist/spm/v0.20.1-3/litert-lm-native-apple-WebgpuDawn-xcframework-v0.20.1-3.zip",
+      "fileName": "litert-lm-native-apple-WebgpuDawn-xcframework-v0.20.1-4.zip",
+      "path": "dist/spm/v0.20.1-4/litert-lm-native-apple-WebgpuDawn-xcframework-v0.20.1-4.zip",
       "platform": null,
-      "releaseTag": "v0.20.1-3",
+      "releaseTag": "v0.20.1-4",
       "runtime": "archive",
-      "sha256": "fe5d07654f695d755a3cd2b0e4fb7274d9278c1d7699badc5063fae916e366cd",
+      "sha256": "b3e874d0cba4687d6451535cdec43b45d5dd9ebea9e444bad5f7066d1994a780",
       "upstreamCommit": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
       "upstreamTag": "v0.20.1"
     }
@@ -568,7 +568,7 @@
     "textGeneration": true
   },
   "native": {
-    "commit": "7fd9aee1a2c41bfd5a06578a5a165c0872950227",
+    "commit": "40bb85f74044fc55a4bb62669a527ab98fa685de",
     "repository": "leehack/litert-lm-native"
   },
   "package": "litert-lm-native",
@@ -584,7 +584,7 @@
         "bin/android/arm64/libwebgpu_dawn.so"
       ],
       "platform": "android",
-      "releaseAsset": "litert-lm-native-runtime-android-arm64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-android-arm64-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [
@@ -597,7 +597,7 @@
         "bin/android/x64/libwebgpu_dawn.so"
       ],
       "platform": "android",
-      "releaseAsset": "litert-lm-native-runtime-android-x64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-android-x64-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [],
@@ -610,7 +610,7 @@
         "bin/ios/arm64/libLiteRtLm.dylib"
       ],
       "platform": "ios",
-      "releaseAsset": "litert-lm-native-runtime-ios-arm64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-ios-arm64-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [],
@@ -623,7 +623,7 @@
         "bin/ios/arm64-sim/libLiteRtLm.dylib"
       ],
       "platform": "ios",
-      "releaseAsset": "litert-lm-native-runtime-ios-arm64-sim-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-ios-arm64-sim-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [
@@ -636,7 +636,7 @@
         "bin/linux/arm64/libwebgpu_dawn.so"
       ],
       "platform": "linux",
-      "releaseAsset": "litert-lm-native-runtime-linux-arm64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-linux-arm64-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [
@@ -649,7 +649,7 @@
         "bin/linux/x64/libwebgpu_dawn.so"
       ],
       "platform": "linux",
-      "releaseAsset": "litert-lm-native-runtime-linux-x64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-linux-x64-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [
@@ -663,7 +663,7 @@
         "bin/macos/arm64/libwebgpu_dawn.dylib"
       ],
       "platform": "macos",
-      "releaseAsset": "litert-lm-native-runtime-macos-arm64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-macos-arm64-v0.20.1-4.tar.gz"
     },
     {
       "accelerators": [
@@ -683,7 +683,7 @@
         "bin/windows/x64/webgpu_dawn.dll"
       ],
       "platform": "windows",
-      "releaseAsset": "litert-lm-native-runtime-windows-x64-v0.20.1-3.tar.gz"
+      "releaseAsset": "litert-lm-native-runtime-windows-x64-v0.20.1-4.tar.gz"
     }
   ],
   "realModelSmokes": [
@@ -704,19 +704,19 @@
       "id": "litert_lm_asr_moonshine",
       "library": {
         "fileName": "libLiteRtLm.so",
-        "sha256": "c65dce75bcd421d4520dd28763b039a2cc90b655d6d9ac3d846f4a7f80f90bcd"
+        "sha256": "1c577758497a2083add7eb407430337cb88d3075451870af849b11992ded64e0"
       },
       "model": {
         "fileName": "moonshine_tiny_5s_i8.tflite",
         "sha256": "97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9"
       },
-      "nativeCommit": "7fd9aee1a2c41bfd5a06578a5a165c0872950227",
+      "nativeCommit": "40bb85f74044fc55a4bb62669a527ab98fa685de",
       "platform": "linux",
       "result": "pass",
       "source": {
         "fixture": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/592feef04a1802b18cbeffd0fd0eb5d02570c2ec/samples/jfk.wav",
         "model": "https://huggingface.co/litert-community/moonshine-tiny/resolve/beb49ee5028b4fb21eb989bcbd2db30a433373db/moonshine_tiny_5s_i8.tflite",
-        "runtimeReleaseAsset": "litert-lm-native-runtime-linux-x64-v0.20.1-3.tar.gz",
+        "runtimeReleaseAsset": "litert-lm-native-runtime-linux-x64-v0.20.1-4.tar.gz",
         "tokenizer": "https://huggingface.co/UsefulSensors/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json"
       },
       "tokenizer": {
@@ -743,19 +743,19 @@
       "id": "litert_lm_asr_moonshine",
       "library": {
         "fileName": "libLiteRtLm.dylib",
-        "sha256": "3a3b012c66e70f925d92d365acc626f18aab10539b7b6899e133c991a5dee32f"
+        "sha256": "a8150483f0871b40ab52efaf56104cd4b73a6f52baa970cb556cb3ad0211f9f0"
       },
       "model": {
         "fileName": "moonshine_tiny_5s_i8.tflite",
         "sha256": "97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9"
       },
-      "nativeCommit": "7fd9aee1a2c41bfd5a06578a5a165c0872950227",
+      "nativeCommit": "40bb85f74044fc55a4bb62669a527ab98fa685de",
       "platform": "macos",
       "result": "pass",
       "source": {
         "fixture": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/592feef04a1802b18cbeffd0fd0eb5d02570c2ec/samples/jfk.wav",
         "model": "https://huggingface.co/litert-community/moonshine-tiny/resolve/beb49ee5028b4fb21eb989bcbd2db30a433373db/moonshine_tiny_5s_i8.tflite",
-        "runtimeReleaseAsset": "litert-lm-native-runtime-macos-arm64-v0.20.1-3.tar.gz",
+        "runtimeReleaseAsset": "litert-lm-native-runtime-macos-arm64-v0.20.1-4.tar.gz",
         "tokenizer": "https://huggingface.co/UsefulSensors/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json"
       },
       "tokenizer": {
@@ -782,19 +782,19 @@
       "id": "litert_lm_asr_moonshine",
       "library": {
         "fileName": "LiteRtLm.dll",
-        "sha256": "459c29a210cb6afa83e578fe17f4a71fbba3e80862471f2607511cdef51babb6"
+        "sha256": "e0a6278cd3efd2e57dd16ce95f91f81a9cb58ded50113ebf1789e63e331a06c0"
       },
       "model": {
         "fileName": "moonshine_tiny_5s_i8.tflite",
         "sha256": "97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9"
       },
-      "nativeCommit": "7fd9aee1a2c41bfd5a06578a5a165c0872950227",
+      "nativeCommit": "40bb85f74044fc55a4bb62669a527ab98fa685de",
       "platform": "windows",
       "result": "pass",
       "source": {
         "fixture": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/592feef04a1802b18cbeffd0fd0eb5d02570c2ec/samples/jfk.wav",
         "model": "https://huggingface.co/litert-community/moonshine-tiny/resolve/beb49ee5028b4fb21eb989bcbd2db30a433373db/moonshine_tiny_5s_i8.tflite",
-        "runtimeReleaseAsset": "litert-lm-native-runtime-windows-x64-v0.20.1-3.tar.gz",
+        "runtimeReleaseAsset": "litert-lm-native-runtime-windows-x64-v0.20.1-4.tar.gz",
         "tokenizer": "https://huggingface.co/UsefulSensors/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json"
       },
       "tokenizer": {
@@ -809,8 +809,8 @@
     "channel": "stable",
     "githubPrerelease": true,
     "kind": "rebuild",
-    "rebuild": 3,
-    "tag": "v0.20.1-3"
+    "rebuild": 4,
+    "tag": "v0.20.1-4"
   },
   "schemaVersion": 2,
   "upstream": {
@@ -1311,6 +1311,15 @@
         "scope": "Android source-built runtimes; one runtime log record naming the OpenCL device LiteRT creates",
         "sha256": "3e210ed608147557b69b4ef697d230d0c4192d74cbdc9bc1ba71a5436f82b5f8",
         "source": "LiteRT@28e1e805d5abc7ecd1951f8cf0fbde739cd6f709/litert/runtime/gpu_environment.cc"
+      },
+      {
+        "id": "litert-windows-anonymous-mmap",
+        "path": "native/bridge/litert_windows_anonymous_mmap_v0201.patch",
+        "postimageSha256Lf": "3cf825a59ea3710c04ed3ee23dcd9fd8c9afeebc5e6dc32a64d2dedc593265b1",
+        "preimageSha256Lf": "7bb0fff8a448802c0571b166b0412719be2593a8451940305cd8c43d3c87bbbf",
+        "scope": "Windows source-built runtimes with an ML Drift weight cache",
+        "sha256": "dec6f2a6808e0b5c827b1d355cba07e4f98db1d17bbda4c6562c08da744d867f",
+        "source": "LiteRT@28e1e805d5abc7ecd1951f8cf0fbde739cd6f709/ml_drift_delegate/delegate/serialization_weight_cache/mmap_handle.cc"
       },
       {
         "id": "litert-xnnpack-fresh-cache",
