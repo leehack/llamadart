@@ -7,7 +7,7 @@ import 'package:ffi/ffi.dart';
 import 'package:llamadart_validation/src/process_memory.dart';
 import 'package:llamadart_validation/src/process_memory_darwin.dart';
 import 'package:llamadart_validation/src/process_memory_io.dart'
-    show footprintCounterFor, sampleFootprint;
+    show footprintCounterFor, footprintEnvironmentFor, sampleFootprint;
 import 'package:llamadart_validation/src/process_memory_linux.dart';
 import 'package:llamadart_validation/src/process_memory_windows.dart';
 import 'package:test/test.dart';
@@ -122,6 +122,21 @@ void main() {
   });
 
   group('Darwin task_vm_info', () {
+    test('reports whether MallocLargeCache is disabled', () {
+      expect(
+        darwinFootprintSourceFor(darwinFootprintEnvironment),
+        '$darwinFootprintSource, MallocLargeCache=0',
+      );
+      for (final environment in [
+        <String, String>{},
+        {'MallocLargeCache': '1'},
+      ]) {
+        expect(
+          darwinFootprintSourceFor(environment),
+          '$darwinFootprintSource, counting freed blocks libmalloc caches',
+        );
+      }
+    });
     test('matches the revision 1 layout of <mach/task_info.h>', () {
       expect(taskVmInfoFlavor, 22);
       expect(taskVmInfoRev1Count, 38);
@@ -268,7 +283,11 @@ int main(void) {
     test('names the counter each platform reads', () {
       for (final os in ['macos', 'ios']) {
         final counter = footprintCounterFor(os)!;
-        expect(counter.source, darwinFootprintSource, reason: os);
+        expect(
+          counter.source,
+          darwinFootprintSourceFor(Platform.environment),
+          reason: os,
+        );
         expect(identical(counter.read, readDarwinFootprint), isTrue);
       }
       for (final os in ['linux', 'android']) {
@@ -281,6 +300,12 @@ int main(void) {
       expect(identical(windows.read, readWindowsFootprint), isTrue);
       expect(footprintCounterFor('fuchsia'), isNull);
       expect(footprintCounterFor(''), isNull);
+    });
+    test('sets MallocLargeCache only for macOS launches', () {
+      expect(footprintEnvironmentFor('macos'), {'MallocLargeCache': '0'});
+      for (final os in ['ios', 'linux', 'windows']) {
+        expect(footprintEnvironmentFor(os), isNull, reason: os);
+      }
     });
     test('a failing, absent or empty counter samples null', () {
       expect(sampleFootprint(null), isNull);
@@ -311,11 +336,14 @@ int main(void) {
     });
 
     /// The probe's JSON output.
-    Future<Map<String, dynamic>> probe(List<String> args) async {
+    Future<Map<String, dynamic>> probe(
+      List<String> args, {
+      Map<String, String>? environment,
+    }) async {
       final result = await Process.run(Platform.resolvedExecutable, [
         probeKernel,
         ...args,
-      ]);
+      ], environment: environment);
       expect(result.exitCode, 0, reason: '${result.stderr}');
       return jsonDecode(result.stdout as String) as Map<String, dynamic>;
     }
@@ -339,6 +367,21 @@ int main(void) {
             : footprintCounterFor(Platform.operatingSystem)!.source,
       );
       expect(memoryFootprintBytes(), isPositive);
+    });
+    test('freed allocation churn passes both memory bounds', () async {
+      final output = await probe([
+        'churn',
+        '${16 * mib}',
+      ], environment: footprintEnvironmentFor(Platform.operatingSystem));
+      final reason = '$output';
+      expect(output['peak_memory_bound'], 'PASS', reason: reason);
+      expect(output['leak_slope_bound'], 'PASS', reason: reason);
+      if (Platform.isMacOS) {
+        expect(
+          output['measurement'],
+          darwinFootprintSourceFor(darwinFootprintEnvironment),
+        );
+      }
     });
     for (final kind in kinds) {
       test('counts $kind memory it dirties, whatever is resident', () async {

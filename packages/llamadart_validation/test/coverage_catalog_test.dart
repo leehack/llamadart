@@ -186,17 +186,10 @@ void main() {
     final library = Directory(
       '${isolated.path}/packages/llamadart_validation/lib/src',
     )..createSync(recursive: true);
-    for (final name in [
-      'manifest.dart',
-      'case_catalog.dart',
-      'decision_catalog.dart',
-      'litert_gpu_failure_markers.dart',
-      'npu_profile_policy.dart',
-      'runtime_environment.dart',
-      'runtime_environment_io.dart',
-      'runtime_environment_stub.dart',
-    ]) {
-      File('lib/src/$name').copySync('${library.path}/$name');
+    for (final source in Directory('lib/src').listSync().whereType<File>()) {
+      if (source.path.endsWith('.dart')) {
+        source.copySync('${library.path}/${source.uri.pathSegments.last}');
+      }
     }
     // The image grader reuses the chat app's model lock and evidence verifier.
     for (final path in [

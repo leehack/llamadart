@@ -102,14 +102,17 @@ even when some cycles fall back. So does a single step of more than 36.75 MiB
 between cycles 4 and 5, or of more than 84 MiB between cycles 1 and 2 or 7 and
 8. The constants come from these measurements:
 
-- 7 MiB is half the smallest per-cycle resident set growth of the LiteRT ASR
-  leak in [#634](https://github.com/leehack/llamadart/issues/634): 14.0 MiB
-  across 12 warm cycles on macOS arm64. That leak fits 14.1-17.8 MiB per
-  cycle.
+- On macOS arm64, libmalloc's cache caused the LiteRT ASR footprint growth
+  first reported in [#634](https://github.com/leehack/llamadart/issues/634).
+  It grew by about 14 MiB per cycle for 18 cycles to 1.45x the baseline, then
+  fell. With `MallocLargeCache=0`, the footprint stayed flat
+  ([#2937](https://github.com/leehack/llamadart/issues/2937)).
 - Without a known leak, 10 GGUF `stt` runs on Linux x64 and arm64 CPU, three
   `tts` runs on Linux CPU and four Linux CUDA runs, all sampled after
   `malloc_trim(0)`, fit -4.1 to 1.6 MiB per cycle. Three macOS resident set
-  recordings fit up to 3.5 MiB per cycle.
+  recordings fit up to 3.5 MiB per cycle. With `MallocLargeCache=0`, macOS
+  CPU runs fit -0.26 to -0.08 MiB per cycle for `litert-asr` and 0.21 MiB
+  per cycle for `stt`.
 - `stt` runs on GCE x64 and arm64 that leaked a `malloc` block after every
   `load` fit 9.0-15.3 MiB per cycle at 12 and 16 MiB per reload, and all six
   fail. Before [#762](https://github.com/leehack/llamadart/issues/762) the
@@ -131,11 +134,15 @@ its counter in `measurement`:
 
 | Platform | Counter | Counts | Does not count |
 | --- | --- | --- | --- |
-| macOS, iOS | `task_info(TASK_VM_INFO).phys_footprint` | dirty anonymous memory, private or shared, including pages the kernel compressed or swapped out; per XNU's ledger, also IOKit-mapped memory such as graphics and Metal buffers, non-volatile purgeable memory and page tables | file-backed pages, clean or dirty |
+| macOS, iOS | `task_info(TASK_VM_INFO).phys_footprint` (on macOS, `validation.dart` starts the pack with `MallocLargeCache=0`) | dirty anonymous memory, private or shared, including pages the kernel compressed or swapped out. XNU's ledger also includes IOKit-mapped memory such as graphics and Metal buffers, non-volatile purgeable memory and page tables. | file-backed pages, clean or dirty. With `MallocLargeCache=0`, freed large blocks libmalloc normally caches are also excluded. |
 | Linux with glibc | `RssAnon` + `RssShmem` + `VmSwap` from `/proc/self/status`, read after `malloc_trim(0)` | resident anonymous pages, resident shared memory such as `memfd` and `MAP_SHARED \| MAP_ANONYMOUS` pages, and swapped-out anonymous pages | file-backed pages, clean or dirty; shared memory the kernel swapped out; freed heap memory, which the trim first returns to the kernel |
 | Android, and Linux without `malloc_trim`, such as musl | `RssAnon` + `RssShmem` + `VmSwap` from `/proc/self/status` | the same, plus freed heap memory the allocator keeps | file-backed pages, clean or dirty, and shared memory the kernel swapped out |
 | Windows | `PrivateUsage` + `SharedCommitUsage` from `GetProcessMemoryInfo` `PROCESS_MEMORY_COUNTERS_EX2` | committed private memory and committed pagefile-backed shared sections, whether resident or not, including committed pages never written | file-backed sections, clean or dirty |
 | Windows without `PROCESS_MEMORY_COUNTERS_EX2` | `PrivateUsage` from `GetProcessMemoryInfo` `PROCESS_MEMORY_COUNTERS_EX` | committed private memory, whether resident or not, including committed pages never written | pagefile-backed shared sections; file-backed sections, clean or dirty |
+
+On iOS and in direct pack runs on macOS without `MallocLargeCache=0`, the
+footprint includes freed blocks that libmalloc caches. The report's
+`measurement` records which setting the process used.
 
 Pages written through a private file mapping become the process's own memory
 and are counted; Windows counts a whole copy-on-write view from the moment it

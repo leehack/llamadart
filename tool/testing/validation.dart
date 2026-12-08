@@ -13,6 +13,7 @@ import 'validation/coverage_catalog.dart';
 import 'validation/npu.dart';
 import 'validation/process.dart';
 import 'validation/remote.dart';
+import 'validation/speech.dart';
 
 /// Builds portable bundles and explicitly dispatches/reconciles remote runs.
 Future<void> main(List<String> arguments) async {
@@ -124,27 +125,11 @@ Future<void> main(List<String> arguments) async {
       stderr.write(result.error);
       exitCode = result.code;
     } else if (command == 'speech') {
-      final result = await executeCommand(
-        Platform.resolvedExecutable,
-        [
-          'run',
-          required('pack') == 'litert-asr'
-              ? 'bin/dedicated_speech.dart'
-              : 'bin/speech.dart',
-          '--pack',
-          required('pack'),
-          '--backend',
-          options['backend'] ?? 'cpu',
-          '--out',
-          p.absolute(required('out')),
-          for (final name in ['model', 'projector', 'tokenizer', 'cache'])
-            if (options[name] != null) ...[
-              '--$name',
-              p.absolute(options[name]!),
-            ],
-        ],
-        directory: package,
-        timeout: const Duration(minutes: 15),
+      final result = await runSpeechPack(
+        package,
+        options,
+        execute: executeCommand,
+        operatingSystem: Platform.operatingSystem,
       );
       stdout.write(result.output);
       stderr.write(result.error);

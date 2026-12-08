@@ -1001,8 +1001,8 @@ const speechCleanupCycles = speechLeakWarmupCycles + speechLeakWindowCycles;
 /// Least-squares footprint slope per cycle above which `leak_slope_bound`
 /// fails. A slope equal to it passes.
 ///
-/// Half the smallest per-cycle resident set growth of the LiteRT ASR leak in
-/// #634, 14.0 MiB over 12 warm cycles on macOS arm64.
+/// Separates leak-free fits from the 9.0–15.3 MiB/cycle measured with planted
+/// `malloc` leaks. The 14.0 MiB/cycle in #634 came from libmalloc's cache (#2937).
 const speechLeakCycleGrowthBytes = 7 * 1024 * 1024;
 
 /// How long [PublicSpeechValidationAdapter] waits before cancelling with

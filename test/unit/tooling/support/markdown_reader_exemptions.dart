@@ -675,6 +675,15 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
+  'test/unit/tooling/validation_speech_test.dart': (
+    reason:
+        'The fake command executor reads no Markdown. The test reaches the '
+        'validation manifest only through static imports.',
+    evidence: {
+      'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
+    },
+    gate: null,
+  ),
   'test/unit/tooling/verify_release_docs_companion_core_constraint_test.dart': (
     reason: _tempTree,
     evidence: {
