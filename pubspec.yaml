@@ -1,6 +1,6 @@
 name: llamadart
 description: 'Run LLMs on-device in Flutter and Dart: local AI chat, tool calling, embeddings, vision and speech with GGUF (llama.cpp) and LiteRT-LM models on mobile, desktop and web.'
-version: 0.26.1
+version: 0.26.2
 homepage: https://llamadart.leehack.com
 documentation: https://llamadart.leehack.com/docs/intro
 repository: https://github.com/leehack/llamadart

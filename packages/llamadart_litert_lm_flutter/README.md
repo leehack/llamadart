@@ -35,8 +35,8 @@ uses the `v0.19.1` runtime line. Earlier pairings are in the
 
 ```yaml
 dependencies:
-  llamadart: ^0.26.1
-  llamadart_litert_lm_flutter: ^0.26.1
+  llamadart: ^0.26.2
+  llamadart_litert_lm_flutter: ^0.26.2
 ```
 
 The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.1-2`.

@@ -1,6 +1,6 @@
 name: llamadart_litert_lm_flutter
 description: 'Flutter iOS and macOS companion for llamadart: links the prebuilt LiteRT-LM XCFrameworks for .litertlm models through Swift Package Manager.'
-version: 0.26.1
+version: 0.26.2
 repository: https://github.com/leehack/llamadart/tree/main/packages/llamadart_litert_lm_flutter
 homepage: https://llamadart.leehack.com
 documentation: https://llamadart.leehack.com/docs/platforms/apple-setup
