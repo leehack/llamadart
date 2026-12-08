@@ -1,6 +1,6 @@
 name: llamadart_llama_cpp_flutter
 description: 'Flutter iOS and macOS companion for llamadart: links the prebuilt llama.cpp (GGUF) XCFramework through Swift Package Manager, with its Apple privacy manifest.'
-version: 0.26.0
+version: 0.26.1
 repository: https://github.com/leehack/llamadart/tree/main/packages/llamadart_llama_cpp_flutter
 homepage: https://llamadart.leehack.com
 documentation: https://llamadart.leehack.com/docs/platforms/apple-setup
