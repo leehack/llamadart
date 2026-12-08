@@ -997,7 +997,10 @@ and SHA-256 and seals the weights as a separate `staged-model.gguf` or
 
 Create a `ddp-ios` plan with this bundle. The provider pushes the weights to
 `com.example.llamaDartChatExample:/Documents/llamadart-staged/<sha256>/<filename>`.
-DDP-created directories can be read-only to the app. The sibling path lets
+DDP-created directories can be read-only to the app, so a LiteRT CPU engine
+caches in the temp directory instead of beside the model; without that cache
+the engine runs out of memory at the 3376 MB limit of the iPhone 16 Pro and
+17 Pro (2098 MB on the iPhone SE 3). The sibling path lets
 the app create its own `Documents/validation/runs` directory. Both the XCTest
 attachments and the DDP pull are limited to journal and report files under
 `Documents/validation/runs`.

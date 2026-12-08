@@ -61,6 +61,7 @@ void main() {
       modelParams: ModelParams(
         contextSize: 1024,
         device: device,
+        numberOfThreads: 4,
         liteRtLmCacheDir: cacheDir,
       ),
     );
@@ -87,16 +88,31 @@ void main() {
       : 'Set $_modelKey to a .litertlm text bundle.';
 
   test('a bundle named without .litertlm in a read-only directory generates '
-      'and leaves no cache behind', () async {
+      'and leaves no cache behind it', () async {
     if (!makeReadOnly(models)) {
       markTestSkipped('This user writes a directory without write permission.');
       return;
     }
 
+    final tempCache = Directory(
+      '${Directory.systemTemp.path}/llamadart_litert_lm',
+    );
+    final cachesBefore = tempCache.existsSync()
+        ? tempCache.listSync().map((entry) => entry.path).toSet()
+        : <String>{};
+
     expect((await reply(null)).trim(), isNotEmpty);
     expect(models.listSync(followLinks: false).map((entry) => entry.path), [
       bundle.path,
     ]);
+    if (device == ComputeDevice.cpu) {
+      final created = tempCache.listSync().map((entry) => entry.path).toSet()
+        ..removeAll(cachesBefore);
+      expect(
+        created.where((path) => path.endsWith('.xnnpack_cache')),
+        isNotEmpty,
+      );
+    }
   }, skip: skip);
 
   test('the same bundle still fails with a caller-supplied cache directory '

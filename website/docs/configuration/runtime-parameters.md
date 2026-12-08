@@ -403,16 +403,25 @@ persistent and app-private. When unset, attempt markers use the app's
 `no_backup` directory. See [Tensor NPU](../guides/android-npu#google-tensor-g3-g4-and-g5).
 
 On Linux and iOS, when the model file is in a directory the process cannot
-write, such as an iOS app bundle, one named without `.litertlm` loads with the
-runtime caches turned off, so each engine create rebuilds what they would
-hold. One named `.litertlm` keeps the runtime default on the CPU backend,
-which reads caches already next to the file and otherwise runs uncached. On
-the GPU backend it reads the text model's weight and program caches already
-there for that exact file, and runs uncached when they are missing, when the
-runtime rejects them, or when the engine also runs vision, audio or
-speculative decoding. Set `cacheDir` to a writable directory to keep
-every cache. Windows has no such check: set `cacheDir` there when the
-model's directory is read-only.
+write, such as an iOS app bundle or a directory a device-farm provider pushed
+it to, a CPU engine caches in `llamadart_litert_lm` under
+`Directory.systemTemp`, as on macOS and Android. A `.litertlm` bundle keeps the
+runtime default when its XNNPACK weight cache is already next to the file. On
+the GPU backend, one named without `.litertlm` loads with the runtime caches
+turned off, so each engine create rebuilds what they would hold. One named
+`.litertlm` reads the text model's weight and program caches already there for
+that exact file, and runs uncached when they are missing, when the runtime
+rejects them, or when the engine also runs vision, audio or speculative
+decoding. Set `cacheDir` to a writable directory to keep every cache. Windows
+has no such check: set `cacheDir` there when the model's directory is
+read-only.
+
+Without an XNNPACK weight cache, a CPU engine packs one copy of the weights
+per signature of the bundle. `Qwen3.5-0.8B_int8.litertlm` (0.96 GB, 12
+signatures) peaks at 7.5 GB uncached on macOS arm64 and 1.4 GB with a cold
+cache, enough to exhaust the memory of an iPhone. A CPU engine runs uncached
+only when `cacheDir` is `:nocache` or the temporary directory cannot be
+created, and logs a warning that names the cost.
 
 `maxProgramCacheBytes` caps the GPU program cache files of one cache
 directory. `null` (default) applies

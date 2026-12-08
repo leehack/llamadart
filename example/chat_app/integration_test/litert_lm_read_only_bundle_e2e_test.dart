@@ -3,7 +3,9 @@
 /// cannot write loads and generates with `ModelParams.liteRtLmCacheDir` unset
 /// (https://github.com/leehack/llamadart/pull/975,
 /// https://github.com/leehack/llamadart/issues/976), the case of a model
-/// shipped in an iOS app bundle.
+/// shipped in an iOS app bundle. A CPU engine caches in the temp directory
+/// there (https://github.com/leehack/llamadart/issues/3014), a GPU engine runs
+/// uncached.
 ///
 /// It downloads and hash-checks the locked `chat-litert-*` validation model,
 /// hard-links it into directories it then sets to mode 555, and loads it
@@ -77,7 +79,7 @@ const _cases = [
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('a LiteRT-LM bundle in a read-only directory runs uncached', (
+  testWidgets('a LiteRT-LM bundle in a read-only directory leaves it untouched', (
     tester,
   ) async {
     await tester.pumpWidget(

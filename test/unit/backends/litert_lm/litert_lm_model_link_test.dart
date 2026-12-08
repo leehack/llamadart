@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
+import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:test/test.dart';
@@ -238,8 +239,8 @@ void main() {
       expect(cacheDir(gpu: false), isNull);
     });
 
-    test('turns a GPU engine uncached in a directory the process cannot '
-        'write, keeping a CPU engine on the runtime default', () {
+    test('turns every engine uncached in a directory the process cannot '
+        'write', () {
       if (!makeReadOnly(models)) {
         markTestSkipped(
           'This user writes a directory without write permission.',
@@ -248,12 +249,29 @@ void main() {
       }
       expect(cacheDir(gpu: true), ':nocache');
       expect(cacheDir(gpu: true, textOnly: false), ':nocache');
-      expect(cacheDir(gpu: false), isNull);
-      expect(cacheDir(gpu: false, textOnly: false), isNull);
+      expect(cacheDir(gpu: false), ':nocache');
+      expect(cacheDir(gpu: false, textOnly: false), ':nocache');
       expect(models.listSync().map((entry) => entry.path), [bundle.path]);
 
       Process.runSync('chmod', ['u+w', models.path]);
       expect(cacheDir(gpu: true), isNull);
+    }, testOn: '!windows');
+
+    test('keeps the XNNPACK weight cache of this model file for a CPU engine '
+        'in a directory the process cannot write', () {
+      final stat = bundle.statSync();
+      final seconds = stat.modified.millisecondsSinceEpoch ~/ 1000;
+      File(
+        '${bundle.path}_${seconds}_${stat.size}$liteRtLmXnnpackCacheSuffix',
+      ).writeAsStringSync('cache');
+      if (!makeReadOnly(models)) {
+        markTestSkipped(
+          'This user writes a directory without write permission.',
+        );
+        return;
+      }
+      expect(cacheDir(gpu: false), isNull);
+      expect(cacheDir(gpu: true), ':nocache');
     }, testOn: '!windows');
 
     test('keeps the GPU caches of this model file in a directory the process '

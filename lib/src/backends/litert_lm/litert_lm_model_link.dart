@@ -49,8 +49,8 @@ class LiteRtLmModelLink {
   /// From LiteRT-LM v0.18 the runtime creates no engine with a cache
   /// directory it refuses, and without one it would write the caches next to
   /// the link, where [dispose] deletes them. A bundle in a read-only
-  /// directory therefore runs uncached, as one named `.litertlm` does on the
-  /// CPU backend.
+  /// directory therefore runs uncached, unless the caller substitutes a
+  /// writable one.
   String runtimeCacheDirectory() =>
       _runtimeAcceptsCacheDirectory(_bundleDirectory)
       ? _bundleDirectory
@@ -175,23 +175,42 @@ class LiteRtLmModelLink {
 
 /// The cache directory to hand the runtime for a bundle named `.litertlm`
 /// when none is configured: `null`, so the runtime caches next to
-/// [modelPath], or [liteRtLmNoCacheDirectory] for a [gpu] engine whose caches
-/// the runtime would have to write in a directory the process cannot write.
+/// [modelPath], or [liteRtLmNoCacheDirectory] when the runtime would have to
+/// write its caches in a directory the process cannot write.
 ///
 /// Without a cache directory the GPU backend fails engine creation when it
-/// cannot write its caches next to the model, where the CPU backend runs
-/// uncached ([#976](https://github.com/leehack/llamadart/issues/976)). Caches
-/// already there are only read, so a [textOnly] engine keeps them when both
-/// GPU caches of this model file exist.
+/// cannot write its caches next to the model. The CPU backend runs without an
+/// XNNPACK weight cache instead, and packs one copy of the weights per
+/// signature of the bundle
+/// ([#3014](https://github.com/leehack/llamadart/issues/3014)); callers
+/// replace [liteRtLmNoCacheDirectory] with a writable directory for a CPU
+/// engine. Caches already there are only read, so a [textOnly] GPU engine
+/// keeps them when both GPU caches of this model file exist, and a CPU engine
+/// keeps its XNNPACK weight cache.
 String? liteRtLmUnlinkedCacheDirectory(
   String modelPath, {
   required bool gpu,
   required bool textOnly,
 }) {
-  if (!gpu) return null;
   final model = File(modelPath).absolute;
   if (_runtimeAcceptsCacheDirectory(model.parent.path)) return null;
+  if (!gpu) {
+    return _hasXnnpackWeightCache(model) ? null : liteRtLmNoCacheDirectory;
+  }
   return textOnly && _hasGpuTextCaches(model) ? null : liteRtLmNoCacheDirectory;
+}
+
+/// Whether the XNNPACK weight cache of [model] is next to it, named as the
+/// runtime names it: the model path, `_<mtime in seconds>_<size>` and a
+/// suffix.
+bool _hasXnnpackWeightCache(File model) {
+  final stat = model.statSync();
+  if (stat.type != FileSystemEntityType.file) return false;
+  final seconds = stat.modified.millisecondsSinceEpoch ~/ 1000;
+  return FileSystemEntity.typeSync(
+        '${model.path}_${seconds}_${stat.size}$liteRtLmXnnpackCacheSuffix',
+      ) ==
+      FileSystemEntityType.file;
 }
 
 /// Whether the GPU caches of the text model are next to [model], named as
