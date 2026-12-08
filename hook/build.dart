@@ -1484,8 +1484,8 @@ String _liteRtLmIncompleteCompanionWarning(String reason) =>
 /// Whether [pin] is an earlier build of this core's upstream LiteRT-LM
 /// release: the same `vMAJOR.MINOR.PATCH` prefix as [liteRtLmReleaseTag]
 /// with a lower wrapper rebuild counter, which a bare `vMAJOR.MINOR.PATCH`
-/// has as 0. The native release manifest binds that prefix to one upstream
-/// commit, so such a companion embeds the same LiteRT-LM release.
+/// has as 0. A wrapper rebuild can repin the upstream commit if the upstream
+/// tag moves.
 bool _isEarlierLiteRtLmRebuild(String pin) {
   final tagPattern = RegExp(r'^(v\d+\.\d+\.\d+)(?:-([1-9]\d*))?$');
   final core = tagPattern.firstMatch(liteRtLmReleaseTag);

@@ -529,6 +529,9 @@ await prefs.setInt('preferred_backend', backendIndex);
 - Ensure you have an active internet connection. The `llamadart` build hook needs to download the selected native runtime bundles for your platform.
 - Check the console for download progress logs.
 - If behind a proxy, ensure Dart/Flutter can access GitHub.
+- On Pixel 9 Pro (Mali-G715), choose CPU in the settings sheet for the
+  `Qwen3.5-0.8B_int8.litertlm` model if you selected GPU. The bundled
+  runtime reports an Android GPU safety restriction.
 - If a native `.litertlm` load fails, confirm `pubspec.yaml` includes
   `litert_lm` for your target. This example does that for supported native
   targets, excludes the unsupported iOS x86_64 Simulator architecture, and

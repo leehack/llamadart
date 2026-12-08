@@ -74,9 +74,12 @@ GPU uses the LiteRT-LM GPU backend, not CUDA.
   ([#572](https://github.com/leehack/llamadart/issues/572)).
 - Pixel 9 Pro: the `v0.17.0-3` Android Dawn correction targets the Mali/Vulkan
   device-loss regression seen with Qwen3 0.6B and Gemma 4 E2B. Qwen3.5 0.8B
-  int8 GPU initialization still fails with out-of-memory, also reproduced on
-  the previous runtime. An OpenCL diagnostic crashed and is not qualified by
-  the Vulkan tests. `v0.18.0` keeps that Dawn build: in the owner's candidate
+  int8 GPU initialization ran out of memory on those Vulkan builds. The
+  December 7 OpenCL run with `v0.20.1-2` also aborted in Scudo on API 35.
+  Native `v0.20.1-3` refuses this exact model before GPU engine creation
+  ([#2946](https://github.com/leehack/llamadart/issues/2946),
+  [upstream report](https://github.com/google-ai-edge/LiteRT-LM/issues/4178#issuecomment-7498182879)).
+  `v0.18.0` keeps that Dawn build: in the owner's candidate
   runs, upstream's `v0.18` Dawn lost the Vulkan device during Qwen3 0.6B
   inference on a Pixel 9 Pro (API 35, Mali-G715), and Qwen3 0.6B and Gemma 4
   E2B passed with the kept one
@@ -2414,6 +2417,18 @@ after the 180 s deadline (73.7 s and 83.6 s; the uncancelled control takes
 cleanup timeout seen on the Galaxy and on Windows in
 [#2942](https://github.com/leehack/llamadart/issues/2942). The logs showed no
 Adreno Vulkan shader-compiler crash.
+
+On December 8, Firebase DDP session `session-60337575-ee42-404e-8915-3f8027e5cf4c`
+ran the same `qwen35-litert-gpu` profile on Pixel 9 Pro `caiman-35` (API 35)
+at `4419854eca` with LiteRT-LM native `v0.20.1-3`. The device verified the
+locked Qwen3.5 0.8B int8 model bytes. All GPU attempts returned
+`LlamaUnsupportedException` carrying `FAILED_PRECONDITION`,
+`Android GPU safety restriction`, and CPU guidance. The journal records one
+load pass, 15 errors, and one cancellation-restart case whose first request
+was refused before it could issue a second request. The run reached
+`run_end` with cleanup `PASS`. Logcat and the collected artifacts showed
+zero Scudo errors, aborts, or tombstones. Firebase recorded `FAILED` because
+the profile expects generation to succeed.
 
 ## Planned platform/backend coverage
 

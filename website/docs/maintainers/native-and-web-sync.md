@@ -443,8 +443,8 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables public C API 1.0.x and 1.1.x dispatch.
-The hook and Apple companion source pin published native v0.20.1-2
-(owner `cd320366` / upstream `12e5b654`).
+The hook and Apple companion source pin published native v0.20.1-3
+(owner `7fd9aee1` / upstream `e88157cd`).
 It reports C API 1.1.0, preserves stable status/out-parameter signatures and
 links LiteRT and the GPU accelerators into the runtime. Windows uses
 `webgpu_dawn.dll`. The runtime includes the optional turn-progress ABI 1 exports for
@@ -460,6 +460,10 @@ The `v0.20.1-2` rebuild keeps the same upstream and adds the owner's
 `litert_lm_native_engine_slot_*` exports (ABI 1), which the v1 asynchronous
 engine creation probes all-or-nothing
 ([#2911](https://github.com/leehack/llamadart/issues/2911)).
+The `v0.20.1-3` rebuild moves upstream to `e88157cd` and refuses GPU engine
+creation for the exact Qwen3.5 0.8B int8 artifact on Pixel 9 Pro
+(Mali-G715) before the OpenCL allocation that previously aborted the app
+([#2946](https://github.com/leehack/llamadart/issues/2946)).
 The earlier
 [v0.19.1-7](https://github.com/leehack/litert-lm-native/releases/tag/v0.19.1-7)
 kept C API 1.0.0, the `v0.19.0` exports and the in-process LiteRT marker
@@ -518,7 +522,7 @@ blocks unload and dispose. On Linux ext4, releasing a freshly written CPU
 XNNPACK weight cache flushes it to disk, about 4 s for Qwen3 0.6B's 600 MB
 cache on CI disks ([#1814](https://github.com/leehack/llamadart/issues/1814)).
 
-Public ABI-aware selection and the v0.20.1-2 source pin are enabled. Remaining
+Public ABI-aware selection and the v0.20.1-3 source pin are enabled. Remaining
 consumer, feature and platform gates are recorded in
 `doc/litert_lm_v1_adoption.md`. This transport contract alone does not qualify a
 model or device. The owner proxy's

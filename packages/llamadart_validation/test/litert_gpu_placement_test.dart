@@ -821,7 +821,7 @@ void main() {
       );
       for (final tag in [
         '0.20.1',
-        '0.20.1-3',
+        '0.20.1-4',
         '0.20.2',
         '0.20.0',
         '0.20.1-',
@@ -1201,7 +1201,7 @@ void main() {
         }
       });
 
-      test('the tag after it stays unqualified', () {
+      test('v0.20.1-3 accepts the OpenCL log shape', () {
         final of = {
           ...clManifest(pixelJournal2),
           'environment': {
@@ -1210,11 +1210,8 @@ void main() {
           },
         };
         final placement = inspectPlacement(of, clCases(pixelJournal2), pixel2);
-        expect(placement['verified'], isFalse);
-        expect(
-          placement['reason'],
-          'LiteRT-LM tag is not source-qualified for GPU-only delegation',
-        );
+        expect(placement['verified'], isTrue, reason: '${placement['reason']}');
+        expect(placement['gpu_api'], 'OpenCL');
       });
     });
   });
