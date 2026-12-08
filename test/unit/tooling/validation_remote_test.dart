@@ -825,6 +825,81 @@ void main() {
   });
   tearDown(() => scratch.deleteSync(recursive: true));
 
+  final powershell = Platform.isWindows ? 'powershell.exe' : 'pwsh';
+  String? powershellSkip;
+  try {
+    if (Process.runSync(powershell, [
+          '-NoProfile',
+          '-Command',
+          'exit 0',
+        ]).exitCode !=
+        0) {
+      powershellSkip = '$powershell could not start.';
+    }
+  } on ProcessException {
+    powershellSkip = '$powershell is unavailable.';
+  }
+  for (final (engine, report, expected) in [
+    ('0', '0', 0),
+    ('0', '1', 1),
+    ('1', '0', 0),
+    ('2', '0', 2),
+    ('missing', '0', 1),
+  ]) {
+    test(
+      'Windows remote runner records engine $engine, report $report',
+      () async {
+        final wrapper = File(
+          'tool/testing/validation/run-remote.ps1',
+        ).copySync(p.join(bundle.path, 'run-remote.ps1'));
+        final result = await Process.run(powershell, [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          File(
+            'test/fixtures/validation_remote/windows_exit_code.ps1',
+          ).absolute.path,
+          wrapper.path,
+          engine,
+          report,
+        ]);
+        final supervisorError = File(
+          p.join(bundle.path, 'supervisor-error.txt'),
+        );
+        final supervisorMessage = supervisorError.existsSync()
+            ? supervisorError.readAsStringSync()
+            : null;
+        final diagnostics =
+            '$powershell stdout:\n${result.stdout}\n'
+            '$powershell stderr:\n${result.stderr}\n'
+            'supervisor-error.txt:\n${supervisorMessage ?? '(missing)'}';
+        expect(result.exitCode, expected, reason: diagnostics);
+        final exitCodeFile = File(p.join(bundle.path, 'exit-code.txt'));
+        expect(
+          exitCodeFile.existsSync() ? exitCodeFile.readAsStringSync() : null,
+          '$expected',
+          reason: diagnostics,
+        );
+        expect(
+          File(p.join(bundle.path, 'results', 'report-ran')).existsSync(),
+          isTrue,
+          reason: diagnostics,
+        );
+        if (engine == 'missing') {
+          expect(
+            supervisorMessage,
+            contains('exit code is unavailable'),
+            reason: diagnostics,
+          );
+        } else {
+          expect(supervisorMessage, isNull, reason: diagnostics);
+        }
+      },
+      skip: powershellSkip,
+    );
+  }
+
   test('reassess CLI rejects unsafe run IDs before creating output', () async {
     final output = Directory(p.join(scratch.path, 'unsafe-reassessment'));
     final result = await Process.run(Platform.resolvedExecutable, <String>[
