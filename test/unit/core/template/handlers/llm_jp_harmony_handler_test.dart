@@ -241,6 +241,49 @@ void main() {
     expect(result.format, ChatFormat.llmJpHarmony.index);
   });
 
+  test('a call message with reasoning and content renders', () {
+    for (final template in [
+      _template,
+      File(_gptOssFixture).readAsStringSync(),
+    ]) {
+      final result = _render(
+        template: template,
+        tools: [_special],
+        messages: [
+          const LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.assistant,
+            content: [
+              LlamaThinkingContent('pondering'),
+              LlamaTextContent('preamble'),
+              LlamaToolCallContent(
+                id: 'c1',
+                name: 'special_function',
+                arguments: {'arg1': 1},
+                rawJson: '{"arg1":1}',
+              ),
+            ],
+          ),
+          const LlamaChatMessage.withContent(
+            role: LlamaChatRole.tool,
+            content: [
+              LlamaToolResultContent(
+                id: 'c1',
+                name: 'special_function',
+                result: 'ok',
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(
+        result.prompt,
+        contains('to=functions.special_function<|channel|>commentary'),
+      );
+      expect(result.prompt, isNot(contains('preamble')));
+    }
+  });
+
   test('the rendered result streams like the parse', () async {
     final result = _render(tools: [_special], parallelToolCalls: true);
     final output = '$_thoughts$_call{"arg1": 1}<|end|>$_call{"arg1": 2}';

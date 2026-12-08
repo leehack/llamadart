@@ -129,6 +129,9 @@ class GptOssHandler extends ChatTemplateHandler {
               toolCalls is List &&
               toolCalls.isNotEmpty) {
             json['thinking'] = reasoning;
+            // The template rejects a call message with both, as llama.cpp
+            // drops the content.
+            json.remove('content');
           }
           return json;
         }).toList();
