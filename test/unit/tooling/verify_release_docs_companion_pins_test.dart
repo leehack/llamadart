@@ -478,7 +478,9 @@ void main() {
           'tool/native/fixtures/native_release_tag_grammar.json',
           'website/docs/changelog/recent-releases.md',
           'website/docs/getting-started/installation.md',
+          'website/docs/guides/image-generation.md',
           'website/docs/guides/performance-tuning.md',
+          'website/docs/integrations/choosing-an-api.md',
           'website/docs/maintainers/native-and-web-sync.md',
           'website/docs/platforms/support-matrix.md',
           'packages/genkit_llamadart/pubspec.yaml',
@@ -527,6 +529,34 @@ void main() {
       test('accepts the current docs', () {
         final baseline = runCli();
         expect(baseline.exitCode, 0, reason: baseline.stderr.toString());
+      });
+
+      test('release prep rejects a stale image-generation dependency', () {
+        const path = 'website/docs/guides/image-generation.md';
+        const package = 'llamadart_stable_diffusion_flutter';
+        final failed = runWithReplacement(
+          path,
+          RegExp('$package: \\^[^\\s]+'),
+          '$package: ^0.0.1',
+          releasePrep: true,
+        );
+        expect(failed.exitCode, 1);
+        expect(
+          failed.stderr,
+          matches(RegExp('$path:[0-9]+ documents $package \\^0\\.0\\.1')),
+        );
+      });
+
+      test('release prep rejects a stale choosing-an-api core version', () {
+        const path = 'website/docs/integrations/choosing-an-api.md';
+        final failed = runWithReplacement(
+          path,
+          RegExp(r'Published `llamadart [^`]+`'),
+          'Published `llamadart 0.0.1`',
+          releasePrep: true,
+        );
+        expect(failed.exitCode, 1);
+        expect(failed.stderr, contains('$path documents llamadart 0.0.1'));
       });
 
       test('rejects a stale LiteRT-LM upstream commit', () {

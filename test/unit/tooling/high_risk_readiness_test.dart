@@ -255,6 +255,9 @@ const metadataLockPaths = <String, String>{
   'website/examples/observability/pubspec.lock': '../../..',
 };
 
+const _apiSelectionDoc = 'website/docs/integrations/choosing-an-api.md';
+final _metadataDocs = {...releaseMetadataDocs, _apiSelectionDoc};
+
 const _metadataBaseline =
     'Runtime baseline: native llama.cpp `v1.0.0-3` '
     'and Web use upstream `v1.0.0@1111111111111111111111111111111111111111`; '
@@ -268,12 +271,15 @@ Map<String, Map<String, ReadinessFile>> metadataFiles() {
     'pubspec.yaml': file(
       'name: llamadart\nversion: 0.8.22\ndependencies:\n  yaml: ^3.1.3\n',
     ),
-    for (final path in releaseMetadataDocs)
-      path: file(
-        path.contains('CHANGELOG') || path.contains('recent-releases')
-            ? '# Changes\n\n## 0.8.22\n\n* History.\n\n$_metadataBaseline\n'
-            : '# Install\n\n```yaml\ndependencies:\n  llamadart: ^0.8.22\n```\n',
-      ),
+    for (final path in _metadataDocs)
+      path: file(switch (path) {
+        _apiSelectionDoc =>
+          '# Choose an API\n\n'
+              '| Direct | Published `llamadart 0.8.22` | Run locally. |\n',
+        'CHANGELOG.md' || 'website/docs/changelog/recent-releases.md' =>
+          '# Changes\n\n## 0.8.22\n\n* History.\n\n$_metadataBaseline\n',
+        _ => '# Install\n\n```yaml\ndependencies:\n  llamadart: ^0.8.22\n```\n',
+      }),
     for (final lock in metadataLockPaths.entries)
       lock.key: file(
         'packages:\n  llamadart:\n    dependency: "direct main"\n'
@@ -294,7 +300,7 @@ Map<String, Map<String, ReadinessFile>> metadataFiles() {
   final head = Map<String, ReadinessFile>.from(base);
   for (final path in [
     'pubspec.yaml',
-    ...releaseMetadataDocs,
+    ..._metadataDocs,
     ...metadataLockPaths.keys,
   ]) {
     final old = base[path]!;
@@ -321,7 +327,7 @@ Future<HighRiskReadinessResult> evaluateMetadata({
         [
           for (final path in [
             'pubspec.yaml',
-            ...releaseMetadataDocs,
+            ..._metadataDocs,
             ...metadataLockPaths.keys,
           ])
             RepositoryChange(path: path, kind: RepositoryChangeKind.modified),
@@ -3379,6 +3385,32 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
   );
 
   group('bounded metadata-only release evidence', () {
+    test(
+      'API selection page allows only the next core patch version',
+      () async {
+        final files = metadataFiles();
+        expect(
+          (await evaluateMetadata(files: files)).decision,
+          ReadinessDecision.unverifiedPrerequisites,
+        );
+
+        final page = files[headSha]![_apiSelectionDoc]!;
+        for (final contents in [
+          page.contents.replaceFirst('Choose an API', 'Choose a runtime'),
+          page.contents.replaceFirst('0.8.23', '0.8.24'),
+        ]) {
+          files[headSha]![_apiSelectionDoc] = (
+            mode: page.mode,
+            contents: contents,
+          );
+          expectFailure(
+            await evaluateMetadata(files: files),
+            ReadinessFailureClassification.invalidReleaseMetadata,
+          );
+        }
+      },
+    );
+
     test(
       'the next patch must preserve the previous runtime baseline',
       () async {

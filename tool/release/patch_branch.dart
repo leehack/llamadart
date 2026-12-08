@@ -45,7 +45,6 @@ const _prepPaths = {
   'pubspec.yaml',
   'website/docs/examples/dartpad-gguf.md',
   'website/docs/guides/image-generation.md',
-  'website/docs/integrations/choosing-an-api.md',
   'website/docs/platforms/apple-setup.md',
   'website/examples/observability/pubspec.lock',
 };

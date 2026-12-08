@@ -13,12 +13,15 @@ const releaseMetadataCommand =
     'dart run tool/testing/verify_release_docs_versions.dart --release-prep && '
     'dart test -p vm -j 1 $releaseMetadataTest';
 
+const _apiSelectionDoc = 'website/docs/integrations/choosing-an-api.md';
+
 /// Only current release documentation, not policy or versioned/MDX documents.
 const releaseMetadataDocs = <String>{
   'CHANGELOG.md',
   'README.md',
   'website/docs/changelog/recent-releases.md',
   'website/docs/getting-started/installation.md',
+  _apiSelectionDoc,
   'packages/llamadart_llama_cpp_flutter/README.md',
   'packages/llamadart_litert_lm_flutter/README.md',
   'packages/llamadart_stable_diffusion_flutter/README.md',
@@ -85,6 +88,15 @@ String? validateReleaseMetadata(Map<String, ReadinessFilePair> files) {
     if (pair == null) continue;
     var baseProse = pair.base.contents;
     var headProse = pair.head.contents;
+    if (path == _apiSelectionDoc) {
+      final oldClaim = 'Published `llamadart $oldVersion`';
+      final newClaim = 'Published `llamadart $newVersion`';
+      if (oldClaim.allMatches(baseProse).length != 1 ||
+          baseProse.replaceFirst(oldClaim, newClaim) != headProse) {
+        return 'The API selection page may change only its published core '
+            'version to the new patch: $path.';
+      }
+    }
     if (path.endsWith('README.md') || path.endsWith('installation.md')) {
       final dependencies = RegExp(
         r'^\s+llamadart:\s+\^([^\s#]+)',
