@@ -21,7 +21,7 @@ For Genkit or Flutter Edge AI integration setup, see
 
 ```yaml
 dependencies:
-  llamadart: ^0.26.1
+  llamadart: ^0.26.2
 ```
 
 Then resolve packages:
@@ -55,10 +55,10 @@ Apple XCFrameworks:
 
 ```yaml
 dependencies:
-  llamadart: ^0.26.1
-  llamadart_llama_cpp_flutter: ^0.26.1 # GGUF / llama.cpp
-  llamadart_litert_lm_flutter: ^0.26.1 # Apple .litertlm / LiteRT-LM targets
-  llamadart_stable_diffusion_flutter: ^0.26.1 # Apple image generation, opt-in
+  llamadart: ^0.26.2
+  llamadart_llama_cpp_flutter: ^0.26.2 # GGUF / llama.cpp
+  llamadart_litert_lm_flutter: ^0.26.2 # Apple .litertlm / LiteRT-LM targets
+  llamadart_stable_diffusion_flutter: ^0.26.2 # Apple image generation, opt-in
 ```
 
 Companions use the core's `MAJOR.MINOR`; pub refuses a mismatched pair.
