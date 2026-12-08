@@ -28,10 +28,12 @@ const String liteRtLmCacheCreationLockPrefix = '.llamadart_litert_lm_create_';
 /// The runtime writes these caches without coordination, so every llamadart
 /// engine takes this lock around native engine creation. The name is hashed
 /// because [modelName] may hold any character and length, and `hashCode` is
-/// not stable across processes.
+/// not stable across processes. It is lowercased first: the runtime names
+/// its caches after the name as spelled, so in a case-insensitive directory
+/// spellings that differ only in letter case reach the same cache files.
 String liteRtLmCacheCreationLockPath(String directory, String modelName) {
   final key = sha256
-      .convert(utf8.encode(modelName))
+      .convert(utf8.encode(modelName.toLowerCase()))
       .toString()
       .substring(0, 32);
   return p.join(directory, '$liteRtLmCacheCreationLockPrefix$key.lock');

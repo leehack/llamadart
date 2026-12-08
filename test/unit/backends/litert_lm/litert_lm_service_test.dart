@@ -8231,6 +8231,35 @@ void main() {
         secondService.dispose();
       });
 
+      test('a second engine does not start creating while another creates '
+          'the same model under a differently cased name', () async {
+        final cacheDir = newCacheDir();
+        final params = cpuParams(cacheDir);
+        // The same file where the file system ignores case, a copy elsewhere.
+        final alias = File('${tempDir.path}/MODEL.litertlm');
+        if (!alias.existsSync()) {
+          modelFile.copySync(alias.path);
+        }
+        final first = _FakeLiteRtLmRuntimeClient(blockInitialize: true);
+        final second = _FakeLiteRtLmRuntimeClient();
+        final firstService = LiteRtLmService(clientFactory: () => first);
+        final secondService = LiteRtLmService(clientFactory: () => second);
+        addTearDown(first.completeInitialize);
+
+        final firstChunks = beginCreate(firstService, params);
+        await first.initializeStarted.future;
+        final secondChunks = beginCreate(secondService, params, model: alias);
+        await Future<void>.delayed(settle);
+        expect(second.initializeStarted.isCompleted, isFalse);
+        expect(creationLockFiles(cacheDir), hasLength(1));
+
+        first.completeInitialize();
+        await finishCreate(first, firstChunks);
+        await finishCreate(second, secondChunks);
+        firstService.dispose();
+        secondService.dispose();
+      });
+
       test(
         'waits for a lock held under the documented path, then creates',
         () async {
