@@ -84,6 +84,17 @@ void main() {
         '${version.group(1)}.${version.group(2)}',
       );
       expect(int.parse(parts[2]), greaterThan(int.parse(version.group(3)!)));
+      if (FileSystemEntity.typeSync('.git') != FileSystemEntityType.notFound) {
+        final tag =
+            'llamadart_llama_cpp_flutter-v$llamaCppAppleCompanionVersion';
+        final tags = Process.runSync('git', ['tag', '--list', tag]);
+        expect(tags.exitCode, 0, reason: tags.stderr.toString());
+        expect(
+          tags.stdout.toString().trim(),
+          isEmpty,
+          reason: '$tag already exists',
+        );
+      }
     } else {
       expect(llamaCppAppleCompanionVersion, firstPinning);
     }
