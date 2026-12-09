@@ -117,11 +117,13 @@ final class LiteRtLmV1Runtime {
   }) : _library = library,
        _createRunner = createRunner ?? runLiteRtLmV1Create {
     liteRtLmEnsureV1PlatformFloor();
-    if (readLiteRtLmCApiVersion(library) == null) {
+    final version = readLiteRtLmCApiVersion(library);
+    if (version == null) {
       throw LlamaUnsupportedException(
         'C API 1.0 adapter requires a versioned LiteRT-LM runtime; legacy libraries use the existing runtime client.',
       );
     }
+    _apiMinor = version.minor;
     for (final symbol in _requiredSymbols) {
       if (!library.providesSymbol(symbol)) {
         throw LlamaUnsupportedException(
@@ -161,6 +163,7 @@ final class LiteRtLmV1Runtime {
   ];
 
   final DynamicLibrary _library;
+  late final int _apiMinor;
   late final _readUsage = liteRtLmUsageReader(_library);
   late final _readNpuTurnProgress = liteRtLmNpuTurnProgressReader(_library);
   final LiteRtLmV1CreateRunner _createRunner;

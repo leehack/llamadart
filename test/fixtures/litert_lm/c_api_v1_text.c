@@ -8,7 +8,7 @@ static int live = 0, failure = 0;
 static char copied[128];
 static char last_error[256] = "candidate failure /secret/models/m.litertlm";
 static int settings_values[9], engine_values[9], calls[100], speculative_live;
-static char settings_text[6][256], engine_text[6][256];
+static char settings_text[7][256], engine_text[7][256];
 int fixture_value(int index) { return engine_values[index]; }
 int fixture_calls(int index) { return calls[index]; }
 const char *fixture_text(int index) { return engine_text[index]; }
@@ -50,7 +50,7 @@ static void drop(void *p) { if (p) { --live; free(p); strcpy(last_error, "cleanu
 int litert_lm_engine_settings_create(const char *m,const char *b,const char *v,const char *a,void **o) {
   for (int i = 0; i < 9; ++i) settings_values[i] = -1;
   settings_values[5] = settings_values[8] = 0;
-  for (int i = 0; i < 6; ++i) copy_path(i, NULL);
+  for (int i = 0; i < 7; ++i) copy_path(i, NULL);
   copy_path(0,m);copy_path(1,b);copy_path(2,v);copy_path(3,a);
   return create(1,o);
 }
@@ -58,6 +58,21 @@ void litert_lm_engine_settings_delete(void *p) { drop(p); }
 int litert_lm_engine_settings_set_num_threads(void *p,int n) { assert(p);if(status(2))return 13;settings_values[1]=n;return 0; }
 int litert_lm_engine_settings_set_max_num_tokens(void *p,int n) { assert(p);if(status(20))return 13;settings_values[0]=n;return 0; }
 int litert_lm_engine_settings_set_cache_dir(void *p,const char *s) { assert(p && s);if(status(21))return 13;copy_path(4,s);return 0; }
+#ifndef OMIT_SELECTED_SIGNATURES_SETTER
+int litert_lm_engine_settings_set_selected_signatures(void *p, const char *const *signatures, size_t count) {
+  assert(p && signatures && count);
+  if (status(40)) return 13;
+  size_t used = 0;
+  for (size_t i = 0; i < count; ++i) {
+    assert(signatures[i]);
+    int written = snprintf(settings_text[6] + used, sizeof settings_text[6] - used,
+                           "%s%s", i ? "," : "", signatures[i]);
+    assert(written >= 0 && (size_t)written < sizeof settings_text[6] - used);
+    used += (size_t)written;
+  }
+  return 0;
+}
+#endif
 int litert_lm_engine_create(void *s,void **o) {
   assert(s && speculative_live == 0);
   int result = create(3,o);

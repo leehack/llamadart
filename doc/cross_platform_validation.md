@@ -1008,6 +1008,23 @@ the app create its own `Documents/validation/runs` directory. Both the XCTest
 attachments and the DDP pull are limited to journal and report files under
 `Documents/validation/runs`.
 
+In Wave 5, `qwen35-litert-gpu` passed `C01.load` and reached GPU engine creation
+on `C02.unicode` before Jetsam killed Runner on both iPhones. The iPhone 16 Pro
+system log records a high-water kill at 4,915,541 KB and the iPhone 17 Pro log
+records a fatal `ActiveHard 3376 MB` limit and a kill at 3,457,028 KB. The
+earlier Jetsam reports captured daemon kills and the result's
+`runner_jetsam_events` was empty. Check the system log for Runner's kill.
+
+The [#3015](https://github.com/leehack/llamadart/issues/3015) change selects
+the smallest numbered prefill step plus `decode` and any other keys when the
+text-only iOS GPU engine loads a bundle with three or more numbered prefill
+signatures and `decode`, with speculation off. Long prompts prefill at the
+smallest step. On PR head `65a8d19`, the Qwen3.5 0.8B int8 bundle logged
+`prefill_1, decode` from 12 signatures. All 17 functional cases passed on
+iPhone 16 Pro (`qa-1796825682522809`), 17 Pro (`qa-1796825693267865`), and
+SE 3 (`qa-1796825704424554`), with no Runner memorystatus kills. The only
+qualification gap was `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)).
+
 The app requires the exact locked filename, size and SHA-256. Missing or
 altered staged bytes fail preparation. Collection requires
 `preparation.source: ios_staged` and the locked filename, byte count and

@@ -7,9 +7,41 @@ import 'dart:io';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_legacy_service_client.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
+import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'rejects selected signatures before initializing the legacy engine',
+    () async {
+      final legacy = _LegacyClient();
+      final client = LiteRtLmLegacyServiceClient(legacy);
+      addTearDown(client.dispose);
+      await expectLater(
+        Future<void>.sync(
+          () => client.initialize(
+            modelPath: '/model',
+            backend: 'gpu',
+            selectedSignatures: ['prefill_1', 'decode'],
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('litert_lm_engine_settings_set_selected_signatures'),
+              contains('v0.20.0+'),
+            ),
+          ),
+        ),
+      );
+      expect(legacy.initializations, 0);
+      expect(client.nativeSettlement, LiteRtLmNativeSettlement.settled);
+    },
+  );
+
   test(
     'service boundary retains real legacy stream ownership and metric defaults',
     () async {
@@ -68,4 +100,30 @@ void main() {
       }
     },
   );
+}
+
+final class _LegacyClient extends LiteRtLmRuntimeClient {
+  int initializations = 0;
+
+  @override
+  Future<void> initialize({
+    required String modelPath,
+    String backend = 'gpu',
+    String? visionBackend,
+    String? audioBackend,
+    int maxTokens = 4096,
+    int outputTokens = 256,
+    int? prefillTokens,
+    int? maxNumImages,
+    String? cacheDir,
+    bool speculativeDecoding = true,
+    int minLogLevel = 3,
+    LiteRtLmActivationDataType? activationDataType,
+    int? prefillChunkSize,
+    bool? parallelFileSectionLoading,
+    String? dispatchLibDir,
+    int? numberOfThreads,
+  }) async {
+    initializations++;
+  }
 }

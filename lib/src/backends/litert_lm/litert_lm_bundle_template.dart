@@ -4,10 +4,18 @@ import 'dart:typed_data';
 
 const int _maxHeaderBytes = 16 * 1024 * 1024;
 const int _maxMetadataBytes = 16 * 1024 * 1024;
+const int _maxSignatureScanBytes = 2 * 1024 * 1024;
+const int _maxSignatureCount = 256;
+const int _maxSignatureKeyBytes = 256;
 
-// `AnySectionDataType.LlmMetadataProto` in LiteRT-LM's
+// `AnySectionDataType` and `VData` values in LiteRT-LM's
 // `schema/core/litertlm_header_schema.fbs`.
+const int _tfliteModelSectionType = 3;
 const int _llmMetadataSectionType = 5;
+const int _stringValueUnionType = 9;
+
+const _textDecoderModelType = 'tf_lite_prefill_decode';
+final _numberedPrefillSignaturePattern = RegExp(r'^prefill_([1-9]\d*)$');
 
 // `LlmMetadata.jinja_prompt_template` in `runtime/proto/llm_metadata.proto`.
 const int _jinjaPromptTemplateField = 7;
@@ -232,29 +240,145 @@ _readLiteRtLmFirstChannel(String path, {required bool boundaries}) {
   }
 }
 
+/// Reads the main TFLite model's signature keys without loading its weights.
+/// Returns null when the bundle or its main model cannot be identified safely.
+List<String>? readLiteRtLmBundleTextSignatures(String path) {
+  RandomAccessFile? file;
+  try {
+    file = File(path).openSync();
+    final bundle = _readBundleHeader(file);
+    if (bundle == null) return null;
+    final (header, objects, headerEnd) = bundle;
+    final tagged = <int>[];
+    final untagged = <int>[];
+    for (final section in header.tables(objects)) {
+      final type = header.field(section, 3);
+      if (type == null || header.uint8(type) != _tfliteModelSectionType) {
+        continue;
+      }
+      final modelType = _bundleSectionModelType(header, section);
+      if (modelType == _textDecoderModelType) tagged.add(section);
+      if (modelType == null) untagged.add(section);
+    }
+    final candidates = tagged.isEmpty ? untagged : tagged;
+    if (candidates.length != 1) return null;
+    final begin = header.field(candidates.single, 1);
+    final end = header.field(candidates.single, 2);
+    if (begin == null || end == null) return null;
+    final start = header.uint64(begin);
+    final stop = header.uint64(end);
+    if (start < headerEnd || stop <= start || stop > file.lengthSync()) {
+      return null;
+    }
+
+    final modelFile = file;
+    var remaining = _maxSignatureScanBytes;
+    final model = _FlatBuffer(stop - start, (offset, length) {
+      if (length > remaining) {
+        throw const FormatException('LiteRT-LM signature scan limit exceeded.');
+      }
+      remaining -= length;
+      return _read(modelFile, start + offset, length);
+    });
+    if (model.uint32(4) != 0x334c4654) return null; // TFL3
+    final signatures = model.field(model.root, 7);
+    if (signatures == null) return null;
+    final keys = <String>{};
+    for (final table in model.tables(
+      signatures,
+      maxCount: _maxSignatureCount,
+    )) {
+      final field = model.field(table, 2);
+      if (field == null) return null;
+      final key = model.string(field, maxBytes: _maxSignatureKeyBytes);
+      if (key.trim().isEmpty || key.contains('\u0000') || !keys.add(key)) {
+        return null;
+      }
+    }
+    return keys.isEmpty ? null : List<String>.unmodifiable(keys);
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  } finally {
+    file?.closeSync();
+  }
+}
+
+String? _bundleSectionModelType(_FlatBuffer header, int section) {
+  final items = header.field(section, 0);
+  if (items == null) return null;
+  String? modelType;
+  for (final item in header.tables(items)) {
+    final key = header.field(item, 0);
+    if (key == null || header.string(key) != 'model_type') continue;
+    final type = header.field(item, 1);
+    final value = header.field(item, 2);
+    if (modelType != null ||
+        type == null ||
+        header.uint8(type) != _stringValueUnionType ||
+        value == null) {
+      throw const FormatException('Invalid LiteRT-LM model type.');
+    }
+    final string = header.field(header.indirect(value), 0);
+    if (string == null) {
+      throw const FormatException('Missing LiteRT-LM model type.');
+    }
+    modelType = header.string(string);
+  }
+  return modelType;
+}
+
+/// Keeps the cheapest numbered prefill step and all other signatures in order.
+/// Small prefill ladders and bundles without decode use the runtime defaults.
+List<String>? selectCompactLiteRtLmIosGpuSignatures(List<String> signatures) {
+  if (!signatures.contains('decode')) return null;
+  final otherKeys = <String>[];
+  String? smallest, smallestDigits;
+  var numberedCount = 0;
+  for (final key in signatures) {
+    final digits = _numberedPrefillSignaturePattern.firstMatch(key)?.group(1);
+    if (digits == null) {
+      otherKeys.add(key);
+      continue;
+    }
+    numberedCount++;
+    if (smallestDigits == null ||
+        digits.length < smallestDigits.length ||
+        (digits.length == smallestDigits.length &&
+            digits.compareTo(smallestDigits) < 0)) {
+      smallest = key;
+      smallestDigits = digits;
+    }
+  }
+  return numberedCount > 2
+      ? List<String>.unmodifiable([smallest!, ...otherKeys])
+      : null;
+}
+
+(_FlatBuffer, int, int)? _readBundleHeader(RandomAccessFile file) {
+  final prefix = _read(file, 0, 32);
+  if (ascii.decode(prefix.sublist(0, 8), allowInvalid: true) != 'LITERTLM') {
+    return null;
+  }
+  final headerEnd = ByteData.sublistView(prefix).getUint64(24, Endian.little);
+  if (headerEnd <= 32 || headerEnd - 32 > _maxHeaderBytes) return null;
+  final header = _FlatBuffer.memory(_read(file, 32, headerEnd - 32));
+  final sections = header.field(header.root, 1);
+  if (sections == null) return null;
+  final objects = header.field(header.indirect(sections), 0);
+  return objects == null ? null : (header, objects, headerEnd);
+}
+
 /// The serialized `LlmMetadata` section of the bundle at [path], or null when
 /// the file cannot be read or is not a bundle this reader understands.
 Uint8List? _readLlmMetadata(String path) {
   RandomAccessFile? file;
   try {
     file = File(path).openSync();
-    final prefix = _read(file, 0, 32);
-    if (ascii.decode(prefix.sublist(0, 8), allowInvalid: true) != 'LITERTLM') {
-      return null;
-    }
-    final prefixData = ByteData.sublistView(prefix);
-    final headerEnd = prefixData.getUint64(24, Endian.little);
-    if (headerEnd <= 32 || headerEnd - 32 > _maxHeaderBytes) {
-      return null;
-    }
-    final header = _FlatBuffer(_read(file, 32, headerEnd - 32));
-    final sections = header.field(header.root, 1);
-    final objects = sections == null
-        ? null
-        : header.field(header.indirect(sections), 0);
-    if (objects == null) {
-      return null;
-    }
+    final bundle = _readBundleHeader(file);
+    if (bundle == null) return null;
+    final (header, objects, _) = bundle;
     for (final section in header.tables(objects)) {
       final type = header.field(section, 3);
       if (type == null || header.uint8(type) != _llmMetadataSectionType) {
@@ -347,48 +471,97 @@ Iterable<(int, Uint8List?, int?)> _protoEntries(Uint8List metadata) sync* {
 
 /// Bounds-checked reads of the FlatBuffers encoding of a bundle header.
 class _FlatBuffer {
-  _FlatBuffer(Uint8List bytes) : _data = ByteData.sublistView(bytes);
+  _FlatBuffer(this._length, this._readBytes);
+  _FlatBuffer.memory(Uint8List bytes)
+    : this(
+        bytes.length,
+        (offset, length) =>
+            Uint8List.sublistView(bytes, offset, offset + length),
+      );
 
-  final ByteData _data;
+  final int _length;
+  final Uint8List Function(int, int) _readBytes;
 
   int get root => indirect(0);
 
-  int uint8(int offset) => _data.getUint8(_checked(offset, 1));
+  int uint8(int offset) => _read(offset, 1)[0];
+  int uint64(int offset) => _data(offset, 8).getUint64(0, Endian.little);
+  int uint32(int offset) => _data(offset, 4).getUint32(0, Endian.little);
 
-  int uint64(int offset) => _data.getUint64(_checked(offset, 8), Endian.little);
+  int _uint16(int offset) => _data(offset, 2).getUint16(0, Endian.little);
+  int _int32(int offset) => _data(offset, 4).getInt32(0, Endian.little);
+
+  String string(int field, {int? maxBytes}) {
+    final start = indirect(field);
+    final length = uint32(start);
+    if (maxBytes != null && length > maxBytes) {
+      throw const FormatException(
+        'LiteRT-LM signature key exceeds size limit.',
+      );
+    }
+    final bytes = _read(start + 4, length + 1);
+    if (bytes.last != 0) {
+      throw const FormatException('Missing LiteRT-LM string terminator.');
+    }
+    return utf8.decode(Uint8List.sublistView(bytes, 0, length));
+  }
 
   /// The position that the offset stored at [offset] points to.
-  int indirect(int offset) =>
-      offset + _data.getUint32(_checked(offset, 4), Endian.little);
+  int indirect(int offset) {
+    final displacement = uint32(offset);
+    if (displacement < 4) {
+      throw const FormatException('Invalid LiteRT-LM indirect offset.');
+    }
+    return offset + displacement;
+  }
 
   /// The position of field [index] of the table at [table], or null when the
   /// table omits it.
   int? field(int table, int index) {
-    final vtable = table - _data.getInt32(_checked(table, 4), Endian.little);
+    final vtable = table - _int32(table);
     final slot = 4 + index * 2;
-    if (slot + 2 > _data.getUint16(_checked(vtable, 2), Endian.little)) {
+    final vtableSize = _uint16(vtable);
+    final objectSize = _uint16(vtable + 2);
+    _checkRange(vtable, vtableSize);
+    _checkRange(table, objectSize);
+    if (vtable == table || vtableSize < 4 || objectSize < 4) {
+      throw const FormatException('Invalid LiteRT-LM table.');
+    }
+    if (slot + 2 > vtableSize) {
       return null;
     }
-    final fieldOffset = _data.getUint16(
-      _checked(vtable + slot, 2),
-      Endian.little,
-    );
-    return fieldOffset == 0 ? null : table + fieldOffset;
+    final fieldOffset = _uint16(vtable + slot);
+    if (fieldOffset == 0) return null;
+    if (fieldOffset < 4 || fieldOffset >= objectSize) {
+      throw const FormatException('Invalid LiteRT-LM field offset.');
+    }
+    return table + fieldOffset;
   }
 
   /// The tables of the vector that the field at [vectorField] points to.
-  Iterable<int> tables(int vectorField) sync* {
+  Iterable<int> tables(int vectorField, {int? maxCount}) sync* {
     final vector = indirect(vectorField);
-    final count = _data.getUint32(_checked(vector, 4), Endian.little);
+    final count = uint32(vector);
+    if (maxCount != null && count > maxCount) {
+      throw const FormatException('LiteRT-LM signature count exceeds limit.');
+    }
+    _checkRange(vector + 4, count * 4);
     for (var i = 0; i < count; i++) {
       yield indirect(vector + 4 + i * 4);
     }
   }
 
-  int _checked(int offset, int length) {
-    if (offset < 0 || offset > _data.lengthInBytes - length) {
-      throw const FormatException('Malformed LiteRT-LM bundle header.');
+  ByteData _data(int offset, int length) =>
+      ByteData.sublistView(_read(offset, length));
+
+  Uint8List _read(int offset, int length) {
+    _checkRange(offset, length);
+    return _readBytes(offset, length);
+  }
+
+  void _checkRange(int offset, int length) {
+    if (offset < 0 || offset > _length - length) {
+      throw const FormatException('Malformed LiteRT-LM FlatBuffer.');
     }
-    return offset;
   }
 }

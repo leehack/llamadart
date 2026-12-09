@@ -307,6 +307,7 @@ final class LiteRtLmV1RuntimeClient
     bool? parallelFileSectionLoading,
     String? dispatchLibDir,
     int? numberOfThreads,
+    List<String>? selectedSignatures,
   }) async {
     _live();
     if (outputTokens <= 0 || outputTokens > 0x7fffffff) {
@@ -365,6 +366,7 @@ final class LiteRtLmV1RuntimeClient
       prefillChunkSize: prefillChunkSize,
       parallelFileSectionLoading: parallelFileSectionLoading,
       dispatchLibDir: dispatchLibDir,
+      selectedSignatures: selectedSignatures,
     );
     options._validate(modelPath);
     _closeConversation();

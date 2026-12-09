@@ -4,6 +4,7 @@ part of 'litert_lm_v1_runtime.dart';
 final class _V1EngineCreationResources {
   Pointer<Void> settings = nullptr;
   final List<Pointer<Utf8>> strings = [];
+  final List<Pointer<Pointer<Utf8>>> stringArrays = [];
 
   /// Keeps the slot owner, and so its finalizer, reachable while the creation
   /// is unsettled.
@@ -17,11 +18,23 @@ final class _V1EngineCreationResources {
     return pointer;
   }
 
+  Pointer<Pointer<Utf8>> ownedStringArray(List<String> values) {
+    final array = calloc<Pointer<Utf8>>(values.length);
+    stringArrays.add(array);
+    for (var index = 0; index < values.length; index++) {
+      array[index] = owned(values[index]);
+    }
+    return array;
+  }
+
   void release(LiteRtLmV1Runtime runtime) {
     if (_released) return;
     if (settings != nullptr) runtime._settingsDelete(settings);
     for (final pointer in strings) {
       calloc.free(pointer);
+    }
+    for (final array in stringArrays) {
+      calloc.free(array);
     }
     _released = true;
   }
@@ -55,7 +68,7 @@ extension _V1EngineCreation on LiteRtLmV1Runtime {
           'set_cache_dir',
         );
       }
-      _applyEngineSettings(resources.settings, options, resources.owned);
+      _applyEngineSettings(resources.settings, options, resources);
       return resources;
     } on LlamaModelException catch (error, stackTrace) {
       resources.release(this);

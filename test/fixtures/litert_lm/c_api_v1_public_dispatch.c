@@ -52,13 +52,16 @@ int litert_lm_engine_create(void *settings, void **out) {
   ++public_tagged_creates;
 #endif
   ++public_attempts;
-  if (!strcmp(settings_text[1], "gpu")) {
+  const bool gpu = !strcmp(settings_text[1], "gpu");
+#ifndef FIXTURE_ALLOW_GPU
+  if (gpu) {
     ++public_gpu_refusals;
     *out = NULL;
     snprintf(last_error, sizeof last_error,
              "Android GPU safety preflight refused the known fixture; use CPU.");
     return 9;
   }
-  ++public_cpu_creates;
+#endif
+  if (!gpu) ++public_cpu_creates;
   return fixture_public_base_engine_create(settings, out);
 }

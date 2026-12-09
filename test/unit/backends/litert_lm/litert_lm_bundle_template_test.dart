@@ -14,6 +14,21 @@ import '../../../support/litert_lm_content_templates.dart';
 
 const _llmMetadata = 5;
 const _tokenizer = 6;
+const _tfLiteModel = 3;
+const _multiPrefillKeys = [
+  'prefill_1024',
+  'prefill_512',
+  'prefill_256',
+  'prefill_128',
+  'prefill_64',
+  'prefill_32',
+  'prefill_16',
+  'prefill_8',
+  'prefill_4',
+  'prefill_2',
+  'prefill_1',
+  'decode',
+];
 
 Uint8List _protoField(int field, List<int> value) =>
     Uint8List.fromList([(field << 3) | 2, ..._varint(value.length), ...value]);
@@ -41,13 +56,19 @@ Uint8List _metadata(String? template) => Uint8List.fromList([
 Uint8List _bundle(
   List<({int type, Uint8List data})> sections, {
   int headerPadding = 0,
+  Map<int, String> modelTypes = const {},
 }) {
   const headerStart = 32;
   // Root offset, root vtable and table, section-metadata vtable and table,
   // then the vector of section objects.
   final objectsStart = 44 + 4 * sections.length;
-  final headerEnd =
-      headerStart + objectsStart + 36 * sections.length + headerPadding;
+  final sectionStride = modelTypes.isEmpty ? 36 : 40;
+  var itemsStart = objectsStart + sectionStride * sections.length;
+  final modelTypesSize = modelTypes.values.fold(
+    0,
+    (size, type) => size + 72 + _stringStorage(type),
+  );
+  final headerEnd = headerStart + itemsStart + modelTypesSize + headerPadding;
   var dataOffset = headerEnd + 16;
 
   final header = ByteData(headerEnd - headerStart - headerPadding);
@@ -66,12 +87,12 @@ Uint8List _bundle(
 
   final body = BytesBuilder();
   for (var i = 0; i < sections.length; i++) {
-    final vtable = objectsStart + 36 * i;
+    final vtable = objectsStart + sectionStride * i;
     final table = vtable + 12;
     final slot = 44 + 4 * i;
     header.setUint32(slot, table - slot, Endian.little);
     header.setUint16(vtable, 12, Endian.little);
-    header.setUint16(vtable + 2, 24, Endian.little);
+    header.setUint16(vtable + 2, sectionStride - 12, Endian.little);
     header.setUint16(vtable + 6, 8, Endian.little);
     header.setUint16(vtable + 8, 16, Endian.little);
     header.setUint16(vtable + 10, 4, Endian.little);
@@ -80,6 +101,26 @@ Uint8List _bundle(
     header.setUint64(table + 8, dataOffset, Endian.little);
     dataOffset += sections[i].data.length;
     header.setUint64(table + 16, dataOffset, Endian.little);
+    if (modelTypes[i] case final modelType?) {
+      final items = itemsStart;
+      final keyValue = items + 20;
+      final value = items + 44;
+      final keyString = items + 52;
+      final valueString = items + 68;
+      header.setUint16(vtable + 4, 24, Endian.little);
+      header.setUint32(table + 24, items - (table + 24), Endian.little);
+      header.setUint32(items, 1, Endian.little);
+      header.setUint32(items + 4, keyValue - (items + 4), Endian.little);
+      _writeTable(header, keyValue - 12, keyValue, 16, [4, 8, 12]);
+      header.setUint32(keyValue + 4, keyString - (keyValue + 4), Endian.little);
+      header.setUint8(keyValue + 8, 9);
+      header.setUint32(keyValue + 12, value - (keyValue + 12), Endian.little);
+      _writeTable(header, value - 8, value, 8, [4]);
+      header.setUint32(value + 4, valueString - (value + 4), Endian.little);
+      _writeString(header, keyString, 'model_type');
+      _writeString(header, valueString, modelType);
+      itemsStart += 72 + _stringStorage(modelType);
+    }
     body.add(sections[i].data);
   }
 
@@ -94,6 +135,57 @@ Uint8List _bundle(
         ..add(Uint8List(headerPadding + 16))
         ..add(body.takeBytes()))
       .takeBytes();
+}
+
+void _writeTable(
+  ByteData data,
+  int vtable,
+  int table,
+  int size,
+  List<int> fields,
+) {
+  data.setUint16(vtable, 4 + fields.length * 2, Endian.little);
+  data.setUint16(vtable + 2, size, Endian.little);
+  for (var i = 0; i < fields.length; i++) {
+    data.setUint16(vtable + 4 + 2 * i, fields[i], Endian.little);
+  }
+  data.setInt32(table, table - vtable, Endian.little);
+}
+
+void _writeString(ByteData data, int offset, String value) {
+  final bytes = utf8.encode(value);
+  data.setUint32(offset, bytes.length, Endian.little);
+  data.buffer.asUint8List().setAll(offset + 4, bytes);
+}
+
+int _stringStorage(String value) => (utf8.encode(value).length + 4) & ~3;
+
+Uint8List _tfliteSignatures(List<String> keys) {
+  const model = 28;
+  const vector = 36;
+  final data = ByteData(
+    vector +
+        4 +
+        keys.length * 4 +
+        keys.fold(0, (size, key) => size + 24 + _stringStorage(key)),
+  );
+  data.setUint32(0, model, Endian.little);
+  data.buffer.asUint8List().setAll(4, ascii.encode('TFL3'));
+  _writeTable(data, 8, model, 8, [0, 0, 0, 0, 0, 0, 0, 4]);
+  data.setUint32(model + 4, vector - (model + 4), Endian.little);
+  data.setUint32(vector, keys.length, Endian.little);
+  var vtable = vector + 4 + keys.length * 4;
+  for (var index = 0; index < keys.length; index++) {
+    final slot = vector + 4 + index * 4;
+    final table = vtable + 12;
+    final signature = table + 8;
+    data.setUint32(slot, table - slot, Endian.little);
+    _writeTable(data, vtable, table, 8, [0, 0, 4]);
+    data.setUint32(table + 4, signature - (table + 4), Endian.little);
+    _writeString(data, signature, keys[index]);
+    vtable = signature + 4 + _stringStorage(keys[index]);
+  }
+  return data.buffer.asUint8List();
 }
 
 void main() {
@@ -114,6 +206,135 @@ void main() {
       ..writeAsBytesSync(bytes);
     return file.path;
   }
+
+  group('bundle text signatures', () {
+    final text = (
+      type: _tfLiteModel,
+      data: _tfliteSignatures(_multiPrefillKeys),
+    );
+    final vision = (type: _tfLiteModel, data: _tfliteSignatures(['encode']));
+
+    test(
+      'reads the uniquely tagged text section and preserves signature order',
+      () {
+        final path = write(
+          _bundle(
+            [vision, (type: _llmMetadata, data: _metadata(null)), text],
+            modelTypes: {
+              0: 'tf_lite_vision_encoder',
+              2: 'tf_lite_prefill_decode',
+            },
+          ),
+        );
+        final keys = readLiteRtLmBundleTextSignatures(path);
+        expect(keys, _multiPrefillKeys);
+        expect(() => keys!.add('other'), throwsUnsupportedError);
+      },
+    );
+
+    test('reads a sole untagged model section', () {
+      expect(
+        readLiteRtLmBundleTextSignatures(write(_bundle([text]))),
+        _multiPrefillKeys,
+      );
+    });
+
+    test('prefers the tagged text model over an untagged TFLite section', () {
+      final path = write(
+        _bundle([vision, text], modelTypes: {1: 'tf_lite_prefill_decode'}),
+      );
+      expect(readLiteRtLmBundleTextSignatures(path), _multiPrefillKeys);
+    });
+
+    test('rejects a signature without its string terminator', () {
+      final data = _tfliteSignatures(['decode']);
+      data[data.lastIndexOf('e'.codeUnitAt(0)) + 1] = 0x21;
+      final path = write(_bundle([(type: _tfLiteModel, data: data)]));
+      expect(readLiteRtLmBundleTextSignatures(path), isNull);
+    });
+
+    test('declines unknown, truncated and ambiguous sections', () {
+      final corrupt = _tfliteSignatures(_multiPrefillKeys);
+      ByteData.sublistView(corrupt).setUint32(40, 0xffffffff, Endian.little);
+      for (final bytes in [
+        ascii.encode('not a bundle'),
+        _bundle([text, vision]),
+        _bundle(
+          [text, text],
+          modelTypes: {
+            0: 'tf_lite_prefill_decode',
+            1: 'tf_lite_prefill_decode',
+          },
+        ),
+        _bundle([vision], modelTypes: {0: 'tf_lite_vision_encoder'}),
+        _bundle([(type: _tfLiteModel, data: Uint8List(64))]),
+        _bundle([(type: _tfLiteModel, data: corrupt)]),
+        _bundle([text]).sublist(0, 140),
+      ]) {
+        expect(readLiteRtLmBundleTextSignatures(write(bytes)), isNull);
+      }
+    });
+
+    test('rejects invalid signature counts and keys', () {
+      for (final keys in [
+        <String>[],
+        ['decode', 'decode'],
+        ['decode', 'other\u0000'],
+        ['decode', ' '],
+        ['decode', 'k' * 257],
+        List.generate(257, (i) => 'signature_$i'),
+      ]) {
+        final path = write(
+          _bundle([(type: _tfLiteModel, data: _tfliteSignatures(keys))]),
+        );
+        expect(
+          readLiteRtLmBundleTextSignatures(path),
+          isNull,
+          reason: '${keys.length} keys',
+        );
+      }
+    });
+  });
+
+  group('compact iOS GPU signatures', () {
+    test('selects the smallest numbered prefill and keeps decode', () {
+      expect(selectCompactLiteRtLmIosGpuSignatures(_multiPrefillKeys), [
+        'prefill_1',
+        'decode',
+      ]);
+    });
+
+    test(
+      'compares prefill sizes numerically and preserves other keys in order',
+      () {
+        final keys = selectCompactLiteRtLmIosGpuSignatures([
+          'embedder',
+          'prefill_100',
+          'prefill_20',
+          'prefill_aux',
+          'prefill_512',
+          'decode',
+        ]);
+        expect(keys, ['prefill_20', 'embedder', 'prefill_aux', 'decode']);
+        expect(() => keys!.add('other'), throwsUnsupportedError);
+      },
+    );
+
+    test('requires decode and at least three numbered prefill steps', () {
+      for (final keys in [
+        ['prefill_128', 'decode'],
+        ['prefill_128', 'prefill_1', 'decode'],
+        ['prefill_128', 'prefill_64', 'prefill_1'],
+        ['prefill_128', 'prefill_0', 'prefill_01', 'decode'],
+      ]) {
+        expect(
+          selectCompactLiteRtLmIosGpuSignatures(keys),
+          isNull,
+          reason: '$keys',
+        );
+      }
+    });
+  });
 
   group('chat template and model type bundle metadata', () {
     // LlmMetadata.llm_model_type (6) wraps the Qwen3 (5) and Gemma 4 (8) oneof.

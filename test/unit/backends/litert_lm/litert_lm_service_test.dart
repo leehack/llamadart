@@ -4927,6 +4927,264 @@ void main() {
     }
   }, testOn: '!windows');
 
+  group('iOS GPU signature compaction', () {
+    const signatures = [
+      'prefill_1024',
+      'prefill_512',
+      'prefill_256',
+      'prefill_128',
+      'prefill_64',
+      'prefill_32',
+      'prefill_16',
+      'prefill_8',
+      'prefill_4',
+      'prefill_2',
+      'prefill_1',
+      'decode',
+    ];
+    const selected = ['prefill_1', 'decode'];
+    final records = <LlamaLogRecord>[];
+    late List<_SignatureRuntimeClient> attempts;
+    late int reads;
+
+    setUp(() {
+      debugLiteRtLmAbiOverride = Abi.macosArm64;
+      attempts = [];
+      reads = 0;
+      records.clear();
+      LlamaLogger.instance.setLevel(LlamaLogLevel.info);
+      LlamaLogger.instance.setHandler(records.add);
+    });
+
+    tearDown(() {
+      debugLiteRtLmAbiOverride = null;
+      LlamaLogger.instance.setLevel(LlamaLogLevel.none);
+      LlamaLogger.instance.setHandler(null);
+    });
+
+    LiteRtLmService createService({
+      bool? compact = true,
+      List<String> keys = signatures,
+      Object? Function(_SignatureRuntimeClient)? rejection,
+    }) {
+      final service = LiteRtLmService(
+        compactGpuSignatures: compact,
+        readBundleTextSignatures: (_) {
+          reads++;
+          return keys;
+        },
+        runtimeClientFactory: () => _SignatureRuntimeClient((attempt) {
+          attempts.add(attempt);
+          return rejection?.call(attempt);
+        }),
+        useTempCacheDir: false,
+      );
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    for (final device in [ComputeDevice.gpu, ComputeDevice.auto]) {
+      test('$device selects and logs the smallest GPU prefill step', () async {
+        final service = createService();
+        final params = ModelParams(device: device);
+        final model = await service.loadModel(modelFile.path, params);
+        service.createContext(model, params);
+        await service.tokenize(model, 'hi', true);
+        expect(attempts.single.backend, 'gpu');
+        expect(attempts.single.selectedSignatures, selected);
+        expect(reads, 1);
+        expect(
+          records,
+          contains(
+            isA<LlamaLogRecord>()
+                .having((record) => record.level, 'level', LlamaLogLevel.info)
+                .having(
+                  (record) => record.message,
+                  'message',
+                  allOf(contains('prefill_1, decode'), contains('12')),
+                ),
+          ),
+        );
+      });
+    }
+
+    for (final (device, compact, keys, expectedReads) in [
+      (ComputeDevice.gpu, false, signatures, 0),
+      (ComputeDevice.cpu, true, signatures, 0),
+      (ComputeDevice.gpu, true, ['prefill_128', 'decode'], 1),
+    ]) {
+      test(
+        '$device with compaction=$compact and ${keys.length} keys keeps runtime defaults',
+        () async {
+          final service = createService(compact: compact, keys: keys);
+          final params = ModelParams(device: device);
+          final model = await service.loadModel(modelFile.path, params);
+          service.createContext(model, params);
+          await service.tokenize(model, 'hi', true);
+          expect(attempts.single.backend, device.name);
+          expect(attempts.single.selectedSignatures, isNull);
+          expect(reads, expectedReads);
+        },
+      );
+    }
+
+    test('defaults to signature compaction only on iOS', () async {
+      final service = createService(compact: null);
+      const params = ModelParams(device: ComputeDevice.gpu);
+      final model = await service.loadModel(modelFile.path, params);
+      service.createContext(model, params);
+      await service.tokenize(model, 'hi', true);
+      expect(
+        attempts.single.selectedSignatures,
+        Platform.isIOS ? selected : null,
+      );
+      expect(reads, Platform.isIOS ? 1 : 0);
+    });
+
+    for (final vision in [true, false]) {
+      test(
+        'keeps full signatures with ${vision ? 'vision' : 'audio'} and compacts a text-only engine',
+        () async {
+          final service = createService();
+          const params = ModelParams(device: ComputeDevice.gpu);
+          const generation = GenerationParams(maxTokens: 1);
+          final model = await service.loadModel(modelFile.path, params);
+          final context = service.createContext(model, params);
+          const text = LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'hi',
+          );
+          final bytes = Uint8List.fromList([1, 2, 3]);
+          final media = LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [
+              if (vision)
+                LlamaImageContent(bytes: bytes)
+              else
+                LlamaAudioContent(bytes: bytes),
+            ],
+          );
+
+          await service.generateChat(context, [
+            media,
+          ], generation).drain<void>();
+          expect(attempts.single.backend, 'gpu');
+          expect(attempts.single.visionBackend, vision ? 'gpu' : null);
+          expect(attempts.single.audioBackend, vision ? null : 'gpu');
+          expect(attempts.single.selectedSignatures, isNull);
+          expect(reads, 0);
+
+          await service.generateChat(context, [text], generation).drain<void>();
+          expect(attempts, hasLength(2));
+          expect(attempts.last.backend, 'gpu');
+          expect(attempts.last.visionBackend, isNull);
+          expect(attempts.last.audioBackend, isNull);
+          expect(attempts.last.selectedSignatures, selected);
+          expect(reads, 1);
+        },
+      );
+    }
+
+    test(
+      'does not compact when native speculative decoding is enabled',
+      () async {
+        final service = createService();
+        const params = ModelParams(device: ComputeDevice.gpu);
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        await service.tokenize(model, 'hi', true);
+        expect(service.bundleCapabilities()?.speculativeDecoding, isTrue);
+        await service
+            .generate(
+              context,
+              'hi',
+              const GenerationParams(
+                maxTokens: 1,
+                speculativeDecodingConfig: SpeculativeDecodingConfig.mtp(),
+              ),
+            )
+            .drain<void>();
+        expect(attempts.map((attempt) => attempt.backend), ['gpu', 'gpu']);
+        expect(attempts.map((attempt) => attempt.speculativeDecoding), [
+          false,
+          true,
+        ]);
+        expect(attempts.map((attempt) => attempt.selectedSignatures), [
+          selected,
+          null,
+        ]);
+        expect(reads, 1);
+      },
+    );
+
+    final missingSetter = LlamaUnsupportedException(
+      'Missing selected signatures setter.',
+    );
+    Object? rejectSelection(_SignatureRuntimeClient attempt) =>
+        attempt.selectedSignatures == null ? null : missingSetter;
+
+    test(
+      'auto retries on CPU without the compact list when the setter is missing',
+      () async {
+        final service = createService(rejection: rejectSelection);
+        const params = ModelParams(device: ComputeDevice.auto);
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+        await service.tokenize(model, 'hi', true);
+        expect(attempts.map((attempt) => attempt.backend), ['gpu', 'cpu']);
+        expect(attempts.map((attempt) => attempt.selectedSignatures), [
+          selected,
+          null,
+        ]);
+        expect(reads, 1);
+        expect(
+          service
+              .getLoadReport(context)!
+              .adjustments
+              .map((adjustment) => adjustment.kind),
+          [api.LlamaLoadAdjustmentKind.gpuEngineFallback],
+        );
+      },
+    );
+
+    test(
+      'explicit GPU surfaces the missing setter error before a retry',
+      () async {
+        final service = createService(rejection: rejectSelection);
+        const params = ModelParams(device: ComputeDevice.gpu);
+        final model = await service.loadModel(modelFile.path, params);
+        service.createContext(model, params);
+        await expectLater(
+          service.tokenize(model, 'hi', true),
+          throwsA(same(missingSetter)),
+        );
+        expect(attempts.single.backend, 'gpu');
+        expect(attempts.single.selectedSignatures, selected);
+      },
+    );
+
+    test('keeps compact signatures across the uncached GPU retry', () async {
+      final bundle = await readOnlyBundle(caches: true);
+      if (bundle == null) return;
+      final service = createService(
+        rejection: (attempt) => attempt.cacheDir == null
+            ? LiteRtLmEngineCreateError('bad cache.')
+            : null,
+      );
+      const params = ModelParams(device: ComputeDevice.gpu);
+      final model = await service.loadModel(bundle.path, params);
+      service.createContext(model, params);
+      await service.tokenize(model, 'hi', true);
+      expect(attempts.map((attempt) => attempt.backend), ['gpu', 'gpu']);
+      expect(attempts.map((attempt) => attempt.cacheDir), [null, ':nocache']);
+      expect(attempts.map((attempt) => attempt.selectedSignatures), [
+        selected,
+        selected,
+      ]);
+      expect(reads, 1);
+    }, testOn: '!windows');
+  });
+
   group('ComputeDevice.auto GPU engine fallback', () {
     final records = <LlamaLogRecord>[];
 
@@ -12522,6 +12780,119 @@ final class _RecordingLock implements ModelCacheEntryLock {
     released = true;
     return _lock.release();
   }
+}
+
+final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
+  _SignatureRuntimeClient(this.onInitialize);
+
+  final Object? Function(_SignatureRuntimeClient) onInitialize;
+  late String backend;
+  String? visionBackend;
+  String? audioBackend;
+  late bool speculativeDecoding;
+  String? cacheDir;
+  List<String>? selectedSignatures;
+
+  @override
+  Future<void> initialize({
+    required String modelPath,
+    String backend = 'gpu',
+    String? visionBackend,
+    String? audioBackend,
+    int maxTokens = 4096,
+    int outputTokens = 256,
+    int? prefillTokens,
+    int? maxNumImages,
+    String? cacheDir,
+    bool speculativeDecoding = true,
+    int minLogLevel = 3,
+    LiteRtLmActivationDataType? activationDataType,
+    int? prefillChunkSize,
+    bool? parallelFileSectionLoading,
+    String? dispatchLibDir,
+    int? numberOfThreads,
+    List<String>? selectedSignatures,
+  }) async {
+    this.backend = backend;
+    this.visionBackend = visionBackend;
+    this.audioBackend = audioBackend;
+    this.cacheDir = cacheDir;
+    this.speculativeDecoding = speculativeDecoding;
+    this.selectedSignatures = selectedSignatures;
+    if (onInitialize(this) case final error?) throw error;
+  }
+
+  @override
+  void configureResponseThinkingTags({
+    required String startTag,
+    required String endTag,
+  }) {}
+
+  @override
+  ({bool vision, bool audio, bool speculativeDecoding}) bundleCapabilities(
+    String modelPath,
+  ) => (vision: true, audio: true, speculativeDecoding: true);
+
+  @override
+  bool get supportsMessageRendering => false;
+
+  @override
+  int? resolveDefaultVisualTokenBudget(int preferredBudget) => null;
+
+  @override
+  LiteRtLmNativeSettlement get nativeSettlement =>
+      LiteRtLmNativeSettlement.settled;
+
+  @override
+  LiteRtLmTurnUsage? get lastTurnUsage => null;
+
+  @override
+  LiteRtLmFinishReason? get lastFinishReason => null;
+
+  @override
+  void createConversation({
+    String? systemMessage,
+    String? promptTemplate,
+    List<Map<String, dynamic>>? messages,
+    List<Map<String, dynamic>>? tools,
+    Map<String, dynamic>? extraContext,
+    double temperature = 0.8,
+    int topK = 40,
+    double topP = 0.95,
+    int seed = 1,
+    bool npuBackend = false,
+    String? loraPath,
+    bool jsonSchemaConstraints = false,
+  }) {}
+
+  @override
+  Stream<String> generate(
+    String prompt, {
+    int? maxOutputTokens,
+    double? repetitionPenalty,
+    double? presencePenalty,
+  }) => Stream.value('ok');
+
+  @override
+  Stream<String> generateMessageJson(
+    String messageJson, {
+    Map<String, dynamic>? extraContext,
+    int? visualTokenBudget,
+    int? maxOutputTokens,
+    double? repetitionPenalty,
+    double? presencePenalty,
+    int? thinkingTokenBudget,
+    String? jsonSchema,
+  }) => Stream.value('ok');
+
+  @override
+  List<int> tokenize(String text, {bool addSpecial = true}) => text.codeUnits;
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final class _FakeEmbeddingRuntimeClient
