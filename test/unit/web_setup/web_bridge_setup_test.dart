@@ -952,6 +952,34 @@ void main() {
   });
 
   group('patchWebBridgeIndexHtml', () {
+    for (final (kind, prefix, anchor) in [
+      (
+        'Flutter bootstrap',
+        '<!doctype html><html><head><title>App</title></head><body>'
+            '<script data-src="flutter_bootstrap.js"></script>',
+        '<script src=flutter_bootstrap.js async></script></body></html>',
+      ),
+      (
+        'closing head',
+        '<!doctype html><html><head><meta content="</head>"><title>App</title>',
+        '</head><body></body></html>',
+      ),
+    ]) {
+      test('inserts before the $kind in single-line HTML', () {
+        final String patched = patchWebBridgeIndexHtml(
+          '$prefix$anchor',
+          release.pin,
+        );
+
+        expect(
+          patched,
+          startsWith('$prefix\n<!-- llamadart:web_setup:begin -->'),
+        );
+        expect(patched, endsWith('<!-- llamadart:web_setup:end -->\n$anchor'));
+        expect(patchWebBridgeIndexHtml(patched, release.pin), patched);
+      });
+    }
+
     test('replaces the block of an earlier release in place', () {
       final String older = patchWebBridgeIndexHtml(
         _flutterIndexHtml,
@@ -1106,6 +1134,44 @@ void main() {
       expect(
         patched.indexOf('llamadart:web_setup:begin'),
         lessThan(patched.lastIndexOf('</head>')),
+      );
+    });
+
+    test('finds the Flutter bootstrap after an unquoted apostrophe', () {
+      const String prefix =
+          "<html>\n<head>\n  <meta name=x content=Don't>\n"
+          '</head>\n<body>\n';
+      const String anchor =
+          '  <script src="flutter_bootstrap.js" async></script>\n';
+      const String suffix = '</body>\n</html>\n';
+
+      final String patched = patchWebBridgeIndexHtml(
+        '$prefix$anchor$suffix',
+        release.pin,
+      );
+
+      expect(
+        patched,
+        startsWith('$prefix  <!-- llamadart:web_setup:begin -->'),
+      );
+      expect(
+        patched,
+        endsWith('  <!-- llamadart:web_setup:end -->\n$anchor$suffix'),
+      );
+      expect(patchWebBridgeIndexHtml(patched, release.pin), patched);
+    });
+
+    test('refuses to use a closing head tag inside a title as an anchor', () {
+      expect(
+        () =>
+            patchWebBridgeIndexHtml('<title>a </head> b</title>', release.pin),
+        throwsA(
+          isA<WebSetupException>().having(
+            (e) => e.message,
+            'message',
+            contains('the bridge bootstrap has no place to go'),
+          ),
+        ),
       );
     });
 
