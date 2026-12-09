@@ -24,11 +24,11 @@ interface does not establish backend/model support; read `await engine.capabilit
 
 ## Guidelines
 
-- Use the pinned native LiteRT-LM v0.20.1-4 runtime. Direct calls, service
+- Use the pinned native LiteRT-LM v0.20.1-5 runtime. Direct calls, service
   probes and speech share ABI-aware discovery. Public selection admits legacy
   runtimes and C API 1.0.x and 1.1.x. Unknown versions are refused before engine
-  calls. The pin is published native v0.20.1-4
-  (owner `40bb85f7` / upstream `e88157cd`) and reports C API 1.1.0. The selected
+  calls. The pin is published native v0.20.1-5
+  (owner `b8069033` / upstream `e88157cd`) and reports C API 1.1.0. The selected
   loader requires macOS 14+ even for legacy libraries and custom paths. Web uses
   `@litert-lm/core@0.20.0`. On Pixel 9 Pro (Mali-G715), the exact Qwen3.5
   0.8B int8 artifact throws `LlamaUnsupportedException` on first use with

@@ -455,8 +455,8 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables public C API 1.0.x and 1.1.x dispatch.
-The hook and Apple companion source pin published native v0.20.1-4
-(owner `40bb85f7` / upstream `e88157cd`).
+The hook and Apple companion source pin published native v0.20.1-5
+(owner `b8069033` / upstream `e88157cd`).
 It reports C API 1.1.0, preserves stable status/out-parameter signatures and
 links LiteRT and the GPU accelerators into the runtime. Windows uses
 `webgpu_dawn.dll`. The runtime includes the optional turn-progress ABI 1 exports for
@@ -479,6 +479,9 @@ creation for the exact Qwen3.5 0.8B int8 artifact on Pixel 9 Pro
 The `v0.20.1-4` rebuild keeps that upstream and ABI, and carries the owner's
 Windows anonymous ML Drift cache mappings and safe reuse of prepared source
 roots.
+The `v0.20.1-5` rebuild fixes Windows ML Drift file-mapping handle ownership
+and closes the handle when the view cannot be mapped
+([litert-lm-native #166](https://github.com/leehack/litert-lm-native/pull/166)).
 The earlier
 [v0.19.1-7](https://github.com/leehack/litert-lm-native/releases/tag/v0.19.1-7)
 kept C API 1.0.0, the `v0.19.0` exports and the in-process LiteRT marker
@@ -537,7 +540,7 @@ blocks unload and dispose. On Linux ext4, releasing a freshly written CPU
 XNNPACK weight cache flushes it to disk, about 4 s for Qwen3 0.6B's 600 MB
 cache on CI disks ([#1814](https://github.com/leehack/llamadart/issues/1814)).
 
-Public ABI-aware selection and the v0.20.1-4 source pin are enabled. Remaining
+Public ABI-aware selection and the v0.20.1-5 source pin are enabled. Remaining
 consumer, feature and platform gates are recorded in
 `doc/litert_lm_v1_adoption.md`. This transport contract alone does not qualify a
 model or device. The owner proxy's
