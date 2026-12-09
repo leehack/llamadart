@@ -1,3 +1,5 @@
+import 'package:llamadart/llamadart.dart';
+
 import 'manifest.dart';
 
 /// Installed and hash-verified native dispatch inputs.
@@ -110,6 +112,30 @@ Map<String, dynamic> npuPlacementEvidence({
     },
   };
 }
+
+/// Records executor configuration independently of placement evidence.
+Map<String, dynamic> npuResolvedSettingsEvidence(
+  LiteRtLmNpuResolvedSettings settings,
+) => {
+  'available': settings.available,
+  'generic_plugin_path': settings.genericPluginPath,
+  'has_executor_metadata': settings.hasExecutorMetadata,
+  'has_npu_metadata': settings.hasNpuMetadata,
+  'missing_npu_metadata': settings.missingNpuMetadata,
+  'uses_ringbuffer': settings.usesRingbuffer,
+  'ringbuffer_forced_cache_update': settings.ringbufferForcedCacheUpdate,
+  'metadata_options': {
+    for (final MapEntry(:key, :value) in settings.metadataOptions.entries)
+      key.name: value,
+  },
+  'explicit_overrides': {
+    for (final MapEntry(:key, :value) in settings.explicitOverrides.entries)
+      key.name: value,
+  },
+  'resolved_options': settings.resolvedOptions
+      .map((option) => option.name)
+      .toList(),
+};
 
 /// Rejects an incompatible installed-app device before native library loading.
 void validateNpuDevice(ValidationProfile profile, Map<String, dynamic> device) {

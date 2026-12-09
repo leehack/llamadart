@@ -187,6 +187,9 @@ abstract interface class LiteRtLmNpuPlacementClient {
   /// The latest preflight and send observation for an NPU request.
   LiteRtLmNpuPlacementReport? get npuPlacement;
 
+  /// Why the runtime used placement preflight without resolved settings.
+  String? get npuResolvedSettingsAbiUnsupportedReason;
+
   /// Clears a settled turn observation before another request.
   void clearNpuTurnPlacement();
 
@@ -213,6 +216,15 @@ extension LiteRtLmRuntimePlacement on LiteRtLmRuntimeClientContract {
     final client = this;
     return client is LiteRtLmNpuPlacementClient
         ? (client as LiteRtLmNpuPlacementClient).npuPlacement
+        : null;
+  }
+
+  /// Null unless the client reports resolved-settings version skew.
+  String? get reportedNpuResolvedSettingsAbiUnsupportedReason {
+    final client = this;
+    return client is LiteRtLmNpuPlacementClient
+        ? (client as LiteRtLmNpuPlacementClient)
+              .npuResolvedSettingsAbiUnsupportedReason
         : null;
   }
 

@@ -23,6 +23,7 @@ void main() {
     String? maps,
     String? abiError,
     bool loaded = true,
+    bool? hasResolvedSettingsAbi,
     bool exists = true,
     List<String> entries = const [tensor],
     List<String> Function(String)? listDirectoryFileNames,
@@ -36,12 +37,50 @@ void main() {
       procMaps: resolvePath ? maps : null,
       abiError: abiError,
       libraryLoaded: loaded,
+      hasResolvedSettingsAbi: hasResolvedSettingsAbi,
     ),
     directoryExists: (_) => exists,
     listDirectoryFileNames: listDirectoryFileNames ?? (_) => entries,
     canReadFile: canReadFile ?? (_) => true,
     readAndroidProperty: readAndroidProperty,
   );
+
+  test('keeps the optional capability when dispatch is refused', () {
+    final reports = [
+      resolver(
+        abiError: 'runtime has no placement ABI',
+        hasResolvedSettingsAbi: true,
+      ).resolve(),
+      resolver(
+        loadedPath: '$apk!/lib/arm64-v8a/libLiteRtLm.so',
+        hasResolvedSettingsAbi: true,
+      ).resolve(),
+      resolver(loadedPath: null, hasResolvedSettingsAbi: true).resolve(),
+      resolver(entries: const [], hasResolvedSettingsAbi: true).resolve(),
+      resolver(
+        entries: const [tensor, mediaTek],
+        hasResolvedSettingsAbi: true,
+      ).resolve(),
+      resolver(
+        readAndroidProperty: (_) => '35',
+        hasResolvedSettingsAbi: true,
+      ).resolve(),
+    ];
+    expect(reports.map((report) => report.status), [
+      LiteRtLmNpuDispatchStatus.runtimeUnsupported,
+      LiteRtLmNpuDispatchStatus.extractionDisabled,
+      LiteRtLmNpuDispatchStatus.unresolvableDirectory,
+      LiteRtLmNpuDispatchStatus.missingDispatcher,
+      LiteRtLmNpuDispatchStatus.multipleDispatchers,
+      LiteRtLmNpuDispatchStatus.unsupportedTensorFirmware,
+    ]);
+    expect(
+      reports.map((report) => report.hasResolvedSettingsAbi),
+      everyElement(isTrue),
+    );
+    expect(resolver(loaded: false).resolve().hasResolvedSettingsAbi, isNull);
+    expect(resolver(android: false).resolve().hasResolvedSettingsAbi, isNull);
+  });
 
   test('uses dladdr ahead of a competing path in proc maps', () {
     final report = resolver(

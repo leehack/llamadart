@@ -74,6 +74,8 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
         client._runtime.resolveDefaultVisualTokenBudget(preferred),
     probeTextLora: () => client._runtime.textLoraUnsupportedReason,
     readLastTurnUsage: () => client._runtime.lastTurnUsage,
+    readNpuResolvedSettingsAbiUnsupportedReason: () =>
+        client._selected?.reportedNpuResolvedSettingsAbiUnsupportedReason,
     clearNpuTurnPlacement: () =>
         client._selected?.clearReportedNpuTurnPlacement(),
     seedNpuTurnIdFloor: client._seedNpuTurnIdFloor,

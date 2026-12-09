@@ -1,11 +1,60 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/placement.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'resolved-settings journal preserves option names and false overrides',
+    () {
+      const option = LiteRtLmNpuExecutorOption.handwrittenCacheUpdate;
+      final evidence = npuResolvedSettingsEvidence(
+        LiteRtLmNpuResolvedSettings(
+          genericPluginPath: false,
+          hasExecutorMetadata: true,
+          hasNpuMetadata: false,
+          usesRingbuffer: true,
+          ringbufferForcedCacheUpdate: true,
+          metadataOptions: const {},
+          explicitOverrides: const {option: false},
+          resolvedOptions: const {option},
+        ),
+      );
+      expect(jsonDecode(jsonEncode(evidence)), {
+        'available': true,
+        'generic_plugin_path': false,
+        'has_executor_metadata': true,
+        'has_npu_metadata': false,
+        'missing_npu_metadata': true,
+        'uses_ringbuffer': true,
+        'ringbuffer_forced_cache_update': true,
+        'metadata_options': {},
+        'explicit_overrides': {'handwrittenCacheUpdate': false},
+        'resolved_options': ['handwrittenCacheUpdate'],
+      });
+      expect(
+        npuResolvedSettingsEvidence(
+          const LiteRtLmNpuResolvedSettings.unavailable(),
+        ),
+        {
+          'available': false,
+          'generic_plugin_path': false,
+          'has_executor_metadata': false,
+          'has_npu_metadata': false,
+          'missing_npu_metadata': false,
+          'uses_ringbuffer': false,
+          'ringbuffer_forced_cache_update': false,
+          'metadata_options': {},
+          'explicit_overrides': {},
+          'resolved_options': [],
+        },
+      );
+    },
+  );
+
   final profile = ValidationProfile.fromJson(
     jsonDecode(
           File('assets/profiles/npu-qualcomm-sm8650.json').readAsStringSync(),
@@ -575,7 +624,7 @@ void main() {
           as Map<String, dynamic>;
   final target = data['npu_target'] as Map;
   final usesPlacement = id == 'npu-tensor-g6';
-  final runtimeTag = usesPlacement ? '0.20.0-2' : '0.17.0-3';
+  final runtimeTag = usesPlacement ? '0.20.1-4' : '0.17.0-3';
   final manifest = <String, dynamic>{
     'schema_version': 1,
     'profile': data,

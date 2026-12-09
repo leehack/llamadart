@@ -168,6 +168,26 @@ Model compatibility, engine admission, and turn participation require the
 actual model and device. The probe returns `unsupportedPlatform` on Web and
 every native ABI except Android arm64.
 
+Optional resolved-settings ABI 1 ships in litert-lm-native `v0.20.1-1` and
+newer. The model-free probe reports `hasResolvedSettingsAbi` as `true` when the
+loaded runtime supports it, `false` if the exports or layout differ, and
+`null` if it could not inspect the runtime. A runtime with placement ABI 1 can
+still load an NPU model without this diagnostic. It logs one upgrade warning
+per engine initialization and leaves `resolvedSettings` null.
+
+After initialization, read
+`(await engine.getLoadReport())?.liteRtLmNpuPlacement?.resolvedSettings` for
+metadata, explicit overrides, and enabled executor options. A snapshot with
+`available: false` means preflight ran without completing settings resolution.
+These fields describe executor configuration. Use the separate admission and
+turn observations to assess hardware placement.
+
+A specialized executor that resolves settings without
+`LlmNpuExecutorMetadata` reports `LlamaLoadAdjustmentKind.npuMetadataMissing`
+and logs a warning with the enabled options and any ring-buffer cache update.
+Older cached bundles from before 2026-11-05 may lack this metadata. Refresh
+them when a newer bundle is available.
+
 ## Store the compiled model
 
 Import the `.litertlm` bundle as a regular file under internal app storage

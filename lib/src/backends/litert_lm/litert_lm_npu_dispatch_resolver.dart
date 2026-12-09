@@ -41,6 +41,7 @@ typedef LiteRtLmNpuRuntimeInspection = ({
   String? procMaps,
   String? abiError,
   bool libraryLoaded,
+  bool? hasResolvedSettingsAbi,
 });
 
 /// Inspects placement ABI support and finds the Android vendor dispatcher.
@@ -100,11 +101,13 @@ final class LiteRtLmNpuDispatchResolver {
     final inspection =
         _inspectLoadedRuntime?.call(resolvePath: resolvePath) ??
         _inspectRuntime(resolvePath: resolvePath, library: library);
+    final hasResolvedSettingsAbi = inspection.hasResolvedSettingsAbi;
     if (!inspection.libraryLoaded || inspection.abiError != null) {
       final reason = inspection.abiError ?? 'could not open libLiteRtLm.so';
       return LiteRtLmNpuDispatchReport(
         status: LiteRtLmNpuDispatchStatus.runtimeUnsupported,
         hasPlacementAbi: inspection.libraryLoaded ? false : null,
+        hasResolvedSettingsAbi: hasResolvedSettingsAbi,
         unsupportedReason:
             'LiteRT-LM NPU dispatch on android_arm64 $reason. '
             '$_runtimeRequirement',
@@ -118,15 +121,20 @@ final class LiteRtLmNpuDispatchResolver {
       return LiteRtLmNpuDispatchReport(
         status: LiteRtLmNpuDispatchStatus.extractionDisabled,
         hasPlacementAbi: true,
+        hasResolvedSettingsAbi: hasResolvedSettingsAbi,
         unsupportedReason: liteRtLmNpuExtractionDisabledReason,
       );
     }
-    if (directory == null) return _unresolvable();
+    if (directory == null) return _unresolvable(hasResolvedSettingsAbi);
     try {
       final exists =
           _directoryExists?.call(directory) ??
           Directory(directory).existsSync();
-      if (!exists) return resolvePath ? _unresolvable() : _missing();
+      if (!exists) {
+        return resolvePath
+            ? _unresolvable(hasResolvedSettingsAbi)
+            : _missing(hasResolvedSettingsAbi);
+      }
       final entries = (_listDirectoryFileNames ?? _listFiles)(directory);
       final matches = entries.where(_dispatchLibraryName.hasMatch).toList()
         ..sort();
@@ -135,6 +143,7 @@ final class LiteRtLmNpuDispatchResolver {
           status: LiteRtLmNpuDispatchStatus.multipleDispatchers,
           discoveredLibraries: matches,
           hasPlacementAbi: true,
+          hasResolvedSettingsAbi: hasResolvedSettingsAbi,
           unsupportedReason:
               'LiteRT-LM NPU dispatch on android_arm64 found multiple vendor '
               'dispatch libraries (${matches.join(', ')}). LiteRT loads the '
@@ -143,10 +152,12 @@ final class LiteRtLmNpuDispatchResolver {
               'Delivery device targeting or use a single-vendor dispatchLibDir.',
         );
       }
-      if (matches.isEmpty) return _missing();
+      if (matches.isEmpty) return _missing(hasResolvedSettingsAbi);
       final basename = matches.single;
       final filePath = p.posix.join(directory, basename);
-      if (!(_canReadFile ?? _canRead)(filePath)) return _missing(matches);
+      if (!(_canReadFile ?? _canRead)(filePath)) {
+        return _missing(hasResolvedSettingsAbi, matches);
+      }
       if (basename == liteRtLmGoogleTensorDispatcher) {
         final reason = _tensorFirmwareRefusal(
           _readAndroidProperty ?? readLiteRtLmAndroidProperty,
@@ -157,6 +168,7 @@ final class LiteRtLmNpuDispatchResolver {
             discoveredLibraries: matches,
             vendor: LiteRtLmNpuVendor.googleTensor,
             hasPlacementAbi: true,
+            hasResolvedSettingsAbi: hasResolvedSettingsAbi,
             unsupportedReason: reason,
           );
         }
@@ -167,9 +179,12 @@ final class LiteRtLmNpuDispatchResolver {
         discoveredLibraries: matches,
         vendor: _dispatchVendor(basename),
         hasPlacementAbi: true,
+        hasResolvedSettingsAbi: hasResolvedSettingsAbi,
       );
     } on FileSystemException {
-      return resolvePath ? _unresolvable() : _missing();
+      return resolvePath
+          ? _unresolvable(hasResolvedSettingsAbi)
+          : _missing(hasResolvedSettingsAbi);
     }
   }
 }
@@ -206,19 +221,24 @@ String? _tensorFirmwareRefusal(String? Function(String) readProperty) {
   return null;
 }
 
-LiteRtLmNpuDispatchReport _unresolvable() => LiteRtLmNpuDispatchReport(
-  status: LiteRtLmNpuDispatchStatus.unresolvableDirectory,
-  hasPlacementAbi: true,
-  unsupportedReason: _unresolvableReason,
-);
-
-LiteRtLmNpuDispatchReport _missing([List<String> matches = const []]) =>
+LiteRtLmNpuDispatchReport _unresolvable(bool? hasResolvedSettingsAbi) =>
     LiteRtLmNpuDispatchReport(
-      status: LiteRtLmNpuDispatchStatus.missingDispatcher,
-      discoveredLibraries: matches,
+      status: LiteRtLmNpuDispatchStatus.unresolvableDirectory,
       hasPlacementAbi: true,
-      unsupportedReason: _missingReason,
+      hasResolvedSettingsAbi: hasResolvedSettingsAbi,
+      unsupportedReason: _unresolvableReason,
     );
+
+LiteRtLmNpuDispatchReport _missing(
+  bool? hasResolvedSettingsAbi, [
+  List<String> matches = const [],
+]) => LiteRtLmNpuDispatchReport(
+  status: LiteRtLmNpuDispatchStatus.missingDispatcher,
+  discoveredLibraries: matches,
+  hasPlacementAbi: true,
+  hasResolvedSettingsAbi: hasResolvedSettingsAbi,
+  unsupportedReason: _missingReason,
+);
 
 final _dispatchLibraryName = RegExp(r'^libLiteRt.*Dispatch.*\.so$');
 final _vendorSuffix = RegExp(
@@ -293,6 +313,7 @@ LiteRtLmNpuRuntimeInspection _inspectRuntime({
       procMaps: null,
       abiError: null,
       libraryLoaded: false,
+      hasResolvedSettingsAbi: null,
     );
   }
   final runtime = library ?? probe!.library;
@@ -310,6 +331,8 @@ LiteRtLmNpuRuntimeInspection _inspectRuntime({
       procMaps: procMaps,
       abiError: abiError,
       libraryLoaded: true,
+      hasResolvedSettingsAbi:
+          liteRtLmNpuResolvedSettingsAbiUnsupported(runtime) == null,
     );
   } finally {
     probe?.close();

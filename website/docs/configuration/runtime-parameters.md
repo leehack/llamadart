@@ -348,6 +348,12 @@ Google Tensor. See
 [Enable the Android NPU in your app](../guides/android-npu) for delivery and a
 complete Dart example.
 
+On runtimes with optional resolved-settings ABI 1, use
+`LiteRtLmNpuPlacementReport.resolvedSettings` to inspect the NPU executor
+configuration. `LlamaLoadAdjustmentKind.npuMetadataMissing` identifies a
+specialized bundle that resolved settings without NPU executor metadata.
+Admission and turn observations separately describe placement.
+
 ## LiteRT-LM runtime controls
 
 Native `.litertlm` loads accept `contextSize`, `chatTemplate` and the

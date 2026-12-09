@@ -202,6 +202,10 @@ interface does not establish backend/model support; read `await engine.capabilit
   `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for `turnId` and
   placement. Requests that end before native send report `turn: none` and
   `turnId: null`. A rejected overlapping request leaves the active turn and its ID visible.
+  With optional resolved-settings ABI 1 (litert-lm-native `v0.20.1-1`+),
+  check `hasResolvedSettingsAbi` on the probe and `resolvedSettings` on the
+  placement report for executor options. A `npuMetadataMissing` load adjustment
+  can identify older cached bundles that should be refreshed.
   For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
   `hexagon` sidecar from `llamadart-native v1.1.1` or later, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass

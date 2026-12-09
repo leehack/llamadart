@@ -100,12 +100,17 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
     options._validate(modelPath);
     final npu = options.backend == ComputeDevice.npu;
     _lastNpuPreflight = npu ? const LiteRtLmNpuPlacementReport() : null;
+    _npuResolvedSettingsAbiUnsupportedReason = null;
     if (npu) {
       final reason = liteRtLmNpuPlacementAbiUnsupported(_library);
       if (reason != null) {
         throw liteRtLmNpuPlacementUnsupported(reason);
       }
+      _npuResolvedSettingsAbiUnsupportedReason =
+          liteRtLmNpuResolvedSettingsAbiUnsupported(_library);
     }
+    final withSettings =
+        npu && _npuResolvedSettingsAbiUnsupportedReason == null;
     final oldDiagnosticPaths = _diagnosticPaths;
     final diagnosticPaths = [
       modelPath,
@@ -125,15 +130,14 @@ extension LiteRtLmV1AsyncEngineCreation on LiteRtLmV1Runtime {
       final request = (
         createAddress: slot != null
             ? _engineSlotApi!.createEngineAddress
-            : _library
-                  .lookup<Void>(
-                    npu
-                        ? liteRtLmNpuPreflightSymbol
-                        : 'litert_lm_engine_create',
-                  )
-                  .address,
+            : _library.lookup<Void>(switch ((npu, withSettings)) {
+                (true, true) => liteRtLmNpuPreflightWithSettingsSymbol,
+                (true, false) => liteRtLmNpuPreflightSymbol,
+                _ => 'litert_lm_engine_create',
+              }).address,
         slotAddress: slot?.slot.address ?? 0,
         npuPreflight: npu,
+        npuPreflightWithSettings: withSettings,
         configAddress: resources.settings.address,
         deleteAddress: _library.lookup<Void>('litert_lm_engine_delete').address,
         errors: errors,

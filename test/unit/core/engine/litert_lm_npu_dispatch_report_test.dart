@@ -12,5 +12,6 @@ void main() {
     entries.clear();
     expect(report.discoveredLibraries, [tensor]);
     expect(report.discoveredLibraries.clear, throwsUnsupportedError);
+    expect(report.hasResolvedSettingsAbi, isNull);
   });
 }

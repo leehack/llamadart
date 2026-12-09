@@ -153,8 +153,13 @@ final class LiteRtLmV1RuntimeClient
       engine: admission.engine,
       turn: _npuTurnPlacement,
       turnId: _npuTurnId,
+      resolvedSettings: admission.resolvedSettings,
     );
   }
+
+  @override
+  String? get npuResolvedSettingsAbiUnsupportedReason =>
+      _disposed ? null : _runtime._npuResolvedSettingsAbiUnsupportedReason;
 
   @override
   void clearNpuTurnPlacement() {

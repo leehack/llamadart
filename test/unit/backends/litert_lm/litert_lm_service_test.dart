@@ -9241,6 +9241,7 @@ void main() {
               procMaps: null,
               abiError: null,
               libraryLoaded: true,
+              hasResolvedSettingsAbi: null,
             );
           },
           directoryExists: (_) => true,
@@ -9588,6 +9589,7 @@ void main() {
             procMaps: null,
             abiError: null,
             libraryLoaded: true,
+            hasResolvedSettingsAbi: null,
           ),
           listDirectoryFileNames: (_) => [dispatcherName],
           canReadFile: (_) => true,

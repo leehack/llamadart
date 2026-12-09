@@ -1544,6 +1544,7 @@ class LiteRtLmService {
               _rejectedNpuPlacement ??
               const LiteRtLmNpuPlacementReport()
         : null;
+    final resolvedSettings = placement?.resolvedSettings;
     return LlamaLoadReport(
       runtime: LlamaRuntime.liteRtLm,
       requestedDevice: _requestedDevice,
@@ -1563,10 +1564,16 @@ class LiteRtLmService {
           ? LiteRtLmNpuPlacementReport(
               compatibility: placement.compatibility,
               engine: placement.engine,
+              resolvedSettings: resolvedSettings,
             )
           : placement,
       adjustments: List.unmodifiable([
         ?_gpuEngineFallback,
+        if (resolvedSettings != null && resolvedSettings.missingNpuMetadata)
+          LlamaLoadAdjustment(
+            kind: LlamaLoadAdjustmentKind.npuMetadataMissing,
+            message: liteRtLmNpuMissingMetadataMessage(resolvedSettings),
+          ),
         if (placement != null && !_engineSettled)
           const LlamaLoadAdjustment(
             kind: LlamaLoadAdjustmentKind.devicePlacementUnverified,
@@ -1899,12 +1906,16 @@ class LiteRtLmService {
             client.nativeSettlement == LiteRtLmNativeSettlement.settled) {
           await _finishTensorNpuAttempt(clear: true);
         }
+        if (engineBackend == liteRtLmNpuBackend) {
+          _warnNpuSettings(client);
+        }
         _nativeInitializationPending = false;
         return client;
       } catch (error) {
         _nativeInitializationPending = false;
         if (engineBackend == liteRtLmNpuBackend) {
           _rejectedNpuPlacement = client.reportedNpuPlacement;
+          _warnNpuSettings(client);
         }
         if (_retainUnsettledClient(client, cacheLease)) {
           initializationUnsettled = true;
@@ -3208,6 +3219,19 @@ class LiteRtLmService {
         error,
       ),
     );
+  }
+
+  void _warnNpuSettings(LiteRtLmRuntimeClientContract client) {
+    final settings = client.reportedNpuPlacement?.resolvedSettings;
+    if (settings != null && settings.missingNpuMetadata) {
+      _warn(liteRtLmNpuMissingMetadataMessage(settings));
+    } else if ((
+          settings,
+          client.reportedNpuResolvedSettingsAbiUnsupportedReason,
+        )
+        case (null, final reason?)) {
+      _warn(liteRtLmNpuResolvedSettingsSkewWarning(reason));
+    }
   }
 
   void _warn(String message, [Object? error]) {

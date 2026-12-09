@@ -224,6 +224,8 @@ class _AppliedConfigurationCardState extends State<_AppliedConfigurationCard> {
         'GPU initialization fell back to CPU',
       LlamaLoadAdjustmentKind.devicePlacementUnverified =>
         'NPU placement is not confirmed',
+      LlamaLoadAdjustmentKind.npuMetadataMissing =>
+        'NPU model lacks executor metadata',
     };
     return '$headline. ${adjustment.message}';
   }
