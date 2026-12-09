@@ -89,7 +89,9 @@ def run_generation(browser, origin, label, model_url, reference_path, *,
     for key in ("warm", "afterCancel", "reloaded"):
         assert base64.b64decode(report[key]["pixels"]) == first, (label, f"{key} differs")
     cancel = report["cancel"]
-    assert cancel["state"] == "cancelled" and 1 <= max(cancel["sampledSteps"]) < 4, (
+    sampled_steps = cancel["sampledSteps"]
+    assert sampled_steps, (label, "cancel reported no sampling steps", cancel)
+    assert cancel["state"] == "cancelled" and 1 <= max(sampled_steps) < 4, (
         label, cancel)
     model_gets = requests.count(model_url)
     assert model_gets == 1, (label, f"model fetched {model_gets} times")
