@@ -26,6 +26,10 @@ enum LlamaLoadAdjustmentKind {
 
   /// The runtime does not confirm placement on the selected accelerator.
   devicePlacementUnverified,
+
+  /// The bundle lacks NPU executor metadata, so unset options use runtime
+  /// defaults, including any cache updates forced by the ring-buffer layout.
+  npuMetadataMissing,
 }
 
 /// A typed adjustment and its human-readable explanation.

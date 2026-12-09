@@ -538,7 +538,7 @@ void main() {
       );
       pins = File(p.join(root.path, 'lib/src/hook/native_release_pins.dart'));
       pins.writeAsStringSync(
-        "const llamaCppTag = 'v0.0.0';\nconst liteRtLmVersion = '0.20.0-2';\n",
+        File('lib/src/hook/native_release_pins.dart').readAsStringSync(),
       );
       final target = g6Profile['npu_target'] as Map;
       final modelLock = g6Profile['model'] as Map;
@@ -568,7 +568,7 @@ void main() {
     test('preflight verifies the one-library kit and runtime pin', () async {
       final report = await inspectG6();
       expect(report['inputs_verified'], isTrue);
-      expect(report['runtime_tag'], '0.20.0-2');
+      expect(report['runtime_tag'], '0.20.1-4');
       expect(report['evidence'], 'placement_abi_1');
       expect(report['model_delivery'], 'app_private_stage');
       expect(report['libraries'], contains(dispatchName));

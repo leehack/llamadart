@@ -18,6 +18,7 @@ LlamaLoadReport withoutNpuTurnPlacement(LlamaLoadReport report) {
     liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
       compatibility: placement.compatibility,
       engine: placement.engine,
+      resolvedSettings: placement.resolvedSettings,
     ),
     adjustments: report.adjustments,
   );

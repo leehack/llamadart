@@ -57,6 +57,7 @@ final class LiteRtLmNpuDispatchReport {
     List<String> discoveredLibraries = const [],
     this.dispatchLibDir,
     this.hasPlacementAbi,
+    this.hasResolvedSettingsAbi,
     this.unsupportedReason,
   }) : discoveredLibraries = List.unmodifiable(discoveredLibraries);
 
@@ -75,6 +76,11 @@ final class LiteRtLmNpuDispatchReport {
 
   /// Whether the inspected runtime has placement ABI 1, or null if uninspected.
   final bool? hasPlacementAbi;
+
+  /// Whether the inspected runtime has optional resolved-settings ABI 1.
+  ///
+  /// Null when the runtime could not be inspected.
+  final bool? hasResolvedSettingsAbi;
 
   /// Path-free actionable refusal, or null when available.
   final String? unsupportedReason;

@@ -24,6 +24,7 @@ void main() {
         engine: LiteRtLmNpuEnginePlacement.admitted,
         turn: LiteRtLmNpuTurnPlacement.participated,
         turnId: 6,
+        resolvedSettings: LiteRtLmNpuResolvedSettings.unavailable(),
       ),
     );
 
@@ -37,5 +38,9 @@ void main() {
       ),
     );
     expect(cleared.liteRtLmNpuPlacement!.turnId, isNull);
+    expect(
+      cleared.liteRtLmNpuPlacement!.resolvedSettings,
+      same(report.liteRtLmNpuPlacement!.resolvedSettings),
+    );
   });
 }

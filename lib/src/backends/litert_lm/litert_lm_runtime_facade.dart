@@ -275,6 +275,10 @@ class LiteRtLmRuntimeClient {
   LiteRtLmNpuPlacementReport? get npuPlacement =>
       _selected?.reportedNpuPlacement ?? _unavailableNpuPlacement;
 
+  /// Why preflight could not report resolved NPU settings.
+  String? get npuResolvedSettingsAbiUnsupportedReason =>
+      _selected?.reportedNpuResolvedSettingsAbiUnsupportedReason;
+
   LiteRtLmNpuPlacementReport? _unavailableNpuPlacement;
 
   /// Initializes the native LiteRT-LM engine for a `.litertlm` model bundle.

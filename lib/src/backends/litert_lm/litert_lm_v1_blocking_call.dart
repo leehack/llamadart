@@ -20,6 +20,7 @@ typedef LiteRtLmV1CreateRequest = ({
   int createAddress,
   int slotAddress,
   bool npuPreflight,
+  bool npuPreflightWithSettings,
   int configAddress,
   int deleteAddress,
   LiteRtLmV1ErrorAddresses errors,
@@ -141,6 +142,7 @@ runLiteRtLmV1CreateFromConfig({
   createAddress: createAddress,
   slotAddress: slotAddress,
   npuPreflight: false,
+  npuPreflightWithSettings: false,
   configAddress: configAddress,
   deleteAddress: deleteAddress,
   errors: errors,
@@ -155,6 +157,7 @@ Future<LiteRtLmBlockingCallResult<LiteRtLmV1CreateResult>> runLiteRtLmV1Create(
     createAddress: request.createAddress,
     slotAddress: request.slotAddress,
     npuPreflight: request.npuPreflight,
+    npuPreflightWithSettings: request.npuPreflightWithSettings,
     configAddress: request.configAddress,
     deleteAddress: request.deleteAddress,
     errors: request.errors,
@@ -184,7 +187,12 @@ LiteRtLmV1CreateResult _create(LiteRtLmV1CreateRequest request) {
     liteRtLmV1LastErrorFromAddresses(request.errors).clear();
     final config = Pointer<Void>.fromAddress(request.configAddress);
     final (status, placement) = request.npuPreflight
-        ? _preflight(request.createAddress, config, output)
+        ? _preflight(
+            request.createAddress,
+            config,
+            output,
+            withSettings: request.npuPreflightWithSettings,
+          )
         : (_createEngine(request.createAddress, config, output), null);
     if (status != 0) {
       final detail = liteRtLmV1CopyError(
@@ -263,24 +271,55 @@ int _createEngine(
 (int, LiteRtLmNpuPlacementReport) _preflight(
   int address,
   Pointer<Void> config,
-  Pointer<Pointer<Void>> out,
-) {
-  final preflight =
-      Pointer<NativeFunction<LiteRtLmNpuPreflightNative>>.fromAddress(
-        address,
-      ).asFunction<LiteRtLmNpuPreflightDart>();
+  Pointer<Pointer<Void>> out, {
+  required bool withSettings,
+}) {
   final signals = calloc<Int32>(2);
   try {
     signals[0] = 4;
-    final status = preflight(config, out, signals, signals + 1);
+    final (status, settings) = withSettings
+        ? _preflightWithSettings(address, config, out, signals)
+        : (
+            Pointer<NativeFunction<LiteRtLmNpuPreflightNative>>.fromAddress(
+              address,
+            ).asFunction<LiteRtLmNpuPreflightDart>()(
+              config,
+              out,
+              signals,
+              signals + 1,
+            ),
+            null,
+          );
     return (
       status,
       liteRtLmNpuPreflightFromWire(
         signals[0],
         status == 0 && out.value != nullptr ? signals[1] : 0,
+        resolvedSettings: settings,
       ),
     );
   } finally {
     calloc.free(signals);
+  }
+}
+
+(int, LiteRtLmNpuResolvedSettings) _preflightWithSettings(
+  int address,
+  Pointer<Void> config,
+  Pointer<Pointer<Void>> out,
+  Pointer<Int32> signals,
+) {
+  final preflight =
+      Pointer<
+            NativeFunction<LiteRtLmNpuPreflightWithSettingsNative>
+          >.fromAddress(address)
+          .asFunction<LiteRtLmNpuPreflightWithSettingsDart>();
+  final settings = calloc<LiteRtLmNativeNpuResolvedSettingsStruct>();
+  try {
+    settings.ref.structSize = sizeOf<LiteRtLmNativeNpuResolvedSettingsStruct>();
+    final status = preflight(config, out, signals, signals + 1, settings);
+    return (status, liteRtLmNpuResolvedSettingsFromWire(settings.ref));
+  } finally {
+    calloc.free(settings);
   }
 }

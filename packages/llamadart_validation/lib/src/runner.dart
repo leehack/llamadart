@@ -630,6 +630,8 @@ class PublicValidationEngine
           previousTurnId: previousTurnId,
           allowAbsentOnEarlyCancel: cancelOnListen && chunks == 0,
         ),
+      if (npuPlacement?.resolvedSettings case final settings?)
+        'npu_resolved_settings': npuResolvedSettingsEvidence(settings),
       'content': text.toString(),
       'thinking': thinking.toString(),
       'chunks': chunks,

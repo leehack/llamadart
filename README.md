@@ -39,7 +39,7 @@ What a loaded model supports depends on its runtime and platform. Check
 
 | Platform | GGUF (llama.cpp) | `.litertlm` (LiteRT-LM) | Image generation |
 | --- | --- | --- | --- |
-| Android | CPU, Vulkan (experimental), OpenCL and NPU opt-in | CPU, GPU, NPU (arm64) | CPU (arm64) |
+| Android | CPU, Vulkan (experimental), OpenCL and NPU opt-in | CPU, GPU, [NPU on arm64 with resolved-settings diagnostics](https://llamadart.leehack.com/docs/next/guides/android-npu#probe-before-downloading-the-model) | CPU (arm64) |
 | iOS | CPU, Metal | CPU, GPU | Metal |
 | macOS | CPU, Metal | Apple silicon: CPU, GPU | Metal |
 | Linux | CPU, Vulkan, CUDA opt-in | CPU; GPU on x64 | CPU, Vulkan |

@@ -14,6 +14,7 @@ void main() {
       );
       expect(report.status, LiteRtLmNpuDispatchStatus.unsupportedPlatform);
       expect(report.hasPlacementAbi, isNull);
+      expect(report.hasResolvedSettingsAbi, isNull);
       expect(report.unsupportedReason, isNot(contains('/base.apk')));
     },
   );

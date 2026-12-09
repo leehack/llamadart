@@ -173,6 +173,7 @@ final class LiteRtLmV1Runtime {
   ComputeDevice? _engineBackend;
   LiteRtLmNpuPlacementReport? _activeNpuPlacement;
   LiteRtLmNpuPlacementReport? _lastNpuPreflight;
+  String? _npuResolvedSettingsAbiUnsupportedReason;
   bool _engineSpeculativeDecoding = false;
   bool _disposed = false;
   LiteRtLmV1Conversation? _conversation;

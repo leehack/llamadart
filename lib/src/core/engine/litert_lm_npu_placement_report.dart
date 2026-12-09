@@ -49,6 +49,98 @@ enum LiteRtLmNpuTurnPlacement {
   released,
 }
 
+/// Executor options reported by LiteRT-LM's specialized NPU path.
+enum LiteRtLmNpuExecutorOption {
+  /// Use NEON for greedy sampling.
+  neonGreedySampling,
+
+  /// Use handwritten masking.
+  handwrittenMasking,
+
+  /// Use handwritten KV cache updates.
+  handwrittenCacheUpdate,
+
+  /// Use handwritten per-layer embeddings.
+  handwrittenPerLayerEmbeddings,
+
+  /// Enable non-greedy sampling on the NPU path.
+  nonGreedySampling,
+}
+
+/// LiteRT-LM NPU executor configuration observed during preflight.
+///
+/// Use the placement report's admission and turn observations to assess
+/// hardware placement.
+final class LiteRtLmNpuResolvedSettings {
+  /// Creates an available snapshot, copying each option collection.
+  LiteRtLmNpuResolvedSettings({
+    required this.genericPluginPath,
+    required this.hasExecutorMetadata,
+    required this.hasNpuMetadata,
+    required this.usesRingbuffer,
+    required this.ringbufferForcedCacheUpdate,
+    required Map<LiteRtLmNpuExecutorOption, bool> metadataOptions,
+    required Map<LiteRtLmNpuExecutorOption, bool> explicitOverrides,
+    required Set<LiteRtLmNpuExecutorOption> resolvedOptions,
+  }) : available = true,
+       metadataOptions = Map.unmodifiable(metadataOptions),
+       explicitOverrides = Map.unmodifiable(explicitOverrides),
+       resolvedOptions = Set.unmodifiable(resolvedOptions);
+
+  /// Creates a snapshot for a preflight that did not complete resolution.
+  const LiteRtLmNpuResolvedSettings.unavailable()
+    : available = false,
+      genericPluginPath = false,
+      hasExecutorMetadata = false,
+      hasNpuMetadata = false,
+      usesRingbuffer = false,
+      ringbufferForcedCacheUpdate = false,
+      metadataOptions = const {},
+      explicitOverrides = const {},
+      resolvedOptions = const {};
+
+  /// Whether the runtime completed settings resolution.
+  final bool available;
+
+  /// Whether the runtime selected a generic compiler plugin.
+  final bool genericPluginPath;
+
+  /// Whether the bundle contained executor metadata.
+  final bool hasExecutorMetadata;
+
+  /// Whether the bundle contained the NPU executor metadata submessage.
+  final bool hasNpuMetadata;
+
+  /// Whether the specialized executor uses a ring-buffer KV cache.
+  final bool usesRingbuffer;
+
+  /// Whether the ring-buffer layout forced handwritten cache updates.
+  final bool ringbufferForcedCacheUpdate;
+
+  /// Options explicitly present in bundle metadata, including false values.
+  final Map<LiteRtLmNpuExecutorOption, bool> metadataOptions;
+
+  /// Options explicitly set by engine configuration, including false values.
+  final Map<LiteRtLmNpuExecutorOption, bool> explicitOverrides;
+
+  /// Options enabled after the runtime applied defaults and overrides.
+  final Set<LiteRtLmNpuExecutorOption> resolvedOptions;
+
+  /// Whether the specialized executor resolved settings without NPU metadata.
+  bool get missingNpuMetadata =>
+      available && !genericPluginPath && !hasNpuMetadata;
+
+  @override
+  String toString() =>
+      'LiteRtLmNpuResolvedSettings(available: $available, '
+      'genericPluginPath: $genericPluginPath, '
+      'hasExecutorMetadata: $hasExecutorMetadata, hasNpuMetadata: $hasNpuMetadata, '
+      'usesRingbuffer: $usesRingbuffer, '
+      'ringbufferForcedCacheUpdate: $ringbufferForcedCacheUpdate, '
+      'metadataOptions: $metadataOptions, explicitOverrides: $explicitOverrides, '
+      'resolvedOptions: $resolvedOptions)';
+}
+
 /// Observed LiteRT-LM NPU placement for the primary text model.
 ///
 /// Admission describes compilation. Participation describes some NPU execution
@@ -65,6 +157,7 @@ final class LiteRtLmNpuPlacementReport {
     this.engine = LiteRtLmNpuEnginePlacement.unknown,
     this.turn = LiteRtLmNpuTurnPlacement.none,
     this.turnId,
+    this.resolvedSettings,
   }) : assert(turnId == null || turnId > 0);
 
   /// Compatibility determined by the native preflight.
@@ -83,9 +176,16 @@ final class LiteRtLmNpuPlacementReport {
   /// leaves the active turn and its ID visible.
   final int? turnId;
 
+  /// Settings observed by resolved-settings ABI 1 preflight.
+  ///
+  /// Null when that preflight did not run. An unavailable snapshot records a
+  /// preflight that ran without completing settings resolution.
+  final LiteRtLmNpuResolvedSettings? resolvedSettings;
+
   @override
   String toString() =>
       'LiteRtLmNpuPlacementReport(compatibility: ${compatibility.name}, '
       'engine: ${engine.name}, turn: ${turn.name}'
-      '${turnId == null ? '' : ', turnId: $turnId'})';
+      '${turnId == null ? '' : ', turnId: $turnId'}'
+      '${resolvedSettings == null ? '' : ', resolvedSettings: $resolvedSettings'})';
 }

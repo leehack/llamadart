@@ -75,6 +75,7 @@ void main() {
             as Map<String, dynamic>,
       );
       final engine = _PlacementEngine();
+      engine.resolvedSettings = const LiteRtLmNpuResolvedSettings.unavailable();
       final adapter = PublicValidationEngine(
         engineFactory: () => engine,
         npu: _PlacementHost(),
@@ -91,9 +92,15 @@ void main() {
       expect(generation['npu_placement'], containsPair('turn', 'participated'));
       expect(generation['npu_placement'], containsPair('verified', true));
       expect(generation['npu_placement'], containsPair('turn_id', 1));
+      expect(
+        generation['npu_resolved_settings'],
+        containsPair('available', false),
+      );
 
+      engine.resolvedSettings = null;
       engine.reuseReport = true;
       final stale = await adapter.generate('hello', profile, raw: true);
+      expect(stale.containsKey('npu_resolved_settings'), isFalse);
       expect(stale['npu_placement'], containsPair('previous_turn_id', 1));
       expect(stale['npu_placement'], containsPair('consistent', false));
 
@@ -139,6 +146,7 @@ class _PlacementHost extends _Monitor {
 }
 
 class _PlacementEngine extends _ParamsCapturingEngine {
+  LiteRtLmNpuResolvedSettings? resolvedSettings;
   bool reuseReport = false;
   bool omitTurnId = false;
   bool _cancelled = false;
@@ -205,6 +213,7 @@ class _PlacementEngine extends _ParamsCapturingEngine {
       engine: LiteRtLmNpuEnginePlacement.admitted,
       turn: _turn,
       turnId: _id,
+      resolvedSettings: resolvedSettings,
     ),
   );
 }

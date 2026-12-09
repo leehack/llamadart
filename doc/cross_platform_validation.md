@@ -707,12 +707,15 @@ the model-free identity/proof/input checks and APK tampering tests.
 ### Tensor G6 placement validation
 
 `npu-tensor-g6` locks Gemma 4 E2B IT for Tensor G6, Android API 37 or newer,
-arm64-v8a and LiteRT-LM `0.20.0-2`. Use the model
+arm64-v8a and LiteRT-LM `0.20.1-4`. Use the model
 `gemma-4-E2B-it_Google_Tensor_G6.litertlm` at revision
 `2e12bfd869b2962984f97a1f2a26807316d534cc` (3,453,960,202 bytes) and the SHA-256
 in the profile. Context 4096, four threads and the 32-token cap are the inputs
 for the first hardware run. The pack uses the public API with thinking off by
 default.
+
+The journal records `npu_resolved_settings` alongside the unchanged
+`npu_placement` evidence when the runtime runs resolved-settings ABI 1.
 
 Prepare the Tensor kit locally:
 

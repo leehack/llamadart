@@ -39,6 +39,26 @@ void main() {
         void Function(int, int, int)
       >('fixture_npu_preflight')(compatibility, engine, status);
 
+  void resolvedWire(
+    int flags, {
+    int metadataPresent = 0,
+    int metadataValues = 0,
+    int overridePresent = 0,
+    int overrideValues = 0,
+    int resolved = 0,
+  }) =>
+      native.lookupFunction<
+        Void Function(Uint32, Uint32, Uint32, Uint32, Uint32, Uint32),
+        void Function(int, int, int, int, int, int)
+      >('fixture_npu_resolved_settings')(
+        flags,
+        metadataPresent,
+        metadataValues,
+        overridePresent,
+        overrideValues,
+        resolved,
+      );
+
   void failStage(int stage) =>
       native.lookupFunction<Void Function(Int), void Function(int)>(
         'fixture_fail',
@@ -111,6 +131,19 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     for (final (name, source, defines) in [
       ('v1', 'npu_placement', <String>[]),
+      ('settings_v1', 'npu_placement', ['NPU_RESOLVED_SETTINGS_ABI=1']),
+      ('settings_abi_skew', 'npu_placement', ['NPU_RESOLVED_SETTINGS_ABI=2']),
+      for (final (name, define) in [
+        ('size_skew', 'NPU_RESOLVED_SETTINGS_SIZE=28'),
+        ('no_version', 'OMIT_NPU_SETTINGS_VERSION'),
+        ('no_size', 'OMIT_NPU_SETTINGS_SIZE'),
+        ('no_preflight', 'OMIT_NPU_PREFLIGHT_WITH_SETTINGS'),
+      ])
+        (
+          'settings_$name',
+          'npu_placement',
+          ['NPU_RESOLVED_SETTINGS_ABI=1', define],
+        ),
       ('slot', 'engine_slot', ['SLOT_OVER_NPU_PLACEMENT']),
       ('skew', 'npu_placement', ['NPU_ABI=2']),
       ('partial', 'npu_placement', ['OMIT_NPU_READ']),
@@ -274,6 +307,14 @@ void main() {
     await initialize();
     expect(count('npu_preflights'), 1);
     expect(count('slot_created'), 0);
+  });
+
+  test('resolved-settings ABI 1 runs the settings preflight', () async {
+    client = open('settings_v1');
+    preflight(1, 1);
+    await initialize();
+    expect(count('npu_preflights_with_settings'), 1);
+    expect(count('npu_preflights'), 0);
   });
 
   test('NPU progress cancellation drops queued live output', () async {
@@ -494,6 +535,7 @@ void main() {
         readAndroidProperty: guardTensorAttempt ? property : null,
         inspectLoadedRuntime: ({required bool resolvePath}) => (
           libraryLoaded: true,
+          hasResolvedSettingsAbi: null,
           abiError: null,
           dliFname: null,
           procMaps: null,
@@ -522,6 +564,193 @@ void main() {
         cacheDir: liteRtLmNoCacheDirectory,
       ),
     );
+  }
+
+  List<LlamaLogRecord> captureWarnings() {
+    final logs = <LlamaLogRecord>[];
+    final logger = LlamaLogger.instance;
+    final level = logger.level;
+    logger.setLevel(LlamaLogLevel.warn);
+    logger.setHandler(logs.add);
+    addTearDown(() {
+      logger.setHandler(null);
+      logger.setLevel(level);
+    });
+    return logs;
+  }
+
+  LiteRtLmNpuDispatchReport probeSettings() => LiteRtLmNpuDispatchResolver(
+    isAndroid: () => true,
+    currentAbi: () => Abi.androidArm64,
+    directoryExists: (_) => true,
+    listDirectoryFileNames: (_) => ['libLiteRtDispatch_GoogleTensor.so'],
+    canReadFile: (_) => true,
+    readAndroidProperty: (_) => null,
+  ).resolve(dispatchLibDir: '/dispatch', library: native);
+
+  for (final (fixture, reason) in [
+    ('v1', 'missing litert_lm_native_npu_resolved_settings_abi_version'),
+    ('settings_abi_skew', 'reports NPU resolved-settings ABI 2'),
+    ('settings_size_skew', 'struct size of 28 bytes'),
+    (
+      'settings_no_version',
+      'missing litert_lm_native_npu_resolved_settings_abi_version',
+    ),
+    (
+      'settings_no_size',
+      'missing litert_lm_native_npu_resolved_settings_struct_size',
+    ),
+    (
+      'settings_no_preflight',
+      'missing litert_lm_native_npu_preflight_with_settings',
+    ),
+  ]) {
+    test('resolved-settings optional fallback: $fixture', () async {
+      final (service, modelFile, params) = openService(fixture);
+      final logs = captureWarnings();
+      final probe = probeSettings();
+      expect(probe.status, LiteRtLmNpuDispatchStatus.available);
+      expect(probe.hasPlacementAbi, isTrue);
+      expect(probe.hasResolvedSettingsAbi, isFalse);
+      final legacy = count('npu_preflights');
+      final withSettings = count('npu_preflights_with_settings');
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      await service.tokenize(model, 'hi', true);
+      await service.tokenize(model, 'again', true);
+      final report = service.getLoadReport(context)!;
+      expect(report.liteRtLmNpuPlacement!.resolvedSettings, isNull);
+      expect(report.adjustments, isEmpty);
+      expect(count('npu_preflights'), legacy + 1);
+      expect(count('npu_preflights_with_settings'), withSettings);
+      expect(logs.single.level, LlamaLogLevel.warn);
+      expect(
+        logs.single.message,
+        allOf(
+          contains(reason),
+          contains('litert-lm-native v0.20.1-1'),
+          isNot(contains('/')),
+        ),
+      );
+    });
+  }
+
+  test('resolved-settings decoded options survive the turn clear', () async {
+    final (service, modelFile, params) = openService('settings_v1');
+    final logs = captureWarnings();
+    expect(probeSettings().hasResolvedSettingsAbi, isTrue);
+    resolvedWire(
+      0x0d,
+      metadataPresent: 0x03,
+      metadataValues: 0x11,
+      overridePresent: 0x18,
+      overrideValues: 0x10,
+      resolved: 0x15,
+    );
+    final model = await service.loadModel(modelFile.path, params);
+    final context = service.createContext(model, params);
+    await service.tokenize(model, 'hi', true);
+    final report = service.getLoadReport(context)!;
+    final settings = report.liteRtLmNpuPlacement!.resolvedSettings!;
+    expect(settings.available, isTrue);
+    expect(settings.hasExecutorMetadata, isTrue);
+    expect(settings.hasNpuMetadata, isTrue);
+    expect(settings.missingNpuMetadata, isFalse);
+    expect(settings.metadataOptions, {
+      LiteRtLmNpuExecutorOption.neonGreedySampling: true,
+      LiteRtLmNpuExecutorOption.handwrittenMasking: false,
+    });
+    expect(settings.explicitOverrides, {
+      LiteRtLmNpuExecutorOption.handwrittenPerLayerEmbeddings: false,
+      LiteRtLmNpuExecutorOption.nonGreedySampling: true,
+    });
+    expect(settings.resolvedOptions, {
+      LiteRtLmNpuExecutorOption.neonGreedySampling,
+      LiteRtLmNpuExecutorOption.handwrittenCacheUpdate,
+      LiteRtLmNpuExecutorOption.nonGreedySampling,
+    });
+    expect(report.adjustments, isEmpty);
+    expect(logs, isEmpty);
+    service.resetNpuTurnPlacement();
+    expect(
+      service.getLoadReport(context)!.liteRtLmNpuPlacement!.resolvedSettings,
+      same(settings),
+    );
+  });
+
+  for (final (name, flags, resolved, status, settlement, missing) in [
+    ('ring-buffer missing metadata', 0x31, 0x04, 0, 1, true),
+    ('executor metadata without NPU metadata', 0x05, 0, 0, 1, true),
+    ('generic plugin', 0x03, 0x1f, 0, 1, false),
+    ('late failure before resolution', 0x0c, 0x1f, 13, 1, false),
+    ('failure after resolution', 0x01, 0, 13, 1, true),
+    ('non-admission after resolution', 0x01, 0, 0, 2, true),
+  ]) {
+    test('resolved-settings $name', () async {
+      final (service, modelFile, params) = openService('settings_v1');
+      final logs = captureWarnings();
+      final noisyMasks = flags == 0x03 || flags == 0x0c ? 0x1f : 0;
+      resolvedWire(
+        flags,
+        metadataPresent: noisyMasks,
+        metadataValues: noisyMasks,
+        overridePresent: noisyMasks,
+        overrideValues: noisyMasks,
+        resolved: resolved,
+      );
+      preflight(1, settlement, status: status);
+      final model = await service.loadModel(modelFile.path, params);
+      final context = service.createContext(model, params);
+      final tokenization = service.tokenize(model, 'hi', true);
+      if (status == 0 && settlement == 1) {
+        expect(await tokenization, [2, 104, 105]);
+      } else {
+        await expectLater(
+          tokenization,
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(count('live'), 0);
+      }
+      final report = service.getLoadReport(context)!;
+      final settings = report.liteRtLmNpuPlacement!.resolvedSettings!;
+      expect(settings.available, flags & 1 != 0);
+      expect(settings.genericPluginPath, flags == 0x03);
+      expect(settings.hasExecutorMetadata, flags == 0x05);
+      expect(settings.hasNpuMetadata, isFalse);
+      expect(settings.missingNpuMetadata, missing);
+      expect(settings.usesRingbuffer, flags == 0x31);
+      expect(settings.ringbufferForcedCacheUpdate, flags == 0x31);
+      expect(settings.metadataOptions, isEmpty);
+      expect(settings.explicitOverrides, isEmpty);
+      expect(settings.resolvedOptions, {
+        if (flags == 0x31) LiteRtLmNpuExecutorOption.handwrittenCacheUpdate,
+      });
+      final caveats = report.adjustments.where(
+        (adjustment) =>
+            adjustment.kind == LlamaLoadAdjustmentKind.npuMetadataMissing,
+      );
+      if (missing) {
+        expect(logs.single.level, LlamaLogLevel.warn);
+        expect(caveats.single.message, logs.single.message);
+        expect(
+          logs.single.message,
+          allOf(
+            contains('LlmNpuExecutorMetadata'),
+            contains('2026-11-05'),
+            isNot(contains('/')),
+          ),
+        );
+        if (flags == 0x31) {
+          expect(
+            logs.single.message,
+            allOf(contains('handwrittenCacheUpdate'), contains('forced')),
+          );
+        }
+      } else {
+        expect(caveats, isEmpty);
+        expect(logs, isEmpty);
+      }
+    });
   }
 
   Iterable<String> pendingTensorMarkers(File modelFile) =>

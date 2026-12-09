@@ -173,6 +173,7 @@ void main() {
           procMaps: null,
           abiError: null,
           libraryLoaded: true,
+          hasResolvedSettingsAbi: null,
         ),
         readAndroidProperty: property,
       ),

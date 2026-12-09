@@ -145,6 +145,10 @@ void main() {
                 kind: LlamaLoadAdjustmentKind.devicePlacementUnverified,
                 message: 'Inference may run on CPU (issue #2398).',
               ),
+              LlamaLoadAdjustment(
+                kind: LlamaLoadAdjustmentKind.npuMetadataMissing,
+                message: 'Enabled resolved options: handwrittenCacheUpdate.',
+              ),
             ],
           ),
         ),
@@ -164,6 +168,18 @@ void main() {
       );
       expect(
         find.textContaining('may run on CPU (issue #2398)', findRichText: true),
+        findsOneWidget,
+      );
+      final moreAdjustments = find.text('+1 more');
+      await tester.ensureVisible(moreAdjustments);
+      await tester.tap(moreAdjustments);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'NPU model lacks executor metadata. '
+          'Enabled resolved options: handwrittenCacheUpdate.',
+          findRichText: true,
+        ),
         findsOneWidget,
       );
     },

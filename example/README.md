@@ -57,6 +57,10 @@ example's directory after `dart pub get` or `flutter pub get`.
 Web runs need the WebGPU bridge assets, and most need cross-origin isolation
 headers; each example's README has its Web steps.
 
+For Android LiteRT-LM NPU, the
+[NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu)
+shows the dispatch probe, executor settings diagnostics, and turn verification.
+
 ## More
 
 - [Examples overview](https://llamadart.leehack.com/docs/examples/overview):

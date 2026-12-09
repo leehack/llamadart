@@ -4,7 +4,7 @@
 #define NPU_ABI 1
 #endif
 
-static int preflights, observations, live_turns;
+static int preflights, preflights_with_settings, observations, live_turns;
 static int32_t compatibility = 1, settlement = 1, turn_result = 1;
 static int preflight_status;
 static int progress_reads, terminal_reads;
@@ -20,6 +20,9 @@ void fixture_npu_preflight(int32_t c, int32_t s, int status) {
 void fixture_npu_turn_result(int32_t result) { turn_result = result; }
 void fixture_npu_participating(int32_t value) { participating = value; }
 int fixture_npu_preflights(void) { return preflights; }
+int fixture_npu_preflights_with_settings(void) {
+  return preflights_with_settings;
+}
 int fixture_npu_observations(void) { return observations; }
 int fixture_npu_live_turns(void) { return live_turns; }
 int fixture_npu_progress_reads(void) { return progress_reads; }
@@ -32,9 +35,8 @@ void fixture_npu_stream_error(void) {
 
 int32_t litert_lm_native_npu_abi_version(void) { return NPU_ABI; }
 
-int litert_lm_native_npu_preflight(const void *settings, void **engine,
-                                 int32_t *c, int32_t *s) {
-  ++preflights;
+static int npu_preflight(const void *settings, void **engine, int32_t *c,
+                         int32_t *s) {
   assert(!strcmp(settings_text[1], "npu"));
   const int status = litert_lm_engine_create((void *)settings, engine);
   if (status != 0) {
@@ -47,6 +49,63 @@ int litert_lm_native_npu_preflight(const void *settings, void **engine,
   *s = settlement;
   return preflight_status ? preflight_status : status;
 }
+
+int litert_lm_native_npu_preflight(const void *settings, void **engine,
+                                 int32_t *c, int32_t *s) {
+  ++preflights;
+  return npu_preflight(settings, engine, c, s);
+}
+
+#ifdef NPU_RESOLVED_SETTINGS_ABI
+typedef struct {
+  uint32_t struct_size, flags, metadata_present_mask, metadata_value_mask;
+  uint32_t explicit_override_mask, explicit_value_mask, resolved_mask, reserved;
+} resolved_settings;
+
+static resolved_settings settings_result;
+
+void fixture_npu_resolved_settings(uint32_t flags, uint32_t meta_p,
+                                   uint32_t meta_v, uint32_t exp_p,
+                                   uint32_t exp_v, uint32_t resolved) {
+  settings_result = (resolved_settings){sizeof(resolved_settings), flags, meta_p,
+                                        meta_v, exp_p, exp_v, resolved, 0};
+}
+
+#ifndef OMIT_NPU_SETTINGS_VERSION
+int32_t litert_lm_native_npu_resolved_settings_abi_version(void) {
+  return NPU_RESOLVED_SETTINGS_ABI;
+}
+#endif
+
+#ifndef OMIT_NPU_SETTINGS_SIZE
+uint32_t litert_lm_native_npu_resolved_settings_struct_size(void) {
+#ifdef NPU_RESOLVED_SETTINGS_SIZE
+  return NPU_RESOLVED_SETTINGS_SIZE;
+#else
+  return sizeof(resolved_settings);
+#endif
+}
+#endif
+
+#ifndef OMIT_NPU_PREFLIGHT_WITH_SETTINGS
+int litert_lm_native_npu_preflight_with_settings(const void *settings,
+                                                void **engine, int32_t *c,
+                                                int32_t *s,
+                                                resolved_settings *out) {
+  ++preflights_with_settings;
+  if (!out || out->struct_size != sizeof(*out)) {
+    *engine = NULL;
+    *c = 4;
+    *s = 0;
+    return 3;
+  }
+  const int status = npu_preflight(settings, engine, c, s);
+  *out = settings_result;
+  out->struct_size = sizeof(*out);
+  return status;
+}
+#endif
+#endif
 
 void *litert_lm_native_npu_turn_create(void) {
   int *turn = calloc(1, sizeof *turn);

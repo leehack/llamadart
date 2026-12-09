@@ -65,6 +65,10 @@ final class LiteRtLmLegacyServiceClient
   LiteRtLmTurnUsage? get lastTurnUsage => _readLastTurnUsage?.call();
   @override
   LiteRtLmNpuPlacementReport? get npuPlacement => _client.npuPlacement;
+
+  @override
+  String? get npuResolvedSettingsAbiUnsupportedReason =>
+      _client.npuResolvedSettingsAbiUnsupportedReason;
   @override
   void clearNpuTurnPlacement() => _clearNpuTurnPlacement?.call();
   @override
