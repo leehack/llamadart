@@ -5,7 +5,7 @@ packages/llamadart_validation/test/fixtures/litert_gemma4_bundle_template.jinja 
 
 # The SD consumer verifies the SHA-256 of the published manifest bytes.
 test/fixtures/native/stable_diffusion_v0_4_0_manifest.json -text
-test/fixtures/native/stable_diffusion_v0_4_0_4_manifest.json -text
+test/fixtures/native/stable_diffusion_v0_4_0_5_manifest.json -text
 
 # Flint captures must match their upstream hashes and browser fixture bytes.
 test/fixtures/flint/Flint.jinja -text

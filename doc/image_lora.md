@@ -2,7 +2,7 @@
 
 `ImageGenerationModel.loras` loads LoRA adapters with an image model, each
 under an id, and a `LoraImageGenerationRequest` applies the ones it names with
-a scale. The admitted recipe is the pinned stable-diffusion-native `v0.4.0-4`
+a scale. The admitted recipe is the pinned stable-diffusion-native `v0.4.0-5`
 runtime (upstream `5dcfa79`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan
 GPU, exactly one SD 1.x checkpoint with a header-detected embedded full VAE and
 no other component, and at most eight plain LoRA adapters. Everything else is
