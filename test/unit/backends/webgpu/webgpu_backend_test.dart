@@ -971,6 +971,26 @@ void main() {
               'model_fetch_backend_cancel_armed';
         }
 
+        void installPreflight({
+          JSAny? remoteFetchAbort,
+          Future<void> Function()? onStart,
+        }) {
+          (bridge['constructor'] as JSObject)['supportsCorePreflight'] =
+              true.toJS;
+          bridge['preflightCore'] = (() {
+            final result = JSObject()
+              ..['variant'] = 'wasm32'.toJS
+              ..['threading'] = 'threaded'.toJS
+              ..['fallback'] = false.toJS;
+            if (remoteFetchAbort != null) {
+              result['remoteFetchAbort'] = remoteFetchAbort;
+            }
+            return (onStart?.call() ?? Future<void>.value())
+                .then((_) => result)
+                .toJS;
+          }).toJS;
+        }
+
         Future<void> cancelAndSettle(
           Future<void> result, {
           required void Function() cancel,
@@ -1016,6 +1036,269 @@ void main() {
           await load(withToken: false);
           expect(loads, 2);
           expect(engine.isReady, isTrue);
+        });
+
+        for (final (shape, flag) in <(String, JSAny?)>[
+          ('with core capability', true.toJS),
+          ('with legacy preflight shape', null),
+        ]) {
+          test('matched worker and core $shape cancel silently', () async {
+            bridgeRuntimeHints['llamadart.webgpu.execution'] = 'worker';
+            globalContext['__llamadartBridgeAllowAutoRemoteFetchBackend'] =
+                true.toJS;
+            installHeldTransfer(
+              forced: false,
+              staticFlag: true.toJS,
+              instanceProbe: () => true.toJS,
+            );
+            var preflightCalled = false;
+            installPreflight(
+              remoteFetchAbort: flag,
+              onStart: () async {
+                preflightCalled = true;
+              },
+            );
+
+            await cancelAndSettle(load(), cancel: token.cancel);
+
+            expect(abortWarnings(), isEmpty);
+            expect(preflightCalled, isTrue);
+          });
+        }
+
+        for (final (label, flag) in <(String, JSAny)>[
+          ('old core', false.toJS),
+          ('string core capability', 'true'.toJS),
+          ('numeric core capability', 1.toJS),
+          ('object core capability', JSObject()),
+        ]) {
+          test('$label warns immediately and only once', () async {
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => true.toJS,
+              onSettle: () {
+                bridgeRuntimeHints['llamadart.webgpu.runtime_notes'] =
+                    'model_fetch_backend_cancel_unavailable';
+              },
+            );
+            installPreflight(remoteFetchAbort: flag);
+            const canary = 'p3034-query-canary';
+            final result = engine.setModel(
+              LlamaModel(ModelSource.parse('$url?token=$canary')),
+              params: params,
+              download: ModelLoadOptions(cancelToken: token),
+            );
+
+            late List<String> warningsAtCancel;
+            await cancelAndSettle(
+              result,
+              cancel: () {
+                token.cancel();
+                warningsAtCancel = abortWarnings();
+              },
+              expectPendingUntilRelease: true,
+            );
+
+            expect(warningsAtCancel, hasLength(1));
+            expect(warningsAtCancel.single, contains('loaded core'));
+            expect(warningsAtCancel.single, contains('threaded core'));
+            expect(warningsAtCancel.single, contains('v0.1.99+'));
+            expect(abortWarnings(), warningsAtCancel);
+            expect(warnings.join('\n'), isNot(contains(canary)));
+          });
+        }
+
+        test('mismatched worker warns immediately after preflight', () async {
+          bridgeRuntimeHints['llamadart.webgpu.execution'] = 'worker';
+          installHeldTransfer(
+            staticFlag: true.toJS,
+            instanceProbe: () => false.toJS,
+          );
+          installPreflight();
+
+          late List<String> warningsAtCancel;
+          await cancelAndSettle(
+            load(),
+            cancel: () {
+              token.cancel();
+              warningsAtCancel = abortWarnings();
+            },
+          );
+
+          expect(warningsAtCancel, hasLength(1));
+          expect(warningsAtCancel.single, contains('loaded core'));
+          expect(abortWarnings(), warningsAtCancel);
+        });
+
+        test(
+          'cancelling during the cache check skips core preflight',
+          () async {
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => true.toJS,
+            );
+            var preflightCalled = false;
+            installPreflight(
+              remoteFetchAbort: false.toJS,
+              onStart: () async {
+                preflightCalled = true;
+              },
+            );
+            final cacheCheckStarted = Completer<void>();
+            final cacheCheck = Completer<JSBoolean>();
+            (bridge['constructor'] as JSObject)['supportsModelCacheQuery'] =
+                true.toJS;
+            bridge['isModelCached'] = (() {
+              cacheCheckStarted.complete();
+              return cacheCheck.future.toJS;
+            }).toJS;
+
+            final outcome = expectLater(
+              load(),
+              throwsA(isA<LlamaStateException>()),
+            );
+            await cacheCheckStarted.future;
+            token.cancel();
+            cacheCheck.complete(false.toJS);
+            await outcome;
+
+            expect(preflightCalled, isFalse);
+            expect(loads, 0);
+            expect(abortWarnings(), isEmpty);
+          },
+        );
+
+        test(
+          'cancelling during core preflight sends no model request',
+          () async {
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => true.toJS,
+            );
+            final preflightStarted = Completer<void>();
+            final preflight = Completer<void>();
+            installPreflight(
+              remoteFetchAbort: false.toJS,
+              onStart: () {
+                preflightStarted.complete();
+                return preflight.future;
+              },
+            );
+
+            final result = load();
+            final outcome = expectLater(
+              result,
+              throwsA(isA<LlamaStateException>()),
+            );
+            await Future.any([preflightStarted.future, transferStarted.future]);
+            token.cancel();
+            preflight.complete();
+            transfer.complete();
+            await outcome;
+
+            expect(loads, 0);
+            expect(abortWarnings(), isEmpty);
+          },
+        );
+
+        for (final cancel in [true, false]) {
+          test(
+            'settlement note controls warning with cancel=$cancel',
+            () async {
+              bridgeRuntimeHints['llamadart.webgpu.execution'] = 'worker';
+              installHeldTransfer(
+                staticFlag: true.toJS,
+                instanceProbe: () => true.toJS,
+                onSettle: () {
+                  bridgeRuntimeHints['llamadart.webgpu.runtime_notes'] =
+                      'other_note;model_fetch_backend_cancel_unavailable';
+                },
+              );
+
+              final result = load();
+              if (cancel) {
+                late List<String> warningsAtCancel;
+                await cancelAndSettle(
+                  result,
+                  cancel: () {
+                    token.cancel();
+                    warningsAtCancel = abortWarnings();
+                  },
+                );
+                expect(warningsAtCancel, isEmpty);
+                expect(abortWarnings().single, contains('loaded core'));
+              } else {
+                await transferStarted.future;
+                transfer.complete();
+                await result;
+                expect(abortWarnings(), isEmpty);
+              }
+            },
+          );
+        }
+
+        test(
+          'warns when the bridge reports no support at settlement',
+          () async {
+            var supported = true;
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => supported.toJS,
+              onSettle: () => supported = false,
+            );
+
+            late List<String> warningsAtCancel;
+            await cancelAndSettle(
+              load(),
+              cancel: () {
+                token.cancel();
+                warningsAtCancel = abortWarnings();
+              },
+            );
+
+            expect(warningsAtCancel, isEmpty);
+            expect(abortWarnings().single, contains('loaded bridge'));
+          },
+        );
+
+        test('an uncancelled old core load stays silent', () async {
+          installHeldTransfer(
+            staticFlag: true.toJS,
+            instanceProbe: () => true.toJS,
+          );
+          installPreflight(remoteFetchAbort: false.toJS);
+
+          final result = load();
+          await transferStarted.future;
+          transfer.complete();
+          await result;
+
+          expect(engine.isReady, isTrue);
+          expect(abortWarnings(), isEmpty);
+        });
+
+        test('dispose warns immediately on an old core', () async {
+          installHeldTransfer(
+            staticFlag: true.toJS,
+            instanceProbe: () => true.toJS,
+          );
+          installPreflight(remoteFetchAbort: false.toJS);
+          late Future<void> disposed;
+          late List<String> warningsAtCancel;
+
+          await cancelAndSettle(
+            load(withToken: false),
+            cancel: () {
+              disposed = engine.dispose();
+              warningsAtCancel = abortWarnings();
+            },
+            expectPendingUntilRelease: true,
+          );
+          await disposed;
+
+          expect(warningsAtCancel, hasLength(1));
+          expect(warningsAtCancel.single, contains('loaded core'));
+          expect(abortWarnings(), warningsAtCancel);
         });
 
         test('v0.1.98 bridge shape warns and waits for the transfer', () async {

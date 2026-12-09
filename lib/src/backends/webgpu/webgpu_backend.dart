@@ -653,7 +653,8 @@ class WebGpuLlamaBackend
     _syncBridgeLogLevel();
   }
 
-  Future<({String variant, String notes})?> _activateModelLoadBridge({
+  Future<({String variant, String notes, bool? remoteFetchAbort})?>
+  _activateModelLoadBridge({
     required bool allowSingleThreadCore,
     required bool memory64ExplicitlyDisabled,
     required bool? requestedStaging,
@@ -1023,7 +1024,18 @@ class WebGpuLlamaBackend
     }
   }
 
-  Future<({String variant, String notes})?> _probeCore(
+  bool _hasBridgeRuntimeNote(LlamaWebGpuBridge bridge, String note) {
+    try {
+      final notes = bridge
+          .getModelMetadata()?['llamadart.webgpu.runtime_notes'];
+      return notes.isA<JSString>() &&
+          (notes as JSString).toDart.split(';').contains(note);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<({String variant, String notes, bool? remoteFetchAbort})?> _probeCore(
     LlamaWebGpuBridge bridge, {
     required bool singleThread,
   }) async {
@@ -1059,6 +1071,7 @@ class WebGpuLlamaBackend
       return null;
     }
 
+    final remoteFetchAbort = result.remoteFetchAbort;
     return (
       variant: variant!,
       notes: [
@@ -1067,6 +1080,10 @@ class WebGpuLlamaBackend
         'core_preflight_fallback:${(fallback as JSBoolean).toDart ? 1 : 0}',
         if (reason != null) 'core_preflight_fallback_reason:$reason',
       ].join(';'),
+      remoteFetchAbort: remoteFetchAbort == null
+          ? null
+          : remoteFetchAbort.isA<JSBoolean>() &&
+                (remoteFetchAbort as JSBoolean).toDart,
     );
   }
 
@@ -1876,7 +1893,7 @@ class WebGpuLlamaBackend
       );
 
       try {
-        final preflight = await _activateModelLoadBridge(
+        var preflight = await _activateModelLoadBridge(
           allowSingleThreadCore: allowSingleThreadCore,
           memory64ExplicitlyDisabled: params.preferMemory64 == false,
           requestedStaging: jsBackedModelStaging,
@@ -1890,6 +1907,7 @@ class WebGpuLlamaBackend
           _warnAboutSingleThreadCore();
         }
         cachedWebModel ??= await _isModelResponseCachedForUrl(bridge, cacheUrl);
+        checkCancellation();
 
         if (_activeJsBackedModelStaging == true) {
           forceRemoteFetchBackend = false;
@@ -1901,6 +1919,15 @@ class WebGpuLlamaBackend
           forceRemoteFetchBackend = false;
         }
 
+        final warnOnAbort =
+            forceRemoteFetchBackend == true ||
+            (forceRemoteFetchBackend == null && remoteFetchBackendOptedIn);
+        if (warnOnAbort &&
+            preflight == null &&
+            _supportsCorePreflight(bridge['constructor']) &&
+            _bridgeRemoteFetchAbortSupport(bridge) != false) {
+          preflight = await _probeCore(bridge, singleThread: false);
+        }
         checkCancellation();
         final loadPromise = bridge.loadModelFromUrl(
           cacheUrl ?? url,
@@ -1935,22 +1962,32 @@ class WebGpuLlamaBackend
           ),
         );
 
-        final warnOnAbort =
-            forceRemoteFetchBackend == true ||
-            (forceRemoteFetchBackend == null && remoteFetchBackendOptedIn);
+        var warned = false;
         var recheckAfterAbort = false;
+        void warnTransferStillInFlight({required bool core}) {
+          warned = true;
+          _emitConsoleText(
+            LlamaLogLevel.warn,
+            'WebGpuLlamaBackend: the loaded ${core ? 'core' : 'bridge'} '
+            'cannot stop a fetch-backed (WasmFS) model transfer in flight, '
+            'so the load ends when the transfer settles. Interruption requires '
+            'matching v0.1.99+ bridge assets and a threaded core in a browser '
+            'worker. Run dart run llamadart:web_setup to update the assets.',
+          );
+        }
+
         final abortListener = warnOnAbort
             ? (Event _) {
                 final support = _bridgeRemoteFetchAbortSupport(bridge);
-                recheckAfterAbort = support == null;
-                if (support != false) return;
-                _emitConsoleText(
-                  LlamaLogLevel.warn,
-                  'WebGpuLlamaBackend: the loaded bridge cannot stop a '
-                  'fetch-backed (WasmFS) model transfer in flight, so the '
-                  'load ends when the transfer settles. Run dart run '
-                  'llamadart:web_setup to install matching v0.1.99+ assets.',
-                );
+                // A successful preflight has already crossed the worker handshake.
+                if (preflight?.remoteFetchAbort == false ||
+                    (support == null && preflight != null)) {
+                  warnTransferStillInFlight(core: true);
+                } else if (support == false) {
+                  warnTransferStillInFlight(core: false);
+                } else {
+                  recheckAfterAbort = support == null;
+                }
               }.toJS
             : null;
         if (abortListener != null) {
@@ -1967,15 +2004,24 @@ class WebGpuLlamaBackend
         } finally {
           if (abortListener != null) {
             signal.removeEventListener('abort', abortListener);
-            if (recheckAfterAbort &&
-                _bridgeRemoteFetchAbortSupport(bridge) == null) {
-              _emitConsoleText(
-                LlamaLogLevel.warn,
-                'WebGpuLlamaBackend: the bridge worker did not confirm '
-                'cancellation support for the fetch-backed (WasmFS) model '
-                'transfer. Run dart run llamadart:web_setup to install '
-                'matching v0.1.99+ assets.',
-              );
+            if (signal.aborted && !warned) {
+              final settledSupport = _bridgeRemoteFetchAbortSupport(bridge);
+              if (_hasBridgeRuntimeNote(
+                bridge,
+                'model_fetch_backend_cancel_unavailable',
+              )) {
+                warnTransferStillInFlight(core: true);
+              } else if (settledSupport == false) {
+                warnTransferStillInFlight(core: false);
+              } else if (recheckAfterAbort && settledSupport == null) {
+                _emitConsoleText(
+                  LlamaLogLevel.warn,
+                  'WebGpuLlamaBackend: the bridge worker did not confirm '
+                  'cancellation support for the fetch-backed (WasmFS) model '
+                  'transfer. Run dart run llamadart:web_setup to install '
+                  'matching v0.1.99+ assets.',
+                );
+              }
             }
           }
         }

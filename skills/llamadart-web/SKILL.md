@@ -124,8 +124,8 @@ Future<void> printBrowserSetupReport() async {
   `ModelLoadOptions(cancelToken: token)` to `LlamaEngine.load` or `setModel`.
   The cancelled load throws `LlamaStateException` and the engine can be
   reused after it settles. Disposal also aborts staging. Opt-in WasmFS transfers
-  can be interrupted by a bridge-owned worker with matching bridge assets
-  v0.1.99+. Older assets log a warning and finish the transfer first. An
+  stop in a bridge-owned worker with matching bridge and threaded core assets
+  v0.1.99+. Bridge assets v0.1.101+ detect an older core at cancellation. An
   application-owned worker cannot interrupt a transfer in flight because
   llamadart does not forward the bridge's cancel handle. LiteRT-LM Web
   rejects cancel tokens. Native download options (bearer tokens or headers,
