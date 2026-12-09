@@ -934,6 +934,25 @@ void main() {
       expect('index.html'.allMatches(problems.single), hasLength(1));
     });
 
+    test('reports a manual loader after a self-closing SVG title', () async {
+      await runSetup();
+      indexHtml.writeAsStringSync(
+        indexHtml.readAsStringSync().replaceFirst(
+          '</body>',
+          '<svg><title/></svg>\n'
+              '<script src="webgpu_bridge/llama_webgpu_bridge.js"></script>\n'
+              '</body>',
+        ),
+      );
+
+      expect(await check(), [
+        allOf(
+          contains('also loads the WebGPU bridge by hand'),
+          contains('webgpu_bridge/llama_webgpu_bridge.js'),
+        ),
+      ]);
+    });
+
     test('quotes only a short excerpt of a single-line page', () async {
       await runSetup();
       indexHtml.writeAsStringSync(
@@ -952,6 +971,217 @@ void main() {
   });
 
   group('patchWebBridgeIndexHtml', () {
+    final Matcher manualLoaderError = throwsA(
+      isA<WebSetupException>().having(
+        (e) => e.message,
+        'message',
+        contains('already loads the WebGPU bridge'),
+      ),
+    );
+
+    for (final String markup in [
+      '<svg><title/></svg>',
+      '<svg><title id="logo" /></svg>',
+      '<svg><svg></svg><title/></svg>',
+      '<svg><style/></svg>',
+      '<svg><script href="icon.js"/></svg>',
+      '<math><title/></math>',
+    ]) {
+      test('rejects a manual loader after $markup', () {
+        final String html =
+            '<!DOCTYPE html><html><head><title>App</title></head><body>'
+            '$markup<script src="webgpu_bridge/llama_webgpu_bridge.js"></script>'
+            '<script src="flutter_bootstrap.js" async></script></body></html>';
+
+        expect(
+          () => patchWebBridgeIndexHtml(html, release.pin),
+          manualLoaderError,
+        );
+      });
+    }
+
+    test('rejects a self-closing manual bridge script inside SVG', () {
+      const String html =
+          '<svg><script src="webgpu_bridge/llama_webgpu_bridge.js"/></svg>';
+
+      expect(
+        () => patchWebBridgeIndexHtml(html, release.pin),
+        manualLoaderError,
+      );
+    });
+
+    test('rejects an HTML manual bridge script inside an SVG title', () {
+      const String html =
+          '<svg><title><script src="webgpu_bridge/llama_webgpu_bridge.js">'
+          '</script></title></svg>';
+
+      expect(
+        () => patchWebBridgeIndexHtml(html, release.pin),
+        manualLoaderError,
+      );
+    });
+
+    for (final (open, close) in [
+      ('<svg><foreignObject>', '</foreignObject></svg>'),
+      ('<svg><desc>', '</desc></svg>'),
+      ('<svg><title>', '</title></svg>'),
+      ('<math><mtext>', '</mtext></math>'),
+      (
+        '<math><annotation-xml encoding="TeXt/HtMl">',
+        '</annotation-xml></math>',
+      ),
+      (
+        "<math><annotation-xml encoding='Application/XHTML+XML'>",
+        '</annotation-xml></math>',
+      ),
+    ]) {
+      test('ignores Flutter bootstrap markup in an HTML title inside $open', () {
+        const String realBootstrap =
+            '<script src="flutter_bootstrap.js" async></script></body></html>';
+        final String prefix =
+            '<html><head></head><body>$open'
+            '<title/>a </head> <script src="flutter_bootstrap.js">'
+            'window.LlamaWebGpuBridge = window.Other;</script> b</title>$close';
+        final String patched = patchWebBridgeIndexHtml(
+          '$prefix$realBootstrap',
+          release.pin,
+        );
+
+        expect(
+          patched,
+          startsWith('$prefix\n<!-- llamadart:web_setup:begin -->'),
+        );
+        expect(
+          patched,
+          endsWith('<!-- llamadart:web_setup:end -->\n$realBootstrap'),
+        );
+        expect(patchWebBridgeIndexHtml(patched, release.pin), patched);
+      });
+    }
+
+    for (final String markup in [
+      '<svg><foreignObject/><title/></svg>',
+      '<svg><foreignObject></foreignObject><title/></svg>',
+      '<svg><foreignObject><svg><title/></svg></foreignObject></svg>',
+      '<math><annotation-xml encoding="application/xml"><title/>'
+          '</annotation-xml></math>',
+      '<math><mtext><mglyph><title/></mglyph></mtext></math>',
+      '<svg><![CDATA[<foreignObject>]]><title/></svg>',
+      '<svg><script src="flutter_bootstrap.js"/></svg>',
+    ]) {
+      test('finds the Flutter bootstrap after foreign markup in $markup', () {
+        const String anchor = '<script src="flutter_bootstrap.js"></script>';
+        final String patched = patchWebBridgeIndexHtml(
+          '$markup$anchor',
+          release.pin,
+        );
+
+        expect(
+          patched,
+          startsWith('$markup\n<!-- llamadart:web_setup:begin -->'),
+        );
+        expect(patched, endsWith('<!-- llamadart:web_setup:end -->\n$anchor'));
+      });
+    }
+
+    test('uses HTML text rules after markup breaks out of SVG', () {
+      const String prefix =
+          '<svg><div><title/>a '
+          '<script src="webgpu_bridge/llama_webgpu_bridge.js"></script>'
+          ' b</title></div></svg>';
+      const String anchor =
+          '<script src="flutter_bootstrap.js" async></script>';
+      final String patched = patchWebBridgeIndexHtml(
+        '$prefix$anchor',
+        release.pin,
+      );
+
+      expect(
+        patched,
+        startsWith('$prefix\n<!-- llamadart:web_setup:begin -->'),
+      );
+      expect(patched, endsWith('<!-- llamadart:web_setup:end -->\n$anchor'));
+    });
+
+    for (final (open, close) in [
+      ('<svg/><title/>', '</title>'),
+      ('<svg></svg><title/>', '</title>'),
+      (
+        '<svg><title data-url=https://example.com/><style/>',
+        '</style></title></svg>',
+      ),
+      ('<svg><title / ><style/>', '</style></title></svg>'),
+      ('<svg><title /foo><style/>', '</style></title></svg>'),
+    ]) {
+      test('ignores a bridge loader in HTML text after $open', () {
+        const String anchor = '<script src="flutter_bootstrap.js"></script>';
+        final String prefix =
+            '$open<script src="webgpu_bridge/llama_webgpu_bridge.js"></script>'
+            '$close';
+        final String patched = patchWebBridgeIndexHtml(
+          '$prefix$anchor',
+          release.pin,
+        );
+
+        expect(
+          patched,
+          startsWith('$prefix\n<!-- llamadart:web_setup:begin -->'),
+        );
+        expect(patched, endsWith('<!-- llamadart:web_setup:end -->\n$anchor'));
+      });
+    }
+
+    for (final (description, prefix, suffix) in [
+      (
+        'finds the Flutter bootstrap after a self-closing SVG title',
+        '<head><title>App</title></head><body><svg><title id="logo" /></svg>',
+        '<script src="flutter_bootstrap.js" async></script></body>',
+      ),
+      (
+        'skips a closing head tag in a quoted value after spaces around =',
+        '<head><meta content = "a></head>"><title>App</title>',
+        '</head>',
+      ),
+      (
+        'finds the Flutter bootstrap after = and a quote in an unquoted value',
+        "<html>\n<head>\n  <meta name=x content=k='v>\n</head>\n<body>\n",
+        '  <script src="flutter_bootstrap.js" async></script>\n</body>\n</html>\n',
+      ),
+    ]) {
+      test(description, () {
+        final String patched = patchWebBridgeIndexHtml(
+          '$prefix$suffix',
+          release.pin,
+        );
+
+        expect(patched, startsWith(prefix));
+        expect(patched, endsWith('<!-- llamadart:web_setup:end -->\n$suffix'));
+        expect(patchWebBridgeIndexHtml(patched, release.pin), patched);
+      });
+    }
+
+    for (final String html in [
+      '<title/>a </head> b</title>',
+      '<svg/><title/>a </head> b</title>',
+      '<svg></svg><title/>a </head> b</title>',
+      '<svg><title data-url=https://example.com/>a </head> b</title></svg>',
+      '<svg><title / >a </head> b</title></svg>',
+      '<svg><title /foo>a </head> b</title></svg>',
+    ]) {
+      test('ignores a closing head tag inside the title in $html', () {
+        expect(
+          () => patchWebBridgeIndexHtml(html, release.pin),
+          throwsA(
+            isA<WebSetupException>().having(
+              (e) => e.message,
+              'message',
+              contains('the bridge bootstrap has no place to go'),
+            ),
+          ),
+        );
+      });
+    }
+
     for (final (kind, prefix, anchor) in [
       (
         'Flutter bootstrap',
