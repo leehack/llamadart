@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:mirrors';
 
@@ -6,7 +7,9 @@ import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/config/gpu_backend.dart';
+import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
 
 final LibraryMirror _owner =
@@ -24,7 +27,7 @@ dynamic _invoke(
   service,
 ).invoke(MirrorSystem.getSymbol(method, _owner), arguments, named).reflectee;
 
-void main(List<String> arguments) {
+Future<void> main(List<String> arguments) async {
   final calls = LlamaCppObjectCalls.untracked();
   final service = LlamaCppService(
     objectCalls: calls,
@@ -111,6 +114,43 @@ void main(List<String> arguments) {
       _check(api, isNotNull);
       _check(service.generationCapabilities(1).thinkingBudget, isTrue);
       _check(_read(service, '_reasoningBudgetApi'), same(api));
+    case 'cold-no-diffusion-probe':
+      await _expectUnsupported(
+        () => service.generationCapabilities(1),
+        'Cannot verify native generation capabilities',
+      );
+      _check(_read(service, '_reasoningBudgetApiLookupAttempted'), isFalse);
+      final contextClass =
+          _owner.declarations[MirrorSystem.getSymbol(
+                '_LlamaContextWrapper',
+                _owner,
+              )]
+              as ClassMirror;
+      final context = contextClass
+          .newInstance(
+            const Symbol(''),
+            [Pointer<llama_context>.fromAddress(0x3000), model, calls],
+            {#sequenceCapacity: 64},
+          )
+          .reflectee;
+      (_read(service, '_contexts') as Map)[1] = context;
+      (_read(service, '_contextToModel') as Map)[1] = 1;
+      await _expectUnsupported(
+        () => service
+            .generate(1, 'ab', const GenerationParams(maxTokens: 1), 0)
+            .toList(),
+        'Cannot verify autoregressive decoding for Text generation',
+      );
+      await _expectUnsupported(
+        () => service.scoreNextToken(
+          1,
+          'ab',
+          candidates: const [],
+          topK: 1,
+          reusePromptPrefix: false,
+        ),
+        'Cannot verify autoregressive decoding for Next-token scoring',
+      );
     case 'dead-model':
     case 'dead-vocab':
       final failuresOwner = reflect(calls.failures).type.owner as LibraryMirror;
@@ -131,6 +171,26 @@ void main(List<String> arguments) {
     default:
       throw ArgumentError.value(arguments.single, 'mode');
   }
+}
+
+Future<void> _expectUnsupported(
+  FutureOr<Object?> Function() action,
+  String diagnostic,
+) async {
+  try {
+    await action();
+  } on LlamaUnsupportedException catch (error) {
+    _check(
+      error.message,
+      allOf(
+        contains(diagnostic),
+        contains('llama_model_is_diffusion'),
+        contains(llamaCppTag),
+      ),
+    );
+    return;
+  }
+  throw StateError('Expected LlamaUnsupportedException: $diagnostic');
 }
 
 void _check(Object? actual, Object? expected) {
