@@ -1,0 +1,27 @@
+{
+  "cancel_requested": true,
+  "cancel_on_listen": true,
+  "chunks_before_cancel": 0,
+  "content": "",
+  "thinking": "",
+  "chunks": 1,
+  "finish_reasons": [
+    "stop"
+  ],
+  "tool_call_deltas": [],
+  "stream_completed": true,
+  "completion_order_valid": true,
+  "npu_placement": {
+    "schema_version": 2,
+    "abi": 1,
+    "compatibility": "compatible",
+    "engine": "admitted",
+    "turn": "none",
+    "turn_id": null,
+    "previous_turn_id": 7,
+    "verified": false,
+    "consistent": false,
+    "placement": "unverified",
+    "reason": "Missing or unsuccessful terminal NPU placement evidence"
+  }
+}

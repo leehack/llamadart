@@ -1071,7 +1071,7 @@ Map<String, dynamic> _inspectNpu(
               id == 'C08.cancel.early' &&
               identical(generation, record['cancelled']) &&
               output['cancel_on_listen'] == true &&
-              output['chunks'] == 0,
+              noOutputForEarlyNpuCancel(output),
         );
         if (checked['consistent'] != true) {
           valid = false;
