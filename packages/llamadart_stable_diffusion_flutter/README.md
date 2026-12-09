@@ -21,8 +21,8 @@ Source for this package lives in
 | Apple privacy manifest | Ships inside the XCFramework | None in the hook's dylibs |
 | App Store builds | Use this package | The iOS framework is rejected by App Store Connect: Flutter writes `MinimumOSVersion` 13.0 into it, while the library requires iOS 16.4 |
 
-Adding this package opts iOS and macOS builds into that runtime, about 37 MB per
-Apple target. The hook reports the `MinimumOSVersion` problem as an Xcode build
+Adding this package opts iOS and macOS builds into that runtime, about 64 MB per
+Apple architecture. The hook reports the `MinimumOSVersion` problem as an Xcode build
 warning, which Xcode and `xcodebuild` show but plain `flutter build` and
 `flutter run` output does not. Leave the package out if the app does not use image generation.
 
@@ -38,7 +38,7 @@ dependencies:
   llamadart_stable_diffusion_flutter: ^0.26.0
 ```
 
-The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.4.0-3`.
+The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.4.0-4`.
 
 ## Requirements and limits
 
