@@ -137,7 +137,7 @@ void main() {
     final manifest =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_20_1_3_manifest.json',
+                'test/fixtures/native/litert_lm_v0_20_1_4_manifest.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;

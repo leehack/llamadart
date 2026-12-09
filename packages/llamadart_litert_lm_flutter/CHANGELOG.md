@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Updated Apple SwiftPM native pin to `leehack/litert-lm-native@v0.20.1-3`.
+- Updated Apple SwiftPM native pin to `leehack/litert-lm-native@v0.20.1-4`.
 
 ## 0.26.0
 

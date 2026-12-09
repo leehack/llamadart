@@ -23,7 +23,13 @@ const runbook = 'packages/llamadart_validation/native/android_litert/README.md';
 
 /// Admitted so the fixed graph can run; move each to [recordedRuns] with its
 /// passing matrix in the PR that records it.
-const pendingRuntimes = {'v0.20.1', 'v0.20.1-1', 'v0.20.1-2', 'v0.20.1-3'};
+const pendingRuntimes = {
+  'v0.20.1',
+  'v0.20.1-1',
+  'v0.20.1-2',
+  'v0.20.1-3',
+  'v0.20.1-4',
+};
 
 Map<String, String> readRuntimeAliases() {
   final source = parseString(
