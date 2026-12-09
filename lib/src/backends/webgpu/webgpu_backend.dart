@@ -1907,6 +1907,7 @@ class WebGpuLlamaBackend
           _warnAboutSingleThreadCore();
         }
         cachedWebModel ??= await _isModelResponseCachedForUrl(bridge, cacheUrl);
+        checkCancellation();
 
         if (_activeJsBackedModelStaging == true) {
           forceRemoteFetchBackend = false;

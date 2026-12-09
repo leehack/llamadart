@@ -1131,6 +1131,44 @@ void main() {
         });
 
         test(
+          'cancelling during the cache check skips core preflight',
+          () async {
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => true.toJS,
+            );
+            var preflightCalled = false;
+            installPreflight(
+              remoteFetchAbort: false.toJS,
+              onStart: () async {
+                preflightCalled = true;
+              },
+            );
+            final cacheCheckStarted = Completer<void>();
+            final cacheCheck = Completer<JSBoolean>();
+            (bridge['constructor'] as JSObject)['supportsModelCacheQuery'] =
+                true.toJS;
+            bridge['isModelCached'] = (() {
+              cacheCheckStarted.complete();
+              return cacheCheck.future.toJS;
+            }).toJS;
+
+            final outcome = expectLater(
+              load(),
+              throwsA(isA<LlamaStateException>()),
+            );
+            await cacheCheckStarted.future;
+            token.cancel();
+            cacheCheck.complete(false.toJS);
+            await outcome;
+
+            expect(preflightCalled, isFalse);
+            expect(loads, 0);
+            expect(abortWarnings(), isEmpty);
+          },
+        );
+
+        test(
           'cancelling during core preflight sends no model request',
           () async {
             installHeldTransfer(
