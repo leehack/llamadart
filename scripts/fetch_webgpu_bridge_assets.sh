@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(git rev-parse --show-toplevel)"
 OUT_DIR="${WEBGPU_BRIDGE_OUT_DIR:-$ROOT_DIR/example/chat_app/web/webgpu_bridge}"
 ASSETS_REPO="${WEBGPU_BRIDGE_ASSETS_REPO:-leehack/llama-web-bridge-assets}"
-ASSETS_TAG="${WEBGPU_BRIDGE_ASSETS_TAG:-v0.1.100}"
+ASSETS_TAG="${WEBGPU_BRIDGE_ASSETS_TAG:-v0.1.101}"
 CDN_BASE="${WEBGPU_BRIDGE_CDN_BASE:-}"
 if [[ -z "$CDN_BASE" ]]; then
   if [[ "$ASSETS_REPO" == leehack/llama-web-bridge-assets &&
@@ -42,7 +42,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 Downloads prebuilt WebGPU bridge assets into the chat_app web directory.
 
 Default source:
-  https://cdn.jsdelivr.net/npm/llama-web-bridge@0.1.100/dist/
+  https://cdn.jsdelivr.net/npm/llama-web-bridge@0.1.101/dist/
 
 Options:
   --image  Also download the image generation bridge (about 47 MB). Its core is
@@ -58,7 +58,7 @@ Usage:
   ./scripts/fetch_webgpu_bridge_assets.sh [--image]
 
 Examples:
-  WEBGPU_BRIDGE_ASSETS_TAG=v0.1.100 ./scripts/fetch_webgpu_bridge_assets.sh
+  WEBGPU_BRIDGE_ASSETS_TAG=v0.1.101 ./scripts/fetch_webgpu_bridge_assets.sh
   WEBGPU_BRIDGE_ASSETS_REPO=acme/llama-web-bridge-assets WEBGPU_BRIDGE_ASSETS_TAG=v2 ./scripts/fetch_webgpu_bridge_assets.sh
 USAGE
   exit 0

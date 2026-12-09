@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.100`.
+Default pinned tag in the example is `v0.1.101`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.100 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.101 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.100';
+  window.__llamadartBridgeAssetsTag = 'v0.1.101';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-2`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.100` differs from the native runtime tag
-`v1.1.1-2`. Provenance for this immutable consumer artifact: release `474624737`,
-tag commit `d6a85fcd0eb6bb7d9f7e6c1b9fe1da9259963266`, bridge source
-`d49ab30ea68034bfd72660056ce812c51f0b3eef`, and manifest SHA-256
-`fa7119cdfdf2f88a35b001d65b5ccaff18fee09df70de620bd658923b79598e5`.
+even though the bridge asset tag `v0.1.101` differs from the native runtime tag
+`v1.1.1-2`. Provenance for this immutable consumer artifact: release `475330607`,
+tag commit `70b988e2e89d8ce6f6aadad77e40d71323293935`, bridge source
+`5a33b90cb7af97e6f4e1a6a142d37752f3cf863b`, and manifest SHA-256
+`9bd47fd23762055d6d38ef570c999a52e0fe9146ca798332ced57d4733443f3a`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -316,6 +316,9 @@ physical playback, intelligibility or speaker-reference fidelity.
   mismatched worker with `WORKER_FAILED` and a mismatched core with
   `MODEL_LOAD_FAILED`. The image generation API version remains `1`.
   [llama-web-bridge#402](https://github.com/leehack/llama-web-bridge/pull/402)
+- `v0.1.101+`: core preflight reports `remoteFetchAbort`. The bridge-owned
+  worker forwards core support and preserves the cancel-unavailable note
+  when a cancelled model load settles.
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
@@ -363,16 +366,20 @@ memory64 stays recommended for headroom. See
 ### Model load cancellation
 
 A cancel token, `cancelGeneration()` or `dispose()` aborts the load's
-`AbortSignal`, which streamed loads and, with assets `v0.1.99+`, opt-in WasmFS
-(fetch-backed) loads honor: the bridge stops the in-flight transfer at once and
-starts no further request. Dart sends no extra option. It probes the bridge
-instead: a literal `true` on `LlamaWebGpuBridge.supportsRemoteFetchAbort` and
-a literal `true` from the instance's `supportsRemoteFetchAbort()`. On a
-fetch-backed cancellation, a missing probe or an unsupported bridge shape
-logs a warning that the transfer finishes first. A bridge-owned worker can
-report `false` before its handshake. Dart checks again after the cancelled
-load settles and warns if the worker still hasn't confirmed support. Older
-assets reach the same `LlamaStateException` after the transfer settles.
+`AbortSignal`. Streamed loads honor it. For opt-in WasmFS loads, a bridge-owned
+worker with matching bridge and threaded core assets `v0.1.99+` stops the
+in-flight transfer and starts no further request.
+
+Dart probes the opt-in WasmFS path before loading. Bridge assets `v0.1.101+`
+expose `CorePreflightResult.remoteFetchAbort` for the selected core. Literal
+`true` confirms support, while `false` or any other non-null value means the
+core cannot be trusted to abort. An absent flag leaves the bridge's
+`supportsRemoteFetchAbort()` probe and worker handshake as the fallback.
+Confirmed lack of support produces a warning at cancel time. If support is
+still unclear, Dart checks again after settlement. The bridge-owned worker
+preserves `model_fetch_backend_cancel_unavailable` in the cancelled load's
+runtime notes, so Dart can also warn when the cancel handle was unavailable.
+The cancelled load throws `LlamaStateException` after the transfer settles.
 
 llamadart running inside an application-owned worker is not covered: that
 worker, and Dart with it, is blocked for the transfer, and forwarding the
@@ -380,8 +387,9 @@ bridge's `onRemoteFetchCancelHandle` would need new public API.
 
 The `web-model-load-cancel` scenario holds a HEAD, a range body and a second
 range on a local server, cancels, and checks that the bridge closes the held
-connection itself, sends no later request and leaves the engine reusable, on
-wasm32 and memory64, plus the `v0.1.98` warning path.
+connection itself, sends no later request and leaves the engine reusable on
+wasm32 and memory64. It also checks the warnings from a complete `v0.1.98`
+asset set and from the pinned bridge and worker paired with a `v0.1.98` core.
 
 ### Per-request cancellation
 

@@ -150,55 +150,79 @@ void main() {
     });
   }
 
-  test('v0.1.98 assets keep the held transfer open and warn', () async {
-    const name = 'legacy-body';
-    final engine = _engine(
-      legacyConstructor,
-      Uri.base.resolve(_legacyAssetsPath),
-    );
-    addTearDown(engine.dispose);
-    final token = ModelDownloadCancelToken();
-    final load = _load(
-      engine,
-      '$base/model.gguf?cancel=$name&hold=body',
-      false,
-      token,
-    );
-    var settled = false;
-    final outcome = expectLater(load, throwsA(isA<LlamaStateException>()));
-    unawaited(load.then((_) => settled = true, onError: (_) => settled = true));
-    await _waitForEvent(base, name, 'held');
-    await _mark(base, name, 'cancel');
-    token.cancel();
-    await Future<void>.delayed(const Duration(seconds: 3));
+  for (final (name, description, mixed) in [
+    ('legacy-body', 'matched legacy assets', false),
+    ('mixed-core-body', 'pinned bridge JS and a v0.1.98 core', true),
+  ]) {
+    test('$description keep the held transfer open and warn', () async {
+      final legacyAssets = Uri.base.resolve(_legacyAssetsPath);
+      final engine = _engine(
+        mixed ? constructor : legacyConstructor,
+        mixed ? Uri.base.resolve(_assetsPath) : legacyAssets,
+        coreAssets: legacyAssets,
+      );
+      addTearDown(engine.dispose);
+      final token = ModelDownloadCancelToken();
+      final load = _load(
+        engine,
+        '$base/model.gguf?cancel=$name&hold=body',
+        false,
+        token,
+      );
+      var settled = false;
+      final outcome = expectLater(load, throwsA(isA<LlamaStateException>()));
+      unawaited(
+        load.then((_) => settled = true, onError: (_) => settled = true),
+      );
+      await _waitForEvent(base, name, 'held');
+      await _mark(base, name, 'cancel');
+      token.cancel();
+      List<String> abortWarnings() =>
+          warnings.where((warning) => warning.contains('WasmFS')).toList();
+      final warningsAtCancel = abortWarnings();
+      await Future<void>.delayed(const Duration(seconds: 3));
 
-    var events = await _events(base, name);
-    expect(events.map((e) => e['event']), isNot(contains('held-closed')));
-    expect(settled, isFalse);
-    expect(
-      warnings.where((w) => w.contains('WasmFS') && w.contains('v0.1.99+')),
-      hasLength(1),
-    );
+      final eventsBeforeRelease = await _events(base, name);
+      final settledBeforeRelease = settled;
+      await _release(base, name);
+      await outcome;
 
-    await _release(base, name);
-    await outcome;
-    events = await _events(base, name);
-    print('RESULT model_load_cancel $name ${jsonEncode(events)}');
-  }, timeout: const Timeout(Duration(minutes: 5)));
+      expect(
+        eventsBeforeRelease.map((e) => e['event']),
+        isNot(contains('held-closed')),
+      );
+      expect(settledBeforeRelease, isFalse);
+      expect(warningsAtCancel, hasLength(1));
+      expect(warningsAtCancel.single, contains('v0.1.99+'));
+      expect(
+        warningsAtCancel.single,
+        contains(mixed ? 'loaded core' : 'loaded bridge'),
+      );
+      expect(abortWarnings(), warningsAtCancel);
+      final events = await _events(base, name);
+      print('RESULT model_load_cancel $name ${jsonEncode(events)}');
+    }, timeout: const Timeout(Duration(minutes: 5)));
+  }
 }
 
-LlamaEngine _engine(JSFunction bridgeClass, Uri assets) {
-  String asset(String file) => assets.resolve(file).toString();
+LlamaEngine _engine(JSFunction bridgeClass, Uri assets, {Uri? coreAssets}) {
+  String coreAsset(String file) =>
+      (coreAssets ?? assets).resolve(file).toString();
   return LlamaEngine(
     WebGpuLlamaBackend(
       bridgeFactory: ([_]) => bridgeClass.callAsConstructor<LlamaWebGpuBridge>(
         JSObject()
           ..['disableWorker'] = false.toJS
-          ..['workerUrl'] = asset('llama_webgpu_bridge_worker.js').toJS
-          ..['coreModuleUrl'] = asset('llama_webgpu_core.js').toJS
-          ..['wasmUrl'] = asset('llama_webgpu_core.wasm').toJS
-          ..['coreModuleUrlMem64'] = asset('llama_webgpu_core_mem64.js').toJS
-          ..['wasmUrlMem64'] = asset('llama_webgpu_core_mem64.wasm').toJS,
+          ..['workerUrl'] = assets
+              .resolve('llama_webgpu_bridge_worker.js')
+              .toString()
+              .toJS
+          ..['coreModuleUrl'] = coreAsset('llama_webgpu_core.js').toJS
+          ..['wasmUrl'] = coreAsset('llama_webgpu_core.wasm').toJS
+          ..['coreModuleUrlMem64'] = coreAsset(
+            'llama_webgpu_core_mem64.js',
+          ).toJS
+          ..['wasmUrlMem64'] = coreAsset('llama_webgpu_core_mem64.wasm').toJS,
       ),
     ),
   );

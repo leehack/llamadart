@@ -5,7 +5,7 @@ import 'web_setup_report_stub.dart'
     as platform;
 
 /// The bridge assets tag this package expects when vendoring default assets.
-const String expectedWebBridgeAssetsTag = 'v0.1.100';
+const String expectedWebBridgeAssetsTag = 'v0.1.101';
 
 /// Schema names mapped to static constructor flags; other properties are private.
 const webSetupBridgeFlags = {

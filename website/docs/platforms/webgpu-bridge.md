@@ -372,14 +372,15 @@ or staging, releases the partial load, and settles with `LlamaStateException`.
 Wait for the load to settle before reusing the engine. Disposing the engine
 also aborts a streamed transfer and waits for its cleanup.
 
-With the opt-in WasmFS fetch backend, assets `v0.1.99+` stop the in-flight
-transfer at once on a cancel token, `cancelGeneration()` or disposal; llamadart
-reads the bridge's `supportsRemoteFetchAbort` probe and sends no extra option.
-Older assets log a warning and continue fetching until the current load
-attempt settles, so run `dart run llamadart:web_setup` to update them. Dart
-stops its retry loop once cancelled. llamadart running inside an
-application-owned worker is blocked for the transfer and cannot cancel it
-early.
+For the opt-in WasmFS fetch backend, a bridge-owned worker with matching
+bridge and threaded core assets `v0.1.99+` stops the in-flight transfer on a
+cancel token, `cancelGeneration()` or disposal. With bridge assets
+`v0.1.101+`, llamadart checks the selected core and warns at cancel time if an
+older core cannot stop the transfer. The load waits for the transfer to
+settle, then throws `LlamaStateException` without retrying. Run
+`dart run llamadart:web_setup` to install matching assets. Use streamed
+staging on a single-thread page. An application-owned worker is blocked
+during the transfer and cannot interrupt it.
 
 ## What differs from native
 
@@ -602,11 +603,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.100`, which include the
+This llamadart version pins bridge assets `v0.1.101`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.100` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-2`.
+- The pinned `v0.1.101` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-2`.
   The bridge asset tag differs from the native runtime tag.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
@@ -633,7 +634,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.100 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.101 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -641,7 +642,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.100';
+  window.__llamadartBridgeAssetsTag = 'v0.1.101';
 </script>
 ```
 
@@ -685,3 +686,4 @@ checks the probe.
 | `v0.1.89+` | Format-independent model cache queries and cache-aware projector loads | Whole-response Cache Storage lookup and blob URLs for cached projectors |
 | `v0.1.99+` | Cancelling an opt-in WasmFS (fetch-backed) load stops its in-flight requests (`supportsRemoteFetchAbort`) | A warning is logged and the load ends when the transfer settles |
 | `v0.1.100+` | Full-VAE image decoding when both `supportsFullVaeDecode` and `capabilities.fullVaeDecode` are boolean `true` | Full-VAE checkpoints throw `LlamaUnsupportedException` |
+| `v0.1.101+` | Core preflight reports WasmFS cancellation support, so a cancelled load can warn about an older core | The bridge probe can report support even with an older core |

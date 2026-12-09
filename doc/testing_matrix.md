@@ -373,9 +373,10 @@ small GGUF such as Stories15M. A hybrid-isolate server holds one model
 response (`HEAD`, a range body or the second range) per case; cancelling must
 close the held connection before the server releases it, send no later model
 request, throw `LlamaStateException`, log no unsupported warning and leave the
-engine able to load again from the network. The `v0.1.98` case asserts the
-opposite: the held connection stays open until released and one warning is
-logged. Dry-run first:
+engine able to load again from the network. With a complete `v0.1.98` asset
+set or the pinned bridge and worker paired with a `v0.1.98` core, the connection
+stays open until released and exactly one warning is logged at cancel time.
+The mixed-version warning names the core. Dry-run first:
 
 ```bash
 dart run tool/testing/run_local_e2e.dart --scenario web-model-load-cancel \

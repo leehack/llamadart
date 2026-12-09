@@ -564,8 +564,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// other options at their defaults. Its cancel token stops streamed GGUF
   /// transfers, including staging, and prevents another attempt. LiteRT-LM
   /// Web rejects a cancel token. A bridge-owned worker with matching bridge
-  /// assets v0.1.99+ can interrupt an opt-in WasmFS transfer. Older assets log
-  /// a warning and finish the transfer first. An application-owned worker
+  /// and threaded core assets v0.1.99+ can interrupt an opt-in WasmFS transfer.
+  /// Bridge assets v0.1.101+ warn at cancellation when the selected core lacks
+  /// support. That transfer must settle first. An application-owned worker
   /// cannot interrupt a transfer in flight because llamadart does not forward
   /// the bridge's cancel handle. [onProgress] reports a fraction: the model's
   /// fetch fills it, or with a projector its first half, and 1 once the

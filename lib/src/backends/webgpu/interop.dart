@@ -220,7 +220,7 @@ extension type WebGpuBridgeConstructor._(JSObject _) implements JSObject {
   external JSAny? get supportsRemoteFetchAbort;
 }
 
-/// Fields from the selected core that are safe to report in runtime notes.
+/// Capabilities and diagnostics from the selected core.
 extension type WebGpuCorePreflightResult._(JSObject _) implements JSObject {
   /// The selected variant, `wasm32` or `memory64`.
   external JSAny? get variant;
@@ -233,6 +233,9 @@ extension type WebGpuCorePreflightResult._(JSObject _) implements JSObject {
 
   /// The bridge's fallback reason, when available.
   external JSAny? get fallbackReason;
+
+  /// Whether the selected core can abort a fetch-backed transfer.
+  external JSAny? get remoteFetchAbort;
 }
 
 /// Model cache query options.
