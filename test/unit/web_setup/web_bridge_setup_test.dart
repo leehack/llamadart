@@ -1137,6 +1137,44 @@ void main() {
       );
     });
 
+    test('finds the Flutter bootstrap after an unquoted apostrophe', () {
+      const String prefix =
+          "<html>\n<head>\n  <meta name=x content=Don't>\n"
+          '</head>\n<body>\n';
+      const String anchor =
+          '  <script src="flutter_bootstrap.js" async></script>\n';
+      const String suffix = '</body>\n</html>\n';
+
+      final String patched = patchWebBridgeIndexHtml(
+        '$prefix$anchor$suffix',
+        release.pin,
+      );
+
+      expect(
+        patched,
+        startsWith('$prefix  <!-- llamadart:web_setup:begin -->'),
+      );
+      expect(
+        patched,
+        endsWith('  <!-- llamadart:web_setup:end -->\n$anchor$suffix'),
+      );
+      expect(patchWebBridgeIndexHtml(patched, release.pin), patched);
+    });
+
+    test('refuses to use a closing head tag inside a title as an anchor', () {
+      expect(
+        () =>
+            patchWebBridgeIndexHtml('<title>a </head> b</title>', release.pin),
+        throwsA(
+          isA<WebSetupException>().having(
+            (e) => e.message,
+            'message',
+            contains('the bridge bootstrap has no place to go'),
+          ),
+        ),
+      );
+    });
+
     test('accepts mentions that do not load the bridge', () {
       for (final String markup in <String>[
         '<link rel="modulepreload" href="webgpu_bridge/llama_webgpu_bridge.js">',

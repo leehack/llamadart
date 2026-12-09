@@ -63,8 +63,8 @@ final RegExp _htmlIndent = RegExp(r'^[ \t]*');
 final RegExp _tagAttribute = RegExp(
   r'''\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?''',
 );
-final RegExp _rawTextOpen = RegExp(
-  r'<(script|style)(?=[\s/>])',
+final RegExp _textElementOpen = RegExp(
+  r'<(script|style|title)(?=[\s/>])',
   caseSensitive: false,
 );
 final RegExp _srcAttribute = RegExp(
@@ -448,9 +448,9 @@ final class _Markup {
   final List<_Script> scripts;
 }
 
-/// Splits [html] into comments and raw-text elements. `<!--` inside a
-/// `<script>` or `<style>` is text, and a comment that never closes is not
-/// treated as one, so it cannot hide the rest of the page.
+/// Skips markup inside `<script>`, `<style>` and `<title>` bodies. A comment
+/// that never closes is not treated as one, so it cannot hide the rest of the
+/// page.
 _Markup _scanMarkup(String html) {
   int? headClose;
   final scripts = <_Script>[];
@@ -463,7 +463,7 @@ _Markup _scanMarkup(String html) {
       at = close < 0 ? lt + 4 : close + 3;
       continue;
     }
-    final Match? open = _rawTextOpen.matchAsPrefix(html, lt);
+    final Match? open = _textElementOpen.matchAsPrefix(html, lt);
     if (open == null) {
       final Match? tag = _tagOpen.matchAsPrefix(html, lt);
       if (tag?.group(0)?.toLowerCase() == '</head') headClose ??= lt;
@@ -492,14 +492,26 @@ _Markup _scanMarkup(String html) {
 
 int _openTagEnd(String html, int from) {
   String? quote;
+  var awaitingValue = false;
+  var unquotedValue = false;
   for (var i = from; i < html.length; i++) {
     final String c = html[i];
     if (quote != null) {
       if (c == quote) quote = null;
-    } else if (c == '"' || c == "'") {
-      quote = c;
     } else if (c == '>') {
       return i + 1;
+    } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f') {
+      unquotedValue = false;
+    } else if (awaitingValue) {
+      awaitingValue = false;
+      // Quotes inside an unquoted value are literal, even in malformed HTML.
+      if (c == '"' || c == "'") {
+        quote = c;
+      } else {
+        unquotedValue = true;
+      }
+    } else if (!unquotedValue && c == '=') {
+      awaitingValue = true;
     }
   }
   return html.length;
