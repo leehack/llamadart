@@ -145,14 +145,29 @@ void main() {
       );
     });
 
-    test('refuses a full VAE decode, which renders white', () {
+    const fullVae = ImageModelAssignment({
+      ImageModelRole.checkpoint: 0,
+    }, decodesWithTinyAutoencoder: false);
+
+    test('accepts a full VAE with bridge capability support', () {
+      checkWebImageAssignment(fullVae, supportsFullVaeDecode: true);
+    });
+
+    test('refuses a full VAE by default and names the required capability', () {
       expect(
-        () => checkWebImageAssignment(
-          const ImageModelAssignment({
-            ImageModelRole.checkpoint: 0,
-          }, decodesWithTinyAutoencoder: false),
+        () => checkWebImageAssignment(fullVae),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('v0.1.100+'),
+              contains('LlamaWebGpuImageBridge.supportsFullVaeDecode'),
+              contains('capabilities.fullVaeDecode'),
+              contains('web_setup --image'),
+            ),
+          ),
         ),
-        _refusal('all-white'),
       );
     });
 
@@ -163,7 +178,8 @@ void main() {
             ImageModelRole.diffusionModel: 0,
             ImageModelRole.vae: 1,
             ImageModelRole.clipL: 2,
-          }, decodesWithTinyAutoencoder: true),
+          }, decodesWithTinyAutoencoder: false),
+          supportsFullVaeDecode: true,
         ),
         _refusal('diffusionModel, vae, clipL'),
       );

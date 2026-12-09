@@ -180,7 +180,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
-| Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (needs a WebGPU adapter and the SDXS GGUF) |
+| Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (WebGPU, SDXS GGUF, optional SD-Turbo GGUF and TAESD) |
 | Chat-app or Studio Web image screen, or `build_chat_app_web.sh --image` | `chat-app-web-image-generation` (needs a WebGPU adapter and the SDXS GGUF; never part of the required `Web Chat Contract` job) |
 | Complete image checkpoint formats or explicit role transport | `image-container-formats` (local hashed inputs and independent CPU references) |
 | `stable_diffusion` runtime pin, image worker native calls, progress polling, exit or isolate shutdown | `image-exit-teardown`, `image-generation-smoke` |
@@ -1766,15 +1766,32 @@ through the public `ImageGenerationEngine` on Metal. Chromium then loads the
 compiled `ImageGenerationEngine` fixture in a cross-origin isolated page and
 checks:
 
-- the first image is within 40 dB PSNR of the native reference, and a repeat,
-  an image after a cancel, and an image after a dispose and reload are
-  byte-identical to it;
+- the first image reaches at least 40 dB PSNR against the native reference,
+  has more than 64 distinct byte values, and has mean pixel intensity below
+  245. A repeat, an image after a cancel, and an image after a dispose and
+  reload are byte-identical to it;
 - a four-step generation cancelled at its first sampling event ends
   `cancelled` before its last step;
 - the SDXS file is requested over the network once: the reload reads OPFS;
 - a page that is not cross-origin isolated reports image generation
   unsupported, its `load` throws `LlamaUnsupportedException`, and neither the
-model nor `sd_webgpu_core.*` nor the image worker is requested.
+  model nor `sd_webgpu_core.*` nor the image worker is requested.
+
+Set `LLAMADART_SD_TURBO_MODEL` to add a four-step SD-Turbo full-VAE run, and
+`LLAMADART_TAESD` to also compare SD-Turbo with that tiny autoencoder:
+
+```bash
+LLAMADART_SD_TURBO_MODEL=/path/to/sd_turbo.gguf \
+LLAMADART_TAESD=/path/to/taesd.safetensors \
+dart run tool/testing/run_local_e2e.dart --scenario web-image-generation \
+  --model-path /path/to/sdxs-512-tinySDdistilled_Q8_0.gguf --dry-run
+```
+
+Omit `--dry-run` to run the checks. Both SD-Turbo runs use the same quality,
+non-white, repeat, cancellation and OPFS checks as SDXS and require one GET
+per model file. The full-VAE run also loads real v0.1.99 bridge assets in an
+isolated page and requires `LlamaUnsupportedException` naming `v0.1.100+`
+and `web_setup --image`, with zero requests for `sd_webgpu_core.*`.
 
 Hosted CI runners have no hardware WebGPU adapter, so only the model-free Chrome
 unit tests run there. The result covers Chromium on Apple silicon; other

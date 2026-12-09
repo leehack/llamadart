@@ -1132,6 +1132,49 @@ void main() {
         : false,
   );
 
+  test(
+    'writes the SD-Turbo 512 pixels the web image scenario compares against',
+    () async {
+      final refTaesd = Platform
+          .environment['LLAMADART_IMAGE_WEB_REFERENCE_TAESD']
+          ?.trim();
+      final steps = int.parse(
+        Platform.environment['LLAMADART_IMAGE_WEB_REFERENCE_STEPS'] ?? '4',
+      );
+      final engine = await ImageGenerationEngine.load(
+        ImageGenerationModel(
+          ModelSource.path(sdTurboPath!),
+          components: [
+            if (refTaesd != null && refTaesd.isNotEmpty)
+              ImageModelComponent.auto(ModelSource.path(refTaesd)),
+          ],
+        ),
+        params: const ImageModelParams(device: ComputeDevice.gpu),
+      );
+      addTearDown(engine.dispose);
+      expect((await engine.capabilities).backendName, startsWith('MTL'));
+
+      final result = await engine.generateImage(
+        ImageGenerationRequest(
+          prompt: 'a red fox in autumn leaves',
+          width: 512,
+          height: 512,
+          steps: steps,
+          guidanceScale: 1,
+          seed: 42,
+        ),
+      );
+      final image = result.images.single;
+      expect((image.width, image.height, image.channels), (512, 512, 3));
+      File(
+        webReference!,
+      ).writeAsBytesSync([...'P6\n512 512\n255\n'.codeUnits, ...image.pixels]);
+    },
+    skip: sdTurboPath == null || webReference == null
+        ? 'Set LLAMADART_SD_TURBO_MODEL and LLAMADART_IMAGE_WEB_REFERENCE_OUT'
+        : false,
+  );
+
   test('dispose during a generation cancels it', () async {
     final engine = await ImageGenerationEngine.load(
       _sdxs(ModelSource.path(sdxsPath!)),

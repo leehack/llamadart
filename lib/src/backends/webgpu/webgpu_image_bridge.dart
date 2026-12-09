@@ -56,11 +56,15 @@ final class WebGpuImageCapabilities {
   /// The WebGPU adapter's vendor and architecture.
   final String adapter;
 
+  /// Whether both the bridge constructor and probe report full-VAE decoding.
+  final bool supportsFullVaeDecode;
+
   /// Creates a capability snapshot.
   const WebGpuImageCapabilities({
     required this.upstreamTag,
     required this.upstreamCommit,
     required this.adapter,
+    this.supportsFullVaeDecode = false,
   });
 }
 
@@ -290,12 +294,21 @@ final class WebGpuImageBridge {
       _stringProperty(adapter, 'vendor'),
       _stringProperty(adapter, 'architecture'),
     ].whereType<String>().where((part) => part.isNotEmpty).join(' ');
+    final supportsFullVaeDecode =
+        _isJsTrue(
+          _constructor.getProperty<JSAny?>('supportsFullVaeDecode'.toJS),
+        ) &&
+        _isJsTrue(capabilities.getProperty<JSAny?>('fullVaeDecode'.toJS));
     return WebGpuImageCapabilities(
       upstreamTag: tag,
       upstreamCommit: commit,
       adapter: description,
+      supportsFullVaeDecode: supportsFullVaeDecode,
     );
   }
+
+  static bool _isJsTrue(JSAny? value) =>
+      value != null && value.isA<JSBoolean>() && (value as JSBoolean).toDart;
 
   /// Downloads [url] into OPFS, or finds the stored copy. Returns its size.
   ///

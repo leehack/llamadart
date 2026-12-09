@@ -612,7 +612,9 @@ staging capability flag, API-version-1 media embedding contract, and
   replacement worker or the main-thread fallback replays it.
 - The assets also carry the opt-in image generation files
   ([Image generation assets](#image-generation-assets)); only
-  `ImageGenerationEngine` loads them.
+  `ImageGenerationEngine` loads them. The image bridge reports full-VAE
+  decode support through `supportsFullVaeDecode` on the constructor and
+  `fullVaeDecode` in its capability probe.
 - The bridge releases temporary buffers during JS-backed staging and batches
   WebGPU weight uploads to reduce memory use while loading GGUF models.
 - Model metadata reports the vocabulary's BOS and EOS text and the effective
@@ -682,3 +684,4 @@ checks the probe.
 | `v0.1.85+` | A page without cross-origin isolation rejects the load at once (`CrossOriginIsolationError`); `gpu_unavailable:<reason>` runtime note; 0 GPU layers skip the WebGPU backend | Minutes of init timeout, then a generic error; no reason note; the WebGPU backend is created anyway |
 | `v0.1.89+` | Format-independent model cache queries and cache-aware projector loads | Whole-response Cache Storage lookup and blob URLs for cached projectors |
 | `v0.1.99+` | Cancelling an opt-in WasmFS (fetch-backed) load stops its in-flight requests (`supportsRemoteFetchAbort`) | A warning is logged and the load ends when the transfer settles |
+| `v0.1.100+` | Full-VAE image decoding when both `supportsFullVaeDecode` and `capabilities.fullVaeDecode` are boolean `true` | Full-VAE checkpoints throw `LlamaUnsupportedException` |

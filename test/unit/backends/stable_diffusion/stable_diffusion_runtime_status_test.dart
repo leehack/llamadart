@@ -16,7 +16,19 @@ void main() {
       expect(status.unavailableReason, isNull);
       expect(status.version, 'master-3f8527a');
       expect(status.devices.single.name, 'MTL0');
+      expect(status.supportsFullVaeDecodeOnWeb, isFalse);
       status.throwIfUnavailable();
+    });
+
+    test('available status carries explicit Web full-VAE decode support', () {
+      const status = StableDiffusionRuntimeStatus.available(
+        version: 'test',
+        commit: 'test',
+        devices: [],
+        supportsFullVaeDecodeOnWeb: true,
+      );
+
+      expect(status.supportsFullVaeDecodeOnWeb, isTrue);
     });
 
     test('unavailable status throws its LlamaUnsupportedException', () {
@@ -26,6 +38,7 @@ void main() {
       expect(status.isAvailable, isFalse);
       expect(status.version, isNull);
       expect(status.devices, isEmpty);
+      expect(status.supportsFullVaeDecodeOnWeb, isFalse);
       expect(status.throwIfUnavailable, throwsA(same(reason)));
     });
   });

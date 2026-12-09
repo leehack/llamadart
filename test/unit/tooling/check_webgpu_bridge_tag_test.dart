@@ -1975,6 +1975,48 @@ void main() {
     }
   });
 
+  test('legacy E2E controls do not exempt either file from the pin scan', () {
+    final root = _fakeRepo('v9.9.9');
+    final fixtures = <String, String>{
+      'tool/testing/run_local_e2e.dart':
+          "const overrides = {'WEBGPU_BRIDGE_ASSETS_TAG': 'v0.1.99'};",
+      'test/unit/tooling/run_local_e2e_test.dart':
+          r"final command = RegExp(r'WEBGPU_BRIDGE_ASSETS_TAG=v0\.1\.99 ');",
+    };
+    expect(
+      Process.runSync('git', [
+        'init',
+        '--quiet',
+      ], workingDirectory: root.path).exitCode,
+      0,
+    );
+    for (final MapEntry(:key, :value) in fixtures.entries) {
+      File('${root.path}/$key')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('$value\n');
+    }
+    expect(
+      Process.runSync('git', [
+        'add',
+        '-A',
+      ], workingDirectory: root.path).exitCode,
+      0,
+    );
+
+    expect(findUnregisteredTagSites(root, 'v9.9.9'), isEmpty);
+    for (final MapEntry(:key, :value) in fixtures.entries) {
+      final file = File('${root.path}/$key')
+        ..writeAsStringSync('WEBGPU_BRIDGE_ASSETS_TAG=v0.1.99 ./fetch.sh\n');
+
+      expect(
+        findUnregisteredTagSites(root, 'v9.9.9'),
+        contains(contains('$key:1: a bridge asset pin is not covered')),
+      );
+
+      file.writeAsStringSync('$value\n');
+    }
+  });
+
   test('a shorter tag does not match inside a longer floor', () {
     final root = _fakeRepo('v0.1.3');
     Process.runSync('git', <String>[

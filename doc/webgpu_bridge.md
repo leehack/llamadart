@@ -307,12 +307,15 @@ physical playback, intelligibility or speaker-reference fidelity.
   `_cancelled`. A multimodal tokenizer or encoder error no longer retires the
   core, a rejected GGUF header closes its file, a replacement that fails
   before native loading keeps the active projector, and the model cache
-  reports `bypassed` and repairs incomplete WebKit part stores. The image core
-  decodes the full VAE correctly, but
-  llamadart still refuses it
-  ([#969](https://github.com/leehack/llamadart/issues/969)) until the bridge
-  publishes a probe
+  reports `bypassed` and repairs incomplete WebKit part stores. The v0.1.99
+  image core includes the full-VAE shader fix. Its JavaScript entry has no
+  full-VAE capability probe
   ([llama-web-bridge#400](https://github.com/leehack/llama-web-bridge/issues/400)).
+- `v0.1.100+`: `LlamaWebGpuImageBridge.supportsFullVaeDecode` and
+  `capabilities.fullVaeDecode` enable full-VAE decoding. The bridge rejects a
+  mismatched worker with `WORKER_FAILED` and a mismatched core with
+  `MODEL_LOAD_FAILED`. The image generation API version remains `1`.
+  [llama-web-bridge#402](https://github.com/leehack/llama-web-bridge/pull/402)
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
@@ -452,13 +455,20 @@ methods are present and `getImageGenerationCapabilities()` reports a boolean
 bridge: a second load while a model is loaded is `MODEL_ALREADY_LOADED`, and
 `dispose` terminates the worker.
 
+Full-VAE checkpoints require bridge assets v0.1.100+ with strict boolean
+`true` on both `LlamaWebGpuImageBridge.supportsFullVaeDecode` and
+`capabilities.fullVaeDecode`. Dart rejects a full-VAE checkpoint on v0.1.98
+or v0.1.99 with `LlamaUnsupportedException` before `loadImageModel`.
+Checkpoints that decode with a tiny autoencoder can still use those assets.
+
 The bridge keys model files by URL in OPFS. Dart prefetches each file, keeps
 the returned sizes for the engine's synchronous size lookups, and reads the
 header in ranges clamped to the stored size and chunked at 16 MiB. It does not
 check memory before the load: weights are split across buffers, so a total
-against `maxBufferSize` is the wrong rule. Verified by
-`web-image-generation` in `doc/testing_matrix.md` (local-only; SDXS pixels
-against the native Metal reference).
+against `maxBufferSize` is the wrong rule. The local-only
+`web-image-generation` scenario in `doc/testing_matrix.md` checks SDXS and
+SD-Turbo with full-VAE and TAESD against native Metal pixels, and exercises
+the full-VAE refusal with real v0.1.99 assets.
 
 ## Model caching
 

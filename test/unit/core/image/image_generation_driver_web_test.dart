@@ -60,8 +60,38 @@ void main() {
       expect(status.commit, startsWith('5dcfa79'));
       expect(status.devices.single.name, 'WebGPU');
       expect(status.devices.single.description, 'apple metal-3');
+      expect(status.supportsFullVaeDecodeOnWeb, isTrue);
       expect(bridge.calls, ['getImageGenerationCapabilities']);
     });
+
+    for (final (name, fake) in [
+      (
+        'missing static flag',
+        FakeWebGpuImageBridge(omitStaticFullVaeDecode: true),
+      ),
+      (
+        'missing probe flag',
+        FakeWebGpuImageBridge(omitCapabilitiesFullVaeDecode: true),
+      ),
+      (
+        'string static flag',
+        FakeWebGpuImageBridge(staticFullVaeDecodeValue: 'true'.toJS),
+      ),
+      (
+        'numeric probe flag',
+        FakeWebGpuImageBridge(capabilitiesFullVaeDecodeValue: 1.toJS),
+      ),
+    ]) {
+      test('keeps the runtime available with a $name', () async {
+        restore();
+        restore = fake.install();
+
+        final status = await driver.probeInBackground();
+
+        expect(status.isAvailable, isTrue);
+        expect(status.supportsFullVaeDecodeOnWeb, isFalse);
+      });
+    }
 
     test('reports an unsupported page as unavailable', () async {
       restore();

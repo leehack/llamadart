@@ -185,7 +185,60 @@ void main() {
         '5dcfa79801213f23e27b3e83617350ebb8ea93aa',
       );
       expect(capabilities.adapter, 'apple metal-3');
+      expect(capabilities.supportsFullVaeDecode, isTrue);
     });
+
+    for (final (name, fake) in [
+      (
+        'both flags omitted',
+        FakeWebGpuImageBridge(
+          omitStaticFullVaeDecode: true,
+          omitCapabilitiesFullVaeDecode: true,
+        ),
+      ),
+      (
+        'static flag omitted',
+        FakeWebGpuImageBridge(omitStaticFullVaeDecode: true),
+      ),
+      (
+        'probe flag omitted',
+        FakeWebGpuImageBridge(omitCapabilitiesFullVaeDecode: true),
+      ),
+      ('static flag false', FakeWebGpuImageBridge(staticFullVaeDecode: false)),
+      (
+        'probe flag false',
+        FakeWebGpuImageBridge(capabilitiesFullVaeDecode: false),
+      ),
+      for (final (label, value) in [
+        ('string', 'true'.toJS),
+        ('number', 1.toJS),
+        ('object', JSObject()),
+      ]) ...[
+        (
+          'static flag is a $label',
+          FakeWebGpuImageBridge(staticFullVaeDecodeValue: value),
+        ),
+        (
+          'probe flag is a $label',
+          FakeWebGpuImageBridge(capabilitiesFullVaeDecodeValue: value),
+        ),
+        (
+          'both flags are a $label',
+          FakeWebGpuImageBridge(
+            staticFullVaeDecodeValue: value,
+            capabilitiesFullVaeDecodeValue: value,
+          ),
+        ),
+      ],
+    ]) {
+      test('reports no full-VAE decode when $name', () async {
+        restore = fake.install();
+
+        final capabilities = await (await WebGpuImageBridge.obtain()).probe();
+
+        expect(capabilities.supportsFullVaeDecode, isFalse);
+      });
+    }
 
     test('refuses a capabilities version other than 1', () async {
       restore = FakeWebGpuImageBridge(capabilitiesVersion: 3).install();
