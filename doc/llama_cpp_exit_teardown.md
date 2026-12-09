@@ -757,6 +757,16 @@ one-argument native cancel that could run as a `NativeFinalizer` of the
 calling isolate would let llamadart cancel a generation on those paths;
 `sd_dart_cancel_generation` takes two arguments.
 
+On Linux with a hardware GPU, the runtime (`v0.4.0-3` and later) documents that
+a context must be freed before C `exit` begins, or from an exit handler
+registered after the first load and generation: a handler registered earlier
+runs after the driver's own and calls into a driver that has torn itself down
+(SIGSEGV in 3 of 3 runs on an NVIDIA L4, Vulkan). llamadart frees image
+contexts in `dispose()` or the isolate-shutdown hold, before C `exit`. The
+owner's raw-exit tests also classify each outcome as a residency assert,
+another signal or clean, instead of reporting any non-clean exit as the Metal
+abort.
+
 ### Image progress
 
 stable-diffusion.cpp reports progress through one process-wide callback on
