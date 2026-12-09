@@ -891,6 +891,7 @@ void main() {
       group('fetch-backed transfer abort probe', () {
         late List<String> warnings;
         late Completer<void> transfer;
+        late Completer<void> transferStarted;
         late bool instanceProbed;
         late int cancelCalls;
         late int cancelCallsAtCancel;
@@ -904,6 +905,7 @@ void main() {
           await LlamaLogging.configure(level: LlamaLogLevel.warn);
           addTearDown(LlamaLogging.configure);
           transfer = Completer<void>();
+          transferStarted = Completer<void>();
           addTearDown(() {
             if (!transfer.isCompleted) transfer.complete();
           });
@@ -920,6 +922,8 @@ void main() {
           JSAny? staticFlag,
           JSAny? Function()? instanceProbe,
           bool forced = true,
+          bool retryFirst = false,
+          void Function()? onSettle,
         }) {
           if (forced) {
             globalContext.setProperty(
@@ -941,11 +945,16 @@ void main() {
           bridge['cancel'] = (() => cancelCalls++).toJS;
           bridge['loadModelFromUrl'] = ((String url, JSObject options) {
             loads++;
-            if (loads != 1) return Future<void>.value().toJS;
+            if (retryFirst && loads == 1) {
+              return _rejectPromise(_jsError('memory access out of bounds'));
+            }
+            if (loads != (retryFirst ? 2 : 1)) return Future<void>.value().toJS;
             final signal = options.getProperty<AbortSignal?>('signal'.toJS);
+            transferStarted.complete();
             return JSPromise<JSAny?>(
               ((JSFunction resolve, JSFunction reject) {
                 transfer.future.whenComplete(() {
+                  onSettle?.call();
                   if (signal?.aborted == true) {
                     reject.callAsFunction(
                       null,
@@ -971,7 +980,7 @@ void main() {
             result,
             throwsA(isA<LlamaStateException>()),
           );
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await transferStarted.future;
           cancel();
           cancelCallsAtCancel = cancelCalls;
           await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -1022,6 +1031,54 @@ void main() {
           expect(abortWarnings().single, contains('v0.1.99+'));
           expect(loads, 1);
         });
+
+        test('logs once when cancellation follows a load retry', () async {
+          installHeldTransfer(retryFirst: true);
+
+          await cancelAndSettle(load(), cancel: token.cancel);
+
+          expect(loads, 2);
+          expect(abortWarnings(), hasLength(1));
+        });
+
+        test('does not warn before the bridge worker handshake', () async {
+          var hasHandshake = false;
+          bridgeRuntimeHints['llamadart.webgpu.execution'] = 'worker';
+          installHeldTransfer(
+            staticFlag: true.toJS,
+            instanceProbe: () => hasHandshake.toJS,
+            onSettle: () => hasHandshake = true,
+          );
+
+          await cancelAndSettle(load(), cancel: token.cancel);
+
+          expect(instanceProbed, isTrue);
+          expect(abortWarnings(), isEmpty);
+        });
+
+        test(
+          'warns after settlement if worker support is unconfirmed',
+          () async {
+            bridgeRuntimeHints['llamadart.webgpu.execution'] = 'worker';
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => false.toJS,
+            );
+
+            late List<String> warningsAtCancel;
+            await cancelAndSettle(
+              load(),
+              cancel: () {
+                token.cancel();
+                warningsAtCancel = abortWarnings();
+              },
+            );
+
+            expect(warningsAtCancel, isEmpty);
+            expect(abortWarnings(), hasLength(1));
+            expect(abortWarnings().single, contains('did not confirm'));
+          },
+        );
 
         final skew = <String, ({JSAny? flag, JSAny? Function()? probe})>{
           'static true without an instance method': (

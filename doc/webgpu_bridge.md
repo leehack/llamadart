@@ -363,12 +363,12 @@ A cancel token, `cancelGeneration()` or `dispose()` aborts the load's
 (fetch-backed) loads honor: the bridge stops the in-flight transfer at once and
 starts no further request. Dart sends no extra option. It probes the bridge
 instead: a literal `true` on `LlamaWebGpuBridge.supportsRemoteFetchAbort` and
-a literal `true` from the instance's `supportsRemoteFetchAbort()` (a worker
-reports `false` until it is ready). Anything else, including a missing method
-or a truthy non-boolean, counts as unsupported, and on a fetch-backed load
-that is cancelled Dart then logs one warning that the transfer finishes
-first. Older assets reach the same `LlamaStateException`, but only after the
-transfer settles.
+a literal `true` from the instance's `supportsRemoteFetchAbort()`. On a
+fetch-backed cancellation, a missing probe or an unsupported bridge shape
+logs a warning that the transfer finishes first. A bridge-owned worker can
+report `false` before its handshake. Dart checks again after the cancelled
+load settles and warns if the worker still hasn't confirmed support. Older
+assets reach the same `LlamaStateException` after the transfer settles.
 
 llamadart running inside an application-owned worker is not covered: that
 worker, and Dart with it, is blocked for the transfer, and forwarding the
