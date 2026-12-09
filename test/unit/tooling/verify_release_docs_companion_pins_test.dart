@@ -6,7 +6,9 @@ import 'dart:io';
 
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
+import '../../../tool/testing/release_metadata_readiness.dart';
 import '../../../tool/testing/verify_release_docs_versions.dart';
 import '../../support/dart_script_snapshot.dart';
 
@@ -473,6 +475,9 @@ void main() {
           '.github/workflows/sync_native_bindings.yml',
           'lib/src/hook/native_release_pins.dart',
           'pubspec.yaml',
+          ...releaseMetadataLocks.keys,
+          'packages/llamadart_studio_core/pubspec.yaml',
+          'packages/llamadart_validation/pubspec.yaml',
           'skills/llamadart-getting-started/SKILL.md',
           fixture,
           'tool/native/fixtures/native_release_tag_grammar.json',
@@ -529,6 +534,76 @@ void main() {
       test('accepts the current docs', () {
         final baseline = runCli();
         expect(baseline.exitCode, 0, reason: baseline.stderr.toString());
+      });
+
+      test('fresh and stale Studio locks through both CLI modes', () {
+        const path = 'packages/llamadart_studio/pubspec.lock';
+        String version(String pubspec) {
+          final contents = File('${cliRoot.path}/$pubspec').readAsStringSync();
+          return (loadYaml(contents) as YamlMap)['version'] as String;
+        }
+
+        final coreVersion = version('pubspec.yaml');
+        final gitDir = Directory('${cliRoot.path}/.git');
+        addTearDown(() => gitDir.deleteSync(recursive: true));
+        void git(List<String> arguments) {
+          final result = Process.runSync(
+            'git',
+            arguments,
+            workingDirectory: cliRoot.path,
+            environment: {
+              'GIT_AUTHOR_NAME': 'Release fixture',
+              'GIT_AUTHOR_EMAIL': 'fixture@example.com',
+              'GIT_COMMITTER_NAME': 'Release fixture',
+              'GIT_COMMITTER_EMAIL': 'fixture@example.com',
+            },
+          );
+          expect(
+            result.exitCode,
+            0,
+            reason: 'git $arguments: ${result.stderr}',
+          );
+        }
+
+        // Give strict mode compatible tag history even between real releases.
+        git(['init', '--quiet']);
+        git(['add', 'pubspec.yaml', 'lib/src/hook/native_release_pins.dart']);
+        git(['commit', '--no-gpg-sign', '--quiet', '-m', 'Fixture core']);
+        git(['tag', 'v$coreVersion']);
+        for (final companion in companionSwiftPins) {
+          final swift = File(
+            '${cliRoot.path}/${companion.swiftPackagePath}',
+          ).readAsStringSync();
+          final pin = companion.swiftTag.firstMatch(swift)![1];
+          final changelog = File('${cliRoot.path}/${companion.changelogPath}');
+          final original = changelog.readAsStringSync();
+          addTearDown(() => changelog.writeAsStringSync(original));
+          changelog.writeAsStringSync(
+            '## ${version(companion.pubspecPath)}\n\n'
+            '- Pin `${companion.nativeRepo}@$pin`.\n',
+          );
+        }
+
+        const lockIdentity =
+            '      path: "../.."\n'
+            '      relative: true\n'
+            '    source: path\n'
+            '    version: ';
+        for (final releasePrep in [false, true]) {
+          final fresh = runCli(releasePrep: releasePrep);
+          expect(fresh.exitCode, 0, reason: fresh.stderr.toString());
+          final stale = runWithReplacement(
+            path,
+            '$lockIdentity"$coreVersion"',
+            '$lockIdentity"0.23.0"',
+            releasePrep: releasePrep,
+          );
+          expect(stale.exitCode, 1, reason: stale.stderr.toString());
+          expect(
+            stale.stderr,
+            allOf(contains(path), contains('llamadart'), contains('0.23.0')),
+          );
+        }
       });
 
       test('release prep rejects a stale image-generation dependency', () {

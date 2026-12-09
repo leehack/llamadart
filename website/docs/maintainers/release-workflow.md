@@ -177,12 +177,14 @@ version alignment:
 - Update `pubspec.yaml` version.
 - Generate both core changelogs from the exact reviewed target-branch revision
   as described below.
-- Regenerate tracked path-dependency locks after the core bump. Workspace
-  preparation updates the chat-app lock; run `dart pub get` in
-  `packages/llamadart_validation` and `website/examples/observability` too.
+- Regenerate tracked path-dependency locks after finalizing core and companion
+  versions. Workspace preparation updates the chat-app lock. Run `dart pub get`
+  in `packages/llamadart_validation` and `website/examples/observability` too.
+  Run `flutter pub get` in `packages/llamadart_studio` with the SDK pinned in
+  `packages/llamadart_studio/.flutter-version`.
   A stale validation-harness lock changes during a desktop bundle build and
   fails its clean-source provenance check. The bounded core-patch metadata
-  evidence route requires all three generated locks and permits only their
+  evidence route requires all four generated locks and permits only their
   local core version changes; it does not admit other dependency churn.
 - Companion versions share the core's `MAJOR.MINOR`; their patch numbers move
   independently. Core `0.13.0` ships with every companion at `0.13.0`, and a

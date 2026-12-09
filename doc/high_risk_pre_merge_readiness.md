@@ -285,11 +285,11 @@ not a `metadata_only` flag or a caller-provided inventory:
   proving byte equality. Narrative prose still needs independent review.
 - `website/docs/integrations/choosing-an-api.md` changes only the published
   `llamadart` version to the new core patch.
-- All three generated consumer locks are required: `example/chat_app/pubspec.lock`,
-  `packages/llamadart_validation/pubspec.lock` and
-  `website/examples/observability/pubspec.lock`. Each changes only the matching
-  local `llamadart` version. The first two resolve `../..`; observability
-  resolves `../../..`. Path source, relative flag, inventory, hashes, SDK and
+- All four generated consumer locks are required: `example/chat_app/pubspec.lock`,
+  `packages/llamadart_studio/pubspec.lock`, `packages/llamadart_validation/pubspec.lock`
+  and `website/examples/observability/pubspec.lock`. Each changes only the
+  matching local `llamadart` version. The first three resolve `../..`.
+  Observability resolves `../../..`. Path source, relative flag, inventory, hashes, SDK and
   all other bytes remain identical. Pub must generate every lock normally.
 - All changed paths are existing non-executable regular files; additions,
   deletions, copies, renames and mode changes are excluded.

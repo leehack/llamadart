@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:html/dom.dart' as html;
 import 'package:html/dom_parsing.dart' as html_syntax;
 import 'package:html/parser.dart' as html_parser;
 import 'package:markdown/markdown.dart' as md;
+import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
@@ -32,6 +35,7 @@ const releaseMetadataDocs = <String>{
 };
 const releaseMetadataLocks = <String, String>{
   'example/chat_app/pubspec.lock': '../..',
+  'packages/llamadart_studio/pubspec.lock': '../..',
   'packages/llamadart_validation/pubspec.lock': '../..',
   'website/examples/observability/pubspec.lock': '../../..',
 };
@@ -40,6 +44,104 @@ final Set<String> releaseMetadataPaths = Set<String>.unmodifiable({
   ...releaseMetadataLocks.keys,
   ...releaseMetadataDocs,
 });
+
+/// Checks local package versions recorded by Pub without resolving dependencies.
+List<String> checkTrackedLockfilePathVersions(
+  Directory repoRoot, {
+  Iterable<String>? lockfiles,
+}) {
+  final errors = <String>[];
+  for (final lockfile in lockfiles ?? releaseMetadataLocks.keys) {
+    final lockPath = p.posix.normalize(lockfile);
+    if (!_isRepoRelativePath(lockPath)) {
+      errors.add('Expected a repository-relative lockfile path.');
+      continue;
+    }
+    final lock = _readVersionYaml(repoRoot, lockPath, lockPath, errors);
+    if (lock == null) continue;
+    final packages = lock['packages'];
+    if (packages is! YamlMap) {
+      errors.add('$lockPath requires a packages map.');
+      continue;
+    }
+    for (final entry in packages.entries) {
+      final package = entry.key;
+      final locked = entry.value;
+      if (locked is! YamlMap || locked['source'] != 'path') continue;
+
+      final description = locked['description'];
+      final rawPath = description is YamlMap ? description['path'] : null;
+      final version = locked['version'];
+      if (package is! String ||
+          description is! YamlMap ||
+          description['relative'] != true ||
+          rawPath is! String ||
+          rawPath.trim().isEmpty ||
+          version is! String ||
+          version.trim().isEmpty) {
+        errors.add('$lockPath: $package requires a relative path and version.');
+        continue;
+      }
+      final pubspecPath = p.posix.normalize(
+        p.posix.join(p.posix.dirname(lockPath), rawPath, 'pubspec.yaml'),
+      );
+      if (!_isRepoRelativePath(pubspecPath)) {
+        errors.add('$lockPath: $package path must stay inside the repository.');
+        continue;
+      }
+      final pubspec = _readVersionYaml(
+        repoRoot,
+        pubspecPath,
+        '$lockPath: $package target $pubspecPath',
+        errors,
+      );
+      if (pubspec == null) continue;
+      if (pubspec['name'] != package) {
+        errors.add('$lockPath: $pubspecPath must name package $package.');
+        continue;
+      }
+      final expected = pubspec.containsKey('version')
+          ? pubspec['version']
+          : '0.0.0';
+      if (expected is! String || expected.trim().isEmpty) {
+        errors.add('$lockPath: $pubspecPath requires a string version.');
+      } else if (version != expected) {
+        errors.add(
+          '$lockPath locks $package at $version, but $pubspecPath specifies '
+          '$expected. Regenerate the lockfile with the package\'s pinned SDK.',
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+bool _isRepoRelativePath(String path) =>
+    !p.posix.isAbsolute(path) &&
+    path != '..' &&
+    !path.startsWith('../') &&
+    !path.contains(RegExp(r'[\\:\x00]'));
+
+YamlMap? _readVersionYaml(
+  Directory root,
+  String path,
+  String label,
+  List<String> errors,
+) {
+  final file = File(p.joinAll([root.path, ...p.posix.split(path)]));
+  try {
+    final yaml = loadYaml(file.readAsStringSync());
+    if (yaml is YamlMap) return yaml;
+    errors.add('$label requires a YAML map.');
+  } on FileSystemException {
+    errors.add('$label could not be read.');
+  } on YamlException {
+    errors.add('$label contains malformed YAML.');
+  } on FormatException {
+    errors.add('$label could not be decoded as UTF-8.');
+  }
+  return null;
+}
 
 /// A literal Git blob and its mode; no candidate code is executed.
 typedef ReadinessFile = ({String mode, String contents});
@@ -53,7 +155,7 @@ typedef ReadinessFilePair = ({ReadinessFile base, ReadinessFile head});
 String? validateReleaseMetadata(Map<String, ReadinessFilePair> files) {
   if (!files.keys.toSet().containsAll(releaseMetadataPaths) ||
       files.keys.any((path) => !releaseMetadataPaths.contains(path))) {
-    return 'Metadata release requires the complete fixed core pubspec, three generated '
+    return 'Metadata release requires the complete fixed core pubspec, four generated '
         'consumer locks and current release-document inventory.';
   }
   for (final entry in files.entries) {

@@ -144,6 +144,7 @@ jobs:
         working-directory: packages/llamadart_studio
         run: |
           flutter pub get
+          git diff --exit-code -- pubspec.lock
           dart format --output=none --set-exit-if-changed .
           flutter analyze --fatal-infos
           TMPDIR="$(mktemp -d)" flutter test --exclude-tags local-only

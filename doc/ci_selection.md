@@ -344,6 +344,8 @@ Dart 3.12.0 lower bounds on a fresh tree before it sets up Flutter, so
 `Studio packages` checks both checkout-only Studio packages together on Ubuntu.
 Both Studio CI jobs read `packages/llamadart_studio/.flutter-version` and pass
 its Flutter version (3.50.0, with Dart 3.14.0) directly to the setup action.
+The Ubuntu job checks that Studio's tracked `pubspec.lock` stays clean
+immediately after `flutter pub get` with that SDK.
 Studio changes select this lane without root runtime tests or portable bundles;
 shared runtime and companion changes also select it because Studio consumes them.
 Studio Web files also select the shared version and bridge-pin checks.

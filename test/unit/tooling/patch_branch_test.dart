@@ -75,8 +75,14 @@ const _historicalPrepDocs = [
 const _companion = 'llamadart_llama_cpp_flutter';
 const _companionPubspec = 'packages/$_companion/pubspec.yaml';
 const _chatLock = 'example/chat_app/pubspec.lock';
+const _studioLock = 'packages/llamadart_studio/pubspec.lock';
 
-void _writePrepFiles(_Repository repo, String version, List<String> docs) {
+void _writePrepFiles(
+  _Repository repo,
+  String version,
+  List<String> docs, {
+  bool includeStudio = true,
+}) {
   final companions = [
     'llamadart_litert_lm_flutter',
     _companion,
@@ -91,14 +97,21 @@ void _writePrepFiles(_Repository repo, String version, List<String> docs) {
   }
   for (final (path, rootPath) in [
     (_chatLock, '../..'),
+    if (includeStudio) (_studioLock, '../..'),
     ('packages/llamadart_validation/pubspec.lock', '../..'),
     ('website/examples/observability/pubspec.lock', '../../..'),
   ]) {
+    final companionPrefix = switch (path) {
+      _chatLock => '../../packages',
+      _studioLock => '..',
+      _ => null,
+    };
     repo.write(
       path,
       'packages:\n'
       '${_lockEntry('llamadart', rootPath, version)}'
-      '${path == _chatLock ? companions.map((name) => _lockEntry(name, '../../packages/$name', version)).join() : ''}',
+      '${companionPrefix == null ? '' : companions.map((name) => _lockEntry(name, '$companionPrefix/$name', version)).join()}'
+      '${path == _studioLock ? '  yaml: {source: hosted, version: "3.1.3"}\n' : ''}',
     );
   }
   for (final path in docs) {
@@ -417,10 +430,10 @@ void main() {
     ),
   ]) {
     test(testName, () async {
-      _writePrepFiles(repo, before, docs);
+      _writePrepFiles(repo, before, docs, includeStudio: false);
       repo.anchorPrepBase(before);
       repo.checkoutRelease();
-      _writePrepFiles(repo, after, docs);
+      _writePrepFiles(repo, after, docs, includeStudio: false);
       final prep = repo.prep(after, pr: 52);
       repo.git(['tag', 'v$after']);
       expect(
@@ -465,6 +478,19 @@ void main() {
       '    version: "1.0.9"',
       'lock version skew',
     ),
+    (
+      _studioLock,
+      '    source: path',
+      '    source: hosted',
+      'Studio lock source',
+    ),
+    (
+      _studioLock,
+      '    version: "1.0.1"',
+      '    version: "1.0.9"',
+      'Studio lock version skew',
+    ),
+    (_studioLock, '"3.1.3"', '"3.1.4"', 'Studio hosted lock churn'),
   ]) {
     test('prep rejects $label in guard and parity', () async {
       _writePrepFiles(repo, '1.0.0', []);
@@ -485,9 +511,24 @@ void main() {
       repo.git(['tag', 'v1.0.1']);
       await expectLater(
         repo.guard(null, head: 'release/prep-1.0.1'),
-        throwsA(_failure(path)),
+        throwsA(
+          _failure(
+            path == _studioLock
+                ? 'may change only matching local package versions in $path'
+                : path,
+          ),
+        ),
       );
-      await expectLater(repo.parity(), throwsA(_failure(path)));
+      await expectLater(
+        repo.parity(),
+        throwsA(
+          _failure(
+            path == _studioLock
+                ? 'may change only matching local package versions in $path'
+                : path,
+          ),
+        ),
+      );
     });
   }
 
@@ -556,18 +597,22 @@ void main() {
         const coreBefore = '1.0.2';
         const coreAfter = '1.0.3';
         const companionBefore = '1.0.5';
-        const companionPath = '../../packages/$_companion';
         void writeCompanion(String core, String companion) {
           _writePrepFiles(repo, core, _historicalPrepDocs);
           _writeCoreFloor(repo, companion, core, '1.1.0');
-          final lock = File('${repo.root.path}/$_chatLock').readAsStringSync();
-          repo.write(
-            _chatLock,
-            lock.replaceFirst(
-              _lockEntry(_companion, companionPath, core),
-              _lockEntry(_companion, companionPath, companion),
-            ),
-          );
+          for (final (path, companionPath) in [
+            (_chatLock, '../../packages/$_companion'),
+            (_studioLock, '../$_companion'),
+          ]) {
+            final lock = File('${repo.root.path}/$path').readAsStringSync();
+            repo.write(
+              path,
+              lock.replaceFirst(
+                _lockEntry(_companion, companionPath, core),
+                _lockEntry(_companion, companionPath, companion),
+              ),
+            );
+          }
         }
 
         writeCompanion(coreBefore, companionBefore);

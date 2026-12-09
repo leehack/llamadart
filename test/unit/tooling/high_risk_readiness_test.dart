@@ -251,6 +251,7 @@ Map<String, dynamic> metadataEvidence() {
 
 const metadataLockPaths = <String, String>{
   'example/chat_app/pubspec.lock': '../..',
+  'packages/llamadart_studio/pubspec.lock': '../..',
   'packages/llamadart_validation/pubspec.lock': '../..',
   'website/examples/observability/pubspec.lock': '../../..',
 };
