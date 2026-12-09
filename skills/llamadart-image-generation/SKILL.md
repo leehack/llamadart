@@ -170,7 +170,10 @@ description: >-
   dtypes/layouts, devices, Diffusers, and editing/tiling/seamless combinations
   refuse. Use trusted hashes from app configuration. The engine verifies its
   owned snapshot cache on copy and reuse. Only `cancelToken` applies and
-  cancellation removes partial staging. Check `supportsLocalSafetensorsSets`
+  cancellation removes partial staging. Supply every shard locally. Credentials,
+  redirect and downloader options, and automatic shard fetching are unsupported.
+  Leave the snapshot cache untouched until all engines using it are disposed.
+  Check `supportsLocalSafetensorsSets`
   on the loaded engine. See `doc/local_image_sets.md` for cache and source
   stability requirements.
 - Models: `ImageGenerationModel(mainSource, components: [...])`. Every file
