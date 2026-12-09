@@ -2387,7 +2387,8 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                       subtitle: Text(
                         provider.templateSupportsTools
                             ? 'Allow the model to emit tool calls.'
-                            : 'Unavailable for this loaded runtime/template.',
+                            : provider.toolCallingUnsupportedReason ??
+                                  'Unavailable for this loaded runtime/template.',
                       ),
                       contentPadding: EdgeInsets.zero,
                       onChanged: provider.templateSupportsTools

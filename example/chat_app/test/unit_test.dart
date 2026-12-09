@@ -468,6 +468,82 @@ void main() {
       },
     );
 
+    const defaultTemplateKey = 'tokenizer.chat_template';
+    const toolTemplateKey = 'tokenizer.chat_template.tool_use';
+    const harmonyXmlTemplate =
+        '<|channel|>analysis<|constrain|>xml rfl:parameter {{ messages }}';
+    const gptOssTemplate = '<|channel|>analysis {{ messages }}';
+
+    for (final key in [defaultTemplateKey, toolTemplateKey]) {
+      test('loadModel refuses Harmony XML tools in $key', () async {
+        const settings = ChatSettings(
+          modelPath: 'beam.gguf',
+          toolsEnabled: true,
+        );
+        final settingsService = MockSettingsService()..settings = settings;
+        final provider = ChatProvider(
+          chatService: MockChatService(
+            engine: _MetadataEngine({
+              defaultTemplateKey: gptOssTemplate,
+              key: harmonyXmlTemplate,
+            }),
+          ),
+          settingsService: settingsService,
+          initialSettings: settings,
+        );
+        addTearDown(provider.dispose);
+
+        await provider.loadModel();
+
+        expect(provider.isLoaded, isTrue);
+        expect(provider.templateSupportsTools, isFalse);
+        expect(provider.settings.toolsEnabled, isFalse);
+        expect(settingsService.settings.toolsEnabled, isFalse);
+        final reason = ChatTemplateEngine.toolCallsUnsupportedReason(
+          ChatFormat.harmonyXml,
+        )!;
+        expect(provider.toolCallingUnsupportedReason, reason);
+        expect(
+          provider.messages
+              .where((message) => message.isInfo)
+              .map((m) => m.text),
+          contains(contains(reason)),
+        );
+
+        provider.updateToolsEnabled(true);
+
+        expect(provider.settings.toolsEnabled, isFalse);
+        expect(provider.messages.last.isInfo, isTrue);
+        expect(provider.messages.last.text, contains(reason));
+
+        await provider.unloadModel();
+        expect(provider.templateSupportsTools, isTrue);
+        expect(provider.toolCallingUnsupportedReason, isNull);
+      });
+    }
+
+    test('loadModel keeps GPT-OSS tools enabled', () async {
+      const settings = ChatSettings(
+        modelPath: 'gpt-oss.gguf',
+        toolsEnabled: true,
+      );
+      final provider = ChatProvider(
+        chatService: MockChatService(
+          engine: _MetadataEngine(const {defaultTemplateKey: gptOssTemplate}),
+        ),
+        settingsService: MockSettingsService()..settings = settings,
+        initialSettings: settings,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.loadModel();
+
+      expect(provider.isLoaded, isTrue);
+      expect(provider.templateSupportsTools, isTrue);
+      expect(provider.settings.toolsEnabled, isTrue);
+      expect(provider.toolCallingUnsupportedReason, isNull);
+    });
+
     test(
       'loadModel disables structured controls for a single-turn runtime',
       () async {

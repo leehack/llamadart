@@ -24,6 +24,23 @@ void main() {
 
   final messages = [const LlamaChatMessage(role: 'user', content: 'hello')];
 
+  group('toolCallsUnsupportedReason', () {
+    test('reports the Harmony XML limitation and tracking issue', () {
+      expect(
+        ChatTemplateEngine.toolCallsUnsupportedReason(ChatFormat.harmonyXml),
+        allOf(contains('Harmony XML'), contains('1165')),
+      );
+    });
+
+    for (final format in ChatFormat.values.where(
+      (format) => format != ChatFormat.harmonyXml,
+    )) {
+      test('reports no format-level refusal for ${format.name}', () {
+        expect(ChatTemplateEngine.toolCallsUnsupportedReason(format), isNull);
+      });
+    }
+  });
+
   test('LFM3 routes its XML envelope ahead of Hermes', () {
     final rendered = ChatTemplateEngine.render(
       templateSource:

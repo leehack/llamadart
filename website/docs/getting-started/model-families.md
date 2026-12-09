@@ -151,6 +151,8 @@ and scoped platform receipts in the
 1. Render the prompt with `engine.chatTemplate(...)` and compare it with the
    model card.
 2. Check which format was detected: `ChatTemplateEngine.detectFormat(template)`.
+   Before offering tools, use `ChatTemplateEngine.toolCallsUnsupportedReason(format)`
+   to check for a format-level refusal such as Harmony XML.
 3. Inspect `await engine.capabilities`, and check the
    [Support matrix](../platforms/support-matrix) and
    [Feature validation evidence](../maintainers/feature-validation) for
