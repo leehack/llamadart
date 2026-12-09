@@ -4963,7 +4963,7 @@ void main() {
     });
 
     LiteRtLmService createService({
-      bool compact = true,
+      bool? compact = true,
       List<String> keys = signatures,
       Object? Function(_SignatureRuntimeClient)? rejection,
     }) {
@@ -5024,6 +5024,63 @@ void main() {
           expect(attempts.single.backend, device.name);
           expect(attempts.single.selectedSignatures, isNull);
           expect(reads, expectedReads);
+        },
+      );
+    }
+
+    test('defaults to signature compaction only on iOS', () async {
+      final service = createService(compact: null);
+      const params = ModelParams(device: ComputeDevice.gpu);
+      final model = await service.loadModel(modelFile.path, params);
+      service.createContext(model, params);
+      await service.tokenize(model, 'hi', true);
+      expect(
+        attempts.single.selectedSignatures,
+        Platform.isIOS ? selected : null,
+      );
+      expect(reads, Platform.isIOS ? 1 : 0);
+    });
+
+    for (final vision in [true, false]) {
+      test(
+        'keeps full signatures with ${vision ? 'vision' : 'audio'} and compacts a text-only engine',
+        () async {
+          final service = createService();
+          const params = ModelParams(device: ComputeDevice.gpu);
+          const generation = GenerationParams(maxTokens: 1);
+          final model = await service.loadModel(modelFile.path, params);
+          final context = service.createContext(model, params);
+          const text = LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'hi',
+          );
+          final bytes = Uint8List.fromList([1, 2, 3]);
+          final media = LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [
+              if (vision)
+                LlamaImageContent(bytes: bytes)
+              else
+                LlamaAudioContent(bytes: bytes),
+            ],
+          );
+
+          await service.generateChat(context, [
+            media,
+          ], generation).drain<void>();
+          expect(attempts.single.backend, 'gpu');
+          expect(attempts.single.visionBackend, vision ? 'gpu' : null);
+          expect(attempts.single.audioBackend, vision ? null : 'gpu');
+          expect(attempts.single.selectedSignatures, isNull);
+          expect(reads, 0);
+
+          await service.generateChat(context, [text], generation).drain<void>();
+          expect(attempts, hasLength(2));
+          expect(attempts.last.backend, 'gpu');
+          expect(attempts.last.visionBackend, isNull);
+          expect(attempts.last.audioBackend, isNull);
+          expect(attempts.last.selectedSignatures, selected);
+          expect(reads, 1);
         },
       );
     }
@@ -12730,6 +12787,8 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
 
   final Object? Function(_SignatureRuntimeClient) onInitialize;
   late String backend;
+  String? visionBackend;
+  String? audioBackend;
   late bool speculativeDecoding;
   String? cacheDir;
   List<String>? selectedSignatures;
@@ -12755,6 +12814,8 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
     List<String>? selectedSignatures,
   }) async {
     this.backend = backend;
+    this.visionBackend = visionBackend;
+    this.audioBackend = audioBackend;
     this.cacheDir = cacheDir;
     this.speculativeDecoding = speculativeDecoding;
     this.selectedSignatures = selectedSignatures;
@@ -12770,7 +12831,13 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
   @override
   ({bool vision, bool audio, bool speculativeDecoding}) bundleCapabilities(
     String modelPath,
-  ) => (vision: false, audio: false, speculativeDecoding: true);
+  ) => (vision: true, audio: true, speculativeDecoding: true);
+
+  @override
+  bool get supportsMessageRendering => false;
+
+  @override
+  int? resolveDefaultVisualTokenBudget(int preferredBudget) => null;
 
   @override
   LiteRtLmNativeSettlement get nativeSettlement =>
@@ -12804,6 +12871,18 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
     int? maxOutputTokens,
     double? repetitionPenalty,
     double? presencePenalty,
+  }) => Stream.value('ok');
+
+  @override
+  Stream<String> generateMessageJson(
+    String messageJson, {
+    Map<String, dynamic>? extraContext,
+    int? visualTokenBudget,
+    int? maxOutputTokens,
+    double? repetitionPenalty,
+    double? presencePenalty,
+    int? thinkingTokenBudget,
+    String? jsonSchema,
   }) => Stream.value('ok');
 
   @override

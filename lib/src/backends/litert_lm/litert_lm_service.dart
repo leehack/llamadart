@@ -1841,8 +1841,11 @@ class LiteRtLmService {
         );
       }
       List<String>? selectedSignatures;
+      // Bidirectional attention can span all image tokens in a prefill step.
       if (_compactGpuSignatures &&
           engineBackend == liteRtLmGpuBackend &&
+          vision == null &&
+          audio == null &&
           !resolvedSpeculativeDecoding) {
         if (!_bundleTextSignaturesRead) {
           _bundleTextSignatures = _readBundleTextSignatures(runtimeModelPath);

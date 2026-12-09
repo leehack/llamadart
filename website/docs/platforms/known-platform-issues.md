@@ -14,20 +14,20 @@ feature. For which runtime supports which feature, see the
   decoding; Dart already does so. Ordinary generation, thinking and best-effort
   tool formatting remain available. Automatic tool loops and strict structured
   output remain unsupported.
-- Native LiteRT-LM on iOS: iOS 16.4 is the declared deployment floor, not a
-  tested one. The companion Swift package requires an iOS 16.4 app target, but
-  nothing has been run on iOS 16.4. On a device, model load and generation have run only
-  on an iPhone 16 Pro with iOS 18.3.2 (CPU and GPU); simulator evidence is
-  iOS 26.4, CPU only. No other iOS version is device-verified
-  ([#2882](https://github.com/leehack/llamadart/issues/2882)).
+- Native LiteRT-LM on iOS: the companion Swift package declares an iOS 16.4
+  app target. Verification of that floor is pending. The initial device run
+  covered iPhone 16 Pro with iOS 18.3.2 (CPU and GPU), and the iOS 26.4
+  simulator run covered CPU ([#2882](https://github.com/leehack/llamadart/issues/2882)).
 - iOS LiteRT-LM GPU: compiling all 12 signatures of Qwen3.5 0.8B int8
   exceeded the 3,376 MB per-app limit on iPhone 16 Pro and 17 Pro. With
-  speculative decoding off, llamadart keeps the smallest numbered
-  `prefill_<N>` step, `decode`, and any other signatures in bundles with at
-  least three numbered prefill steps and `decode`. Long prompts prefill at
+  speculative decoding off in a text-only engine, llamadart keeps the smallest
+  numbered `prefill_<N>` step, `decode`, and any other signatures in bundles
+  with at least three numbered prefill steps and `decode`. Long prompts prefill at
   that smaller step (`prefill_1` for this model). On macOS arm64, peak memory
   for this configuration fell from 5,372 MiB to 1,861 MiB uncached, and was
-  1,134 MiB with a warm cache. Physical iOS validation is pending.
+  1,134 MiB with a warm cache. Text-only GPU runs at `65a8d19` passed
+  all 17 functional cases on iPhone 16 Pro, 17 Pro, and SE (3rd generation)
+  without a Runner Jetsam kill.
   The selection uses `litert_lm_engine_settings_set_selected_signatures` in
   litert-lm-native `v0.20.0+` (C API 1.1). When that export is missing,
   `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU

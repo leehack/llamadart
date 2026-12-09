@@ -239,6 +239,20 @@ void main() {
       );
     });
 
+    test('prefers the tagged text model over an untagged TFLite section', () {
+      final path = write(
+        _bundle([vision, text], modelTypes: {1: 'tf_lite_prefill_decode'}),
+      );
+      expect(readLiteRtLmBundleTextSignatures(path), _multiPrefillKeys);
+    });
+
+    test('rejects a signature without its string terminator', () {
+      final data = _tfliteSignatures(['decode']);
+      data[data.lastIndexOf('e'.codeUnitAt(0)) + 1] = 0x21;
+      final path = write(_bundle([(type: _tfLiteModel, data: data)]));
+      expect(readLiteRtLmBundleTextSignatures(path), isNull);
+    });
+
     test('declines unknown, truncated and ambiguous sections', () {
       final corrupt = _tfliteSignatures(_multiPrefillKeys);
       ByteData.sublistView(corrupt).setUint32(40, 0xffffffff, Endian.little);

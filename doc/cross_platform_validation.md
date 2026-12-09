@@ -1017,10 +1017,13 @@ earlier Jetsam reports captured daemon kills and the result's
 
 The [#3015](https://github.com/leehack/llamadart/issues/3015) change selects
 the smallest numbered prefill step plus `decode` and any other keys when the
-iOS GPU model declares three or more numbered prefill signatures alongside
-`decode` and speculation is off. This makes long prompts prefill at the
-smallest step. The Qwen3.5 0.8B int8 bundle should log `prefill_1, decode` from
-12 signatures. Physical iOS rerun evidence is pending for both devices.
+text-only iOS GPU engine loads a bundle with three or more numbered prefill
+signatures and `decode`, with speculation off. Long prompts prefill at the
+smallest step. On PR head `65a8d19`, the Qwen3.5 0.8B int8 bundle logged
+`prefill_1, decode` from 12 signatures. All 17 functional cases passed on
+iPhone 16 Pro (`qa-1796825682522809`), 17 Pro (`qa-1796825693267865`), and
+SE 3 (`qa-1796825704424554`), with no Runner memorystatus kills. The only
+qualification gap was `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)).
 
 The app requires the exact locked filename, size and SHA-256. Missing or
 altered staged bytes fail preparation. Collection requires
