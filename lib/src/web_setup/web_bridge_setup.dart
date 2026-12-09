@@ -63,10 +63,6 @@ final RegExp _htmlIndent = RegExp(r'^[ \t]*');
 final RegExp _tagAttribute = RegExp(
   r'''\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?''',
 );
-final RegExp _textElementOpen = RegExp(
-  r'<(script|style|title)(?=[\s/>])',
-  caseSensitive: false,
-);
 final RegExp _srcAttribute = RegExp(
   r'''\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
   caseSensitive: false,
@@ -353,7 +349,7 @@ Future<List<String>> checkWebBridgeSetup({
 /// Returns [html] with the bridge bootstrap for [pin] inserted, or replacing
 /// the one a previous run inserted.
 ///
-/// A new snippet goes just before the first `flutter_bootstrap.js` script tag
+/// A new snippet goes just before the first HTML `flutter_bootstrap.js` script
 /// outside an HTML comment, or before `</head>` when there is none. Throws
 /// [WebSetupException] when neither exists, the markers are unbalanced, or the
 /// page already loads the bridge outside the generated block. The snippet
@@ -428,9 +424,16 @@ String patchWebBridgeIndexHtml(
 }
 
 /// A `<script>` element outside any comment.
-typedef _Script = ({int tagStart, String openTag, int bodyStart, String body});
+typedef _Script = ({
+  int tagStart,
+  String openTag,
+  int bodyStart,
+  String body,
+  bool isHtml,
+});
 
 bool _isFlutterBootstrap(_Script script) {
+  if (!script.isHtml) return false;
   for (final RegExpMatch attr in _tagAttribute.allMatches(script.openTag)) {
     if (attr.group(1)!.toLowerCase() != 'src') continue;
     final String? src = attr.group(2) ?? attr.group(3) ?? attr.group(4);
@@ -448,62 +451,182 @@ final class _Markup {
   final List<_Script> scripts;
 }
 
-/// Skips markup inside `<script>`, `<style>` and `<title>` bodies. A comment
-/// that never closes is not treated as one, so it cannot hide the rest of the
-/// page.
+enum _MarkupNamespace { html, svg, math }
+
+typedef _MarkupElement = ({
+  String name,
+  _MarkupNamespace namespace,
+  _MarkupNamespace childNamespace,
+});
+
+const _mathTextIntegrationPoints = {'mi', 'mo', 'mn', 'ms', 'mtext'};
+const _svgHtmlIntegrationPoints = {'foreignobject', 'desc', 'title'};
+final _htmlVoidTag = RegExp(
+  r'^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$',
+);
+final _foreignBreakoutTag = RegExp(
+  r'^(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|'
+  r'h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|'
+  r'small|span|strong|strike|sub|sup|table|tt|u|ul|var)$',
+);
+
+bool _breaksOutOfForeignContent(String name, String attributes, bool closing) {
+  if (closing) return name == 'br' || name == 'p';
+  return _foreignBreakoutTag.hasMatch(name) ||
+      (name == 'font' &&
+          _tagAttribute
+              .allMatches(attributes)
+              .any(
+                (attr) => const {
+                  'color',
+                  'face',
+                  'size',
+                }.contains(attr[1]!.toLowerCase()),
+              ));
+}
+
+bool _isHtmlAnnotation(String attributes) {
+  for (final Match attr in _tagAttribute.allMatches(attributes)) {
+    if (attr[1]!.toLowerCase() != 'encoding') continue;
+    final String? encoding = (attr[2] ?? attr[3] ?? attr[4])?.toLowerCase();
+    // An encoded value may resolve to an HTML MIME type in the browser.
+    return encoding == 'text/html' ||
+        encoding == 'application/xhtml+xml' ||
+        (encoding?.contains('&') ?? false);
+  }
+  return false;
+}
+
+/// HTML text elements consume a body even with a trailing slash. Their
+/// counterparts in foreign content can be self-closing.
 _Markup _scanMarkup(String html) {
   int? headClose;
   final scripts = <_Script>[];
+  final elements = <_MarkupElement>[];
   var at = 0;
   while (true) {
     final int lt = html.indexOf('<', at);
     if (lt < 0) break;
     if (html.startsWith('<!--', lt)) {
+      // An unclosed comment must not hide the rest of the page.
       final int close = html.indexOf('-->', lt + 4);
       at = close < 0 ? lt + 4 : close + 3;
       continue;
     }
-    final Match? open = _textElementOpen.matchAsPrefix(html, lt);
-    if (open == null) {
-      final Match? tag = _tagOpen.matchAsPrefix(html, lt);
-      if (tag?.group(0)?.toLowerCase() == '</head') headClose ??= lt;
-      at = tag == null ? lt + 1 : _openTagEnd(html, tag.end);
+    final _MarkupElement? parent = elements.lastOrNull;
+    if (parent != null &&
+        parent.namespace != _MarkupNamespace.html &&
+        html.startsWith('<![CDATA[', lt)) {
+      final int close = html.indexOf(']]>', lt + 9);
+      at = close < 0 ? html.length : close + 3;
       continue;
     }
-    final int bodyStart = _openTagEnd(html, open.end);
-    final String name = open.group(1)!;
-    final RegExpMatch? close = RegExp(
-      '</$name(?=[\\s/>])',
-      caseSensitive: false,
-    ).allMatches(html, bodyStart).firstOrNull;
-    final int bodyEnd = close?.start ?? html.length;
-    if (name.toLowerCase() == 'script') {
-      scripts.add((
-        tagStart: lt,
-        openTag: html.substring(lt, bodyStart),
-        bodyStart: bodyStart,
-        body: html.substring(bodyStart, bodyEnd),
+
+    final Match? tag = _tagOpen.matchAsPrefix(html, lt);
+    if (tag == null) {
+      at = lt + 1;
+      continue;
+    }
+    final String spelling = tag[0]!.toLowerCase();
+    final tagEnd = _scanTagEnd(html, tag.end);
+    at = tagEnd.end;
+    if (spelling.startsWith('<!')) continue;
+
+    final bool closing = spelling.startsWith('</');
+    final String name = spelling.substring(closing ? 2 : 1);
+    final String attributes = html.substring(tag.end, at);
+    var namespace = parent?.childNamespace ?? _MarkupNamespace.html;
+    if (namespace != _MarkupNamespace.html &&
+        _breaksOutOfForeignContent(name, attributes, closing)) {
+      while (elements.isNotEmpty &&
+          elements.last.childNamespace != _MarkupNamespace.html) {
+        elements.removeLast();
+      }
+      namespace = _MarkupNamespace.html;
+    }
+    if (closing) {
+      if (name == 'head' && elements.isEmpty) headClose ??= lt;
+      final int match = elements.lastIndexWhere(
+        (element) => element.name == name,
+      );
+      if (match >= 0) elements.removeRange(match, elements.length);
+      continue;
+    }
+
+    if (parent?.namespace == _MarkupNamespace.math &&
+        _mathTextIntegrationPoints.contains(parent?.name) &&
+        (name == 'mglyph' || name == 'malignmark')) {
+      namespace = _MarkupNamespace.math;
+    }
+    if (name == 'svg' &&
+        (namespace == _MarkupNamespace.html ||
+            (parent?.namespace == _MarkupNamespace.math &&
+                parent?.name == 'annotation-xml'))) {
+      namespace = _MarkupNamespace.svg;
+    } else if (name == 'math' && namespace == _MarkupNamespace.html) {
+      namespace = _MarkupNamespace.math;
+    }
+
+    final bool foreign = namespace != _MarkupNamespace.html;
+    final bool selfClosing = foreign && tagEnd.selfClosing;
+    final bool integrationPoint = switch (namespace) {
+      _MarkupNamespace.html => false,
+      _MarkupNamespace.svg => _svgHtmlIntegrationPoints.contains(name),
+      _MarkupNamespace.math =>
+        _mathTextIntegrationPoints.contains(name) ||
+            (name == 'annotation-xml' && _isHtmlAnnotation(attributes)),
+    };
+    if (const {'script', 'style', 'title'}.contains(name) &&
+        (selfClosing || !integrationPoint)) {
+      final int bodyStart = at;
+      final RegExpMatch? close = selfClosing
+          ? null
+          : RegExp(
+              '</$name(?=[\\s/>])',
+              caseSensitive: false,
+            ).allMatches(html, bodyStart).firstOrNull;
+      final int bodyEnd = selfClosing ? bodyStart : close?.start ?? html.length;
+      if (name == 'script') {
+        scripts.add((
+          tagStart: lt,
+          openTag: html.substring(lt, bodyStart),
+          bodyStart: bodyStart,
+          body: html.substring(bodyStart, bodyEnd),
+          isHtml: !foreign,
+        ));
+      }
+      at = close == null ? bodyEnd : _scanTagEnd(html, close.end).end;
+      continue;
+    }
+    if (!selfClosing &&
+        (foreign || (elements.isNotEmpty && !_htmlVoidTag.hasMatch(name)))) {
+      elements.add((
+        name: name,
+        namespace: namespace,
+        childNamespace: integrationPoint ? _MarkupNamespace.html : namespace,
       ));
     }
-    at = bodyEnd;
   }
   return _Markup(headClose, scripts);
 }
 
-int _openTagEnd(String html, int from) {
+({int end, bool selfClosing}) _scanTagEnd(String html, int from) {
   String? quote;
   var awaitingValue = false;
   var unquotedValue = false;
+  var selfClosing = false;
   for (var i = from; i < html.length; i++) {
     final String c = html[i];
     if (quote != null) {
       if (c == quote) quote = null;
     } else if (c == '>') {
-      return i + 1;
+      return (end: i + 1, selfClosing: selfClosing);
     } else if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f') {
       unquotedValue = false;
+      selfClosing = false;
     } else if (awaitingValue) {
       awaitingValue = false;
+      selfClosing = false;
       // Quotes inside an unquoted value are literal, even in malformed HTML.
       if (c == '"' || c == "'") {
         quote = c;
@@ -512,9 +635,14 @@ int _openTagEnd(String html, int from) {
       }
     } else if (!unquotedValue && c == '=') {
       awaitingValue = true;
+      selfClosing = false;
+    } else if (!unquotedValue && c == '/') {
+      selfClosing = true;
+    } else {
+      selfClosing = false;
     }
   }
-  return html.length;
+  return (end: html.length, selfClosing: false);
 }
 
 /// A manual bridge loader outside the generated block.
