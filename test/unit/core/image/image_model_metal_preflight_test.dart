@@ -249,6 +249,36 @@ void main() {
       });
     }
 
+    for (final name in const [
+      'token_embd.weight',
+      'text_encoders.llm.token_embd.weight',
+      'text_encoders.t5xxl.transformer.token_embd.weight',
+      'model.language_model.word_embeddings.weight',
+      'text_encoders.llm.model.language_model.word_embeddings.weight',
+      'blk.0.attn_rel_b.weight',
+      'text_encoders.t5xxl.transformer.blk.0.attn_rel_b.weight',
+      'v.position_embd.weight',
+      'text_encoders.llm.visual.v.position_embd.weight',
+    ]) {
+      test('reserves F32 for renamed lookup table $name', () async {
+        await expectFp8ExtraBytes(name, 96);
+      });
+    }
+
+    for (final name in const [
+      'my_token_embd.weight',
+      'token_embd.bias',
+      'model.language_model.word_embeddings.bias',
+      'blk.0.attn_rel_b.bias',
+      'v.position_embd.weight.scale',
+      'encoder.embed_tokens.weight',
+      'text_encoders.t5xxl.transformer.encoder.embed_tokens.weight',
+    ]) {
+      test('estimates F16 for non-lookup FP8 tensor $name', () async {
+        await expectFp8ExtraBytes(name, 32);
+      });
+    }
+
     test('is 0 for other dtypes and unreadable headers', () async {
       expect(await extra(safetensorsHeader(tensors)), 0);
       expect(await extra(ggufHeader(tensors: tensors, tensorType: 1)), 0);
