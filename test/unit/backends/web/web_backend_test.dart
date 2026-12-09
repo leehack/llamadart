@@ -24,6 +24,7 @@ import 'package:llamadart/src/core/models/config/compute_device.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/config/lora_config.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
+import 'package:llamadart/src/core/engine/litert_lm_npu_placement_report.dart';
 import 'package:llamadart/src/core/models/inference/generation_usage.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:llamadart/src/core/models/inference/next_token_scores.dart';
@@ -432,6 +433,34 @@ void main() {
     );
     expect(WebAutoBackend().generationLimitOf(generation), isNull);
   });
+
+  test(
+    'forwards generation placement from a reporting delegate only',
+    () async {
+      final generation = Stream<List<int>>.empty();
+      const placement = LiteRtLmNpuPlacementReport(turnId: 3);
+      final router = WebAutoBackend(
+        webBackend: _PlacementDelegate(generation, placement),
+      );
+      expect(router.generationNpuPlacementOf(generation), same(placement));
+      expect(
+        WebAutoBackend(
+          webBackend: _NoStateBackend(),
+        ).generationNpuPlacementOf(generation),
+        isNull,
+      );
+      expect(
+        WebAutoBackend(
+          liteRtLmFactory: LiteRtLmBackend.new,
+        ).generationNpuPlacementOf(generation),
+        isNull,
+      );
+      expect(
+        router.generationNpuPlacementOf(Stream<List<int>>.empty()),
+        isNull,
+      );
+    },
+  );
 
   test('WebAutoBackend forwards generation usage from its delegate', () {
     final generation = Stream<List<int>>.empty();
@@ -1606,6 +1635,19 @@ class _RuntimeBackend extends _NoStateBackend
 
   @override
   final LlamaRuntime runtime;
+}
+
+class _PlacementDelegate extends _NoStateBackend
+    implements BackendLiteRtLmNpuPlacementReporting {
+  _PlacementDelegate(this.generation, this.placement);
+
+  final Stream<List<int>> generation;
+  final LiteRtLmNpuPlacementReport placement;
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> stream,
+  ) => identical(stream, generation) ? placement : null;
 }
 
 class _UsageBackend extends _NoStateBackend

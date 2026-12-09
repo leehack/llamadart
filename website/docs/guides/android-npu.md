@@ -216,7 +216,7 @@ Future<void> runNpuTurn(String modelPath) async {
         contextSize: 4096,
       ),
     );
-    await for (final chunk in engine.create(
+    final generation = engine.create(
       const [
         LlamaChatMessage.fromText(
           role: LlamaChatRole.user,
@@ -224,26 +224,37 @@ Future<void> runNpuTurn(String modelPath) async {
         ),
       ],
       params: const GenerationParams(maxTokens: 32),
-    )) {
-      if (chunk.text.isNotEmpty) print(chunk.text);
+    );
+    try {
+      await for (final chunk in generation) {
+        if (chunk.text.isNotEmpty) print(chunk.text);
+      }
+    } finally {
+      print(generationLiteRtLmNpuPlacement(generation));
     }
   } on LlamaUnsupportedException catch (error) {
     print(error.message);
   } finally {
-    try {
-      print((await engine.getLoadReport())?.liteRtLmNpuPlacement);
-    } finally {
-      await engine.dispose();
-    }
+    await engine.dispose();
   }
 }
 ```
 
-Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` after each turn.
+Keep the original generation stream and read
+`generationLiteRtLmNpuPlacement(stream)` after it ends. After
+`engine.cancelGeneration()`, a queued restart can start before the first
+stream closes. Each stream still reports its own placement. The lookup also
+works for settled errors when the worker has a snapshot.
+
 Within a loaded context, `turnId` increases with each native send attempt.
-A request that ends before the send, including an early cancel, clears the
-turn to `none` and the ID to `null` while preserving engine admission.
-A rejected overlapping request leaves the active turn and its ID visible.
+A settled NPU request that made no native send can report `turn: none` and
+`turnId: null` while preserving engine admission. The lookup returns null
+when no per-generation snapshot is available, including requests that end
+before reaching the backend, non-NPU loads and Web.
+
+`(await engine.getLoadReport())?.liteRtLmNpuPlacement` reports engine
+admission and the latest turn in the context. A rejected overlapping request
+leaves the active turn and its ID visible there.
 
 | Observation | Meaning |
 | --- | --- |

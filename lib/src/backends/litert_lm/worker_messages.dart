@@ -1,5 +1,6 @@
 import 'dart:isolate';
 
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
@@ -451,6 +452,7 @@ class LiteRtLmErrorResponse {
     this.message, {
     this.kind = 'exception',
     this.argumentName,
+    this.npuPlacement,
     this.nativeSettlement = LiteRtLmNativeSettlement.settled,
   });
 
@@ -460,9 +462,13 @@ class LiteRtLmErrorResponse {
   /// Native lifetime, independent of the request's error kind.
   final LiteRtLmNativeSettlement nativeSettlement;
 
+  /// NPU placement from the generation that settled with this error.
+  final LiteRtLmNpuPlacementReport? npuPlacement;
+
   /// Creates a typed response from an error object.
   factory LiteRtLmErrorResponse.from(
     Object error, {
+    LiteRtLmNpuPlacementReport? npuPlacement,
     LiteRtLmNativeSettlement nativeSettlement =
         LiteRtLmNativeSettlement.settled,
   }) {
@@ -471,6 +477,7 @@ class LiteRtLmErrorResponse {
       response.message,
       kind: response.kind,
       argumentName: response.argumentName,
+      npuPlacement: npuPlacement,
       nativeSettlement: nativeSettlement,
     );
   }
@@ -615,10 +622,14 @@ class LiteRtLmDoneResponse {
   /// Exact usage from a settled generation, if the runtime measured it.
   final LlamaGenerationUsage? generationUsage;
 
+  /// NPU placement from the settled generation, when available.
+  final LiteRtLmNpuPlacementReport? npuPlacement;
+
   /// Creates a completion response.
   LiteRtLmDoneResponse({
     this.generationLimit,
     this.generationUsage,
+    this.npuPlacement,
     this.nativeSettlement = LiteRtLmNativeSettlement.settled,
   });
 

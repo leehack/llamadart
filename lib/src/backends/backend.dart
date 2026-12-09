@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../core/decision/decision_question.dart';
 import '../core/engine/engine_capabilities.dart';
 import '../core/engine/engine_observer.dart';
+import '../core/engine/litert_lm_npu_placement_report.dart';
 import '../core/engine/load_report.dart';
 import '../core/exceptions.dart';
 import '../core/models/inference/embedding.dart';
@@ -749,6 +750,20 @@ abstract class BackendGenerationUsageReporting {
   /// cancellation and the backend ended the stream cleanly. Return null
   /// while it is open, on failure, or when usage is unavailable.
   LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation);
+}
+
+/// Optional SPI for reporting per-generation LiteRT-LM NPU placement.
+abstract class BackendLiteRtLmNpuPlacementReporting {
+  /// Placement captured when this backend's original [generation] settled.
+  ///
+  /// Read after the stream ends. A settled NPU request that made no native
+  /// send can report [LiteRtLmNpuTurnPlacement.none] with a null turn ID.
+  /// Returns null when no snapshot is available, including before settlement,
+  /// after subscription cancellation before settlement, on an unsettled
+  /// error, on unsupported or non-NPU loads, or for an unrelated stream.
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  );
 }
 
 /// Optional support for completing a prompt supplied as exact token IDs.

@@ -336,12 +336,12 @@ class PublicValidationEngine
         'stream_completed': false,
       };
     });
-    void issueSecond() {
+    void issueSecond(void Function() requestCancel) {
       if (secondRun != null || firstEndedUs != null) return;
       final now = clock.elapsedMicroseconds;
       if (cancelFirst) {
         firstCancelUs = now;
-        cancel();
+        requestCancel();
       }
       firstEndedAtSecondIssue = firstEndedUs != null;
       secondIssuedUs = clock.elapsedMicroseconds;
@@ -358,9 +358,9 @@ class PublicValidationEngine
       );
     }
 
-    void onFirstDelta() {
+    void onFirstDelta(void Function() requestCancel) {
       if (secondRun == null) {
-        if (secondAfterMs == null) issueSecond();
+        if (secondAfterMs == null) issueSecond(requestCancel);
         return;
       }
       final now = clock.elapsedMicroseconds;
@@ -368,7 +368,7 @@ class PublicValidationEngine
       firstDeltasAfterSecondEnded++;
       if (!cancelFirst && firstCancelUs == null) {
         firstCancelUs = now;
-        cancel();
+        requestCancel();
       }
     }
 
@@ -383,9 +383,9 @@ class PublicValidationEngine
         onDelta: onFirstDelta,
         onListen: secondAfterMs == null
             ? null
-            : () => secondTimer = Timer(
+            : (requestCancel) => secondTimer = Timer(
                 Duration(milliseconds: secondAfterMs),
-                issueSecond,
+                () => issueSecond(requestCancel),
               ),
         onStreamEnd: () {
           secondTimer?.cancel();
@@ -434,8 +434,8 @@ class PublicValidationEngine
     String? grammar,
     Stopwatch? clock,
     bool collectMetrics = true,
-    void Function()? onDelta,
-    void Function()? onListen,
+    void Function(void Function() requestCancel)? onDelta,
+    void Function(void Function() requestCancel)? onListen,
     void Function()? onStreamEnd,
   }) async {
     final text = StringBuffer();
@@ -466,11 +466,10 @@ class PublicValidationEngine
     };
     final usesPlacement =
         profile.backend == 'npu' && profile.npuEvidence == placementAbi1;
-    int? previousTurnId;
+    var previousTurnId = usesPlacement ? _lastNpuTurnId : null;
     if (usesPlacement && collectMetrics) {
       final beforeTurnId =
           (await _engine.getLoadReport())?.liteRtLmNpuPlacement?.turnId;
-      previousTurnId = _lastNpuTurnId;
       if (beforeTurnId != null && beforeTurnId > (previousTurnId ?? 0)) {
         previousTurnId = beforeTurnId;
       }
@@ -494,7 +493,7 @@ class PublicValidationEngine
         ..onPause = subscription.pause
         ..onResume = subscription.resume
         ..onCancel = subscription.cancel;
-      onListen?.call();
+      onListen?.call(requestCancel);
       if (cancelOnListen) requestCancel();
       if (cancelAfterMs != null) {
         cancelTimer = Timer(
@@ -506,7 +505,7 @@ class PublicValidationEngine
 
     void delta() {
       firstDeltaClockUs ??= clock?.elapsedMicroseconds;
-      onDelta?.call();
+      onDelta?.call(requestCancel);
     }
 
     void append(String content) {
@@ -522,30 +521,31 @@ class PublicValidationEngine
     }
 
     String? cancellationAbort;
+    Stream<Object?>? generationStream;
     try {
       if (raw) {
-        await for (final piece in listened(
-          _engine.generate(prompt, params: params),
-        )) {
+        final stream = _engine.generate(prompt, params: params);
+        generationStream = stream;
+        await for (final piece in listened(stream)) {
           chunks++;
           append(piece);
         }
       } else {
-        await for (final chunk in listened(
-          _engine.create(
-            history ??
-                [
-                  LlamaChatMessage.fromText(
-                    role: LlamaChatRole.user,
-                    text: prompt,
-                  ),
-                ],
-            params: params,
-            enableThinking: enableThinking ?? profile.enableThinking,
-            tools: tools,
-            toolChoice: toolChoice,
-          ),
-        )) {
+        final stream = _engine.create(
+          history ??
+              [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: prompt,
+                ),
+              ],
+          params: params,
+          enableThinking: enableThinking ?? profile.enableThinking,
+          tools: tools,
+          toolChoice: toolChoice,
+        );
+        generationStream = stream;
+        await for (final chunk in listened(stream)) {
           chunks++;
           for (final choice in chunk.choices) {
             if (choice.index != 0 || finish.isNotEmpty) ordered = false;
@@ -589,10 +589,15 @@ class PublicValidationEngine
     watch.stop();
     final npuAfter = monitor?.snapshot();
     final npuPlacement = usesPlacement
-        ? (await _engine.getLoadReport())?.liteRtLmNpuPlacement
+        ? (generationStream == null
+                  ? null
+                  : generationLiteRtLmNpuPlacement(generationStream)) ??
+              (collectMetrics
+                  ? (await _engine.getLoadReport())?.liteRtLmNpuPlacement
+                  : null)
         : null;
     final turnId = npuPlacement?.turnId;
-    if (collectMetrics && turnId != null && turnId > (_lastNpuTurnId ?? 0)) {
+    if (turnId != null && turnId > (_lastNpuTurnId ?? 0)) {
       _lastNpuTurnId = turnId;
     }
     // Tokenization and diagnostic reads occur after the timed region.

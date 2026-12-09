@@ -196,7 +196,8 @@ class ChatSession {
   }) {
     final cancellation = GenerationCancellation.forEngine(_engine);
     final zone = Zone.current;
-    return cancellation.request((request) async* {
+    late final Stream<LlamaCompletionChunk> sessionStream;
+    sessionStream = cancellation.request((request) async* {
       final templateNow = switch (this) {
         TemplateTimeChatSession(:final templateNow) => templateNow,
         _ => null,
@@ -249,6 +250,7 @@ class ChatSession {
       // are never delivered, so they neither start nor extend the reply.
       var unsubscribed = false;
       request.onSubscriptionCancel(() async => unsubscribed = true);
+      Stream<LlamaCompletionChunk>? completion;
       try {
         // Ensure the rendered request, including tool schemas, leaves enough
         // room for the configured response rather than using a fixed small
@@ -266,7 +268,7 @@ class ChatSession {
         );
 
         final messages = _buildMessages();
-        final completion = zone.run(
+        final engineStream = zone.run(
           () => cancellation.inherit(
             request,
             () => _engine.create(
@@ -282,7 +284,8 @@ class ChatSession {
             ),
           ),
         );
-        await for (final chunk in completion) {
+        completion = engineStream;
+        await for (final chunk in engineStream) {
           if (unsubscribed) break;
           started |= chunk.choices.any(
             (choice) =>
@@ -300,6 +303,12 @@ class ChatSession {
         }
         completed = true;
       } finally {
+        if (completion != null) {
+          final placement = generationLiteRtLmNpuPlacement(completion);
+          if (placement != null) {
+            recordGenerationLiteRtLmNpuPlacement(sessionStream, placement);
+          }
+        }
         // Runs on completion, on an error and on a cancelled subscription.
         if (edits.canCommit &&
             (started || (completed && !request.isCancelled()))) {
@@ -320,6 +329,7 @@ class ChatSession {
         }
       }
     });
+    return sessionStream;
   }
 
   /// Sends a user message, generates strict structured JSON, and decodes it.

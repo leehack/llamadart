@@ -516,6 +516,7 @@ void main() {
   test('tracks LiteRT-LM NPU placement and settings failure recovery', () {
     final exemption = exemptionFor('matrix:LiteRT-LM NPU placement evidence');
     expect(exemptionFor('api:probeLiteRtLmNpuDispatch'), exemption);
+    expect(exemptionFor('api:generationLiteRtLmNpuPlacement'), exemption);
     expect(exemption['id'], 'litert-lm-npu-placement');
     expect(
       exemption['issue'],

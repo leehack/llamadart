@@ -3137,6 +3137,98 @@ void main() {
     expect((await backend.getPerformanceContext(1))?.evalTokens, 7);
   });
 
+  test('settled NPU snapshots survive a queued restart', () async {
+    final service = _CounterRunService();
+    final backend = LiteRtLmBackend(
+      initialSendPort: await _startWorkerInCurrentIsolate(service),
+    );
+    addTearDown(() async {
+      final disposed = backend.dispose();
+      service.finishAll();
+      await disposed;
+    });
+    const params = GenerationParams(streamBatchTokenThreshold: 1);
+    final firstStream = backend.generate(1, 'first', params);
+    final first = _CollectedGeneration(firstStream);
+    final firstRun = await service.started(0);
+    await first.firstChunk;
+    backend.cancelGeneration();
+    final secondStream = backend.generate(1, 'second', params);
+    final second = _CollectedGeneration(secondStream);
+    await _settle();
+    expect(service.runs, hasLength(1));
+    firstRun.finish();
+    final secondRun = await service.started(1);
+    await first.done;
+    await second.firstChunk;
+    final live = (await backend.getLoadReport(1))!.liteRtLmNpuPlacement!;
+    expect(live.turnId, 2);
+    expect(live.turn, api.LiteRtLmNpuTurnPlacement.pending);
+
+    final cancelled = backend.generationNpuPlacementOf(firstStream);
+    expect(cancelled?.turnId, 1);
+    expect(cancelled?.turn, api.LiteRtLmNpuTurnPlacement.aborted);
+    expect(backend.generationNpuPlacementOf(secondStream), isNull);
+
+    secondRun.finish();
+    await second.done;
+    expect(backend.generationNpuPlacementOf(secondStream)?.turnId, 2);
+    expect(
+      backend.generationNpuPlacementOf(secondStream)?.turn,
+      api.LiteRtLmNpuTurnPlacement.participated,
+    );
+    expect(backend.generationNpuPlacementOf(Stream<List<int>>.empty()), isNull);
+  });
+
+  test(
+    'a subscription cancelled before settlement keeps no placement',
+    () async {
+      final service = _CounterRunService();
+      final backend = LiteRtLmBackend(
+        initialSendPort: await _startWorkerInCurrentIsolate(service),
+      );
+      addTearDown(() async {
+        final disposed = backend.dispose();
+        service.finishAll();
+        await disposed;
+      });
+      const params = GenerationParams(streamBatchTokenThreshold: 1);
+      final stream = backend.generate(1, 'first', params);
+      final first = _CollectedGeneration(stream);
+      final run = await service.started(0);
+      await first.firstChunk;
+      await first.subscription.cancel();
+      final recovery = _CollectedGeneration(
+        backend.generate(1, 'next', params),
+      );
+      run.finish();
+      (await service.started(1)).finish();
+      await recovery.done;
+      expect(backend.generationNpuPlacementOf(stream), isNull);
+    },
+  );
+
+  test(
+    'the backend records placement from a settled generation error',
+    () async {
+      final service = _CounterRunService()..failAfterFinish = true;
+      final backend = LiteRtLmBackend(
+        initialSendPort: await _startWorkerInCurrentIsolate(service),
+      );
+      addTearDown(() async {
+        final disposed = backend.dispose();
+        service.finishAll();
+        await disposed;
+      });
+      final stream = backend.generate(1, 'fails', const GenerationParams());
+      final failed = _CollectedGeneration(stream);
+      (await service.started(0)).finish();
+      await failed.done;
+      expect(failed.error, isA<StateError>());
+      expect(backend.generationNpuPlacementOf(stream)?.turnId, 1);
+    },
+  );
+
   test(
     'rejected LiteRT overlap preserves counters and NPU placement',
     () async {
@@ -4550,6 +4642,7 @@ class _CancellableRunService extends LiteRtLmService {
 
 class _CounterRunService extends _CancellableRunService {
   BackendPerfContextData? metrics;
+  api.LiteRtLmNpuTurnPlacement turn = api.LiteRtLmNpuTurnPlacement.none;
   Completer<void>? tokenizeGate;
   final tokenizeStarted = Completer<void>();
 
@@ -4567,9 +4660,14 @@ class _CounterRunService extends _CancellableRunService {
   @override
   Stream<List<int>> _run(String prompt) async* {
     metrics = null;
+    final cancelsAtStart = cancelCount;
+    turn = api.LiteRtLmNpuTurnPlacement.pending;
     try {
       yield* super._run(prompt);
     } finally {
+      turn = cancelCount == cancelsAtStart
+          ? api.LiteRtLmNpuTurnPlacement.participated
+          : api.LiteRtLmNpuTurnPlacement.aborted;
       metrics = _completedMetrics;
     }
   }
@@ -4595,8 +4693,8 @@ class _CounterRunService extends _CancellableRunService {
     liteRtLmNpuPlacement: api.LiteRtLmNpuPlacementReport(
       compatibility: api.LiteRtLmNpuCompatibility.compatible,
       engine: api.LiteRtLmNpuEnginePlacement.admitted,
-      turn: api.LiteRtLmNpuTurnPlacement.participated,
-      turnId: runs.length,
+      turn: turn,
+      turnId: runs.isEmpty ? null : runs.length,
     ),
   );
 

@@ -9983,13 +9983,57 @@ void main() {
         final next = exit == 'zero-token request'
             ? const GenerationParams(maxTokens: 0)
             : const GenerationParams();
-        expect(await generate('second', next).toList(), isEmpty);
+        final handshake = ReceivePort();
+        final responses = ReceivePort();
+        final disposed = ReceivePort();
+        for (final port in [handshake, responses, disposed]) {
+          addTearDown(port.close);
+        }
+        runLiteRtLmWorkerForTesting(
+          handshake.sendPort,
+          service,
+          exitOnDispose: false,
+        );
+        final worker = await handshake.first as SendPort;
+        try {
+          worker.send(
+            chat
+                ? LiteRtLmGenerateChatRequest(
+                    context,
+                    const [
+                      LlamaChatMessage.fromText(
+                        role: LlamaChatRole.user,
+                        text: 'second',
+                      ),
+                    ],
+                    next,
+                    responses.sendPort,
+                  )
+                : LiteRtLmGenerateRequest(
+                    context,
+                    'second',
+                    next,
+                    responses.sendPort,
+                  ),
+          );
+          final response = await responses.first;
+          expect(response, isA<LiteRtLmDoneResponse>());
+          final snapshot = (response as LiteRtLmDoneResponse).npuPlacement!;
+          expect(snapshot.compatibility, admitted.compatibility);
+          expect(snapshot.engine, admitted.engine);
+          expect(snapshot.turn, api.LiteRtLmNpuTurnPlacement.none);
+          expect(snapshot.turnId, isNull);
+          expect(
+            service.getLoadReport(context)!.liteRtLmNpuPlacement!.turn,
+            api.LiteRtLmNpuTurnPlacement.none,
+          );
+        } finally {
+          worker.send(LiteRtLmDisposeRequest(disposed.sendPort));
+          await disposed.firstWhere(
+            (response) => response is LiteRtLmDoneResponse,
+          );
+        }
         expect(client.generateCount, 1);
-        final placement = service.getLoadReport(context)!.liteRtLmNpuPlacement!;
-        expect(placement.compatibility, admitted.compatibility);
-        expect(placement.engine, admitted.engine);
-        expect(placement.turn, api.LiteRtLmNpuTurnPlacement.none);
-        expect(placement.turnId, isNull);
       });
     }
   }

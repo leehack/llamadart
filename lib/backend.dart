@@ -50,6 +50,7 @@ export 'src/backends/backend.dart'
         BackendGenerationLimitReporting,
         BackendGenerationLimitSupport,
         BackendGenerationUsageReporting,
+        BackendLiteRtLmNpuPlacementReporting,
         BackendGpuEnumeration,
         BackendGrammarConstraintsSupport,
         BackendLazyGrammarSupport,

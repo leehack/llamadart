@@ -55,6 +55,7 @@ export 'src/core/engine/engine.dart'
         LlamaEngine,
         LlamaEngineCompletionExtension,
         rawGenerationUsage,
+        generationLiteRtLmNpuPlacement,
         rawTokenLogprobs;
 export 'src/core/engine/engine_capabilities.dart';
 export 'src/core/engine/llamadart_engine.dart';

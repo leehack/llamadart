@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:test/test.dart';
+
+import '../../../test/unit/core/engine/engine_test.dart' as engine_fixture;
 
 class _ParamsCapturingEngine implements LlamaEngine {
   ModelParams? params;
@@ -173,6 +177,161 @@ void main() {
     expect(withOutput['content'], 'generated');
     expect(withOutput['npu_placement'], containsPair('consistent', false));
   });
+  for (final hasSnapshot in [true, false]) {
+    test(
+      'cancel and restart reads only scoped placement (snapshot: $hasSnapshot)',
+      () async {
+        final profile = ValidationProfile.fromJson(
+          jsonDecode(
+                File('assets/profiles/npu-tensor-g6.json').readAsStringSync(),
+              )
+              as Map<String, dynamic>,
+        );
+        final backend = _RestartBackend(hasSnapshot: hasSnapshot);
+        final adapter = PublicValidationEngine(
+          engineFactory: () => LlamaEngine(backend),
+          npu: _PlacementHost(),
+        );
+        addTearDown(adapter.dispose);
+        final directory = await Directory.systemTemp.createTemp('npu-restart-');
+        addTearDown(() => directory.delete(recursive: true));
+        final model = await File(
+          '${directory.path}/model.litertlm',
+        ).writeAsString('fixture');
+        await adapter.load(model.path, profile);
+        final reportReads = backend.reportReads;
+        final pair = await adapter.generateOverlapping(
+          'long',
+          'short',
+          profile,
+          raw: false,
+          firstMaxTokens: 32,
+          cancelFirst: true,
+        );
+        expect(pair['first_ended_before_second_issued'], false);
+        final first = pair['first'] as Map;
+        final second = pair['second'] as Map;
+        expect(first['cancel_requested'], true);
+        expect(second['cancel_requested'], false);
+        expect(backend.reportReads, reportReads);
+        expect(backend.turnAtFirstEnd?.turn, LiteRtLmNpuTurnPlacement.pending);
+        expect(backend.turnAtFirstEnd?.turnId, 2);
+        if (hasSnapshot) {
+          expect(
+            first['npu_placement'],
+            allOf(
+              containsPair('turn_id', 1),
+              containsPair('turn', 'aborted'),
+              containsPair('consistent', true),
+            ),
+          );
+          expect(
+            second['npu_placement'],
+            allOf(
+              containsPair('turn_id', 2),
+              containsPair('turn', 'participated'),
+              containsPair('verified', true),
+            ),
+          );
+          backend.live = null;
+          final next = await adapter.generate('control', profile, raw: false);
+          expect(next['npu_placement'], containsPair('previous_turn_id', 2));
+          expect(next['npu_placement'], containsPair('turn_id', 3));
+        } else {
+          expect(first['npu_placement'], containsPair('turn_id', null));
+          expect(second['npu_placement'], containsPair('turn_id', null));
+        }
+      },
+    );
+  }
+}
+
+class _RestartBackend extends engine_fixture.NativeChatMockBackend
+    implements BackendLoadReporting, BackendLiteRtLmNpuPlacementReporting {
+  _RestartBackend({required this.hasSnapshot});
+
+  final bool hasSnapshot;
+  final _snapshots = Expando<LiteRtLmNpuPlacementReport>();
+  final _cancel = Completer<void>();
+  final _firstSettled = Completer<void>();
+  LiteRtLmNpuPlacementReport? live;
+  LiteRtLmNpuPlacementReport? turnAtFirstEnd;
+  int reportReads = 0;
+  int _turnId = 0;
+
+  @override
+  void cancelGeneration() {
+    if (!_cancel.isCompleted) _cancel.complete();
+  }
+
+  LiteRtLmNpuPlacementReport _report(int id, LiteRtLmNpuTurnPlacement turn) =>
+      LiteRtLmNpuPlacementReport(
+        compatibility: LiteRtLmNpuCompatibility.compatible,
+        engine: LiteRtLmNpuEnginePlacement.admitted,
+        turn: turn,
+        turnId: id,
+      );
+
+  @override
+  Future<LlamaLoadReport?> getLoadReport(int contextHandle) async {
+    reportReads++;
+    return LlamaLoadReport(
+      runtime: LlamaRuntime.liteRtLm,
+      requestedDevice: ComputeDevice.npu,
+      device: ComputeDevice.npu,
+      backendName: 'LiteRT-LM npu',
+      gpuLayers: 0,
+      contextSize: 4096,
+      threads: null,
+      threadsBatch: null,
+      liteRtLmNpuPlacement: live,
+    );
+  }
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  ) => _snapshots[generation];
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    String? sourceLangCode,
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) {
+    late final Stream<List<int>> stream;
+    Stream<List<int>> run() async* {
+      final id = ++_turnId;
+      if (id == 2) await _firstSettled.future;
+      live = _report(id, LiteRtLmNpuTurnPlacement.pending);
+      yield utf8.encode('hello ');
+      if (id == 1) await _cancel.future;
+      final settled = _report(
+        id,
+        id == 1
+            ? LiteRtLmNpuTurnPlacement.aborted
+            : LiteRtLmNpuTurnPlacement.participated,
+      );
+      if (hasSnapshot) _snapshots[stream] = settled;
+      live = settled;
+      if (id == 1) {
+        // The live query can see the queued turn before first-stream EOF
+        // reaches the harness.
+        live = turnAtFirstEnd = _report(2, LiteRtLmNpuTurnPlacement.pending);
+        _firstSettled.complete();
+      }
+    }
+
+    return stream = run();
+  }
 }
 
 class _PlacementHost extends _Monitor {

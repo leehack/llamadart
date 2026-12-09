@@ -922,6 +922,18 @@ Map<String, dynamic> _inspectNpu(
             RegExp(r'^[a-f0-9]{64}$').hasMatch('${value['sha256']}') &&
             (lock['sha256'] == null || value['sha256'] == lock['sha256']);
       });
+  final usesPlacement = npuEvidenceKind(target) == placementAbi1;
+  final schemas = usesPlacement
+      ? _npuPlacementSchemas(cases).toSet()
+      : const <int?>{};
+  final schemaVersion = schemas.length == 1 ? schemas.single : null;
+  if (usesPlacement && schemaVersion != 1 && schemaVersion != 2) {
+    return {
+      ...result,
+      'reason': 'NPU placement records must use one supported schema version',
+    };
+  }
+  final usesTurnIds = schemaVersion == 2;
   final version = (manifest['catalog'] as Map?)?['version'];
   final expected = selected.where(
     (id) => [
@@ -933,6 +945,8 @@ Map<String, dynamic> _inspectNpu(
       'C06.history.no_system',
       'C06.history.combined',
       'C08.cancel',
+      if (usesPlacement && usesTurnIds && version is int && version >= 7)
+        'C08.cancel.restart',
       'C09.reload',
       'C10.limit',
       'C12.recovery',
@@ -954,18 +968,6 @@ Map<String, dynamic> _inspectNpu(
       ],
     ].contains(id),
   );
-  final usesPlacement = npuEvidenceKind(target) == placementAbi1;
-  final schemas = usesPlacement
-      ? _npuPlacementSchemas(cases).toSet()
-      : const <int?>{};
-  final schemaVersion = schemas.length == 1 ? schemas.single : null;
-  if (usesPlacement && schemaVersion != 1 && schemaVersion != 2) {
-    return {
-      ...result,
-      'reason': 'NPU placement records must use one supported schema version',
-    };
-  }
-  final usesTurnIds = schemaVersion == 2;
   int? lastTurnId;
   final seenTurnIds = <int>{};
   final records = {for (final record in cases) record['case_id']: record};
@@ -993,6 +995,13 @@ Map<String, dynamic> _inspectNpu(
         record['uncancelled_control'],
         record,
         record['recovery'],
+      ],
+      'C08.cancel.restart' => [
+        record['first'],
+        switch (record['second']) {
+          final Map second && {'cancel_requested': false} => second,
+          _ => null,
+        },
       ],
       'C10.stop' => [record['control'], record['stopped'], record['recovery']],
       // Schema 1 cannot associate the cancelled snapshot with the request.

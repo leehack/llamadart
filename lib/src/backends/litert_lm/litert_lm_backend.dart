@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/json_schema_chat_request.dart';
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/engine/load_report_internal.dart';
 import '../../core/exceptions.dart';
@@ -43,6 +44,7 @@ class LiteRtLmBackend
         BackendGenerationCapabilitiesSupport,
         BackendGenerationLimitSupport,
         BackendGenerationUsageReporting,
+        BackendLiteRtLmNpuPlacementReporting,
         BackendEmbeddingsSupport,
         BackendBatchEmbeddings,
         BackendMultimodalEmbeddings,
@@ -86,6 +88,8 @@ class LiteRtLmBackend
   bool _jsonSchemaThinking = false;
   int _jsonSchemaEpoch = 0;
   final Expando<LlamaGenerationUsage> _generationUsages = Expando();
+  final Expando<LiteRtLmNpuPlacementReport> _generationNpuPlacements =
+      Expando();
   final _LiteRtLmGenerationLimits _generationLimits =
       _LiteRtLmGenerationLimits();
   LlamaLogLevel _currentLogLevel = LlamaLogLevel.warn;
@@ -545,6 +549,11 @@ class LiteRtLmBackend
   }
 
   @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  ) => _generationNpuPlacements[generation];
+
+  @override
   LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) =>
       _generationUsages[generation];
 
@@ -609,6 +618,10 @@ class LiteRtLmBackend
           if (usage != null && !closed) {
             _generationUsages[stream] = usage;
           }
+          final placement = message.npuPlacement;
+          if (placement != null && !closed) {
+            _generationNpuPlacements[stream] = placement;
+          }
           close();
           _finishGeneration(current);
         } else if (message is LiteRtLmErrorResponse) {
@@ -616,6 +629,10 @@ class LiteRtLmBackend
             _nativeSettlementUnverified = true;
             _stopWorker();
             return;
+          }
+          final placement = message.npuPlacement;
+          if (placement != null && !closed) {
+            _generationNpuPlacements[stream] = placement;
           }
           close(_exceptionForErrorResponse(message));
           _finishGeneration(current);

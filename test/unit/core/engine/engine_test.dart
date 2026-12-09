@@ -545,6 +545,59 @@ class LimitReportingMockBackend extends NativeChatMockBackend
       _usages[generation];
 }
 
+class _PlacementBackend extends NativeChatMockBackend
+    implements BackendLiteRtLmNpuPlacementReporting {
+  final _placements = Expando<LiteRtLmNpuPlacementReport>();
+  LiteRtLmNpuPlacementReport? placement;
+  Completer<void>? settle;
+  bool fail = false;
+  int requests = 0;
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  ) => _placements[generation];
+
+  Stream<List<int>> _generation() {
+    requests++;
+    final result = placement;
+    late final Stream<List<int>> stream;
+    Stream<List<int>> run() async* {
+      if (result?.turn != LiteRtLmNpuTurnPlacement.none) {
+        yield utf8.encode('hello');
+      }
+      await settle?.future;
+      if (result != null) _placements[stream] = result;
+      if (fail) throw LlamaUnsupportedException('NPU fell back');
+    }
+
+    return stream = run();
+  }
+
+  @override
+  Stream<List<int>> generate(
+    int contextHandle,
+    String prompt,
+    GenerationParams params, {
+    List<LlamaContentPart>? parts,
+  }) => _generation();
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    String? sourceLangCode,
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) => _generation();
+}
+
 /// Reports the output chunk count of the last generation it ran as its
 /// decoded tokens, as llama.cpp reports per-request counters. Embeddings,
 /// next-token scoring and text-to-speech report zero.
@@ -1184,6 +1237,115 @@ void main() {
   setUp(() {
     backend = VideoProbeMockBackend();
     engine = LlamaEngine(backend);
+  });
+
+  group('per-generation LiteRT-LM placement', () {
+    const messages = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+    ];
+    for (final raw in [false, true]) {
+      Stream<Object?> generate(LlamaEngine engine) =>
+          raw ? engine.generate('hello') : engine.create(messages);
+
+      test('reports only the original settled stream (raw: $raw)', () async {
+        const report = LiteRtLmNpuPlacementReport(
+          turn: LiteRtLmNpuTurnPlacement.participated,
+          turnId: 5,
+        );
+        final delegate = _PlacementBackend()..placement = report;
+        final engine = LlamaEngine(delegate);
+        addTearDown(engine.dispose);
+        await engine.loadModel('model.litertlm');
+        final stream = generate(engine);
+        expect(generationLiteRtLmNpuPlacement(stream), isNull);
+        await for (final _ in stream) {
+          expect(generationLiteRtLmNpuPlacement(stream), isNull);
+        }
+        expect(generationLiteRtLmNpuPlacement(stream), same(report));
+        expect(
+          generationLiteRtLmNpuPlacement(stream.map((event) => event)),
+          isNull,
+        );
+
+        delegate.placement = const LiteRtLmNpuPlacementReport();
+        final noSend = generate(engine);
+        await noSend.drain<void>();
+        expect(
+          generationLiteRtLmNpuPlacement(noSend)?.turn,
+          LiteRtLmNpuTurnPlacement.none,
+        );
+        expect(generationLiteRtLmNpuPlacement(noSend)?.turnId, isNull);
+        expect(generationLiteRtLmNpuPlacement(stream), same(report));
+
+        delegate.placement = null;
+        final unavailable = generate(engine);
+        await unavailable.drain<void>();
+        expect(generationLiteRtLmNpuPlacement(unavailable), isNull);
+      });
+
+      test('preserves placement on a settled error (raw: $raw)', () async {
+        const report = LiteRtLmNpuPlacementReport(
+          turn: LiteRtLmNpuTurnPlacement.cpuFallback,
+          turnId: 1,
+        );
+        final delegate = _PlacementBackend()
+          ..placement = report
+          ..fail = true;
+        final engine = LlamaEngine(delegate);
+        addTearDown(engine.dispose);
+        await engine.loadModel('model.litertlm');
+        final stream = generate(engine);
+        await expectLater(
+          stream.drain<void>(),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(generationLiteRtLmNpuPlacement(stream), same(report));
+      });
+
+      test('has no placement before backend entry (raw: $raw)', () async {
+        final delegate = _PlacementBackend()
+          ..placement = const LiteRtLmNpuPlacementReport();
+        final engine = LlamaEngine(delegate);
+        addTearDown(engine.dispose);
+        await engine.loadModel('model.litertlm');
+        final stream = generate(engine);
+        final done = stream.drain<void>();
+        engine.cancelGeneration();
+        await done;
+        expect(delegate.requests, 0);
+        expect(generationLiteRtLmNpuPlacement(stream), isNull);
+      });
+    }
+    test(
+      'subscription cancellation before settlement has no placement',
+      () async {
+        final gate = Completer<void>();
+        final delegate = _PlacementBackend()
+          ..placement = const LiteRtLmNpuPlacementReport(
+            turn: LiteRtLmNpuTurnPlacement.participated,
+            turnId: 1,
+          )
+          ..settle = gate;
+        final engine = LlamaEngine(delegate);
+        addTearDown(engine.dispose);
+        await engine.loadModel('model.litertlm');
+        final stream = engine.generate('hello');
+        final received = Completer<void>();
+        final subscription = stream.listen((_) => received.complete());
+        await received.future;
+        final cancelled = subscription.cancel();
+        gate.complete();
+        await cancelled;
+        expect(generationLiteRtLmNpuPlacement(stream), isNull);
+      },
+    );
+
+    test('an unsupported delegate has no placement', () async {
+      await engine.loadModel('model.gguf');
+      final stream = engine.generate('hello');
+      await stream.drain<void>();
+      expect(generationLiteRtLmNpuPlacement(stream), isNull);
+    });
   });
 
   group('native JSON Schema chat', () {

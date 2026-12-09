@@ -334,11 +334,15 @@ initialization, including an automatic GPU-to-CPU retry. Read the report again
 after a successful generation or tokenizer call to see the final selection.
 LiteRT-LM reports a thread count only when a nonzero count was applied to a CPU
 engine. It has no batch thread count. For explicit NPU, read
-`LlamaLoadReport.liteRtLmNpuPlacement` for compilation and turn evidence. An
+`LlamaLoadReport.liteRtLmNpuPlacement` for engine admission and the latest turn.
+Read `generationLiteRtLmNpuPlacement(stream)` after the original stream ends
+for that request's placement, even if a queued restart has begun. An
 `admitted` engine compiled at least one NPU partition for the primary text
 model. A `participated` turn observed NPU execution in a successful send.
 `turnId` increases with each native send attempt within the loaded context.
-A request that ends before the send reports `turn: none` and `turnId: null`.
+A settled NPU request that made no native send can report `turn: none` and
+`turnId: null`. The stream lookup returns null when no snapshot is available,
+including on Web or when the request never reached the backend.
 A rejected overlapping request leaves the active turn and its ID visible.
 A turn can use other devices for some work, including vision or audio. Until
 admission is established, the load report includes `devicePlacementUnverified`.

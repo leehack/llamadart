@@ -37,24 +37,38 @@ void runLiteRtLmWorkerForTesting(
   var shuttingDown = false;
   var forwardsLogs = false;
 
-  LiteRtLmErrorResponse generationError(Object error) {
+  LiteRtLmErrorResponse generationError(Object error, int? contextHandle) {
     if (service.nativeSettlement != LiteRtLmNativeSettlement.settled) {
       service.quarantineNativeResources();
       shuttingDown = true;
     }
     return LiteRtLmErrorResponse.from(
       error,
+      npuPlacement:
+          contextHandle != null &&
+              service.nativeSettlement == LiteRtLmNativeSettlement.settled
+          ? service.getLoadReport(contextHandle)?.liteRtLmNpuPlacement
+          : null,
       nativeSettlement: service.nativeSettlement,
     );
   }
 
-  LiteRtLmDoneResponse generationDone() {
+  LiteRtLmDoneResponse generationDone(int contextHandle) {
     if (service.nativeSettlement != LiteRtLmNativeSettlement.settled) {
       throw StateError('LiteRT-LM stream ended before native settlement.');
     }
     return LiteRtLmDoneResponse(
       generationLimit: service.lastGenerationLimit,
       generationUsage: service.lastGenerationUsage,
+      npuPlacement: service.getLoadReport(contextHandle)?.liteRtLmNpuPlacement,
+    );
+  }
+
+  LiteRtLmDoneResponse generationCancelledBeforeDispatch(int contextHandle) {
+    service.resetPerformanceMetrics();
+    service.resetNpuTurnPlacement();
+    return LiteRtLmDoneResponse(
+      npuPlacement: service.getLoadReport(contextHandle)?.liteRtLmNpuPlacement,
     );
   }
 
@@ -303,9 +317,9 @@ void runLiteRtLmWorkerForTesting(
           case LiteRtLmGenerateRequest():
             try {
               if (generationCancelRequested) {
-                service.resetPerformanceMetrics();
-                service.resetNpuTurnPlacement();
-                message.sendPort.send(LiteRtLmDoneResponse());
+                message.sendPort.send(
+                  generationCancelledBeforeDispatch(message.contextHandle),
+                );
                 return;
               }
               final stream = service.generate(
@@ -331,17 +345,20 @@ void runLiteRtLmWorkerForTesting(
                 message.sendPort.send(LiteRtLmTokenResponse(finalChunk));
               }
 
-              message.sendPort.send(generationDone());
+              message.sendPort.send(generationDone(message.contextHandle));
             } catch (error) {
-              message.sendPort.send(generationError(error));
+              message.sendPort.send(
+                generationError(error, message.contextHandle),
+              );
             }
 
           case LiteRtLmGenerateChatRequest():
+            int? generationContext;
             try {
               if (generationCancelRequested) {
-                service.resetPerformanceMetrics();
-                service.resetNpuTurnPlacement();
-                message.sendPort.send(LiteRtLmDoneResponse());
+                message.sendPort.send(
+                  generationCancelledBeforeDispatch(message.contextHandle),
+                );
                 return;
               }
               if (message.jsonSchema != null) {
@@ -356,6 +373,8 @@ void runLiteRtLmWorkerForTesting(
                   enableThinking: false,
                 );
               }
+              // The service clears the previous turn at generation entry.
+              generationContext = message.contextHandle;
               final stream = message.jsonSchema != null
                   ? service.generateJsonSchemaChat(
                       message.contextHandle,
@@ -394,9 +413,9 @@ void runLiteRtLmWorkerForTesting(
                 message.sendPort.send(LiteRtLmTokenResponse(finalChunk));
               }
 
-              message.sendPort.send(generationDone());
+              message.sendPort.send(generationDone(message.contextHandle));
             } catch (error) {
-              message.sendPort.send(generationError(error));
+              message.sendPort.send(generationError(error, generationContext));
             }
 
           case LiteRtLmTokenizeRequest():

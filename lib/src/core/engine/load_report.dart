@@ -101,7 +101,9 @@ final class LlamaLoadReport {
   final bool isProvisional;
 
   /// LiteRT-LM placement for an NPU request, including the latest turn.
-  /// Null for other devices and runtimes.
+  /// Null for other devices and runtimes. Use
+  /// `generationLiteRtLmNpuPlacement` to look up one completed generation,
+  /// including when another request starts before this report is read.
   final LiteRtLmNpuPlacementReport? liteRtLmNpuPlacement;
 
   /// Adjustments and placement caveats recorded for this load.

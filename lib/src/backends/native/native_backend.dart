@@ -1,5 +1,6 @@
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
@@ -88,6 +89,7 @@ class NativeAutoBackend
         BackendGenerationLimitReporting,
         BackendGenerationLimitSupport,
         BackendGenerationUsageReporting,
+        BackendLiteRtLmNpuPlacementReporting,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
         BackendInfillGeneration,
@@ -482,6 +484,17 @@ class NativeAutoBackend
   @override
   BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation) {
     return generationLimitReporterOf(_delegate)?.generationLimitOf(generation);
+  }
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  ) {
+    final delegate = _delegate;
+    return delegate is BackendLiteRtLmNpuPlacementReporting
+        ? (delegate as BackendLiteRtLmNpuPlacementReporting)
+              .generationNpuPlacementOf(generation)
+        : null;
   }
 
   @override
