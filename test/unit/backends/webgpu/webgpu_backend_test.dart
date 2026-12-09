@@ -1080,6 +1080,26 @@ void main() {
           },
         );
 
+        test(
+          'does not warn on an uncancelled transfer with unconfirmed worker support',
+          () async {
+            bridgeRuntimeHints['llamadart.webgpu.execution'] = 'worker';
+            installHeldTransfer(
+              staticFlag: true.toJS,
+              instanceProbe: () => false.toJS,
+            );
+
+            final result = load();
+            await transferStarted.future;
+            transfer.complete();
+            await result;
+
+            expect(engine.isReady, isTrue);
+            expect(abortWarnings(), isEmpty);
+            expect(instanceProbed, isFalse);
+          },
+        );
+
         final skew = <String, ({JSAny? flag, JSAny? Function()? probe})>{
           'static true without an instance method': (
             flag: true.toJS,
