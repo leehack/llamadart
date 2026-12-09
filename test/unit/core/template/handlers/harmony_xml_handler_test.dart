@@ -62,6 +62,13 @@ void main() {
   test(
     'tool calling is refused with the capability and the tracking issue',
     () {
+      final unsupportedReason = ChatTemplateEngine.toolCallsUnsupportedReason(
+        ChatFormat.harmonyXml,
+      );
+      expect(
+        unsupportedReason,
+        allOf(contains('Harmony XML'), contains('1165')),
+      );
       for (final choice in [ToolChoice.auto, ToolChoice.required]) {
         expect(
           () => _render(tools: [_weather], toolChoice: choice),
@@ -69,7 +76,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (e) => e.message,
               'message',
-              allOf(contains('Harmony XML'), contains('1165')),
+              unsupportedReason,
             ),
           ),
           reason: choice.name,

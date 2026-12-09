@@ -83,6 +83,15 @@ class ChatTemplateEngine {
     return detectChatFormat(templateSource);
   }
 
+  /// Returns the reason [format] refuses tool calls, or `null` when the format
+  /// has no explicit refusal.
+  ///
+  /// Check runtime capabilities and tool schema support separately.
+  /// [ChatFormat.contentOnly] returns `null` because tool requests can fall
+  /// back to the generic format.
+  static String? toolCallsUnsupportedReason(ChatFormat format) =>
+      chatFormatRegistration(format).traits.toolCallsUnsupportedReason;
+
   /// Full rendering pipeline: detect format → get handler → render.
   ///
   /// If the template source is null/empty, uses the ChatML fallback.
@@ -245,9 +254,7 @@ class ChatTemplateEngine {
     }
 
     if (!plainTemplate && allowToolCalls) {
-      final reason = chatFormatRegistration(
-        effectiveFormat,
-      ).traits.toolCallsUnsupportedReason;
+      final reason = toolCallsUnsupportedReason(effectiveFormat);
       if (reason != null) throw LlamaUnsupportedException(reason);
     }
 

@@ -361,6 +361,12 @@ void main() {
     expect(app, _appNames);
   });
 
+  test('the app entrypoint exposes the chat-format tool call probe', () {
+    final String? Function(ChatFormat) probe =
+        ChatTemplateEngine.toolCallsUnsupportedReason;
+    expect(probe(ChatFormat.harmonyXml), isNotNull);
+  });
+
   test('the app entrypoint exports no ffigen bindings', () {
     expect(ffi, containsAll(['llama_decode', 'llama_batch', 'ggml_type']));
     expect(app.intersection(ffi), isEmpty);

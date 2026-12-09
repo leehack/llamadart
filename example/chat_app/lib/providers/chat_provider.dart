@@ -189,6 +189,7 @@ class ChatProvider extends ChangeNotifier {
   bool _supportsVision = false;
   bool _supportsAudio = false;
   bool _templateSupportsTools = true;
+  String? _toolCallingUnsupportedReason;
   bool _thinkingControlsSupported = true;
   LlamaEngineCapabilities _engineCapabilities = noEngineCapabilities;
   ChatFormat? _detectedChatFormat;
@@ -543,6 +544,7 @@ class ChatProvider extends ChangeNotifier {
       _activeLiveSpeechTransitionDone == null &&
       !hasActiveAudioRecording;
   bool get templateSupportsTools => _templateSupportsTools;
+  String? get toolCallingUnsupportedReason => _toolCallingUnsupportedReason;
   bool get thinkingControlsSupported => _thinkingControlsSupported;
   bool get minPSupported => _engineCapabilities.supportsMinP;
 
@@ -1153,6 +1155,7 @@ class ChatProvider extends ChangeNotifier {
     _supportsAudio = false;
     _mmprojLoaded = false;
     _templateSupportsTools = true;
+    _toolCallingUnsupportedReason = null;
     _thinkingControlsSupported = true;
     _engineCapabilities = noEngineCapabilities;
   }
@@ -4411,7 +4414,8 @@ class ChatProvider extends ChangeNotifier {
   void updateToolsEnabled(bool value) {
     if (value && !_templateSupportsTools) {
       _addInfoMessage(
-        'Tool calling is unavailable for this loaded runtime/template.',
+        _toolCallingUnsupportedReason ??
+            'Tool calling is unavailable for this loaded runtime/template.',
       );
       notifyListeners();
       return;
@@ -4603,15 +4607,15 @@ class ChatProvider extends ChangeNotifier {
     if (!_engineCapabilities.supportsToolCalling || unreportedTruncation) {
       _detectedChatFormat = ChatFormat.contentOnly;
       _templateSupportsTools = false;
+      final reason = _engineCapabilities.supportsToolCalling
+          ? 'Tool calling disabled for LiteRT-LM Web in this app: it runs tool calls automatically, and this runtime does not report a reply cut off at the token limit. Use GGUF/WebGPU or a native LiteRT-LM target.'
+          : 'Tool calling disabled for this runtime: it does not pass tools to the model. Use GGUF/WebGPU or a native LiteRT-LM target for structured tool calls.';
+      _toolCallingUnsupportedReason = reason;
       if (_settings.toolsEnabled) {
         _settings = _settings.copyWith(toolsEnabled: false);
         unawaited(_saveSettingsNow());
       }
-      _addInfoMessage(
-        _engineCapabilities.supportsToolCalling
-            ? 'Tool calling disabled for LiteRT-LM Web in this app: it runs tool calls automatically, and this runtime does not report a reply cut off at the token limit. Use GGUF/WebGPU or a native LiteRT-LM target.'
-            : 'Tool calling disabled for this runtime: it does not pass tools to the model. Use GGUF/WebGPU or a native LiteRT-LM target for structured tool calls.',
-      );
+      _addInfoMessage(reason);
       return;
     }
 
@@ -4621,38 +4625,34 @@ class ChatProvider extends ChangeNotifier {
         metadata['llamadart.chat_template.parsing'] ??
         metadata['tokenizer.chat_template'];
 
-    final effectiveTemplate =
-        (toolTemplate != null && toolTemplate.trim().isNotEmpty)
+    final hasDedicatedToolTemplate =
+        toolTemplate != null && toolTemplate.trim().isNotEmpty;
+    final effectiveTemplate = hasDedicatedToolTemplate
         ? toolTemplate
         : defaultTemplate;
 
     if (effectiveTemplate == null || effectiveTemplate.trim().isEmpty) {
       _detectedChatFormat = null;
       _templateSupportsTools = true;
+      _toolCallingUnsupportedReason = null;
       return;
     }
 
     final format = ChatTemplateEngine.detectFormat(effectiveTemplate);
     _detectedChatFormat = format;
 
-    final hasDedicatedToolTemplate =
-        toolTemplate != null && toolTemplate.trim().isNotEmpty;
+    final reason =
+        ChatTemplateEngine.toolCallsUnsupportedReason(format) ??
+        (!hasDedicatedToolTemplate && format == ChatFormat.contentOnly
+            ? 'The template is content-only.'
+            : null);
+    _toolCallingUnsupportedReason = reason;
+    _templateSupportsTools = reason == null;
 
-    _templateSupportsTools =
-        hasDedicatedToolTemplate || format != ChatFormat.contentOnly;
-
-    if (_settings.toolsEnabled && !_templateSupportsTools) {
+    if (_settings.toolsEnabled && reason != null) {
       _settings = _settings.copyWith(toolsEnabled: false);
       unawaited(_saveSettingsNow());
-      _messages.add(
-        ChatMessage(
-          text:
-              'Tool calling disabled for this model: template is content-only.',
-          isUser: false,
-          isInfo: true,
-        ),
-      );
-      _syncActiveConversationSnapshot();
+      _addInfoMessage('Tool calling disabled for this model. $reason');
     }
   }
 

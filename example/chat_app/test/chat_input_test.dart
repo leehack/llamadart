@@ -29,6 +29,51 @@ SpeechAudioBytesInput _wavBytes(List<int> bytes) => SpeechAudioBytesInput(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets(
+    'the composer hides refused Harmony XML tools and uses their reason',
+    (tester) async {
+      const settings = ChatSettings(modelPath: 'beam.gguf', toolsEnabled: true);
+      final provider = _HarmonyXmlProvider(
+        chatService: MockChatService(engine: _HarmonyXmlEngine()),
+        settingsService: MockSettingsService()..settings = settings,
+        initialSettings: settings,
+      );
+      addTearDown(provider.dispose);
+      await provider.loadModel();
+
+      final controller = TextEditingController();
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ChatProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ChatInput(
+                controller: controller,
+                focusNode: focusNode,
+                onSend: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Function calling'), findsNothing);
+
+      provider.showToolsRow();
+      await tester.pump();
+
+      expect(find.text('Function calling'), findsOneWidget);
+      final reason = ChatTemplateEngine.toolCallsUnsupportedReason(
+        ChatFormat.harmonyXml,
+      )!;
+      expect(find.text(reason), findsOneWidget);
+    },
+  );
+
   testWidgets('composer stays editable while generation is running', (
     tester,
   ) async {
@@ -2552,6 +2597,32 @@ class _ImmediateChatGenerationService extends ChatGenerationService {
       elapsedMs: 1,
       decodeElapsedMs: 1,
     );
+  }
+}
+
+class _HarmonyXmlEngine extends MockLlamaEngine {
+  @override
+  Future<Map<String, String>> getMetadata() async => const {
+    'tokenizer.chat_template':
+        '<|channel|>analysis<|constrain|>xml rfl:parameter {{ messages }}',
+  };
+}
+
+class _HarmonyXmlProvider extends ChatProvider {
+  _HarmonyXmlProvider({
+    required super.chatService,
+    required super.settingsService,
+    required super.initialSettings,
+  });
+
+  bool _showToolsRow = false;
+
+  @override
+  bool get toolsEnabled => _showToolsRow || super.toolsEnabled;
+
+  void showToolsRow() {
+    _showToolsRow = true;
+    notifyListeners();
   }
 }
 

@@ -103,6 +103,9 @@ description: >-
 - Harmony XML templates (`<|constrain|>xml` with `rfl:parameter`, such as
   Reflection Beam) stream GPT-OSS-style frames, but tool calls throw
   `LlamaUnsupportedException` (issue #1165); `ToolChoice.none` renders.
+- After `ChatTemplateEngine.detectFormat(template)`, check
+  `ChatTemplateEngine.toolCallsUnsupportedReason(format)` before offering tools.
+  A reason identifies a format-level refusal, such as Harmony XML.
 - LLM-jp-4.1 templates (`chat_format=llm-jp-harmony-v1`) stream GPT-OSS-style
   frames with tokenizer spaces; tool calls are parsed, and `parallelToolCalls`
   allows several per reply.

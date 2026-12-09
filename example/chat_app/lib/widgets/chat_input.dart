@@ -1053,7 +1053,8 @@ class _ChatInputState extends State<ChatInput> {
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                'This model template does not support tools.',
+                provider.toolCallingUnsupportedReason ??
+                    'This model template does not support tools.',
                 style: TextStyle(
                   fontSize: 11,
                   color: colorScheme.error,
