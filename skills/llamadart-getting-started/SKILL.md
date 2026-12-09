@@ -199,9 +199,10 @@ interface does not establish backend/model support; read `await engine.capabilit
   compatible bundle. Set `LiteRtLmModelParams(device: ComputeDevice.npu)` to
   discover the extracted directory on first use. A custom runtime needs
   litert-lm-native `v0.20.0-1` or newer with placement ABI 1. Inspect
-  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for `turnId` and
-  placement. Requests that end before native send report `turn: none` and
-  `turnId: null`. A rejected overlapping request leaves the active turn and its ID visible.
+  `generationLiteRtLmNpuPlacement(stream)` after the original stream ends for
+  that request's `turnId` and placement. A settled NPU request with no native
+  send can report `turn: none` and `turnId: null`. Use
+  `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for the context report.
   The probe reports `hasResolvedSettingsAbi: true` when the runtime supports both
   placement ABI 1 and optional resolved-settings ABI 1 (litert-lm-native
   `v0.20.1-1`+). Read `resolvedSettings` on the placement report for executor

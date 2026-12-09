@@ -819,43 +819,122 @@ void main() {
       },
     );
 
-    test('cancels accepted generation before it starts when queued', () async {
-      final service = _BlockingLiteRtLmService();
-      final worker = await _startWorkerInCurrentIsolate(service);
+    for (final chat in [false, true]) {
+      test(
+        'captures placement on a worker-side early cancel (chat: $chat)',
+        () async {
+          final service = _BlockingLiteRtLmService(npu: true);
+          final worker = await _startWorkerInCurrentIsolate(service);
 
-      try {
-        final tokenizeFuture = _sendRequest(
-          worker.sendPort,
-          (sendPort) => LiteRtLmTokenizeRequest(1, 'hello', true, sendPort),
+          try {
+            final tokenizeFuture = _sendRequest(
+              worker.sendPort,
+              (sendPort) => LiteRtLmTokenizeRequest(1, 'hello', true, sendPort),
+            );
+            await service.tokenizeStarted.future;
+
+            final generationFuture = _collectGenerationResponses(
+              worker.sendPort,
+              (sendPort) => chat
+                  ? LiteRtLmGenerateChatRequest(
+                      1,
+                      const [
+                        LlamaChatMessage.fromText(
+                          role: LlamaChatRole.user,
+                          text: 'queued',
+                        ),
+                      ],
+                      const GenerationParams(),
+                      sendPort,
+                    )
+                  : LiteRtLmGenerateRequest(
+                      1,
+                      'queued',
+                      const GenerationParams(),
+                      sendPort,
+                    ),
+            );
+            await Future<void>.delayed(Duration.zero);
+
+            final cancelResponse = await _sendRequest(
+              worker.sendPort,
+              LiteRtLmCancelGenerationRequest.new,
+            ).timeout(const Duration(milliseconds: 100));
+            expect(cancelResponse, isA<LiteRtLmDoneResponse>());
+
+            service.releaseTokenize();
+            expect(await tokenizeFuture, isA<LiteRtLmTokenizeResponse>());
+            final responses = await generationFuture;
+            expect(responses, [isA<LiteRtLmDoneResponse>()]);
+            final placement =
+                (responses.single as LiteRtLmDoneResponse).npuPlacement;
+            expect(placement?.engine, LiteRtLmNpuEnginePlacement.admitted);
+            expect(placement?.turn, LiteRtLmNpuTurnPlacement.none);
+            expect(placement?.turnId, isNull);
+            expect(service.generateCount, 0);
+            expect(service.npuPlacementResetCount, 1);
+          } finally {
+            service.releaseTokenize();
+            await _disposeWorker(worker);
+          }
+        },
+      );
+    }
+
+    for (final (chat, unsettled) in [
+      (false, false),
+      (false, true),
+      (true, false),
+    ]) {
+      test('reports NPU errors only after settlement '
+          '(chat: $chat, unsettled: $unsettled)', () async {
+        final handshake = ReceivePort();
+        final isolate = await Isolate.spawn(_startNpuFailureWorker, (
+          port: handshake.sendPort,
+          unsettled: unsettled,
+        ));
+        addTearDown(() {
+          handshake.close();
+          isolate.kill(priority: Isolate.immediate);
+        });
+        final worker = await handshake.first as SendPort;
+        final responses = await _collectGenerationResponses(
+          worker,
+          (port) => chat
+              ? LiteRtLmGenerateChatRequest(
+                  1,
+                  const [
+                    LlamaChatMessage.fromText(
+                      role: LlamaChatRole.user,
+                      text: 'hello',
+                    ),
+                  ],
+                  const GenerationParams(),
+                  port,
+                )
+              : LiteRtLmGenerateRequest(
+                  1,
+                  'hello',
+                  const GenerationParams(),
+                  port,
+                ),
         );
-        await service.tokenizeStarted.future;
-
-        final generationFuture = _collectGenerationResponses(
-          worker.sendPort,
-          (sendPort) => LiteRtLmGenerateRequest(
-            1,
-            'queued',
-            const GenerationParams(),
-            sendPort,
-          ),
+        final response = responses.single as LiteRtLmErrorResponse;
+        expect(
+          response.nativeSettlement,
+          unsettled
+              ? LiteRtLmNativeSettlement.quarantined
+              : LiteRtLmNativeSettlement.settled,
         );
-        await Future<void>.delayed(Duration.zero);
-
-        final cancelResponse = await _sendRequest(
-          worker.sendPort,
-          LiteRtLmCancelGenerationRequest.new,
-        ).timeout(const Duration(milliseconds: 100));
-        expect(cancelResponse, isA<LiteRtLmDoneResponse>());
-
-        service.releaseTokenize();
-        expect(await tokenizeFuture, isA<LiteRtLmTokenizeResponse>());
-        expect(await generationFuture, contains(isA<LiteRtLmDoneResponse>()));
-        expect(service.generateCount, 0);
-        expect(service.npuPlacementResetCount, 1);
-      } finally {
-        await _disposeWorker(worker);
-      }
-    });
+        final placement = response.npuPlacement;
+        if (unsettled) {
+          expect(placement, isNull);
+        } else {
+          expect(placement?.turn, LiteRtLmNpuTurnPlacement.cpuFallback);
+          expect(placement?.turnId, 7);
+        }
+      });
+    }
 
     test('batches and flushes generation token responses', () async {
       final service = _StreamingLiteRtLmService(const [
@@ -1188,17 +1267,30 @@ Future<void> _disposeWorker(
 }
 
 class _BlockingLiteRtLmService extends LiteRtLmService {
+  _BlockingLiteRtLmService({this.npu = false});
+
+  final bool npu;
+
   @override
   LlamaLoadReport? getLoadReport(int contextHandle) => LlamaLoadReport(
     runtime: LlamaRuntime.liteRtLm,
     requestedDevice: ComputeDevice.auto,
-    device: ComputeDevice.cpu,
-    backendName: 'LiteRT-LM cpu',
+    device: npu ? ComputeDevice.npu : ComputeDevice.cpu,
+    backendName: npu ? 'LiteRT-LM npu' : 'LiteRT-LM cpu',
     gpuLayers: 0,
     contextSize: contextHandle,
     threads: null,
     threadsBatch: null,
     isProvisional: true,
+    liteRtLmNpuPlacement: npu
+        ? LiteRtLmNpuPlacementReport(
+            engine: LiteRtLmNpuEnginePlacement.admitted,
+            turn: npuPlacementResetCount == 0
+                ? LiteRtLmNpuTurnPlacement.participated
+                : LiteRtLmNpuTurnPlacement.none,
+            turnId: npuPlacementResetCount == 0 ? 2 : null,
+          )
+        : null,
   );
 
   final Completer<void> tokenizeStarted = Completer<void>();
@@ -1402,6 +1494,54 @@ class _ThrowingGenerationLiteRtLmService extends LiteRtLmService {
   }) async* {
     throw StateError('generation failed');
   }
+}
+
+void _startNpuFailureWorker(({SendPort port, bool unsettled}) args) {
+  runLiteRtLmWorkerForTesting(args.port, _NpuFailureService(args.unsettled));
+}
+
+class _NpuFailureService extends _ThrowingGenerationLiteRtLmService {
+  _NpuFailureService(bool unsettled)
+    : nativeSettlement = unsettled
+          ? LiteRtLmNativeSettlement.pending
+          : LiteRtLmNativeSettlement.settled;
+
+  @override
+  LiteRtLmNativeSettlement nativeSettlement;
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<Map<String, dynamic>>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) => generate(contextHandle, messages.last.content, params);
+
+  @override
+  void quarantineNativeResources() {
+    nativeSettlement = LiteRtLmNativeSettlement.quarantined;
+  }
+
+  @override
+  LlamaLoadReport getLoadReport(int contextHandle) => const LlamaLoadReport(
+    runtime: LlamaRuntime.liteRtLm,
+    requestedDevice: ComputeDevice.npu,
+    device: ComputeDevice.npu,
+    backendName: 'LiteRT-LM npu',
+    gpuLayers: 0,
+    contextSize: 4096,
+    threads: null,
+    threadsBatch: null,
+    liteRtLmNpuPlacement: LiteRtLmNpuPlacementReport(
+      turn: LiteRtLmNpuTurnPlacement.cpuFallback,
+      turnId: 7,
+    ),
+  );
 }
 
 class _DisposeTrackingStreamingService extends LiteRtLmService {

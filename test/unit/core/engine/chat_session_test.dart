@@ -11,6 +11,8 @@ import '../../../support/chat_session_application_extension.dart';
 import '../../../support/legacy_chat_session.dart';
 import '../../../support/scripted_chat_engine.dart';
 
+import 'engine_test.dart' as engine_fixture;
+
 class MockLlamaBackend
     implements
         LlamaBackend,
@@ -338,6 +340,36 @@ const _statusFormat = {
   },
 };
 
+class _SessionPlacementBackend extends engine_fixture.NativeChatMockBackend
+    implements BackendLiteRtLmNpuPlacementReporting {
+  Stream<List<int>>? _generation;
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    String? sourceLangCode,
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) => _generation = super.generateChat(contextHandle, messages, params);
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  ) => identical(generation, _generation)
+      ? const LiteRtLmNpuPlacementReport(
+          turn: LiteRtLmNpuTurnPlacement.participated,
+          turnId: 1,
+        )
+      : null;
+}
+
 void main() {
   late MockLlamaBackend backend;
   late LlamaEngine engine;
@@ -348,6 +380,16 @@ void main() {
     engine = LlamaEngine(backend);
     await engine.loadModel('qwen-test.gguf');
     session = ChatSession(engine);
+  });
+
+  test('ChatSession.create forwards the settled NPU placement', () async {
+    final engine = LlamaEngine(_SessionPlacementBackend());
+    addTearDown(engine.dispose);
+    await engine.loadModel('model.litertlm');
+    final stream = ChatSession(engine).create([const LlamaTextContent('Hi')]);
+    expect(generationLiteRtLmNpuPlacement(stream), isNull);
+    await stream.drain<void>();
+    expect(generationLiteRtLmNpuPlacement(stream)?.turnId, 1);
   });
 
   group('ChatSession Mock Tests', () {

@@ -32,6 +32,7 @@ import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/config/lora_config.dart';
 import 'package:llamadart/src/core/models/download/model_download_manager.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
+import 'package:llamadart/src/core/engine/litert_lm_npu_placement_report.dart';
 import 'package:llamadart/src/core/models/inference/generation_usage.dart';
 import 'package:llamadart/src/core/models/inference/next_token_scores.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
@@ -1597,6 +1598,28 @@ void main() {
     expect(multimodalPromptTokenCounterOf(backend), isNull);
   });
 
+  test(
+    'forwards generation placement from a reporting delegate only',
+    () async {
+      final generation = Stream<List<int>>.empty();
+      const placement = LiteRtLmNpuPlacementReport(turnId: 3);
+      final delegate = _PlacementDelegate(generation, placement, handle: 22);
+      final router = NativeAutoBackend(
+        llamaCppFactory: () => _FakeBackend(handle: 11),
+        liteRtLmFactory: () => delegate,
+      );
+      addTearDown(router.dispose);
+      await router.modelLoad('/models/model.gguf', const ModelParams());
+      expect(router.generationNpuPlacementOf(generation), isNull);
+      await router.modelLoad('/models/model.litertlm', const ModelParams());
+      expect(router.generationNpuPlacementOf(generation), same(placement));
+      expect(
+        router.generationNpuPlacementOf(Stream<List<int>>.empty()),
+        isNull,
+      );
+    },
+  );
+
   test('forwards generation usage from a reporting delegate only', () async {
     final llama = _UsageReportingFakeBackend(handle: 11);
     final backend = NativeAutoBackend(
@@ -2562,6 +2585,19 @@ class _FixedRuntimePromptTokenizer implements BackendRuntimePromptTokenization {
     int modelHandle,
     String prompt,
   ) async => [modelHandle, prompt.length];
+}
+
+class _PlacementDelegate extends _FakeBackend
+    implements BackendLiteRtLmNpuPlacementReporting {
+  _PlacementDelegate(this.generation, this.placement, {required super.handle});
+
+  final Stream<List<int>> generation;
+  final LiteRtLmNpuPlacementReport placement;
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> stream,
+  ) => identical(stream, generation) ? placement : null;
 }
 
 class _UsageReportingFakeBackend extends _FakeBackend

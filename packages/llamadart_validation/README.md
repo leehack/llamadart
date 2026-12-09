@@ -203,6 +203,13 @@ these profiles records the engine's public capability report next to its
 diagnostics, and the importer compares both with pinned values. See the
 [Catalog 28 runbook](../../doc/cross_platform_validation.md#catalog-28-web-history-tool-and-tool-result-media-profiles).
 
+## LiteRT-LM NPU restart grading
+
+Catalog 29 adds placement grading for the two turns in the existing
+`C08.cancel.restart` case when a placement ABI 1 journal records turn IDs.
+Catalogs 28 and earlier retain their original placement results. See the
+[Catalog 29 runbook](../../doc/cross_platform_validation.md#catalog-29-litert-lm-npu-restart-placement).
+
 ## Speech and image capability packs
 
 Speech capability catalog 1 adds `A01.stt_capabilities` to the `stt` and

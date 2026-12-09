@@ -116,7 +116,6 @@ Map<String, dynamic> _record(List<Map<String, dynamic>> events, String id) =>
 
 void main() {
   test('both Web pack profiles parse and need catalog 28', () {
-    expect(validationCatalogVersion, 28);
     expect(webProfileCatalogVersion, 28);
     for (final id in [_litert, _webgpu]) {
       final profile = _profile(id);

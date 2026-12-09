@@ -493,7 +493,16 @@ void main() {
     expect(grade()['verified'], isFalse);
   });
 
-  test('schema v2 requires fresh placement for the early-cancel case', () {
+  test('catalog 29 retains the Tensor G6 case inventory and fixtures', () {
+    final (manifest, _) = _placementFixture('npu-tensor-g6');
+    final profile = ValidationProfile.fromJson(
+      manifest['profile'] as Map<String, dynamic>,
+    );
+    expect(validationCatalogVersion, 29);
+    expect(profile.catalog, {...profile.catalogForVersion(28), 'version': 29});
+  });
+
+  test('schema v2 requires fresh placement for cancellation and restart', () {
     final (manifest, cases) = _placementFixture('npu-tensor-g6');
     manifest['schema_version'] = 2;
     manifest['catalog'] = {'version': validationCatalogVersion};
@@ -532,9 +541,28 @@ void main() {
         'uncancelled_control': control,
       },
     );
+    final first = <String, dynamic>{};
+    final second = <String, dynamic>{};
+    final restart = <String, dynamic>{
+      'case_id': 'C08.cancel.restart',
+      'status': 'PASS',
+      'first': first,
+      'second': second,
+    };
+    cases.insert(
+      cases.indexWhere((record) => record['case_id'] == 'C09.reload'),
+      restart,
+    );
     int? previous;
     for (final record in cases) {
       final id = record['case_id'];
+      if (id == 'C08.cancel.restart') {
+        first.addAll(generation());
+        first['cancel_requested'] = true;
+        (first['npu_placement'] as Map)['turn'] = 'aborted';
+        second.addAll(generation());
+        continue;
+      }
       if (id == 'C08.cancel.early') {
         previous = last;
         early['npu_placement'] = placement('none', null, previous);
@@ -551,7 +579,46 @@ void main() {
     }
     Map<String, dynamic> grade() => inspectPlacement(manifest, cases, null);
     expect(grade()['verified'], isTrue);
-    expect(grade()['proven_generations'], 15);
+    final firstPlacement = first['npu_placement'] as Map;
+    final secondPlacement = second['npu_placement'] as Map;
+    for (final (record, key, invalid) in <(Map, String, Object?)>[
+      (firstPlacement, 'turn', 'pending'),
+      (firstPlacement, 'turn_id', secondPlacement['turn_id']),
+      (first, 'cancel_requested', false),
+      (restart, 'first', null),
+      (restart, 'second', null),
+      (second, 'cancel_requested', true),
+    ]) {
+      final original = record[key];
+      record[key] = invalid;
+      expect(grade()['verified'], isFalse, reason: '$key=$invalid');
+      record[key] = original;
+    }
+    final restartIndex = cases.indexOf(restart);
+    cases.removeAt(restartIndex);
+    expect(grade()['verified'], isFalse, reason: 'missing restart case');
+    manifest['catalog'] = {'version': 28};
+    final previousGrade = grade();
+
+    // Placement fields from the catalog-28 Tensor G6 DDP journal for #3050.
+    final historicalRestart =
+        jsonDecode(
+              File(
+                'test/fixtures/npu_tensor_g6_catalog_28_restart.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    cases.insert(restartIndex, historicalRestart);
+    final historicalGrade = grade();
+    expect(historicalGrade['verified'], isTrue);
+    expect(historicalGrade['proven_generations'], 15);
+    expect(historicalGrade, previousGrade);
+
+    manifest['catalog'] = {'version': 29};
+    expect(grade()['verified'], isFalse, reason: 'duplicate restart turn IDs');
+    cases[restartIndex] = restart;
+    expect(grade()['verified'], isTrue);
+    expect(grade()['proven_generations'], 16);
 
     early['npu_placement'] = placement('none', previous! + 1, previous);
     expect(grade()['verified'], isFalse, reason: 'no-send record with an ID');
@@ -568,7 +635,7 @@ void main() {
           as Map<String, dynamic>,
     );
     expect(grade()['verified'], isTrue);
-    expect(grade()['proven_generations'], 15);
+    expect(grade()['proven_generations'], 16);
     for (final (key, invalid) in <(String, Object)>[
       ('content', 'generated'),
       ('thinking', 'generated'),

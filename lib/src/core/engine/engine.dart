@@ -11,6 +11,7 @@ import 'engine_capabilities.dart';
 import 'llamadart_engine.dart';
 import 'engine_observation.dart';
 import 'engine_observer.dart';
+import 'litert_lm_npu_placement_report.dart';
 import 'load_report.dart';
 import 'load_report_internal.dart';
 import 'generation_cancellation.dart';
@@ -2124,12 +2125,17 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             toolChoice: toolChoice,
             responseFormat: responseFormat,
           );
-    return _generationCancellation.request((request) {
+    late final Stream<LlamaCompletionChunk> generation;
+    generation = _generationCancellation.request((request) {
       Stream<LlamaCompletionChunk> chunks() async* {
         _ensureReady();
         final requestContext = _contextHandle!;
         final requestEpoch = _modelEpoch;
         var enteredGenerator = false;
+        LiteRtLmNpuPlacementReport? npuPlacement;
+        void recordPlacement(LiteRtLmNpuPlacementReport placement) =>
+            npuPlacement = placement;
+
         try {
           // Before the JSON Schema admission and metadata requests below.
           rejectDeferredToolsOnRuntime(runtime, tools, messages);
@@ -2241,6 +2247,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                   templateNow: templateNow,
                   onLimit: recordLimit,
                   onUsage: recordUsage,
+                  onNpuPlacement: recordPlacement,
                   onToolCalls: (calls) => runtimeToolCalls = calls,
                   request: request,
                   onEnter: markGeneratorEntered,
@@ -2254,6 +2261,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                   includePromptInPenalties: plan.includesPromptInPenalties,
                   onLimit: recordLimit,
                   onUsage: recordUsage,
+                  onNpuPlacement: recordPlacement,
                   logprobs: logprobs,
                   request: request,
                   onEnter: markGeneratorEntered,
@@ -2285,6 +2293,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             return chunk;
           });
         } finally {
+          if (npuPlacement case final placement?) {
+            recordGenerationLiteRtLmNpuPlacement(generation, placement);
+          }
           if (!enteredGenerator) {
             _endContextRequest(
               requestContext,
@@ -2318,6 +2329,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             finalResult ?? LlamaOperationResult(cancelled: true, usage: usage),
       );
     });
+    return generation;
   }
 
   /// Starts an eager chat task with independently observable events and outcome.
@@ -2816,6 +2828,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           usage = reported;
           _rawGenerationUsages[generation] = reported;
         },
+        onNpuPlacement: (placement) =>
+            recordGenerationLiteRtLmNpuPlacement(generation, placement),
         logprobs: logprobs,
         request: request,
       );
@@ -2889,6 +2903,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     bool includePromptInPenalties = false,
     void Function(BackendGenerationLimit limit)? onLimit,
     void Function(LlamaGenerationUsage usage)? onUsage,
+    void Function(LiteRtLmNpuPlacementReport placement)? onNpuPlacement,
     TokenLogprobCollector? logprobs,
     required GenerationRequest request,
     void Function()? onEnter,
@@ -2991,6 +3006,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       }
       _ensureReady();
 
+      Stream<List<int>>? stream;
       try {
         reachedBackend = true;
         _beginContextCall(requestContext, requestEpoch);
@@ -3002,7 +3018,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             'The loaded runtime no longer supports grammar with prompt penalties.',
           );
         }
-        final stream = infill != null
+        stream = infill != null
             ? (candidate as BackendInfillGeneration).generateInfill(
                 requestContext,
                 prefix: infill.prefix,
@@ -3067,8 +3083,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           stream,
           onLimit,
           backendCompleted ? onUsage : null,
+          backendCompleted ? onNpuPlacement : null,
         );
       } catch (error, stackTrace) {
+        if (stream != null) _reportNpuPlacement(stream, onNpuPlacement);
         // Wrap raw backend failures so callers catching LlamaException (the
         // documented error contract) don't see unexpected error types escape,
         // while preserving the original backend stack trace.
@@ -3099,6 +3117,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     DateTime? templateNow,
     void Function(BackendGenerationLimit limit)? onLimit,
     void Function(LlamaGenerationUsage usage)? onUsage,
+    void Function(LiteRtLmNpuPlacementReport placement)? onNpuPlacement,
     void Function(List<LlamaCompletionChunkToolCall> calls)? onToolCalls,
     required GenerationRequest request,
     void Function()? onEnter,
@@ -3141,10 +3160,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         messages,
       );
 
+      Stream<List<int>>? stream;
       try {
         reachedBackend = true;
         _beginContextCall(requestContext, requestEpoch);
-        final stream = jsonSchema != null && enableThinking
+        stream = jsonSchema != null && enableThinking
             ? (nativeBackend as BackendJsonSchemaThinkingChatGeneration)
                   .generateChatWithJsonSchemaAndThinking(
                     _contextHandle!,
@@ -3189,12 +3209,14 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           stream,
           onLimit,
           backendCompleted ? onUsage : null,
+          backendCompleted ? onNpuPlacement : null,
         );
         final calls = runtimeToolCallReporterOf(
           backend,
         )?.runtimeToolCallsOf(stream);
         if (calls != null && calls.isNotEmpty) onToolCalls?.call(calls);
       } catch (error, stackTrace) {
+        if (stream != null) _reportNpuPlacement(stream, onNpuPlacement);
         Error.throwWithStackTrace(
           _generationFailure('Native chat generation', error),
           stackTrace,
@@ -3310,6 +3332,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     Stream<List<int>> generation,
     void Function(BackendGenerationLimit limit)? onLimit,
     void Function(LlamaGenerationUsage usage)? onUsage,
+    void Function(LiteRtLmNpuPlacementReport placement)? onNpuPlacement,
   ) {
     final reporting = backend;
     final limitReporter = generationLimitReporterOf(reporting);
@@ -3325,6 +3348,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       if (usage != null) {
         onUsage(usage);
       }
+    }
+    _reportNpuPlacement(generation, onNpuPlacement);
+  }
+
+  void _reportNpuPlacement(
+    Stream<List<int>> generation,
+    void Function(LiteRtLmNpuPlacementReport placement)? onNpuPlacement,
+  ) {
+    final reporting = backend;
+    if (onNpuPlacement != null &&
+        reporting is BackendLiteRtLmNpuPlacementReporting) {
+      final placement = (reporting as BackendLiteRtLmNpuPlacementReporting)
+          .generationNpuPlacementOf(generation);
+      if (placement != null) onNpuPlacement(placement);
     }
   }
 
@@ -5001,6 +5038,9 @@ final Expando<BackendGenerationLimit> _rawGenerationLimits =
 final Expando<LlamaGenerationUsage> _rawGenerationUsages =
     Expando<LlamaGenerationUsage>();
 
+final Expando<LiteRtLmNpuPlacementReport> _generationNpuPlacements =
+    Expando<LiteRtLmNpuPlacementReport>();
+
 final Expando<List<LlamaGeneratedTokenLogprobs>> _rawTokenLogprobs =
     Expando<List<LlamaGeneratedTokenLogprobs>>();
 
@@ -5023,6 +5063,30 @@ BackendGenerationLimit? rawGenerationLimit(Stream<String> generation) =>
 /// ends cleanly and reports it.
 LlamaGenerationUsage? rawGenerationUsage(Stream<String> generation) =>
     _rawGenerationUsages[generation];
+
+/// LiteRT-LM NPU placement for the original stream from [LlamaEngine.create],
+/// [LlamaEngine.generate], [LlamaEngine.generateFromTokens],
+/// [LlamaEngine.generateInfill], or [ChatSession.create].
+///
+/// Read after the stream ends. The snapshot belongs to that generation even
+/// if a queued restart has started. A settled NPU request that made no native
+/// send can report [LiteRtLmNpuTurnPlacement.none] with a null turn ID.
+///
+/// Returns null when no snapshot is available. This includes streams still
+/// running, requests that ended before reaching the backend, subscriptions
+/// cancelled before settlement, unsettled errors, non-NPU loads, unsupported
+/// backends such as Web, and streams other than the original.
+LiteRtLmNpuPlacementReport? generationLiteRtLmNpuPlacement(
+  Stream<Object?> generation,
+) => _generationNpuPlacements[generation];
+
+/// Forwards a backend snapshot to the original app-facing generation stream.
+void recordGenerationLiteRtLmNpuPlacement(
+  Stream<Object?> generation,
+  LiteRtLmNpuPlacementReport placement,
+) {
+  _generationNpuPlacements[generation] = placement;
+}
 
 /// The token log-probabilities of a [LlamaEngine.generate],
 /// [LlamaEngine.generateFromTokens], or [LlamaEngine.generateInfill] stream

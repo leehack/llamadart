@@ -1,0 +1,36 @@
+{
+  "case_id": "C08.cancel.restart",
+  "status": "PASS",
+  "first": {
+    "cancel_requested": false,
+    "npu_placement": {
+      "schema_version": 2,
+      "abi": 1,
+      "compatibility": "compatible",
+      "engine": "admitted",
+      "turn": "pending",
+      "turn_id": 10,
+      "previous_turn_id": null,
+      "verified": false,
+      "consistent": false,
+      "placement": "unverified",
+      "reason": "Missing or unsuccessful terminal NPU placement evidence"
+    }
+  },
+  "second": {
+    "cancel_requested": false,
+    "npu_placement": {
+      "schema_version": 2,
+      "abi": 1,
+      "compatibility": "compatible",
+      "engine": "admitted",
+      "turn": "participated",
+      "turn_id": 10,
+      "previous_turn_id": null,
+      "verified": true,
+      "consistent": true,
+      "placement": "npu_participation_cpu_partitions_unknown",
+      "reason": "Completed turn observed NPU participation; CPU partition coverage unknown"
+    }
+  }
+}

@@ -22,7 +22,7 @@ modalities and speculative strategies before offering them.
 - Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
   Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.
-  Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission, `turnId`, and final placement. A request ending before native send reports `turn: none` and `turnId: null`.
+  Read `generationLiteRtLmNpuPlacement(stream)` after the original stream ends. A settled NPU request with no native send can report `turn: none` and `turnId: null`. Use `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission and the latest context turn.
   A rejected overlap retains the active turn and ID. Before downloading a Tensor G6 bundle, call `probeLiteRtLmNpuDispatch()` to check placement ABI, dispatcher delivery, API 36+, and non-`BP2A` firmware.
   The probe reports `hasResolvedSettingsAbi: true` when the runtime supports placement ABI 1 and optional resolved-settings ABI 1 (`v0.20.1-1`+). Read `resolvedSettings` for executor configuration and `npuMetadataMissing` in load adjustments for cached bundles lacking metadata.
   Load the compiled Gemma 4 E2B bundle with `LiteRtLmModelParams(device: ComputeDevice.npu)`.

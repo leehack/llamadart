@@ -485,6 +485,18 @@ void main() {
     },
   );
 
+  test('LiteRT-LM Web generation has no NPU placement', () async {
+    _installFakeEngine(textHistory: true, chunks: [_messageChunk('ok')]);
+    final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+    addTearDown(engine.dispose);
+    await engine.loadModelFromUrl('model.litertlm');
+    final stream = engine.create(const [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+    ]);
+    await stream.drain<void>();
+    expect(api.generationLiteRtLmNpuPlacement(stream), isNull);
+  });
+
   test(
     'full transcript accounting never replaces structured JS messages',
     () async {

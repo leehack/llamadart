@@ -1,5 +1,6 @@
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/chat/chat_message.dart';
@@ -58,6 +59,7 @@ class WebAutoBackend
         BackendDecision,
         BackendGenerationCapabilitiesSupport,
         BackendGenerationUsageReporting,
+        BackendLiteRtLmNpuPlacementReporting,
         BackendGenerationLimitReporting,
         BackendGenerationLimitSupport,
         BackendRuntimeToolCalls,
@@ -785,6 +787,17 @@ class WebAutoBackend
   List<LlamaCompletionChunkToolCall>? runtimeToolCallsOf(
     Stream<List<int>> generation,
   ) => runtimeToolCallReporterOf(_delegate)?.runtimeToolCallsOf(generation);
+
+  @override
+  LiteRtLmNpuPlacementReport? generationNpuPlacementOf(
+    Stream<List<int>> generation,
+  ) {
+    final delegate = _delegate;
+    return delegate is BackendLiteRtLmNpuPlacementReporting
+        ? (delegate as BackendLiteRtLmNpuPlacementReporting)
+              .generationNpuPlacementOf(generation)
+        : null;
+  }
 
   @override
   LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) {

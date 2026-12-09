@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:isolate';
+
 import 'package:llamadart/src/backends/litert_lm/worker_messages.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
@@ -24,6 +26,32 @@ void main() {
         }
       },
     );
+
+    test('generation responses transport optional NPU placement', () async {
+      const placement = LiteRtLmNpuPlacementReport(
+        compatibility: LiteRtLmNpuCompatibility.compatible,
+        engine: LiteRtLmNpuEnginePlacement.admitted,
+        turn: LiteRtLmNpuTurnPlacement.cpuFallback,
+        turnId: 3,
+      );
+
+      final responses = await Isolate.run(
+        () => [
+          LiteRtLmDoneResponse(npuPlacement: placement),
+          LiteRtLmErrorResponse.from(
+            LlamaUnsupportedException('native fallback'),
+            npuPlacement: placement,
+          ),
+        ],
+      );
+      expect(LiteRtLmDoneResponse().npuPlacement, isNull);
+      expect(LiteRtLmErrorResponse('failure').npuPlacement, isNull);
+      final done = responses.first as LiteRtLmDoneResponse;
+      final error = responses.last as LiteRtLmErrorResponse;
+      expect(done.npuPlacement?.turnId, 3);
+      expect(error.npuPlacement?.turn, LiteRtLmNpuTurnPlacement.cpuFallback);
+      expect(error.kind, 'llamaUnsupported');
+    });
 
     test('maps Dart errors into worker error responses', () {
       expect(

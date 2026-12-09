@@ -139,6 +139,9 @@ void main() {
     expect(pair['first_ended_before_second_issued'], false);
     final first = pair['first'] as Map;
     final second = pair['second'] as Map;
+    expect(first['cancel_requested'], true);
+    expect(first['chunks_before_cancel'], 1);
+    expect(second['cancel_requested'], false);
     expect(first['content'], 'long0 ');
     expect(second['content'], startsWith('short0 '));
     expect(
@@ -176,6 +179,7 @@ void main() {
       lessThanOrEqualTo(timeline['first_cancel'] as num),
     );
     expect((pair['first'] as Map)['stream_completed'], true);
+    expect((pair['first'] as Map)['cancel_requested'], true);
   });
 
   test(
