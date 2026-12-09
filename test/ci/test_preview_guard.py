@@ -1,12 +1,16 @@
 """Causal live-state, provider ordering and same-run preview provenance checks."""
 import copy
+from contextlib import chdir, contextmanager, redirect_stdout
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import zipfile
 import unittest
 from unittest.mock import Mock, patch
@@ -137,6 +141,200 @@ class PreviewGuardTest(unittest.TestCase):
         with patch.object(guard.subprocess, 'check_call'), patch.object(
                 guard.subprocess, 'check_output', return_value=b'M\0lib/llamadart.dart\0'):
             preview.mutate('build', api, 'owner/space', 'folder')
+
+    @contextmanager
+    def preview_environment(self, api, *, action='build', with_summary=True):
+        with tempfile.TemporaryDirectory(prefix='p3060-') as temp, chdir(temp):
+            event_path = Path('event.json')
+            event_path.write_text(json.dumps(self.event), encoding='utf-8')
+            summary = Path('summary')
+            provider = SimpleNamespace(HfApi=lambda token: api)
+            with patch.dict(sys.modules, huggingface_hub=provider), patch.dict(
+                    os.environ, GITHUB_EVENT_PATH=str(event_path), PREVIEW_ACTION=action,
+                    HF_CHAT_APP_PREVIEW_NAMESPACE='leehack', HF_TOKEN='hf_secret_value'):
+                if with_summary:
+                    os.environ['GITHUB_STEP_SUMMARY'] = str(summary)
+                else:
+                    os.environ.pop('GITHUB_STEP_SUMMARY', None)
+                yield summary
+
+    @contextmanager
+    def preview_main(self, api, *, action='build', with_summary=True, live_error=None):
+        stdout = StringIO()
+        with (
+                self.preview_environment(api, action=action, with_summary=with_summary) as summary,
+                redirect_stdout(stdout),
+                patch.object(guard.Preview, 'guard', side_effect=live_error),
+                patch.object(guard.Preview, 'artifact', side_effect=Path('preview-artifact').mkdir),
+                patch.object(guard.Preview, 'comment') as comment,
+                patch.object(guard.subprocess, 'check_call') as verify):
+            yield stdout, summary
+            verify.assert_not_called()
+            comment.assert_not_called()
+
+    def assert_sanitized_output(self, output):
+        for forbidden in ('secret-token', 'hf_secret_value', 'signed.example', 'sig=',
+                          'X-Amz-Signature', 'https://'):
+            self.assertNotIn(forbidden, output)
+
+    def assert_rate_limit_output(self, stdout, summary, operation, *, with_summary=True):
+        self.assertIn('::warning title=PR preview skipped (HTTP 429)::', stdout)
+        self.assertIn(operation, stdout)
+        self.assertIn(self.pr['head']['sha'][:7], stdout)
+        self.assert_sanitized_output(stdout)
+        if with_summary:
+            text = summary.read_text(encoding='utf-8')
+            self.assertIn('**PR preview skipped (HTTP 429)**', text)
+            self.assertIn(f'`{operation}`', text)
+            self.assertIn(f"`{self.pr['head']['sha'][:7]}`", text)
+            self.assert_sanitized_output(text)
+        else:
+            self.assertFalse(summary.exists())
+
+    def test_build_rate_limit_exhaustion_skips_neutrally_with_warning_and_summary(self):
+        cases = [('repo_info', True), ('create_repo', True), ('upload_folder', True),
+                 ('create_repo', False)]
+        for operation, with_summary in cases:
+            with self.subTest(operation=operation, with_summary=with_summary):
+                api = Mock()
+                if operation == 'create_repo':
+                    api.repo_info.side_effect = self.http_error(404)
+                else:
+                    api.repo_info.return_value = Mock(sdk='static')
+                getattr(api, operation).side_effect = self.http_error(
+                    429, {'Retry-After': '3600'})
+                with self.preview_main(api, with_summary=with_summary) as (stdout, summary):
+                    guard.main()
+                    self.assert_rate_limit_output(
+                        stdout.getvalue(), summary, operation, with_summary=with_summary)
+                getattr(api, operation).assert_called_once()
+                if operation != 'create_repo':
+                    api.create_repo.assert_not_called()
+                if operation != 'upload_folder':
+                    api.upload_folder.assert_not_called()
+
+    def test_wrapped_upload_rate_limit_is_classified_as_429_and_sanitized(self):
+        preview, _ = self.preview()
+        api = Mock()
+        api.repo_info.return_value = Mock(sdk='static')
+        wrapped = RuntimeError('https://signed.example/upload?X-Amz-Signature=secret')
+        wrapped.__cause__ = self.http_error(429)
+        api.upload_folder.side_effect = wrapped
+        with self.subTest(entry='mutate'):
+            with self.assertRaises(guard.OperationFailed) as caught:
+                self.build(preview, api)
+            error = caught.exception
+            self.assertEqual((error.operation, error.status), ('upload_folder', 429))
+            self.assertIsNone(error.__cause__)
+            self.assertTrue(error.__suppress_context__)
+            self.assert_sanitized_output(str(error))
+        with self.subTest(entry='main'):
+            with self.preview_main(api) as (stdout, summary):
+                guard.main()
+                self.assert_rate_limit_output(stdout.getvalue(), summary, 'upload_folder')
+
+    def test_wrapped_probe_404_fails_closed_without_writes(self):
+        preview, _ = self.preview()
+        api = Mock()
+        wrapped = RuntimeError('provider wrapper')
+        wrapped.__cause__ = self.http_error(404)
+        api.repo_info.side_effect = wrapped
+        with self.assertRaises(guard.OperationFailed) as caught:
+            self.build(preview, api)
+        self.assertEqual((caught.exception.operation, caught.exception.status), ('repo_info', None))
+        api.create_repo.assert_not_called()
+        api.upload_folder.assert_not_called()
+
+    def test_non_429_build_errors_and_cleanup_429_still_fail_closed(self):
+        for status in (401, 403, 404, 500, 503, None):
+            with self.subTest(status=status):
+                api = Mock()
+                api.repo_info.side_effect = self.http_error(404)
+                api.create_repo.side_effect = (
+                    ValueError('secret-token') if status is None else self.http_error(status))
+                with self.preview_main(api) as (stdout, summary):
+                    with self.assertRaises(guard.OperationFailed) as caught:
+                        guard.main()
+                    self.assertEqual(caught.exception.status, status)
+                    self.assertEqual(stdout.getvalue(), '')
+                    self.assertFalse(summary.exists())
+                api.upload_folder.assert_not_called()
+
+        api = Mock()
+        api.repo_info.return_value = Mock(sdk='gradio')
+        with self.preview_main(api) as (stdout, summary):
+            with self.assertRaises(guard.OperationFailed):
+                guard.main()
+            self.assertEqual(stdout.getvalue(), '')
+            self.assertFalse(summary.exists())
+        api.create_repo.assert_not_called()
+        api.upload_folder.assert_not_called()
+
+        api = Mock()
+        api.delete_repo.side_effect = self.http_error(429)
+        with self.preview_main(api, action='cleanup') as (stdout, summary):
+            with self.assertRaises(RuntimeError):
+                guard.main()
+            self.assertEqual(stdout.getvalue(), '')
+            self.assertFalse(summary.exists())
+        api.delete_repo.assert_called_once()
+
+    def test_superseded_during_rate_limit_retry_does_not_report_skip(self):
+        api = Mock()
+        api.repo_info.side_effect = self.http_error(404)
+        api.create_repo.side_effect = self.http_error(429, {'Retry-After': '0'})
+        with self.preview_main(
+                api, live_error=[None, None, guard.Superseded()]) as (stdout, summary):
+            with self.assertRaises(guard.Superseded):
+                guard.main()
+            self.assertEqual(stdout.getvalue(), '')
+            self.assertFalse(summary.exists())
+        api.create_repo.assert_called_once()
+        api.upload_folder.assert_not_called()
+
+    def test_cli_exits_zero_on_build_429_and_nonzero_on_build_403(self):
+        metadata = dict(id=11, name='chat-app-preview-7-1', expired=False,
+                        digest='sha256:' + 'd'*64, workflow_run=dict(
+                            id=22, head_sha=self.pr['head']['sha'], repository_id=33,
+                            head_repository_id=33))
+        responses = {
+            'api': json.dumps(self.pr).encode(),
+            'diff': b'M\0lib/llamadart.dart\0',
+            'rev-parse': 'c'*40,
+            'show': '3.47.1',
+        }
+
+        def check_output(args, **kwargs):
+            if args[1] == 'api' and args[-1].endswith('/artifacts/11'):
+                return json.dumps(metadata).encode()
+            return responses[args[1]]
+
+        for status in (429, 403):
+            with self.subTest(status=status):
+                api = Mock()
+                api.repo_info.side_effect = self.http_error(404)
+                api.create_repo.side_effect = self.http_error(status, {'Retry-After': '3600'})
+                stdout = StringIO()
+                with (
+                        self.preview_environment(api) as summary,
+                        redirect_stdout(stdout),
+                        patch.dict(os.environ, ARTIFACT_ID='11', ARTIFACT_DIGEST='d'*64,
+                                   GITHUB_RUN_ID='22', GITHUB_REPOSITORY_ID='33'),
+                        patch.object(subprocess, 'check_output', side_effect=check_output),
+                        patch.object(subprocess, 'check_call'),
+                        patch('web_deployment.extract_artifact',
+                              side_effect=lambda *args: Path('preview-artifact').mkdir()),
+                        patch('web_deployment.verify_build')):
+                    if status == 429:
+                        runpy.run_path(guard.__file__, run_name='__main__')
+                        self.assert_rate_limit_output(stdout.getvalue(), summary, 'create_repo')
+                    else:
+                        with self.assertRaises(SystemExit) as caught:
+                            runpy.run_path(guard.__file__, run_name='__main__')
+                        self.assertEqual(caught.exception.code, 'Preview operation create_repo '
+                                         'failed (HTTP 403); no further writes attempted.')
+                        self.assertEqual(stdout.getvalue(), '')
+                        self.assertFalse(summary.exists())
 
     def test_create_then_upload_each_recheck_live_state(self):
         preview, read = self.preview()

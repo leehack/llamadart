@@ -662,11 +662,16 @@ external cross-provider atomicity are outside this contract. Arrival at the
 queue can differ from dispatch order, so every create, upload, retry, delete
 and comment checks the live PR head/state and eligibility. A delayed close
 requires the original close timestamp, protecting reopen/reclose sequences.
-API failures fail closed. Artifacts are bound to the same run, PR,
-repository, head, archive digest, Git tree and build stamp. A provider-only
-job rerun can reuse a verified artifact from an earlier positive-numbered build
-attempt of that run while the head remains eligible. It never accepts an
-artifact from another run. The production main-only verifier stays separate.
+An exhausted Hugging Face HTTP 429 retry budget during a preview build skips the
+deployment with a sanitized workflow warning and step summary. The job stops
+further writes and exits successfully without verifying the deployment or
+updating the PR comment. GitHub API errors, other Hugging Face errors, existing
+non-static Spaces, and cleanup failures fail closed. Artifacts are bound to
+the same run, PR, repository, head, archive digest, Git tree and build stamp.
+A provider-only job rerun can reuse a verified artifact from an earlier
+positive-numbered build attempt of that run while the head remains eligible.
+It never accepts an artifact from another run. The production main-only verifier
+stays separate.
 A PR changing the trusted helper requires that helper to land before its new
 preview workflow can run against the base.
 
