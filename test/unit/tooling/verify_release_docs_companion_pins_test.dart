@@ -584,25 +584,33 @@ void main() {
           );
         }
 
-        const lockIdentity =
-            '      path: "../.."\n'
-            '      relative: true\n'
-            '    source: path\n'
-            '    version: ';
-        for (final releasePrep in [false, true]) {
-          final fresh = runCli(releasePrep: releasePrep);
-          expect(fresh.exitCode, 0, reason: fresh.stderr.toString());
-          final stale = runWithReplacement(
-            path,
-            '$lockIdentity"$coreVersion"',
-            '$lockIdentity"0.23.0"',
-            releasePrep: releasePrep,
-          );
-          expect(stale.exitCode, 1, reason: stale.stderr.toString());
-          expect(
-            stale.stderr,
-            allOf(contains(path), contains('llamadart'), contains('0.23.0')),
-          );
+        final lock = File('${cliRoot.path}/$path');
+        final originalLock = lock.readAsStringSync();
+        addTearDown(() => lock.writeAsStringSync(originalLock));
+        final lfLock = originalLock.replaceAll('\r\n', '\n');
+        for (final lineEnding in ['\n', '\r\n']) {
+          lock.writeAsStringSync(lfLock.replaceAll('\n', lineEnding));
+          final lockIdentity = [
+            '      path: "../.."',
+            '      relative: true',
+            '    source: path',
+            '    version: ',
+          ].join(lineEnding);
+          for (final releasePrep in [false, true]) {
+            final fresh = runCli(releasePrep: releasePrep);
+            expect(fresh.exitCode, 0, reason: fresh.stderr.toString());
+            final stale = runWithReplacement(
+              path,
+              '$lockIdentity"$coreVersion"',
+              '$lockIdentity"0.23.0"',
+              releasePrep: releasePrep,
+            );
+            expect(stale.exitCode, 1, reason: stale.stderr.toString());
+            expect(
+              stale.stderr,
+              allOf(contains(path), contains('llamadart'), contains('0.23.0')),
+            );
+          }
         }
       });
 

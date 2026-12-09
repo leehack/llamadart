@@ -168,18 +168,28 @@ void main() {
         'non-relative entry',
         'packages:\n${_pathEntry('llamadart', '../..', '0.26.0').replaceFirst('relative: true', 'relative: false')}',
       ),
-      (
-        'path escaping the repository',
-        'packages:\n${_pathEntry('llamadart', '../../../outside', '0.26.0')}',
-      ),
-      (
-        'absolute path',
-        'packages:\n${_pathEntry('llamadart', '/outside', '0.26.0')}',
-      ),
     ]) {
       test('rejects $label', () {
         if (contents != null) write(_studioLock, contents);
         expect(check(), [contains(_studioLock)]);
+      });
+    }
+
+    for (final (label, path) in [
+      ('path escaping the repository', '../../../outside'),
+      ('absolute path', '/outside'),
+    ]) {
+      test('rejects $label', () {
+        write(
+          _studioLock,
+          'packages:\n${_pathEntry('llamadart', path, '0.26.0')}',
+        );
+        expect(check(), [
+          allOf(
+            contains(_studioLock),
+            contains('must stay inside the repository'),
+          ),
+        ]);
       });
     }
 
