@@ -91,16 +91,35 @@ Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
   var bytes = 0;
   for (final tensor in header.tensors.where(_isFp8)) {
     final elements = tensor.shape.fold(1, (count, size) => count * size);
-    // Standalone encoders can store block names without a component prefix.
-    final name = '.${tensor.name}';
+    final name = _normalizeFp8LookupTableName(tensor.name);
     // T5 uses its shared table and ignores the encoder token-weight duplicate.
     final isLookupTable =
         !name.endsWith('.encoder.embed_tokens.weight') &&
-        _fp8LookupTableSuffixes.any(name.endsWith);
+        fp8LookupTableSuffixes.any(name.endsWith);
     bytes += elements * (isLookupTable ? 3 : 1);
   }
   return bytes;
 }
+
+String _normalizeFp8LookupTableName(String tensorName) {
+  // Standalone encoders can store block names without a component prefix.
+  var name = '.$tensorName';
+  for (final (from, to) in _fp8LookupTableRenames) {
+    final index = name.indexOf(from);
+    if (index != -1) {
+      name = name.replaceRange(index, index + from.length, to);
+    }
+  }
+  return name;
+}
+
+// Native name_conversion.cpp renames these before choosing parameter dtypes.
+const _fp8LookupTableRenames = <(String, String)>[
+  ('.token_embd.', '.model.embed_tokens.'),
+  ('.model.language_model.word_embeddings.', '.model.embed_tokens.'),
+  ('.attn_rel_b.', '.layer.0.SelfAttention.relative_attention_bias.'),
+  ('.v.position_embd.weight', '.pos_embed.weight'),
+];
 
 bool _isFp8(ImageModelTensor tensor) =>
     tensor.dtype == 'F8_E4M3' ||
@@ -108,8 +127,10 @@ bool _isFp8(ImageModelTensor tensor) =>
     tensor.ggufType == 43 ||
     tensor.ggufType == 44;
 
-// Keep in sync with stable-diffusion-native's fp8_metal_f16_load.patch.
-const _fp8LookupTableSuffixes = [
+/// Lookup-table suffixes from stable-diffusion-native's
+/// `patches/fp8_metal_f16_load.patch`, verified by
+/// `tool/testing/check_native_release_digests.dart`.
+const List<String> fp8LookupTableSuffixes = [
   '.token_embedding.weight',
   '.shared.weight',
   '.embed_tokens.weight',
