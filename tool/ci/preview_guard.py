@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from hf_space_deploy import Budget, status_of, with_retry
+from hf_space_deploy import Budget, reported_status, status_of, with_retry
 from select_jobs import inventory
 from web_deployment import extract_artifact, preview_action, verify_build
 
@@ -86,7 +86,8 @@ def run_operation(operation, call, budget, before=None):
     except Exception as error:
         if not in_provider_call:
             raise
-        status = status_of(error)
+        # Only a direct 404 can authorize creating a Space.
+        status = 429 if reported_status(error) == 429 else status_of(error)
         raise OperationFailed(operation, status if isinstance(status, int) else None) from None
 
 
@@ -191,6 +192,18 @@ class Preview:
                        text=True, stdout=subprocess.DEVNULL, check=True)
 
 
+def report_rate_limited(error, sha):
+    print(f'::warning title=PR preview skipped (HTTP 429)::Preview operation {error.operation} '
+          f'hit the Hugging Face rate limit after the retry budget for {sha[:7]}.')
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        with open(summary_path, 'a', encoding='utf-8') as summary:
+            summary.write(
+                f'**PR preview skipped (HTTP 429)**: Preview operation `{error.operation}` '
+                f'hit the Hugging Face rate limit after the retry budget for `{sha[:7]}`. '
+                'No further writes attempted. Rerun this workflow later if you need a preview.\n')
+
+
 def main():
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
     preview = Preview(event)
@@ -213,7 +226,13 @@ def main():
             'custom_headers:\n  cross-origin-embedder-policy: require-corp\n'
             '  cross-origin-opener-policy: same-origin\n  cross-origin-resource-policy: cross-origin\n---\n')
     from huggingface_hub import HfApi
-    preview.mutate(action, HfApi(token=os.environ['HF_TOKEN']), space, folder)
+    try:
+        preview.mutate(action, HfApi(token=os.environ['HF_TOKEN']), space, folder)
+    except OperationFailed as error:
+        if action != 'build' or error.status != 429:
+            raise
+        report_rate_limited(error, preview.sha)
+        return
     if action == 'build':
         preview.guard(action)
         subprocess.check_call(['bash', 'scripts/verify_chat_app_web_deployment.sh', app, preview.sha])
