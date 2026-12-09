@@ -123,9 +123,11 @@ Future<void> printBrowserSetupReport() async {
   URL. For streamed GGUF loads, pass
   `ModelLoadOptions(cancelToken: token)` to `LlamaEngine.load` or `setModel`.
   The cancelled load throws `LlamaStateException` and the engine can be
-  reused after it settles. Disposal also aborts staging. Opt-in WasmFS loads
-  stop at once with bridge assets v0.1.99+; older assets log a warning and
-  finish the transfer first. LiteRT-LM Web
+  reused after it settles. Disposal also aborts staging. Opt-in WasmFS transfers
+  can be interrupted by a bridge-owned worker with matching bridge assets
+  v0.1.99+. Older assets log a warning and finish the transfer first. An
+  application-owned worker cannot interrupt a transfer in flight because
+  llamadart does not forward the bridge's cancel handle. LiteRT-LM Web
   rejects cancel tokens. Native download options (bearer tokens or headers,
   `sha256`, `cacheDirectory`, `resume: false`, or a cache policy other than
   `preferCached`) throw `LlamaUnsupportedException`. `onProgress`

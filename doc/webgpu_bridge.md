@@ -305,9 +305,10 @@ physical playback, intelligibility or speaker-reference fidelity.
   that an aborted `signal` stops a fetch-backed WasmFS transfer at once, with
   runtime notes `model_fetch_backend_cancel_armed`, `_cancel_unavailable` and
   `_cancelled`. A multimodal tokenizer or encoder error no longer retires the
-  core, a rejected GGUF header closes its file, projector replacement keeps
-  the model, and the model cache reports `bypassed` and repairs incomplete
-  WebKit part stores. The image core decodes the full VAE correctly, but
+  core, a rejected GGUF header closes its file, a replacement that fails
+  before native loading keeps the active projector, and the model cache
+  reports `bypassed` and repairs incomplete WebKit part stores. The image core
+  decodes the full VAE correctly, but
   llamadart still refuses it
   ([#969](https://github.com/leehack/llamadart/issues/969)) until the bridge
   publishes a probe
