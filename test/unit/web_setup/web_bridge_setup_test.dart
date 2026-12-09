@@ -952,6 +952,34 @@ void main() {
   });
 
   group('patchWebBridgeIndexHtml', () {
+    for (final (kind, prefix, anchor) in [
+      (
+        'Flutter bootstrap',
+        '<!doctype html><html><head><title>App</title></head><body>'
+            '<script data-src="flutter_bootstrap.js"></script>',
+        '<script src=flutter_bootstrap.js async></script></body></html>',
+      ),
+      (
+        'closing head',
+        '<!doctype html><html><head><meta content="</head>"><title>App</title>',
+        '</head><body></body></html>',
+      ),
+    ]) {
+      test('inserts before the $kind in single-line HTML', () {
+        final String patched = patchWebBridgeIndexHtml(
+          '$prefix$anchor',
+          release.pin,
+        );
+
+        expect(
+          patched,
+          startsWith('$prefix\n<!-- llamadart:web_setup:begin -->'),
+        );
+        expect(patched, endsWith('<!-- llamadart:web_setup:end -->\n$anchor'));
+        expect(patchWebBridgeIndexHtml(patched, release.pin), patched);
+      });
+    }
+
     test('replaces the block of an earlier release in place', () {
       final String older = patchWebBridgeIndexHtml(
         _flutterIndexHtml,

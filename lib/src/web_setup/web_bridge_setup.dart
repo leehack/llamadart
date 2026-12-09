@@ -58,11 +58,11 @@ final RegExp _sha256Hex = RegExp(r'^[0-9a-f]{64}$');
 final RegExp _stableBridgeTag = RegExp(
   r'^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$',
 );
-final RegExp _flutterBootstrapScript = RegExp(
-  r'''^([ \t]*)<script\b[^>]*\bsrc=["'](?:\./)?flutter_bootstrap\.js["']''',
-  multiLine: true,
+final RegExp _tagOpen = RegExp(r'</?[a-zA-Z][^\s/>]*|<![a-zA-Z]');
+final RegExp _htmlIndent = RegExp(r'^[ \t]*');
+final RegExp _tagAttribute = RegExp(
+  r'''\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?''',
 );
-final RegExp _headClose = RegExp(r'^([ \t]*)</head>', multiLine: true);
 final RegExp _rawTextOpen = RegExp(
   r'<(script|style)(?=[\s/>])',
   caseSensitive: false,
@@ -390,7 +390,7 @@ String patchWebBridgeIndexHtml(
         ? _byteOrderMark
         : '';
     final String prefix = html.substring(lineStart + bom.length, begin);
-    final String indent = RegExp(r'^[ \t]*').stringMatch(prefix)!;
+    final String indent = _htmlIndent.stringMatch(prefix)!;
     // Markup before the marker on its line stays once, on its own line.
     final String kept = prefix == indent ? '' : '${prefix.trimRight()}$newline';
     return bom +
@@ -401,9 +401,9 @@ String patchWebBridgeIndexHtml(
   }
 
   final _Markup markup = _scanMarkup(html);
-  final RegExpMatch? anchor =
-      _firstOutside(_flutterBootstrapScript, html, markup) ??
-      _firstOutside(_headClose, html, markup);
+  final int? anchor =
+      markup.scripts.where(_isFlutterBootstrap).firstOrNull?.tagStart ??
+      markup.headClose;
   if (anchor == null) {
     throw WebSetupException(
       'index.html has no <script src="flutter_bootstrap.js"> tag and no '
@@ -411,45 +411,48 @@ String patchWebBridgeIndexHtml(
       'rerun with --no-index-html and load the bridge yourself.',
     );
   }
-  final String indent = anchor.group(1)!;
-  return html.substring(0, anchor.start) +
+  final int lineStart = html.lastIndexOf('\n', anchor) + 1;
+  final int contentStart = lineStart == 0 && html.startsWith(_byteOrderMark)
+      ? _byteOrderMark.length
+      : lineStart;
+  final String prefix = html.substring(contentStart, anchor);
+  final String indent = _htmlIndent.stringMatch(prefix)!;
+  final bool inline = prefix != indent;
+  final String before = inline
+      ? html.substring(0, anchor) + newline
+      : html.substring(0, contentStart);
+  return before +
       _indentedSnippet(pin, indent, newline, includeImage) +
       newline +
-      html.substring(anchor.start);
+      html.substring(inline ? anchor : contentStart);
 }
-
-RegExpMatch? _firstOutside(RegExp pattern, String html, _Markup markup) {
-  for (final RegExpMatch match in pattern.allMatches(html)) {
-    if (!markup.isHidden(match.end - 1)) return match;
-  }
-  return null;
-}
-
-typedef _Range = ({int start, int end});
 
 /// A `<script>` element outside any comment.
 typedef _Script = ({int tagStart, String openTag, int bodyStart, String body});
 
+bool _isFlutterBootstrap(_Script script) {
+  for (final RegExpMatch attr in _tagAttribute.allMatches(script.openTag)) {
+    if (attr.group(1)!.toLowerCase() != 'src') continue;
+    final String? src = attr.group(2) ?? attr.group(3) ?? attr.group(4);
+    return src == 'flutter_bootstrap.js' || src == './flutter_bootstrap.js';
+  }
+  return false;
+}
+
 /// The parts of a page that decide where the bootstrap may go and whether a
 /// loader is already there.
 final class _Markup {
-  _Markup(this.hidden, this.scripts);
+  _Markup(this.headClose, this.scripts);
 
-  /// Closed comments and the bodies of `<script>` and `<style>`.
-  final List<_Range> hidden;
-
-  /// Scripts outside comments.
+  final int? headClose;
   final List<_Script> scripts;
-
-  bool isHidden(int at) =>
-      hidden.any((_Range r) => at >= r.start && at < r.end);
 }
 
 /// Splits [html] into comments and raw-text elements. `<!--` inside a
 /// `<script>` or `<style>` is text, and a comment that never closes is not
 /// treated as one, so it cannot hide the rest of the page.
 _Markup _scanMarkup(String html) {
-  final hidden = <_Range>[];
+  int? headClose;
   final scripts = <_Script>[];
   var at = 0;
   while (true) {
@@ -457,17 +460,14 @@ _Markup _scanMarkup(String html) {
     if (lt < 0) break;
     if (html.startsWith('<!--', lt)) {
       final int close = html.indexOf('-->', lt + 4);
-      if (close < 0) {
-        at = lt + 4;
-      } else {
-        hidden.add((start: lt, end: close + 3));
-        at = close + 3;
-      }
+      at = close < 0 ? lt + 4 : close + 3;
       continue;
     }
     final Match? open = _rawTextOpen.matchAsPrefix(html, lt);
     if (open == null) {
-      at = lt + 1;
+      final Match? tag = _tagOpen.matchAsPrefix(html, lt);
+      if (tag?.group(0)?.toLowerCase() == '</head') headClose ??= lt;
+      at = tag == null ? lt + 1 : _openTagEnd(html, tag.end);
       continue;
     }
     final int bodyStart = _openTagEnd(html, open.end);
@@ -477,7 +477,6 @@ _Markup _scanMarkup(String html) {
       caseSensitive: false,
     ).allMatches(html, bodyStart).firstOrNull;
     final int bodyEnd = close?.start ?? html.length;
-    hidden.add((start: bodyStart, end: bodyEnd));
     if (name.toLowerCase() == 'script') {
       scripts.add((
         tagStart: lt,
@@ -488,7 +487,7 @@ _Markup _scanMarkup(String html) {
     }
     at = bodyEnd;
   }
-  return _Markup(hidden, scripts);
+  return _Markup(headClose, scripts);
 }
 
 int _openTagEnd(String html, int from) {
