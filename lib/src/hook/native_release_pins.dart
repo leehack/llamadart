@@ -234,7 +234,8 @@ const stableDiffusionCompatibleAppleCompanionTags = <String, String>{};
 
 /// Checksums of the exact published XCFrameworks accepted by the SD hook.
 const stableDiffusionAppleCompanionChecksums = <String, String>{
-  'v0.4.0-3': 'a36113dd4faaf6db7b6f3db2ca11a971f48654eac8690eaa98522f4507d8d802',
+  'v0.4.0-3':
+      'a36113dd4faaf6db7b6f3db2ca11a971f48654eac8690eaa98522f4507d8d802',
 };
 
 /// stable_diffusion cache directory version derived from
