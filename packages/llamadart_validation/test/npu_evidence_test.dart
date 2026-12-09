@@ -722,7 +722,7 @@ void main() {
           as Map<String, dynamic>;
   final target = data['npu_target'] as Map;
   final usesPlacement = id == 'npu-tensor-g6';
-  final runtimeTag = usesPlacement ? '0.20.1-4' : '0.17.0-3';
+  final runtimeTag = usesPlacement ? '0.20.1-5' : '0.17.0-3';
   final manifest = <String, dynamic>{
     'schema_version': 1,
     'profile': data,

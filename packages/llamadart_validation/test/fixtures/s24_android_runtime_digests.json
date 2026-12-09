@@ -166,5 +166,15 @@
       "libLiteRtLm.so": "ae7b31edc8efb0512f80262ca4c9d105e66366e68faa7c00db89e3839190e467",
       "libwebgpu_dawn.so": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3"
     }
+  },
+  "v0.20.1-5": {
+    "owner_commit": "b8069033c466d7f4533c6106f6396f7895c03111",
+    "manifest_sha256": "5ee832afcb1c484d3ace67b92477048b7cd69c81ca64b73e74a8a0b9f830c18b",
+    "archive_sha256": "75c10423638c7e52806ce31e338ebbaf9752e8c8c8eea5620491dd9d3ea94d20",
+    "libraries": {
+      "libGemmaModelConstraintProvider.so": "c7c7188b831ae75fcc7ec6fe613118365b311995805423a4ca265372f07f4783",
+      "libLiteRtLm.so": "b1faaa54f93bb6230aabf622870189fec1dee6c940b10342e36c4a3f3cd601ff",
+      "libwebgpu_dawn.so": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3"
+    }
   }
 }
