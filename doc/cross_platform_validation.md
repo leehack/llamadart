@@ -3452,6 +3452,16 @@ manifest; the exported report carries the manifest and every case record.
 Safari, Firefox, LiteRT-LM WebGPU, Web tool-result audio and other models
 require separate qualification.
 
+## Catalog 29: LiteRT-LM NPU restart placement
+
+Catalog 29 keeps the catalog 28 case inventory and fixtures. For LiteRT-LM NPU
+journals with placement ABI 1 and schema-2 placement records, the importer
+also checks placement for both `C08.cancel.restart` requests. Each needs its own
+fresh, advancing turn ID. The first needs consistent terminal placement,
+including a requested abort. The uncancelled restart must show NPU
+participation. Catalogs 28 and earlier retain their existing placement grades.
+`C08.overlap` remains outside placement grading.
+
 ## Speech and image capability packs
 
 The speech and image packs have their own catalogs (`speech_catalog.dart` and

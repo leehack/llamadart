@@ -493,6 +493,15 @@ void main() {
     expect(grade()['verified'], isFalse);
   });
 
+  test('catalog 29 retains the Tensor G6 case inventory and fixtures', () {
+    final (manifest, _) = _placementFixture('npu-tensor-g6');
+    final profile = ValidationProfile.fromJson(
+      manifest['profile'] as Map<String, dynamic>,
+    );
+    expect(validationCatalogVersion, 29);
+    expect(profile.catalog, {...profile.catalogForVersion(28), 'version': 29});
+  });
+
   test('schema v2 requires fresh placement for cancellation and restart', () {
     final (manifest, cases) = _placementFixture('npu-tensor-g6');
     manifest['schema_version'] = 2;
@@ -588,14 +597,27 @@ void main() {
     final restartIndex = cases.indexOf(restart);
     cases.removeAt(restartIndex);
     expect(grade()['verified'], isFalse, reason: 'missing restart case');
-    manifest['catalog'] = {'version': 6};
-    expect(
-      grade()['verified'],
-      isTrue,
-      reason: 'restart was added in catalog 7',
-    );
-    manifest['catalog'] = {'version': validationCatalogVersion};
-    cases.insert(restartIndex, restart);
+    manifest['catalog'] = {'version': 28};
+    final previousGrade = grade();
+
+    // Placement fields from the catalog-28 Tensor G6 DDP journal for #3050.
+    final historicalRestart =
+        jsonDecode(
+              File(
+                'test/fixtures/npu_tensor_g6_catalog_28_restart.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    cases.insert(restartIndex, historicalRestart);
+    final historicalGrade = grade();
+    expect(historicalGrade['verified'], isTrue);
+    expect(historicalGrade['proven_generations'], 15);
+    expect(historicalGrade, previousGrade);
+
+    manifest['catalog'] = {'version': 29};
+    expect(grade()['verified'], isFalse, reason: 'duplicate restart turn IDs');
+    cases[restartIndex] = restart;
+    expect(grade()['verified'], isTrue);
     expect(grade()['proven_generations'], 16);
 
     early['npu_placement'] = placement('none', previous! + 1, previous);

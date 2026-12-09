@@ -3180,9 +3180,9 @@ void main() {
     expect(backend.generationNpuPlacementOf(Stream<List<int>>.empty()), isNull);
   });
 
-  test(
-    'a subscription cancelled before settlement keeps no placement',
-    () async {
+  for (final settledError in [false, true]) {
+    test('a subscription cancelled before settlement keeps no placement '
+        '(error: $settledError)', () async {
       final service = _CounterRunService();
       final backend = LiteRtLmBackend(
         initialSendPort: await _startWorkerInCurrentIsolate(service),
@@ -3201,12 +3201,16 @@ void main() {
       final recovery = _CollectedGeneration(
         backend.generate(1, 'next', params),
       );
+      service.failAfterFinish = settledError;
       run.finish();
-      (await service.started(1)).finish();
+      final recoveryRun = await service.started(1);
+      service.failAfterFinish = false;
+      recoveryRun.finish();
       await recovery.done;
+      expect(recovery.error, isNull);
       expect(backend.generationNpuPlacementOf(stream), isNull);
-    },
-  );
+    });
+  }
 
   test(
     'the backend records placement from a settled generation error',

@@ -881,45 +881,59 @@ void main() {
       );
     }
 
-    for (final unsettled in [false, true]) {
-      test(
-        'reports NPU errors only after settlement (unsettled: $unsettled)',
-        () async {
-          final handshake = ReceivePort();
-          final isolate = await Isolate.spawn(_startNpuFailureWorker, (
-            port: handshake.sendPort,
-            unsettled: unsettled,
-          ));
-          addTearDown(() {
-            handshake.close();
-            isolate.kill(priority: Isolate.immediate);
-          });
-          final worker = await handshake.first as SendPort;
-          final responses = await _collectGenerationResponses(
-            worker,
-            (port) => LiteRtLmGenerateRequest(
-              1,
-              'hello',
-              const GenerationParams(),
-              port,
-            ),
-          );
-          final response = responses.single as LiteRtLmErrorResponse;
-          expect(
-            response.nativeSettlement,
-            unsettled
-                ? LiteRtLmNativeSettlement.quarantined
-                : LiteRtLmNativeSettlement.settled,
-          );
-          final placement = response.npuPlacement;
-          if (unsettled) {
-            expect(placement, isNull);
-          } else {
-            expect(placement?.turn, LiteRtLmNpuTurnPlacement.cpuFallback);
-            expect(placement?.turnId, 7);
-          }
-        },
-      );
+    for (final (chat, unsettled) in [
+      (false, false),
+      (false, true),
+      (true, false),
+    ]) {
+      test('reports NPU errors only after settlement '
+          '(chat: $chat, unsettled: $unsettled)', () async {
+        final handshake = ReceivePort();
+        final isolate = await Isolate.spawn(_startNpuFailureWorker, (
+          port: handshake.sendPort,
+          unsettled: unsettled,
+        ));
+        addTearDown(() {
+          handshake.close();
+          isolate.kill(priority: Isolate.immediate);
+        });
+        final worker = await handshake.first as SendPort;
+        final responses = await _collectGenerationResponses(
+          worker,
+          (port) => chat
+              ? LiteRtLmGenerateChatRequest(
+                  1,
+                  const [
+                    LlamaChatMessage.fromText(
+                      role: LlamaChatRole.user,
+                      text: 'hello',
+                    ),
+                  ],
+                  const GenerationParams(),
+                  port,
+                )
+              : LiteRtLmGenerateRequest(
+                  1,
+                  'hello',
+                  const GenerationParams(),
+                  port,
+                ),
+        );
+        final response = responses.single as LiteRtLmErrorResponse;
+        expect(
+          response.nativeSettlement,
+          unsettled
+              ? LiteRtLmNativeSettlement.quarantined
+              : LiteRtLmNativeSettlement.settled,
+        );
+        final placement = response.npuPlacement;
+        if (unsettled) {
+          expect(placement, isNull);
+        } else {
+          expect(placement?.turn, LiteRtLmNpuTurnPlacement.cpuFallback);
+          expect(placement?.turnId, 7);
+        }
+      });
     }
 
     test('batches and flushes generation token responses', () async {
@@ -1494,6 +1508,19 @@ class _NpuFailureService extends _ThrowingGenerationLiteRtLmService {
 
   @override
   LiteRtLmNativeSettlement nativeSettlement;
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<Map<String, dynamic>>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) => generate(contextHandle, messages.last.content, params);
 
   @override
   void quarantineNativeResources() {

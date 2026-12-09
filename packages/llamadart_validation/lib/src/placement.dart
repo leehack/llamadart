@@ -945,7 +945,7 @@ Map<String, dynamic> _inspectNpu(
       'C06.history.no_system',
       'C06.history.combined',
       'C08.cancel',
-      if (usesPlacement && usesTurnIds && version is int && version >= 7)
+      if (usesPlacement && usesTurnIds && version is int && version >= 29)
         'C08.cancel.restart',
       'C09.reload',
       'C10.limit',
