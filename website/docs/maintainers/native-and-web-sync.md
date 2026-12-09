@@ -280,6 +280,18 @@ Run it locally with
 `dart run tool/testing/check_native_release_digests.dart`; set `GH_TOKEN` if
 the unauthenticated GitHub API rate limit is exhausted. Use `--openvino-archive`
 to check a local copy of the pinned archive.
+
+The verifier also compares the FP8 lookup-table suffix set in the
+`for (const char* suffix : { ... })` initializer of
+`patches/fp8_metal_f16_load.patch` at `stableDiffusionReleaseTag` in
+`leehack/stable-diffusion-native` with `fp8LookupTableSuffixes` in
+`lib/src/core/image/image_model_metal_preflight.dart`. The check fails closed
+if a pin bump renames or removes the patch, rewrites the initializer so the
+verifier cannot parse it, or changes the suffix set. Update the Dart list or
+the verifier as appropriate in the same PR. Pass
+`--stable-diffusion-fp8-patch <path>` to verify a local copy of the patch without
+fetching it.
+
 Re-syncing the exact current tag remains idempotent for recovery and validation;
 the owning native release workflow is responsible for rejecting publication
 collisions.
