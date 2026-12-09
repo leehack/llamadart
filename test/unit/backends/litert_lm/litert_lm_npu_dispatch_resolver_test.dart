@@ -48,10 +48,6 @@ void main() {
   test('keeps the optional capability when dispatch is refused', () {
     final reports = [
       resolver(
-        abiError: 'runtime has no placement ABI',
-        hasResolvedSettingsAbi: true,
-      ).resolve(),
-      resolver(
         loadedPath: '$apk!/lib/arm64-v8a/libLiteRtLm.so',
         hasResolvedSettingsAbi: true,
       ).resolve(),
@@ -67,7 +63,6 @@ void main() {
       ).resolve(),
     ];
     expect(reports.map((report) => report.status), [
-      LiteRtLmNpuDispatchStatus.runtimeUnsupported,
       LiteRtLmNpuDispatchStatus.extractionDisabled,
       LiteRtLmNpuDispatchStatus.unresolvableDirectory,
       LiteRtLmNpuDispatchStatus.missingDispatcher,

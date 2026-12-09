@@ -170,8 +170,8 @@ every native ABI except Android arm64.
 
 Optional resolved-settings ABI 1 ships in litert-lm-native `v0.20.1-1` and
 newer. The model-free probe reports `hasResolvedSettingsAbi` as `true` when the
-loaded runtime supports it, `false` if the exports or layout differ, and
-`null` if it could not inspect the runtime. A runtime with placement ABI 1 can
+loaded runtime supports both ABI versions, `false` if either ABI is refused,
+and `null` if it could not inspect the runtime. A runtime with placement ABI 1 can
 still load an NPU model without this diagnostic. It logs one upgrade warning
 per engine initialization and leaves `resolvedSettings` null.
 

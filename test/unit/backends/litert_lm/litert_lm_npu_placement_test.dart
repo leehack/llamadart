@@ -132,6 +132,11 @@ void main() {
     for (final (name, source, defines) in [
       ('v1', 'npu_placement', <String>[]),
       ('settings_v1', 'npu_placement', ['NPU_RESOLVED_SETTINGS_ABI=1']),
+      (
+        'settings_with_placement_skew',
+        'npu_placement',
+        ['NPU_ABI=2', 'NPU_RESOLVED_SETTINGS_ABI=1'],
+      ),
       ('settings_abi_skew', 'npu_placement', ['NPU_RESOLVED_SETTINGS_ABI=2']),
       for (final (name, define) in [
         ('size_skew', 'NPU_RESOLVED_SETTINGS_SIZE=28'),
@@ -587,6 +592,22 @@ void main() {
     canReadFile: (_) => true,
     readAndroidProperty: (_) => null,
   ).resolve(dispatchLibDir: '/dispatch', library: native);
+
+  test('dispatch probe refuses resolved settings with placement ABI skew', () {
+    native = DynamicLibrary.open(libraries['settings_with_placement_skew']!);
+    addTearDown(native.close);
+    expect(
+      native.lookupFunction<Int32 Function(), int Function()>(
+        'litert_lm_native_npu_resolved_settings_abi_version',
+      )(),
+      1,
+    );
+    final probe = probeSettings();
+    expect(probe.status, LiteRtLmNpuDispatchStatus.runtimeUnsupported);
+    expect(probe.unsupportedReason, contains('reports NPU placement ABI 2'));
+    expect(probe.hasPlacementAbi, isFalse);
+    expect(probe.hasResolvedSettingsAbi, isFalse);
+  });
 
   for (final (fixture, reason) in [
     ('v1', 'missing litert_lm_native_npu_resolved_settings_abi_version'),

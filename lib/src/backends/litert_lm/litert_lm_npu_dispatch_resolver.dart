@@ -332,6 +332,7 @@ LiteRtLmNpuRuntimeInspection _inspectRuntime({
       abiError: abiError,
       libraryLoaded: true,
       hasResolvedSettingsAbi:
+          abiError == null &&
           liteRtLmNpuResolvedSettingsAbiUnsupported(runtime) == null,
     );
   } finally {
