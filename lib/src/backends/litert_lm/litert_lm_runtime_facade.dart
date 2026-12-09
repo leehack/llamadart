@@ -74,6 +74,8 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
         client._runtime.resolveDefaultVisualTokenBudget(preferred),
     probeTextLora: () => client._runtime.textLoraUnsupportedReason,
     readLastTurnUsage: () => client._runtime.lastTurnUsage,
+    readNpuResolvedSettingsAbiUnsupportedReason: () =>
+        client._selected?.reportedNpuResolvedSettingsAbiUnsupportedReason,
     clearNpuTurnPlacement: () =>
         client._selected?.clearReportedNpuTurnPlacement(),
     seedNpuTurnIdFloor: client._seedNpuTurnIdFloor,
@@ -274,10 +276,6 @@ class LiteRtLmRuntimeClient {
   /// when using another backend. Older runtimes report unknown placement.
   LiteRtLmNpuPlacementReport? get npuPlacement =>
       _selected?.reportedNpuPlacement ?? _unavailableNpuPlacement;
-
-  /// Why preflight could not report resolved NPU settings.
-  String? get npuResolvedSettingsAbiUnsupportedReason =>
-      _selected?.reportedNpuResolvedSettingsAbiUnsupportedReason;
 
   LiteRtLmNpuPlacementReport? _unavailableNpuPlacement;
 

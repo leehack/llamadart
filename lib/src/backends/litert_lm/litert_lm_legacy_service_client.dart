@@ -14,11 +14,14 @@ final class LiteRtLmLegacyServiceClient
     int? Function(int)? resolveVisualTokenBudget,
     String? Function()? probeTextLora,
     LiteRtLmTurnUsage? Function()? readLastTurnUsage,
+    String? Function()? readNpuResolvedSettingsAbiUnsupportedReason,
     void Function()? clearNpuTurnPlacement,
     void Function(int)? seedNpuTurnIdFloor,
   }) : _resolveVisualTokenBudget = resolveVisualTokenBudget,
        _probeTextLora = probeTextLora,
        _readLastTurnUsage = readLastTurnUsage,
+       _readNpuResolvedSettingsAbiUnsupportedReason =
+           readNpuResolvedSettingsAbiUnsupportedReason,
        _clearNpuTurnPlacement = clearNpuTurnPlacement,
        _seedNpuTurnIdFloor = seedNpuTurnIdFloor;
 
@@ -26,6 +29,7 @@ final class LiteRtLmLegacyServiceClient
   final int? Function(int)? _resolveVisualTokenBudget;
   final String? Function()? _probeTextLora;
   final LiteRtLmTurnUsage? Function()? _readLastTurnUsage;
+  final String? Function()? _readNpuResolvedSettingsAbiUnsupportedReason;
   final void Function()? _clearNpuTurnPlacement;
   final void Function(int)? _seedNpuTurnIdFloor;
 
@@ -68,7 +72,7 @@ final class LiteRtLmLegacyServiceClient
 
   @override
   String? get npuResolvedSettingsAbiUnsupportedReason =>
-      _client.npuResolvedSettingsAbiUnsupportedReason;
+      _readNpuResolvedSettingsAbiUnsupportedReason?.call();
   @override
   void clearNpuTurnPlacement() => _clearNpuTurnPlacement?.call();
   @override

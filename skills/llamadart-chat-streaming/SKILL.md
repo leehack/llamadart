@@ -24,7 +24,7 @@ modalities and speculative strategies before offering them.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.
   Read `(await engine.getLoadReport())?.liteRtLmNpuPlacement` for admission, `turnId`, and final placement. A request ending before native send reports `turn: none` and `turnId: null`.
   A rejected overlap retains the active turn and ID. Before downloading a Tensor G6 bundle, call `probeLiteRtLmNpuDispatch()` to check placement ABI, dispatcher delivery, API 36+, and non-`BP2A` firmware.
-  With optional resolved-settings ABI 1 (`v0.20.1-1`+), the probe reports `hasResolvedSettingsAbi`; read `resolvedSettings` for executor configuration and `npuMetadataMissing` in load adjustments for cached bundles lacking metadata.
+  With optional resolved-settings ABI 1 (`v0.20.1-1`+), the probe reports `hasResolvedSettingsAbi`. Read `resolvedSettings` for executor configuration and `npuMetadataMissing` in load adjustments for cached bundles lacking metadata.
   Load the compiled Gemma 4 E2B bundle with `LiteRtLmModelParams(device: ComputeDevice.npu)`.
   For a dispatcher in a separate readable SplitCompat directory, set the same `dispatchLibDir` on the probe and model params.
   An unfinished app-private Tensor attempt marker refuses subsequent loads for the same model and firmware. Use a persistent app-private `cacheDir` if supplied, and set `retryUnfinishedNpuAttempt: true` on
