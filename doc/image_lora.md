@@ -2,7 +2,7 @@
 
 `ImageGenerationModel.loras` loads LoRA adapters with an image model, each
 under an id, and a `LoraImageGenerationRequest` applies the ones it names with
-a scale. The admitted recipe is the pinned stable-diffusion-native `v0.4.0-3`
+a scale. The admitted recipe is the pinned stable-diffusion-native `v0.4.0-4`
 runtime (upstream `5dcfa79`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan
 GPU, exactly one SD 1.x checkpoint with a header-detected embedded full VAE and
 no other component, and at most eight plain LoRA adapters. Everything else is
@@ -61,7 +61,7 @@ and a reload with and without adapters.
 
 Measured inputs (runtime `stable-diffusion-native-runtime-linux-x64-vulkan-v0.4.0-2.tar.gz`,
 SHA-256 `2f7034c3bcdd6b2512da41b7d98355a4df79bf0e5835e15a6b3dac3234c517cb`,
-the archive the hook bundles on Linux x64 by default):
+the archive the hook bundled by default on Linux x64 for this measurement):
 
 | File | Source (Hugging Face revision) | SHA-256 |
 | --- | --- | --- |
