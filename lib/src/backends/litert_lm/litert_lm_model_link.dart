@@ -260,6 +260,18 @@ String liteRtLmFallbackCacheDirectoryName({
 /// Outcome of preparing the per-user temporary CPU cache directory.
 typedef LiteRtLmFallbackCacheResult = ({String? path, String? rejectionReason});
 
+/// Entry type and raw POSIX mode from the same no-follow snapshot.
+typedef LiteRtLmFallbackCacheEntry = ({FileSystemEntityType type, int? mode});
+
+/// Inspects an entry without following links and returns null if absent.
+typedef LiteRtLmFallbackCacheInspector =
+    LiteRtLmFallbackCacheEntry? Function(String path);
+
+/// Returns the live POSIX inspector when its ABI and symbol are available.
+@visibleForTesting
+LiteRtLmFallbackCacheInspector? resolveLiteRtLmFallbackCacheInspector() =>
+    _PosixLstat.instance?.inspect;
+
 /// Returns the private fallback cache path under [systemTemp] or the reason
 /// this process cannot use it.
 ///
@@ -271,18 +283,18 @@ typedef LiteRtLmFallbackCacheResult = ({String? path, String? rejectionReason});
 /// the umask; [Directory.createTempSync] only does that from Dart 3.14) and
 /// renamed to its final name, so no other user can write into it before it is
 /// private, and a symlink planted at the name
-/// makes the rename fail instead of being followed. The result is rechecked
-/// with no-follow semantics. Ownership of a pre-existing directory is not
-/// readable without a platform-specific `stat` layout, so it is inferred from
-/// mode 0700 plus `access(2)`, which a root process passes for any owner; the
-/// fallback is therefore skipped for uid 0: a process running as root, such
-/// as in many containers, always runs the CPU engine uncached.
+/// makes the rename fail instead of being followed. On POSIX, each inspection
+/// reads the entry type and mode together in one no-follow `lstat(2)` call.
+/// Ownership is inferred from mode 0700 plus `access(2)`, which a root
+/// process passes for any owner. The fallback is therefore skipped for uid 0.
 LiteRtLmFallbackCacheResult prepareLiteRtLmFallbackCacheDirectory(
   Directory systemTemp, {
   @visibleForTesting int? Function()? getuid,
   @visibleForTesting void Function()? beforeCreate,
   @visibleForTesting bool Function(String path)? isWritable,
   @visibleForTesting void Function(Directory staging, String path)? rename,
+  @visibleForTesting
+  LiteRtLmFallbackCacheInspector? Function()? resolvePosixInspector,
 }) {
   final uid = (getuid ?? _getuid)?.call();
   final name = liteRtLmFallbackCacheDirectoryName(getuid: () => uid);
@@ -293,10 +305,19 @@ LiteRtLmFallbackCacheResult prepareLiteRtLmFallbackCacheDirectory(
       rejectionReason: '$path is skipped when running as root (uid 0)',
     );
   }
+  final inspect = uid == null
+      ? _inspectFallbackCacheTypeOnly
+      : (resolvePosixInspector ?? resolveLiteRtLmFallbackCacheInspector)();
+  if (inspect == null) {
+    return (
+      path: null,
+      rejectionReason: 'could not inspect $path because lstat is unavailable',
+    );
+  }
   Directory? staging;
   try {
-    var type = FileSystemEntity.typeSync(path, followLinks: false);
-    if (type == FileSystemEntityType.notFound) {
+    var entry = inspect(path);
+    if (entry == null) {
       beforeCreate?.call();
       staging = _createPrivateStagingDirectory(systemTemp, '$name.');
       if (staging == null) {
@@ -317,8 +338,8 @@ LiteRtLmFallbackCacheResult prepareLiteRtLmFallbackCacheDirectory(
       } on FileSystemException catch (error) {
         renameError = error;
       }
-      type = FileSystemEntity.typeSync(path, followLinks: false);
-      if (type == FileSystemEntityType.notFound) {
+      entry = inspect(path);
+      if (entry == null) {
         return (
           path: null,
           rejectionReason: renameError == null
@@ -328,6 +349,7 @@ LiteRtLmFallbackCacheResult prepareLiteRtLmFallbackCacheDirectory(
         );
       }
     }
+    final type = entry.type;
     if (type == FileSystemEntityType.link) {
       return (
         path: null,
@@ -351,7 +373,15 @@ LiteRtLmFallbackCacheResult prepareLiteRtLmFallbackCacheDirectory(
       );
     }
     if (uid != null) {
-      final mode = FileStat.statSync(path).mode & _permissionMask;
+      final rawMode = entry.mode;
+      if (rawMode == null) {
+        return (
+          path: null,
+          rejectionReason:
+              'could not inspect $path because entry permissions are unavailable',
+        );
+      }
+      final mode = rawMode & _permissionMask;
       if (mode != _privateDirectoryMode) {
         final octal = mode.toRadixString(8).padLeft(3, '0');
         return (
@@ -455,4 +485,133 @@ OSError? _lastOsError() {
     return OSError(message, code);
   }
   return null;
+}
+
+LiteRtLmFallbackCacheEntry? _inspectFallbackCacheTypeOnly(String path) {
+  final type = FileSystemEntity.typeSync(path, followLinks: false);
+  return type == FileSystemEntityType.notFound
+      ? null
+      : (type: type, mode: null);
+}
+
+/// Layout of the libc `struct stat` written by a no-follow stat symbol.
+@visibleForTesting
+final class LiteRtLmPosixStatLayout {
+  const LiteRtLmPosixStatLayout._(
+    this.size,
+    this.modeOffset, {
+    this.symbol = 'lstat',
+    this.modeWidth = 4,
+    this.lxstatVersion,
+  });
+
+  /// Allocation size in bytes, including fields we never read.
+  final int size;
+
+  /// Byte offset of `st_mode` in the buffer.
+  final int modeOffset;
+
+  /// Primary libc symbol that writes this layout.
+  final String symbol;
+
+  /// Width in bytes of the unsigned `st_mode` field.
+  final int modeWidth;
+
+  /// ABI version argument for the older glibc `__lxstat` fallback.
+  final int? lxstatVersion;
+}
+
+/// Layout used for the no-follow stat call on [abi], if supported.
+@visibleForTesting
+LiteRtLmPosixStatLayout? liteRtLmPosixStatLayout(Abi abi) => switch (abi) {
+  Abi.macosArm64 ||
+  Abi.iosArm64 ||
+  Abi.iosX64 => const LiteRtLmPosixStatLayout._(144, 4, modeWidth: 2),
+  // The unversioned macOS x64 symbol uses the legacy 32-bit inode layout.
+  Abi.macosX64 => const LiteRtLmPosixStatLayout._(
+    144,
+    4,
+    symbol: 'lstat\$INODE64',
+    modeWidth: 2,
+  ),
+  // glibc < 2.33 exports the versioned __lxstat entry point.
+  Abi.linuxX64 => const LiteRtLmPosixStatLayout._(144, 24, lxstatVersion: 1),
+  Abi.linuxArm64 || Abi.linuxRiscv64 => const LiteRtLmPosixStatLayout._(
+    128,
+    16,
+    lxstatVersion: 0,
+  ),
+  Abi.androidX64 => const LiteRtLmPosixStatLayout._(144, 24),
+  Abi.androidArm64 ||
+  Abi.androidRiscv64 => const LiteRtLmPosixStatLayout._(128, 16),
+  Abi.androidArm => const LiteRtLmPosixStatLayout._(104, 16),
+  Abi.androidIA32 => const LiteRtLmPosixStatLayout._(96, 16),
+  _ => null,
+};
+
+typedef _LstatNative = Int Function(Pointer<Utf8>, Pointer<Uint8>);
+typedef _Lstat = int Function(Pointer<Utf8>, Pointer<Uint8>);
+typedef _LxstatNative = Int Function(Int, Pointer<Utf8>, Pointer<Uint8>);
+typedef _Lxstat = int Function(int, Pointer<Utf8>, Pointer<Uint8>);
+
+final class _PosixLstat {
+  _PosixLstat(this._layout, this._call);
+
+  static final _PosixLstat? instance = _load();
+
+  final LiteRtLmPosixStatLayout _layout;
+  final _Lstat _call;
+
+  static _PosixLstat? _load() {
+    final layout = liteRtLmPosixStatLayout(Abi.current());
+    if (layout == null) return null;
+
+    try {
+      final libc = DynamicLibrary.process();
+      // Filesystem metadata reads can block, so these bindings are non-leaf.
+      if (libc.providesSymbol(layout.symbol)) {
+        return _PosixLstat(
+          layout,
+          libc.lookupFunction<_LstatNative, _Lstat>(layout.symbol),
+        );
+      }
+      final version = layout.lxstatVersion;
+      if (version == null || !libc.providesSymbol('__lxstat')) return null;
+      final lxstat = libc.lookupFunction<_LxstatNative, _Lxstat>('__lxstat');
+      return _PosixLstat(
+        layout,
+        (path, buffer) => lxstat(version, path, buffer),
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  LiteRtLmFallbackCacheEntry? inspect(String path) => using((arena) {
+    final nativePath = path.toNativeUtf8(allocator: arena);
+    final buffer = arena<Uint8>(_layout.size);
+    if (_call(nativePath, buffer) != 0) {
+      // Preserve the preexisting creation path when Dart cannot see an entry.
+      if (_inspectFallbackCacheTypeOnly(path) == null) return null;
+      throw FileSystemException(
+        'Cannot inspect directory',
+        path,
+        _lastOsError(),
+      );
+    }
+
+    final modeAddress = buffer + _layout.modeOffset;
+    final mode = _layout.modeWidth == 2
+        ? modeAddress.cast<Uint16>().value
+        : modeAddress.cast<Uint32>().value;
+    final type = switch (mode & 0xf000) {
+      0x1000 => FileSystemEntityType.pipe,
+      0x4000 => FileSystemEntityType.directory,
+      0x8000 => FileSystemEntityType.file,
+      0xa000 => FileSystemEntityType.link,
+      0xc000 => FileSystemEntityType.unixDomainSock,
+      _ => FileSystemEntityType.notFound,
+    };
+    return (type: type, mode: mode);
+  });
 }

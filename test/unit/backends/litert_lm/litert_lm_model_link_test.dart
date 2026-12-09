@@ -1,13 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:path/path.dart' as p;
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../../support/litert_lm_gpu_caches.dart';
@@ -339,6 +340,52 @@ void main() {
     expect(await File(link.path).readAsString(), 'LITERTLM');
   }, testOn: '!windows');
 
+  test('pins the libc stat symbol and layout for each supported ABI', () {
+    const layouts = {
+      Abi.macosArm64: ('lstat', 144, 4, 2, null),
+      Abi.macosX64: ('lstat\$INODE64', 144, 4, 2, null),
+      Abi.iosArm64: ('lstat', 144, 4, 2, null),
+      Abi.iosX64: ('lstat', 144, 4, 2, null),
+      Abi.linuxX64: ('lstat', 144, 24, 4, 1),
+      Abi.linuxArm64: ('lstat', 128, 16, 4, 0),
+      Abi.linuxRiscv64: ('lstat', 128, 16, 4, 0),
+      Abi.androidArm64: ('lstat', 128, 16, 4, null),
+      Abi.androidX64: ('lstat', 144, 24, 4, null),
+      Abi.androidArm: ('lstat', 104, 16, 4, null),
+      Abi.androidIA32: ('lstat', 96, 16, 4, null),
+      Abi.androidRiscv64: ('lstat', 128, 16, 4, null),
+    };
+
+    for (final abi in Abi.values) {
+      final layout = liteRtLmPosixStatLayout(abi);
+      expect(
+        layout == null
+            ? null
+            : (
+                layout.symbol,
+                layout.size,
+                layout.modeOffset,
+                layout.modeWidth,
+                layout.lxstatVersion,
+              ),
+        layouts[abi],
+        reason: '$abi',
+      );
+    }
+  });
+
+  test('reuses an existing directory when there is no user id', () {
+    final path = p.join(tempDir.path, 'llamadart_litert_lm');
+    Directory(path).createSync();
+    final result = prepareLiteRtLmFallbackCacheDirectory(
+      tempDir,
+      getuid: () => null,
+      resolvePosixInspector: () => fail('must use the type-only check'),
+    );
+
+    expect(result, (path: path, rejectionReason: null));
+  });
+
   group('prepareLiteRtLmFallbackCacheDirectory', () {
     late Directory temp;
     late String name;
@@ -357,23 +404,69 @@ void main() {
       void Function()? beforeCreate,
       bool Function(String path)? isWritable,
       void Function(Directory staging, String path)? rename,
+      LiteRtLmFallbackCacheInspector? inspectEntry,
     }) => prepareLiteRtLmFallbackCacheDirectory(
       temp,
       getuid: getuid,
       beforeCreate: beforeCreate,
       isWritable: isWritable,
       rename: rename,
+      resolvePosixInspector: inspectEntry == null ? null : () => inspectEntry,
     );
 
     test('creates a private directory and leaves no staging directory', () {
-      final result = prepare();
+      final inspections = <String>[];
+      final inspectPosix = resolveLiteRtLmFallbackCacheInspector()!;
+      LiteRtLmFallbackCacheEntry? inspect(String path) {
+        inspections.add(path);
+        return inspectPosix(path);
+      }
+
+      final result = prepare(inspectEntry: inspect);
 
       expect(result.path, '${temp.path}/$name');
       expect(result.rejectionReason, isNull);
+      expect(inspections, [result.path, result.path]);
       expect(FileStat.statSync(result.path!).mode & 511, 448);
       expect(temp.listSync().map((e) => p.basename(e.path)), [name]);
       expect(prepare(), result);
     });
+
+    test(
+      'reads type and mode in a single inspection for an existing directory',
+      () {
+        final path = '${temp.path}/$name';
+        Directory(path).createSync();
+        expect(Process.runSync('chmod', ['0700', path]).exitCode, 0);
+        final inspections = <String>[];
+        final inspectPosix = resolveLiteRtLmFallbackCacheInspector()!;
+
+        final result = prepare(
+          inspectEntry: (candidate) {
+            inspections.add(candidate);
+            return inspectPosix(candidate);
+          },
+        );
+
+        expect(result, (path: path, rejectionReason: null));
+        expect(inspections, [path]);
+      },
+    );
+
+    test(
+      'rejects without creating when the POSIX inspector is unavailable',
+      () {
+        final result = prepareLiteRtLmFallbackCacheDirectory(
+          temp,
+          resolvePosixInspector: () => null,
+          beforeCreate: () => fail('must not create without inspection'),
+        );
+
+        expect(result.path, isNull);
+        expect(result.rejectionReason, contains('lstat is unavailable'));
+        expect(temp.listSync(), isEmpty);
+      },
+    );
 
     test('rejects a pre-existing symlink', () {
       final target = Directory('${temp.path}/elsewhere')..createSync();
@@ -386,6 +479,41 @@ void main() {
       expect(result.rejectionReason, contains('symbolic link'));
       expect(result.rejectionReason, contains('remove the link itself'));
       expect(FileSystemEntity.isLinkSync('${temp.path}/$name'), isTrue);
+    });
+
+    test('rejects a dangling symlink', () {
+      final path = '${temp.path}/$name';
+      Link(path).createSync('${temp.path}/missing-target');
+
+      final result = prepare();
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('symbolic link'));
+      expect(FileSystemEntity.isLinkSync(path), isTrue);
+    });
+
+    test('rejects a symlink planted during rename', () {
+      final target = Directory('${temp.path}/elsewhere')..createSync();
+      expect(Process.runSync('chmod', ['0700', target.path]).exitCode, 0);
+
+      final result = prepare(
+        rename: (staging, path) {
+          Link(path).createSync(target.path);
+          throw FileSystemException(
+            'Cannot rename directory',
+            staging.path,
+            const OSError('File exists', 17),
+          );
+        },
+      );
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('symbolic link'));
+      expect(target.listSync(), isEmpty);
+      expect(
+        temp.listSync().map((entry) => p.basename(entry.path)),
+        unorderedEquals([name, 'elsewhere']),
+      );
     });
 
     test('rejects a symlink planted between the check and the create', () {
@@ -403,6 +531,22 @@ void main() {
         name,
         'elsewhere',
       });
+    });
+
+    test('does not follow a swapped symlink between type and mode checks', () {
+      final target = Directory('${temp.path}/elsewhere')..createSync();
+      expect(Process.runSync('chmod', ['0700', target.path]).exitCode, 0);
+      final cachePath = '${temp.path}/$name';
+      Directory(cachePath).createSync();
+      expect(Process.runSync('chmod', ['0755', cachePath]).exitCode, 0);
+      final overrides = _SwapDirectoryToLinkOnStat(cachePath, target.path);
+
+      final result = IOOverrides.runWithIOOverrides(() => prepare(), overrides);
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('0755 instead of 0700'));
+      expect(overrides.statSyncCalls, 0);
+      expect(FileSystemEntity.isLinkSync(cachePath), isFalse);
     });
 
     test('rejects a directory open to other users', () {
@@ -426,6 +570,58 @@ void main() {
       expect(result.rejectionReason, contains('not a directory (file)'));
       expect(file.readAsStringSync(), 'keep');
     });
+
+    test('rejects a named pipe (FIFO)', () {
+      final path = '${temp.path}/$name';
+      expect(Process.runSync('mkfifo', [path]).exitCode, 0);
+
+      final result = prepare();
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('not a directory (pipe)'));
+    });
+
+    test('fails closed when POSIX inspection omits permission mode', () {
+      final result = prepare(
+        inspectEntry: (_) => (type: FileSystemEntityType.directory, mode: null),
+        isWritable: (_) => true,
+      );
+
+      expect(result.path, isNull);
+      expect(
+        result.rejectionReason,
+        contains('entry permissions are unavailable'),
+      );
+    });
+
+    test(
+      'rejects an unknown POSIX entity type without attempting creation',
+      () {
+        final result = prepare(
+          inspectEntry: (_) => (type: FileSystemEntityType.notFound, mode: 0),
+          beforeCreate: () => fail('must not create over an existing entry'),
+        );
+
+        expect(result.path, isNull);
+        expect(
+          result.rejectionReason,
+          contains('not a directory (unknown entity)'),
+        );
+      },
+    );
+
+    test(
+      'accepts a 0700 directory when extra special mode bits are masked out',
+      () {
+        final result = prepare(
+          inspectEntry: (_) =>
+              (type: FileSystemEntityType.directory, mode: 0x5c0),
+          isWritable: (_) => true,
+        );
+
+        expect(result, (path: '${temp.path}/$name', rejectionReason: null));
+      },
+    );
 
     test('skips the fallback for root', () {
       final result = prepare(getuid: () => 0);
@@ -461,6 +657,32 @@ void main() {
       expect(result.rejectionReason, contains('${parent.path}/$name'));
       expect(result.rejectionReason, contains('errno 2'));
       expect(parent.existsSync(), isFalse);
+    });
+
+    test('rejects an unsearchable temp parent after trying creation', () {
+      if (name == 'llamadart_litert_lm_0') {
+        markTestSkipped('Root can search directories without permission.');
+        return;
+      }
+      final parent = Directory('${temp.path}/locked')..createSync();
+      Directory('${parent.path}/$name').createSync();
+      expect(Process.runSync('chmod', ['0000', parent.path]).exitCode, 0);
+
+      try {
+        var triedCreation = false;
+        final result = prepareLiteRtLmFallbackCacheDirectory(
+          parent,
+          beforeCreate: () => triedCreation = true,
+        );
+
+        expect(triedCreation, isTrue);
+        expect(result.path, isNull);
+        expect(result.rejectionReason, startsWith('could not prepare '));
+        expect(result.rejectionReason, contains('${parent.path}/$name'));
+      } finally {
+        expect(Process.runSync('chmod', ['0700', parent.path]).exitCode, 0);
+      }
+      expect(parent.listSync().map((entry) => p.basename(entry.path)), [name]);
     });
 
     test('preserves the rename error when the destination is absent', () {
@@ -511,4 +733,22 @@ void main() {
       );
     });
   }, testOn: '!windows');
+}
+
+final class _SwapDirectoryToLinkOnStat extends IOOverrides {
+  _SwapDirectoryToLinkOnStat(this.cachePath, this.targetPath);
+
+  final String cachePath;
+  final String targetPath;
+  int statSyncCalls = 0;
+
+  @override
+  FileStat statSync(String path) {
+    if (path == cachePath) {
+      statSyncCalls++;
+      Directory(cachePath).deleteSync();
+      Link(cachePath).createSync(targetPath);
+    }
+    return super.statSync(path);
+  }
 }
