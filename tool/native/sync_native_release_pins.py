@@ -3160,6 +3160,13 @@ def _native_pins_code_mask(source: str) -> str:
     return "".join(masked)
 
 
+def _render_apple_checksum_entry(tag: str, checksum: str) -> str:
+    entry = f"  '{tag}': '{checksum}',"
+    if len(entry) <= DART_FORMAT_PAGE_WIDTH:
+        return entry
+    return f"  '{tag}':\n      '{checksum}',"
+
+
 def refresh_stable_diffusion_apple_contract(
     source: str, current: str, target: str, checksum: str | None
 ) -> str:
@@ -3193,7 +3200,10 @@ def refresh_stable_diffusion_apple_contract(
         if checksum is not None and checksums.get(target) != checksum:
             raise ReleaseError("Same-tag Apple SD checksum changed; requalify the contract")
         return source
-    entry = f"\n  '{target}': '{checksum}',\n" if checksum is not None else ""
+    entry = (
+        f"\n{_render_apple_checksum_entry(target, checksum)}\n"
+        if checksum is not None else ""
+    )
     replacements = [
         (compatibility_matches[0], "const stableDiffusionCompatibleAppleCompanionTags = <String, String>{};"),
         (checksum_match, "const stableDiffusionAppleCompanionChecksums = <String, String>{" + entry + "};"),
@@ -3511,14 +3521,9 @@ def refresh_llama_cpp_apple_checksum(source: str, tag: str, checksum: str) -> st
             raise ReleaseError("Same-tag Apple llama.cpp checksum changed; requalify the contract")
         return source
     checksums[tag] = checksum
-    lines = [""]
-    for key, value in checksums.items():
-        entry = f"  '{key}': '{value}',"
-        if len(entry) <= 80:
-            lines.append(entry)
-        else:
-            lines.extend((f"  '{key}':", f"      '{value}',"))
-    rendered = "\n".join(lines) + "\n"
+    rendered = "\n" + "\n".join(
+        _render_apple_checksum_entry(key, value) for key, value in checksums.items()
+    ) + "\n"
     return source[:match.start(1)] + rendered + source[match.end(1):]
 
 

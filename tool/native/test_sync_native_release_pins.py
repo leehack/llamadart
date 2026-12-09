@@ -4260,7 +4260,7 @@ class StableDiffusionAppleCompatibilitySyncTest(unittest.TestCase):
             self.source, self.current, "v0.2.0-5", "a" * 64)
         self.assertIn("const stableDiffusionCompatibleAppleCompanionTags = <String, String>{};", result)
         block = re.search(r"const stableDiffusionAppleCompanionChecksums = <String, String>\{(.*?)\};", result, re.S).group(1)
-        self.assertIn("'v0.2.0-5': '" + "a" * 64 + "'", block)
+        self.assertIn("'v0.2.0-5':\n      '" + "a" * 64 + "'", block)
         self.assertEqual(re.findall(r"'([^']+)':", block), ["v0.2.0-5"])
         self.assertNotIn("v0.3.0-3", block)
         self.assertNotIn(self.current, block)
@@ -5087,14 +5087,22 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         original, _ = pins.clear_compatible_apple_companion_tags(
             self.pins.read_text(encoding="utf-8")
         )
-        for tag in ("v1.1.1", "v1.1.1-1"):
-            with self.subTest(tag=tag):
+        stable_diffusion_current = pins.current_stable_diffusion_release_tag(original)
+        checksum = "a" * 64
+        generated_cases = {
+            "llama.cpp release": pins.refresh_llama_cpp_apple_checksum(original, "v1.1.1", checksum),
+            "llama.cpp rebuild": pins.refresh_llama_cpp_apple_checksum(original, "v1.1.1-1", checksum),
+            "stable-diffusion release": pins.refresh_stable_diffusion_apple_contract(
+                original, stable_diffusion_current, "v0.4.0", checksum
+            ),
+            "stable-diffusion rebuild": pins.refresh_stable_diffusion_apple_contract(
+                original, stable_diffusion_current, "v0.4.0-2", checksum
+            ),
+        }
+        for name, source in generated_cases.items():
+            with self.subTest(case=name):
                 generated = self.root / "generated_native_release_pins.dart"
-                generated.write_text(
-                    "// @dart = 3.10\n"
-                    + pins.refresh_llama_cpp_apple_checksum(original, tag, "a" * 64),
-                    encoding="utf-8",
-                )
+                generated.write_text("// @dart = 3.10\n" + source, encoding="utf-8")
                 result = subprocess.run(
                     ["dart", "format", "--output=none", "--set-exit-if-changed", str(generated)],
                     capture_output=True,
