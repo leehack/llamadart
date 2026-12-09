@@ -102,7 +102,7 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | ls-files | website/ @0443a45d',
   'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
   'tool/release/patch_branch.dart':
-      '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @b47dec19',
+      '.md | CHANGELOG | README | git diff | git ls-tree | git show | website/ @6ee80927',
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/release/verify_release_candidate.sh': 'git show @207af554',
@@ -150,6 +150,8 @@ const Map<String, String> _releaseToolFiles = {
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/testing/check_released_changelog_sections.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @fc949f72',
+  'tool/testing/release_metadata_readiness.dart':
+      '.md | CHANGELOG | README | website/ @abdd1367',
   'tool/testing/verify_release_docs_versions.dart':
       '.md | CHANGELOG | README | SKILL | git show | skills/ | website/ @c91e3a20',
 };
@@ -486,8 +488,6 @@ const Map<String, Exemption> suiteExemptions = {
       'test/unit/tooling/companion_package_contents_test.dart':
           '.md | CHANGELOG | README | SKILL | doc/ | skills/ | website/ @16f402c7',
       'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
-      'tool/testing/release_metadata_readiness.dart':
-          '.md | CHANGELOG | README | website/ @abdd1367',
     },
     gate: null,
   ),
@@ -644,6 +644,18 @@ const Map<String, Exemption> suiteExemptions = {
       'test/unit/tooling/validation_image_profile_test.dart':
           'git checkout @b7f52263',
       'tool/testing/validation/remote.dart': 'listSync @98b30580',
+    },
+    gate: null,
+  ),
+  'test/unit/tooling/tracked_lockfile_path_versions_test.dart': (
+    reason:
+        'Lists tracked pubspec locks and reads YAML plus the verifier source. '
+        'It inspects the CLI callsite without executing the Markdown checks.',
+    evidence: {
+      ..._studioSourceFiles,
+      ..._releaseToolFiles,
+      'test/unit/tooling/tracked_lockfile_path_versions_test.dart':
+          'ls-files @037b312f',
     },
     gate: null,
   ),

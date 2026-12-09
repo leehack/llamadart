@@ -41,6 +41,7 @@ const _prepPaths = {
   'packages/llamadart_llama_cpp_flutter/pubspec.yaml',
   'packages/llamadart_stable_diffusion_flutter/CHANGELOG.md',
   'packages/llamadart_stable_diffusion_flutter/pubspec.yaml',
+  'packages/llamadart_studio/pubspec.lock',
   'packages/llamadart_validation/pubspec.lock',
   'pubspec.yaml',
   'website/docs/examples/dartpad-gguf.md',
@@ -302,15 +303,20 @@ void _requirePrepScope(
   for (final path in paths) {
     final corePath = releaseMetadataLocks[path];
     if (corePath == null) continue;
+    final companionPrefix = switch (path) {
+      'example/chat_app/pubspec.lock' => '../../packages',
+      'packages/llamadart_studio/pubspec.lock' => '..',
+      _ => null,
+    };
     final updates = <String, LockedReleaseVersion>{
       if (versions['llamadart'] case final core?)
         'llamadart': (version: core, relativePath: corePath),
-      if (path == 'example/chat_app/pubspec.lock')
+      if (companionPrefix != null)
         for (final companion in companionSwiftPins)
           if (versions[companion.package] case final version?)
             companion.package: (
               version: version,
-              relativePath: '../../${companion.root}',
+              relativePath: '$companionPrefix/${companion.package}',
             ),
     };
     if (!matchesReleaseLockVersions(read(path), updates)) {

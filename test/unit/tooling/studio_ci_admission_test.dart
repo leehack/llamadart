@@ -128,6 +128,15 @@ void main() {
                 as Map;
         expect(step['working-directory'], 'packages/$package');
         final command = step['run'] as String;
+        if (package == 'llamadart_studio') {
+          expect(
+            command,
+            startsWith(
+              'flutter pub get\ngit diff --exit-code -- pubspec.lock\n',
+            ),
+          );
+          expect(step.containsKey('if'), isFalse);
+        }
         expect(
           command,
           contains('dart format --output=none --set-exit-if-changed .'),

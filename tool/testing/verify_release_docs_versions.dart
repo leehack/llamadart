@@ -13,6 +13,7 @@ import 'package:yaml/yaml.dart';
 
 import '../release/pub_content_limits.dart';
 import 'check_released_changelog_sections.dart';
+import 'release_metadata_readiness.dart';
 
 // Keep these maps in sync when adding companion packages or moving the current
 // installation docs. Historical website/versioned_docs pages are intentionally
@@ -1095,6 +1096,7 @@ void main(List<String> arguments) {
       );
     }
     _checkCurrentPublishedCoreVersion(docVersions['llamadart']!, errors);
+    errors.addAll(checkTrackedLockfilePathVersions(Directory.current));
     nativePin = checkCurrentNativePins(Directory.current, errors);
     checkLiteRtLmDocs(Directory.current, errors);
     if (nativePin != null) {
