@@ -257,8 +257,11 @@ String liteRtLmFallbackCacheDirectoryName({
   return uid == null ? 'llamadart_litert_lm' : 'llamadart_litert_lm_$uid';
 }
 
-/// Returns the private fallback cache directory under [systemTemp], or null
-/// when this process cannot trust it.
+/// Outcome of preparing the per-user temporary CPU cache directory.
+typedef LiteRtLmFallbackCacheResult = ({String? path, String? rejectionReason});
+
+/// Returns the private fallback cache path under [systemTemp] or the reason
+/// this process cannot use it.
 ///
 /// The runtime loads the XNNPACK weight cache by a predictable name as
 /// trusted packed weights, so a directory another user could write, a
@@ -274,43 +277,104 @@ String liteRtLmFallbackCacheDirectoryName({
 /// mode 0700 plus `access(2)`, which a root process passes for any owner; the
 /// fallback is therefore skipped for uid 0: a process running as root, such
 /// as in many containers, always runs the CPU engine uncached.
-String? prepareLiteRtLmFallbackCacheDirectory(
+LiteRtLmFallbackCacheResult prepareLiteRtLmFallbackCacheDirectory(
   Directory systemTemp, {
   @visibleForTesting int? Function()? getuid,
   @visibleForTesting void Function()? beforeCreate,
+  @visibleForTesting bool Function(String path)? isWritable,
+  @visibleForTesting void Function(Directory staging, String path)? rename,
 }) {
   final uid = (getuid ?? _getuid)?.call();
-  if (uid == 0) return null;
-  final path =
-      '${systemTemp.path}${Platform.pathSeparator}'
-      '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}';
+  final name = liteRtLmFallbackCacheDirectoryName(getuid: () => uid);
+  final path = '${systemTemp.path}${Platform.pathSeparator}$name';
+  if (uid == 0) {
+    return (
+      path: null,
+      rejectionReason: '$path is skipped when running as root (uid 0)',
+    );
+  }
   Directory? staging;
   try {
     var type = FileSystemEntity.typeSync(path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
       beforeCreate?.call();
-      staging = _createPrivateStagingDirectory(
-        systemTemp,
-        '${liteRtLmFallbackCacheDirectoryName(getuid: getuid)}.',
-      );
-      if (staging == null) return null;
+      staging = _createPrivateStagingDirectory(systemTemp, '$name.');
+      if (staging == null) {
+        return (
+          path: null,
+          rejectionReason:
+              'could not create $path because mkdtemp is unavailable',
+        );
+      }
+      FileSystemException? renameError;
       try {
-        staging.renameSync(path);
+        if (rename == null) {
+          staging.renameSync(path);
+        } else {
+          rename(staging, path);
+        }
         staging = null;
-      } on FileSystemException {
-        // Lost a race or the name is taken: judge what is there instead.
+      } on FileSystemException catch (error) {
+        renameError = error;
       }
       type = FileSystemEntity.typeSync(path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) {
+        return (
+          path: null,
+          rejectionReason: renameError == null
+              ? '$path disappeared after creation'
+              : 'could not rename the staging directory to $path'
+                    '${_fallbackCacheOsError(renameError)}',
+        );
+      }
     }
-    if (type != FileSystemEntityType.directory) return null;
-    if (uid != null &&
-        FileStat.statSync(path).mode & _permissionMask !=
-            _privateDirectoryMode) {
-      return null;
+    if (type == FileSystemEntityType.link) {
+      return (
+        path: null,
+        rejectionReason:
+            '$path is a symbolic link. If you own it and it is '
+            'safe to remove, remove the link itself to restore caching',
+      );
     }
-    return _runtimeAcceptsCacheDirectory(path) ? path : null;
-  } on FileSystemException {
-    return null;
+    if (type != FileSystemEntityType.directory) {
+      final entity = switch (type) {
+        FileSystemEntityType.file => 'file',
+        FileSystemEntityType.unixDomainSock => 'Unix domain socket',
+        FileSystemEntityType.pipe => 'pipe',
+        _ => 'unknown entity',
+      };
+      return (
+        path: null,
+        rejectionReason:
+            '$path is not a directory ($entity). If you own it '
+            'and it is safe to remove, remove it to restore caching',
+      );
+    }
+    if (uid != null) {
+      final mode = FileStat.statSync(path).mode & _permissionMask;
+      if (mode != _privateDirectoryMode) {
+        final octal = mode.toRadixString(8).padLeft(3, '0');
+        return (
+          path: null,
+          rejectionReason:
+              '$path has mode 0$octal instead of 0700. If you '
+              'own it and it is safe to remove, remove it so llamadart can '
+              'recreate it privately',
+        );
+      }
+    }
+    if (!(isWritable ?? _runtimeAcceptsCacheDirectory)(path)) {
+      return (
+        path: null,
+        rejectionReason: '$path is not writable by this process',
+      );
+    }
+    return (path: path, rejectionReason: null);
+  } on FileSystemException catch (error) {
+    return (
+      path: null,
+      rejectionReason: 'could not prepare $path${_fallbackCacheOsError(error)}',
+    );
   } finally {
     try {
       staging?.deleteSync();
@@ -318,6 +382,12 @@ String? prepareLiteRtLmFallbackCacheDirectory(
       // Best effort: an empty uniquely named directory is harmless.
     }
   }
+}
+
+String _fallbackCacheOsError(FileSystemException error) {
+  final osError = error.osError;
+  if (osError == null) return '';
+  return ' (${osError.message}, errno ${osError.errorCode})';
 }
 
 Directory? _createPrivateStagingDirectory(Directory parent, String prefix) {
