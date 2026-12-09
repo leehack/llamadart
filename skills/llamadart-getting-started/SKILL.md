@@ -33,6 +33,11 @@ interface does not establish backend/model support; read `await engine.capabilit
   `@litert-lm/core@0.20.0`. On Pixel 9 Pro (Mali-G715), the exact Qwen3.5
   0.8B int8 artifact throws `LlamaUnsupportedException` on first use with
   `ComputeDevice.gpu`. `ComputeDevice.auto` retries on the CPU.
+  On iOS GPU without speculative decoding, bundles with `decode` and at least
+  three numbered prefill signatures prefill at the smallest step to reduce peak
+  memory. The setter requires `v0.20.0+` (C API 1.1). A missing setter throws
+  `LlamaUnsupportedException` with `ComputeDevice.gpu` and triggers a CPU
+  retry when the GPU was selected automatically.
 
 - For a model-free macOS/Linux/Windows setup snapshot, use
   `dart run llamadart:doctor [--json]` or

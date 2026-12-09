@@ -436,6 +436,15 @@ identifies the directory and the reason. If you own the rejected entry and
 can safely remove it, llamadart can recreate a private directory on the next
 load. You can also set `cacheDir` to a writable directory you trust.
 
+On iOS GPU with speculative decoding off, bundles with `decode` and at least
+three numbered `prefill_<N>` signatures use the smallest prefill step, `decode`,
+and all other signatures. This lowers peak GPU memory and makes long prompts
+prefill at the smallest unrolled step. For Qwen3.5 0.8B int8 on macOS arm64,
+the same settings reduced uncached peak memory from 5,372 MiB to 1,861 MiB.
+The setter requires litert-lm-native `v0.20.0+` (C API 1.1). Without the export,
+explicit GPU selection throws `LlamaUnsupportedException` and automatic GPU
+selection retries on CPU. See [Known platform issues](../platforms/known-platform-issues#apple-platforms).
+
 `maxProgramCacheBytes` caps the GPU program cache files of one cache
 directory. `null` (default) applies
 `ModelParams.defaultLiteRtLmMaxProgramCacheBytes`, 1 GiB. Before each engine

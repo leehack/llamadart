@@ -2,6 +2,10 @@ part of 'litert_lm_v1_runtime.dart';
 
 typedef _EngineActionN = Int Function(Pointer<Void>);
 typedef _EngineActionD = int Function(Pointer<Void>);
+typedef _SetSelectedSignaturesN =
+    Int Function(Pointer<Void>, Pointer<Pointer<Utf8>>, Size);
+typedef _SetSelectedSignaturesD =
+    int Function(Pointer<Void>, Pointer<Pointer<Utf8>>, int);
 
 /// Resolved engine options for internal C API 1.0 preparation only.
 ///
@@ -26,6 +30,7 @@ final class LiteRtLmV1EngineSettings {
     this.prefillTokens,
     this.speculativeDecoding = false,
     this.maxNumImages,
+    this.selectedSignatures,
   });
 
   /// Explicit main backend; auto is refused without guessing a platform default.
@@ -67,6 +72,9 @@ final class LiteRtLmV1EngineSettings {
   /// Unsupported enforced capacity for the legacy engine. The service's
   /// history-derived preparation hint is resolved before this boundary.
   final int? maxNumImages;
+
+  /// Signatures to compile in the main executor, or null for native defaults.
+  final List<String>? selectedSignatures;
 
   void _validate(String modelPath) {
     for (final value in [modelPath, ?cacheDir, ?dispatchLibDir]) {
@@ -120,6 +128,17 @@ final class LiteRtLmV1EngineSettings {
         'C API 1.0 prefillTokens requires enableBenchmark; the native prefill setter enables benchmark parameters.',
       );
     }
+    if (selectedSignatures case final signatures?) {
+      if (signatures.isEmpty ||
+          signatures.any(
+            (key) => key.trim().isEmpty || key.contains('\u0000'),
+          ) ||
+          signatures.toSet().length != signatures.length) {
+        throw LlamaArgumentException(
+          'Selected LiteRT-LM signatures must be nonempty, distinct keys without NUL.',
+        );
+      }
+    }
   }
 }
 
@@ -140,7 +159,7 @@ extension _V1EngineSettingsCalls on LiteRtLmV1Runtime {
   void _applyEngineSettings(
     Pointer<Void> settings,
     LiteRtLmV1EngineSettings options,
-    Pointer<Utf8> Function(String?) owned,
+    _V1EngineCreationResources resources,
   ) {
     void integer(String suffix, int value) => _check(
       _library.lookupFunction<_SetIntN, _SetIntD>(
@@ -177,8 +196,25 @@ extension _V1EngineSettingsCalls on LiteRtLmV1Runtime {
       _check(
         _library.lookupFunction<_SetStringN, _SetStringD>(
           'litert_lm_engine_settings_set_litert_dispatch_lib_dir',
-        )(settings, owned(dispatch)),
+        )(settings, resources.owned(dispatch)),
         'set_litert_dispatch_lib_dir',
+      );
+    }
+    if (options.selectedSignatures case final signatures?) {
+      if (_apiMinor < 1 ||
+          !_library.providesSymbol(liteRtLmSelectedSignaturesSymbol)) {
+        throw liteRtLmSelectedSignaturesUnsupported();
+      }
+      _check(
+        _library
+            .lookupFunction<_SetSelectedSignaturesN, _SetSelectedSignaturesD>(
+              liteRtLmSelectedSignaturesSymbol,
+            )(
+          settings,
+          resources.ownedStringArray(signatures),
+          signatures.length,
+        ),
+        'set_selected_signatures',
       );
     }
     Pointer<Void> speculative = nullptr;

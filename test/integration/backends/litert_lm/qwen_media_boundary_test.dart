@@ -400,6 +400,7 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
     bool? parallelFileSectionLoading,
     String? dispatchLibDir,
     int? numberOfThreads,
+    List<String>? selectedSignatures,
   }) async {}
 
   @override

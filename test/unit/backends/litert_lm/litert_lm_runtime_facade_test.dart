@@ -51,6 +51,9 @@ void main() {
       'legacy-tools': 'c_api_legacy_tools_recorder.c',
       'v1': 'c_api_v1_public_dispatch.c',
       'v11': 'c_api_v1_public_dispatch.c',
+      'v11-gpu': 'c_api_v1_public_dispatch.c',
+      'v11-no-signatures': 'c_api_v1_public_dispatch.c',
+      'v10-gpu': 'c_api_v1_public_dispatch.c',
       'missing': 'c_api_version.c',
     }.entries) {
       final path =
@@ -59,7 +62,10 @@ void main() {
         '-shared',
         '-fPIC',
         '-pthread',
-        if (entry.key == 'v11') '-DAPI_MINOR=1',
+        if (entry.key.startsWith('v11')) '-DAPI_MINOR=1',
+        if (entry.key.endsWith('-gpu')) '-DFIXTURE_ALLOW_GPU',
+        if (entry.key == 'v11-no-signatures')
+          '-DOMIT_SELECTED_SIGNATURES_SETTER',
         'test/fixtures/litert_lm/${entry.value}',
         '-o',
         path,
@@ -347,6 +353,106 @@ void main() {
       expect(client.nativeSettlement, LiteRtLmNativeSettlement.settled);
     },
   );
+
+  group('default service signature selection', () {
+    setUp(() {
+      // Exercise the GPU-first native route on VM hosts whose auto choice is CPU.
+      debugLiteRtLmAbiOverride = Abi.macosArm64;
+      addTearDown(() => debugLiteRtLmAbiOverride = null);
+    });
+
+    LiteRtLmService serviceFor(String fixture) {
+      final service = LiteRtLmService(
+        runtimeLibraryPath: paths[fixture]!,
+        compactGpuSignatures: true,
+        readBundleTextSignatures: (_) => const [
+          'prefill_128',
+          'prefill_32',
+          'prefill_1',
+          'decode',
+        ],
+        useTempCacheDir: false,
+      );
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    String modelPath() => (File(
+      '${directory.path}/signatures.litertlm',
+    )..writeAsStringSync('LITERTLM fixture')).path;
+
+    String engineText(DynamicLibrary library, int index) => library
+        .lookupFunction<
+          Pointer<Utf8> Function(Int),
+          Pointer<Utf8> Function(int)
+        >('fixture_text')(index)
+        .toDartString();
+
+    int engineAttempts(DynamicLibrary library) =>
+        library.lookupFunction<Int Function(), int Function()>(
+          'fixture_public_engine_attempts',
+        )();
+
+    test(
+      'forwards compact signatures through the ABI-selected GPU client',
+      () async {
+        final service = serviceFor('v11-gpu');
+        final library = DynamicLibrary.open(paths['v11-gpu']!);
+        const params = ModelParams(device: ComputeDevice.gpu);
+        final model = await service.loadModel(modelPath(), params);
+        service.createContext(model, params);
+        expect(await service.tokenize(model, 'hello', false), [5, 104, 111]);
+        expect(engineAttempts(library), 1);
+        expect(engineText(library, 1), 'gpu');
+        expect(engineText(library, 6), 'prefill_1,decode');
+      },
+    );
+
+    test(
+      'a missing setter falls back to CPU through the same service factory',
+      () async {
+        final service = serviceFor('v11-no-signatures');
+        final library = DynamicLibrary.open(paths['v11-no-signatures']!);
+        const params = ModelParams(device: ComputeDevice.auto);
+        final model = await service.loadModel(modelPath(), params);
+        final context = service.createContext(model, params);
+        expect(service.getLoadReport(context)?.device, ComputeDevice.gpu);
+        expect(await service.tokenize(model, 'hello', false), [5, 104, 111]);
+        expect(engineAttempts(library), 1);
+        expect(engineText(library, 1), 'cpu');
+        expect(engineText(library, 6), '<unset>');
+        expect(
+          service.getLoadReport(context)?.adjustments.map((item) => item.kind),
+          [LlamaLoadAdjustmentKind.gpuEngineFallback],
+        );
+      },
+    );
+
+    test(
+      'C API 1.0 refuses compaction before creating an explicit GPU engine',
+      () async {
+        final service = serviceFor('v10-gpu');
+        final library = DynamicLibrary.open(paths['v10-gpu']!);
+        const params = ModelParams(device: ComputeDevice.gpu);
+        final model = await service.loadModel(modelPath(), params);
+        service.createContext(model, params);
+        await expectLater(
+          service.tokenize(model, 'hello', false),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('litert_lm_engine_settings_set_selected_signatures'),
+                contains('v0.20.0+'),
+              ),
+            ),
+          ),
+        );
+        expect(engineAttempts(library), 0);
+      },
+    );
+  });
 
   test(
     'service fresh capability and finish probes share staged selection without engines',

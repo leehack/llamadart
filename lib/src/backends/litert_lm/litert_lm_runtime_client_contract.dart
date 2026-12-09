@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/model_params.dart';
+import '../../hook/native_release_pins.dart';
 import 'litert_lm_asr_types.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_finish_reason.dart';
@@ -23,6 +24,19 @@ final class LiteRtLmEngineSettingsException extends LlamaModelException {
   /// Creates an engine-settings failure with [message].
   LiteRtLmEngineSettingsException(super.message, [super.details]);
 }
+
+/// The optional C API 1.1 setter used by iOS GPU compaction.
+const liteRtLmSelectedSignaturesSymbol =
+    'litert_lm_engine_settings_set_selected_signatures';
+
+/// Reports the version floor when a requested GPU signature selection is unavailable.
+LlamaUnsupportedException liteRtLmSelectedSignaturesUnsupported() =>
+    LlamaUnsupportedException(
+      'LiteRT-LM iOS GPU multi-signature compaction requires '
+      '$liteRtLmSelectedSignaturesSymbol in litert-lm-native v0.20.0+ '
+      '(C API 1.1+, pinned $liteRtLmReleaseTag). Use the packaged runtime '
+      'or load with ComputeDevice.cpu.',
+    );
 
 /// Exact token counts for a settled native turn.
 typedef LiteRtLmTurnUsage = ({
@@ -115,6 +129,7 @@ abstract interface class LiteRtLmRuntimeClientContract {
     bool? parallelFileSectionLoading,
     String? dispatchLibDir,
     int? numberOfThreads,
+    List<String>? selectedSignatures,
   });
 
   /// Replaces a settled conversation with snapshotted native preface and sampling.

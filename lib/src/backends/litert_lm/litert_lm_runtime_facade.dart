@@ -79,6 +79,7 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
     clearNpuTurnPlacement: () =>
         client._selected?.clearReportedNpuTurnPlacement(),
     seedNpuTurnIdFloor: client._seedNpuTurnIdFloor,
+    initializeWithSelectedSignatures: client._initialize,
   );
 }
 
@@ -306,6 +307,43 @@ class LiteRtLmRuntimeClient {
     bool? parallelFileSectionLoading,
     String? dispatchLibDir,
     int? numberOfThreads,
+  }) => _initialize(
+    modelPath: modelPath,
+    backend: backend,
+    visionBackend: visionBackend,
+    audioBackend: audioBackend,
+    maxTokens: maxTokens,
+    outputTokens: outputTokens,
+    prefillTokens: prefillTokens,
+    maxNumImages: maxNumImages,
+    cacheDir: cacheDir,
+    speculativeDecoding: speculativeDecoding,
+    minLogLevel: minLogLevel,
+    activationDataType: activationDataType,
+    prefillChunkSize: prefillChunkSize,
+    parallelFileSectionLoading: parallelFileSectionLoading,
+    dispatchLibDir: dispatchLibDir,
+    numberOfThreads: numberOfThreads,
+  );
+
+  Future<void> _initialize({
+    required String modelPath,
+    required String backend,
+    required String? visionBackend,
+    required String? audioBackend,
+    required int maxTokens,
+    required int outputTokens,
+    required int? prefillTokens,
+    required int? maxNumImages,
+    required String? cacheDir,
+    required bool speculativeDecoding,
+    required int minLogLevel,
+    required LiteRtLmActivationDataType? activationDataType,
+    required int? prefillChunkSize,
+    required bool? parallelFileSectionLoading,
+    required String? dispatchLibDir,
+    required int? numberOfThreads,
+    List<String>? selectedSignatures,
   }) async {
     _validateLiteRtLmInitializeArguments(
       backend: backend,
@@ -340,6 +378,7 @@ class LiteRtLmRuntimeClient {
       parallelFileSectionLoading: parallelFileSectionLoading,
       dispatchLibDir: dispatchLibDir,
       numberOfThreads: numberOfThreads,
+      selectedSignatures: selectedSignatures,
     );
   }
 

@@ -112,6 +112,10 @@ typedef LiteRtLmBundleChatTemplateReader = String? Function(String modelPath);
 typedef LiteRtLmBundleFirstChannelReader =
     ({String name, bool? isReasoning})? Function(String modelPath);
 
+/// Reads the main executor's signature keys from the bundle at [modelPath].
+typedef LiteRtLmBundleTextSignaturesReader =
+    List<String>? Function(String modelPath);
+
 /// The per-send decode controls a request resolves to.
 typedef _LiteRtLmGenerationControls = ({
   double? repetitionPenalty,
@@ -124,6 +128,7 @@ typedef _LiteRtLmEngineOptions = ({
   String? audio,
   bool usesGpu,
   String? runtimeCacheDir,
+  List<String>? selectedSignatures,
 });
 
 const _liteRtLmThinkingChannelNames = {
@@ -152,6 +157,8 @@ class LiteRtLmService {
   /// [LiteRtLmRuntimeClient.bundleCapabilities] on a fresh client,
   /// [readBundleChatTemplate] replaces [readLiteRtLmBundleChatTemplate], and
   /// [readBundleFirstChannel] replaces [readLiteRtLmBundleFirstChannel].
+  /// [readBundleTextSignatures] replaces [readLiteRtLmBundleTextSignatures],
+  /// and [compactGpuSignatures] overrides its use on iOS GPU in tests.
   /// [finishReasonProbeLibraryPath] is the runtime library that
   /// [reportsFinishReasons] probes, the default runtime when null.
   /// [runtimeClientFactory] injects a version-specific internal client together
@@ -174,6 +181,8 @@ class LiteRtLmService {
     LiteRtLmBundleCapabilitiesReader? readBundleCapabilities,
     LiteRtLmBundleChatTemplateReader? readBundleChatTemplate,
     LiteRtLmBundleFirstChannelReader? readBundleFirstChannel,
+    LiteRtLmBundleTextSignaturesReader? readBundleTextSignatures,
+    bool? compactGpuSignatures,
     String? finishReasonProbeLibraryPath,
     Set<String> Function()? jsonSchemaQualifiedBackends,
     LiteRtLmVulkanAdapters Function()? probeGpuAdapters,
@@ -225,6 +234,9 @@ class LiteRtLmService {
            readBundleChatTemplate ?? readLiteRtLmBundleChatTemplate,
        _readBundleFirstChannel =
            readBundleFirstChannel ?? readLiteRtLmBundleFirstChannel,
+       _readBundleTextSignatures =
+           readBundleTextSignatures ?? readLiteRtLmBundleTextSignatures,
+       _compactGpuSignatures = compactGpuSignatures ?? Platform.isIOS,
        _finishReasonProbeLibraryPath = finishReasonProbeLibraryPath,
        _linkParentDirectory = linkParentDirectory,
        _createLink = createLink,
@@ -244,6 +256,8 @@ class LiteRtLmService {
   final LiteRtLmBundleCapabilitiesReader _readBundleCapabilities;
   final LiteRtLmBundleChatTemplateReader _readBundleChatTemplate;
   final LiteRtLmBundleFirstChannelReader _readBundleFirstChannel;
+  final LiteRtLmBundleTextSignaturesReader _readBundleTextSignatures;
+  final bool _compactGpuSignatures;
   final String? _finishReasonProbeLibraryPath;
   final bool Function()? _injectedFinishReasonProbe;
   final Directory? _linkParentDirectory;
@@ -319,6 +333,8 @@ class LiteRtLmService {
   LiteRtLmRuntimeMetrics? _lastMetrics;
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
+  List<String>? _bundleTextSignatures;
+  bool _bundleTextSignaturesRead = false;
   bool _bundleTemplateProbed = false;
   String? _bundleTemplateAdapter;
   bool _bundleTemplateMisreadsContent = false;
@@ -401,6 +417,8 @@ class LiteRtLmService {
     _workingAudioBackend = null;
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
+    _bundleTextSignatures = null;
+    _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
     _bundleTemplateAdapter = null;
     _bundleTemplateMisreadsContent = false;
@@ -430,6 +448,8 @@ class LiteRtLmService {
     _workingAudioBackend = null;
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
+    _bundleTextSignatures = null;
+    _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
     _bundleTemplateAdapter = null;
     _bundleTemplateMisreadsContent = false;
@@ -1674,6 +1694,8 @@ class LiteRtLmService {
     _modelLink = null;
     _modelPath = null;
     _modelParams = null;
+    _bundleTextSignatures = null;
+    _bundleTextSignaturesRead = false;
     _activeBackend = null;
     _gpuEngineFallback = null;
     _loadedBackend = null;
@@ -1818,11 +1840,32 @@ class LiteRtLmService {
           'writable directory to cache them.',
         );
       }
+      List<String>? selectedSignatures;
+      if (_compactGpuSignatures &&
+          engineBackend == liteRtLmGpuBackend &&
+          !resolvedSpeculativeDecoding) {
+        if (!_bundleTextSignaturesRead) {
+          _bundleTextSignatures = _readBundleTextSignatures(runtimeModelPath);
+          _bundleTextSignaturesRead = true;
+        }
+        if (_bundleTextSignatures case final signatures?) {
+          selectedSignatures = selectCompactLiteRtLmIosGpuSignatures(
+            signatures,
+          );
+          if (selectedSignatures != null) {
+            LlamaLogger.instance.info(
+              'LiteRT-LM selected compact iOS GPU signatures '
+              '(${selectedSignatures.join(', ')}) from ${signatures.length} bundle signatures.',
+            );
+          }
+        }
+      }
       return (
         vision: vision,
         audio: audio,
         usesGpu: usesGpu,
         runtimeCacheDir: runtimeCacheDir,
+        selectedSignatures: selectedSignatures,
       );
     }
 
@@ -1834,6 +1877,7 @@ class LiteRtLmService {
       String? audioBackend,
       String? cacheDirectory,
       LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
+      List<String>? selectedSignatures,
     ) async {
       final dispatchLibDir = engineBackend == liteRtLmNpuBackend
           ? resolvedNpuDispatch?.dispatchLibDir ??
@@ -1903,6 +1947,7 @@ class LiteRtLmService {
           numberOfThreads: usesCpu && modelParams.numberOfThreads != 0
               ? modelParams.numberOfThreads
               : null,
+          selectedSignatures: selectedSignatures,
         );
         if (engineBackend == liteRtLmNpuBackend) {
           requireLiteRtLmNpuAdmission(
@@ -1967,6 +2012,7 @@ class LiteRtLmService {
             options.audio,
             runtimeCacheDir,
             resolvedNpuDispatch,
+            options.selectedSignatures,
           ),
           audioBackend: options.audio,
         );
@@ -2000,6 +2046,7 @@ class LiteRtLmService {
                 options.audio,
                 uncachedDir,
                 retryNpuDispatch,
+                options.selectedSignatures,
               ),
               audioBackend: options.audio,
             );
@@ -2011,6 +2058,7 @@ class LiteRtLmService {
               liteRtLmCpuBackend,
               runtimeCacheDir,
               retryNpuDispatch,
+              options.selectedSignatures,
             ),
             audioBackend: liteRtLmCpuBackend,
           );

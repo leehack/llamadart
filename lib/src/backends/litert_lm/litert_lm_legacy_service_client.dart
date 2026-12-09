@@ -4,6 +4,28 @@ import 'litert_lm_embedding.dart';
 import 'litert_lm_runtime.dart';
 import 'litert_lm_runtime_client_contract.dart';
 
+/// Keeps signature selection on the internal path through ABI-aware discovery.
+typedef LiteRtLmServiceInitializer =
+    Future<void> Function({
+      required String modelPath,
+      required String backend,
+      required String? visionBackend,
+      required String? audioBackend,
+      required int maxTokens,
+      required int outputTokens,
+      required int? prefillTokens,
+      required int? maxNumImages,
+      required String? cacheDir,
+      required bool speculativeDecoding,
+      required int minLogLevel,
+      required LiteRtLmActivationDataType? activationDataType,
+      required int? prefillChunkSize,
+      required bool? parallelFileSectionLoading,
+      required String? dispatchLibDir,
+      required int? numberOfThreads,
+      required List<String> selectedSignatures,
+    });
+
 /// Keeps the public legacy client and its extension dispatch unchanged while
 /// adapting the worker service to a version-specific runtime boundary.
 final class LiteRtLmLegacyServiceClient
@@ -17,13 +39,15 @@ final class LiteRtLmLegacyServiceClient
     String? Function()? readNpuResolvedSettingsAbiUnsupportedReason,
     void Function()? clearNpuTurnPlacement,
     void Function(int)? seedNpuTurnIdFloor,
+    LiteRtLmServiceInitializer? initializeWithSelectedSignatures,
   }) : _resolveVisualTokenBudget = resolveVisualTokenBudget,
        _probeTextLora = probeTextLora,
        _readLastTurnUsage = readLastTurnUsage,
        _readNpuResolvedSettingsAbiUnsupportedReason =
            readNpuResolvedSettingsAbiUnsupportedReason,
        _clearNpuTurnPlacement = clearNpuTurnPlacement,
-       _seedNpuTurnIdFloor = seedNpuTurnIdFloor;
+       _seedNpuTurnIdFloor = seedNpuTurnIdFloor,
+       _initializeWithSelectedSignatures = initializeWithSelectedSignatures;
 
   final LiteRtLmRuntimeClient _client;
   final int? Function(int)? _resolveVisualTokenBudget;
@@ -32,6 +56,7 @@ final class LiteRtLmLegacyServiceClient
   final String? Function()? _readNpuResolvedSettingsAbiUnsupportedReason;
   final void Function()? _clearNpuTurnPlacement;
   final void Function(int)? _seedNpuTurnIdFloor;
+  final LiteRtLmServiceInitializer? _initializeWithSelectedSignatures;
 
   @override
   void configureResponseThinkingTags({
@@ -119,24 +144,51 @@ final class LiteRtLmLegacyServiceClient
     bool? parallelFileSectionLoading,
     String? dispatchLibDir,
     int? numberOfThreads,
-  }) => _client.initialize(
-    modelPath: modelPath,
-    backend: backend,
-    visionBackend: visionBackend,
-    audioBackend: audioBackend,
-    maxTokens: maxTokens,
-    outputTokens: outputTokens,
-    prefillTokens: prefillTokens,
-    maxNumImages: maxNumImages,
-    cacheDir: cacheDir,
-    speculativeDecoding: speculativeDecoding,
-    minLogLevel: minLogLevel,
-    activationDataType: activationDataType,
-    prefillChunkSize: prefillChunkSize,
-    parallelFileSectionLoading: parallelFileSectionLoading,
-    dispatchLibDir: dispatchLibDir,
-    numberOfThreads: numberOfThreads,
-  );
+    List<String>? selectedSignatures,
+  }) {
+    if (selectedSignatures != null) {
+      final initialize = _initializeWithSelectedSignatures;
+      if (initialize == null) throw liteRtLmSelectedSignaturesUnsupported();
+      return initialize(
+        modelPath: modelPath,
+        backend: backend,
+        visionBackend: visionBackend,
+        audioBackend: audioBackend,
+        maxTokens: maxTokens,
+        outputTokens: outputTokens,
+        prefillTokens: prefillTokens,
+        maxNumImages: maxNumImages,
+        cacheDir: cacheDir,
+        speculativeDecoding: speculativeDecoding,
+        minLogLevel: minLogLevel,
+        activationDataType: activationDataType,
+        prefillChunkSize: prefillChunkSize,
+        parallelFileSectionLoading: parallelFileSectionLoading,
+        dispatchLibDir: dispatchLibDir,
+        numberOfThreads: numberOfThreads,
+        selectedSignatures: selectedSignatures,
+      );
+    }
+    return _client.initialize(
+      modelPath: modelPath,
+      backend: backend,
+      visionBackend: visionBackend,
+      audioBackend: audioBackend,
+      maxTokens: maxTokens,
+      outputTokens: outputTokens,
+      prefillTokens: prefillTokens,
+      maxNumImages: maxNumImages,
+      cacheDir: cacheDir,
+      speculativeDecoding: speculativeDecoding,
+      minLogLevel: minLogLevel,
+      activationDataType: activationDataType,
+      prefillChunkSize: prefillChunkSize,
+      parallelFileSectionLoading: parallelFileSectionLoading,
+      dispatchLibDir: dispatchLibDir,
+      numberOfThreads: numberOfThreads,
+    );
+  }
+
   @override
   void createConversation({
     String? systemMessage,

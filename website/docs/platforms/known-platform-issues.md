@@ -20,6 +20,19 @@ feature. For which runtime supports which feature, see the
   on an iPhone 16 Pro with iOS 18.3.2 (CPU and GPU); simulator evidence is
   iOS 26.4, CPU only. No other iOS version is device-verified
   ([#2882](https://github.com/leehack/llamadart/issues/2882)).
+- iOS LiteRT-LM GPU: compiling all 12 signatures of Qwen3.5 0.8B int8
+  exceeded the 3,376 MB per-app limit on iPhone 16 Pro and 17 Pro. With
+  speculative decoding off, llamadart keeps the smallest numbered
+  `prefill_<N>` step, `decode`, and any other signatures in bundles with at
+  least three numbered prefill steps and `decode`. Long prompts prefill at
+  that smaller step (`prefill_1` for this model). On macOS arm64, peak memory
+  for this configuration fell from 5,372 MiB to 1,861 MiB uncached, and was
+  1,134 MiB with a warm cache. Physical iOS validation is pending.
+  The selection uses `litert_lm_engine_settings_set_selected_signatures` in
+  litert-lm-native `v0.20.0+` (C API 1.1). When that export is missing,
+  `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU
+  selection retries on the CPU.
+  ([#3015](https://github.com/leehack/llamadart/issues/3015))
 - Flutter macOS LiteRT-LM needs `llamadart_litert_lm_flutter` to put the runtime
   in the app bundle. Without it, an unsandboxed app run on the build machine
   from the project loads the runtime from the hook cache, and a sandboxed (the

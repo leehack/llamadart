@@ -22,8 +22,8 @@ void main() {
       library.lookupFunction<Int Function(Int), int Function(int)>(
         'fixture_calls',
       )(index);
-  int live() =>
-      library.lookupFunction<Int Function(), int Function()>('fixture_live')();
+  int live([DynamicLibrary? source]) => (source ?? library)
+      .lookupFunction<Int Function(), int Function()>('fixture_live')();
   String text(int index) => library
       .lookupFunction<Pointer<Utf8> Function(Int), Pointer<Utf8> Function(int)>(
         'fixture_text',
@@ -49,9 +49,14 @@ void main() {
   setUpAll(() async {
     directory = await Directory.systemTemp.createTemp('litert_v1_settings_');
     for (final entry in <String, List<String>>{
-      'valid': [],
+      'valid': ['-DAPI_MINOR=1'],
       'prefill': ['-DOMIT_PREFILL_CHUNK_SETTER'],
       'speculative': ['-DOMIT_ENGINE_SPECULATIVE_SETTER'],
+      'signatures': ['-DOMIT_SELECTED_SIGNATURES_SETTER'],
+      'v11-no-signatures': [
+        '-DAPI_MINOR=1',
+        '-DOMIT_SELECTED_SIGNATURES_SETTER',
+      ],
     }.entries) {
       final path =
           '${directory.path}/${entry.key}.${Platform.isMacOS ? 'dylib' : 'so'}';
@@ -81,6 +86,112 @@ void main() {
     )();
   });
   tearDown(() => expect(live(), 0));
+
+  group('selected signatures', () {
+    const compact = LiteRtLmV1EngineSettings(
+      backend: ComputeDevice.gpu,
+      selectedSignatures: ['prefill_1', 'decode'],
+    );
+
+    test('transports the ordered keys through async engine creation', () async {
+      final runtime = LiteRtLmV1Runtime(library);
+      try {
+        await runtime.loadConfiguredAsync('/model', compact);
+        expect(text(6), 'prefill_1,decode');
+        expect(calls(40), 1);
+        expect(live(), 1);
+      } finally {
+        runtime.dispose();
+      }
+      expect(live(), 0);
+    });
+
+    test('releases settings when the native setter fails', () async {
+      final runtime = LiteRtLmV1Runtime(library);
+      addTearDown(runtime.dispose);
+      fail(40);
+      await expectLater(
+        runtime.loadConfiguredAsync('/model', compact),
+        throwsA(
+          isA<LiteRtLmEngineSettingsException>().having(
+            (error) => error.message,
+            'message',
+            contains('set_selected_signatures'),
+          ),
+        ),
+      );
+      expect(calls(40), 1);
+      expect(calls(3), 0);
+      expect(live(), 0);
+    });
+
+    test('a default load does not call the optional setter', () {
+      final runtime = LiteRtLmV1Runtime(library);
+      addTearDown(runtime.dispose);
+      runtime.loadConfigured('/model', const LiteRtLmV1EngineSettings());
+      expect(calls(40), 0);
+    });
+
+    test(
+      'a C API 1.0 runtime without the setter can still load by default',
+      () {
+        final old = missing['signatures']!;
+        final runtime = LiteRtLmV1Runtime(old);
+        try {
+          runtime.loadConfigured('/model', const LiteRtLmV1EngineSettings());
+          expect(live(old), 1);
+        } finally {
+          runtime.dispose();
+        }
+        expect(live(old), 0);
+      },
+    );
+
+    test(
+      'a requested selection requires the setter before engine creation',
+      () async {
+        final old = missing['v11-no-signatures']!;
+        final runtime = LiteRtLmV1Runtime(old);
+        addTearDown(runtime.dispose);
+        await expectLater(
+          runtime.loadConfiguredAsync('/model', compact),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('litert_lm_engine_settings_set_selected_signatures'),
+                contains('v0.20.0+'),
+                contains('ComputeDevice.cpu'),
+              ),
+            ),
+          ),
+        );
+        expect(live(old), 0);
+      },
+    );
+
+    test('rejects invalid lists before any native settings call', () {
+      final runtime = LiteRtLmV1Runtime(library);
+      addTearDown(runtime.dispose);
+      for (final keys in [
+        <String>[],
+        [''],
+        [' '],
+        ['prefill_1\u0000'],
+        ['prefill_1', 'prefill_1'],
+      ]) {
+        expect(
+          () => runtime.loadConfigured(
+            '/model',
+            LiteRtLmV1EngineSettings(selectedSignatures: keys),
+          ),
+          throwsA(isA<LlamaArgumentException>()),
+        );
+        expect(calls(1), 0);
+      }
+    });
+  });
 
   for (final device in [
     ComputeDevice.cpu,
