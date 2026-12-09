@@ -315,6 +315,8 @@ void main() {
     ('v0.20.1', 'v0.20.0-2'),
     ('v0.20.1-1', 'v0.20.1'),
     ('v0.20.1-2', 'v0.20.1-1'),
+    ('v0.20.1-3', 'v0.20.1-2'),
+    ('v0.20.1-4', 'v0.20.1-3'),
   ]) {
     test('$tag rejects its predecessor and split runtime libraries', () {
       final candidate = binding(tag);
@@ -339,7 +341,13 @@ void main() {
         wrongLayout['libraries'][name] = wrongLayout['libraries'][core];
         expect(
           () => requireS24LiteRtBinding(wrongLayout),
-          throwsFormatException,
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              'S24 $tag requires the in-process LiteRT inventory',
+            ),
+          ),
         );
       }
     });
