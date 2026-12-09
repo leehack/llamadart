@@ -56,6 +56,24 @@ Map<String, dynamic> npuGenerationEvidence(List<int> before, List<int> after) {
   };
 }
 
+/// A chat stream can emit a stop chunk even if cancellation prevented a send.
+bool noOutputForEarlyNpuCancel(Map<dynamic, dynamic> output) =>
+    switch (output) {
+      {'chunks': 0} => true,
+      {
+        'chunks': 1,
+        'chunks_before_cancel': 0,
+        'content': '',
+        'thinking': '',
+        'finish_reasons': ['stop'],
+        'tool_call_deltas': [],
+        'stream_completed': true,
+        'completion_order_valid': true,
+      } =>
+        true,
+      _ => false,
+    };
+
 /// Records terminal placement and distinguishes a requested abort from proof.
 Map<String, dynamic> npuPlacementEvidence({
   required String compatibility,

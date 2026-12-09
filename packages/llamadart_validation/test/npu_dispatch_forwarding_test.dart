@@ -137,6 +137,42 @@ void main() {
       expect(afterReload['npu_placement'], containsPair('verified', true));
     },
   );
+
+  test('an empty chat stop chunk does not require a native NPU send', () async {
+    final profile = ValidationProfile.fromJson(
+      jsonDecode(File('assets/profiles/npu-tensor-g6.json').readAsStringSync())
+          as Map<String, dynamic>,
+    );
+    final engine = _PlacementEngine();
+    final adapter = PublicValidationEngine(
+      engineFactory: () => engine,
+      npu: _PlacementHost(),
+    );
+    await adapter.load('model.litertlm', profile);
+
+    final cancelled = await adapter.generate(
+      'hello',
+      profile,
+      cancelOnListen: true,
+    );
+    expect(cancelled['chunks'], 1);
+    expect(cancelled['content'], '');
+    expect(cancelled['finish_reasons'], ['stop']);
+    expect(cancelled['npu_placement'], containsPair('turn', 'none'));
+    expect(cancelled['npu_placement'], containsPair('turn_id', null));
+    expect(cancelled['npu_placement'], containsPair('verified', false));
+    expect(cancelled['npu_placement'], containsPair('consistent', true));
+
+    engine.cancelledChatContent = 'generated';
+    final withOutput = await adapter.generate(
+      'hello',
+      profile,
+      cancelOnListen: true,
+    );
+    expect(withOutput['chunks'], 1);
+    expect(withOutput['content'], 'generated');
+    expect(withOutput['npu_placement'], containsPair('consistent', false));
+  });
 }
 
 class _PlacementHost extends _Monitor {
@@ -147,6 +183,7 @@ class _PlacementHost extends _Monitor {
 
 class _PlacementEngine extends _ParamsCapturingEngine {
   LiteRtLmNpuResolvedSettings? resolvedSettings;
+  String cancelledChatContent = '';
   bool reuseReport = false;
   bool omitTurnId = false;
   bool _cancelled = false;
@@ -174,6 +211,43 @@ class _PlacementEngine extends _ParamsCapturingEngine {
 
   @override
   void cancelGeneration() => _cancelled = true;
+
+  @override
+  Stream<LlamaCompletionChunk> create(
+    List<LlamaChatMessage> messages, {
+    GenerationParams? params,
+    List<ToolDefinition>? tools,
+    ToolChoice? toolChoice,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? sourceLangCode,
+    String? targetLangCode,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) {
+    _cancelled = false;
+    return _cancelledChat();
+  }
+
+  Stream<LlamaCompletionChunk> _cancelledChat() async* {
+    expect(_cancelled, isTrue);
+    _turn = LiteRtLmNpuTurnPlacement.none;
+    _id = null;
+    yield LlamaCompletionChunk(
+      id: 'test',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: 'model',
+      choices: [
+        LlamaCompletionChunkChoice(
+          index: 0,
+          delta: LlamaCompletionChunkDelta(content: cancelledChatContent),
+          finishReason: 'stop',
+        ),
+      ],
+    );
+  }
 
   @override
   Stream<String> generate(

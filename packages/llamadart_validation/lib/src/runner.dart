@@ -609,6 +609,17 @@ class PublicValidationEngine
     final wallMs = watch.elapsedMicroseconds / 1000;
     final nativeMs = perf?.decodeMs ?? perf?.evalMs;
     final nativeTokens = perf?.evalTokens;
+    final output = <String, dynamic>{
+      'content': text.toString(),
+      'thinking': thinking.toString(),
+      'chunks': chunks,
+      'finish_reasons': finish,
+      'tool_call_deltas': toolDeltas,
+      'stream_completed': cancellationAbort == null,
+      'completion_order_valid':
+          ordered && (raw ? finish.isEmpty : finish.length == 1),
+      'chunks_before_cancel': chunksBeforeCancel,
+    };
     return {
       'prompt': prompt,
       if (history != null) 'messages': history.map((m) => m.toJson()).toList(),
@@ -628,24 +639,17 @@ class PublicValidationEngine
           cancelRequested: cancelUs != null,
           turnId: turnId,
           previousTurnId: previousTurnId,
-          allowAbsentOnEarlyCancel: cancelOnListen && chunks == 0,
+          allowAbsentOnEarlyCancel:
+              cancelOnListen && noOutputForEarlyNpuCancel(output),
         ),
       if (npuPlacement?.resolvedSettings case final settings?)
         'npu_resolved_settings': npuResolvedSettingsEvidence(settings),
-      'content': text.toString(),
-      'thinking': thinking.toString(),
-      'chunks': chunks,
-      'finish_reasons': finish,
-      'tool_call_deltas': toolDeltas,
-      'stream_completed': cancellationAbort == null,
-      'completion_order_valid':
-          ordered && (raw ? finish.isEmpty : finish.length == 1),
+      ...output,
       'stream_batch_tokens': params.streamBatchTokenThreshold,
       'stream_batch_bytes': params.streamBatchByteThreshold,
       'cancel_requested': cancelUs != null,
       'cancel_on_listen': cancelOnListen,
       'cancel_after_ms': cancelAfterMs,
-      'chunks_before_cancel': chunksBeforeCancel,
       'cancel_abort_observed': cancellationAbort != null,
       'cancel_abort': ?cancellationAbort,
       'cancel_to_done_ms': cancelUs == null

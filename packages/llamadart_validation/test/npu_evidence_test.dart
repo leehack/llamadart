@@ -558,7 +558,38 @@ void main() {
     early['npu_placement'] = placement('none', null, previous);
     early['chunks'] = 1;
     expect(grade()['verified'], isFalse, reason: 'no-send record with output');
-    early['chunks'] = 0;
+    // Trimmed from the unmodified Tensor G6 DDP journal for #3049.
+    early.addAll(
+      jsonDecode(
+            File(
+              'test/fixtures/npu_tensor_g6_early_cancel_terminal.json',
+            ).readAsStringSync(),
+          )
+          as Map<String, dynamic>,
+    );
+    expect(grade()['verified'], isTrue);
+    expect(grade()['proven_generations'], 15);
+    for (final (key, invalid) in <(String, Object)>[
+      ('content', 'generated'),
+      ('thinking', 'generated'),
+      (
+        'tool_call_deltas',
+        [
+          <String, dynamic>{'index': 0},
+        ],
+      ),
+      ('finish_reasons', <String>[]),
+      ('finish_reasons', ['stop', 'stop']),
+      ('chunks', 2),
+      ('chunks_before_cancel', 1),
+      ('stream_completed', false),
+      ('completion_order_valid', false),
+    ]) {
+      final original = early[key];
+      early[key] = invalid;
+      expect(grade()['verified'], isFalse, reason: '$key = $invalid');
+      early[key] = original;
+    }
 
     early['npu_placement'] = placement('participated', previous, previous);
     expect(grade()['verified'], isFalse, reason: 'stale cancelled turn');
