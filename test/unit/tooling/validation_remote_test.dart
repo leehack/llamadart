@@ -388,6 +388,9 @@ class _DdpFake {
 }
 
 void main() {
+  // A cold Dart CLI startup can exceed 30 seconds on loaded macOS runners.
+  const validationCliTimeout = Timeout(Duration(minutes: 3));
+
   test('desktop validation hook selects all advertised x64 backends', () {
     final yaml =
         loadYaml(
@@ -917,7 +920,7 @@ void main() {
       FileSystemEntity.typeSync(output.path),
       FileSystemEntityType.notFound,
     );
-  });
+  }, timeout: validationCliTimeout);
 
   RemotePlan plan({
     String id = 'qa-one',
@@ -1207,7 +1210,7 @@ void main() {
           jsonDecode(planFile.readAsStringSync()),
           containsPair('ios_staged_model', true),
         );
-      });
+      }, timeout: validationCliTimeout);
 
       test('budget must cover the reservation within a bounded window', () {
         ddpPlan().validateBudget(now);
@@ -4353,6 +4356,7 @@ void main() {
       expect(provider.calls, isEmpty);
       expect(provider.starts, 0);
     },
+    timeout: validationCliTimeout,
   );
 
   test(
