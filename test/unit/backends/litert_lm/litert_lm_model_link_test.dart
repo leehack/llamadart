@@ -352,20 +352,27 @@ void main() {
       temp.deleteSync(recursive: true);
     });
 
-    String? prepare({int? Function()? getuid, void Function()? beforeCreate}) =>
-        prepareLiteRtLmFallbackCacheDirectory(
-          temp,
-          getuid: getuid,
-          beforeCreate: beforeCreate,
-        );
+    ({String? path, String? rejectionReason}) prepare({
+      int? Function()? getuid,
+      void Function()? beforeCreate,
+      bool Function(String path)? isWritable,
+      void Function(Directory staging, String path)? rename,
+    }) => prepareLiteRtLmFallbackCacheDirectory(
+      temp,
+      getuid: getuid,
+      beforeCreate: beforeCreate,
+      isWritable: isWritable,
+      rename: rename,
+    );
 
     test('creates a private directory and leaves no staging directory', () {
-      final path = prepare();
+      final result = prepare();
 
-      expect(path, '${temp.path}/$name');
-      expect(FileStat.statSync(path!).mode & 511, 448);
+      expect(result.path, '${temp.path}/$name');
+      expect(result.rejectionReason, isNull);
+      expect(FileStat.statSync(result.path!).mode & 511, 448);
       expect(temp.listSync().map((e) => p.basename(e.path)), [name]);
-      expect(prepare(), path);
+      expect(prepare(), result);
     });
 
     test('rejects a pre-existing symlink', () {
@@ -373,7 +380,11 @@ void main() {
       Process.runSync('chmod', ['0700', target.path]);
       Link('${temp.path}/$name').createSync(target.path);
 
-      expect(prepare(), isNull);
+      final result = prepare();
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('${temp.path}/$name'));
+      expect(result.rejectionReason, contains('symbolic link'));
+      expect(result.rejectionReason, contains('remove the link itself'));
       expect(FileSystemEntity.isLinkSync('${temp.path}/$name'), isTrue);
     });
 
@@ -381,11 +392,12 @@ void main() {
       final target = Directory('${temp.path}/elsewhere')..createSync();
       Process.runSync('chmod', ['0700', target.path]);
 
-      final path = prepare(
+      final result = prepare(
         beforeCreate: () => Link('${temp.path}/$name').createSync(target.path),
       );
 
-      expect(path, isNull);
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('symbolic link'));
       expect(target.listSync(), isEmpty);
       expect(temp.listSync().map((e) => p.basename(e.path)).toSet(), {
         name,
@@ -397,12 +409,99 @@ void main() {
       Directory('${temp.path}/$name').createSync();
       Process.runSync('chmod', ['0755', '${temp.path}/$name']);
 
-      expect(prepare(), isNull);
+      final result = prepare();
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('${temp.path}/$name'));
+      expect(result.rejectionReason, contains('0755 instead of 0700'));
+      expect(result.rejectionReason, contains('remove it'));
+      expect(FileStat.statSync('${temp.path}/$name').mode & 511, 493);
+    });
+
+    test('rejects a regular file', () {
+      final file = File('${temp.path}/$name')..writeAsStringSync('keep');
+
+      final result = prepare();
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains(file.path));
+      expect(result.rejectionReason, contains('not a directory (file)'));
+      expect(file.readAsStringSync(), 'keep');
     });
 
     test('skips the fallback for root', () {
-      expect(prepare(getuid: () => 0), isNull);
+      final result = prepare(getuid: () => 0);
+      expect(result.path, isNull);
+      expect(
+        result.rejectionReason,
+        contains('${temp.path}/llamadart_litert_lm_0'),
+      );
+      expect(result.rejectionReason, contains('root (uid 0)'));
       expect(temp.listSync(), isEmpty);
+    });
+
+    test('rejects a private directory that fails the writability check', () {
+      final path = '${temp.path}/$name';
+      final result = prepare(
+        isWritable: (candidate) {
+          expect(candidate, path);
+          return false;
+        },
+      );
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('$path is not writable'));
+      expect(FileStat.statSync(path).mode & 511, 448);
+    });
+
+    test('reports the OS error when the temp parent is missing', () {
+      final parent = Directory('${temp.path}/missing');
+      final result = prepareLiteRtLmFallbackCacheDirectory(parent);
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('could not prepare'));
+      expect(result.rejectionReason, contains('${parent.path}/$name'));
+      expect(result.rejectionReason, contains('errno 2'));
+      expect(parent.existsSync(), isFalse);
+    });
+
+    test('preserves the rename error when the destination is absent', () {
+      final result = prepare(
+        rename: (staging, path) {
+          expect(FileStat.statSync(staging.path).mode & 511, 448);
+          expect(path, '${temp.path}/$name');
+          throw const FileSystemException(
+            'Cannot rename directory',
+            'secret-staging-path',
+            OSError('Operation not permitted', 1),
+          );
+        },
+      );
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('${temp.path}/$name'));
+      expect(result.rejectionReason, contains('rename'));
+      expect(result.rejectionReason, contains('Operation not permitted'));
+      expect(result.rejectionReason, contains('errno 1'));
+      expect(result.rejectionReason, isNot(contains('secret-staging-path')));
+      expect(temp.listSync(), isEmpty);
+    });
+
+    test('inspects the destination that appeared during a failed rename', () {
+      final result = prepare(
+        rename: (staging, path) {
+          File(path).writeAsStringSync('keep');
+          throw FileSystemException(
+            'Cannot rename directory',
+            staging.path,
+            const OSError('File exists', 17),
+          );
+        },
+      );
+
+      expect(result.path, isNull);
+      expect(result.rejectionReason, contains('not a directory (file)'));
+      expect(result.rejectionReason, isNot(contains('File exists')));
+      expect(temp.listSync().map((e) => p.basename(e.path)), [name]);
+      expect(File('${temp.path}/$name').readAsStringSync(), 'keep');
     });
 
     test('names the directory after the user id', () {

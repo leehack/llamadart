@@ -1767,7 +1767,7 @@ class LiteRtLmService {
     final cacheDir = _effectiveCacheDir(modelParams);
     final runtimeModelPath = _runtimeModelPath;
     var cacheLease = _leaseCacheDirectory(cacheDir, runtimeModelPath);
-    String? fallbackCacheDir;
+    LiteRtLmFallbackCacheResult? fallbackCacheResult;
 
     _LiteRtLmEngineOptions engineOptions(String engineBackend) {
       final vision = resolvedVisionEnabled
@@ -1799,12 +1799,18 @@ class LiteRtLmService {
           engineBackend == liteRtLmCpuBackend) {
         // Without a weight cache the CPU backend packs one copy of the
         // weights per signature of the bundle (#3014).
-        fallbackCacheDir ??= _createTempCacheDir();
-        runtimeCacheDir = fallbackCacheDir ?? adjacentCacheDir;
+        final fallback = fallbackCacheResult ??= _prepareTempCacheDir();
+        runtimeCacheDir = fallback.path ?? adjacentCacheDir;
       }
       if (engineBackend == liteRtLmCpuBackend &&
           runtimeCacheDir == liteRtLmNoCacheDirectory) {
+        final rejectionReason = fallbackCacheResult?.rejectionReason;
+        final reasonPrefix = rejectionReason == null
+            ? ''
+            : 'LiteRT-LM skipped its temporary CPU cache directory: '
+                  '$rejectionReason. ';
         _warn(
+          '$reasonPrefix'
           'LiteRT-LM runs the CPU engine without an XNNPACK weight cache, so '
           'each signature of the bundle packs its own copy of the weights '
           'and peak memory can be several times the model size. Set '
@@ -1833,6 +1839,7 @@ class LiteRtLmService {
           ? resolvedNpuDispatch?.dispatchLibDir ??
                 modelParams.liteRtLmDispatchLibDir
           : null;
+      final fallbackCacheDir = fallbackCacheResult?.path;
       if (cacheLease == null &&
           cacheDir == null &&
           fallbackCacheDir != null &&
@@ -3090,7 +3097,7 @@ class LiteRtLmService {
   static String get _tempCacheDirPath =>
       '${Directory.systemTemp.path}/llamadart_litert_lm';
 
-  String? _createTempCacheDir() =>
+  LiteRtLmFallbackCacheResult _prepareTempCacheDir() =>
       prepareLiteRtLmFallbackCacheDirectory(Directory.systemTemp);
 
   void _disposeClient() {

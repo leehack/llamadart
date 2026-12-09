@@ -4563,15 +4563,17 @@ void main() {
 
     void removeTempCache() {
       final path = tempCache();
-      if (FileSystemEntity.typeSync(path, followLinks: false) ==
-          FileSystemEntityType.notFound) {
-        return;
+      switch (FileSystemEntity.typeSync(path, followLinks: false)) {
+        case FileSystemEntityType.link:
+          Link(path).deleteSync();
+        case FileSystemEntityType.file:
+          File(path).deleteSync();
+        case FileSystemEntityType.directory:
+          Process.runSync('chmod', ['-R', 'u+w', path]);
+          Directory(path).deleteSync(recursive: true);
+        default:
+          break;
       }
-      Process.runSync('chmod', ['-R', 'u+w', path]);
-      FileSystemEntity.typeSync(path, followLinks: false) ==
-              FileSystemEntityType.link
-          ? Link(path).deleteSync()
-          : Directory(path).deleteSync(recursive: true);
     }
 
     setUp(() {
@@ -4652,6 +4654,7 @@ void main() {
     test('keeps an explicit :nocache and warns about the cost', () async {
       final bundle = await readOnlyBundle();
       if (bundle == null) return;
+      final rejectedCache = File(tempCache())..writeAsStringSync('keep');
       final client = _FakeLiteRtLmRuntimeClient();
       final service = LiteRtLmService(
         clientFactory: () => client,
@@ -4669,6 +4672,11 @@ void main() {
         expect(records, hasLength(1));
         expect(records.single.level, LlamaLogLevel.warn);
         expect(records.single.message, contains('weight cache'));
+        expect(
+          records.single.message,
+          isNot(contains('skipped its temporary CPU cache directory')),
+        );
+        expect(rejectedCache.readAsStringSync(), 'keep');
       } finally {
         service.dispose();
       }
@@ -4676,6 +4684,7 @@ void main() {
 
     Future<void> expectUncachedFallback(
       Future<void> Function(Directory tempCacheDir) arrange,
+      Matcher expectedReason,
     ) async {
       final bundle = await readOnlyBundle();
       if (bundle == null) return;
@@ -4692,7 +4701,12 @@ void main() {
 
         expect(client.lastCacheDir, ':nocache');
         expect(records.map((record) => record.message), [
-          contains('weight cache'),
+          allOf(
+            contains('skipped its temporary CPU cache directory'),
+            contains(tempCache()),
+            expectedReason,
+            contains('weight cache'),
+          ),
         ]);
       } finally {
         service.dispose();
@@ -4723,18 +4737,14 @@ void main() {
       await expectUncachedFallback((dir) async {
         dir.createSync();
         Process.runSync('chmod', ['0777', dir.path]);
-      });
+      }, allOf(contains('mode 0777 instead of 0700'), contains('remove it')));
     }, testOn: '!windows');
 
-    test('runs uncached when the temp cache directory is not '
-        'writable', () async {
+    test('runs uncached when the temp cache directory has mode 0500', () async {
       await expectUncachedFallback((dir) async {
         dir.createSync();
         Process.runSync('chmod', ['0500', dir.path]);
-        if (!makeReadOnly(dir)) {
-          markTestSkipped('This user writes a directory without permission.');
-        }
-      });
+      }, contains('mode 0500 instead of 0700'));
     }, testOn: '!windows');
 
     test('runs uncached when the temp cache directory is a symlink', () async {
@@ -4742,7 +4752,14 @@ void main() {
         final target = await Directory('${tempDir.path}/elsewhere').create();
         Process.runSync('chmod', ['0700', target.path]);
         await Link(dir.path).create(target.path);
-      });
+      }, allOf(contains('symbolic link'), contains('remove the link itself')));
+    }, testOn: '!windows');
+
+    test('runs uncached when the temp cache path is a file', () async {
+      await expectUncachedFallback((dir) async {
+        File(dir.path).writeAsStringSync('keep');
+      }, contains('not a directory (file)'));
+      expect(File(tempCache()).readAsStringSync(), 'keep');
     }, testOn: '!windows');
 
     test('prunes program caches in the temp cache directory', () async {

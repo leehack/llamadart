@@ -430,9 +430,11 @@ Without an XNNPACK weight cache, a CPU engine packs one copy of the weights
 per signature of the bundle. `Qwen3.5-0.8B_int8.litertlm` (0.96 GB, 12
 signatures) peaks at 7.5 GB uncached on macOS arm64 and 1.4 GB with a cold
 cache, enough to exhaust the memory of an iPhone. A CPU engine runs uncached
-only when `cacheDir` is `:nocache` or that directory cannot be used (it cannot
-be created, is a symlink, is not mode 0700, or this process cannot write it),
-and logs a warning that names the cost.
+only when `cacheDir` is `:nocache` or the fallback directory cannot be used.
+The warning explains the memory cost and, if llamadart skipped the fallback,
+identifies the directory and the reason. If you own the rejected entry and
+can safely remove it, llamadart can recreate a private directory on the next
+load. You can also set `cacheDir` to a writable directory you trust.
 
 `maxProgramCacheBytes` caps the GPU program cache files of one cache
 directory. `null` (default) applies
