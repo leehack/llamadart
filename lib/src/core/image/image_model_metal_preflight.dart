@@ -96,7 +96,7 @@ Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
     // T5 uses its shared table and ignores the encoder token-weight duplicate.
     final isLookupTable =
         !name.endsWith('.encoder.embed_tokens.weight') &&
-        _fp8LookupTableSuffixes.any(name.endsWith);
+        fp8LookupTableSuffixes.any(name.endsWith);
     bytes += elements * (isLookupTable ? 3 : 1);
   }
   return bytes;
@@ -108,8 +108,10 @@ bool _isFp8(ImageModelTensor tensor) =>
     tensor.ggufType == 43 ||
     tensor.ggufType == 44;
 
-// Keep in sync with stable-diffusion-native's fp8_metal_f16_load.patch.
-const _fp8LookupTableSuffixes = [
+/// Lookup-table suffixes from stable-diffusion-native's
+/// `patches/fp8_metal_f16_load.patch`, verified by
+/// `tool/testing/check_native_release_digests.dart`.
+const List<String> fp8LookupTableSuffixes = [
   '.token_embedding.weight',
   '.shared.weight',
   '.embed_tokens.weight',

@@ -169,6 +169,49 @@ void main() {
       ('model.diffusion_model.a.weight', <int>[2, 3]),
       ('model.diffusion_model.b.weight', <int>[4]),
     ];
+    const lookupTableSuffixes = [
+      '.token_embedding.weight',
+      '.shared.weight',
+      '.embed_tokens.weight',
+      '.relative_attention_bias.weight',
+      '.pos_embed.weight',
+      '.embed.weight',
+      '.addition_t_embedding.weight',
+      '.embed_image_indicator.weight',
+    ];
+
+    test('lists each lookup-table suffix once', () {
+      expect(fp8LookupTableSuffixes, hasLength(8));
+      expect(fp8LookupTableSuffixes, unorderedEquals(lookupTableSuffixes));
+    });
+
+    Future<void> expectFp8ExtraBytes(String name, int expected) async {
+      final weights = [
+        (name, [8, 4]),
+      ];
+      for (final dtype in ['F8_E4M3', 'F8_E5M2']) {
+        expect(await extra(safetensorsHeader(weights, dtype: dtype)), expected);
+      }
+      for (final type in [43, 44]) {
+        expect(
+          await extra(ggufHeader(tensors: weights, tensorType: type)),
+          expected,
+        );
+      }
+      expect(await extra(safetensorsHeader(weights)), 0);
+      expect(await extra(ggufHeader(tensors: weights, tensorType: 1)), 0);
+    }
+
+    for (final suffix in lookupTableSuffixes) {
+      for (final name in [
+        suffix.substring(1),
+        'text_encoders.clip_l.transformer$suffix',
+      ]) {
+        test('reserves F32 for lookup table $name', () async {
+          await expectFp8ExtraBytes(name, 96);
+        });
+      }
+    }
 
     test('is one byte per FP8 element in linear weights', () async {
       for (final dtype in ['F8_E4M3', 'F8_E5M2']) {

@@ -215,6 +215,17 @@ void main() {
     }
   });
 
+  test('native release digests checks Metal FP8 suffix changes', () {
+    final trigger = readWorkflow('native_release_digests')['on'] as Map;
+    for (final event in ['pull_request', 'push']) {
+      expect(
+        trigger[event]['paths'],
+        contains('lib/src/core/image/image_model_metal_preflight.dart'),
+        reason: event,
+      );
+    }
+  });
+
   test('validation bundles run for main and patch branch pushes and PRs', () {
     const branches = ['main', 'release/[0-9]+.[0-9]+.x'];
     final trigger = readWorkflow('validation_bundles')['on'] as Map;

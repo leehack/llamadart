@@ -1,7 +1,8 @@
 name: Native Release Digests
 
 # Network check: compares the pinned llama.cpp, stable_diffusion and LiteRT-LM
-# archive digests and the OpenVINO library name with the pinned releases.
+# archive digests, OpenVINO library name and FP8 lookup-table suffixes with
+# the pinned releases.
 on:
   pull_request:
     branches: [main, 'release/[0-9]+.[0-9]+.x']
@@ -10,6 +11,7 @@ on:
       - lib/src/hook/native_archive_digest.dart
       - lib/src/hook/openvino_sidecar_manifest.dart
       - lib/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart
+      - lib/src/core/image/image_model_metal_preflight.dart
       - test/support/openvino_sidecar_fixture.dart
       - tool/testing/check_native_release_digests.dart
       - .github/workflows/native_release_digests.yml
@@ -20,6 +22,7 @@ on:
       - lib/src/hook/native_archive_digest.dart
       - lib/src/hook/openvino_sidecar_manifest.dart
       - lib/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart
+      - lib/src/core/image/image_model_metal_preflight.dart
       - test/support/openvino_sidecar_fixture.dart
       - tool/testing/check_native_release_digests.dart
       - .github/workflows/native_release_digests.yml
