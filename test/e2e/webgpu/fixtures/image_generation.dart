@@ -4,11 +4,11 @@ import 'dart:js_interop_unsafe';
 
 import 'package:llamadart/llamadart.dart';
 
-const _request = ImageGenerationRequest(
+ImageGenerationRequest _request(int steps) => ImageGenerationRequest(
   prompt: 'a red fox in autumn leaves',
   width: 512,
   height: 512,
-  steps: 1,
+  steps: steps,
   guidanceScale: 1,
   seed: 42,
 );
@@ -16,12 +16,21 @@ const _request = ImageGenerationRequest(
 void main() {
   globalContext['runImageGeneration'] = ((String modelUrl) => _run(
     modelUrl,
+    null,
+    1,
   ).toJS).toJS;
+  globalContext['runImageGenerationModel'] =
+      ((String modelUrl, String? taesdUrl, int steps) => _run(
+        modelUrl,
+        taesdUrl,
+        steps,
+      ).toJS).toJS;
   globalContext['runImageGenerationUnsupported'] =
       ((String modelUrl) => _unsupported(modelUrl).toJS).toJS;
 }
 
-Future<JSString> _run(String modelUrl) async {
+Future<JSString> _run(String modelUrl, String? taesdUrl, int steps) async {
+  final request = _request(steps);
   final report = <String, Object?>{};
   try {
     final runtime = await ImageGenerationEngine.checkRuntime();
@@ -32,27 +41,24 @@ Future<JSString> _run(String modelUrl) async {
       'devices': runtime.deviceNames,
       'version': runtime.runtimeVersion,
     };
-    final model = ImageGenerationModel(ModelSource.url(Uri.parse(modelUrl)));
+    final model = ImageGenerationModel(
+      ModelSource.url(Uri.parse(modelUrl)),
+      components: [
+        if (taesdUrl != null && taesdUrl.isNotEmpty)
+          ImageModelComponent.auto(ModelSource.url(Uri.parse(taesdUrl))),
+      ],
+    );
     final loadWatch = Stopwatch()..start();
     var engine = await ImageGenerationEngine.load(model);
     report['firstLoadMs'] = loadWatch.elapsedMilliseconds;
     try {
-      final first = await engine.generateImage(_request);
+      final first = await engine.generateImage(request);
       report['first'] = _image(first);
-      final second = await engine.generateImage(_request);
+      final second = await engine.generateImage(request);
       report['warm'] = _image(second);
 
       // Four steps leave a step boundary to stop at.
-      final task = await engine.generate(
-        const ImageGenerationRequest(
-          prompt: 'a red fox in autumn leaves',
-          width: 512,
-          height: 512,
-          steps: 4,
-          guidanceScale: 1,
-          seed: 42,
-        ),
-      );
+      final task = await engine.generate(_request(4));
       final sampled = <int>[];
       final listening = task.events.listen((event) {
         if (event is ImageGenerationProgressEvent &&
@@ -67,7 +73,7 @@ Future<JSString> _run(String modelUrl) async {
         'state': completion.state.name,
         'sampledSteps': sampled,
       };
-      final after = await engine.generateImage(_request);
+      final after = await engine.generateImage(request);
       report['afterCancel'] = _image(after);
     } finally {
       await engine.dispose();
@@ -77,7 +83,7 @@ Future<JSString> _run(String modelUrl) async {
     engine = await ImageGenerationEngine.load(model);
     report['reloadMs'] = reloadWatch.elapsedMilliseconds;
     try {
-      report['reloaded'] = _image(await engine.generateImage(_request));
+      report['reloaded'] = _image(await engine.generateImage(request));
     } finally {
       await engine.dispose();
     }

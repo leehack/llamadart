@@ -8,6 +8,9 @@ import 'image_model_params.dart';
 import 'image_model_placement.dart';
 import 'local_image_set_model.dart';
 
+/// The bridge asset release floor for the full-VAE decode capability.
+const String webGpuImageFullVaeMinimumTag = 'v0.1.100+';
+
 /// Throws [LlamaUnsupportedException] for what the web image bridge cannot
 /// honour, before any file resolves or downloads.
 ///
@@ -82,10 +85,12 @@ void checkWebImageLoad(
 /// Throws [LlamaUnsupportedException] for a checked file set the web core
 /// cannot load or decode.
 ///
-/// The core takes one checkpoint and optionally a tiny autoencoder. A full
-/// VAE decode produces an all-white image on WebGPU (measured with SD-Turbo
-/// without its tiny autoencoder), so a set that decodes with one is refused.
-void checkWebImageAssignment(ImageModelAssignment assignment) {
+/// The core takes one checkpoint and optionally a tiny autoencoder. Full-VAE
+/// decoding requires the bridge's full-VAE decode capability.
+void checkWebImageAssignment(
+  ImageModelAssignment assignment, {
+  bool supportsFullVaeDecode = false,
+}) {
   final unsupported = [
     for (final role in assignment.roles.keys)
       if (role != ImageModelRole.checkpoint && role != ImageModelRole.taesd)
@@ -98,11 +103,16 @@ void checkWebImageAssignment(ImageModelAssignment assignment) {
       'files.',
     );
   }
-  if (!assignment.decodesWithTinyAutoencoder) {
+  if (!assignment.decodesWithTinyAutoencoder && !supportsFullVaeDecode) {
     throw LlamaUnsupportedException(
-      'This image model decodes with a full VAE, which produces an all-white '
-      'image on WebGPU. Use a checkpoint with an embedded tiny autoencoder, '
-      'or add a tiny autoencoder (TAESD) file as a component.',
+      'Full-VAE decoding on the web requires bridge assets '
+      '$webGpuImageFullVaeMinimumTag that report full-VAE decode support '
+      '(LlamaWebGpuImageBridge.supportsFullVaeDecode and '
+      'capabilities.fullVaeDecode). Some earlier cores produce all-white '
+      'images on WebGPU. Update the bridge assets '
+      '(`dart run llamadart:web_setup --image`), use a checkpoint with an '
+      'embedded tiny autoencoder, or add a tiny autoencoder (TAESD) file as '
+      'a component.',
     );
   }
 }

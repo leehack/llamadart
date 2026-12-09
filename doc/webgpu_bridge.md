@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.99`.
+Default pinned tag in the example is `v0.1.100`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.99 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.100 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.99';
+  window.__llamadartBridgeAssetsTag = 'v0.1.100';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-2`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.99` differs from the native runtime tag
-`v1.1.1-2`. Provenance for this immutable consumer artifact: release `474277802`,
-tag commit `d4a3e1d9f61c5594a1a8b0606243133aa8f77df5`, bridge source
-`27172154dcdc445cb5705bab5fe27e89d342b162`, and manifest SHA-256
-`da4bada08719cfcc1f4df526d6b2d8f1448a6a261e9d4707bca00056fa77be99`.
+even though the bridge asset tag `v0.1.100` differs from the native runtime tag
+`v1.1.1-2`. Provenance for this immutable consumer artifact: release `474624737`,
+tag commit `d6a85fcd0eb6bb7d9f7e6c1b9fe1da9259963266`, bridge source
+`d49ab30ea68034bfd72660056ce812c51f0b3eef`, and manifest SHA-256
+`fa7119cdfdf2f88a35b001d65b5ccaff18fee09df70de620bd658923b79598e5`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -307,12 +307,15 @@ physical playback, intelligibility or speaker-reference fidelity.
   `_cancelled`. A multimodal tokenizer or encoder error no longer retires the
   core, a rejected GGUF header closes its file, a replacement that fails
   before native loading keeps the active projector, and the model cache
-  reports `bypassed` and repairs incomplete WebKit part stores. The image core
-  decodes the full VAE correctly, but
-  llamadart still refuses it
-  ([#969](https://github.com/leehack/llamadart/issues/969)) until the bridge
-  publishes a probe
+  reports `bypassed` and repairs incomplete WebKit part stores. The v0.1.99
+  image core includes the full-VAE shader fix. Its JavaScript entry has no
+  full-VAE capability probe
   ([llama-web-bridge#400](https://github.com/leehack/llama-web-bridge/issues/400)).
+- `v0.1.100+`: `LlamaWebGpuImageBridge.supportsFullVaeDecode` and
+  `capabilities.fullVaeDecode` enable full-VAE decoding. The bridge rejects a
+  mismatched worker with `WORKER_FAILED` and a mismatched core with
+  `MODEL_LOAD_FAILED`. The image generation API version remains `1`.
+  [llama-web-bridge#402](https://github.com/leehack/llama-web-bridge/pull/402)
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
@@ -452,13 +455,20 @@ methods are present and `getImageGenerationCapabilities()` reports a boolean
 bridge: a second load while a model is loaded is `MODEL_ALREADY_LOADED`, and
 `dispose` terminates the worker.
 
+Full-VAE checkpoints require bridge assets v0.1.100+ with strict boolean
+`true` on both `LlamaWebGpuImageBridge.supportsFullVaeDecode` and
+`capabilities.fullVaeDecode`. Dart rejects a full-VAE checkpoint on v0.1.98
+or v0.1.99 with `LlamaUnsupportedException` before `loadImageModel`.
+Checkpoints that decode with a tiny autoencoder can still use those assets.
+
 The bridge keys model files by URL in OPFS. Dart prefetches each file, keeps
 the returned sizes for the engine's synchronous size lookups, and reads the
 header in ranges clamped to the stored size and chunked at 16 MiB. It does not
 check memory before the load: weights are split across buffers, so a total
-against `maxBufferSize` is the wrong rule. Verified by
-`web-image-generation` in `doc/testing_matrix.md` (local-only; SDXS pixels
-against the native Metal reference).
+against `maxBufferSize` is the wrong rule. The local-only
+`web-image-generation` scenario in `doc/testing_matrix.md` checks SDXS and
+SD-Turbo with full-VAE and TAESD against native Metal pixels, and exercises
+the full-VAE refusal with real v0.1.99 assets.
 
 ## Model caching
 

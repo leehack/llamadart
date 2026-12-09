@@ -155,7 +155,7 @@ final engine = await ImageGenerationEngine.load(model);
 
 | Exception | When |
 | --- | --- |
-| `LlamaUnsupportedException` | The runtime is not bundled, the platform or CPU is unsupported, on the web, `ComputeDevice.gpu` without a GPU, `ComputeDevice.npu`, `vaeDirectConvolution: true` on iOS Metal, iOS Metal VAE decoding without the intrinsic tiny-decoder v1 native context policy (use `vaeOnCpu: true` for full VAE or external decoders), or `ModelLoadOptions.sha256` set for a `load` of several files |
+| `LlamaUnsupportedException` | The runtime is not bundled, the platform or CPU is unsupported, the browser or page lacks an image runtime requirement, a Web option or placement is unsupported, the Web bridge lacks the full-VAE capability (requires assets `v0.1.100+`), `ComputeDevice.gpu` without a GPU, `ComputeDevice.npu`, `vaeDirectConvolution: true` on iOS Metal, iOS Metal VAE decoding without the intrinsic tiny-decoder v1 native context policy (use `vaeOnCpu: true` for full VAE or external decoders), or `ModelLoadOptions.sha256` set for a `load` of several files |
 | `LlamaImageMemoryException` | The load-time memory estimate exceeds the refusal budget |
 | `LlamaModelException` | A file is missing, fails to download or is not an image-model component, two files share a role, a decoder does not match the diffusion model, or the runtime cannot load the model. A load the runtime rejects quotes the errors it logged, with files named by role, such as `tensor '...' extends beyond its model file`; a rejected split model also names the roles it lacks, such as a VAE or text encoder, and `details` lists the roles passed |
 | `LlamaImageGenerationException` | An invalid request or `params:` |
@@ -185,5 +185,6 @@ final engine = await ImageGenerationEngine.load(model);
   ([#1024](https://github.com/leehack/llamadart/issues/1024)). Per-platform
   validation results, including timings, are in
   [#779](https://github.com/leehack/llamadart/issues/779).
-- The web has no image runtime yet
-  ([#969](https://github.com/leehack/llamadart/issues/969)).
+- Web image generation is qualified in Chromium on Apple silicon with
+  WebGPU `shader-f16` and cross-origin isolation. Other browsers and GPUs
+  are unqualified. [Web image generation](./image-generation#web)

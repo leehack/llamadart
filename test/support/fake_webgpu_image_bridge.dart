@@ -24,7 +24,7 @@ external JSPromise<JSAny?> _reject(JSAny? reason);
 external JSObject _jsError(String message);
 
 /// A scripted `LlamaWebGpuImageBridge` the page defines as a global, with the
-/// shapes of bridge release v0.1.98.
+/// shapes of bridge releases v0.1.100+.
 final class FakeWebGpuImageBridge {
   FakeWebGpuImageBridge({
     this.staticVersion = 1,
@@ -33,6 +33,12 @@ final class FakeWebGpuImageBridge {
     this.reasons = const <String>[],
     this.missingMethods = const <String>{},
     this.supportedValue,
+    this.staticFullVaeDecode = true,
+    this.staticFullVaeDecodeValue,
+    this.omitStaticFullVaeDecode = false,
+    this.capabilitiesFullVaeDecode = true,
+    this.capabilitiesFullVaeDecodeValue,
+    this.omitCapabilitiesFullVaeDecode = false,
     Map<String, Uint8List> files = const <String, Uint8List>{},
   }) : files = Map<String, Uint8List>.of(files);
 
@@ -53,6 +59,13 @@ final class FakeWebGpuImageBridge {
 
   /// A value for `supported` of another type, such as the string `'true'`.
   final JSAny? supportedValue;
+
+  final bool staticFullVaeDecode;
+  final JSAny? staticFullVaeDecodeValue;
+  final bool omitStaticFullVaeDecode;
+  final bool capabilitiesFullVaeDecode;
+  final JSAny? capabilitiesFullVaeDecodeValue;
+  final bool omitCapabilitiesFullVaeDecode;
 
   /// The model files by URL: what `prefetchImageModel` stores and
   /// `readImageModelRange` reads.
@@ -110,7 +123,7 @@ final class FakeWebGpuImageBridge {
       ..['tag'] = 'master-1104-5dcfa79'.toJS
       ..['commit'] = '5dcfa79801213f23e27b3e83617350ebb8ea93aa'.toJS
       ..['ggmlCommit'] = 'eeda9ec48fc84a3df0bb9dcc19ae9053075a2539'.toJS;
-    return JSObject()
+    final capabilities = JSObject()
       ..['imageGenerationApiVersion'] = capabilitiesVersion.toJS
       ..['supported'] = supportedValue ?? supported.toJS
       ..['unsupportedReasons'] = [for (final r in reasons) r.toJS].toJS
@@ -119,6 +132,11 @@ final class FakeWebGpuImageBridge {
       ..['worker'] = true.toJS
       ..['opfs'] = true.toJS
       ..['upstream'] = upstream;
+    if (!omitCapabilitiesFullVaeDecode) {
+      capabilities['fullVaeDecode'] =
+          capabilitiesFullVaeDecodeValue ?? capabilitiesFullVaeDecode.toJS;
+    }
+    return capabilities;
   }
 
   JSObject _bridgeError(String code, String message) {
@@ -244,6 +262,10 @@ final class FakeWebGpuImageBridge {
             )
             as JSFunction;
     constructor['imageGenerationApiVersion'] = staticVersion.toJS;
+    if (!omitStaticFullVaeDecode) {
+      constructor['supportsFullVaeDecode'] =
+          staticFullVaeDecodeValue ?? staticFullVaeDecode.toJS;
+    }
     final prototype = constructor.getProperty<JSObject>('prototype'.toJS);
     final methods = <String, JSFunction>{
       'getImageGenerationCapabilities': (() {

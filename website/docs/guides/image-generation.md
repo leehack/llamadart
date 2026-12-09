@@ -16,8 +16,8 @@ Image generation is a Preview.
   See [device qualification and timings](../maintainers/feature-validation#image-generation).
 - The web runs the same engine on a WebGPU worker bridge, with one fixed
   configuration and a smaller option set; see
-  [Web](#web). It has no memory check, and only a
-  checked SDXS run on macOS (Chromium) qualifies it.
+  [Web](#web). The WebGPU checks cover SDXS and SD-Turbo (TAESD and full VAE)
+  in Chromium on macOS Apple silicon. The browser reports no memory budget.
 - Open limits: the
   [memory check](./image-generation-memory-and-limits#memory-check)'s warning, refusal and two-GPU paths have not
   been checked on physical Vulkan hardware
@@ -56,7 +56,7 @@ apply through `LoraImageGenerationRequest` on the
 | Android arm64 | CPU | Not set by llamadart | Needs Armv8.2 dot-product and fp16 (`asimddp`, `fphp`, `asimdhp`); validated on Pixel 9 Pro, Galaxy S24 and Galaxy A53; no x64 runtime |
 | Linux (arm64, x64) | CPU, or Vulkan with the Vulkan build | Not set by llamadart | x64 CPUs need AVX2, FMA, F16C and BMI2; validated on x64 with CPU and an NVIDIA L4 |
 | Windows x64 | CPU, or Vulkan with the Vulkan build | Not set by llamadart | Needs AVX2 and bundles the Visual C++ runtime DLLs; the Vulkan build needs a GPU driver that provides `vulkan-1.dll`; validated on Windows Server 2022 with CPU and an NVIDIA L4; no arm64 runtime |
-| Web | WebGPU, in a worker | Chromium with WebGPU `shader-f16` and cross-origin isolation | [See below](#web); checked on macOS Apple silicon (Chromium, SDXS) |
+| Web | WebGPU, in a worker | Chromium with WebGPU `shader-f16` and cross-origin isolation | [See below](#web); checked in Chromium on macOS Apple silicon with SDXS and SD-Turbo (TAESD and full VAE) |
 
 ### Web
 
@@ -74,9 +74,12 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
   file into the browser's private storage (OPFS) once; a reload reads it back.
   Local paths, local checkpoint sets and download options other than
   `cancelToken` throw `LlamaUnsupportedException` before anything downloads.
-- The core loads one checkpoint, and optionally a tiny autoencoder (TAESD)
-  component. A model that decodes with a full VAE throws
-  `LlamaUnsupportedException` because WebGPU renders it all white.
+- The core loads one checkpoint and optionally a tiny autoencoder (TAESD).
+  Full-VAE checkpoints require bridge assets `v0.1.100+` that report strict
+  boolean `true` on both `LlamaWebGpuImageBridge.supportsFullVaeDecode` and
+  `capabilities.fullVaeDecode`. With v0.1.98 or v0.1.99, the load throws
+  `LlamaUnsupportedException` and directs you to
+  `dart run llamadart:web_setup --image`.
 - The core runs one configuration: `ComputeDevice.cpu`,
   `flashAttention: true`, `vaeDirectConvolution: true`, non-zero `threads`,
   `ImageConditioningCacheParams` and any non-default `ImageModelPlacement`

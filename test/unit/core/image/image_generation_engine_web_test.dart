@@ -28,7 +28,18 @@ void main() {
     restore = fake.install();
   }
 
-  FakeWebGpuImageBridge defaultBridge() => FakeWebGpuImageBridge(
+  FakeWebGpuImageBridge defaultBridge({
+    bool? staticFullVaeDecode = true,
+    JSAny? staticFullVaeDecodeValue,
+    bool? capabilitiesFullVaeDecode = true,
+    JSAny? capabilitiesFullVaeDecodeValue,
+  }) => FakeWebGpuImageBridge(
+    staticFullVaeDecode: staticFullVaeDecode ?? false,
+    omitStaticFullVaeDecode: staticFullVaeDecode == null,
+    staticFullVaeDecodeValue: staticFullVaeDecodeValue,
+    capabilitiesFullVaeDecode: capabilitiesFullVaeDecode ?? false,
+    omitCapabilitiesFullVaeDecode: capabilitiesFullVaeDecode == null,
+    capabilitiesFullVaeDecodeValue: capabilitiesFullVaeDecodeValue,
     files: {
       _checkpointUrl: _padded(ImageModelHeaders.sdxsCheckpoint),
       _taesdUrl: _padded(ImageModelHeaders.taesd),
@@ -395,24 +406,94 @@ void main() {
       });
     });
 
-    test('refuses a model that decodes with a full VAE', () async {
-      await useBridge(defaultBridge());
+    final fullVaeModel = ImageGenerationModel(
+      ModelSource.url(Uri.parse(_turboUrl)),
+    );
+    final fullVaeRefusal = throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        allOf(contains('v0.1.100+'), contains('web_setup --image')),
+      ),
+    );
 
-      await expectLater(
-        loadSdxs(
-          model: ImageGenerationModel(ModelSource.url(Uri.parse(_turboUrl))),
-        ),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            allOf(contains('full VAE'), contains('all-white')),
+    test(
+      'loads and generates with a full VAE when both flags are true',
+      () async {
+        await useBridge(defaultBridge());
+
+        final engine = await loadSdxs(model: fullVaeModel);
+        addTearDown(engine.dispose);
+
+        expect(bridge.loadedFiles?.dartify(), {'model': _turboUrl});
+        final result = await engine.generateImage(
+          const ImageGenerationRequest(
+            prompt: 'fox',
+            width: 64,
+            height: 64,
+            steps: 1,
           ),
-        ),
-      );
+        );
+        expect(result.images.single.pixels, hasLength(64 * 64 * 3));
+        expect(bridge.calls, contains('generateImage'));
+      },
+    );
 
-      expect(bridge.calls, isNot(contains('loadImageModel')));
-    });
+    test(
+      'v0.1.99 refuses full VAE but loads SDXS and SD-Turbo with TAESD',
+      () async {
+        await useBridge(
+          defaultBridge(
+            staticFullVaeDecode: null,
+            capabilitiesFullVaeDecode: null,
+          ),
+        );
+
+        await expectLater(loadSdxs(model: fullVaeModel), fullVaeRefusal);
+        expect(bridge.calls, isNot(contains('loadImageModel')));
+
+        final tiny = await loadSdxs();
+        expect(bridge.loadedFiles?.dartify(), {'model': _checkpointUrl});
+        await tiny.dispose();
+
+        final turbo = await loadSdxs(
+          model: ImageGenerationModel(
+            ModelSource.url(Uri.parse(_turboUrl)),
+            components: [
+              ImageModelComponent.auto(ModelSource.url(Uri.parse(_taesdUrl))),
+            ],
+          ),
+        );
+        addTearDown(turbo.dispose);
+        expect(bridge.loadedFiles?.dartify(), {
+          'model': _turboUrl,
+          'taesd': _taesdUrl,
+        });
+      },
+    );
+
+    for (final (name, fake) in [
+      ('only its static flag', defaultBridge(capabilitiesFullVaeDecode: null)),
+      ('only its probe flag', defaultBridge(staticFullVaeDecode: null)),
+      ('a false static flag', defaultBridge(staticFullVaeDecode: false)),
+      ('a false probe flag', defaultBridge(capabilitiesFullVaeDecode: false)),
+      (
+        'a string static flag',
+        defaultBridge(staticFullVaeDecodeValue: 'true'.toJS),
+      ),
+      (
+        'a numeric probe flag',
+        defaultBridge(capabilitiesFullVaeDecodeValue: 1.toJS),
+      ),
+    ]) {
+      test('refuses a full VAE when the bridge reports $name', () async {
+        await useBridge(fake);
+
+        await expectLater(loadSdxs(model: fullVaeModel), fullVaeRefusal);
+
+        expect(bridge.calls, isNot(contains('loadImageModel')));
+      });
+    }
 
     test(
       'refuses files that are not a checkpoint and a tiny decoder',

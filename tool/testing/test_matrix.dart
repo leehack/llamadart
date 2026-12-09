@@ -1064,12 +1064,11 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only, WebGPU Chromium',
     covers:
         'SDXS through ImageGenerationEngine on pinned-asset WebGPU in an '
-        'isolated page with the vendored image bootstrap: pixels within 40 dB '
-        'PSNR of a native Metal reference from the same model, seed and '
-        'steps, repeat, cancel between sampling steps and reload from OPFS '
-        'with one model download, and a non-isolated launch that is refused '
-        'before the image model or core is requested; Chromium on Apple '
-        'silicon only',
+        'isolated Chromium page on Apple silicon: at least 40 dB PSNR '
+        'against native Metal, an all-white output check, repeat, cancel and '
+        'reload from OPFS with one model download, and a non-isolated '
+        'refusal. LLAMADART_SD_TURBO_MODEL adds full-VAE parity and a real '
+        'v0.1.99 refusal; LLAMADART_TAESD adds TAESD parity.',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
         'web-image-generation --model-path <sdxs.gguf>',

@@ -12,7 +12,7 @@ final class StableDiffusionDevice {
   const StableDiffusionDevice({required this.name, required this.description});
 }
 
-/// Outcome of probing the opt-in stable_diffusion native runtime.
+/// Outcome of probing the stable-diffusion image runtime.
 final class StableDiffusionRuntimeStatus {
   /// stable-diffusion.cpp version string, when available.
   final String? version;
@@ -45,6 +45,10 @@ final class StableDiffusionRuntimeStatus {
   /// records the error that names it.
   final bool supportsRequiredLorasV1;
 
+  /// Whether the web image bridge reports the capability required to decode
+  /// checkpoints without a tiny autoencoder on WebGPU.
+  final bool supportsFullVaeDecodeOnWeb;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -54,6 +58,7 @@ final class StableDiffusionRuntimeStatus {
     this.splitsGraphsOnMetal = false,
     this.supportsIntrinsicTinyDecoderV1 = false,
     this.supportsRequiredLorasV1 = false,
+    this.supportsFullVaeDecodeOnWeb = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -66,7 +71,8 @@ final class StableDiffusionRuntimeStatus {
       loadsFp8AsF16OnMetal = false,
       splitsGraphsOnMetal = false,
       supportsIntrinsicTinyDecoderV1 = false,
-      supportsRequiredLorasV1 = false;
+      supportsRequiredLorasV1 = false,
+      supportsFullVaeDecodeOnWeb = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

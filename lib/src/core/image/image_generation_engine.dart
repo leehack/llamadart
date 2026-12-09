@@ -420,7 +420,8 @@ class ImageGenerationEngine
   /// - [LlamaUnsupportedException] when the runtime is unavailable (see
   ///   [checkRuntime]); on the web, for a request the image bridge cannot
   ///   honour (local paths, a CPU device, a non-default
-  ///   [ImageModelPlacement] or a model that decodes with a full VAE); when
+  ///   [ImageModelPlacement] or a full-VAE checkpoint without full-VAE decode
+  ///   support in the image bridge (bridge assets v0.1.100+)); when
   ///   [ComputeDevice.gpu] is requested and the runtime reports no GPU, or
   ///   [ComputeDevice.npu] is requested; when [download] sets
   ///   [ModelLoadOptions.sha256] for a model of more than one file (a
@@ -695,7 +696,12 @@ class ImageGenerationEngine
               ),
           ]);
     throwIfCancelled();
-    if (isWeb) checkWebImageAssignment(assignment);
+    if (isWeb) {
+      checkWebImageAssignment(
+        assignment,
+        supportsFullVaeDecode: runtime.supportsFullVaeDecodeOnWeb,
+      );
+    }
     // Header proof of one SD checkpoint with its embedded full VAE; the
     // native load then has to report SD 1.x.
     final loraRecipeVerified =

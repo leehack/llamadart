@@ -40,6 +40,7 @@ final class _WebImageGenerationDriver implements ImageGenerationDriver {
       return StableDiffusionRuntimeStatus.available(
         version: capabilities.upstreamTag,
         commit: capabilities.upstreamCommit,
+        supportsFullVaeDecodeOnWeb: capabilities.supportsFullVaeDecode,
         devices: [
           StableDiffusionDevice(
             name: 'WebGPU',

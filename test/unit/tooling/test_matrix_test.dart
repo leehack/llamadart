@@ -454,6 +454,16 @@ void main() {
       'dart run tool/testing/run_local_e2e.dart --scenario '
       'web-image-generation --model-path <sdxs.gguf>',
     );
+    expect(
+      row.covers,
+      allOf(
+        contains('LLAMADART_SD_TURBO_MODEL'),
+        contains('LLAMADART_TAESD'),
+        contains('v0.1.99'),
+        contains('40 dB'),
+        contains('all-white'),
+      ),
+    );
   });
 
   test('chat app web image generation is a local-only smoke', () {

@@ -5,9 +5,8 @@ description: >-
   Preview (experimental) ImageGenerationEngine: opting into the stable_diffusion
   runtime, loading SDXS or SD-Turbo (with TAESD) or the desktop SDXL-Lightning,
   FLUX.1-schnell, SD 3.5 Large Turbo and Z-Image-Turbo models from pinned
-  Hugging Face files or local paths, showing download and generation
-  progress, cancelling,
-  saving PNGs, or handling unsupported platforms, memory refusals and
+  Hugging Face files or local paths, showing progress, cancelling, saving
+  PNGs, or handling unsupported platforms, memory refusals and
   concurrent-generation errors.
 ---
 
@@ -56,13 +55,15 @@ description: >-
 - Upgrade core and the Apple companion together. The core requires the matching `v0.4.0-4` checksum.
   This runtime ships precompiled Metal shaders for macOS 14+ and iOS 17+.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
-- Platforms: Android arm64 (CPU only; Armv8.2 dot-product and fp16), iOS 16.4+
-  and macOS 13.3+ (Metal), Linux arm64/x64 and Windows x64 (CPU or Vulkan; x64
-  CPUs need AVX2, FMA, F16C and BMI2). The Web runs one checkpoint (plus an
-  optional TAESD) on WebGPU in a worker with `web_setup --image` assets and
-  cross-origin isolation, with no local paths, no memory check, no
-  `flowShift` (`generate` throws `LlamaUnsupportedException` before the task
-  starts) and a full-VAE model refused (all-white); Android x64 and Windows arm64 are unsupported. Windows x64 bundles its Visual C++ runtime DLLs.
+- Android arm64 needs Armv8.2 dot-product and fp16 (CPU only). Metal runs on
+  iOS 16.4+ and macOS 13.3+. Linux arm64/x64 and Windows x64 use CPU or Vulkan
+  (x64 needs AVX2, FMA, F16C and BMI2; Windows bundles Visual C++ runtime DLLs).
+  Android x64 and Windows arm64 are unsupported. The WebGPU worker needs
+  `web_setup --image` assets and cross-origin isolation for one checkpoint and
+  optional TAESD. No local paths or memory check. `flowShift` throws
+  `LlamaUnsupportedException` before generation starts. Full VAE requires
+  `v0.1.100+` with `supportsFullVaeDecode` and `capabilities.fullVaeDecode`
+  both true. Older assets throw `LlamaUnsupportedException` naming `web_setup --image`.
 - For repeating textures use `SeamlessImageGenerationRequest`, with independent
   `circularX` and `circularY` flags (both default off). Its initial supported
   recipe is native-detected SDXS (512-DS) with header-detected embedded tiny
@@ -167,15 +168,11 @@ description: >-
   tensor-layout fingerprint is the documented complete SD-Turbo F16/F32 recipe
   on macOS CPU, pinned SD v0.3.0-1, explicit flash/direct VAE off. Other families,
   dtypes/layouts, devices, Diffusers, and editing/tiling/seamless combinations
-  refuse. Expected hashes must come from trusted app configuration, not from
-  re-hashing arbitrary input at load time. Files are verified while copying
-  into an owned cache and reverified on reuse. Keep source topology stable
-  during resolution, reserve the cache for these snapshots, and never mutate
-  or remove it while engines are alive. Original files may change after copy.
-  Cancellation removes this load's partial stage; a published snapshot remains
-  cached. Only the load cancel token applies; no credentials, remote redirect,
-  downloader options or automatic repository/shard fetch. Check the loaded
-  `supportsLocalSafetensorsSets` flag and see `doc/local_image_sets.md`.
+  refuse. Use trusted hashes from app configuration. The engine verifies its
+  owned snapshot cache on copy and reuse. Only `cancelToken` applies and
+  cancellation removes partial staging. Check `supportsLocalSafetensorsSets`
+  on the loaded engine. See `doc/local_image_sets.md` for cache and source
+  stability requirements.
 - Models: `ImageGenerationModel(mainSource, components: [...])`. Every file
   is a `ModelSource` (`ModelSource.path`, an HTTP(S) URL or `hf://owner/repo@
   sha/file`); pin a commit. The library has no presets: the app owns each
@@ -183,7 +180,6 @@ description: >-
   reads each file's header (GGUF metadata and tensor names, safetensors
   header) to give it its `ImageModelRole`: `checkpoint`, `diffusionModel`,
   `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm` or `controlNet`. Pass
-  components as
   `ImageModelComponent.auto(source)` in any order; use
   `ImageModelComponent(source, role: ImageModelRole.vae)` (or
   `ImageGenerationModel(source, role: ...)`) only for a file the header check
@@ -329,28 +325,24 @@ description: >-
   `elapsed`), or throws the failure, or `LlamaStateException` when
   cancelled; `task.done` reports the same outcome as an
   `ImageGenerationCompletion` and never throws.
-- `engine.generateImage(request)` is the one-call form of
-  `(await engine.generate(request)).result`.
+- `engine.generateImage(request)` awaits `(await engine.generate(request)).result`.
 - `GeneratedImage` has `width`, `height`, `channels` (3) and row-major RGB
   `pixels`; `toPng()` returns PNG bytes (for `Image.memory` or a file).
 - One generation or model load at a time per process (stable-diffusion.cpp
-  reports progress for the whole process): a second one throws
-  `LlamaStateException`,
-  even on another engine. Await `task.done` before the next request; disable
-  the Generate button while one runs. Do not generate from several isolates.
-- `task.cancel()` stops before the next sampling step; `done` reports
+  reports progress per process). Overlap throws `LlamaStateException` across
+  engines. Await `task.done` before enabling Generate or making another
+  request. Do not generate from several isolates.
+- `task.cancel()` stops before the next sampling step. `done` reports
   `cancelled`, `result` throws `LlamaStateException`, and the stream closes
-  without a final event. `dispose()` cancels
-  a running task, waits, then frees the model.
+  without a final event. `dispose()` cancels, waits, then frees the model.
 - Progress events arrive in groups, up to about 50 ms after the runtime
   reports them (the engine polls the runtime), always in order and before
   the final event.
 - Dispose before a Flutter app quits. A process that ends with an image
   model loaded no longer aborts on macOS Metal, but nothing cancels a running
   generation when a Dart program ends or a Flutter app quits, so the process
-  stays until the generation finishes. Flutter
-  desktop apps skip `State.dispose` on
-  quit; await `dispose()` in `AppLifecycleListener.onExitRequested`. If
+  stays until generation finishes. Flutter desktop apps skip `State.dispose`
+  on quit. Await `dispose()` in `AppLifecycleListener.onExitRequested`. If
   `ImageGenerationEngine.load` is still running, await it there and dispose
   the engine it returns. When the engine's owner can be disposed before quit
   (a pushed route), its listener goes with it: make one app-level exit

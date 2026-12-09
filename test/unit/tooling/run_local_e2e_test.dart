@@ -1324,6 +1324,81 @@ Future<void> main(List<String> args) async {
     },
   );
 
+  for (final includeTaesd in [false, true]) {
+    test('web image generation adds SD-Turbo with TAESD=$includeTaesd', () async {
+      final result = await runLocalE2e(
+        [
+          '--scenario',
+          'web-image-generation',
+          '--model-path',
+          '/models/sdxs.gguf',
+          '--port',
+          '7357',
+          '--python',
+          'python3',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+        environment: {
+          'LLAMADART_SD_TURBO_MODEL': '/models/sd-turbo.gguf',
+          if (includeTaesd) 'LLAMADART_TAESD': '/models/taesd.safetensors',
+        },
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      final commands = result.stdout;
+      expect(
+        commands,
+        contains('LLAMADART_SD_TURBO_MODEL=/models/sd-turbo.gguf'),
+      );
+      expect(commands, contains('LLAMADART_IMAGE_WEB_REFERENCE_STEPS=4'));
+      expect(
+        commands,
+        contains(
+          'LLAMADART_IMAGE_WEB_REFERENCE_OUT='
+          '/repo/build/web_image_generation/reference_sd_turbo_full_vae.ppm',
+        ),
+      );
+      expect(
+        commands,
+        contains(
+          RegExp(
+            r'WEBGPU_BRIDGE_ASSETS_TAG=v0\.1\.99 '
+            r'WEBGPU_BRIDGE_OUT_DIR=/repo/build/web_image_generation/'
+            r'stale_v0199_bridge bash scripts/fetch_webgpu_bridge_assets\.sh '
+            r'--image',
+          ),
+        ),
+      );
+      expect(
+        commands,
+        contains(
+          '--sd-turbo-path /models/sd-turbo.gguf '
+          '--sd-turbo-reference build/web_image_generation/reference_sd_turbo_full_vae.ppm '
+          '--stale-bridge-dir build/web_image_generation/stale_v0199_bridge',
+        ),
+      );
+      if (includeTaesd) {
+        expect(
+          commands,
+          contains(
+            'LLAMADART_IMAGE_WEB_REFERENCE_TAESD=/models/taesd.safetensors',
+          ),
+        );
+        expect(
+          commands,
+          contains(
+            '--taesd-path /models/taesd.safetensors '
+            '--sd-turbo-taesd-reference build/web_image_generation/reference_sd_turbo_taesd.ppm',
+          ),
+        );
+      } else {
+        expect(commands, isNot(contains('--taesd-path')));
+        expect(commands, isNot(contains('reference_sd_turbo_taesd.ppm')));
+      }
+    });
+  }
+
   test(
     'chat app web image generation vendors the image assets only when asked',
     () async {

@@ -2064,6 +2064,36 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       requiresDevice: false,
       stepsBuilder: (context) {
         const build = 'build/web_image_generation';
+        const fullVaeReference = '$build/reference_sd_turbo_full_vae.ppm';
+        const taesdReference = '$build/reference_sd_turbo_taesd.ppm';
+        const staleBridgeDir = '$build/stale_v0199_bridge';
+        final sdTurboPath =
+            context.environment['LLAMADART_SD_TURBO_MODEL']?.trim() ?? '';
+        final taesdPath = context.environment['LLAMADART_TAESD']?.trim() ?? '';
+        LocalE2eCommandStep sdTurboReference(String output, String taesd) =>
+            LocalE2eCommandStep(
+              workingDirectory: '${context.projectRoot}/example/basic_app',
+              executable: 'dart',
+              arguments: const [
+                'test',
+                '--configuration',
+                'test/image_generation_smoke.yaml',
+                '-t',
+                'local-only',
+                'test/image_generation_e2e_test.dart',
+                '--name',
+                'writes the SD-Turbo 512 pixels the web image scenario '
+                    'compares against',
+              ],
+              environment: {
+                'LLAMADART_SD_TURBO_MODEL': sdTurboPath,
+                'LLAMADART_IMAGE_WEB_REFERENCE_OUT':
+                    '${context.projectRoot}/$output',
+                'LLAMADART_IMAGE_WEB_REFERENCE_STEPS': '4',
+                'LLAMADART_IMAGE_WEB_REFERENCE_TAESD': taesd,
+              },
+              description: 'Write the native Metal SD-Turbo reference pixels',
+            );
         return [
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
@@ -2109,6 +2139,25 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             },
             description: 'Write the native Metal reference pixels',
           ),
+          if (sdTurboPath.isNotEmpty) ...[
+            sdTurboReference(fullVaeReference, ''),
+            if (taesdPath.isNotEmpty)
+              sdTurboReference(taesdReference, taesdPath),
+            LocalE2eCommandStep(
+              workingDirectory: context.projectRoot,
+              executable: 'bash',
+              arguments: const [
+                'scripts/fetch_webgpu_bridge_assets.sh',
+                '--image',
+              ],
+              environment: {
+                'WEBGPU_BRIDGE_ASSETS_TAG': 'v0.1.99',
+                'WEBGPU_BRIDGE_OUT_DIR':
+                    '${context.projectRoot}/$staleBridgeDir',
+              },
+              description: 'Fetch bridge assets v0.1.99 for the refusal check',
+            ),
+          ],
           LocalE2eCommandStep(
             workingDirectory: context.projectRoot,
             executable: 'dart',
@@ -2147,6 +2196,20 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
               context.modelPath!,
               '--reference',
               '$build/reference.ppm',
+              if (sdTurboPath.isNotEmpty) ...[
+                '--sd-turbo-path',
+                sdTurboPath,
+                '--sd-turbo-reference',
+                fullVaeReference,
+                '--stale-bridge-dir',
+                staleBridgeDir,
+                if (taesdPath.isNotEmpty) ...[
+                  '--taesd-path',
+                  taesdPath,
+                  '--sd-turbo-taesd-reference',
+                  taesdReference,
+                ],
+              ],
             ],
             description:
                 'Verify WebGPU pixels, cancel, reload and the unsupported '
