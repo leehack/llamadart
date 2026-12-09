@@ -137,7 +137,9 @@ selects Vulkan, which it does by default; set
 
 Flutter iOS and macOS apps should also add the companion package, which links
 the runtime's XCFramework through Swift Package Manager and selects the
-runtime on those platforms by itself, adding about 37 MB per Apple target.
+runtime on those platforms by itself, adding about 64 MB per Apple architecture.
+On macOS 14+ and iOS 17+, the precompiled Metal library speeds up first use.
+The runtime compiles its embedded shader sources if Metal rejects the library.
 Use the companion with the core's `MAJOR.MINOR`; the core accepts only an
 Apple SD companion pinning its own runtime, so upgrade the core and
 `llamadart_stable_diffusion_flutter` together:

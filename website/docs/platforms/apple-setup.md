@@ -36,7 +36,7 @@ Add the companions you need next to `llamadart`; the dependency snippet is in
 - `llamadart_stable_diffusion_flutter` links the stable-diffusion.cpp
   XCFramework for [image generation](../guides/image-generation). It is opt-in:
   adding it opts iOS and macOS builds into the image generation runtime (about
-  37 MB per Apple target) on its own and leaves the other runtimes on their
+  64 MB per Apple architecture) on its own and leaves the other runtimes on their
   current path, so leave it out unless the app uses `ImageGenerationEngine`. An
   app that uses image generation without it gets the hook-bundled runtime,
   whose iOS framework `MinimumOSVersion` App Store Connect rejects; only Xcode
