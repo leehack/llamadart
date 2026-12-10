@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:llamadart/src/core/models/chat/chat_message.dart';
+import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/chat/chat_message.dart';
 import 'package:llamadart/src/core/models/chat/chat_role.dart';
+import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
+import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/tool_choice.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
@@ -11,6 +15,7 @@ import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_parse_result.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/qwen3_coder_xml_handler.dart';
+import 'package:llamadart/src/core/template/resolved_thinking_budget.dart';
 import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:llamadart/src/core/template/thinking_utils.dart';
 import 'package:test/test.dart';
@@ -23,6 +28,7 @@ void main() {
   _stringOrIntegerValueTests();
   _valueEndCollisionTests();
   _deferredToolTests();
+  _qwen4Tests();
 
   test('keeps a template-closed thought with no trailing newline', () {
     final rendered = Qwen3CoderXmlHandler().render(
@@ -320,6 +326,330 @@ void main() {
       equals('root ::= tool-call tool-call*'),
     );
   });
+}
+
+void _qwen4Tests() {
+  group(
+    'Qwen4 template',
+    onPlatform: {'browser': Skip('Reads a fixture file')},
+    () {
+      late String template;
+      const user = LlamaChatMessage.fromText(
+        role: LlamaChatRole.user,
+        text: 'Weather in Paris?',
+      );
+      final tools = [
+        ToolDefinition(
+          name: 'get_weather',
+          description: 'Get the weather',
+          parameters: [ToolParam.string('city', required: true)],
+        ),
+      ];
+
+      setUpAll(() {
+        template = File(
+          'test/fixtures/llama_cpp_templates/Qwen4-35B-A3B.jinja',
+        ).readAsStringSync();
+      });
+
+      LlamaChatTemplateResult render({
+        List<LlamaChatMessage> messages = const [user],
+        List<ToolDefinition>? tools,
+        ToolChoice choice = ToolChoice.auto,
+        bool thinking = true,
+        String? effort,
+        bool parallel = false,
+      }) => ChatTemplateEngine.render(
+        templateSource: template,
+        messages: messages,
+        metadata: const {},
+        tools: tools,
+        toolChoice: choice,
+        enableThinking: thinking,
+        chatTemplateKwargs: {'reasoning_effort': ?effort},
+        parallelToolCalls: parallel,
+      );
+
+      String call(String city) =>
+          '<tool_call>\n<function=get_weather>\n'
+          '<parameter=city>\n$city\n</parameter>\n</function>\n</tool_call>';
+
+      for (final (thinking, effort, renderedEffort) in [
+        (true, null, 'high'),
+        (true, 'low', 'low'),
+        (true, 'high', 'high'),
+        (true, 'xhigh', 'xhigh'),
+        (false, null, 'off'),
+        (false, 'off', 'off'),
+      ]) {
+        test('renders thinking=$thinking with reasoning_effort=$effort', () {
+          final result = render(thinking: thinking, effort: effort);
+          expect(result.format, ChatFormat.qwen3CoderXml.index);
+          expect(
+            result.prompt,
+            '<|im_start|>system\nReasoning effort is set to $renderedEffort.'
+            '<|im_end|>\n<|im_start|>user\nWeather in Paris?<|im_end|>\n'
+            '<|im_start|>assistant\n<think>${thinking ? '' : '</think>'}',
+          );
+          expect(result.thinkingForcedOpen, thinking);
+          expect(thinkingForcedClosedOf(result), !thinking);
+        });
+      }
+
+      test('rejects an effort that conflicts with enableThinking', () {
+        for (final (thinking, effort) in [(true, 'off'), (false, 'low')]) {
+          expect(
+            () => render(thinking: thinking, effort: effort),
+            throwsA(
+              isA<LlamaException>().having(
+                (error) => error.message,
+                'message',
+                contains(
+                  'Conflicting thinking settings: '
+                  'enable_thinking=$thinking with reasoning_effort=$effort.',
+                ),
+              ),
+            ),
+          );
+        }
+      });
+
+      test('keeps tool definitions for auto, required, and none', () {
+        final auto = render(tools: tools);
+        expect(auto.prompt, contains('<tools>\n'));
+        expect(auto.prompt, contains('"name": "get_weather"'));
+        expect(
+          auto.prompt,
+          contains(
+            '<tool_call>\n<function={function-name}>\n'
+            '<parameter={parameter-name}>',
+          ),
+        );
+        expect(
+          render(tools: tools, choice: ToolChoice.required).prompt,
+          auto.prompt,
+        );
+        final none = render(tools: tools, choice: ToolChoice.none);
+        expect(none.prompt, auto.prompt);
+        expect(none.grammar, isNull);
+        expect(none.grammarTriggers, isEmpty);
+      });
+
+      test('writes prior XML calls and tool results in their own turns', () {
+        final result = render(
+          messages: const [
+            user,
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.assistant,
+              content: [
+                LlamaThinkingContent('Check the weather'),
+                LlamaToolCallContent(
+                  name: 'get_weather',
+                  arguments: {'city': 'Paris'},
+                  rawJson: '{"city":"Paris"}',
+                  id: 'call_0',
+                ),
+              ],
+            ),
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.tool,
+              content: [
+                LlamaToolResultContent(
+                  name: 'get_weather',
+                  result: 'Sunny',
+                  id: 'call_0',
+                ),
+              ],
+            ),
+          ],
+        );
+        expect(
+          result.prompt,
+          '<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n'
+          '<|im_start|>user\nWeather in Paris?<|im_end|>\n'
+          '<|im_start|>assistant\n<think>Check the weather</think>'
+          '${call('Paris')}<|im_end|>\n'
+          '<|im_start|>tool\nSunny\n<|im_end|>\n'
+          '<|im_start|>assistant\n<think>',
+        );
+      });
+
+      test('renders an image marker in user-turn order', () {
+        final result = render(
+          messages: const [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                LlamaTextContent('Describe '),
+                LlamaImageContent(path: 'fixture.png'),
+                LlamaTextContent(' please.'),
+              ],
+            ),
+          ],
+        );
+        expect(
+          result.prompt,
+          '<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n'
+          '<|im_start|>user\nDescribe <__media__> please.<|im_end|>\n'
+          '<|im_start|>assistant\n<think>',
+        );
+      });
+
+      test('resolves the compact thought budget even with request effort', () {
+        final result = render(effort: 'xhigh', tools: tools);
+        expect(compactThoughtOf(result), isTrue);
+        final budget =
+            resolveTemplateThinkingBudget(
+                  result.format,
+                  const ThinkingBudget(maxTokens: 2),
+                  rendersPrompt: true,
+                  compactThought: compactThoughtOf(result),
+                )
+                as ResolvedThinkingBudget;
+        expect(budget.endTag, '</think>');
+        expect(budget.forcedMessage, isNull);
+        expect(budget.naturalEndTags, ['</think>', '<tool_call>']);
+      });
+
+      for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+        test('${choice.name} uses an eager XML grammar', () {
+          final result = render(tools: tools, choice: choice, parallel: true);
+          expect(result.grammarLazy, isFalse);
+          expect(result.grammarTriggers, isEmpty);
+          final grammar = GbnfRecognizer(result.grammar!);
+          final paris = call('Paris');
+          for (final output in [
+            'Plan.</think>$paris',
+            'Plan.</think>Checking.\n$paris${call('Rome')}',
+          ]) {
+            expect(grammar.accepts(output), isTrue, reason: output);
+          }
+          expect(
+            grammar.accepts('Plan.</think>Sunny.'),
+            choice == ToolChoice.auto,
+          );
+          for (final output in [
+            'Plan.</think>${paris.replaceFirst('get_weather', 'unknown')}',
+            'Plan.</think>${paris.replaceFirst('<parameter=city>', '<parameter=unknown>')}',
+            'Plan.</think><tool_call>{"name":"get_weather",'
+                '"arguments":{"city":"Paris"}}</tool_call>',
+          ]) {
+            expect(grammar.accepts(output), isFalse, reason: output);
+          }
+        });
+      }
+
+      for (final (name, output, thinking, thought, content, cities) in [
+        (
+          'thought and text',
+          'Plan.</think>Sunny.',
+          true,
+          'Plan.',
+          'Sunny.',
+          <String>[],
+        ),
+        (
+          'thought, text and call',
+          'Plan.</think>Checking.\n${call('Paris')}',
+          true,
+          'Plan.',
+          'Checking.',
+          ['Paris'],
+        ),
+        (
+          'adjacent calls',
+          'Plan.</think>${call('Paris')}${call('Rome')}',
+          true,
+          'Plan.',
+          '',
+          ['Paris', 'Rome'],
+        ),
+        (
+          'thinking off',
+          '<think>Literal</think>Checking.\n${call('Paris')}',
+          false,
+          null,
+          '<think>Literal</think>Checking.',
+          ['Paris'],
+        ),
+        (
+          'tool call closes an open thought',
+          'Plan.${call('Paris')}',
+          true,
+          'Plan.',
+          '',
+          ['Paris'],
+        ),
+      ]) {
+        test('parses and streams $name', () async {
+          final result = render(
+            thinking: thinking,
+            tools: tools,
+            parallel: true,
+          );
+          final parsed = ChatTemplateEngine.parseRendered(
+            result,
+            output,
+            tools: tools,
+          );
+          expect(parsed.reasoningContent, thought);
+          expect(parsed.content, content);
+          expect(parsed.toolCalls.map((call) => call.function?.name), [
+            for (final _ in cities) 'get_weather',
+          ]);
+          expect(
+            parsed.toolCalls.map(
+              (call) => jsonDecode(call.function!.arguments!),
+            ),
+            [
+              for (final city in cities) {'city': city},
+            ],
+          );
+
+          for (final tokenSize in [output.length, 3]) {
+            final stream = ChatCompletionStreamParser.parse(
+              tokenStream: Stream.fromIterable([
+                for (var start = 0; start < output.length; start += tokenSize)
+                  output.substring(
+                    start,
+                    (start + tokenSize).clamp(0, output.length),
+                  ),
+              ]),
+              templateResult: result,
+              parseToolCallsEnabled: true,
+              enableThinking: thinking,
+              modelName: 'qwen4',
+              completionId: 'qwen4-stream',
+              tools: tools,
+            );
+            final choices = (await stream.toList()).map(
+              (chunk) => chunk.choices.single,
+            );
+            expect(
+              choices.map((choice) => choice.delta.thinking ?? '').join(),
+              thought ?? '',
+            );
+            expect(
+              choices.map((choice) => choice.delta.content ?? '').join(),
+              content,
+            );
+            expect(
+              choices.last.finishReason,
+              cities.isEmpty ? 'stop' : 'tool_calls',
+            );
+            final calls = choices.last.delta.toolCalls ?? [];
+            expect(
+              calls.map((call) => call.function?.name),
+              parsed.toolCalls.map((call) => call.function?.name),
+            );
+            expect(calls.map((call) => jsonDecode(call.function!.arguments!)), [
+              for (final city in cities) {'city': city},
+            ]);
+          }
+        });
+      }
+    },
+  );
 }
 
 // llama.cpp (`cd959bae9`) reads a value that may be a string as JSON only

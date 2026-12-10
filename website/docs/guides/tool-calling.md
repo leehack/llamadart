@@ -538,7 +538,7 @@ When a Hermes template forces reasoning open (such as QwQ), the
 `ToolChoice.required` grammar accepts reasoning closed by `</think>` before the
 calls, for schema and `ToolParam` tools.
 
-With Qwen3-Coder XML templates (Qwen3-Coder, Qwen3.5, StepFun3.5-Flash,
+With Qwen3-Coder XML templates (Qwen3-Coder, Qwen3.5, Qwen4, StepFun3.5-Flash,
 Nemotron 3 Nano, LFM3), a call counts, as in llama-server, only with a line break
 after each tag and around each value, and with its required arguments before
 its optional ones; a string value is kept as generated, up to the first
@@ -557,6 +557,7 @@ as text. llama-server instead scans for that tag, ends the content there and
 constrains the call.
 
 LFM3 replays ordinary tool results inside `<tool_response>`.
+Qwen4 replays them in `<|im_start|>tool` turns.
 
 ### Deferred tools
 
@@ -779,7 +780,7 @@ Inkling and throws `LlamaUnsupportedException`.
 ## Tool choice semantics
 
 - `ToolChoice.none`: disable tool calls for that request. Qwen XML templates
-  (Qwen3-Coder, Qwen3.5/3.6, LFM3) still list the request's tools in the
+  (Qwen3-Coder, Qwen3.5/3.6, Qwen4, LFM3) still list the request's tools in the
   prompt, with no grammar, as llama-server does; most other formats leave them
   out.
 - `ToolChoice.auto`: model decides whether to call tools.

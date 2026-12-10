@@ -716,47 +716,54 @@ void main() {
     }
   });
 
-  test('LFM3 auto and required grammars compile with XML tool calls', () {
-    final source = File(
-      'test/fixtures/llama_cpp_templates/LFM3.jinja',
-    ).readAsStringSync();
-    const call =
-        '<tool_call>\n<function=special_function>\n'
-        '<parameter=arg1>\n1\n</parameter>\n</function>\n</tool_call>';
-    for (final choice in [ToolChoice.auto, ToolChoice.required]) {
-      for (final thinking in [false, true]) {
-        final rendered = ChatTemplateEngine.render(
-          templateSource: source,
-          messages: const [
-            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
-          ],
-          metadata: const {'tokenizer.ggml.bos_token': ''},
-          tools: [
-            ToolDefinition(
-              name: 'special_function',
-              description: 'A function',
-              parameters: [ToolParam.integer('arg1', required: true)],
-            ),
-          ],
-          toolChoice: choice,
-          enableThinking: thinking,
-        );
-        final prefix = thinking ? 'I\'m\nthinking</think>' : '';
-        final auto = choice == ToolChoice.auto;
-        _expectGrammar(
-          validator,
-          rendered.grammar!,
-          valid: ['$prefix$call', '${prefix}Sure.\n$call', if (auto) prefix],
-          invalid: [
-            if (!auto) '${prefix}Sure.',
-            '${prefix}Sure.\n<tool_call>',
-            '$prefix<tool_call>{"name":"special_function","arguments":{"arg1":1}}</tool_call>',
-            '$prefix${call.replaceFirst('\n1\n', '\n"one"\n')}',
-          ],
-        );
+  for (final (model, template) in [
+    ('LFM3', 'LFM3'),
+    ('Qwen4', 'Qwen4-35B-A3B'),
+  ]) {
+    test('$model auto and required grammars compile with XML tool calls', () {
+      final source = File(
+        'test/fixtures/llama_cpp_templates/$template.jinja',
+      ).readAsStringSync();
+      const call =
+          '<tool_call>\n<function=special_function>\n'
+          '<parameter=arg1>\n1\n</parameter>\n</function>\n</tool_call>';
+      for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+        for (final thinking in [false, true]) {
+          final rendered = ChatTemplateEngine.render(
+            templateSource: source,
+            messages: const [
+              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi'),
+            ],
+            metadata: const {'tokenizer.ggml.bos_token': ''},
+            tools: [
+              ToolDefinition(
+                name: 'special_function',
+                description: 'A function',
+                parameters: [ToolParam.integer('arg1', required: true)],
+              ),
+            ],
+            toolChoice: choice,
+            enableThinking: thinking,
+          );
+          expect(rendered.grammarLazy, isFalse);
+          expect(rendered.grammarTriggers, isEmpty);
+          final prefix = thinking ? 'I\'m\nthinking</think>' : '';
+          final auto = choice == ToolChoice.auto;
+          _expectGrammar(
+            validator,
+            rendered.grammar!,
+            valid: ['$prefix$call', '${prefix}Sure.\n$call', if (auto) prefix],
+            invalid: [
+              if (!auto) '${prefix}Sure.',
+              '${prefix}Sure.\n<tool_call>',
+              '$prefix<tool_call>{"name":"special_function","arguments":{"arg1":1}}</tool_call>',
+              '$prefix${call.replaceFirst('\n1\n', '\n"one"\n')}',
+            ],
+          );
+        }
       }
-    }
-  });
+    });
+  }
 
   test('LFM3 deferred-tool grammars match the upstream verdicts', () {
     final source = File(

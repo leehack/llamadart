@@ -178,6 +178,7 @@ void main() {
         'LFM3.jinja',
         'MiniMax-M2.jinja',
         'MiniMax-M3.jinja',
+        'Qwen4-35B-A3B.jinja',
         'StepFun3.5-Flash.jinja',
         'google-gemma-4-31B-it-interleaved.jinja',
         'mistralai-Ministral-3-14B-Reasoning-2512.jinja',

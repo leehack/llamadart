@@ -2363,6 +2363,7 @@
     "test/fixtures/llama_cpp_templates/MiniMax-M2.jinja": "minimaxM2",
     "test/fixtures/llama_cpp_templates/NousResearch-Hermes-2-Pro-Llama-3-8B-tool_use.jinja": "hermes",
     "test/fixtures/llama_cpp_templates/Qwen-QwQ-32B.jinja": "hermes",
+    "test/fixtures/llama_cpp_templates/Qwen4-35B-A3B.jinja": "qwen3CoderXml",
     "test/fixtures/llama_cpp_templates/deepseek-ai-DeepSeek-V3.1.jinja": "deepseekV3",
     "test/fixtures/llama_cpp_templates/fireworks-ai-llama-3-firefunction-v2.jinja": "firefunctionV2",
     "test/fixtures/llama_cpp_templates/google-gemma-2-2b-it.jinja": "gemma",

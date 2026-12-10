@@ -16,6 +16,8 @@ void main() {
         ('<additional_tools>', ChatFormat.contentOnly),
         ('<tool_call><additional_tools>', ChatFormat.hermes),
         ('<tool_call><function=<parameter=', ChatFormat.hermes),
+        ('<function={function-name}>', ChatFormat.contentOnly),
+        ('<tool_call><function={function-name}>', ChatFormat.hermes),
         (
           '{%- set keep_past_thinking = true -%}<|im_start|>user\nhi<|im_end|>',
           ChatFormat.contentOnly,
@@ -51,6 +53,13 @@ void main() {
           '<tool_call><function><function=test><parameters><parameter=a>1</parameter></function></tool_call><think>';
       final format = detectChatFormat(source);
       expect(format, equals(ChatFormat.qwen3CoderXml));
+    });
+
+    test('detects Qwen4 XML tool instructions', () {
+      expect(
+        detectChatFormat('<tool_call><function={function-name}><parameter='),
+        ChatFormat.qwen3CoderXml,
+      );
     });
 
     test('detects unsloth Ministral 3 reasoning template markers', () {
