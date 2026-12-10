@@ -157,14 +157,16 @@ void main() {
       ),
     );
   });
-  group('imageModelFp8AsF16ExtraBytes', () {
-    Future<int> extra(Uint8List bytes) => imageModelFp8AsF16ExtraBytes(
-      (offset, length) async => Uint8List.sublistView(
-        bytes,
-        offset.clamp(0, bytes.length),
-        (offset + length).clamp(0, bytes.length),
-      ),
-    );
+  group('imageModelFp8ExtraBytes', () {
+    Future<int> extra(Uint8List bytes, {bool estimateNonLookupAsF16 = true}) =>
+        imageModelFp8ExtraBytes(
+          (offset, length) async => Uint8List.sublistView(
+            bytes,
+            offset.clamp(0, bytes.length),
+            (offset + length).clamp(0, bytes.length),
+          ),
+          estimateNonLookupAsF16: estimateNonLookupAsF16,
+        );
     const tensors = [
       ('model.diffusion_model.a.weight', <int>[2, 3]),
       ('model.diffusion_model.b.weight', <int>[4]),
@@ -223,14 +225,23 @@ void main() {
     });
 
     test(
-      'reserves F32 for FP8 lookup tables and F16 for linear weights',
+      'reserves F32 for lookup tables and expands other FP8 only on Metal',
       () async {
         const weights = [
           ('text_encoders.t5xxl.transformer.shared.weight', <int>[8, 4]),
+          (
+            'text_encoders.t5xxl.transformer.encoder.embed_tokens.weight',
+            <int>[8, 4],
+          ),
           ('model.diffusion_model.linear.weight', <int>[4, 4]),
         ];
-        expect(await extra(safetensorsHeader(weights, dtype: 'F8_E4M3')), 112);
-        expect(await extra(ggufHeader(tensors: weights, tensorType: 44)), 112);
+        for (final header in [
+          safetensorsHeader(weights, dtype: 'F8_E4M3'),
+          ggufHeader(tensors: weights, tensorType: 44),
+        ]) {
+          expect(await extra(header), 144);
+          expect(await extra(header, estimateNonLookupAsF16: false), 96);
+        }
         expect(await extra(safetensorsHeader(weights)), 0);
       },
     );
@@ -284,7 +295,10 @@ void main() {
       expect(await extra(ggufHeader(tensors: tensors, tensorType: 1)), 0);
       expect(await extra(Uint8List.fromList([123, 125])), 0);
       expect(
-        await imageModelFp8AsF16ExtraBytes((_, _) async => throw Exception()),
+        await imageModelFp8ExtraBytes(
+          (_, _) async => throw Exception(),
+          estimateNonLookupAsF16: true,
+        ),
         0,
       );
     });
