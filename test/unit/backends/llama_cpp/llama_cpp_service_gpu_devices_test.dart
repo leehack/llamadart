@@ -8,6 +8,7 @@ import 'dart:mirrors';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/build_identity.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/gpu_device_placement.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
@@ -95,6 +96,10 @@ void main() {
       isAndroid: isAndroid,
       isWindows: registryUnavailable ? true : null,
       isMacosX64: false,
+      // Only the registry lookup simulates Windows; native assets use the host.
+      buildIdentity: registryUnavailable
+          ? () => readNativeBuildIdentity(isWindows: Platform.isWindows)
+          : null,
       objectCalls: LlamaCppObjectCalls.tracked(
         recorder.api,
         isWindows: Platform.isWindows,
@@ -1045,6 +1050,16 @@ void main() {
     );
     late List<GgmlDeviceEntry> registered;
 
+    void loadCpuFixture() {
+      _setPrivate(service, '_backendModuleDirectory', null);
+      recorder.modelLoad = (path, params) {
+        params.devices = nullptr;
+        params.n_gpu_layers = 0;
+        params.main_gpu = -1;
+        return recorder.real.modelLoadFromFile(path, params);
+      };
+    }
+
     void startWith(
       List<GgmlDeviceEntry> devices, {
       bool isAndroid = false,
@@ -1060,13 +1075,7 @@ void main() {
         ],
         probe: probe,
       );
-      _setPrivate(service, '_backendModuleDirectory', null);
-      recorder.modelLoad = (path, params) {
-        params.devices = nullptr;
-        params.n_gpu_layers = 0;
-        params.main_gpu = -1;
-        return recorder.real.modelLoadFromFile(path, params);
-      };
+      loadCpuFixture();
     }
 
     mtmd_context_params projector(int handle) =>
@@ -1137,10 +1146,7 @@ void main() {
     test('an unlisted load preserves projector GPU use when the registry '
         'cannot be read', () {
       start(isAndroid: false, registryUnavailable: true);
-      recorder.modelLoad = (path, params) {
-        params.n_gpu_layers = 0;
-        return recorder.real.modelLoadFromFile(path, params);
-      };
+      loadCpuFixture();
       final handle = service.loadModel(model, const ModelParams());
 
       expect(recorder.loadDevices.single, isNull);
