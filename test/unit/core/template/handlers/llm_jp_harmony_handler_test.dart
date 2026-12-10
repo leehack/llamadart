@@ -66,6 +66,7 @@ void main() {
       'auto_nocall',
       'parallel',
       'required',
+      'schema',
     ]) {
       final scenario = scenarios[name] as Map<String, dynamic>;
       final expected = scenario['message'] as Map<String, dynamic>;

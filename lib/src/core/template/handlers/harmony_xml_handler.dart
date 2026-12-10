@@ -14,6 +14,9 @@ class HarmonyXmlHandler extends GptOssHandler {
   ChatFormat get format => ChatFormat.harmonyXml;
 
   @override
+  bool get optionalResponseFormatEnd => true;
+
+  @override
   bool consumesFrameHeader(String header) =>
       header.startsWith(_recipientPrefix);
 
@@ -23,6 +26,7 @@ class HarmonyXmlHandler extends GptOssHandler {
     bool isPartial = false,
     bool parseToolCalls = true,
     bool thinkingForcedOpen = false,
+    bool jsonFinal = false,
   }) {
     return super.parse(
       output.startsWith(_recipientPrefix)
@@ -31,6 +35,7 @@ class HarmonyXmlHandler extends GptOssHandler {
       isPartial: isPartial,
       parseToolCalls: false,
       thinkingForcedOpen: thinkingForcedOpen,
+      jsonFinal: jsonFinal,
     );
   }
 }

@@ -70,6 +70,19 @@ void main() {
     expect(bareFirstCallOf(withThoughtMarksOf(result(), unmarked)), isFalse);
   });
 
+  test('framed response metadata is recorded on the rendered result', () {
+    LlamaChatTemplateResult result() => LlamaChatTemplateResult(prompt: 'p');
+    expect(framedJsonResponseOf(result()), isFalse);
+    expect(
+      framedJsonResponseOf(withFramedJsonResponse(result(), framed: false)),
+      isFalse,
+    );
+    expect(
+      framedJsonResponseOf(withFramedJsonResponse(result(), framed: true)),
+      isTrue,
+    );
+  });
+
   group('chatTemplateKwargsFromMetadata', () {
     test('decodes the stored kwargs object', () {
       expect(

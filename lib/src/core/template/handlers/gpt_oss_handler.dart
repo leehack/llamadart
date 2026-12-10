@@ -10,6 +10,8 @@ import '../../models/tools/tool_definition.dart';
 import '../chat_format.dart';
 import '../chat_parse_result.dart';
 import '../chat_template_handler.dart';
+import '../json_value_scanner.dart';
+import '../response_format.dart';
 import '../template_internal_metadata.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
@@ -78,6 +80,59 @@ class GptOssHandler extends ChatTemplateHandler {
   /// follow `<|channel|>`.
   static String? channelOf(String header, {required bool spaced}) =>
       (spaced ? _spacedChannel : _channel).firstMatch(header)?.group(1);
+
+  bool _holdsContent(String header, {required bool parseToolCalls}) =>
+      !consumesFrameHeader(header) &&
+      !(parseToolCalls && _extractFunctionRecipient(header) != null) &&
+      channelOf(header, spaced: spacedSpecialTokens) != 'analysis';
+
+  /// Whether the answer frame of a response schema may end with `<|end|>`.
+  @protected
+  bool get optionalResponseFormatEnd => false;
+
+  @override
+  String buildResponseFormatGrammar(
+    Map<String, dynamic> responseSchema, {
+    required bool enableThinking,
+    required bool thinkingForcedOpen,
+    required String prompt,
+  }) {
+    final literal = ToolCallGrammarUtils.literal;
+    final schema = responseFormatGrammar(responseSchema)
+        .replaceFirst(
+          RegExp(r'^root ::= ', multiLine: true),
+          'harmony-response-schema ::= ',
+        )
+        .trimRight();
+    final spaced = spacedSpecialTokens;
+    final gap = spaced ? ' [ ]* ' : ' ';
+    final message = spaced ? 'harmony-message' : literal(_messageTag);
+    return [
+      prompt.trimRight().endsWith(_assistantStart)
+          ? 'root ::= (harmony-analysis harmony-start)* harmony-response-format'
+          : 'root ::= (harmony-start harmony-analysis)* harmony-start '
+                'harmony-response-format',
+      'harmony-start ::= ${literal('<|start|>')}$gap${literal('assistant')}',
+      'harmony-end ::= ${literal(_endTag)}',
+      'harmony-analysis ::= ${literal('<|channel|>')}$gap${literal('analysis')} '
+          '$message harmony-analysis-content harmony-end',
+      spaced
+          ? 'harmony-constraint ::= '
+                '(space (${literal('<|constrain|>')} [ ]*)? [A-Za-z0-9_-]+)?'
+          : 'harmony-constraint ::= '
+                '([ ]+ ${literal('<|constrain|>')}? [A-Za-z0-9_-]+)?',
+      if (spaced) 'harmony-message ::= ${literal(_messageTag)} " "?',
+      'harmony-response-format ::= ${literal('<|channel|>')}$gap'
+          '${literal('final')} harmony-constraint $message '
+          'harmony-response-schema'
+          '${optionalResponseFormatEnd ? ' harmony-end?' : ''}',
+      ...ToolCallGrammarUtils.excludingRules('harmony-analysis-content', [
+        _endTag,
+      ]),
+      schema,
+      '',
+    ].join('\n');
+  }
 
   @override
   ChatFormat get format => ChatFormat.gptOss;
@@ -179,6 +234,7 @@ class GptOssHandler extends ChatTemplateHandler {
     bool isPartial = false,
     bool parseToolCalls = true,
     bool thinkingForcedOpen = false,
+    bool jsonFinal = false,
   }) {
     // The model's generation prompt already ends with an assistant header.
     // Reconstruct only a protocol continuation, never ordinary answer text.
@@ -218,7 +274,12 @@ class GptOssHandler extends ChatTemplateHandler {
 
       final header = output.substring(headerStart, messageIdx);
       final bodyStart = messageIdx + _messageTag.length;
-      final endIdx = output.indexOf(_endTag, bodyStart);
+      final endIdx = output.indexOf(
+        _endTag,
+        jsonFinal && _holdsContent(header, parseToolCalls: parseToolCalls)
+            ? JsonValueScanner().consume(output, bodyStart)
+            : bodyStart,
+      );
 
       final body = endIdx == -1
           ? output.substring(bodyStart)

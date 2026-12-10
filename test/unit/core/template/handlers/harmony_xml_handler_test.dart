@@ -8,6 +8,8 @@ import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:test/test.dart';
 
+import '../../../../support/gbnf_recognizer.dart';
+
 const String _fixture = 'test/fixtures/templates/Beam-1_0-501B-A23B.jinja';
 const String _gptOssFixture =
     'test/fixtures/llama_cpp_templates/openai-gpt-oss-120b.jinja';
@@ -26,17 +28,35 @@ LlamaChatTemplateResult _render({
   List<ToolDefinition>? tools,
   ToolChoice toolChoice = ToolChoice.auto,
   List<LlamaChatMessage>? messages,
+  Map<String, dynamic>? responseFormat,
 }) => ChatTemplateEngine.render(
   templateSource: File(_fixture).readAsStringSync(),
   metadata: const {},
   tools: tools,
   toolChoice: toolChoice,
+  responseFormat: responseFormat,
   messages:
       messages ??
       const [LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi')],
 );
 
 void main() {
+  test('Harmony XML final JSON accepts an optional end marker', () {
+    final rendered = _render(responseFormat: const {'type': 'json_object'});
+    final grammar = GbnfRecognizer(rendered.grammar!);
+    const json = '{"amount":123.45,"date":"2025-12-03"}';
+    const finalFrame = '<|channel|>final<|message|>$json';
+    const analysis =
+        '<|channel|>analysis<|message|>think<|end|><|start|>assistant';
+    expect(rendered.grammarLazy, isFalse);
+    expect(rendered.grammarTriggers, isEmpty);
+    expect(grammar.accepts(finalFrame), isTrue);
+    expect(grammar.accepts('$analysis$finalFrame<|end|>'), isTrue);
+    expect(grammar.accepts(analysis), isFalse);
+    expect(grammar.accepts(json), isFalse);
+    expect(grammar.accepts('<|channel|>final<|message|>[]'), isFalse);
+  });
+
   test('Beam is detected as Harmony XML and GPT-OSS stays GPT-OSS', () {
     expect(
       detectChatFormat(File(_fixture).readAsStringSync()),

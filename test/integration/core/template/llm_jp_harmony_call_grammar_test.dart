@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
+import '../../../support/framed_json_response.dart';
 import '../../../support/gbnf_recognizer.dart';
 
 final String _template = File(
@@ -63,6 +64,56 @@ const String _channel =
     '{"city": "Tokyo"}';
 
 void main() {
+  test(
+    'response schema accepts spaced llama-server reasoning and final JSON',
+    () async {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: _template,
+        metadata: const {},
+        messages: const [
+          LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'Give me an invoice with amount 123.45 dated 2025-12-03.',
+          ),
+        ],
+        responseFormat: const {
+          'type': 'json_schema',
+          'json_schema': {
+            'schema': {
+              'type': 'object',
+              'properties': {
+                'amount': {'type': 'number'},
+                'date': {'type': 'string'},
+              },
+              'required': ['amount', 'date'],
+            },
+          },
+        },
+      );
+      final expected =
+          (_upstream['schema'] as Map<String, dynamic>)['message']
+              as Map<String, dynamic>;
+      final content = expected['content'] as String;
+      expect(jsonDecode(content), {'amount': 123.45, 'date': '2025-12-03'});
+      await expectFramedReplyRoundTrip(
+        rendered,
+        _raw('schema'),
+        content: content,
+        reasoning: expected['reasoning_content'] as String,
+      );
+
+      final grammar = GbnfRecognizer(rendered.grammar!);
+      const finalHeader = '<|channel|> final <|constrain|>  json<|message|>';
+      expect(grammar.accepts('$finalHeader $content'), isTrue);
+      expect(grammar.accepts('$finalHeader  $content'), isFalse);
+      expect(
+        grammar.accepts('$finalHeader {"amount":"123.45","date":"2025-12-03"}'),
+        isFalse,
+      );
+      expect(grammar.accepts(content), isFalse);
+    },
+  );
+
   test('lazy grammar takes llama-server emissions from the trigger', () {
     final autoRaw = _raw('auto');
     final parallelRaw = _raw('parallel');

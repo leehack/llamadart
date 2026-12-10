@@ -300,11 +300,11 @@ modalities and speculative strategies before offering them.
   `{'type': 'json_schema', 'json_schema': {'schema': ...}}`, where
   `json_schema` may also hold `name`, `description` and `strict`, or
   `{'type': 'text'}`; a `null`-valued key counts as absent, and any other type
-  or key throws. Raw and typed schemas share strict validation: unsupported
-  assertions (number bounds, formats other than uuid/uuid1–uuid5/date/time/date-time,
-  multipleOf, uniqueness/contains, property/dependency constraints, conditionals,
-  unevaluated keywords, additionalItems and dynamic/recursive references),
-  shadowed siblings and length/item bounds above 2000 throw with a schema path.
+  or key throws. Harmony applies the schema in `final` after optional `analysis`.
+  Raw and typed schemas reject unsupported assertions (number bounds, formats other
+  than uuid/uuid1–uuid5/date/time/date-time, multipleOf, uniqueness/contains, property/dependency
+  constraints, conditionals, unevaluated keywords, additionalItems and dynamic/recursive
+  references), shadowed siblings and length/item bounds above 2000 with a schema path.
   Exceptions: `uniqueItems: false`, `minProperties: 0` and integer `multipleOf: 1`
   are trivial and accepted. UUID aliases use the same lexical rule as uuid, with
   uppercase hex allowed. Bounded arrays do not require items; their elements can

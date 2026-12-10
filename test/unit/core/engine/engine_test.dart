@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -1347,6 +1348,56 @@ void main() {
       expect(generationLiteRtLmNpuPlacement(stream), isNull);
     });
   });
+
+  test(
+    'Harmony schema preserves a literal end marker through engine.create',
+    () async {
+      final template = File(
+        'test/fixtures/llama_cpp_templates/openai-gpt-oss-120b.jinja',
+      ).readAsStringSync();
+      final backend =
+          MockLlamaBackend(
+              modelMetadataResponse: {
+                'llm.context_length': '4096',
+                'tokenizer.chat_template': template,
+              },
+            )
+            ..generationChunks = [
+              '<|channel|>final<|message|>{"marker":"<|en',
+              'd|>"}',
+            ];
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('model.gguf');
+
+      final completion = await engine
+          .create(
+            const [
+              LlamaChatMessage.fromText(
+                role: LlamaChatRole.user,
+                text: 'Reply with JSON.',
+              ),
+            ],
+            responseFormat: const {
+              'type': 'json_schema',
+              'json_schema': {
+                'schema': {
+                  'type': 'object',
+                  'properties': {
+                    'marker': {'const': '<|end|>'},
+                  },
+                  'required': ['marker'],
+                  'additionalProperties': false,
+                },
+              },
+            },
+          )
+          .collect();
+
+      expect(jsonDecode(completion.text), {'marker': '<|end|>'});
+    },
+    testOn: 'vm',
+  );
 
   group('native JSON Schema chat', () {
     late JsonSchemaMockBackend runtime;
