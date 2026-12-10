@@ -6,6 +6,8 @@ import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/placement.dart';
 import 'package:test/test.dart';
 
+import 'support/legacy_npu_profile.dart';
+
 void main() {
   test(
     'resolved-settings journal preserves option names and false overrides',
@@ -111,7 +113,7 @@ void main() {
       test(
         'NPU proof requires all generations: native=$native focused=$focused',
         () {
-          final data = profile.toJson();
+          final data = legacyNpuProfile();
           if (native) data['execution_path'] = 'native_c_api';
           if (focused) {
             data['selection'] = 'focused';
@@ -688,12 +690,55 @@ void main() {
 
   test('NPU evidence kinds cannot stand in for each other', () {
     final (g6, placement) = _placementFixture('npu-tensor-g6');
-    final (g5, counters) = _placementFixture('npu-tensor-g5');
+    final (g5, counters) = _placementFixture('npu-tensor-g5', legacy: true);
     expect(inspectPlacement(g6, placement, null)['verified'], isTrue);
     expect(inspectPlacement(g5, counters, null)['verified'], isTrue);
     expect(inspectPlacement(g6, counters, null)['verified'], isFalse);
     expect(inspectPlacement(g5, placement, null)['verified'], isFalse);
   });
+
+  test('MediaTek admission requires MT6989, Android API 31 and arm64', () {
+    final profile = ValidationProfile.fromJson(
+      _npuProfile('npu-mediatek-mt6989'),
+    );
+    final valid = <String, dynamic>{
+      'soc_model': 'MT6989',
+      'abi': 'arm64-v8a',
+      'android_api': 31,
+    };
+    validateNpuDevice(profile, valid);
+    for (final invalid in [
+      {...valid, 'soc_model': 'MT6991'},
+      {...valid, 'soc_model': 'MT6993'},
+      {...valid, 'android_api': 30},
+      {...valid, 'abi': 'x86_64'},
+    ]) {
+      expect(() => validateNpuDevice(profile, invalid), throwsStateError);
+    }
+  });
+
+  for (final (id, soc) in const [
+    ('npu-qualcomm-sm8650', 'SM8650'),
+    ('npu-tensor-g5', 'Tensor G5'),
+    ('npu-mediatek-mt6989', 'MT6989'),
+  ]) {
+    test('$id verifies only a matching placement journal', () {
+      final (manifest, cases) = _placementFixture(id);
+      final profile = ValidationProfile.fromJson(
+        manifest['profile'] as Map<String, dynamic>,
+      );
+      expect(profile.npuEvidence, 'placement_abi_1');
+      final npu = manifest['preparation']['npu'] as Map;
+      final device = npu['device'] as Map;
+      device['soc_model'] = soc;
+      expect(inspectPlacement(manifest, cases, null)['verified'], isTrue);
+      device['soc_model'] = 'SM8850';
+      expect(inspectPlacement(manifest, cases, null)['verified'], isFalse);
+      device['soc_model'] = soc;
+      (npu['kit'] as Map)['dispatch_source_sha256'] = '0' * 64;
+      expect(inspectPlacement(manifest, cases, null)['verified'], isFalse);
+    });
+  }
 
   test('a bad NPU profile field grades unverified and names the field', () {
     for (final (field, value) in <(String, Object?)>[
@@ -714,14 +759,17 @@ void main() {
   });
 }
 
+Map<String, dynamic> _npuProfile(String id) =>
+    jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
+        as Map<String, dynamic>;
+
 (Map<String, dynamic>, List<Map<String, dynamic>>) _placementFixture(
-  String id,
-) {
-  final data =
-      jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
-          as Map<String, dynamic>;
+  String id, {
+  bool legacy = false,
+}) {
+  final data = legacy ? legacyNpuProfile(id) : _npuProfile(id);
   final target = data['npu_target'] as Map;
-  final usesPlacement = id == 'npu-tensor-g6';
+  final usesPlacement = !legacy;
   final runtimeTag = usesPlacement ? '0.20.1-5' : '0.17.0-3';
   final manifest = <String, dynamic>{
     'schema_version': 1,
@@ -730,7 +778,7 @@ void main() {
     'preparation': {
       'npu': {
         'device': {
-          'soc_model': usesPlacement ? 'Tensor G6' : 'Tensor G5',
+          'soc_model': (target['device_soc_models'] as List).single,
           'abi': 'arm64-v8a',
           'verified': true,
           'android_api': 37,

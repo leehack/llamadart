@@ -8,6 +8,8 @@ import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/structured_output_evidence.dart';
 import 'package:test/test.dart';
 
+import 'support/legacy_npu_profile.dart';
+
 String _prompt(String section, [String field = 'prompt']) =>
     structuredFixture(section)[field] as String;
 
@@ -437,12 +439,7 @@ void main() {
     expect(structured(litert), ['S01.capabilities']);
     expect(omissions(litert).values.toSet(), {'litert_grammar_unsupported'});
     final native = ValidationProfile.fromJson(
-      (jsonDecode(
-              File(
-                'assets/profiles/npu-qualcomm-sm8650.json',
-              ).readAsStringSync(),
-            )
-            as Map<String, dynamic>)
+      legacyNpuProfile()
         ..['execution_path'] = 'native_c_api'
         ..['enable_thinking'] = true
         ..['selection'] = 'focused'

@@ -171,7 +171,7 @@ List<Map<String, Object?>> validationCoverage() {
                 'accessible device and actual NPU execution evidence.',
     );
   }
-  for (final target in ['tensor-g5', 'qualcomm-sm8650']) {
+  for (final target in ['tensor-g5', 'qualcomm-sm8650', 'mediatek-mt6989']) {
     add(
       'android-arm64',
       'litert',

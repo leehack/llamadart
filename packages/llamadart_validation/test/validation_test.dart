@@ -9,6 +9,8 @@ import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/placement.dart';
 import 'package:test/test.dart';
 
+import 'support/legacy_npu_profile.dart';
+
 ValidationProfile profile({String backend = 'cpu', bool release = false}) {
   final json =
       jsonDecode(
@@ -637,13 +639,7 @@ void main() {
   );
 
   test('native control cannot execute public release feature cases', () async {
-    final data =
-        jsonDecode(
-              File(
-                'assets/profiles/npu-qualcomm-sm8650.json',
-              ).readAsStringSync(),
-            )
-            as Map<String, dynamic>;
+    final data = legacyNpuProfile();
     data['execution_path'] = 'native_c_api';
     data['selection'] = 'release';
     data['enable_thinking'] = true;

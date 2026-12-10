@@ -348,27 +348,34 @@ void main() {
     }
   });
 
-  test('Tensor G6 requires its placement lock and public execution path', () {
-    final g6 = profiles['npu-tensor-g6.json']!;
-    expect(_violations(g6, schema), isEmpty);
-    expect(() => ValidationProfile.fromJson(g6), returnsNormally);
-    final target = g6['npu_target'] as Map;
-    for (final bad in [
-      patched('npu-tensor-g6.json', {
-        'npu_target': {...target, 'evidence': 'unknown'},
-      }),
-      patched('npu-tensor-g6.json', {
-        'npu_target': {...target, 'model_delivery': 'external_storage'},
-      }),
-      patched('npu-tensor-g6.json', {
-        'npu_target': {...target}..remove('kit_lock'),
-      }),
-      patched('npu-tensor-g6.json', {'execution_path': 'native_c_api'}),
-    ]) {
-      expect(_violations(bad, schema), isNotEmpty);
-      expect(() => ValidationProfile.fromJson(bad), throwsFormatException);
-    }
-  });
+  for (final file in [
+    'npu-tensor-g6.json',
+    'npu-tensor-g5.json',
+    'npu-qualcomm-sm8650.json',
+    'npu-mediatek-mt6989.json',
+  ]) {
+    test('$file requires its placement lock and public execution path', () {
+      final profile = profiles[file]!;
+      expect(_violations(profile, schema), isEmpty);
+      expect(() => ValidationProfile.fromJson(profile), returnsNormally);
+      final target = profile['npu_target'] as Map;
+      for (final bad in [
+        patched(file, {
+          'npu_target': {...target, 'evidence': 'unknown'},
+        }),
+        patched(file, {
+          'npu_target': {...target, 'model_delivery': 'external_storage'},
+        }),
+        patched(file, {
+          'npu_target': {...target}..remove('kit_lock'),
+        }),
+        patched(file, {'execution_path': 'native_c_api'}),
+      ]) {
+        expect(_violations(bad, schema), isNotEmpty);
+        expect(() => ValidationProfile.fromJson(bad), throwsFormatException);
+      }
+    });
+  }
 
   test('the manifest itself refuses native_c_api under placement_abi_1', () {
     // Thinking on clears the later native-thinking refusal, so only the
