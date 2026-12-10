@@ -2592,7 +2592,23 @@ void main() {
         var exposeGpu = false;
         var integrated = false;
         final gpu = Pointer<ggml_backend_device>.fromAddress(0x1234);
+        final recorder = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        recorder.modelLoad = (path, params) {
+          // Keep the fixture on real CPU devices after recording the placement.
+          params.devices = nullptr;
+          params.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(path, params);
+        };
         service = LlamaCppService(
+          isMacosX64: false,
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            isWindows: Platform.isWindows,
+          ),
+          backendDevices: (backend) =>
+              backend == GpuBackend.metal ? [gpu] : null,
           registeredDevices: () {
             registryReads++;
             return exposeGpu
@@ -2664,28 +2680,24 @@ void main() {
           0,
           reason: 'CPU placement must skip GPU selection',
         );
-        _readPrivateForTesting<Map<int, ModelParams>>(
-          service,
-          '_modelLoadParams',
-        )[model] = const ModelParams();
-        expect(
-          _invokePrivateForTesting<ggml_backend_dev_t?>(
-            service,
-            '_decisionHeadDevice',
-            [model],
-          ),
-          gpu,
-          reason: 'the fake GPU registry must discriminate on a CPU-only host',
-        );
-        integrated = true;
-        expect(
-          _invokePrivateForTesting<ggml_backend_dev_t?>(
-            service,
-            '_decisionHeadDevice',
-            [model],
-          ),
-          gpu,
-        );
+        for (final isIntegrated in [false, true]) {
+          integrated = isIntegrated;
+          final gpuModel = service.loadModel(
+            encoderPath,
+            const ModelParams(preferredBackend: GpuBackend.metal),
+          );
+          expect(recorder.loadDevices.last, [gpu.address]);
+          expect(
+            _invokePrivateForTesting<ggml_backend_dev_t?>(
+              service,
+              '_decisionHeadDevice',
+              [gpuModel],
+            ),
+            gpu,
+            reason:
+                'the fake GPU registry must discriminate on a CPU-only host',
+          );
+        }
       });
 
       // On a CPU-only host the tests inject the model's GPU placement and
@@ -9386,6 +9398,35 @@ void main() {
   });
 
   group('resolveMtmdUseGpuForLoad', () {
+    test('disables projector offload when the model selected no GPU', () {
+      expect(
+        LlamaCppService.resolveMtmdUseGpuForLoad(
+          const ModelParams(),
+          42,
+          hasSelectedGpuDevice: false,
+        ),
+        isFalse,
+      );
+    });
+
+    for (final mainGpu in [-1, -2]) {
+      test(
+        'negative mainGpu $mainGpu disables single-device projector offload',
+        () {
+          final params = ModelParams(
+            splitMode: ModelSplitMode.none,
+            mainGpu: mainGpu,
+          );
+          expect(LlamaCppService.resolveMtmdUseGpuForLoad(params, 42), isFalse);
+        },
+      );
+    }
+
+    test('negative mainGpu leaves layer-split projector offload enabled', () {
+      const params = ModelParams(splitMode: ModelSplitMode.layer, mainGpu: -1);
+      expect(LlamaCppService.resolveMtmdUseGpuForLoad(params, 42), isTrue);
+    });
+
     test('forces CPU mode to disable projector GPU offload', () {
       const params = ModelParams(
         gpuLayers: ModelParams.maxGpuLayers,

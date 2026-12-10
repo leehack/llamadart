@@ -339,7 +339,7 @@ void main() {
   test('nothing fitting under auto loads on the CPU and says so', () {
     fit.fittedLayers = 0;
     start();
-    service.loadModel(model, params());
+    final handle = service.loadModel(model, params());
     expect(recorder.loadDevices, [<int>[]]);
     expect(recorder.loadGpuLayers, [0]);
     final report = service.getGpuMemoryFitReport()!;
@@ -347,6 +347,15 @@ void main() {
     expect(report.gpuLayers, 0);
     expect(service.getActiveBackendName(), 'CPU');
     expect(service.getResolvedGpuLayers(), 0);
+    final library = reflectClass(LlamaCppService).owner as LibraryMirror;
+    final projector =
+        reflect(service).invoke(
+              MirrorSystem.getSymbol('_mtmdContextParamsFor', library),
+              [handle],
+            ).reflectee
+            as mtmd_context_params;
+    expect(projector.use_gpu, isFalse);
+    expect(projector.device, nullptr);
     expect(warnings(), hasLength(1));
     allocator.expectAllFreed();
   });

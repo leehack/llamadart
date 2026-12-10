@@ -78,6 +78,88 @@ void main() {
     expect(llama_split_mode.LLAMA_SPLIT_MODE_TENSOR.value, _tensor);
   });
 
+  group('modelSelectsGpuDevice', () {
+    final openCl = _device('GPUOpenCL', registry: 'OpenCL');
+    final vulkan = _device('Vulkan0', type: _igpuType);
+    final htp = _device('HTP0');
+
+    bool selects({
+      bool usesGpu = true,
+      List<GgmlDeviceEntry>? registered,
+      List<GgmlDeviceEntry>? listed,
+      int splitMode = _layer,
+      int mainGpu = 0,
+      bool registryUnavailable = false,
+    }) => modelSelectsGpuDevice(
+      usesGpu: usesGpu,
+      registered: registered ?? [_cpu, openCl],
+      listed: listed,
+      splitMode: splitMode,
+      mainGpu: mainGpu,
+      registryUnavailable: registryUnavailable,
+    );
+
+    test('GPU offload is required even with a registered GPU', () {
+      expect(selects(usesGpu: false), isFalse);
+    });
+
+    test('single-device split requires an in-range main GPU', () {
+      for (final mainGpu in [-1, -2]) {
+        expect(selects(splitMode: _none, mainGpu: mainGpu), isFalse);
+        expect(
+          selects(
+            registered: [],
+            splitMode: _none,
+            mainGpu: mainGpu,
+            registryUnavailable: true,
+          ),
+          isFalse,
+        );
+      }
+      expect(selects(splitMode: _none), isTrue);
+      expect(selects(splitMode: _none, mainGpu: 1), isFalse);
+    });
+
+    test('other split modes keep the GPU with a negative main GPU', () {
+      for (final mode in [_layer, _row, _tensor]) {
+        expect(selects(splitMode: mode, mainGpu: -1), isTrue);
+      }
+    });
+
+    test('unlisted loads require a registered GPU or iGPU', () {
+      for (final devices in [
+        <GgmlDeviceEntry>[],
+        [_cpu],
+        [_cpu, htp],
+        [_cpu, _blas],
+      ]) {
+        expect(selects(registered: devices), isFalse);
+      }
+      expect(selects(registered: [_cpu, openCl]), isTrue);
+      expect(selects(registered: [_cpu, vulkan]), isTrue);
+    });
+
+    test('missing registry preserves only unlisted GPU offload', () {
+      expect(selects(registered: [], registryUnavailable: true), isTrue);
+      expect(
+        selects(registered: [], listed: [], registryUnavailable: true),
+        isFalse,
+      );
+    });
+
+    test('a list overrides the registry and excludes non-GPU backends', () {
+      for (final listed in [
+        <GgmlDeviceEntry>[],
+        [_blas],
+        [htp],
+      ]) {
+        expect(selects(listed: listed), isFalse);
+      }
+      expect(selects(listed: [vulkan]), isTrue);
+      expect(selects(listed: [_blas, openCl], splitMode: _none), isFalse);
+    });
+  });
+
   group('selectModelDevices', () {
     List<String> select(
       List<GgmlDeviceEntry> registered, {

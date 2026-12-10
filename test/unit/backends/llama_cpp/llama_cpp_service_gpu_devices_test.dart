@@ -997,6 +997,200 @@ void main() {
     );
   });
 
+  group('auxiliaries follow a model load that selects no GPU', () {
+    final cpu = GgmlDeviceEntry(
+      name: 'CPU',
+      registry: 'CPU',
+      type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_CPU.value,
+    );
+    final blas = GgmlDeviceEntry(
+      name: 'BLAS',
+      registry: 'BLAS',
+      type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value,
+      device: Pointer.fromAddress(0x4000),
+    );
+    final htp = _fake('HTP0', 'HTP', 0x3000);
+    final openCl = _fake('GPUOpenCL', 'OpenCL', 0x2000);
+    final vulkan = GgmlDeviceEntry(
+      name: 'Vulkan0',
+      registry: 'Vulkan',
+      description: 'Mali-G720',
+      type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value,
+      device: Pointer.fromAddress(0x1000),
+    );
+    late List<GgmlDeviceEntry> registered;
+
+    void startWith(
+      List<GgmlDeviceEntry> devices, {
+      bool isAndroid = false,
+      VulkanDeviceProbe probe = const VulkanDeviceProbe.unavailable('test'),
+    }) {
+      registered = devices;
+      start(
+        isAndroid: isAndroid,
+        registeredDevices: () => registered,
+        backendDevices: (backend) => [
+          for (final device in registered)
+            if (device.registry.toLowerCase() == backend.name) device.device!,
+        ],
+        probe: probe,
+      );
+      _setPrivate(service, '_backendModuleDirectory', null);
+      recorder.modelLoad = (path, params) {
+        params.devices = nullptr;
+        params.n_gpu_layers = 0;
+        return recorder.real.modelLoadFromFile(path, params);
+      };
+    }
+
+    mtmd_context_params projector(int handle) =>
+        _invokePrivate<mtmd_context_params>(service, '_mtmdContextParamsFor', [
+          handle,
+        ]);
+
+    ggml_backend_dev_t? headDevice(int handle) =>
+        _invokePrivate<ggml_backend_dev_t?>(service, '_decisionHeadDevice', [
+          handle,
+        ]);
+
+    void expectCpuAuxiliaries(int handle) {
+      expect(projector(handle).use_gpu, isFalse);
+      expect(projector(handle).device, nullptr);
+      expect(headDevice(handle), isNull);
+    }
+
+    for (final (label, isAndroid, backend, hasVulkan) in [
+      ('Android OpenCL only', true, GpuBackend.opencl, false),
+      ('Android Mali Vulkan beside OpenCL', true, GpuBackend.opencl, true),
+      ('desktop auto', false, GpuBackend.auto, true),
+      ('desktop Vulkan', false, GpuBackend.vulkan, true),
+    ]) {
+      test('$label with none and negative mainGpu', () {
+        startWith(
+          [cpu, if (hasVulkan) vulkan, openCl],
+          isAndroid: isAndroid,
+          probe: VulkanDeviceProbe.devices(const [
+            VulkanDeviceFacts(
+              name: 'Mali-G720',
+              apiVersion: VulkanDeviceFacts.vulkan12,
+              instanceApiVersion: VulkanDeviceFacts.vulkan12,
+              deviceType: 1,
+              subgroupSize: 16,
+              vendorId: 0x13b5,
+            ),
+          ]),
+        );
+        final params = ModelParams(
+          preferredBackend: backend,
+          splitMode: ModelSplitMode.none,
+          mainGpu: -1,
+          contextSize: 64,
+        );
+        final handle = service.loadModel(model, params);
+        final report = service.getLoadReport(
+          service.createContext(handle, params),
+        )!;
+        expect(report.device, ComputeDevice.cpu);
+        expect(report.backendName, 'CPU');
+        expect(report.gpuLayers, 0);
+        expectCpuAuxiliaries(handle);
+      });
+    }
+
+    test('layer split with negative mainGpu still uses OpenCL', () {
+      startWith([cpu, openCl], isAndroid: true);
+      final handle = service.loadModel(
+        model,
+        const ModelParams(preferredBackend: GpuBackend.opencl, mainGpu: -1),
+      );
+      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).device, nullptr);
+      expect(headDevice(handle), openCl.device);
+    });
+
+    for (final devices in [
+      [cpu],
+      [cpu, htp],
+      [cpu, blas],
+    ]) {
+      test('${devices.map((device) => device.name).join(' + ')} stays on CPU '
+          'after OpenCL registers', () {
+        startWith(devices);
+        final handle = service.loadModel(model, const ModelParams());
+        expectCpuAuxiliaries(handle);
+        registered = [...devices, openCl];
+        expectCpuAuxiliaries(handle);
+      });
+    }
+
+    for (final explicit in [false, true]) {
+      test('${explicit ? 'explicit BLAS' : 'auto without a GPU'} uses a CPU '
+          'decision encoder', () {
+        startWith([cpu, blas, if (explicit) openCl]);
+        final encoder = writeSyntheticModernBertGguf(
+          '${dir.path}/encoder.gguf',
+          decisionTokens: true,
+        ).path;
+        final headPath = '${dir.path}/head.safetensors';
+        SyntheticDecisionHead(d: 16, layers: 1, seed: 1).write(headPath);
+        final configPath = '${dir.path}/config.json';
+        File(configPath).writeAsStringSync('{"max_len": 64, "head_layers": 1}');
+        final handle = service.loadModel(
+          encoder,
+          ModelParams(
+            preferredBackend: explicit ? GpuBackend.blas : GpuBackend.auto,
+          ),
+        );
+        if (explicit) {
+          expect(service.getActiveBackendName(), 'BLAS');
+          expect(service.getResolvedGpuLayers(), ModelParams.maxGpuLayers);
+          expect(recorder.loadDevices.single, [blas.device!.address]);
+        }
+        final head = service.loadDecisionHead(handle, headPath, configPath);
+        addTearDown(() => service.freeDecisionHead(head.handle));
+        final offload = recorder.contextOffload.single;
+        expect((offload.offloadKqv, offload.opOffload), (false, false));
+      });
+    }
+
+    test(
+      'unvalidated placed none with negative mainGpu uses CPU auxiliaries',
+      () {
+        startWith([cpu, openCl]);
+        final handle = service.loadModel(
+          model,
+          const ModelParams(
+            preferredBackend: GpuBackend.opencl,
+            gpuDevices: [0],
+            splitMode: ModelSplitMode.none,
+            mainGpu: -1,
+          ),
+        );
+        expectCpuAuxiliaries(handle);
+      },
+    );
+
+    test('a placed model selecting an accelerator does not use a GPU head', () {
+      final accelerator = GgmlDeviceEntry(
+        name: 'OpenCL accelerator',
+        registry: 'OpenCL',
+        type: blas.type,
+        device: blas.device,
+      );
+      startWith([cpu, accelerator, openCl]);
+      final handle = service.loadModel(
+        model,
+        const ModelParams(
+          preferredBackend: GpuBackend.opencl,
+          gpuDevices: [0, 1],
+          splitMode: ModelSplitMode.none,
+        ),
+      );
+      expect(headDevice(handle), isNull);
+      expectCpuAuxiliaries(handle);
+    });
+  });
+
   group('projector of a model loaded without a placement', () {
     final igpuType = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value;
     GgmlDeviceEntry device(String name, String registry, int type, int at) =>
@@ -1072,7 +1266,7 @@ void main() {
       expect(projector(handle).device, nullptr);
     });
 
-    test('leaves mtmd its choice for a list without a GPU', () {
+    test('keeps the projector on CPU for a BLAS list beside OpenCL', () {
       final accel = device(
         'BLAS',
         'BLAS',
@@ -1080,7 +1274,7 @@ void main() {
         0x4000,
       );
       final handle = load(GpuBackend.blas, devices: [openCl, accel]);
-      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).use_gpu, isFalse);
       expect(projector(handle).device, nullptr);
     });
 

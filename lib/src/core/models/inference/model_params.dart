@@ -279,9 +279,11 @@ class ModelParams {
   /// Backend-specific device ordering is defined by llama.cpp and the active
   /// backend. Upstream llama.cpp uses this value to select the single GPU when
   /// [splitMode] is [ModelSplitMode.none], where a negative value loads the
-  /// model on the CPU on native platforms. The WebGPU bridge ignores negative
-  /// values and keeps its default GPU index. Defaults to 0 to preserve
-  /// llama.cpp's default behavior.
+  /// native model, projector and decision head on the CPU. The native
+  /// projector and decision head also use the CPU when the model selects no
+  /// GPU, such as on a host without GPUs or with an accelerator-only backend
+  /// like [GpuBackend.blas]. The WebGPU bridge ignores negative values and
+  /// keeps its default GPU index. Defaults to 0.
   final int mainGpu;
 
   /// The GPUs to load the model on, as the `GpuDeviceInfo.mainGpu` indices
