@@ -1,3 +1,7 @@
+## 0.27.1
+
+- Refresh the install example for core `0.27.1`. Apple SwiftPM still pins `leehack/stable-diffusion-native@v0.4.0-5`.
+
 ## 0.27.0
 
 - Require core `0.27.x`.
