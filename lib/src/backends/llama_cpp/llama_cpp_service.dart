@@ -2362,6 +2362,7 @@ class LlamaCppService {
           sizeBytes: modelFileSize,
           backendDiagnostics: _backendDiagnostics(),
           startupDiagnostics: getStartupDiagnostics(),
+          modelPath: modelPath,
         ),
       );
     }
