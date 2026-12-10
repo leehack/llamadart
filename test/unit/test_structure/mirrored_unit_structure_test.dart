@@ -27,6 +27,7 @@ const Set<String> behaviorlessSources = <String>{
   'core/models/config/compute_device.dart',
   'core/models/config/flash_attention.dart',
   'core/models/config/kv_cache_type.dart',
+  'core/models/config/rope_scaling_type.dart',
   'core/models/download/model_download_manager.dart',
   'core/models/inference/tool_choice.dart',
   'core/models/tools/tool_output.dart',

@@ -6,6 +6,7 @@ import '../config/flash_attention.dart';
 import '../config/gpu_backend.dart';
 import '../config/kv_cache_type.dart';
 import '../config/lora_config.dart';
+import '../config/rope_scaling_type.dart';
 import 'model_params_runtime_support.dart';
 
 /// Strategy for distributing model tensors across GPU devices.
@@ -529,6 +530,40 @@ class ModelParams {
   /// trained value.
   final double? ropeFrequencyScale;
 
+  /// RoPE scaling for native llama.cpp. Null uses the model's trained type.
+  ///
+  /// A YaRN context with a different frequency scale can change the loaded
+  /// model's training context size to its original YaRN size divided by the
+  /// new scale. Speculative draft contexts inherit these context settings.
+  /// Architectures with their own RoPE implementation, such as DeepSeek V4,
+  /// may skip some overrides.
+  final RopeScalingType? ropeScalingType;
+
+  /// YaRN extrapolation mix on native llama.cpp. Null uses the model or
+  /// runtime default. Extrapolation has no effect at a frequency scale of 1.
+  final double? yarnExtFactor;
+
+  /// YaRN attention magnitude on native llama.cpp. Requires
+  /// [yarnExtFactor] to be explicitly zero because llama.cpp otherwise
+  /// computes its own factor. The model's attention factor still multiplies
+  /// this value. Null leaves the runtime default.
+  final double? yarnAttnFactor;
+
+  /// Upper YaRN correction bound on native llama.cpp. Requires positive
+  /// [yarnExtFactor] because it is used only during extrapolation.
+  /// Null uses the model or runtime default.
+  final double? yarnBetaFast;
+
+  /// Lower YaRN correction bound on native llama.cpp. Requires positive
+  /// [yarnExtFactor] because it is used only during extrapolation.
+  /// Null uses the model or runtime default.
+  final double? yarnBetaSlow;
+
+  /// Original context length used for YaRN on native llama.cpp. Requires
+  /// positive [yarnExtFactor] because it is used only during extrapolation.
+  /// Null uses the model's original YaRN or training context length.
+  final int? yarnOrigCtx;
+
   /// Number of leading layers whose Mixture-of-Experts (MoE) expert weights
   /// llama.cpp keeps in host memory instead of offloading them, as
   /// llama.cpp's `--n-cpu-moe` does.
@@ -737,6 +772,12 @@ class ModelParams {
     this.kvUnified,
     this.ropeFrequencyBase,
     this.ropeFrequencyScale,
+    this.ropeScalingType,
+    this.yarnExtFactor,
+    this.yarnAttnFactor,
+    this.yarnBetaFast,
+    this.yarnBetaSlow,
+    this.yarnOrigCtx,
     this.cpuMoeLayers = 0,
     this.moeCacheBytes = 0,
     this.gpuMemoryFit,
@@ -782,6 +823,12 @@ class ModelParams {
       kvUnified = other.kvUnified,
       ropeFrequencyBase = other.ropeFrequencyBase,
       ropeFrequencyScale = other.ropeFrequencyScale,
+      ropeScalingType = other.ropeScalingType,
+      yarnExtFactor = other.yarnExtFactor,
+      yarnAttnFactor = other.yarnAttnFactor,
+      yarnBetaFast = other.yarnBetaFast,
+      yarnBetaSlow = other.yarnBetaSlow,
+      yarnOrigCtx = other.yarnOrigCtx,
       cpuMoeLayers = other.cpuMoeLayers,
       moeCacheBytes = other.moeCacheBytes,
       gpuMemoryFit = other.gpuMemoryFit,
@@ -794,7 +841,9 @@ class ModelParams {
   /// Validates the parameter combination. Throws [LlamaArgumentException]
   /// when a value is out of range or the combination is incompatible with
   /// llama.cpp (a non-F16 KV cache requires flashAttention != disabled, and a
-  /// [moeCacheBytes] budget a nonzero [cpuMoeLayers]), or when [device]
+  /// [moeCacheBytes] budget a nonzero [cpuMoeLayers]), when RoPE scaling and
+  /// YaRN overrides are combined in a way that llama.cpp would discard an
+  /// override, or when [device]
   /// contradicts another field:
   /// - an explicit [device] with a [liteRtLmBackend] other than auto;
   /// - [ComputeDevice.cpu] with a GPU [preferredBackend] (Vulkan, Metal,
@@ -896,6 +945,7 @@ class ModelParams {
       );
     }
     _validateGpuMemoryFit();
+    _validateRopeScaling();
     if ((cacheTypeK != KvCacheType.f16 || cacheTypeV != KvCacheType.f16) &&
         flashAttention == FlashAttention.disabled) {
       throw LlamaArgumentException(
@@ -903,6 +953,76 @@ class ModelParams {
         'requires flashAttention != disabled. Either set flashAttention to '
         'auto/enabled or use KvCacheType.f16 for both.',
       );
+    }
+  }
+
+  void _validateRopeScaling() {
+    for (final (name, value) in [
+      ('yarnExtFactor', yarnExtFactor),
+      ('yarnAttnFactor', yarnAttnFactor),
+      ('yarnBetaFast', yarnBetaFast),
+      ('yarnBetaSlow', yarnBetaSlow),
+    ]) {
+      if (value == null) continue;
+      if (!value.isFinite ||
+          value < 0 ||
+          value > _float32Max ||
+          (value > 0 && value <= _float32RoundsToZeroMax)) {
+        throw _invalid(
+          name,
+          value,
+          'must be zero or a positive finite float32 that does not round to 0',
+        );
+      }
+    }
+    final original = yarnOrigCtx;
+    if (original != null && (original < 1 || original > 0xFFFFFFFF)) {
+      throw _invalid('yarnOrigCtx', original, 'must be in 1..0xFFFFFFFF');
+    }
+    final extFactor = yarnExtFactor;
+    if (yarnAttnFactor != null && extFactor != 0) {
+      throw _invalid(
+        'yarnAttnFactor',
+        yarnAttnFactor,
+        'needs yarnExtFactor: 0, because llama.cpp replaces the attention '
+            'factor with its own value whenever the YaRN extrapolation '
+            'factor is nonzero, and an unset yarnExtFactor can resolve to '
+            'nonzero from the model',
+      );
+    }
+    if (extFactor == null || extFactor == 0) {
+      for (final (name, value) in <(String, num?)>[
+        ('yarnBetaFast', yarnBetaFast),
+        ('yarnBetaSlow', yarnBetaSlow),
+        ('yarnOrigCtx', original),
+      ]) {
+        if (value == null) continue;
+        throw _invalid(
+          name,
+          value,
+          "needs a positive yarnExtFactor (1 is llama.cpp's YaRN default), "
+          'because llama.cpp reads it only while mixing in YaRN '
+          'extrapolation, and an unset yarnExtFactor can resolve to 0 '
+          'from the model',
+        );
+      }
+    }
+    if (ropeScalingType == RopeScalingType.none) {
+      if (ropeFrequencyScale != null) {
+        throw _invalid(
+          'ropeFrequencyScale',
+          ropeFrequencyScale,
+          'is not applied with RopeScalingType.none, which fixes the scale at 1',
+        );
+      }
+      if (extFactor != null && extFactor > 0) {
+        throw _invalid(
+          'yarnExtFactor',
+          extFactor,
+          'has no effect with RopeScalingType.none: without frequency '
+              'scaling there is nothing to extrapolate',
+        );
+      }
     }
   }
 
@@ -1140,7 +1260,9 @@ class ModelParams {
   /// Creates a copy of this [ModelParams] with updated fields.
   ///
   /// Nullable fields ([gpuDevices], [tensorSplit], [chatTemplate],
-  /// [kvUnified], [ropeFrequencyBase], [ropeFrequencyScale]) use a sentinel
+  /// [kvUnified], [ropeFrequencyBase], [ropeFrequencyScale], [ropeScalingType],
+  /// [yarnExtFactor], [yarnAttnFactor], [yarnBetaFast], [yarnBetaSlow] and
+  /// [yarnOrigCtx]) use a sentinel
   /// pattern so callers can
   /// **explicitly clear them back to null** by passing the corresponding
   /// `clear*: true` flag. Without the sentinel, `null` would be
@@ -1247,6 +1369,18 @@ class ModelParams {
     bool clearRopeFrequencyBase = false,
     double? ropeFrequencyScale,
     bool clearRopeFrequencyScale = false,
+    RopeScalingType? ropeScalingType,
+    bool clearRopeScalingType = false,
+    double? yarnExtFactor,
+    bool clearYarnExtFactor = false,
+    double? yarnAttnFactor,
+    bool clearYarnAttnFactor = false,
+    double? yarnBetaFast,
+    bool clearYarnBetaFast = false,
+    double? yarnBetaSlow,
+    bool clearYarnBetaSlow = false,
+    int? yarnOrigCtx,
+    bool clearYarnOrigCtx = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
@@ -1318,6 +1452,22 @@ class ModelParams {
       ropeFrequencyScale: clearRopeFrequencyScale
           ? null
           : (ropeFrequencyScale ?? this.ropeFrequencyScale),
+      ropeScalingType: clearRopeScalingType
+          ? null
+          : (ropeScalingType ?? this.ropeScalingType),
+      yarnExtFactor: clearYarnExtFactor
+          ? null
+          : (yarnExtFactor ?? this.yarnExtFactor),
+      yarnAttnFactor: clearYarnAttnFactor
+          ? null
+          : (yarnAttnFactor ?? this.yarnAttnFactor),
+      yarnBetaFast: clearYarnBetaFast
+          ? null
+          : (yarnBetaFast ?? this.yarnBetaFast),
+      yarnBetaSlow: clearYarnBetaSlow
+          ? null
+          : (yarnBetaSlow ?? this.yarnBetaSlow),
+      yarnOrigCtx: clearYarnOrigCtx ? null : (yarnOrigCtx ?? this.yarnOrigCtx),
       cpuMoeLayers: cpuMoeLayers ?? this.cpuMoeLayers,
       moeCacheBytes: moeCacheBytes ?? this.moeCacheBytes,
       gpuMemoryFit: clearGpuMemoryFit
@@ -1420,6 +1570,12 @@ class LlamaCppModelParams extends ModelParams {
     super.kvUnified,
     super.ropeFrequencyBase,
     super.ropeFrequencyScale,
+    super.ropeScalingType,
+    super.yarnExtFactor,
+    super.yarnAttnFactor,
+    super.yarnBetaFast,
+    super.yarnBetaSlow,
+    super.yarnOrigCtx,
     super.cpuMoeLayers,
     super.moeCacheBytes,
     super.gpuMemoryFit,
@@ -1541,6 +1697,18 @@ class LlamaCppModelParams extends ModelParams {
     bool clearRopeFrequencyBase = false,
     double? ropeFrequencyScale,
     bool clearRopeFrequencyScale = false,
+    RopeScalingType? ropeScalingType,
+    bool clearRopeScalingType = false,
+    double? yarnExtFactor,
+    bool clearYarnExtFactor = false,
+    double? yarnAttnFactor,
+    bool clearYarnAttnFactor = false,
+    double? yarnBetaFast,
+    bool clearYarnBetaFast = false,
+    double? yarnBetaSlow,
+    bool clearYarnBetaSlow = false,
+    int? yarnOrigCtx,
+    bool clearYarnOrigCtx = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
@@ -1608,6 +1776,18 @@ class LlamaCppModelParams extends ModelParams {
         clearRopeFrequencyBase: clearRopeFrequencyBase,
         ropeFrequencyScale: ropeFrequencyScale,
         clearRopeFrequencyScale: clearRopeFrequencyScale,
+        ropeScalingType: ropeScalingType,
+        clearRopeScalingType: clearRopeScalingType,
+        yarnExtFactor: yarnExtFactor,
+        clearYarnExtFactor: clearYarnExtFactor,
+        yarnAttnFactor: yarnAttnFactor,
+        clearYarnAttnFactor: clearYarnAttnFactor,
+        yarnBetaFast: yarnBetaFast,
+        clearYarnBetaFast: clearYarnBetaFast,
+        yarnBetaSlow: yarnBetaSlow,
+        clearYarnBetaSlow: clearYarnBetaSlow,
+        yarnOrigCtx: yarnOrigCtx,
+        clearYarnOrigCtx: clearYarnOrigCtx,
         cpuMoeLayers: cpuMoeLayers,
         moeCacheBytes: moeCacheBytes,
         gpuMemoryFit: gpuMemoryFit,
@@ -1844,6 +2024,18 @@ class LiteRtLmModelParams extends ModelParams {
     bool clearRopeFrequencyBase = false,
     double? ropeFrequencyScale,
     bool clearRopeFrequencyScale = false,
+    RopeScalingType? ropeScalingType,
+    bool clearRopeScalingType = false,
+    double? yarnExtFactor,
+    bool clearYarnExtFactor = false,
+    double? yarnAttnFactor,
+    bool clearYarnAttnFactor = false,
+    double? yarnBetaFast,
+    bool clearYarnBetaFast = false,
+    double? yarnBetaSlow,
+    bool clearYarnBetaSlow = false,
+    int? yarnOrigCtx,
+    bool clearYarnOrigCtx = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
@@ -1877,6 +2069,12 @@ class LiteRtLmModelParams extends ModelParams {
       'kvUnified': kvUnified,
       'ropeFrequencyBase': ropeFrequencyBase,
       'ropeFrequencyScale': ropeFrequencyScale,
+      'ropeScalingType': ropeScalingType,
+      'yarnExtFactor': yarnExtFactor,
+      'yarnAttnFactor': yarnAttnFactor,
+      'yarnBetaFast': yarnBetaFast,
+      'yarnBetaSlow': yarnBetaSlow,
+      'yarnOrigCtx': yarnOrigCtx,
       'cpuMoeLayers': cpuMoeLayers,
       'moeCacheBytes': moeCacheBytes,
       'gpuMemoryFit': gpuMemoryFit,
@@ -1893,6 +2091,12 @@ class LiteRtLmModelParams extends ModelParams {
       if (clearKvUnified) 'clearKvUnified': true,
       if (clearRopeFrequencyBase) 'clearRopeFrequencyBase': true,
       if (clearRopeFrequencyScale) 'clearRopeFrequencyScale': true,
+      if (clearRopeScalingType) 'clearRopeScalingType': true,
+      if (clearYarnExtFactor) 'clearYarnExtFactor': true,
+      if (clearYarnAttnFactor) 'clearYarnAttnFactor': true,
+      if (clearYarnBetaFast) 'clearYarnBetaFast': true,
+      if (clearYarnBetaSlow) 'clearYarnBetaSlow': true,
+      if (clearYarnOrigCtx) 'clearYarnOrigCtx': true,
       if (clearPreferMemory64) 'clearPreferMemory64': true,
       if (clearModelBytesHint) 'clearModelBytesHint': true,
       if (clearJsBackedModelStaging) 'clearJsBackedModelStaging': true,

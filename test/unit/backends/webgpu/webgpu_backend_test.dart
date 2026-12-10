@@ -1521,6 +1521,7 @@ void main() {
         for (final (params, field) in [
           (const ModelParams(useMmap: false), 'useMmap=false'),
           (const ModelParams(useMlock: true), 'useMlock'),
+          (const ModelParams(yarnExtFactor: 0), 'yarnExtFactor'),
           (const ModelParams(liteRtLmCacheDir: '/cache'), 'liteRtLmCacheDir'),
         ]) {
           await expectLater(

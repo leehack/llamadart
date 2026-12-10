@@ -25,6 +25,7 @@ List<String> modelParamsUnsupportedBy(
       if (params.useMlock) 'useMlock',
       ..._moeExpertFields(params),
       if (params.gpuMemoryFit != null) 'gpuMemoryFit',
+      ..._ropeOverrideFields(params),
     ] else ...[
       if (params.preferMemory64 != null) 'preferMemory64',
       if (params.modelBytesHint != null) 'modelBytesHint',
@@ -57,6 +58,7 @@ List<String> modelParamsUnsupportedBy(
     if (params.kvUnified != null) 'kvUnified',
     if (params.ropeFrequencyBase != null) 'ropeFrequencyBase',
     if (params.ropeFrequencyScale != null) 'ropeFrequencyScale',
+    ..._ropeOverrideFields(params),
     ..._moeExpertFields(params),
     if (params.gpuMemoryFit != null) 'gpuMemoryFit',
     if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
@@ -66,6 +68,15 @@ List<String> modelParamsUnsupportedBy(
     if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',
   ],
 };
+
+List<String> _ropeOverrideFields(ModelParams params) => [
+  if (params.ropeScalingType != null) 'ropeScalingType',
+  if (params.yarnExtFactor != null) 'yarnExtFactor',
+  if (params.yarnAttnFactor != null) 'yarnAttnFactor',
+  if (params.yarnBetaFast != null) 'yarnBetaFast',
+  if (params.yarnBetaSlow != null) 'yarnBetaSlow',
+  if (params.yarnOrigCtx != null) 'yarnOrigCtx',
+];
 
 List<String> _moeExpertFields(ModelParams params) => [
   if (params.cpuMoeLayers != 0) 'cpuMoeLayers',
@@ -134,6 +145,7 @@ String unsupportedModelParamsMessage(
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
           'the Web runtime neither memory-maps nor locks model weights, keeps '
           'MoE experts in host memory, nor fits a load to free GPU memory. '
+          'The bridge takes no RoPE scaling type or YaRN overrides. '
           'Leave them unset for this model.',
     (LlamaRuntime.liteRtLm, false) =>
       'LiteRtLmBackend does not support llama.cpp-specific ModelParams: '

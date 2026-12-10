@@ -34,6 +34,32 @@ await engine.setModel(
 Important fields:
 
 - `contextSize`: total context window.
+- `ropeScalingType` and the YaRN overrides apply on native llama.cpp.
+  Leave a field unset to select the model or runtime default. Web llama.cpp
+  and LiteRT-LM reject explicit overrides with `LlamaUnsupportedException`.
+
+  | Field | When it applies |
+  | --- | --- |
+  | `ropeScalingType` | `none`, `linear`, or `yarn`. `none` fixes the frequency scale at 1 and rejects an explicit `ropeFrequencyScale` or positive `yarnExtFactor`. |
+  | `yarnExtFactor` | Controls extrapolation mixing. Set it to 0 to disable mixing. A scale of 1 makes the mix ineffective. |
+  | `yarnAttnFactor` | Requires explicit `yarnExtFactor: 0`. With a nonzero mix, llama.cpp computes the factor itself. The model's attention multiplier still applies. |
+  | `yarnBetaFast`, `yarnBetaSlow`, `yarnOrigCtx` | Require a positive `yarnExtFactor`. llama.cpp uses them during extrapolation. |
+
+  Speculative draft contexts inherit these settings. Creating a YaRN context
+  at a different frequency scale can change the loaded model's reported
+  training context length to its original YaRN length divided by the new
+  scale. Architectures with their own RoPE implementation, such as DeepSeek
+  V4, may skip some overrides.
+
+  ```dart
+  const params = LlamaCppModelParams(
+    contextSize: 16384,
+    ropeScalingType: RopeScalingType.yarn,
+    ropeFrequencyScale: 0.25,
+    yarnExtFactor: 1,
+    yarnOrigCtx: 4096,
+  );
+  ```
 - `device`: `ComputeDevice.auto` (default), `cpu`, `gpu` or `npu`, for every
   runtime. `auto` keeps each runtime's default; an explicit device runs there
   or throws `LlamaUnsupportedException`. On llama.cpp, `cpu` ignores

@@ -25,6 +25,14 @@ void main() {
     preferMemory64: true,
     modelBytesHint: 1 << 30,
   );
+  const ropeFields = [
+    'ropeScalingType',
+    'yarnExtFactor',
+    'yarnAttnFactor',
+    'yarnBetaFast',
+    'yarnBetaSlow',
+    'yarnOrigCtx',
+  ];
   const llamaCppFields = ModelParams(
     numberOfThreadsBatch: 2,
     batchSize: 256,
@@ -40,6 +48,12 @@ void main() {
     kvUnified: true,
     ropeFrequencyBase: 10000,
     ropeFrequencyScale: 1,
+    ropeScalingType: RopeScalingType.yarn,
+    yarnExtFactor: 1,
+    yarnAttnFactor: 1.2,
+    yarnBetaFast: 2,
+    yarnBetaSlow: 8,
+    yarnOrigCtx: 4096,
     cpuMoeLayers: -1,
     moeCacheBytes: 1 << 30,
     gpuMemoryFit: GpuMemoryFit(),
@@ -56,6 +70,26 @@ void main() {
     LlamaRuntime runtime, {
     required bool web,
   }) => modelParamsUnsupportedBy(params, runtime, web: web);
+
+  test('unsupported runtimes name every explicit RoPE and YaRN field', () {
+    for (final (runtime, web) in [
+      (LlamaRuntime.llamaCpp, true),
+      (LlamaRuntime.liteRtLm, false),
+      (LlamaRuntime.liteRtLm, true),
+    ]) {
+      expect(
+        () => checkModelParamsSupportedBy(llamaCppFields, runtime, web: web),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            allOf([for (final field in ropeFields) contains(field)]),
+          ),
+        ),
+        reason: '$runtime web=$web',
+      );
+    }
+  });
 
   test('the OpenVINO cache is only accepted by native llama.cpp', () {
     const params = ModelParams(
@@ -163,6 +197,7 @@ void main() {
         'cpuMoeLayers',
         'moeCacheBytes',
         'gpuMemoryFit',
+        ...ropeFields,
       ]);
       expect(
         unsupported(
@@ -224,6 +259,7 @@ void main() {
         'kvUnified',
         'ropeFrequencyBase',
         'ropeFrequencyScale',
+        ...ropeFields,
         'cpuMoeLayers',
         'moeCacheBytes',
         'gpuMemoryFit',

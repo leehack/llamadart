@@ -11,7 +11,12 @@ import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
 
-const _params = ModelParams(gpuLayers: 0, contextSize: 64);
+const _params = ModelParams(
+  gpuLayers: 0,
+  contextSize: 64,
+  numberOfThreads: 2,
+  numberOfThreadsBatch: 2,
+);
 const _build =
     'llamadart-native-build/1;owner=abc;'
     'llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;backends=cpu';
@@ -76,6 +81,18 @@ void main() {
     expect(b.contextSize, a.contextSize);
     expect(b.contextConfigDigest, isNot(a.contextConfigDigest));
     expect(a.matches(b), isFalse);
+  });
+
+  test('a YaRN attention override changes the config digest', () {
+    final (base, baseContext) = open(() => _build);
+    final (overridden, overriddenContext) = open(
+      () => _build,
+      params: _params.copyWith(yarnExtFactor: 0, yarnAttnFactor: 4),
+    );
+    final a = base.stateIdentity(baseContext);
+    final b = overridden.stateIdentity(overriddenContext);
+    expect(b.contextConfigDigest, isNot(a.contextConfigDigest));
+    expect(b.matches(a), isFalse);
   });
 
   test('an empty build identity is refused when the model loads', () {
