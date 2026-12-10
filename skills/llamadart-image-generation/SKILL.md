@@ -52,8 +52,9 @@ description: >-
   `xcodebuild` show both. Use the companion with the core's `MAJOR.MINOR`. Adding it
   opts the app into the runtime (about 64 MB per Apple architecture).
 - Both prompts treat `<image:...>` as text. The engine escapes native image markers.
-- Upgrade core and the Apple companion together. The core requires the matching `v0.4.0-5` checksum.
-  This runtime ships precompiled Metal shaders for macOS 14+ and iOS 17+.
+- Upgrade core and the Apple companion together. The core requires the
+  matching `v0.4.0-5` checksum. Apple builds have shipped precompiled Metal
+  shaders for macOS 14+ and iOS 17+ since stable-diffusion-native `v0.4.0-4`.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Android arm64 needs Armv8.2 dot-product and fp16 (CPU only). Metal runs on
   iOS 16.4+ and macOS 13.3+. Linux arm64/x64 and Windows x64 use CPU or Vulkan
@@ -299,12 +300,13 @@ description: >-
   (off: fail instead of spilling); moved modules and a tiled decode change
   pixels slightly. CPU engines, the Web (any non-default placement), and a budget with the fit off or on
   Vulkan without a discrete GPU throw `LlamaUnsupportedException`.
-- `load` loads weights eagerly, but GPU shaders compile on first use: the first
-  runtime probe in a process (`checkRuntime()` or `load()`, both off the
-  calling isolate) compiles the Metal library on Apple (about 16 s on an M4 Max
-  with an empty shader cache), and the first GPU image compiles its pipelines
-  (12 s on Linux Vulkan, 45 s on Windows Vulkan, against under 0.6 s warm). The
-  OS or driver caches them for later launches. Show progress.
+- The precompiled Metal library speeds up the first image-model load in
+  each app launch on macOS 14+ and iOS 17+. The first runtime probe
+  (`checkRuntime()` or `load()`, both off the calling isolate) compiles
+  shaders from source on older supported OS versions or if Metal rejects
+  the library. The first GPU image still compiles its pipelines (12 s on
+  Linux Vulkan, 45 s on Windows Vulkan, under 0.6 s warm). The OS or driver
+  caches them for later launches. Show progress.
 - `await engine.warmUp(width:, height:, guidanceScale:)` right after
   `load`, while the user writes the prompt, moves the pipeline compile off
   the first real image. Pass the size and guidance the app generates with,
