@@ -49,11 +49,12 @@ void main() {
             )
             as Map<String, dynamic>;
     profile['model']['bytes'] = model.lengthSync();
+    (profile['npu_target'] as Map)
+      ..remove('evidence')
+      ..remove('model_delivery')
+      ..remove('kit_lock');
     // Fixture checks filesystem behavior with a tiny ELF header; real binary
     // qualification is deliberately outside this model-free unit test.
-    (profile['npu_target']['libraries'] as Map).remove(
-      'libLlamadartVendor_GoogleTensor.so',
-    );
     profile['npu_target']['libraries'][p.basename(dispatch.path)]['sha256'] =
         sha256.convert(dispatch.readAsBytesSync()).toString();
     profile['model']['sha256'] = sha256
@@ -498,6 +499,234 @@ void main() {
     },
     skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
   );
+
+  const qnnLibraryHashes = {
+    'libQnnHtp.so':
+        '10cefeda0429dd2ebe022d1b7e026ca6b04c2e7245c14d292b1ac93bc2a49a4b',
+    'libQnnSystem.so':
+        'dfad964db348edb8c2f1b5c663029e8a4b3220fe547742de7429a9c172f8c3fd',
+    'libQnnHtpPrepare.so':
+        '6197d31a0ae498d88e9ee70e922662c408f5b0c517cf0e475ed70e503e36c239',
+    'libQnnHtpV75Stub.so':
+        'ed5584de3c74901a74aca989aeab4081a67e22f9fb6cfcc34a56e8efb4441a5e',
+    'libQnnHtpV75Skel.so':
+        'f6f6d9c0130ad13a47ea6693143baa62569bbaa35e0f7b5c5365782046d76d70',
+  };
+  for (final (
+        profileId,
+        vendor,
+        archiveHash,
+        archiveBytes,
+        dispatchHash,
+        systemLibraries,
+      )
+      in const [
+        (
+          'npu-tensor-g5',
+          'GoogleTensor',
+          '944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7',
+          689114,
+          'c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b',
+          ['libedgetpu_litert.so', 'libedgetpu_util.so'],
+        ),
+        (
+          'npu-qualcomm-sm8650',
+          'Qualcomm',
+          'bcdb085afef54baea3624fa6effc98c0535a06aad97e969f7e87b25303e8599d',
+          596163,
+          'a5cdbc8da207eae2f9822fe6b19c61a8d26a584dbc71bb7a986b82195887a74e',
+          ['libcdsprpc.so'],
+        ),
+        (
+          'npu-mediatek-mt6989',
+          'MediaTek',
+          '9a9b1214b1cb5852a6f5cc9b019921eae3624af6715c289e01dc1fce12d674c3',
+          232942,
+          '646334f5fba55f5bb61f3da5176cf2d48f1d69f316b228b4e63399c9d52a99d2',
+          [
+            'libneuronusdk_adapter.mtk.so',
+            'libneuron_sys_util.mtk.so',
+            'libneuronusdk_adapter.9.mtk.so',
+            'libneuron_adapter_mgvi.so',
+          ],
+        ),
+      ]) {
+    test(
+      '$profileId locks the stock placement kit and stages without model bytes',
+      () async {
+        final profilePath =
+            'packages/llamadart_validation/assets/profiles/$profileId.json';
+        final profile = jsonDecode(File(profilePath).readAsStringSync()) as Map;
+        final target = profile['npu_target'] as Map;
+        final libraries = target['libraries'] as Map;
+        final dispatchName = 'libLiteRtDispatch_$vendor.so';
+        final artifact = vendor == 'GoogleTensor'
+            ? 'google-tensor'
+            : vendor.toLowerCase();
+        expect(target['evidence'], placementAbi1);
+        expect(target['model_delivery'], appPrivateStage);
+        expect(target.containsKey('firebase_model'), isFalse);
+        expect(target['kit_lock'], {
+          'runtime_tag': '0.20.1-5',
+          'dispatch_source':
+              'com.google.ai.edge.litert:litert-npu-runtime-$artifact:2.4.1',
+          'dispatch_source_sha256': archiveHash,
+          'dispatch_source_bytes': archiveBytes,
+        });
+        expect(libraries[dispatchName], {
+          'elf_machine': 183,
+          'elf_class': 2,
+          'sha256': dispatchHash,
+        });
+        expect(
+          libraries.keys,
+          unorderedEquals([
+            dispatchName,
+            if (vendor == 'Qualcomm') ...qnnLibraryHashes.keys,
+          ]),
+        );
+        if (vendor == 'Qualcomm') {
+          expect(target['qairt_version'], '2.52.0');
+          for (final entry in qnnLibraryHashes.entries) {
+            expect(
+              libraries[entry.key]['sha256'],
+              entry.value,
+              reason: entry.key,
+            );
+          }
+        }
+        if (profileId == 'npu-mediatek-mt6989') {
+          expect(
+            profile['model']['revision'],
+            'a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0',
+          );
+        }
+
+        dispatch.deleteSync();
+        final kitLibraries = <String, dynamic>{};
+        for (final MapEntry(:key, value: lock) in libraries.entries) {
+          final header = List<int>.filled(21, 0)
+            ..setRange(0, 6, [
+              0x7f,
+              0x45,
+              0x4c,
+              0x46,
+              lock['elf_class'] as int,
+              1,
+            ])
+            ..[18] = lock['elf_machine'] as int
+            ..[20] = kitLibraries.length;
+          final hash = sha256.convert(header).toString();
+          File(p.join(kit.path, key as String)).writeAsBytesSync(header);
+          lock['sha256'] = hash;
+          kitLibraries[key] = {'bytes': header.length, 'sha256': hash};
+        }
+        profile['model']['bytes'] = model.lengthSync();
+        profile['model']['sha256'] = sha256
+            .convert(model.readAsBytesSync())
+            .toString();
+        File(
+          p.join(root.path, profilePath),
+        ).writeAsStringSync(jsonEncode(profile));
+        const pinsPath = 'lib/src/hook/native_release_pins.dart';
+        File(pinsPath).copySync(p.join(root.path, pinsPath));
+        manifest = {
+          'schema_version': 1,
+          'target': target['soc'],
+          ...target['kit_lock'] as Map,
+          'libraries': kitLibraries,
+        };
+        save();
+
+        Future<Map<String, dynamic>> inspectPlacementKit() => inspectNpuInputs(
+          root.path,
+          profileId,
+          kitPath: kit.path,
+          modelPath: model.path,
+        );
+        final report = await inspectPlacementKit();
+        expect(report['runtime_tag'], '0.20.1-5');
+        expect(
+          report['inputs_verified'],
+          isTrue,
+          reason: '${report['checks']}',
+        );
+        manifest['dispatch_source_sha256'] = '0' * 64;
+        save();
+        final tampered = await inspectPlacementKit();
+        expect(tampered['inputs_verified'], isFalse);
+        expect(status(tampered, 'kit_identity'), 'NOT_RUN');
+        manifest['dispatch_source_sha256'] = archiveHash;
+        save();
+        final dispatchFile = File(p.join(kit.path, dispatchName));
+        final dispatchBytes = dispatchFile.readAsBytesSync();
+        dispatchFile.writeAsBytesSync([...dispatchBytes]..[20] ^= 1);
+        final tamperedDispatch = await inspectPlacementKit();
+        expect(tamperedDispatch['inputs_verified'], isFalse);
+        expect(status(tamperedDispatch, 'library:$dispatchName'), 'NOT_RUN');
+        dispatchFile.writeAsBytesSync(dispatchBytes);
+
+        const manifestPath =
+            'example/chat_app/android/app/src/main/AndroidManifest.xml';
+        File(p.join(root.path, manifestPath))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('<application>\n</application>');
+        final stage = Directory(p.join(root.path, 'placement-stage'))
+          ..createSync();
+        final staged = await stageNpuAndroid(
+          root.path,
+          profileId,
+          model.path,
+          kit.path,
+          stage,
+        );
+        expect(staged['model_delivery'], appPrivateStage);
+        expect(staged['device_model'], isNull);
+        expect(
+          Directory(
+            p.join(stage.path, 'assets/llamadart_npu'),
+          ).listSync().map((file) => p.basename(file.path)),
+          unorderedEquals(['profile.json', 'npu-kit.json']),
+        );
+        expect(
+          Directory(
+            p.join(stage.path, 'jniLibs/arm64-v8a'),
+          ).listSync().map((file) => p.basename(file.path)),
+          unorderedEquals(libraries.keys),
+        );
+        final xml = File(
+          p.join(stage.path, 'AndroidManifest.xml'),
+        ).readAsStringSync();
+        expect(
+          RegExp(
+            r'<uses-native-library android:name="([^"]+)" android:required="false"/>',
+          ).allMatches(xml).map((match) => match[1]),
+          unorderedEquals(systemLibraries),
+        );
+
+        await expectLater(
+          buildValidationBundle(
+            root.path,
+            'android',
+            p.join(root.path, 'placement-bundle'),
+            profile: profileId,
+            npuKit: kit.path,
+            model: model.path,
+            executionPath: 'native_c_api',
+            execute: (_, _, {directory, timeout, environment}) async =>
+                fail('must refuse before running a command'),
+          ),
+          throwsA(
+            isFormatException.having(
+              (error) => error.message,
+              'message',
+              'placement_abi_1 requires public_api',
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   group('Tensor G6', () {
     const g6 = 'npu-tensor-g6';

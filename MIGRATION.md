@@ -2,6 +2,14 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.26.x` -> `0.27.0`: Apple companions and diffusion language models
+
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.27.0` companions require `llamadart: '>=0.27.0 <0.28.0'`.
+- Autoregressive text generation and next-token scoring now throw
+  `LlamaUnsupportedException` for diffusion language models such as LLaDA,
+  Dream, and RND1. Use an autoregressive model for these APIs.
+
 ## `0.25.x` -> `0.26.0`: llama.cpp v1.1.1 runtime and Apple companions
 
 - Upgrade core and all installed Apple SwiftPM companions together. The

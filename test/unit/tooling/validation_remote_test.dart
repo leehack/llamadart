@@ -4295,77 +4295,97 @@ void main() {
     },
   );
 
+  for (final id in const [
+    'npu-tensor-g6',
+    'npu-tensor-g5',
+    'npu-qualcomm-sm8650',
+    'npu-mediatek-mt6989',
+  ]) {
+    test(
+      '$id refuses Firebase planning and run before provider calls',
+      () async {
+        final diagnostic = id == 'npu-tensor-g6'
+            ? 'android-litert-npu-tensor-g6'
+            : 'requires local Android instrumentation';
+        final profile =
+            jsonDecode(
+                  File(
+                    'packages/llamadart_validation/assets/profiles/$id.json',
+                  ).readAsStringSync(),
+                )
+                as Map<String, dynamic>;
+        final model = File(p.join(bundle.path, 'staged-model.litertlm'))
+          ..writeAsStringSync('fixture model');
+        profile['model']['bytes'] = model.lengthSync();
+        profile['model']['sha256'] = sha256
+            .convert(model.readAsBytesSync())
+            .toString();
+        File(
+          p.join(bundle.path, 'profile.json'),
+        ).writeAsStringSync(jsonEncode(profile));
+        await writeBundleManifest(bundle, {
+          'target': 'android',
+          'profile': id,
+          'source_dirty': false,
+          'android_staged_model': true,
+        });
+        final remotePlan = RemotePlan({
+          ...plan(profile: id).json,
+          'android_staged_model': true,
+        });
+        final config = jsonDecode(jsonEncode(remotePlan.json)) as Map;
+        config['settings']['quota']['verified_at'] = DateTime.now()
+            .toUtc()
+            .toIso8601String();
+        final configFile = File(p.join(scratch.path, 'config.json'))
+          ..writeAsStringSync(jsonEncode(config));
+        final planFile = File(p.join(scratch.path, 'plan.json'));
+
+        final result = await Process.run(Platform.resolvedExecutable, [
+          '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+          'tool/testing/validation.dart',
+          'plan',
+          '--target',
+          'firebase-android',
+          '--config',
+          configFile.path,
+          '--bundle',
+          bundle.path,
+          '--out',
+          planFile.path,
+        ]);
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains(diagnostic));
+        expect(planFile.existsSync(), isFalse);
+
+        final provider = FakeProvider();
+        final state = await controller(provider).run(remotePlan);
+        expect(state['error'], contains(diagnostic));
+        expect(provider.calls, isEmpty);
+        expect(provider.starts, 0);
+      },
+      timeout: validationCliTimeout,
+    );
+  }
+
   test(
-    'Tensor G6 refuses Firebase planning and run before provider calls',
+    'Legacy NPU bundles without a verified kit are blocked before provider submission',
     () async {
-      const id = 'npu-tensor-g6';
+      const id = 'npu-qualcomm-sm8650';
       final profile =
           jsonDecode(
                 File(
                   'packages/llamadart_validation/assets/profiles/$id.json',
                 ).readAsStringSync(),
               )
-              as Map<String, dynamic>;
-      final model = File(p.join(bundle.path, 'staged-model.litertlm'))
-        ..writeAsStringSync('fixture model');
-      profile['model']['bytes'] = model.lengthSync();
-      profile['model']['sha256'] = sha256
-          .convert(model.readAsBytesSync())
-          .toString();
+              as Map;
+      (profile['npu_target'] as Map)
+        ..remove('evidence')
+        ..remove('model_delivery')
+        ..remove('kit_lock');
       File(
         p.join(bundle.path, 'profile.json'),
       ).writeAsStringSync(jsonEncode(profile));
-      await writeBundleManifest(bundle, {
-        'target': 'android',
-        'profile': id,
-        'source_dirty': false,
-        'android_staged_model': true,
-      });
-      final remotePlan = RemotePlan({
-        ...plan(profile: id).json,
-        'android_staged_model': true,
-      });
-      final config = jsonDecode(jsonEncode(remotePlan.json)) as Map;
-      config['settings']['quota']['verified_at'] = DateTime.now()
-          .toUtc()
-          .toIso8601String();
-      final configFile = File(p.join(scratch.path, 'config.json'))
-        ..writeAsStringSync(jsonEncode(config));
-      final planFile = File(p.join(scratch.path, 'plan.json'));
-
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
-        'tool/testing/validation.dart',
-        'plan',
-        '--target',
-        'firebase-android',
-        '--config',
-        configFile.path,
-        '--bundle',
-        bundle.path,
-        '--out',
-        planFile.path,
-      ]);
-      expect(result.exitCode, 1);
-      expect(result.stderr, contains('android-litert-npu-tensor-g6'));
-      expect(planFile.existsSync(), isFalse);
-
-      final provider = FakeProvider();
-      final state = await controller(provider).run(remotePlan);
-      expect(state['error'], contains('android-litert-npu-tensor-g6'));
-      expect(provider.calls, isEmpty);
-      expect(provider.starts, 0);
-    },
-    timeout: validationCliTimeout,
-  );
-
-  test(
-    'NPU bundles are blocked before provider preflight or submission',
-    () async {
-      const id = 'npu-qualcomm-sm8650';
-      File(
-        'packages/llamadart_validation/assets/profiles/$id.json',
-      ).copySync(p.join(bundle.path, 'profile.json'));
       await writeBundleManifest(bundle, {
         'target': 'android',
         'profile': id,

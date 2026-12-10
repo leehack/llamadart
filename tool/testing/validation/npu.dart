@@ -16,9 +16,12 @@ const tensorG6NpuProfile = 'npu-tensor-g6';
 const tensorG6NpuScenario = 'android-litert-npu-tensor-g6';
 
 final class LocalNpuDeliveryRequired extends StateError {
-  LocalNpuDeliveryRequired()
+  LocalNpuDeliveryRequired({required bool tensorG6})
     : super(
-        'App-private NPU model staging requires the local $tensorG6NpuScenario scenario.',
+        tensorG6
+            ? 'App-private NPU model staging requires the local $tensorG6NpuScenario scenario.'
+            : 'App-private NPU model staging requires local Android instrumentation. '
+                  'See NPU input preparation in the cross-platform validation runbook.',
       );
 }
 
@@ -26,7 +29,9 @@ void requireRemoteNpuDelivery(Map profile, String remoteTarget) {
   if (remoteTarget.startsWith('firebase-') &&
       profile['backend'] == 'npu' &&
       npuModelDelivery(profile['npu_target'] as Map) == appPrivateStage) {
-    throw LocalNpuDeliveryRequired();
+    throw LocalNpuDeliveryRequired(
+      tensorG6: profile['id'] == tensorG6NpuProfile,
+    );
   }
 }
 
@@ -120,8 +125,15 @@ Future<Map<String, dynamic>> stageNpuAndroid(
   }
   final systemLibraries = switch (profileId) {
     'npu-qualcomm-sm8650' => ['libcdsprpc.so'],
+    'npu-tensor-g5' ||
     tensorG6NpuProfile => ['libedgetpu_litert.so', 'libedgetpu_util.so'],
-    _ => ['libedgetpu_litert.so'],
+    'npu-mediatek-mt6989' => [
+      'libneuronusdk_adapter.mtk.so',
+      'libneuron_sys_util.mtk.so',
+      'libneuronusdk_adapter.9.mtk.so',
+      'libneuron_adapter_mgvi.so',
+    ],
+    _ => throw const FormatException('Select a locked NPU profile'),
   };
   final original = File(
     p.join(root, 'example/chat_app/android/app/src/main/AndroidManifest.xml'),
@@ -175,6 +187,7 @@ Future<Map<String, dynamic>> inspectNpuInputs(
     'npu-qualcomm-sm8650',
     'npu-tensor-g5',
     tensorG6NpuProfile,
+    'npu-mediatek-mt6989',
   ].contains(profileId)) {
     throw const FormatException('Select a locked NPU profile');
   }
@@ -335,8 +348,10 @@ Future<Map<String, dynamic>> inspectNpuInputs(
       'Check on-device Build.SOC_MODEL, ABI and API level before native load',
       if (evidence == dispatchProbe)
         'Run installed-app direct-native reference and public Dart NPU bundles separately'
+      else if (profileId == tensorG6NpuProfile)
+        'Run the local $tensorG6NpuScenario public API validation and grade terminal placement'
       else
-        'Run the local $tensorG6NpuScenario public API validation and grade terminal placement',
+        'Run the local Android public API validation for $profileId and grade terminal placement',
       'Require per-generation completed NPU execution evidence; selector and async submission do not qualify',
     ],
   };

@@ -171,9 +171,8 @@ final class VulkanLoadDecision {
   final String? unsupported;
 
   /// The usable devices to list for the load in place of the selected ones;
-  /// `null` when no listed load can avoid the unusable devices, which is when
-  /// every selected device is one, or an unsafe Android driver is registered,
-  /// and when nothing changes.
+  /// `null` when every selected device is unusable, when the Android driver
+  /// guard refuses the load, or when the device list needs no changes.
   final List<GgmlDeviceEntry>? devices;
 
   /// Whether no usable device is left, so the load cannot run on the GPU.
@@ -219,8 +218,10 @@ VulkanDeviceFacts? vulkanFactsOf(
 ///
 /// Vulkan API floors apply to selected model devices. On Android the driver
 /// guard also covers registered devices that auxiliary GPU selectors could
-/// choose independently. [registered] is read only for a load that [usesGpu].
-/// A device whose facts cannot be matched is taken as usable.
+/// choose independently, unless the model selects a GPU from an explicit
+/// non-Vulkan backend that the projector and decision head can follow.
+/// [registered] is read only for a load that [usesGpu]. A device whose facts
+/// cannot be matched is taken as usable.
 VulkanLoadDecision resolveVulkanLoadDecision({
   required bool usesGpu,
   required String? backendRegistry,
@@ -244,15 +245,21 @@ VulkanLoadDecision resolveVulkanLoadDecision({
     mainGpu: mainGpu,
   );
 
-  final inspected = isAndroid ? devices : selected;
+  // Single-device placement can leave the model on the CPU and its OpenCL
+  // device uninitialized. A projector cannot safely use OpenCL first.
+  final pinnedNonVulkanGpu =
+      ofBackend.isNotEmpty &&
+      !ofBackend.any((device) => device.isVulkan) &&
+      selected.any(
+        (device) => device.type == _typeGpu || device.type == _typeIgpu,
+      );
+  final inspected = isAndroid && !pinnedNonVulkanGpu ? devices : selected;
   if (!inspected.any((device) => device.isVulkan)) {
     return VulkanLoadDecision.unchanged;
   }
   final facts = probe().devices;
   if (facts == null) return VulkanLoadDecision.unchanged;
 
-  // Projector and decision-head GPU selection is independent of the model's
-  // list, so a registered unsafe Vulkan device can still be selected.
   if (isAndroid) {
     for (final device in devices.where((device) => device.isVulkan)) {
       for (final fact in facts) {
