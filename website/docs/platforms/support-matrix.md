@@ -347,7 +347,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.1.1-2` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-4` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-5` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-5`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load on macOS 14+ and iOS 17+ |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -359,7 +359,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.1.1-2` and
-`litert-lm-native` tag `v0.20.1-4` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.20.1-5` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-2`
 XCFramework.
@@ -367,7 +367,7 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; unknown
 or future versions are refused before engine calls. The pin is published native
-v0.20.1-4 (owner `40bb85f7` / upstream `e88157cd`) and reports C API 1.1.0.
+v0.20.1-5 (owner `b8069033` / upstream `e88157cd`) and reports C API 1.1.0.
 On Pixel 9 Pro (Mali-G715), the exact Qwen3.5 0.8B int8 LiteRT-LM artifact
 throws `LlamaUnsupportedException` on first use with `ComputeDevice.gpu`.
 `ComputeDevice.auto` retries on the CPU. [#2946](https://github.com/leehack/llamadart/issues/2946),

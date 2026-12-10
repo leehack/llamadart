@@ -78,7 +78,7 @@ void main() {
         ]);
         expect(report.runtimes.map((runtime) => runtime.expectedReleaseTag), [
           'v1.1.1-2',
-          'v0.20.1-4',
+          'v0.20.1-5',
           'v0.4.0-5',
         ]);
         expect(report.dartVersion, '3.13.1');

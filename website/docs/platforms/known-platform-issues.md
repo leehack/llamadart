@@ -180,7 +180,7 @@ feature. For which runtime supports which feature, see the
   [#1677](https://github.com/leehack/llamadart/issues/1677).
   `ModelParams(device: ComputeDevice.cpu)` skips the GPU attempt. Gemma 4
   E2B has separate GPU evidence; it does not qualify Qwen3.
-- LiteRT-LM native `v0.20.1-4` refuses GPU engine creation for the exact
+- LiteRT-LM native `v0.20.1-5` refuses GPU engine creation for the exact
   `Qwen3.5-0.8B_int8.litertlm` artifact on Pixel 9 Pro (Mali-G715). With
   `ComputeDevice.gpu`, first use throws `LlamaUnsupportedException` with
   `Android GPU safety restriction` and a CPU recommendation.
