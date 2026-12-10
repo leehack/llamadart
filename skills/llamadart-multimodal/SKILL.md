@@ -93,7 +93,8 @@ speculative strategies before offering them.
   `unloadModel()` first: pass the new model's projector in its `LlamaModel`,
   because the old one is gone and must not be reused.
 - Projector offload follows the model load: `ModelParams(gpuLayers: 0)` or
-  `preferredBackend: GpuBackend.cpu` also keeps the projector on CPU. If
+  `preferredBackend: GpuBackend.cpu` also keeps the projector on CPU. A
+  native projector uses the model's GPU backend. If
   multimodal output is wrong or crashes on GPU, get a CPU baseline first.
 - On llama.cpp, `GenerationParams.thinkingBudget` and speculative decoding
   throw `LlamaUnsupportedException` for requests that contain media. Leave

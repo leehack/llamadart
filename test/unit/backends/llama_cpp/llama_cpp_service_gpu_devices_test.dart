@@ -995,6 +995,106 @@ void main() {
     );
   });
 
+  group('projector of a model loaded without a placement', () {
+    final igpuType = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value;
+    GgmlDeviceEntry device(String name, String registry, int type, int at) =>
+        GgmlDeviceEntry(
+          name: name,
+          registry: registry,
+          type: type,
+          device: Pointer.fromAddress(at),
+        );
+    // The Adreno registry: Vulkan is unified memory, so an integrated GPU.
+    final vulkan = device('Vulkan0', 'Vulkan', igpuType, 0x1000);
+    final openCl = device('GPUOpenCL', 'OpenCL', _gpu, 0x2000);
+    late List<GgmlDeviceEntry> registered;
+
+    int load(
+      GpuBackend backend, {
+      List<GgmlDeviceEntry>? listed,
+      List<GgmlDeviceEntry>? devices,
+    }) {
+      registered = devices ?? [vulkan, openCl];
+      start(
+        registeredDevices: () => registered,
+        backendDevices: (requested) => [
+          for (final entry
+              in listed ??
+                  registered.where(
+                    (entry) => entry.registry.toLowerCase() == requested.name,
+                  ))
+            entry.device!,
+        ],
+        deviceTypes: (_) => [_gpu],
+      );
+      recorder.modelLoad = (path, params) {
+        params.devices = nullptr;
+        params.n_gpu_layers = 0;
+        return recorder.real.modelLoadFromFile(path, params);
+      };
+      return service.loadModel(model, ModelParams(preferredBackend: backend));
+    }
+
+    mtmd_context_params projector(int handle) =>
+        _invokePrivate<mtmd_context_params>(service, '_mtmdContextParamsFor', [
+          handle,
+        ]);
+
+    test('names the Vulkan device of a Vulkan model beside OpenCL', () {
+      final handle = load(GpuBackend.vulkan);
+      expect(recorder.loadDevices.single, [vulkan.device!.address]);
+      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).device, vulkan.device);
+    });
+
+    test('names it when OpenCL registers after the model load', () {
+      final handle = load(GpuBackend.vulkan, devices: [vulkan]);
+      expect(projector(handle).device, nullptr);
+      registered = [vulkan, openCl];
+      expect(projector(handle).device, vulkan.device);
+    });
+
+    test('takes a listed GPU before a listed integrated GPU', () {
+      final discrete = device('Vulkan1', 'Vulkan', _gpu, 0x3000);
+      final handle = load(
+        GpuBackend.vulkan,
+        devices: [openCl, vulkan, discrete],
+      );
+      expect(projector(handle).device, discrete.device);
+    });
+
+    test('leaves mtmd its choice when the model is on that device', () {
+      final handle = load(GpuBackend.opencl);
+      expect(recorder.loadDevices.single, [openCl.device!.address]);
+      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).device, nullptr);
+    });
+
+    test('leaves mtmd its choice for a list without a GPU', () {
+      final accel = device(
+        'BLAS',
+        'BLAS',
+        ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value,
+        0x4000,
+      );
+      final handle = load(GpuBackend.blas, devices: [openCl, accel]);
+      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).device, nullptr);
+    });
+
+    test('stays on the CPU for a CPU model', () {
+      final handle = load(GpuBackend.cpu);
+      expect(projector(handle).use_gpu, isFalse);
+      expect(projector(handle).device, nullptr);
+    });
+
+    test('forgets the device list with the model', () {
+      final handle = load(GpuBackend.vulkan);
+      service.freeModel(handle);
+      expect(_private(service, '_modelListedDevices'), isEmpty);
+    });
+  });
+
   test('a decision head and projector of a model on a listed GPU use that '
       'GPU', () {
     start();
