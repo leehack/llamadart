@@ -500,6 +500,18 @@ void main() {
     skip: Platform.isWindows ? 'NPU APK builder needs macOS/Linux' : false,
   );
 
+  const qnnLibraryHashes = {
+    'libQnnHtp.so':
+        '10cefeda0429dd2ebe022d1b7e026ca6b04c2e7245c14d292b1ac93bc2a49a4b',
+    'libQnnSystem.so':
+        'dfad964db348edb8c2f1b5c663029e8a4b3220fe547742de7429a9c172f8c3fd',
+    'libQnnHtpPrepare.so':
+        '6197d31a0ae498d88e9ee70e922662c408f5b0c517cf0e475ed70e503e36c239',
+    'libQnnHtpV75Stub.so':
+        'ed5584de3c74901a74aca989aeab4081a67e22f9fb6cfcc34a56e8efb4441a5e',
+    'libQnnHtpV75Skel.so':
+        'f6f6d9c0130ad13a47ea6693143baa62569bbaa35e0f7b5c5365782046d76d70',
+  };
   for (final (
         profileId,
         vendor,
@@ -570,15 +582,25 @@ void main() {
           libraries.keys,
           unorderedEquals([
             dispatchName,
-            if (vendor == 'Qualcomm') ...[
-              'libQnnHtp.so',
-              'libQnnSystem.so',
-              'libQnnHtpPrepare.so',
-              'libQnnHtpV75Stub.so',
-              'libQnnHtpV75Skel.so',
-            ],
+            if (vendor == 'Qualcomm') ...qnnLibraryHashes.keys,
           ]),
         );
+        if (vendor == 'Qualcomm') {
+          expect(target['qairt_version'], '2.52.0');
+          for (final entry in qnnLibraryHashes.entries) {
+            expect(
+              libraries[entry.key]['sha256'],
+              entry.value,
+              reason: entry.key,
+            );
+          }
+        }
+        if (profileId == 'npu-mediatek-mt6989') {
+          expect(
+            profile['model']['revision'],
+            'a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0',
+          );
+        }
 
         dispatch.deleteSync();
         final kitLibraries = <String, dynamic>{};
