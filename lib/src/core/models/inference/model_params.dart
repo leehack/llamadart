@@ -166,8 +166,10 @@ class ModelParams {
   /// too. [validate] rejects a device that contradicts [preferredBackend],
   /// [gpuLayers], [mainGpu] or [liteRtLmBackend].
   /// Android llama.cpp refuses GPU loads when a Qualcomm or Imagination
-  /// proprietary Vulkan device is registered. [ComputeDevice.gpu] throws, and a GPU attempt under
-  /// [ComputeDevice.auto] falls back to the CPU with a warning.
+  /// proprietary Vulkan device is registered, unless [preferredBackend]
+  /// explicitly selects a registered non-Vulkan GPU such as
+  /// [GpuBackend.opencl]. When refused, [ComputeDevice.gpu] throws and a GPU
+  /// attempt under [ComputeDevice.auto] falls back to the CPU with a warning.
   final ComputeDevice device;
 
   /// Number of model layers to offload to the GPU (n_gpu_layers).
