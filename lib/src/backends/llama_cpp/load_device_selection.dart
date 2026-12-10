@@ -132,6 +132,34 @@ List<GgmlDeviceEntry> selectModelDevices({
       : const <GgmlDeviceEntry>[];
 }
 
+/// Whether a model with GPU offload enabled selects a GPU for auxiliary work.
+///
+/// A missing registry leaves an unlisted load's GPU selection unknown, so
+/// preserve offload in that case.
+bool modelSelectsGpuDevice({
+  required bool usesGpu,
+  required List<GgmlDeviceEntry> registered,
+  required List<GgmlDeviceEntry>? listed,
+  required int splitMode,
+  required int mainGpu,
+  bool registryUnavailable = false,
+}) {
+  if (!usesGpu || selectsNoGpuDevice(splitMode: splitMode, mainGpu: mainGpu)) {
+    return false;
+  }
+  if (listed == null && registryUnavailable) return true;
+  return selectModelDevices(
+    registered: registered,
+    listed: listed,
+    splitMode: splitMode,
+    mainGpu: mainGpu,
+  ).any(
+    (device) =>
+        !device.isNpuBackend &&
+        (device.type == _typeGpu || device.type == _typeIgpu),
+  );
+}
+
 /// Why llama.cpp cannot load in [splitMode] row on the model [devices]
 /// (`selectModelDevices`, or the list the load passes), or `null` when it can
 /// or [splitMode] is not row.

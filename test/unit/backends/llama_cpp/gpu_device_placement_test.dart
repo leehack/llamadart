@@ -29,6 +29,22 @@ final _vulkan1 = _device('Vulkan1', 'Vulkan');
 final _host = _device('CPU', 'CPU', type: _cpu);
 
 void main() {
+  test('an accelerator-only list supplies no projector GPU', () {
+    final gpu = GgmlDeviceEntry(
+      name: 'OpenCL0',
+      registry: 'OpenCL',
+      type: _gpu,
+      device: Pointer.fromAddress(0x1000),
+    );
+    final blas = GgmlDeviceEntry(
+      name: 'BLAS',
+      registry: 'BLAS',
+      type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value,
+      device: Pointer.fromAddress(0x2000),
+    );
+    expect(listedProjectorDevice([gpu, blas], [blas.device!.address]), isNull);
+  });
+
   GpuDevicePlacement? resolve(
     ModelParams params, {
     GpuBackend backend = GpuBackend.cuda,
