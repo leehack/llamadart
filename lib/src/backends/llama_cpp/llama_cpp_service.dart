@@ -757,6 +757,9 @@ class LlamaCppService {
   // Retain the raw load layers for auxiliary placement, but report zero and
   // disable context offload when the load selected no GPU.
   final Set<int> _modelsOnNoGpu = <int>{};
+  // Accelerator-only loads can keep their model offload and reporting while
+  // their auxiliaries have no GPU to use.
+  final Set<int> _modelsWithoutSelectedGpu = <int>{};
   final Map<int, ModelParams> _modelLoadParams = <int, ModelParams>{};
   final Map<int, GpuDevicePlacement> _modelPlacements =
       <int, GpuDevicePlacement>{};
@@ -1180,8 +1183,14 @@ class LlamaCppService {
     int effectiveGpuLayers, {
     String? modelPath,
     bool isAndroid = false,
+    bool hasSelectedGpuDevice = true,
   }) {
-    if (modelParams.device == ComputeDevice.npu) {
+    if (!hasSelectedGpuDevice ||
+        modelParams.device == ComputeDevice.npu ||
+        selectsNoGpuDevice(
+          splitMode: modelParams.splitMode.llamaCppValue,
+          mainGpu: modelParams.mainGpu,
+        )) {
       return false;
     }
     if (shouldForceCpuProjectorForAndroid(modelPath, isAndroid: isAndroid)) {
@@ -2040,7 +2049,6 @@ class LlamaCppService {
     var unusableBackendModule = false;
     VulkanLoadDecision? vulkan;
     late final ggml_backend_buffer_type_t? cpuMoeBuffer;
-    late bool mtmdUseGpu;
     GpuDevicePlacement? placement;
     late final Pointer<Float>? tensorSplit;
 
@@ -2081,7 +2089,6 @@ class LlamaCppService {
         _modelLoadAllocator.free(preferredDevices);
         rethrow;
       }
-      mtmdUseGpu = false;
       tensorSplit = null;
     } else {
       _prepareBackendsForModelLoad(effectiveBackend);
@@ -2161,13 +2168,6 @@ class LlamaCppService {
         }
         rethrow;
       }
-      mtmdUseGpu = resolveMtmdUseGpuForLoad(
-        modelParams,
-        gpuLayers,
-        modelPath: modelPath,
-        isAndroid: _isAndroid,
-      );
-
       try {
         placement = _resolveGpuDevicePlacement(
           modelParams,
@@ -2280,12 +2280,6 @@ class LlamaCppService {
             mparams.n_gpu_layers = 0;
             placement = null;
             gpuLayers = 0;
-            mtmdUseGpu = resolveMtmdUseGpuForLoad(
-              modelParams,
-              gpuLayers,
-              modelPath: modelPath,
-              isAndroid: _isAndroid,
-            );
           } else {
             gpuLayers = fitLoad.gpuLayers ?? gpuLayers;
           }
@@ -2303,10 +2297,28 @@ class LlamaCppService {
         : _deviceAddresses(preferredDevices);
 
     Pointer<llama_model> modelPtr = nullptr;
+    late final bool hasSelectedGpuDevice;
     final modelPathPtr = modelPath?.toNativeUtf8(
       allocator: _modelLoadAllocator,
     );
     try {
+      final usesGpu =
+          !isNpu && gpuLayers > 0 && effectiveBackend != GpuBackend.cpu;
+      final registered = usesGpu
+          ? _registeredDevices()
+          : const <GgmlDeviceEntry>[];
+      hasSelectedGpuDevice = modelSelectsGpuDevice(
+        usesGpu: usesGpu,
+        registered: registered,
+        listed: !usesGpu || preferredDevices == null
+            ? null
+            : _listedDeviceEntries(preferredDevices, registered),
+        splitMode: mparams.split_modeAsInt,
+        mainGpu: mparams.main_gpu,
+        registryUnavailable:
+            _registeredDevicesOverride == null &&
+            _backendRegistrySymbolUnavailable,
+      );
       modelPtr = descriptor == null
           ? _loadOwnedModel(modelPathPtr!.cast(), mparams)
           : _calls.loadModelFromDescriptor(
@@ -2359,7 +2371,13 @@ class LlamaCppService {
     _models[handle] = model;
     _loraAdapters[handle] = {};
     _modelToMtmdUseGpu[handle] =
-        mtmdUseGpu &&
+        resolveMtmdUseGpuForLoad(
+          modelParams,
+          gpuLayers,
+          modelPath: modelPath,
+          isAndroid: _isAndroid,
+          hasSelectedGpuDevice: hasSelectedGpuDevice,
+        ) &&
         !(descriptor != null && _modelNameKeepsProjectorOnCpu(handle));
     if (_moeExpertPlacementProblem(model, modelParams, gpuLayers)
         case final problem?) {
@@ -2408,6 +2426,8 @@ class LlamaCppService {
               mainGpu: modelParams.mainGpu,
             ))) {
       _modelsOnNoGpu.add(handle);
+    } else if (!isNpu && gpuLayers > 0 && !hasSelectedGpuDevice) {
+      _modelsWithoutSelectedGpu.add(handle);
     }
     _activateModelReport(handle);
     final adjustments = <LlamaLoadAdjustment>[];
@@ -2791,13 +2811,7 @@ class LlamaCppService {
         ),
       ];
     } else {
-      devices = [
-        for (var i = 0; listed[i] != nullptr; i++)
-          registered.firstWhere(
-            (entry) => entry.device == listed[i],
-            orElse: () => _describeDevice(listed[i]),
-          ),
-      ];
+      devices = _listedDeviceEntries(listed, registered);
     }
     final unsupported = rowSplitUnsupportedReason(
       splitMode: params.splitMode.llamaCppValue,
@@ -2910,6 +2924,17 @@ class LlamaCppService {
           _describeDevice(device, queryMemoryFallback: queryMemoryFallback),
     ];
   }
+
+  List<GgmlDeviceEntry> _listedDeviceEntries(
+    Pointer<ggml_backend_dev_t> listed,
+    List<GgmlDeviceEntry> registered,
+  ) => [
+    for (var i = 0; listed[i] != nullptr; i++)
+      registered.firstWhere(
+        (entry) => entry.device == listed[i],
+        orElse: () => _describeDevice(listed[i]),
+      ),
+  ];
 
   /// Registered ggml devices excluding explicit NPU backends, which must never
   /// enter GPU enumeration, VRAM queries, or GPU selection.
@@ -5022,6 +5047,7 @@ class LlamaCppService {
     _modelBackendNames.remove(modelHandle);
     _modelResolvedGpuLayers.remove(modelHandle);
     _modelsOnNoGpu.remove(modelHandle);
+    _modelsWithoutSelectedGpu.remove(modelHandle);
     _modelLoadParams.remove(modelHandle);
     _modelPlacements.remove(modelHandle);
     _modelListedDevices.remove(modelHandle);
@@ -10921,6 +10947,7 @@ class LlamaCppService {
     _modelBackendNames.clear();
     _modelResolvedGpuLayers.clear();
     _modelsOnNoGpu.clear();
+    _modelsWithoutSelectedGpu.clear();
     _modelLoadParams.clear();
     _modelPlacements.clear();
     _modelListedDevices.clear();
@@ -12071,13 +12098,16 @@ class LlamaCppService {
 
       final params = _modelLoadParams[modelHandle] ?? const ModelParams();
       final resolvedGpuLayers =
-          _modelResolvedGpuLayers[modelHandle] ??
-          resolveGpuLayersForLoad(
-            params,
-            isAndroid: _isAndroid,
-            isIosSimulator: _isIosSimulator,
-            isMacosX64: _isMacosX64,
-          );
+          _modelsOnNoGpu.contains(modelHandle) ||
+              _modelsWithoutSelectedGpu.contains(modelHandle)
+          ? 0
+          : _modelResolvedGpuLayers[modelHandle] ??
+                resolveGpuLayersForLoad(
+                  params,
+                  isAndroid: _isAndroid,
+                  isIosSimulator: _isIosSimulator,
+                  isMacosX64: _isMacosX64,
+                );
       final runsOnCpu = decisionHeadRunsOnCpu(
         params: params,
         modelBackendName: _modelBackendNames[modelHandle],
@@ -12490,6 +12520,10 @@ class LlamaCppService {
   }
 
   ggml_backend_dev_t? _decisionHeadDevice(int modelHandle) {
+    if (_modelsOnNoGpu.contains(modelHandle) ||
+        _modelsWithoutSelectedGpu.contains(modelHandle)) {
+      return null;
+    }
     if (_modelPlacements.containsKey(modelHandle)) {
       return _placedAuxiliaryDevice(modelHandle);
     }
