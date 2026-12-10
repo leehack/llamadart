@@ -106,6 +106,60 @@ Future<int> imageModelFp8ExtraBytes(
   return bytes;
 }
 
+/// Returns the bytes saved when a UNet checkpoint's F32 convolution weights
+/// load as F16, including those in its embedded autoencoder. Returns zero
+/// without a readable GGUF or Safetensors header, for other layouts, and when
+/// the header's F32 tensors cannot fit in [fileBytes].
+Future<int> imageModelF32ConvolutionSavedBytes(
+  ImageModelFileReader read, {
+  required int fileBytes,
+}) async {
+  final ImageModelFileHeader header;
+  try {
+    header = await readImageModelFileHeader(
+      read,
+      stopAtLanguageModelArchitecture: false,
+    );
+  } catch (_) {
+    return 0;
+  }
+  if (!header.tensors.any(
+    (tensor) => tensor.name.startsWith('model.diffusion_model.input_blocks.'),
+  )) {
+    return 0;
+  }
+  var f32Elements = 0;
+  var savedBytes = 0;
+  for (final tensor in header.tensors) {
+    if (tensor.dtype != 'F32' && tensor.ggufType != 0) continue;
+    var elements = 1;
+    for (final size in tensor.shape) {
+      if (size < 0 || (size > 0 && elements > fileBytes ~/ size)) return 0;
+      elements *= size;
+    }
+    if (elements > fileBytes ~/ 4 - f32Elements) return 0;
+    f32Elements += elements;
+    if (tensor.shape.length == 4 &&
+        tensor.shape[header.isGguf ? 3 : 0] > 1 &&
+        tensor.name.endsWith('.weight') &&
+        _f16ConvolutionPrefixes.any(tensor.name.startsWith)) {
+      savedBytes += elements * 2;
+    }
+  }
+  return savedBytes;
+}
+
+// Modules under these names create every four-dimensional parameter as F16
+// (Conv2d and Conv3d in stable-diffusion.cpp's ggml_block.hpp). Other
+// families can keep the stored type, so they are left at file size.
+const _f16ConvolutionPrefixes = <String>[
+  'model.diffusion_model.input_blocks.',
+  'model.diffusion_model.middle_block.',
+  'model.diffusion_model.output_blocks.',
+  'model.diffusion_model.out.',
+  'first_stage_model.',
+];
+
 String _normalizeFp8LookupTableName(String tensorName) {
   // Standalone encoders can store block names without a component prefix.
   var name = '.$tensorName';

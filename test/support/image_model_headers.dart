@@ -133,6 +133,7 @@ abstract final class ImageModelHeaders {
   /// SDXS-512 GGUF: a checkpoint whose embedded decoder is a tiny
   /// autoencoder.
   static final Uint8List sdxsCheckpoint = ggufHeader(
+    tensorType: 1,
     tensors: [
       ('model.diffusion_model.input_blocks.0.0.weight', [3, 3, 4, 320]),
       ('model.diffusion_model.out.2.weight', [3, 3, 320, 4]),
@@ -146,6 +147,7 @@ abstract final class ImageModelHeaders {
 
   /// SD-Turbo GGUF: a checkpoint with a full VAE.
   static final Uint8List sdTurboCheckpoint = ggufHeader(
+    tensorType: 1,
     tensors: [
       ('model.diffusion_model.input_blocks.0.0.weight', [3, 3, 4, 320]),
       ('model.diffusion_model.out.2.weight', [3, 3, 320, 4]),

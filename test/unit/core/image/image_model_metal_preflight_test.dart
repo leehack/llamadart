@@ -303,4 +303,131 @@ void main() {
       );
     });
   });
+  group('imageModelF32ConvolutionSavedBytes', () {
+    Future<int> saved(Uint8List bytes, {int fileBytes = 1 << 30}) =>
+        imageModelF32ConvolutionSavedBytes(
+          (offset, length) async => Uint8List.sublistView(
+            bytes,
+            offset.clamp(0, bytes.length),
+            (offset + length).clamp(0, bytes.length),
+          ),
+          fileBytes: fileBytes,
+        );
+    // Torch order: output and input channels, kernel height and width.
+    const marker = ('model.diffusion_model.input_blocks.1.0.bias', <int>[8]);
+    Uint8List checkpoint(
+      List<FixtureTensor> tensors, {
+      String dtype = 'F32',
+      bool unet = true,
+    }) => safetensorsHeader([if (unet) marker, ...tensors], dtype: dtype);
+    Uint8List ggufCheckpoint(List<FixtureTensor> tensors, {int type = 0}) =>
+        ggufHeader(
+          tensorType: type,
+          tensors: [
+            marker,
+            for (final (name, shape) in tensors)
+              (name, shape.reversed.toList()),
+          ],
+        );
+
+    test('halves the F32 convolution weights of the UNet and the embedded '
+        'autoencoder', () async {
+      const tensors = [
+        ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3, 3]),
+        (
+          'model.diffusion_model.middle_block.0.in_layers.2.weight',
+          [8, 8, 3, 3],
+        ),
+        (
+          'model.diffusion_model.output_blocks.0.0.skip_connection.weight',
+          [8, 16, 1, 1],
+        ),
+        ('model.diffusion_model.out.2.weight', [4, 320, 3, 3]),
+        ('first_stage_model.decoder.conv_in.weight', [512, 4, 3, 3]),
+        ('first_stage_model.decoder.layers.0.weight', [64, 4, 3, 3]),
+      ];
+      const elements =
+          320 * 4 * 9 +
+          8 * 8 * 9 +
+          8 * 16 +
+          4 * 320 * 9 +
+          512 * 4 * 9 +
+          64 * 4 * 9;
+      expect(await saved(checkpoint(tensors)), 2 * elements);
+      expect(await saved(ggufCheckpoint(tensors)), 2 * elements);
+    });
+
+    test('leaves other F32 tensors at their stored size', () async {
+      for (final tensor in const [
+        ('model.diffusion_model.input_blocks.0.0.bias', [320, 4, 3, 3]),
+        ('model.diffusion_model.time_embed.0.weight', [1280, 320]),
+        ('model.diffusion_model.input_blocks.1.1.proj_in.weight', [320, 320]),
+        ('model.diffusion_model.input_blocks.1.1.norm.weight', [320]),
+        ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3]),
+        ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3, 3, 3]),
+        ('model.diffusion_model.input_blocks.0.0.weight', [1, 320, 3, 3]),
+        ('model.diffusion_model.patch_embedding.weight', [320, 4, 3, 3]),
+        ('cond_stage_model.model.visual.conv1.weight', [320, 4, 3, 3]),
+        ('control_model.input_blocks.0.0.weight', [320, 4, 3, 3]),
+      ]) {
+        expect(await saved(checkpoint([tensor])), 0, reason: '$tensor');
+        expect(await saved(ggufCheckpoint([tensor])), 0, reason: '$tensor');
+      }
+    });
+
+    test('leaves other dtypes and layouts at their stored size', () async {
+      const conv = [
+        ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3, 3]),
+        ('first_stage_model.decoder.conv_in.weight', [512, 4, 3, 3]),
+      ];
+      for (final dtype in ['F16', 'BF16', 'F64', 'F8_E4M3']) {
+        expect(await saved(checkpoint(conv, dtype: dtype)), 0, reason: dtype);
+      }
+      for (final type in [1, 8, 12, 30, 43]) {
+        expect(
+          await saved(ggufCheckpoint(conv, type: type)),
+          0,
+          reason: '$type',
+        );
+      }
+      expect(
+        await saved(
+          checkpoint(const [
+            ('first_stage_model.decoder.conv_in.weight', [512, 4, 3, 3]),
+            ('model.diffusion_model.x_embedder.proj.weight', [2432, 16, 2, 2]),
+          ], unet: false),
+        ),
+        0,
+      );
+      expect(await saved(Uint8List.fromList([123, 125])), 0);
+      expect(
+        await imageModelF32ConvolutionSavedBytes(
+          (_, _) async => throw Exception(),
+          fileBytes: 1 << 30,
+        ),
+        0,
+      );
+    });
+
+    test('saves nothing when the F32 tensors cannot fit in the file', () async {
+      const tensors = [
+        ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3, 3]),
+        ('cond_stage_model.model.ln_final.weight', [1024]),
+      ];
+      const f32Bytes = 4 * (8 + 320 * 4 * 9 + 1024);
+      for (final header in [checkpoint(tensors), ggufCheckpoint(tensors)]) {
+        expect(await saved(header, fileBytes: f32Bytes), 2 * 320 * 4 * 9);
+        expect(await saved(header, fileBytes: f32Bytes - 1), 0);
+      }
+      for (final shape in [
+        [4294967296, 4294967296, 4294967296, 2],
+        [2, 4611686018427387904, 2, 2],
+        [4, 4, 3, 9007199254740992],
+      ]) {
+        final huge = [('model.diffusion_model.input_blocks.0.0.weight', shape)];
+        expect(await saved(checkpoint(huge)), 0, reason: '$shape');
+        expect(await saved(ggufCheckpoint(huge)), 0, reason: '$shape');
+      }
+    });
+  });
 }
