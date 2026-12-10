@@ -19,7 +19,7 @@ to core dependencies or align its version with core or the Apple companions.
   package-only prep PR, a `llamadart_model_store-vX.Y.Z` tag that neither the
   core nor the companion publishers match, and a standalone staged archive.
 - The core archive excludes the package (`.pubignore`,
-  `tool/release/check_core_archive.dart`).
+  `tool/release/check_core_archive.py`).
 
 ## Local checks and CI
 

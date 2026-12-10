@@ -20,7 +20,7 @@ dart test -p vm -j 1 --exclude-tags local-only
 dart test -p chrome --exclude-tags local-only
 dart test -p vm test/unit/tooling/validation_coverage_test.dart
 dart run tool/testing/verify_release_docs_versions.dart --release-prep
-dart tool/release/check_core_archive.dart
+python3 tool/release/check_core_archive.py
 ./tool/docs/build_site.sh # fails on broken internal links
 ```
 

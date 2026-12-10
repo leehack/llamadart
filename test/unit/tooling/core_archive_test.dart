@@ -33,6 +33,21 @@ void main() {
     file.writeAsStringSync(path);
   }
 
+  Future<ProcessResult> runCli(List<String> arguments) => runBoundedProcess(
+    Platform.resolvedExecutable,
+    [p.absolute('tool/release/check_core_archive.dart'), ...arguments],
+    timeout: const Duration(seconds: 15),
+    workingDirectory: root.path,
+  );
+
+  String fakeDart(String shell) {
+    final file = File(source('fake-dart'))
+      ..writeAsStringSync('#!/bin/sh\n$shell');
+    final chmod = Process.runSync('chmod', ['u+x', file.path]);
+    expect(chmod.exitCode, 0, reason: '${chmod.stderr}');
+    return file.path;
+  }
+
   setUp(() {
     final temp = Directory.systemTemp.createTempSync('core-archive-test-');
     root = Directory(temp.resolveSymbolicLinksSync());
@@ -97,6 +112,10 @@ void main() {
       source(_required[1]),
     ]);
     expect(archiveFiles(output, root), _required.take(2));
+    expect(
+      archiveFiles('$output    | relative/post-inventory-note\n', root),
+      _required.take(2),
+    );
 
     final cases = {
       'pub did not report exactly one archive inventory': [
@@ -122,6 +141,10 @@ void main() {
       'incomplete pub archive inventory': [
         inventory([source(_required[0])]),
       ],
+      if (!Platform.isWindows)
+        'archive source is outside the root spelling': [
+          inventory([source(_required[0]), '/${source(_required[1])}']),
+        ],
     };
     for (final MapEntry(key: diagnostic, value: inputs) in cases.entries) {
       for (final input in inputs) {
@@ -164,6 +187,29 @@ void main() {
         ? 'Creating file symlinks can require developer mode.'
         : false,
   );
+
+  test('rejects a case-variant root reported by pub', () {
+    final canonical = Directory(source('MixedCase'))..createSync();
+    final alias = source('mixedcase');
+    File(p.join(canonical.path, 'pubspec.yaml')).writeAsStringSync('');
+    expect(
+      () => archiveFiles(inventory([p.join(alias, 'pubspec.yaml')]), canonical),
+      _archiveFailure('archive source escapes the package root'),
+    );
+  }, skip: !Platform.isMacOS);
+
+  test('CLI rejects a cyclic inventory symlink with exit 1', () async {
+    Link(source('loop')).createSync('loop');
+    final dart = fakeDart(
+      "printf '%s\\n' 'FINE: Creating .tar.gz stream containing:'\n"
+      r'printf "    | %s/loop\n" "$PWD"'
+      '\n',
+    );
+    final result = await runCli(['--root', root.path, '--dart', dart]);
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, isEmpty);
+    expect(result.stderr, contains('archive source is not a file'));
+  }, skip: Platform.isWindows);
 
   test('checkout-only entries and missing files produce ordered errors', () {
     const excluded = [
@@ -252,6 +298,46 @@ void main() {
     },
   );
 
+  test('rejects pub killed by a signal before parsing its inventory', () async {
+    await expectLater(
+      checkCoreArchive(
+        root,
+        run: (_, _, _) async => ProcessResult(0, -9, '', 'interrupted'),
+      ),
+      _archiveFailure(
+        'pub dry-run failed (exit -9)\n'
+        'stdout (tail):\n\nstderr (tail):\ninterrupted',
+      ),
+    );
+  });
+
+  test('a pub timeout kills and reaps the child', () async {
+    final pidFile = File(source('child.pid'));
+    final dart = fakeDart(
+      r'printf "%s" "$$" > child.pid'
+      '\nexec sleep 10\n',
+    );
+    try {
+      await expectLater(
+        checkCoreArchive(
+          root,
+          dart: dart,
+          commandTimeout: const Duration(seconds: 1),
+        ),
+        _archiveFailure(
+          'dart pub --verbose publish --dry-run timed out after 1 seconds',
+        ),
+      );
+    } finally {
+      final pid = pidFile.readAsStringSync();
+      final child = Process.runSync('kill', ['-0', pid]);
+      if (child.exitCode == 0) {
+        Process.killPid(int.parse(pid), ProcessSignal.sigkill);
+        fail('Timed-out pub child survived.');
+      }
+    }
+  }, skip: Platform.isWindows);
+
   for (final failAt in [null, 1, 2, 3, 4]) {
     test(
       'stages only pub files and cleans up (failing command: $failAt)',
@@ -335,24 +421,42 @@ void main() {
     );
   }
 
-  test('CLI accepts help and rejects a missing option value', () async {
-    const script = 'tool/release/check_core_archive.dart';
-    Future<ProcessResult> run(List<String> arguments) => runBoundedProcess(
-      Platform.resolvedExecutable,
-      [script, ...arguments],
-      timeout: const Duration(seconds: 15),
-    );
-    final help = await run(['--help']);
-    expect(help.exitCode, 0, reason: '${help.stderr}');
-    expect(help.stdout, contains('--root ROOT'));
-    expect(help.stderr, isEmpty);
-    final malformed = await run(['--dart']);
+  test('CLI accepts long help and short help with trailing flags', () async {
+    for (final flag in ['--help', '-hx']) {
+      final help = await runCli([flag]);
+      expect(help.exitCode, 0, reason: '${help.stderr}');
+      expect(help.stdout, contains('--root ROOT'));
+      expect(help.stderr, isEmpty);
+    }
+  });
+
+  test('CLI rejects a missing option value', () async {
+    final malformed = await runCli(['--dart']);
     expect(malformed.exitCode, 2);
     expect(malformed.stdout, isEmpty);
     expect(
       malformed.stderr,
       contains('argument --dart: expected one argument'),
     );
+  });
+
+  test('CLI treats a space-containing dash value as a root path', () async {
+    final result = await runCli(['--root', '-x y']);
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, isEmpty);
+    expect(result.stderr, contains('Core pub archive check failed:'));
+  });
+
+  test('CLI reports a missing Dart executable with exit 1', () async {
+    final result = await runCli([
+      '--root',
+      root.path,
+      '--dart',
+      source('missing-dart'),
+    ]);
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, isEmpty);
+    expect(result.stderr, contains('Core pub archive check failed:'));
   });
 }
 

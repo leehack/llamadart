@@ -37,8 +37,8 @@ List<String> archiveFiles(String output, Directory root) {
   );
   for (final line in inventory.split(_lineBreak)) {
     if (!line.startsWith('    | ')) break;
-    final sourceParts = p.split(line.substring(6))
-      ..removeWhere((part) => part == '.');
+    final rawPath = line.substring(6);
+    final sourceParts = p.split(rawPath)..removeWhere((part) => part == '.');
     final source = p.joinAll(sourceParts);
     if (!p.isAbsolute(source) || p.isRootRelative(source)) {
       throw const FormatException('pub reported a non-absolute archive path');
@@ -51,16 +51,27 @@ List<String> archiveFiles(String output, Directory root) {
         !p.isWithin(canonicalRoot, resolved)) {
       throw const FormatException('archive source escapes the package root');
     }
+    final rootSpelling = p.joinAll(sourceParts.take(rootParts.length));
+    final matchesRoot = p.equals(rootSpelling, canonicalRoot);
+    if (Platform.isMacOS &&
+        !matchesRoot &&
+        rootSpelling.toLowerCase() == canonicalRoot.toLowerCase() &&
+        !Link(rootSpelling).existsSync()) {
+      throw const FormatException('archive source escapes the package root');
+    }
     final type = FileSystemEntity.typeSync(source);
     if (type == FileSystemEntityType.directory) continue;
     if (type != FileSystemEntityType.file) {
       throw const FormatException('archive source is not a file');
     }
+    // POSIX pathlib keeps exactly two leading slashes as a distinct anchor.
+    final doubleSlashAnchor =
+        !Platform.isWindows &&
+        rawPath.startsWith('//') &&
+        !rawPath.startsWith('///');
     if (sourceParts.length <= rootParts.length ||
-        !p.equals(
-          p.joinAll(sourceParts.take(rootParts.length)),
-          canonicalRoot,
-        )) {
+        !matchesRoot ||
+        doubleSlashAnchor) {
       throw const FormatException(
         'archive source is outside the root spelling',
       );
@@ -126,10 +137,15 @@ typedef ArchiveCommand =
 Future<String> checkCoreArchive(
   Directory root, {
   String dart = 'dart',
-  ArchiveCommand run = _run,
+  ArchiveCommand? run,
+  Duration commandTimeout = const Duration(minutes: 5),
 }) async {
+  final runCommand =
+      run ??
+      (executable, arguments, cwd) =>
+          _run(executable, arguments, cwd, commandTimeout);
   final canonicalRoot = Directory(root.resolveSymbolicLinksSync());
-  final published = await run(dart, [
+  final published = await runCommand(dart, [
     'pub',
     '--verbose',
     'publish',
@@ -193,7 +209,7 @@ Future<String> checkCoreArchive(
       (example, ['pub', 'get']),
       (example, ['analyze', 'bin']),
     ]) {
-      final result = await run(dart, arguments, cwd);
+      final result = await runCommand(dart, arguments, cwd);
       if (result.exitCode != 0) {
         throw FormatException(
           'extracted-package consumer failed: dart ${arguments.join(' ')}\n'
@@ -226,8 +242,8 @@ Future<ProcessResult> _run(
   String executable,
   List<String> arguments,
   Directory workingDirectory,
+  Duration timeLimit,
 ) async {
-  const timeLimit = Duration(minutes: 5);
   final process = await Process.start(
     executable,
     arguments,
@@ -291,8 +307,10 @@ Future<void> main(List<String> arguments) async {
       final option = options
           .where((name) => flag.startsWith('--') && name.startsWith(flag))
           .singleOrNull;
-      if (flag == '-h' || option == '--help') {
-        if (equal >= 0) throw FormatException('unexpected value for $flag');
+      if (argument.startsWith('-h') || option == '--help') {
+        if (equal >= 0 && (flag == '-h' || option == '--help')) {
+          throw FormatException('unexpected value for $flag');
+        }
         stdout.writeln(
           "$_usage\n\nValidate pub's selected files and resolve consumers from "
           'that exact file set.\nNo publication, model download or native build '
@@ -309,9 +327,7 @@ Future<void> main(List<String> arguments) async {
       }
       if (equal < 0 &&
           (i + 1 == arguments.length ||
-              (arguments[i + 1].startsWith('-') &&
-                  arguments[i + 1] != '-' &&
-                  !_negativeNumber.hasMatch(arguments[i + 1])))) {
+              !_isOptionValue(arguments[i + 1], options))) {
         throw FormatException('argument $option: expected one argument');
       }
       final value = equal >= 0 ? argument.substring(equal + 1) : arguments[++i];
@@ -340,6 +356,20 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln('Core pub archive check failed: $error');
     exitCode = 1;
   }
+}
+
+bool _isOptionValue(String value, List<String> options) {
+  if (!value.startsWith('-') ||
+      value == '-' ||
+      _negativeNumber.hasMatch(value)) {
+    return true;
+  }
+  // argparse treats a token containing a space as positional unless its
+  // spelling first matches an option.
+  final flag = value.split('=').first;
+  return value.contains(' ') &&
+      !value.startsWith('-h') &&
+      !options.any((name) => name.startsWith(flag));
 }
 
 String _scriptRoot() {
