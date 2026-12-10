@@ -216,6 +216,8 @@ void main() {
               fixture.git([
                 'clone',
                 '--quiet',
+                '--config',
+                'core.autocrlf=false',
                 _cloneUrl,
                 clone,
               ], environment: child);
@@ -382,6 +384,8 @@ void main() {
       fixture.git([
         'clone',
         '--quiet',
+        '--config',
+        'core.autocrlf=false',
         '--depth',
         '1',
         fixture.root.uri.toString(),
@@ -513,6 +517,25 @@ printf '%s\n' "$GIT_CONFIG_KEY_0"
       contains('GitHub event must not start with a UTF-8 BOM'),
     );
   });
+
+  test('CLI exits 1 when the Pana executable is missing', () async {
+    final scratch = Directory.systemTemp.createTempSync(
+      'genkit-score-no-dart-',
+    );
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final result = await runBoundedProcess(
+      Platform.resolvedExecutable,
+      [_source, scratch.path],
+      environment: {'GITHUB_EVENT_NAME': 'push', 'PATH': scratch.path},
+      timeout: const Duration(seconds: 10),
+    );
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, '$_publicSource\n');
+    expect(
+      result.stderr,
+      contains('Genkit package score verification failed:'),
+    );
+  }, skip: Platform.isWindows ? 'Uses POSIX executable lookup.' : false);
 
   test(
     'CLI forwards the package and passes through Pana exit and streams',
