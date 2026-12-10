@@ -690,6 +690,7 @@ void main() {
         ChatFormat.ling3: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.inkling: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.gemma4: TemplateToolCallSerialization.normalizeOnly,
+        ChatFormat.gigachatV3: TemplateToolCallSerialization.normalizeOnly,
       };
 
       for (final MapEntry(key: format, value: expected)
