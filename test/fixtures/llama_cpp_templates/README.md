@@ -4,6 +4,7 @@ Copied verbatim from `models/templates` in [ggml-org/llama.cpp](https://github.c
 at the ref pinned in `tool/testing/llama_cpp_templates.ref`. Only the templates
 that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/unit/core/template/handlers/gemma4_handler_test.dart`,
+`test/unit/core/template/handlers/qwen3_coder_xml_handler_test.dart`,
 `test/unit/core/template/template_message_json_parity_test.dart`,
 `test/unit/core/template/tool_result_user_turn_render_test.dart`,
 `test/unit/core/template/command_r_render_failure_test.dart`,
@@ -38,6 +39,10 @@ both open the thought whatever the thinking flag.
 identical at the admitted native revision `17152752`. Its upstream MIT
 notice is in `LFM3.LICENSE`. Its upstream capabilities are recorded in
 [`../lfm3_upstream.md`](../lfm3_upstream.md).
+
+`Qwen4-35B-A3B.jinja` is copied verbatim from llama.cpp `v1.1.1`
+(`1579b025`). The [Qwen4 template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/419177e/tokenizer-compat/chat_template.jinja)
+is licensed under Apache-2.0. Its license is in `Qwen4-35B-A3B.LICENSE`.
 
 `llm-jp-llm-jp-4.1-8b-thinking.jinja` is copied verbatim from llama.cpp `v1.1.1`
 (`1579b025`), which the ref above predates. Its llama-server replies are in
