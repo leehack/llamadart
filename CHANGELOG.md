@@ -1,6 +1,15 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.27.1
+
+- Allow explicit non-Vulkan GPU loads such as GpuBackend.opencl on Android when a refused Qualcomm or Imagination Vulkan device is also registered.
+- Route Qwen4 chat templates to the Qwen3-Coder XML handler for XML tool calling, compact thinking budgets, and streaming parsing.
+- Native llama.cpp multimodal projectors and decision heads stay on the CPU whenever the model load selects no GPU device, including single-device placement with a negative mainGpu, CPU-only registries, and accelerator-only backends.
+- Keep the default WebGPU bridge assets at `v0.1.102` (unchanged from 0.27.0).
+
+Runtime baseline: native llama.cpp `v1.1.1-2` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.1-5` and stable-diffusion uses `v0.4.0-5`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `44a534548a970a2f99db5d855a27319ff925efa7667b4406e585ebbb7b420c17`.
+
 ## 0.27.0
 
 - Enable WebGPU image generation in the hosted Flutter chat app and Hugging Face PR previews.
