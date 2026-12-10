@@ -25,6 +25,9 @@ class GigachatV3Handler extends DirectJinjaHandler {
   ChatFormat get format => ChatFormat.gigachatV3;
 
   @override
+  bool get parsesThoughtBeforeEndTag => false;
+
+  @override
   List<String> get additionalStops => const [];
 
   @override

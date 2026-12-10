@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:test/test.dart';
 
 import '../../../../support/gbnf_recognizer.dart';
@@ -104,7 +103,7 @@ void main() {
     );
     expect(partial.content, 'Hi');
 
-    final malformed = '${_toolPrefix}{"name":';
+    final malformed = '$_toolPrefix{"name":';
     final restored = ChatTemplateEngine.parseRendered(rendered, '  $malformed');
     expect(restored.content, malformed);
     expect(restored.toolCalls, isEmpty);
