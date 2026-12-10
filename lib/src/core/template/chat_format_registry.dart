@@ -453,10 +453,8 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       ]),
     ),
   ),
-  // Qwen3.6 uses the same generated `<function=...><parameter=...>`
-  // envelope, but its template describes the shape through its XML
-  // tool-call instruction instead of `<function>` and `<parameters>`
-  // declaration tags.
+  // Qwen3.6 and Qwen4 describe the XML envelope in their tool-call
+  // instructions instead of using `<function>` and `<parameters>` declarations.
   ChatFormatRegistration(
     ChatFormat.qwen3CoderXml,
     Qwen3CoderXmlHandler.new,
@@ -464,7 +462,8 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
         _hasAll(s, const ['<tool_call>', '<function=', '<parameter=']) &&
         (_hasAll(s, const ['<function>', '<parameters>']) ||
             s.contains('Function calls MUST follow the specified format') ||
-            s.contains('<additional_tools>')),
+            s.contains('<additional_tools>') ||
+            s.contains('<function={function-name}>')),
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       rendersToolResultContent: true,
