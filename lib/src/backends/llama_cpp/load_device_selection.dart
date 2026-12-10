@@ -218,10 +218,10 @@ VulkanDeviceFacts? vulkanFactsOf(
 ///
 /// Vulkan API floors apply to selected model devices. On Android the driver
 /// guard also covers registered devices that auxiliary GPU selectors could
-/// choose independently, unless an explicit backend lists non-Vulkan GPUs
-/// that the projector and decision head can follow. [registered] is read only
-/// for a load that [usesGpu]. A device whose facts cannot be matched is taken
-/// as usable.
+/// choose independently, unless the model selects a GPU from an explicit
+/// non-Vulkan backend that the projector and decision head can follow.
+/// [registered] is read only for a load that [usesGpu]. A device whose facts
+/// cannot be matched is taken as usable.
 VulkanLoadDecision resolveVulkanLoadDecision({
   required bool usesGpu,
   required String? backendRegistry,
@@ -245,12 +245,12 @@ VulkanLoadDecision resolveVulkanLoadDecision({
     mainGpu: mainGpu,
   );
 
-  // A listed non-Vulkan GPU lets the projector and decision head follow the
-  // model. Without that pin, Android must also guard against auxiliary
-  // selection of a registered Vulkan device.
+  // Single-device placement can leave the model on the CPU and its OpenCL
+  // device uninitialized. A projector cannot safely use OpenCL first.
   final pinnedNonVulkanGpu =
+      ofBackend.isNotEmpty &&
       !ofBackend.any((device) => device.isVulkan) &&
-      ofBackend.any(
+      selected.any(
         (device) => device.type == _typeGpu || device.type == _typeIgpu,
       );
   final inspected = isAndroid && !pinnedNonVulkanGpu ? devices : selected;

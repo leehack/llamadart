@@ -218,15 +218,15 @@ or shipping runtimes the app does not use.
   `<uses-native-library>` declaration below (target API 31+); without it the
   module cannot load, `auto` runs elsewhere and `ComputeDevice.gpu` with
   `GpuBackend.opencl` throws. ggml-opencl admits only Adreno (and Intel) GPUs,
-  not Mali. llama.cpp `ComputeDevice.auto` stays
-  on the CPU there; Vulkan is experimental and device-dependent, so request
-  `ComputeDevice.gpu` only on devices the app has validated. When Android
-  registers a Qualcomm or Imagination (PowerVR) proprietary Vulkan device,
-  explicit OpenCL can use its registered GPU. On refusal,
-  `ComputeDevice.gpu` throws and `ComputeDevice.auto` falls back to CPU with a warning.
-  With `ComputeDevice.auto`, a bundled OpenCL backend without a device can
-  fall back to registered Vulkan devices. The active backend reports `Vulkan`
-  and uses the Vulkan settings even if devices below Vulkan 1.2 were filtered.
+  not Mali. llama.cpp defaults to CPU on Android. Validate devices before
+  requesting `ComputeDevice.gpu`. With a proprietary Qualcomm or Imagination
+  (PowerVR) Vulkan device registered, the guard refuses GPU attempts using
+  explicit Vulkan, automatic backend selection, or an explicit backend with
+  no selected non-Vulkan GPU. `ComputeDevice.gpu` throws on refusal and
+  `ComputeDevice.auto` falls back to CPU with a warning.
+  An OpenCL request under `ComputeDevice.auto` can fall back to usable Vulkan
+  devices if OpenCL has no device. It reports `Vulkan` and uses Vulkan settings
+  even if devices below Vulkan 1.2 were filtered.
   A shader-compiler workaround alone does not qualify quantized output. Leave
   `ModelParams.microBatchSize` unset on Android Vulkan: its eight-token
   prompt calls were faster on the Mali GPU measured. With a llama.cpp runtime

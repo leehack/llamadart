@@ -1151,7 +1151,9 @@ void main() {
       // Test the injected registry even on hosts without an OpenCL module.
       _setPrivate(service, '_backendModuleDirectory', null);
       recorder.modelLoad = (path, params) {
-        params.devices = nullptr;
+        if (params.devices != nullptr && params.devices[0] != nullptr) {
+          params.devices = nullptr;
+        }
         params.n_gpu_layers = 0;
         return recorder.real.modelLoadFromFile(path, params);
       };
@@ -1219,6 +1221,34 @@ void main() {
           expect(refusal.message, contains(adrenoName));
         },
       );
+    }
+
+    for (final mainGpu in [-1, 1]) {
+      test('OpenCL with no selected GPU keeps the projector on CPU '
+          '(mainGpu $mainGpu)', () {
+        startOnAndroid();
+        final params = openClParams.copyWith(
+          splitMode: ModelSplitMode.none,
+          mainGpu: mainGpu,
+        );
+        final handle = service.loadModel(model, params);
+        final report = loadReport(handle, params);
+        final projector = _invokePrivate<mtmd_context_params>(
+          service,
+          '_mtmdContextParamsFor',
+          [handle],
+        );
+        expect(projector.use_gpu, isFalse);
+        expect(projector.device, nullptr);
+        expect(recorder.loadDevices.single, isEmpty);
+        expect(recorder.loadGpuLayers.single, 0);
+        expect(report.device, ComputeDevice.cpu);
+        expect(report.backendName, 'CPU');
+        final refusal = report.adjustments.singleWhere(
+          (item) => item.kind == LlamaLoadAdjustmentKind.gpuDeviceRefused,
+        );
+        expect(refusal.message, contains(adrenoName));
+      });
     }
 
     for (final backend in [GpuBackend.vulkan, GpuBackend.auto]) {

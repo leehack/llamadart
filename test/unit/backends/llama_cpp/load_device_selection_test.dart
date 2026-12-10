@@ -442,6 +442,25 @@ void main() {
         );
       });
 
+      for (final mainGpu in [-1, 1]) {
+        test(
+          'still refuses OpenCL with no selected GPU (mainGpu $mainGpu)',
+          () {
+            expect(
+              decide(
+                [adreno, openCl],
+                _facts([bad]),
+                isAndroid: true,
+                backend: 'OpenCL',
+                splitMode: _none,
+                mainGpu: mainGpu,
+              ),
+              refused(name),
+            );
+          },
+        );
+      }
+
       test('still refuses when the selected backend is accelerator-only', () {
         expect(
           decide(
