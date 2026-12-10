@@ -27,9 +27,11 @@ The manifest's `repository` now points to
 Source navigation and new issues also point here.
 
 Pana checks a repository's default branch and requires its manifest to name that
-same repository. During same-repository PR validation, CI provides an isolated
-Git mirror of GitHub's exact tested merge commit for that source lookup. The
-staged manifest must match the candidate Git blob; its archive is not edited.
+same repository. During same-repository PR validation, CI runs
+`dart tool/ci/check_genkit_package_score.dart <staged-package>` from the
+checkout root. It provides an isolated Git mirror of GitHub's exact tested
+merge commit for that source lookup. The staged manifest must match the
+candidate Git blob, and the gate leaves the archive unchanged.
 Pana still checks public URL availability and requires every point. This
 validates candidate source metadata without claiming it is already on main.
 Fork PRs, main builds and publication keep the ordinary public default-branch

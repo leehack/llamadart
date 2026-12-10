@@ -57,6 +57,8 @@ const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
 const Map<String, String> _ciToolFiles = {
   'tool/release/stage_companion_package.dart': _stagingToolEvidence,
   'tool/ci/check_format.dart': 'listSync @feb48d85',
+  'tool/ci/check_genkit_package_score.dart':
+      'git clone | git ls-tree | git show @cd14beba',
   'packages/genkit_llamadart/.github/check_docs.py':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
   'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
@@ -64,9 +66,6 @@ const Map<String, String> _ciToolFiles = {
   'scripts/build_chat_app_web.sh': 'git diff @cc11519e',
   'test/ci/test_deploy_guard.py':
       '.md | CHANGELOG | README | git checkout | git diff | website/ @f604ca72',
-  'test/ci/test_genkit_package_score.py':
-      'git checkout | git clone | git show @e5a4e799',
-  'test/ci/test_genkit_release.py': '.md | CHANGELOG | README | doc/ @c114ec50',
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
@@ -78,8 +77,6 @@ const Map<String, String> _ciToolFiles = {
   // The selector names the engine as a Markdown-Free Tests guard input.
   'test/unit/tooling/support/markdown_readers.dart':
       '.md | AGENTS | CHANGELOG | CONTRIBUTING | Get-ChildItem | README | SKILL | cp -r | doc/ | git archive | git cat-file | git checkout | git clone | git diff | git grep | git ls-tree | git show | git worktree | grep -r | ls-files | os.walk | skills/ | website/ @b0e10e7e',
-  'tool/ci/check_genkit_package_score.py':
-      'git clone | git ls-tree | git show @08ccbb53',
   'tool/ci/deploy_guard.py': '.md | git diff @26041d98',
   'tool/ci/preview_guard.py': '.md | README | git diff | git show @d9558aa5',
   'tool/ci/select_jobs.py':
@@ -97,7 +94,6 @@ const Map<String, String> _ciToolFiles = {
   'tool/native/test_sync_stable_diffusion_bindings.py':
       'glob | listdir @91842abd',
   'tool/prepare_workspace.dart': 'listSync @df152aa5',
-  'tool/release/check_genkit_prep.dart': '.md | CHANGELOG @5d649a9e',
   'tool/release/collect_pr_changelog.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | ls-files | website/ @0443a45d',
   'tool/release/companion_pub_preflight.dart': 'cp -r | listSync @c41e5ac3',
@@ -511,10 +507,11 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'Clones and shows files of a fixture repository it creates in a temp directory.',
     evidence: {
-      'test/ci/test_genkit_package_score.py':
-          'git checkout | git clone | git show @e5a4e799',
-      'tool/ci/check_genkit_package_score.py':
-          'git clone | git ls-tree | git show @08ccbb53',
+      'test/unit/tooling/genkit_package_score_test.dart':
+          'git checkout | git clone | git show | listSync @31c4ebf2',
+      'tool/ci/check_genkit_package_score.dart':
+          'git clone | git ls-tree | git show @cd14beba',
+      'tool/release/stage_companion_package.dart': _stagingToolEvidence,
     },
     gate: null,
   ),

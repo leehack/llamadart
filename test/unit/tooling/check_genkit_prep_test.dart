@@ -508,7 +508,7 @@ void main() {
       expect(steps[setupDartIdx]['with'], {'sdk': '3.13.1'});
       expect(
         steps[testSelectionIdx]['run'],
-        allOf(contains('unittest'), contains('test_genkit_release.py')),
+        allOf(contains('unittest'), contains("glob('test_*.py')")),
       );
     },
   );

@@ -75,12 +75,7 @@ jobs:
           import pathlib, sys, unittest
 
           suite = unittest.TestSuite()
-          # test_genkit_release.py replays release_genkit_on_prep_merge.yml with
-          # Dart and runs via test/unit/tooling/genkit_release_routing_test.dart
-          # in the Dart-equipped VM and Markdown lanes.
           for path in sorted(pathlib.Path('test/ci').glob('test_*.py')):
-              if path.name == 'test_genkit_release.py':
-                  continue
               suite.addTests(
                   unittest.TestLoader().discover('test/ci', pattern=path.name)
               )
@@ -273,7 +268,7 @@ jobs:
           dart tool/release/stage_companion_package.dart --refuse-symlinks packages/genkit_llamadart "$RUNNER_TEMP/genkit-package"
           (cd "$RUNNER_TEMP/genkit-package" && dart pub get && dart pub publish --dry-run)
           dart pub global activate pana
-          python3 tool/ci/check_genkit_package_score.py "$RUNNER_TEMP/genkit-package"
+          dart tool/ci/check_genkit_package_score.dart "$RUNNER_TEMP/genkit-package"
       - name: Test adapter against checkout core
         if: ${{ !cancelled() && matrix.part == 'local core' }}
         working-directory: packages/genkit_llamadart

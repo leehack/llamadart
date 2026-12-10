@@ -394,7 +394,7 @@ void main() {
         }, reason: path);
       }
       for (final path in [
-        'tool/ci/check_genkit_package_score.py',
+        'tool/ci/check_genkit_package_score.dart',
         'tool/ci/litert_lm_temp_canary.sh',
         'tool/ci/new_gate.py',
       ]) {
