@@ -11,6 +11,67 @@ For upgrade planning, combine this page with the
 [Upgrade Checklist](../migration/upgrade-checklist). For breaking changes,
 validate against the exact release tag notes.
 
+## 0.27.0
+
+- Enable WebGPU image generation in the hosted Flutter chat app and Hugging Face PR previews.
+- Bounded diffusion LoRA adapters (`ImageGenerationModel.loras`, `LoraImageGenerationRequest`, `supportsLoras`) for SD 1.x on Linux x64 CPU and Vulkan.
+- Windows validation bundles now record and return a numeric failure status for unqualified profiles and missing engine exit codes. Bundle verification works without `Get-FileHash`.
+- Engines creating LiteRT-LM caches for the same model in one cache directory now wait for each other, fixing garbled output on macOS and "Access is denied" engine failures on Windows when two processes cold-start together (#2940).
+- Clarify diffusion LoRA support for plain convolutional LoCon, the Tucker LoCon refusal, and adapter load errors.
+- LiteRT-LM engine creation now also waits when another engine is creating the same model under a file name that differs only in letter case, which a case-insensitive file system stores in the same cache files (#2961).
+- LiteRT-LM GPU program cache pruning now respects leases acquired under a differently cased spelling of the model file name (#2970).
+- LiteRT-LM v0.20.1-3 refuses GPU engine creation for Qwen3.5 0.8B int8 on Pixel 9 Pro (Mali-G715) with CPU guidance, preventing the native abort. ComputeDevice.auto retries on CPU (#2946).
+- Keep LiteRT-LM program caches leased while an embedding engine uses a model file that needs a `.litertlm` link.
+- Text generation and next-token scoring on diffusion language models (LLaDA, Dream, RND1, LLaDA-MoE) now throw `LlamaUnsupportedException`. Loaded-model capabilities report exact token prompts and infill as unavailable.
+- LiteRT-LM FunctionGemma bundles now report the FunctionGemma chat template instead of the Gemma 3 one; tool calls returned by the runtime keep parsing.
+- Harmony XML chat templates (Reflection Beam) are detected before GPT-OSS, as in llama.cpp; chat and reasoning parse as before, and tool calling throws `LlamaUnsupportedException` instead of returning unparsed calls.
+- LLM-jp-4.1 chat templates (`chat_format=llm-jp-harmony-v1`) get their own format, as in llama.cpp: reasoning no longer leaks into content, and tool calls, including parallel calls, are parsed and grammar-constrained.
+- GPT-OSS-style templates render a replayed tool-call message that has both reasoning and text, dropping the text as llama.cpp does, instead of failing.
+- Cache LiteRT-LM CPU weights in the temp directory when the model's directory is read-only, instead of running uncached (#3014).
+- Add Kokoro and VoxCPM2 text-to-speech on native llama.cpp (`KokoroTtsAdapter`, `VoxCpm2TtsAdapter`); needs llamadart-native `v1.1.1-2`.
+- Web multimodal tokenizer and encoder errors leave the runtime available. Rejected GGUF headers release their file handles, and WebKit prefetch repairs incomplete model caches.
+- Web: a cancel token, cancelGeneration() or dispose() now stops an opt-in WasmFS (fetch-backed) GGUF load while its requests are in flight with bridge assets v0.1.99+; older assets log a warning and finish the transfer first.
+- LiteRT-LM uses Windows anonymous ML Drift cache mappings and reuses prepared source roots safely.
+- Stable Diffusion on Linux Vulkan no longer embeds a miscompiled F16 `diag` shader that wrote NaN off the diagonal.
+- Avoid reporting that a WebGPU transfer must finish when cancellation arrives before the bridge worker handshake.
+- Clarify WasmFS cancellation in application-owned workers and projector replacement failure behavior.
+- Support single-line Flutter `index.html` files in `dart run llamadart:web_setup`.
+- Speed up the first image-model load on Apple GPUs with a prebuilt Metal library.
+- The WebGPU image bridge exposes full-VAE decode and rejects mismatched image workers and cores.
+- Web image generation supports full-VAE checkpoints when the bridge reports the capability on both surfaces. Older assets throw `LlamaUnsupportedException` with the `web_setup --image` upgrade command.
+- Report resolved LiteRT-LM NPU executor settings and warn when a specialized model bundle lacks NPU executor metadata.
+- Restore local safetensors shard and cache guidance in the published image generation skill.
+- Report LiteRT-LM NPU resolved settings as unavailable when the runtime refuses placement ABI 1.
+- Add `generationLiteRtLmNpuPlacement` and `BackendLiteRtLmNpuPlacementReporting` so settled LiteRT-LM NPU turns keep their placement snapshot across queued cancel-and-restart requests.
+- Keep detecting manual bridge loaders and insertion anchors after self-closing inline SVG tags in `dart run llamadart:web_setup`.
+- Explain why LiteRT-LM skipped its temporary CPU weight cache and how to restore caching safely.
+- Add a public probe for chat formats that refuse tool calls, and show the refusal reason when the chat app disables Function calling.
+- Read LiteRT-LM temporary CPU cache entry type and mode in a single no-follow `lstat` call on POSIX.
+- Warn when a WebGPU core cannot interrupt a cancelled opt-in WasmFS model transfer, including an older core paired with v0.1.101 bridge assets.
+- Reduce text-only iOS LiteRT-LM GPU startup memory for multi-prefill bundles such as Qwen3.5 0.8B int8 by compiling the smallest prefill step (#3015).
+- Stable Diffusion reserves F32 memory for FP8 lookup tables on every backend. On Metal, the auto-fit plan also accounts for renamed token-embedding, relative-attention-bias, and positional-embedding tables.
+- Fix the Windows x64 LiteRT-LM ML Drift memory-mapped file handle leak by updating the native runtime to v0.20.1-5.
+- Count FP8 image-model lookup tables at their F32 size during CPU and Vulkan memory checks.
+- Aligned default WebGPU bridge assets to `v0.1.102` (llama.cpp `v1.1.1`), reducing the text facade and worker downloads by about 7.8 KiB each.
+- Report Web worker stack overflows during CPU multimodal projector loading as `LlamaUnsupportedException` and give workarounds for affected browsers.
+- A native multimodal projector stays on the model's GPU backend instead of following mtmd's default to another one, which could segfault with Android OpenCL and Vulkan both loaded.
+
+Runtime baseline: native llama.cpp `v1.1.1-2` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.1-5` and stable-diffusion uses `v0.4.0-5`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `44a534548a970a2f99db5d855a27319ff925efa7667b4406e585ebbb7b420c17`.
+
+## 0.26.2
+
+- LiteRT-LM engine creation now also waits when another engine is creating the same model under a file name that differs only in letter case, which a case-insensitive file system stores in the same cache files (#2961).
+- Keep default WebGPU bridge assets at `v0.1.98` (unchanged from 0.26.1).
+
+Runtime baseline: native llama.cpp `v1.1.1-1` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.1-2` and stable-diffusion uses `v0.4.0-2`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b`.
+
+## 0.26.1
+
+- Engines creating LiteRT-LM caches for the same model in one cache directory now wait for each other, fixing garbled output on macOS and "Access is denied" engine failures on Windows when two processes cold-start together (#2940).
+- Keep default WebGPU bridge assets at `v0.1.98` (unchanged from 0.26.0).
+
+Runtime baseline: native llama.cpp `v1.1.1-1` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.1-2` and stable-diffusion uses `v0.4.0-2`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b`.
+
 ## 0.26.0
 
 - Document how to choose a fixed GPT-OSS MXFP4 converter and retain GGUF provenance.
@@ -92,36 +153,4 @@ validate against the exact release tag notes.
 - Pin LiteRT-LM native `v0.20.1-2`, which adds the engine owner slot.
 
 Runtime baseline: native llama.cpp `v1.1.1-1` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.1-2` and stable-diffusion uses `v0.4.0-2`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `01ba44adc53bd2ab6abd36755a13f986fdb353885810dd5d9ff56d62a7f57e0b`.
-
-## 0.25.1
-
-- Document how to choose a fixed GPT-OSS MXFP4 converter and retain GGUF provenance.
-- Verify the Android Hexagon host library before loading it. Report `missingHostModule` if the app extracts `libllamadart.so` without the Hexagon sidecar.
-- Clear the Google Tensor NPU attempt marker when LiteRT-LM rejects invalid engine settings before native creation so retries report the original settings error.
-- Count Gemma 4 LiteRT-LM tool results as the runtime renders them, so ChatSession keeps completed tool rounds.
-- Use the model-type declaration to recognize renamed Gemma 4 bundles in native LiteRT-LM so thinking is parsed and JSON Schema chat is admitted. A declaration for another family takes precedence over a Gemma 4 filename.
-- Keep default WebGPU bridge assets at `v0.1.96` (unchanged from 0.25.0).
-
-Runtime baseline: native llama.cpp `v1.1.0-6` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0-2` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
-
-## 0.25.0
-
-- Add native llama.cpp fill-in-the-middle (infill) completion API with extra-context framing and the infill sampler.
-- Add experimental opt-in Android arm64 Qualcomm Hexagon HTP (`HTP0`) support for llama.cpp via `ComputeDevice.npu`, `ModelParams.hexagonAssetsDir` and `probeLlamaCppHexagon()`. The build hook packages the digest-verified sidecar only when explicitly selected.
-- Add experimental opt-in llama.cpp OpenVINO NPU on Linux x64 with `ComputeDevice.npu`, a model-free probe, an optional compiled-graph cache and typed diagnostics (#2554).
-- Fix Linux x64 OpenVINO hook opt-in to bundle the verified sidecar, preserve `plugins.xml` and report redistribution notices.
-- Reject `ComputeDevice.npu` combined with any non-`GpuBackend.auto` `preferredBackend` in `ModelParams.validate()` across all runtimes, including LiteRT-LM.
-- Discover the installed LiteRT-LM NPU dispatcher on Android arm64 for explicit NPU loads and add a model-free probe for dispatch availability and packaging failures.
-- Stream explicit Android LiteRT-LM NPU replies after observed participation, preserve final placement checks, and pin litert-lm-native v0.20.0-2.
-- Refuse unsupported Android firmware for the LiteRT-LM Google Tensor NPU and remember unfinished native engine creation across app restarts, with an explicit retry option.
-- Throw LlamaUnsupportedException for unavailable LiteRT-LM NPU requests in native and Web contextCreate and for deprecated explicit-NPU engine creation failures, clearing the Google Tensor attempt marker consistently.
-- Expose typed image model memory refusals with byte counts and a public memory estimator.
-- Update the default llama.cpp native runtime to `llamadart-native` `v1.1.0-6` (same upstream llama.cpp commit), which adds the grammar top-k/top-p wrapper, the OpenVINO owner API with its `linux-x64-openvino` sidecar and the Android arm64 Hexagon sidecar.
-- Route eligible strict grammars on large native llama.cpp vocabularies through the v1.1.0-5 progressive top-k/top-p/min-p wrapper with legacy fallback and bit-exact seeded parity.
-- The Android Hexagon probe reports when host-library SHA-256 verification requires JNI extraction.
-- Document tested Android NPU devices, firmware, dispatchers and models, LiteRT-LM NPU packaging for install-time and on-demand feature modules, Hexagon release APK packaging and its forced-exit limitations, and CPU-first llama.cpp guidance for Tensor phones.
-- Studio (the unpublished app in this repository) adds opt-in Android NPU kits for Tensor G6, MediaTek MT6989 and Qualcomm Hexagon, Model Hub fit filters and sorting (including system RAM fit for Hexagon GGUF chat models), and automatic tool calling and opt-in reasoning for Gemma 4 E2B on Tensor G6. Built-in presets and older saved settings keep Think off unless the user has explicitly opted in.
-- Keep default WebGPU bridge assets at `v0.1.96` (unchanged from 0.24.0).
-
-Runtime baseline: native llama.cpp `v1.1.0-6` and Web use upstream `v1.1.0@171527522610996f5f0acf12334e185156ca8f44`; native LiteRT-LM uses `v0.20.0-2` and stable-diffusion uses `v0.4.0-1`. Web LiteRT-LM uses `@litert-lm/core@0.20.0`. Manifest SHA-256: `0cafdc729d985d61407f66b07c99c53ac935bef4572c9d596c2a3704c21b68c0`.
 

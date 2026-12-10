@@ -12,13 +12,11 @@ physical Android/iOS qualification route, through the `ddp-android` and
 Firebase Test Lab is the legacy route: it is deprecated, shuts down on
 2027-09-30, and its iOS catalog is down to two models. The personal
 Pixel and iPad are optional debugging devices; the Mac remains the local build,
-iOS signing and desktop/browser test host. The earlier milestone included Firebase
-NPU qualification on Galaxy S24 (Qualcomm SM8650) and Pixel 10 (Tensor G5).
-The two SoC-specific model locks and offline input preflight are implemented.
-The Android builder now embeds verified model/vendor inputs, and the installed
-app checks its SoC before loading. Public-Dart and direct-native control paths
-capture per-generation dispatch evidence. S24 execution is verified, but strict
-history qualification remains failed; Pixel 10 hardware execution is NOT_RUN.
+iOS signing and desktop/browser test host. The Android NPU profiles stage a
+verified model sidecar in app-private storage and record terminal placement
+through the public API. A DDP Pixel 11 Pro qualified the Tensor G6 harness on
+LiteRT-LM `0.20.1-5`. The remaining public-API runs are listed under
+[NPU input preparation](#npu-input-preparation).
 
 ## Current readiness
 
@@ -42,7 +40,7 @@ commit. Remaining work is tracked per issue in the
 | Report integrity | Canonical profile-derived cases/configuration/proof requirements; missing, contradictory, duplicate and interrupted records fail closed | Paired native/public/reference aggregation and optional trend views |
 | Portable apps | Local macOS bundle and Android/iOS/Web paths exercised | Refresh exact-head CI and real portable execution evidence; primary-model/device qualification and iOS signing remain separate |
 | Cloud lifecycle | Firebase lifecycle exercised; Linux/Windows bootstrap runs collected and resources deleted; provider failure controls tested locally | Bootstrap execution is not end-to-end qualification of the maintained GCE adapter and custom image |
-| Accelerators | GGUF native-log proof, S24 per-generation NPU dispatch evidence and Android LiteRT GPU per-load delegate-initialization evidence | LiteRT GPU per-request execution, iOS/desktop/Web LiteRT GPU proof, Pixel 10 NPU and the remaining device rotation |
+| Accelerators | GGUF native-log proof, Tensor G6 NPU placement harness and Android LiteRT GPU per-load delegate-initialization evidence | Public-API NPU runs for Tensor G5, SM8650 and MT6989, remaining device rotation, LiteRT GPU per-request execution and iOS/desktop/Web LiteRT GPU proof |
 | Critical feature packs | Catalog 4 executes Unicode generation, thinking on/off, tool choice/result roundtrips, stop markers, unloaded-engine guards and batching/lifecycle controls; native embeddings have a separate locked pack; catalog 8 adds the structured-output pack | Exact-model/device feature qualification, thinking budgets, tool-bearing batching, broader guards, multimodal and speech qualification |
 
 Do not weaken semantic predicates to obtain a green run. The Gemma original-model
@@ -576,13 +574,34 @@ public-only feature cases NOT_RUN.
 
 ## NPU input preparation
 
-`npu-qualcomm-sm8650` and `npu-tensor-g5` are **unqualified candidate locks**
-with opt-in Android build support. Each records Gemma 3 1B IT revision
-`a6306a4e292016480083b73b8dc6f3f939ae04c3`, the SoC-specific file/hash/size,
-context 1280, max output 32 and required library architectures. The Qualcomm
-file is 690,094,080 bytes; Tensor G5 is 1,678,542,365 bytes. Model access is gated:
-stage an authorized copy locally without embedding tokens or signed URLs in
-the APK, kit manifest or report. The preflight never downloads a model.
+The four Android NPU profiles use LiteRT-LM `0.20.1-5`, stock LiteRT 2.4.1
+vendor dispatch, `placement_abi_1` evidence and `app_private_stage` delivery.
+They require arm64-v8a and a locally supplied model that matches the profile's
+locked size and SHA-256. Obtain the model under its access terms. Keep model
+files, vendor kits and built bundles private. The preflight reads local files
+and exports their identities without local paths or credentials.
+
+| Profile | Model | Context | Minimum Android API |
+| --- | --- | --- | --- |
+| `npu-tensor-g6` | Gemma 4 E2B IT Tensor G6, 3,453,960,202 bytes | 4096 | 37 |
+| `npu-tensor-g5` | Gemma 3 1B IT q8 Tensor G5, 1,678,542,365 bytes | 1280 | 31 |
+| `npu-qualcomm-sm8650` | Gemma 3 1B IT q4 SM8650, 690,094,080 bytes | 1280 | 31 |
+| `npu-mediatek-mt6989` | Gemma 3 1B IT q4 MT6989, 1,032,830,976 bytes | 1280 | 31 |
+
+Prepare the kit using the selected profile in
+[`packages/llamadart_validation/assets/profiles/`](../packages/llamadart_validation/assets/profiles/).
+
+1. Verify the vendor AAR's size and SHA-256 against `npu_target.kit_lock`.
+   Extract the named dispatcher from `jni/arm64-v8a/` into the kit directory.
+   Tensor G5 and G6 share the Google Tensor dispatch AAR. SM8650 also requires
+   QAIRT `com.qualcomm.qti:qnn-runtime:2.52.0`. Extract only the named QNN
+   libraries from that AAR, including the V75 stub and skeleton. The V75
+   skeleton is Hexagon ELF32. The other locked libraries are AArch64 ELF64.
+2. Verify each library against `npu_target.libraries`. Keep the files flat and
+   include applicable license and notice files with `license-` basenames.
+3. Write `npu-kit.json` with `schema_version: 1`, `target` set to
+   `npu_target.soc`, the four `kit_lock` fields, and a `libraries` map from
+   each locked basename to its `sha256` and `bytes`.
 
 ```sh
 dart run tool/testing/validation.dart npu-preflight \
@@ -592,30 +611,71 @@ dart run tool/testing/validation.dart npu-preflight \
   --out .dart_tool/validation/npu-preflight.json
 ```
 
-Omit `--model` or `--kit` to obtain the missing-input inventory. `--out` must be
-a new file. The command writes hashes, sizes, SoC/runtime identities and checks;
-it does not export supplied local paths. Exit 1 and `status: NOT_RUN` remain
-intentional even when `inputs_verified: true`: file integrity is not native
-execution or qualification. It creates no remote resources and uses no quota.
+Omit `--model` or `--kit` for the missing-input inventory. `--out` must be a
+new file. Expect exit 1 and `status: NOT_RUN` even with `inputs_verified: true`.
+The check verifies file integrity without executing native code.
 
-The legacy builds require LiteRT-LM `0.17.0-6`. Imported legacy receipts
-continue to match the kit against the runtime recorded in each receipt.
+### Local placement validation
 
-The legacy kit contains flat regular library files and `npu-kit.json` with schema 1,
-`target`, `runtime_tag`, `litert_revision`, `dispatch_header_sha256`, and a
-`libraries` map from basename to `sha256`/`bytes`. Host libraries must be
-AArch64 ELF64; the Qualcomm V75 skeleton is Hexagon ELF32. The lock includes
-QAIRT 2.47.0.260601 host/DSP hashes, audited vendor dispatch hashes and the
-matching diagnostic proxy hashes. Rebuilding a proxy requires reviewing and
-updating its lock; a caller-supplied manifest cannot bless a different probe.
-An older prebuilt, different SoC, tampered file, missing file or symlink fails
-the input check. Dynamic dependency resolution still needs final-APK/device
-verification; this inventory check does not execute or resolve a shared library.
-The inspected S24 stub needs device `libcdsprpc.so`; its DSP skeleton needs
+Build from clean committed source after preflight reports
+`inputs_verified: true`. All four profiles require local Android
+instrumentation and the `public_api` execution path. The bundle has a matched
+`app.apk` and `test.apk`, vendor libraries and profile metadata in the APK,
+and the verified model in `staged-model.litertlm`. The installed host checks
+`Build.SOC_MODEL`, API and ABI before native load and verifies the installed
+libraries. Instrumentation copies the sidecar into
+`Context.filesDir/validation/models/<sha256>/<pid>/<filename>` and verifies its
+size and digest before inference. Firebase planning and submission refuse
+these bundles. The bundle builder refuses `native_c_api`.
+
+The journal records terminal `npu_placement` and, when available, ABI 1
+`npu_resolved_settings`. The importer recomputes participation from
+`compatible`, `admitted` and `participated`. Schema 2 binds evidence to a
+fresh turn ID where a native send occurs. It checks requested aborts and
+cancellations before a send separately. A passing report proves NPU
+participation. CPU partition coverage remains unknown.
+
+#### Tensor G6 placement validation
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario android-litert-npu-tensor-g6 \
+  --dry-run --device <adb-serial> --model-path <locked-model> --kit <audited-kit>
+```
+
+For G5, SM8650 or MT6989, use the printed commands with the selected profile,
+its locked model filename, digest and size, and a fresh bundle directory.
+Pull the run journal and clean up both staging copies even after a failed run.
+
+The staged-model integrity control in [#2451](https://github.com/leehack/llamadart/issues/2451)
+uses a disposable copy with one altered byte and the original size and expected
+digest. Expect `NPU model integrity failed` before inference. Clean up the
+staging copies between the control and the positive run.
+
+### DDP evidence on LiteRT-LM 0.20.1-5 (2026-12-09)
+
+The public-API `npu-tensor-g6` harness qualified on a DDP Pixel 11 Pro at
+llamadart `e3af6a2d8`. All 17 cases passed, 15 generations proved NPU
+participation, provenance was complete and the importer exited 0. The session
+was `session-773066df-0d10-49e1-bec1-4de516b60480`.
+
+Direct owner C ABI probes passed on Tensor G5 with Gemma 3 1B q8, on SM8550,
+SM8650, SM8750 and SM8850 with matching Gemma 3 bundles and QAIRT 2.52.0,
+and on MT6989 with the pinned Gemma 3 MT6989 bytes. The Gemma 4 E2B G5 bundle
+failed on the DDP Pixel 10 because its graph version exceeded the driver
+limit. The llamadart public-API harness is `NOT_RUN` for G5, SM8650 and MT6989
+at this pin. MT6991 and MT6993 hardware execution is `NOT_RUN`.
+[Owner qualification](https://github.com/leehack/litert-lm-native/issues/137)
+
+### Legacy 0.17.0-x dispatch-probe receipts
+
+The archived S24 and Tensor G5 flow used `dispatch_probe`, a matching
+vendor proxy and a model APK asset. Its new-build lock at the time was
+LiteRT-LM `0.17.0-6`, and historical imports compare the kit to the runtime
+recorded in each receipt. The Qualcomm kit used QAIRT 2.47.0.260601. The
+inspected S24 stub needed device `libcdsprpc.so`, and its DSP skeleton needed
 Hexagon `libc++.so.1` and `libc++abi.so.1`. The 2026-09-17 installed S24 pilot
-initialized and executed the NPU through both adapters, establishing access for
-that exact device/runtime/kit combination. Other targets remain unverified.
-Android host libraries cannot substitute for DSP libraries with the same basename.
+initialized and executed the NPU through both adapters. See the dated S24
+results below for the semantic outcomes from that flow.
 
 For runtimes `0.17.0-3`, `0.17.0-5` and `0.17.0-6`, the actual LiteRT dependency is
 `9fe5be45564c868408e6514c8aabb83e211a0911`. Its dispatch header adds `get_hooks`
@@ -627,36 +687,8 @@ vendor calls and exports lifetime counters for synchronous completions/failures,
 async submissions/failures and synchronous calls in flight. Async submission is
 not completion; positive counts establish some NPU work, never all-NPU placement.
 
-The legacy builder stages the model as an uncompressed APK asset and the verified kit
-as extracted native libraries. The final APK checker streams every model/library
-entry and rechecks sizes/hashes; remote upload repeats this check. The Android
-host checks `Build.SOC_MODEL`, API and ABI before loading, checks installed library
-hashes, copies the model to the app's private cache, and verifies its hash again.
-It declares the required device library (`libcdsprpc.so` or
-`libedgetpu_litert.so`) and configures the app-local DSP search directory. These
-checks cannot prove that the Firebase sandbox grants access to its device driver.
-Use the dated device results below for actual execution evidence.
-
-Build separate bundles from clean committed source; each contains interactive
-`qa-app.apk`, unattended `app.apk` and instrumentation `test.apk`:
-
-```sh
-dart run tool/testing/validation.dart build --target android \
-  --profile npu-qualcomm-sm8650 \
-  --kit /path/to/qualcomm-kit \
-  --model /path/to/Gemma3-1B-IT_q4_ekv1280_sm8650.litertlm \
-  --execution-path native_c_api \
-  --out .dart_tool/validation/bundles/s24-npu-native
-# Repeat with --execution-path public_api and a separate output directory.
-```
-
-These locally staged bundles contain authorized model weights and licensed vendor
-libraries. Keep them private; the public CI bundle workflow does not accept NPU
-kit/model inputs. No Hugging Face token, signed download URL or SDK credential is
-packaged. Kit `license-*` files are retained in the APK.
-
-The direct native control bypasses `LlamaEngine` and its backend/worker bindings,
-calling the pinned C API on a dedicated isolate. It now runs twelve cases: load,
+The legacy direct native control bypasses `LlamaEngine` and its backend/worker bindings,
+calling the pinned C API on a dedicated isolate. It ran twelve cases: load,
 hello, arithmetic, four history controls, reload, warmup and three throughput
 repetitions. The history controls use the exact, case-sensitive `K7Q2` oracle
 (see the 2026-09-23 quantization control) and compare
@@ -674,7 +706,7 @@ sampler overrides, so both paths retain compiled model/runtime defaults. Request
 seed/temperature/top-k/top-p remain recorded, but effective NPU sampling is
 explicitly unknown; these runs cannot claim seeded deterministic sampling.
 Gemma keeps the native conversation default for thinking; the Qwen pilot's
-explicit thinking-disable setting is not reused. The public NPU path runs the
+explicit thinking-disable setting is not reused. The legacy public NPU path ran the
 14-case quick chat inventory, including Unicode tokenization, raw/history,
 cancel/control/recovery, one-token limit and missing-model recovery.
 
@@ -685,87 +717,6 @@ Native controls are labelled separately and do not qualify the public Dart path.
 Native decode TPS/token counts and native TTFT are separate from wall throughput;
 the blocking native control cannot observe visible-answer TTFA, so that field
 is null. Warmup is retained but excluded from the three-sample charts.
-
-Main `21135e37dadf60882ea427db6078ccc90f84a28a` adopts runtime `0.17.0-5`.
-Its published manifest retains upstream LiteRT-LM
-`e9fd8c53ff968071774206163027dd84bedfe925` and the same LiteRT dependency above.
-The NPU input guard now requires this runtime and a separately recorded kit
-audit; preserve the old kit and reports. The new runtime's desktop linkage fixes
-do not establish that Gemma NPU history is fixed. The native repository's
-[Qwen tokenizer repair](https://github.com/leehack/litert-lm-native/blob/3eb4079397d19e2058e176fcdb5ab15b28a70ad0/docs/qwen3_tokenizer_repair.md)
-creates a distinct model artifact; the locked original Qwen fixture is unchanged.
-
-Use the normal Firebase `plan`/`run`/`collect`/`cleanup` flow below with the exact
-S24 or Pixel 10 profile/device pairing. Run the native control first and stop if
-it cannot initialize. Do not automatically submit both bundles or bypass the
-selected Spark quota or Blaze budget guard. The compatible S24 CPU Gemma semantic control, separate Unicode
-generation fixture and aggregate paired-control qualification remain future
-work; the existing Qwen CPU retry is not a matched Gemma control. A per-run green
-report is not completion of the full NPU pack. The `validation-harness` row covers
-the model-free identity/proof/input checks and APK tampering tests.
-
-### Tensor G6 placement validation
-
-`npu-tensor-g6` locks Gemma 4 E2B IT for Tensor G6, Android API 37 or newer,
-arm64-v8a and LiteRT-LM `0.20.1-5`. Use the model
-`gemma-4-E2B-it_Google_Tensor_G6.litertlm` at revision
-`2e12bfd869b2962984f97a1f2a26807316d534cc` (3,453,960,202 bytes) and the SHA-256
-in the profile. Context 4096, four threads and the 32-token cap are the inputs
-for the first hardware run. The pack uses the public API with thinking off by
-default.
-
-The journal records `npu_resolved_settings` alongside the unchanged
-`npu_placement` evidence when the runtime runs resolved-settings ABI 1.
-
-Prepare the Tensor kit locally:
-
-1. Download the Google Maven AAR
-   `com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1`.
-   Verify its 689,114-byte size and SHA-256
-   `944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7`.
-2. Extract `jni/arm64-v8a/libLiteRtDispatch_GoogleTensor.so` as a regular file
-   in the kit directory. Verify SHA-256
-   `c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b`.
-   Add the AAR's `LICENSE` and `THIRD_PARTY_NOTICE.txt` as `license-LICENSE`
-   and `license-THIRD_PARTY_NOTICE.txt`.
-3. Write `npu-kit.json` with `schema_version: 1`, `target: Google_Tensor_G6`,
-   the four fields from the profile's `npu_target.kit_lock`, and a
-   `libraries` map with the dispatcher basename and its `sha256` and `bytes`.
-   The dispatcher is the only shared library in this kit.
-
-```sh
-dart run tool/testing/run_local_e2e.dart --scenario android-litert-npu-tensor-g6 \
-  --dry-run --device <adb-serial> --model-path <locked-model> --kit <audited-kit>
-```
-
-The preview can run without the kit, model or device and prints placeholders
-for omitted inputs. Use a fresh output directory and confirm
-`inputs_verified: true` in the preflight report before starting the build.
-Build, install and run the matched chat-app instrumentation pair on the exact
-device. The APK contains the dispatcher and profile lock. The builder puts
-the model in the verified `staged-model.litertlm` sidecar. Instrumentation
-copies it from the shell staging file into
-`Context.filesDir/validation/models/<sha256>/<pid>/<filename>`. The host
-checks the path, size and digest before loading. The profile requires local
-instrumentation and refuses Firebase and the direct native C API. Pull the
-new run journal and perform the two printed staging cleanup commands even
-after a failed run.
-
-`placement_abi_1` records the public load report's latest-send observation
-after each generation. The report has no turn ID. Use the observation written
-by the runner on the same generation record. The importer recomputes
-participation from `compatible`, `admitted` and `participated`. It accepts an
-`aborted` observation as consistent only for a compatible, admitted turn with
-a recorded cancellation request. Every case still needs a participated
-generation, and every expected generation must be consistent. A passing
-report establishes **NPU participation; CPU partition coverage unknown**.
-
-Physical execution is `NOT_RUN`. In the first device pass for
-[#2451](https://github.com/leehack/llamadart/issues/2451), run the
-staged-model integrity control with a disposable copy containing one altered
-byte and the original size and expected digest. Expect
-`NPU model integrity failed` before inference. Clean the staged copies between
-the negative and positive runs.
 
 ## Build and run
 

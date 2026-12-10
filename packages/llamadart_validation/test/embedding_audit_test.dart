@@ -7,6 +7,8 @@ import 'package:test/test.dart';
 import 'embedding_validation_test.dart' as pack;
 
 const oldHashes = <String, String>{
+  "npu-mediatek-mt6989.json":
+      "e1745cd04909089b229667faeb6ed7a8016742940b26c51ad0aee729e9b2442c",
   "npu-qualcomm-sm8650.json":
       "e1745cd04909089b229667faeb6ed7a8016742940b26c51ad0aee729e9b2442c",
   "qwen35-litert-gpu.json":
