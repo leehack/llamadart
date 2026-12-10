@@ -50,6 +50,152 @@ void main() {
     stringMetadata: const {'tokenizer.chat_template': 'ab'},
   );
 
+  group('diffusion probe cache', () {
+    late LlamaCppService service;
+    late Pointer<Int8> cancel;
+    late bool? diffusion;
+    late int probeCalls;
+
+    setUp(() {
+      cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      diffusion = false;
+      probeCalls = 0;
+      service = LlamaCppService(
+        diffusionProbe: (_) {
+          probeCalls++;
+          return diffusion ?? (throw ArgumentError('missing symbol'));
+        },
+      )..initializeBackend();
+      addTearDown(service.dispose);
+    });
+
+    test('reuses the autoregressive result across requests', () async {
+      final model = service.loadModel(writeModel('llama').path, _modelParams);
+      expect(probeCalls, 1);
+      final context = service.createContext(model, _modelParams);
+
+      expect(
+        service.generationCapabilities(model).tokenPromptGeneration,
+        isTrue,
+      );
+      expect(service.generationCapabilities(model).infill, isTrue);
+      expect(
+        await service
+            .generate(context, 'ab', _generationParams, cancel.address)
+            .toList(),
+        isNotEmpty,
+      );
+      expect(
+        service
+            .scoreNextToken(
+              context,
+              'ab',
+              candidates: const [],
+              topK: 2,
+              reusePromptPrefix: true,
+            )
+            .top,
+        hasLength(2),
+      );
+      expect(service.embed(context, 'ab'), hasLength(16));
+      expect(probeCalls, 1);
+    });
+
+    test('reuses the diffusion result and still refuses decoding', () async {
+      diffusion = true;
+      final model = service.loadModel(writeModel('dream').path, _modelParams);
+      expect(probeCalls, 1);
+      final context = service.createContext(model, _modelParams);
+
+      final capabilities = service.generationCapabilities(model);
+      expect(capabilities.tokenPromptGeneration, isFalse);
+      expect(capabilities.infill, isFalse);
+      await expectLater(
+        service.generate(context, 'ab', _generationParams, cancel.address),
+        emitsInOrder([
+          emitsError(_diffusionRefusal('dream', 'Text generation')),
+          emitsDone,
+        ]),
+      );
+      expect(
+        () => service.scoreNextToken(
+          context,
+          'ab',
+          candidates: const [],
+          topK: 2,
+          reusePromptPrefix: true,
+        ),
+        throwsA(_diffusionRefusal('dream', 'Next-token scoring')),
+      );
+      expect(probeCalls, 1);
+    });
+
+    test(
+      'reuses a missing probe outcome with caller-specific errors',
+      () async {
+        Matcher missingProbe(String diagnostic) => _unsupportedMessage(
+          allOf(startsWith(diagnostic), contains('llama_model_is_diffusion')),
+        );
+
+        diffusion = null;
+        final model = service.loadModel(writeModel('llama').path, _modelParams);
+        expect(probeCalls, 1);
+        final context = service.createContext(model, _modelParams);
+
+        expect(
+          () => service.generationCapabilities(model),
+          throwsA(missingProbe('Cannot verify native generation capabilities')),
+        );
+        await expectLater(
+          service.generate(context, 'ab', _generationParams, cancel.address),
+          emitsInOrder([
+            emitsError(
+              missingProbe(
+                'Cannot verify autoregressive decoding for Text generation',
+              ),
+            ),
+            emitsDone,
+          ]),
+        );
+        expect(
+          () => service.scoreNextToken(
+            context,
+            'ab',
+            candidates: const [],
+            topK: 2,
+            reusePromptPrefix: true,
+          ),
+          throwsA(
+            missingProbe(
+              'Cannot verify autoregressive decoding for Next-token scoring',
+            ),
+          ),
+        );
+        expect(probeCalls, 1);
+      },
+    );
+
+    test('probes again after unloading and reloading', () {
+      final first = service.loadModel(writeModel('llama').path, _modelParams);
+      expect(probeCalls, 1);
+      expect(
+        service.generationCapabilities(first).tokenPromptGeneration,
+        isTrue,
+      );
+      service.freeModel(first);
+
+      diffusion = true;
+      final second = service.loadModel(writeModel('dream').path, _modelParams);
+      expect(probeCalls, 2);
+      expect(
+        service.generationCapabilities(second).tokenPromptGeneration,
+        isFalse,
+      );
+      expect(probeCalls, 2);
+    });
+  });
+
   group('native service', () {
     late LlamaCppService service;
     late Pointer<Int8> cancel;
