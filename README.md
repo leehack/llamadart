@@ -127,6 +127,8 @@ dependencies:
 
 **Web.** Run `dart run llamadart:web_setup` once to add the bridge assets; see
 the [WebGPU bridge](https://llamadart.leehack.com/docs/platforms/webgpu-bridge).
+If a CPU-loaded model's projector overflows the Web worker stack, as seen on
+iOS 18.3.2 WebKit, use a compatible browser or the native app for media input.
 
 **Android.** LiteRT-LM GPU and NPU need a manifest entry; see
 [Android LiteRT-LM setup](https://llamadart.leehack.com/docs/getting-started/installation#android-litert-lm-setup).
