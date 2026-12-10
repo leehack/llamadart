@@ -251,7 +251,7 @@ class SelectionTest(unittest.TestCase):
         tools = ci.TOOLS_LINUX_VM | ci.TOOLS_MACOS_VM | ci.TOOLS_ALL_HOST_VM
         inputs = {Path(path).name for path in tools if path.startswith('tool/release/')}
         inputs |= {Path(path).name for path in ci.BRIDGE_PIN_INPUTS}
-        inputs.add('run_local_e2e.dart')
+        inputs.update(('run_local_e2e.dart', 'check_genkit_package_score.dart'))
         pattern = re.compile(
             rb'(?<![\w.-])(?:' + '|'.join(re.escape(name) for name in sorted(inputs)).encode()
             + rb')(?![\w./+-])',
@@ -272,7 +272,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '0f10d7e654822e1589e0a88f6886cecdcce27d8c7af42e0d3ad8352720d69c9c',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '56fbfbe2b66e2d3caea4b51a76d56ee19028a706aec87d91e4262fa20ed8f4b8',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
@@ -1115,6 +1115,7 @@ class SelectionTest(unittest.TestCase):
             '.github/actions/prepare-llama-cpp-templates/action.yml',
         )
         selector_paths = (
+            'tool/ci/check_genkit_package_score.dart',
             'tool/ci/select_jobs.py',
             'test/ci/test_select_jobs.py',
             'tool/ci/test_shard_weights.json',
@@ -1125,6 +1126,9 @@ class SelectionTest(unittest.TestCase):
                     plan = ci.select([path], pull_request=pull_request)
                     self.assertEqual(plan['reasons'], ['workflow or selector change'])
                     self.assertEqual(plan['jobs']['artifact-contract'], path in workflow_paths)
+                    if path == 'tool/ci/check_genkit_package_score.dart':
+                        self.assertTrue(plan['jobs']['genkit'])
+                        self.assertTrue(plan['jobs']['test-linux-coverage'])
             self.assertFalse(
                 ci.select(['lib/llamadart.dart'], pull_request=pull_request)
                 ['jobs']['artifact-contract'],
