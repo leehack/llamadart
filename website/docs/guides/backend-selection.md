@@ -237,9 +237,10 @@ the sidecar when distributing an app. See [runtime parameters](../configuration/
 for cache and environment settings.
 
 Android llama.cpp refuses GPU loads when a Qualcomm or Imagination (PowerVR)
-proprietary Vulkan device is registered, including loads that prefer another GPU backend.
-`ComputeDevice.gpu` throws `LlamaUnsupportedException`. A GPU attempt under
-`ComputeDevice.auto` falls back to CPU and logs a warning.
+proprietary Vulkan device is registered, unless an explicit preference such as
+`GpuBackend.opencl` selects a registered non-Vulkan GPU. When the guard
+refuses a load, `ComputeDevice.gpu` throws `LlamaUnsupportedException` and
+`ComputeDevice.auto` falls back to CPU with a warning.
 See the [Android Vulkan driver check](../platforms/known-platform-issues#android).
 
 For llama.cpp on Google Tensor phones, start with `auto` (the Android CPU

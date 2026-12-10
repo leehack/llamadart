@@ -334,6 +334,7 @@ void main() {
       description: 'UHD Graphics 630',
     );
     final cuda = _device('CUDA0', deviceId: '0000:01:00.0');
+    final openCl = _device('GPUOpenCL', registry: 'OpenCL');
     final rtxOk = _fact('RTX 4090', _vulkan13);
     final uhdOld = _fact('UHD Graphics 630', _vulkan11, integrated: true);
     final maliOld = _fact('Mali-G68', _vulkan11);
@@ -361,6 +362,17 @@ void main() {
       );
       expect(
         decide([adreno, cuda], _facts([bad]), isAndroid: true, backend: 'CUDA'),
+        unchanged(),
+      );
+      expect(
+        decide(
+          [adreno, openCl],
+          _facts([bad]),
+          isAndroid: true,
+          backend: 'Vulkan',
+          splitMode: _none,
+          mainGpu: 1,
+        ),
         refused('driver 2150760449'),
       );
       expect(
@@ -381,6 +393,100 @@ void main() {
         ),
         unchanged(),
       );
+    });
+
+    group('Android OpenCL beside a Qualcomm Vulkan device', () {
+      const name = 'Adreno (TM) 750';
+      final adreno = _device('Vulkan0', type: _igpuType, description: name);
+      const bad = VulkanDeviceFacts(
+        name: name,
+        deviceType: 1,
+        instanceApiVersion: _vulkan13,
+        apiVersion: _vulkan13,
+        subgroupSize: 64,
+        vendorId: 0x5143,
+      );
+
+      test('skips the Vulkan probe when explicitly pinned to OpenCL', () {
+        for (final (device, fact) in [
+          (adreno, bad),
+          (
+            _device('Vulkan0', description: name),
+            const VulkanDeviceFacts(
+              name: name,
+              deviceType: 2,
+              instanceApiVersion: _vulkan13,
+              apiVersion: _vulkan13,
+              subgroupSize: 64,
+              vendorId: 0x5143,
+            ),
+          ),
+        ]) {
+          expect(
+            decide(
+              [device, openCl],
+              _facts([fact]),
+              isAndroid: true,
+              backend: 'OpenCL',
+            ),
+            unchanged(),
+          );
+        }
+        expect(probeReads, 0);
+      });
+
+      test('still refuses when OpenCL has no device', () {
+        expect(
+          decide([adreno], _facts([bad]), isAndroid: true, backend: 'OpenCL'),
+          refused(name),
+        );
+      });
+
+      for (final mainGpu in [-1, 1]) {
+        test(
+          'still refuses OpenCL with no selected GPU (mainGpu $mainGpu)',
+          () {
+            expect(
+              decide(
+                [adreno, openCl],
+                _facts([bad]),
+                isAndroid: true,
+                backend: 'OpenCL',
+                splitMode: _none,
+                mainGpu: mainGpu,
+              ),
+              refused(name),
+            );
+          },
+        );
+      }
+
+      test('still refuses when the selected backend is accelerator-only', () {
+        expect(
+          decide(
+            [adreno, _blas],
+            _facts([bad]),
+            isAndroid: true,
+            backend: 'BLAS',
+          ),
+          refused(name),
+        );
+      });
+
+      test('still refuses Vulkan and automatic loads beside OpenCL', () {
+        for (final backend in ['Vulkan', null]) {
+          expect(
+            decide(
+              [adreno, openCl],
+              _facts([bad]),
+              isAndroid: true,
+              backend: backend,
+            ),
+            refused(name),
+            reason: 'backend: ${backend ?? 'auto'}',
+          );
+        }
+      });
     });
 
     test(
@@ -407,6 +513,29 @@ void main() {
         );
       },
     );
+
+    test('skips the PowerVR Vulkan probe for a pinned integrated GPU', () {
+      const name = 'PowerVR C-Series CXTP-48-1536 MC1';
+      final powervr = _device('Vulkan0', type: _igpuType, description: name);
+      const bad = VulkanDeviceFacts(
+        name: name,
+        deviceType: 1,
+        instanceApiVersion: _vulkan13,
+        apiVersion: _vulkan13,
+        subgroupSize: 128,
+        vendorId: 0x1010,
+      );
+      expect(
+        decide(
+          [powervr, _device('GPUOpenCL', registry: 'OpenCL', type: _igpuType)],
+          _facts([bad]),
+          isAndroid: true,
+          backend: 'OpenCL',
+        ),
+        unchanged(),
+      );
+      expect(probeReads, 0);
+    });
 
     test('leaves other Android drivers on their normal Vulkan path', () {
       for (final (name, vendor) in [

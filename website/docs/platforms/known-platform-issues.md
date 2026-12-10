@@ -276,12 +276,16 @@ feature. For which runtime supports which feature, see the
   `Adreno (TM) `. The refusal applies across driver versions. Adreno 740
   and 750 can abort during prompt evaluation, and Adreno 830 and 840 can
   produce incorrect output with quantized models. Projectors and decision
-  heads can independently select a registered Vulkan device, so the guard
-  also applies when the model requests another GPU backend. With
-  `ComputeDevice.auto`, a GPU attempt falls back to CPU with a warning.
-  `ComputeDevice.gpu` throws `LlamaUnsupportedException`. CPU-only loads
-  skip the probe. Mesa Turnip device names start with `Turnip` and follow
-  the normal Vulkan checks.
+  heads can independently select a registered Vulkan device. An explicit
+  backend such as `GpuBackend.opencl` can load when the model selects one of
+  its non-Vulkan GPUs. The guard still applies to GPU attempts with automatic
+  backend selection, explicit Vulkan, or no selected non-Vulkan GPU. This
+  includes single-device placement with a `mainGpu` index outside the
+  backend's device list. When the guard refuses a GPU attempt,
+  `ComputeDevice.auto` falls back to CPU with a warning and
+  `ComputeDevice.gpu` throws `LlamaUnsupportedException`. Loads configured
+  for zero GPU layers skip the probe. Mesa Turnip device names start with
+  `Turnip` and follow the normal Vulkan checks.
   See [issue #2348](https://github.com/leehack/llamadart/issues/2348).
 
   The same refusal covers the Imagination proprietary driver, matched by
