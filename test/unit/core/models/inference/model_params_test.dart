@@ -1185,14 +1185,44 @@ void main() {
       expect(
         const ModelParams(
           yarnExtFactor: 1e-45,
-          yarnOrigCtx: 0xFFFFFFFF,
+          yarnOrigCtx: 0x7FFFFFFF,
         ).validate,
         returnsNormally,
       );
     });
 
-    test('original context must be a positive uint32', () {
-      for (final value in [0, -1, 0x100000000]) {
+    test(
+      'checks an explicit YaRN training length using native float32 math',
+      () {
+        const yarn = ModelParams(
+          ropeScalingType: RopeScalingType.yarn,
+          yarnExtFactor: 1,
+          ropeFrequencyScale: 0.5,
+        );
+        expect(
+          yarn.copyWith(yarnOrigCtx: 0x3FFFFFDF).validate,
+          returnsNormally,
+        );
+        for (final original in [0x3FFFFFFF, 0x40000000]) {
+          expectInvalid(yarn.copyWith(yarnOrigCtx: original), 'yarnOrigCtx');
+        }
+        for (final scale in [1e-39, double.infinity, double.nan, -1.0, 9.0]) {
+          expectInvalid(
+            yarn.copyWith(yarnOrigCtx: 8, ropeFrequencyScale: scale),
+            'yarnOrigCtx',
+          );
+        }
+        for (final scale in [0.0, 8.0]) {
+          expect(
+            yarn.copyWith(yarnOrigCtx: 8, ropeFrequencyScale: scale).validate,
+            returnsNormally,
+          );
+        }
+      },
+    );
+
+    test('original context must be a positive int32', () {
+      for (final value in [0, -1, 0x80000000, 0xFFFFFFFF, 0x100000000]) {
         expectInvalid(
           ModelParams(yarnExtFactor: 1, yarnOrigCtx: value),
           'yarnOrigCtx',

@@ -43,13 +43,17 @@ Important fields:
   | `ropeScalingType` | `none`, `linear`, or `yarn`. `none` fixes the frequency scale at 1 and rejects an explicit `ropeFrequencyScale` or positive `yarnExtFactor`. |
   | `yarnExtFactor` | Controls extrapolation mixing. Set it to 0 to disable mixing. A scale of 1 makes the mix ineffective. |
   | `yarnAttnFactor` | Requires explicit `yarnExtFactor: 0`. With a nonzero mix, llama.cpp computes the factor itself. The model's attention multiplier still applies. |
-  | `yarnBetaFast`, `yarnBetaSlow`, `yarnOrigCtx` | Require a positive `yarnExtFactor`. llama.cpp uses them during extrapolation. |
+  | `yarnBetaFast`, `yarnBetaSlow`, `yarnOrigCtx` | Require a positive `yarnExtFactor`. llama.cpp uses them during extrapolation. `yarnOrigCtx` accepts 1 to 2,147,483,647 tokens. |
 
   Speculative draft contexts inherit these settings. Creating a YaRN context
   at a different frequency scale can change the loaded model's reported
   training context length to its original YaRN length divided by the new
-  scale. Architectures with their own RoPE implementation, such as DeepSeek
-  V4, may skip some overrides.
+  scale. When unset, the original length comes from the GGUF and the
+  frequency scale stays at its trained value. An override that would
+  produce a training length outside 1 to 2,147,483,647 tokens after
+  llama.cpp's float32 calculation throws `LlamaArgumentException`.
+  Architectures with their own RoPE implementation, such as DeepSeek V4,
+  may skip some overrides.
 
   ```dart
   const params = LlamaCppModelParams(

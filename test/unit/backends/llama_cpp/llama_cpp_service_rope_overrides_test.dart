@@ -3,6 +3,7 @@ library;
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:mirrors';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
@@ -18,6 +19,26 @@ const _base = LlamaCppModelParams(
   contextSize: 64,
   numberOfThreads: 2,
   numberOfThreadsBatch: 2,
+);
+
+Object? _field(Object receiver, String name) {
+  final owner = reflectClass(LlamaCppService).owner as LibraryMirror;
+  return reflect(
+    receiver,
+  ).getField(MirrorSystem.getSymbol(name, owner)).reflectee;
+}
+
+int _trainingContext(LlamaCppService service, int handle) {
+  final models = _field(service, '_models') as Map;
+  final model =
+      _field(models[handle] as Object, 'pointer') as Pointer<llama_model>;
+  return llama_model_n_ctx_train(model);
+}
+
+Matcher _rejectsTrainingContext(String field) => throwsA(
+  isA<LlamaArgumentException>()
+      .having((e) => e.name, 'name', field)
+      .having((e) => e.message, 'limit', contains('2147483647')),
 );
 
 void main() {
@@ -107,6 +128,215 @@ void main() {
       });
     }
   }
+
+  group('YaRN training context rewrite', () {
+    LlamaCppService start() {
+      final service = LlamaCppService()..initializeBackend();
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    final scaledYarn = _base.copyWith(
+      ropeScalingType: RopeScalingType.yarn,
+      ropeFrequencyScale: 0.5,
+      yarnExtFactor: 1,
+    );
+
+    test('checks the rounded float32 result before it becomes an int32', () {
+      final service = start();
+      final model = service.loadModel(plainModel, _base);
+      const largestSafe = 0x3FFFFFDF;
+      const largestDerived = 2147483520;
+      expect(_trainingContext(service, model), 1024);
+
+      for (final original in [0x3FFFFFFF, 0x40000000, 0xFFFFFFFF]) {
+        expect(
+          () => service.createContext(
+            model,
+            scaledYarn.copyWith(yarnOrigCtx: original),
+          ),
+          _rejectsTrainingContext('yarnOrigCtx'),
+          reason: 'original length 0x${original.toRadixString(16)}',
+        );
+        expect(_trainingContext(service, model), 1024);
+      }
+      service.createContext(
+        model,
+        scaledYarn.copyWith(yarnOrigCtx: largestSafe),
+      );
+      expect(_trainingContext(service, model), largestDerived);
+    });
+
+    test('checks the GGUF original length and trained scaling type', () {
+      final service = start();
+      final path = writeSyntheticLlamaGguf(
+        '${dir.path}/large-original.gguf',
+        uint32Metadata: const {
+          'llama.rope.scaling.original_context_length': 0x40000000,
+        },
+        stringMetadata: const {'llama.rope.scaling.type': 'yarn'},
+        float32Metadata: const {'llama.rope.scale_linear': 4},
+      ).path;
+      final model = service.loadModel(path, _base);
+      expect(
+        () => service.createContext(
+          model,
+          _base.copyWith(ropeFrequencyScale: 0.5),
+        ),
+        _rejectsTrainingContext('ropeFrequencyScale'),
+      );
+      expect(_trainingContext(service, model), 1024);
+      for (final scale in [null, 0.0, 0.25]) {
+        final context = service.createContext(
+          model,
+          _base.copyWith(ropeFrequencyScale: scale),
+        );
+        expect(_trainingContext(service, model), 1024);
+        service.freeContext(context);
+      }
+    });
+
+    test(
+      'falls back to the model training length and checks degenerate scales',
+      () {
+        final service = start();
+        final model = service.loadModel(plainModel, _base);
+        for (final scale in [
+          1e-8,
+          1e-39,
+          -0.5,
+          double.nan,
+          double.infinity,
+          2048.0,
+        ]) {
+          expect(
+            () => service.createContext(
+              model,
+              scaledYarn.copyWith(ropeFrequencyScale: scale),
+            ),
+            _rejectsTrainingContext('ropeFrequencyScale'),
+            reason: 'scale $scale',
+          );
+          expect(_trainingContext(service, model), 1024);
+        }
+        service.createContext(model, scaledYarn);
+        expect(_trainingContext(service, model), 2048);
+      },
+    );
+
+    test(
+      'an omitted original length stays anchored to the GGUF after a rewrite',
+      () {
+        final service = start();
+        final model = service.loadModel(plainModel, _base);
+        service.createContext(model, scaledYarn);
+        expect(_trainingContext(service, model), 2048);
+        service.createContext(
+          model,
+          scaledYarn.copyWith(ropeFrequencyScale: 0.25),
+        );
+        expect(_trainingContext(service, model), 4096);
+      },
+    );
+
+    // The worker isolate boundary keeps the message but not the argument name.
+    final workerRejection = throwsA(
+      isA<LlamaArgumentException>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('ModelParams.ropeFrequencyScale'),
+          contains('2147483647'),
+        ),
+      ),
+    );
+
+    Future<void> speculate(
+      LlamaEngine engine,
+      SpeculativeDecodingConfig config,
+    ) => engine
+        .generate(
+          'abababab',
+          params: GenerationParams(
+            maxTokens: 4,
+            speculativeDecodingConfig: config,
+          ),
+        )
+        .drain<void>();
+
+    test(
+      'a speculative draft resolves its own training context defaults',
+      () async {
+        final engine = LlamaEngine(LlamaBackend());
+        addTearDown(engine.dispose);
+        await engine.loadModel(plainModel, modelParams: scaledYarn);
+        for (final original in [0x3FFFFFFF, 0x40000000, 0xFFFFFFFF]) {
+          final draft = writeSyntheticLlamaGguf(
+            '${dir.path}/draft-$original.gguf',
+            uint32Metadata: {
+              'llama.rope.scaling.original_context_length': original,
+            },
+          );
+          await expectLater(
+            speculate(
+              engine,
+              SpeculativeDecodingConfig.draftSimple(
+                draftModel: ModelSource.path(draft.path),
+                draftTokenMax: 2,
+              ),
+            ),
+            workerRejection,
+            reason: 'original length 0x${original.toRadixString(16)}',
+          );
+        }
+      },
+    );
+
+    test('bundled MTP rechecks the rewritten target model', () async {
+      final engine = LlamaEngine(LlamaBackend());
+      addTearDown(engine.dispose);
+      final path = writeSyntheticLlamaGguf(
+        '${dir.path}/mtp-zero-original.gguf',
+        uint32Metadata: const {'llama.rope.scaling.original_context_length': 0},
+      ).path;
+      // The target context fits 1024 / 1e-5 tokens; a second rewrite does not.
+      await engine.loadModel(
+        path,
+        modelParams: scaledYarn.copyWith(
+          ropeFrequencyScale: 1e-5,
+          loadMtp: true,
+        ),
+      );
+      await expectLater(
+        speculate(engine, const SpeculativeDecodingConfig.mtp()),
+        workerRejection,
+      );
+    });
+
+    test(
+      'a zero original-length key falls back to the current training length',
+      () {
+        final service = start();
+        final path = writeSyntheticLlamaGguf(
+          '${dir.path}/zero-original.gguf',
+          uint32Metadata: const {
+            'llama.rope.scaling.original_context_length': 0,
+          },
+        ).path;
+        final model = service.loadModel(path, _base);
+        service.createContext(model, scaledYarn);
+        expect(_trainingContext(service, model), 2048);
+        expect(
+          () => service.createContext(
+            model,
+            scaledYarn.copyWith(ropeFrequencyScale: 0.0000007),
+          ),
+          _rejectsTrainingContext('ropeFrequencyScale'),
+        );
+        expect(_trainingContext(service, model), 2048);
+      },
+    );
+  });
 
   // If a runtime bump honors this factor, revisit the Dart validation rule.
   test(

@@ -535,7 +535,9 @@ class ModelParams {
   ///
   /// A YaRN context with a different frequency scale can change the loaded
   /// model's training context size to its original YaRN size divided by the
-  /// new scale. Speculative draft contexts inherit these context settings.
+  /// new scale. The derived training length must be in 1..2147483647 after
+  /// llama.cpp's float32 calculation. Speculative draft contexts inherit
+  /// these context settings.
   /// Architectures with their own RoPE implementation, such as DeepSeek V4,
   /// may skip some overrides.
   final RopeScalingType? ropeScalingType;
@@ -562,7 +564,8 @@ class ModelParams {
 
   /// Original context length used for YaRN on native llama.cpp. Requires
   /// positive [yarnExtFactor] because it is used only during extrapolation.
-  /// Null uses the model's original YaRN or training context length.
+  /// Must be in 1..2147483647. Null uses the model's original YaRN or
+  /// training context length.
   final int? yarnOrigCtx;
 
   /// Embedding pooling override for native llama.cpp. Null uses model
@@ -985,8 +988,24 @@ class ModelParams {
       }
     }
     final original = yarnOrigCtx;
-    if (original != null && (original < 1 || original > 0xFFFFFFFF)) {
-      throw _invalid('yarnOrigCtx', original, 'must be in 1..0xFFFFFFFF');
+    if (original != null &&
+        (original < 1 || original > maxLlamaTrainingContextLength)) {
+      throw _invalid(
+        'yarnOrigCtx',
+        original,
+        'must be in 1..$maxLlamaTrainingContextLength',
+      );
+    }
+    final frequencyScale = ropeFrequencyScale;
+    if (ropeScalingType == RopeScalingType.yarn &&
+        original != null &&
+        frequencyScale != null) {
+      validateYarnTrainingContextLength(
+        originalLength: original,
+        frequencyScale: frequencyScale,
+        field: 'yarnOrigCtx',
+        value: original,
+      );
     }
     final extFactor = yarnExtFactor;
     if (yarnAttnFactor != null && extFactor != 0) {

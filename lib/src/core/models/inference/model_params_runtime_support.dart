@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../engine/engine_observer.dart';
 import '../../exceptions.dart';
 import '../config/flash_attention.dart';
@@ -208,3 +210,35 @@ List<String> _gpuDeviceFields(ModelParams params) => [
   if (params.gpuDevices != null) 'gpuDevices',
   if (params.tensorSplit != null) 'tensorSplit',
 ];
+
+/// The signed limit exposed by llama.cpp's training context accessor.
+const int maxLlamaTrainingContextLength = 0x7FFFFFFF;
+
+/// Validates a new training context length before llama.cpp stores it.
+void validateYarnTrainingContextLength({
+  required int originalLength,
+  required double frequencyScale,
+  required String field,
+  required num? value,
+}) {
+  // C++ converts the original length to float32, divides in float32, then
+  // truncates to an integer. The float32 value immediately above the signed
+  // limit is 2^31, so even a quotient just below the limit can round to it.
+  final native = Float32List(2)
+    ..[0] = originalLength.toDouble()
+    ..[1] = frequencyScale;
+  if (native[1] == 0) return; // A zero override selects the trained scale.
+  native[0] = native[0] / native[1];
+  final length = native[0];
+  if (!length.isFinite ||
+      length < 1 ||
+      length > maxLlamaTrainingContextLength) {
+    throw LlamaArgumentException(
+      'ModelParams.$field would derive a YaRN training context of $length '
+      'tokens from $originalLength / ${native[1]}. The length must fit '
+      'in 1..$maxLlamaTrainingContextLength.',
+      name: field,
+      invalidValue: value,
+    );
+  }
+}
