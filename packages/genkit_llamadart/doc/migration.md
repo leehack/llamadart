@@ -1,5 +1,12 @@
 # Migration guide
 
+## Using llamadart 0.27
+
+The adapter in this repository supports llamadart 0.27.x. Upgrade any installed
+Apple runtime companions to 0.27.x alongside core. See
+[llamadart's migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md)
+for the Apple companion and diffusion language model changes.
+
 ## Using llamadart 0.26
 
 The adapter in this checkout supports llamadart 0.26.x. Upgrade any installed
