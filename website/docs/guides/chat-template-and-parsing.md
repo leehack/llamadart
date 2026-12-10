@@ -119,11 +119,16 @@ Gemma 4 thought-channel output is parsed incrementally during streaming, so
 `chunk.thinking` carries reasoning text while `chunk.text` remains reserved
 for final answer content.
 
-With thinking off, DeepSeek V3.1, Qwen3, QwQ and Qwen3.5 templates close the
+With thinking off, DeepSeek V3.1, Qwen3, QwQ, Qwen3.5 and Qwen4 templates close the
 thought in the prompt, and the reply is parsed as content, as in llama-server:
 a `<think>` block the model still writes stays in `chunk.text` and the
 message content. The Qwen3-Coder template has no thinking, so its replies are
 parsed as content in the same way.
+
+Qwen4's template writes `Reasoning effort is set to <effort>.` in a system
+turn. With thinking on, set `chatTemplateKwargs: {'reasoning_effort': 'low'}`
+or use `high` (the default) or `xhigh`. Use `enableThinking: false` to turn
+thinking off. The template rejects `reasoning_effort: off` with thinking enabled.
 
 Templates such as StepFun3.5-Flash, DeepSeek R1 distills, MiniMax M2 and
 Nemotron Nano v2 open the thought even with thinking off. llamadart closes it
@@ -162,10 +167,11 @@ reply that did not open it, ends a thought at a `</think>` before any
 Tencent Hunyuan V3 templates are also detected directly, including their
 namespaced reasoning tags and parallel `<tool_call:opensource>` envelopes.
 
-When a DeepSeek V3.1, Qwen3.5, QwQ or other Hermes-style template opens a
+When DeepSeek V3.1, Qwen3.5, Qwen4 or a Hermes-style template such as QwQ opens a
 thought in the prompt, the reasoning is the text before the first `</think>`
 as the model wrote it, escapes and repeated `<think>` included, and the rest is
-content, as in llama-server. A Qwen3.5 `<tool_call>` also ends the thought.
+content, as in llama-server. A `<tool_call>` also ends the thought in Qwen3.5
+and Qwen4.
 A Cohere2 MoE thought ends at `<|END_THINKING|>`, or at a `<|START_TEXT|>` or
 `<|START_ACTION|>` that comes first, and thinking tags inside a text or action
 are text.

@@ -203,7 +203,7 @@ description: >-
   grammar. Template capability reports describe history rendering and do not
   silently override that explicit request; the flag cannot add a protocol the
   format or backend does not implement.
-- Qwen3-Coder XML replies (Qwen3-Coder, Qwen3.5, StepFun3.5-Flash, Nemotron 3
+- Qwen3-Coder XML replies (Qwen3-Coder, Qwen3.5, Qwen4, StepFun3.5-Flash, Nemotron 3
   Nano, LFM3) parse as in llama-server: content ends at the first `<tool_call>`,
   only the first call counts without `parallelToolCalls`, and an invalid call
   or text after the calls is dropped, not returned as content. A call needs a
@@ -214,6 +214,10 @@ description: >-
   `ToolChoice.required`, leave room in `maxTokens`, and the Qwen3-Coder
   template's first call may leave out `<tool_call>` and start at
   `<function=name>`. With `ToolChoice.auto` that tag is text.
+- Qwen4 replays results in `<|im_start|>tool` turns. With thinking enabled,
+  set `chatTemplateKwargs: {'reasoning_effort': 'low'}` for low effort, or
+  use `high` (the default) or `xhigh`. Use `enableThinking: false` to turn
+  thinking off. The template rejects `reasoning_effort: off` with thinking enabled.
 - LFM3 replays ordinary tool results inside `<tool_response>`. Its template
   takes deferred tools: `ToolDefinition(deferLoading: true)` stays out of the
   prompt until a result names it in `LlamaToolResultContent.toolReferences`
