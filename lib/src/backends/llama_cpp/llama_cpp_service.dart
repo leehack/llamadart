@@ -779,6 +779,9 @@ class LlamaCppService {
   final Map<int, Pointer<mtmd_context>> _mtmdContexts = {};
   final Map<int, bool> _modelToMtmdUseGpu = {};
 
+  /// `llama_model_params.devices` addresses of the loads that listed devices.
+  final Map<int, List<int>> _modelListedDevices = {};
+
   final Map<int, _DecisionHead> _decisionHeads = <int, _DecisionHead>{};
 
   int _getHandle() => _nextHandle++;
@@ -2295,6 +2298,10 @@ class LlamaCppService {
         ? GpuBackend.auto
         : modelParams.preferredBackend;
 
+    final listedDevices = preferredDevices == null
+        ? null
+        : _deviceAddresses(preferredDevices);
+
     Pointer<llama_model> modelPtr = nullptr;
     final modelPathPtr = modelPath?.toNativeUtf8(
       allocator: _modelLoadAllocator,
@@ -2384,6 +2391,9 @@ class LlamaCppService {
     _modelLoadParams[handle] = modelParams;
     if (placement != null) {
       _modelPlacements[handle] = placement;
+    }
+    if (listedDevices != null) {
+      _modelListedDevices[handle] = listedDevices;
     }
     if (fitReport != null) {
       _modelGpuMemoryFitReports[handle] = fitReport;
@@ -4898,6 +4908,10 @@ class LlamaCppService {
     );
   }
 
+  static List<int> _deviceAddresses(Pointer<ggml_backend_dev_t> devices) => [
+    for (var i = 0; devices[i] != nullptr; i++) devices[i].address,
+  ];
+
   Pointer<ggml_backend_dev_t>? _createPreferredDeviceList(GpuBackend backend) {
     final devices = _resolvePreferredDevices(backend);
     if (devices == null || (devices.isEmpty && backend != GpuBackend.cpu)) {
@@ -5010,6 +5024,7 @@ class LlamaCppService {
     _modelsOnNoGpu.remove(modelHandle);
     _modelLoadParams.remove(modelHandle);
     _modelPlacements.remove(modelHandle);
+    _modelListedDevices.remove(modelHandle);
     _modelLoadAdjustments.remove(modelHandle);
     _modelGpuMemoryFitReports.remove(modelHandle);
     _modelFittedContextSizes.remove(modelHandle);
@@ -10908,6 +10923,7 @@ class LlamaCppService {
     _modelsOnNoGpu.clear();
     _modelLoadParams.clear();
     _modelPlacements.clear();
+    _modelListedDevices.clear();
     _modelLoadAdjustments.clear();
     _modelGpuMemoryFitReports.clear();
     _modelFittedContextSizes.clear();
@@ -10977,6 +10993,12 @@ class LlamaCppService {
       } else {
         ctxParams.device = device;
       }
+    } else if (ctxParams.use_gpu) {
+      final listed = _modelListedDevices[modelHandle];
+      final device = listed == null
+          ? null
+          : listedProjectorDevice(_registeredDevices(), listed)?.device;
+      if (device != null) ctxParams.device = device;
     }
     ctxParams.cb_eval = _ttsEvalCallback();
     // ModelParams thread counts never reached mtmd, which defaults to 4.

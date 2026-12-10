@@ -61,7 +61,9 @@ cache directories, disabled resume, and custom retry counts.
 
 Projector offload follows effective model-load configuration. If model loading
 is CPU-only (`preferredBackend: GpuBackend.cpu` or `gpuLayers: 0`), projector
-initialization also runs CPU-only. With Web bridge assets v0.1.102+, a
+initialization also runs CPU-only. A native llama.cpp projector uses the
+model's GPU backend, even when the process also registered another one, such
+as OpenCL beside Vulkan. With Web bridge assets v0.1.102+, a
 projector load that overflows the worker stack throws
 `LlamaUnsupportedException`. This was observed on iOS 18.3.2 WebKit. Use a
 compatible browser or a native build for media input.

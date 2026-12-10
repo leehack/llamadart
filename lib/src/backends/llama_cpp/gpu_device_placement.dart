@@ -156,6 +156,29 @@ GgmlDeviceEntry? auxiliaryPlacementDevice(
   return mainGpu >= 0 && mainGpu < gpus.length ? gpus[mainGpu] : gpus.first;
 }
 
+/// The device to name for the mtmd projector of a model whose load listed the
+/// [listed] device addresses, or `null` to leave mtmd its own choice.
+///
+/// mtmd takes the first GPU of [registered], else its first integrated GPU,
+/// whatever backend the model is on. ggml-opencl segfaults when mtmd is the
+/// first to use it (llamadart-native#313), and an Adreno lists OpenCL as a GPU
+/// and Vulkan as an integrated one. A [listed] set with neither keeps mtmd's
+/// choice.
+GgmlDeviceEntry? listedProjectorDevice(
+  List<GgmlDeviceEntry> registered,
+  List<int> listed,
+) {
+  GgmlDeviceEntry? mtmdChoice(Iterable<GgmlDeviceEntry> devices) =>
+      devices.where((device) => device.type == _typeGpu).firstOrNull ??
+      devices.where((device) => device.type == _typeIgpu).firstOrNull;
+  final own = mtmdChoice(registered);
+  if (own == null || listed.contains(own.device?.address)) return null;
+  return mtmdChoice([
+    for (final address in listed)
+      ...registered.where((device) => device.device?.address == address),
+  ]);
+}
+
 /// The largest proportion sum [allocateTensorSplit] passes on unscaled.
 ///
 /// Tensor split mode computes `rows * runningSum` in float32, and rows stay
