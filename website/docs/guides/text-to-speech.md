@@ -45,12 +45,15 @@ takes, and a request that asks for anything else throws before synthesis.
 | VoxCPM2 | `VoxCpm2TtsAdapter` | 48 kHz | No (the text's language) | None; a text prefix designs the voice | Only with the speaker encoder | Flow noise seeded by `seed`; request settings are validated, unused |
 
 LFM3-Audio and Soprano need native llama.cpp from llamadart-native v0.8.0, the
-release that added the model-type opt-in (`llama_dart_tts_init_ext`);
-Chatterbox and Pocket TTS need v0.9.0; Kokoro and VoxCPM2 need v1.1.1-2. An older runtime, such as an older
-Apple companion lock, keeps Qwen3-TTS working: `load` asks it which models it
-drives and throws `LlamaUnsupportedException` naming the required release
-before loading any file, and `capabilities` on an attached engine reports the
-same in `unsupportedReason`. Web drives Qwen3-TTS only.
+release that added the model-type opt-in (`llama_dart_tts_init_ext`).
+Chatterbox and Pocket TTS need v0.9.0, and Kokoro and VoxCPM2 need v1.1.1-2.
+Qwen3-TTS can still run with an older custom llama.cpp runtime that supports
+it. For a model the runtime cannot drive, `load` throws
+`LlamaUnsupportedException` naming the required release before loading any
+file. On an attached engine, `capabilities` reports the same reason in
+`unsupportedReason`. Flutter iOS and macOS builds require the matching
+`llamadart_llama_cpp_flutter` pin unless the core build hook explicitly accepts
+an earlier tag. Web drives Qwen3-TTS only.
 
 On Android, llama.cpp refuses GPU loads when the runtime registers a
 Qualcomm or Imagination (PowerVR) proprietary Vulkan device, unless an
