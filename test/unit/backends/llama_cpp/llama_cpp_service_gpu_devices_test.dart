@@ -80,6 +80,7 @@ void main() {
 
   void start({
     bool? isAndroid,
+    bool registryUnavailable = false,
     List<GgmlDeviceEntry> Function()? registeredDevices,
     VulkanDeviceProbe probe = const VulkanDeviceProbe.unavailable('test'),
     bool Function(GgmlDeviceEntry device)? splitBufferTypeProbe,
@@ -92,6 +93,7 @@ void main() {
     );
     service = LlamaCppService(
       isAndroid: isAndroid,
+      isWindows: registryUnavailable ? true : null,
       isMacosX64: false,
       objectCalls: LlamaCppObjectCalls.tracked(
         recorder.api,
@@ -104,7 +106,24 @@ void main() {
       backendDevices: backendDevices,
       deviceTypes: deviceTypes,
       modelLoadAllocator: allocator,
-    )..initializeBackend();
+    );
+    if (registryUnavailable) {
+      // Windows prefers the bound fallbacks, so the fixture can hide the
+      // host's real devices without replacing the service's registry reader.
+      _setPrivate(
+        service,
+        '_ggmlFallbackLookupSearchKey',
+        'windows-code-assets',
+      );
+      _setPrivate(service, '_ggmlBackendRegCountFallback', () => 1);
+      _setPrivate(service, '_ggmlBackendDevCountFallback', () => 0);
+      _invokePrivate<int>(service, '_ggmlRegistryFallbackOr', [
+        0,
+        () => throw ArgumentError('missing registry symbol'),
+        () => null,
+      ]);
+    }
+    service.initializeBackend();
   }
 
   Matcher refused(Object message) => throwsA(
@@ -1011,6 +1030,12 @@ void main() {
     );
     final htp = _fake('HTP0', 'HTP', 0x3000);
     final openCl = _fake('GPUOpenCL', 'OpenCL', 0x2000);
+    final openClAccelerator = GgmlDeviceEntry(
+      name: 'OpenCL accelerator',
+      registry: 'OpenCL',
+      type: blas.type,
+      device: blas.device,
+    );
     final vulkan = GgmlDeviceEntry(
       name: 'Vulkan0',
       registry: 'Vulkan',
@@ -1039,6 +1064,7 @@ void main() {
       recorder.modelLoad = (path, params) {
         params.devices = nullptr;
         params.n_gpu_layers = 0;
+        params.main_gpu = -1;
         return recorder.real.modelLoadFromFile(path, params);
       };
     }
@@ -1108,6 +1134,21 @@ void main() {
       expect(headDevice(handle), openCl.device);
     });
 
+    test('an unlisted load preserves projector GPU use when the registry '
+        'cannot be read', () {
+      start(isAndroid: false, registryUnavailable: true);
+      recorder.modelLoad = (path, params) {
+        params.n_gpu_layers = 0;
+        return recorder.real.modelLoadFromFile(path, params);
+      };
+      final handle = service.loadModel(model, const ModelParams());
+
+      expect(recorder.loadDevices.single, isNull);
+      expect(recorder.loadGpuLayers.single, ModelParams.maxGpuLayers);
+      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).device, nullptr);
+    });
+
     for (final devices in [
       [cpu],
       [cpu, htp],
@@ -1171,13 +1212,7 @@ void main() {
     );
 
     test('a placed model selecting an accelerator does not use a GPU head', () {
-      final accelerator = GgmlDeviceEntry(
-        name: 'OpenCL accelerator',
-        registry: 'OpenCL',
-        type: blas.type,
-        device: blas.device,
-      );
-      startWith([cpu, accelerator, openCl]);
+      startWith([cpu, openClAccelerator, openCl]);
       final handle = service.loadModel(
         model,
         const ModelParams(
@@ -1188,6 +1223,27 @@ void main() {
       );
       expect(headDevice(handle), isNull);
       expectCpuAuxiliaries(handle);
+    });
+
+    test('single-device split selects the listed GPU after an accelerator', () {
+      startWith([cpu, openClAccelerator, openCl]);
+      final handle = service.loadModel(
+        model,
+        const ModelParams(
+          preferredBackend: GpuBackend.opencl,
+          gpuDevices: [0, 1],
+          splitMode: ModelSplitMode.none,
+          mainGpu: 1,
+        ),
+      );
+
+      expect(recorder.loadDevices.single, [
+        openClAccelerator.device!.address,
+        openCl.device!.address,
+      ]);
+      expect(projector(handle).use_gpu, isTrue);
+      expect(projector(handle).device, openCl.device);
+      expect(headDevice(handle), openCl.device);
     });
   });
 
