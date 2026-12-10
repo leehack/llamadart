@@ -65,8 +65,8 @@ projector also runs on the CPU. Native llama.cpp projectors and decision heads
 also use the CPU when the model selects no GPU device, including
 `splitMode: ModelSplitMode.none` with a negative `mainGpu`, a host without a
 GPU, or an accelerator-only backend such as `GpuBackend.blas`. A native
-projector uses the model's GPU backend when the process registers another one,
-such as OpenCL beside Vulkan. With Web bridge assets v0.1.102+, a
+projector uses the model's GPU backend even when the process registers another
+one, such as OpenCL beside Vulkan. With Web bridge assets v0.1.102+, a
 projector load that overflows the worker stack throws
 `LlamaUnsupportedException`. This was observed on iOS 18.3.2 WebKit. Use a
 compatible browser or a native build for media input.
