@@ -2383,7 +2383,7 @@ for event,attempt in itertools.product(('push','pull_request','workflow_dispatch
                 (step) => step['name'] == 'Pub Publish Dry Run',
               )
               as Map;
-      expect(archive['run'], 'python3 tool/release/check_core_archive.py');
+      expect(archive['run'], 'dart tool/release/check_core_archive.dart');
       expect(archive.containsKey('if'), isFalse);
       expect(archive.containsKey('continue-on-error'), isFalse);
     },

@@ -503,11 +503,8 @@ const Map<String, Exemption> suiteExemptions = {
   ),
   'test/unit/tooling/core_archive_test.dart': (
     reason:
-        'Runs the archive gate against temp roots and mocked pub runs; the validation manifest and pin tool it reaches are not read for Markdown.',
-    evidence: {
-      ..._pinTableFiles,
-      'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
-    },
+        'Runs the archive gate against temp roots and stubbed pub commands; the pin tool is not read for Markdown.',
+    evidence: _pinTableFiles,
     gate: null,
   ),
   'test/unit/tooling/genkit_package_score_test.dart': (

@@ -160,7 +160,7 @@ TOOLS_ALL_HOST_VM = {
     'tool/native/fixtures/litert_lm_schema2_owner_release.json',
     'tool/native/fixtures/litert_lm_v018_samplers_Package.swift',
     'tool/native/fixtures/litert_lm_v019_apple_inventory_projection.json',
-    'tool/release/check_core_archive.py',
+    'tool/release/check_core_archive.dart',
     'tool/release/companion_package_contents.dart',
     'tool/release/companion_pub_preflight.dart',
     'tool/release/pr_changelog.dart',
