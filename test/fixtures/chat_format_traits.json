@@ -806,6 +806,22 @@
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
+    },
+    "gigachatV3": {
+      "toolCallOpening": "GigachatV3Handler",
+      "keepsThoughtTagsAsContent": true,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": false,
+      "handlerOwnsPartialToolContent": false,
+      "retainsTextAroundToolCalls": true,
+      "endsThoughtAtToolCallOpening": false,
+      "hasRepeatedContentChannels": false,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
     }
   },
   "incompleteToolCalls": {
@@ -1398,6 +1414,18 @@
       "text <tool_call>": "calls=0"
     },
     "llmJpHarmony": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "gigachatV3": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -2010,6 +2038,18 @@
       "<tool_call:opensource>": "calls=0",
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
+    },
+    "gigachatV3": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
     }
   },
   "routing": {
@@ -2502,6 +2542,16 @@
       "responseSchema": "inkling lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.inkling. Use a supported JSON-envelope format or the legacy ToolParam API."
+    },
+    "gigachatV3": {
+      "noTools": "gigachatV3 lazy=false grammar=false",
+      "noToolsNone": "gigachatV3 lazy=false grammar=false",
+      "auto": "gigachatV3 lazy=true grammar=true",
+      "required": "gigachatV3 lazy=false grammar=true",
+      "none": "gigachatV3 lazy=false grammar=false",
+      "responseSchema": "gigachatV3 lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.gigachatV3. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "chatml": {
       "noTools": "contentOnly lazy=false grammar=false",

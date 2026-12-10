@@ -166,5 +166,9 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
     format: ChatFormat.inkling,
     source: '<|message_user|><|content_image|>',
   ),
+  'gigachatV3': (
+    format: ChatFormat.gigachatV3,
+    source: '<|role_sep|><|message_sep|>',
+  ),
   'chatml': (format: ChatFormat.contentOnly, source: '<|im_start|>'),
 };

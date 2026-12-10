@@ -169,6 +169,9 @@ enum ChatFormat {
   /// LLM-jp Harmony v1 — GPT-OSS frames with a space after every special
   /// token and `<|end|>`-separated parallel tool calls (LLM-jp-4.1).
   llmJpHarmony,
+
+  /// GigaChat V3 with role separators and single JSON function calls.
+  gigachatV3,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

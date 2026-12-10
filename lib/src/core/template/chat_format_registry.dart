@@ -17,6 +17,7 @@ import 'handlers/functionary_v32_handler.dart';
 import 'handlers/gemma4_handler.dart';
 import 'handlers/gemma_handler.dart';
 import 'handlers/generic_handler.dart';
+import 'handlers/gigachat_v3_handler.dart';
 import 'handlers/glm45_handler.dart';
 import 'handlers/gpt_oss_handler.dart';
 import 'handlers/granite_handler.dart';
@@ -808,6 +809,19 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       handlerOwnsPartialToolContent: true,
       retainsTextAroundToolCalls: true,
       hasRepeatedContentChannels: true,
+    ),
+  ),
+  ChatFormatRegistration(
+    ChatFormat.gigachatV3,
+    GigachatV3Handler.new,
+    detect: (s) =>
+        _hasAll(s, const ['<|role_sep|>', '<|message_sep|>']) &&
+        !s.contains('<|function_call|>'),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      keepsThoughtTagsAsContent: true,
+      toolCallOpening: GigachatV3Handler.toolCallOpening,
+      retainsTextAroundToolCalls: true,
     ),
   ),
   ChatFormatRegistration(

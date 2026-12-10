@@ -6,6 +6,9 @@ const Map<ChatFormat, String> _sampleOutputsByFormat = <ChatFormat, String>{
       '<｜tool▁call▁begin｜>function<｜tool▁sep｜>get_weather\n'
       '```json\n{"location":"Seoul"}\n```<｜tool▁call▁end｜>'
       '<｜tool▁calls▁end｜>',
+  ChatFormat.gigachatV3:
+      '<|message_sep|>\n\nfunction call<|role_sep|>\n'
+      '{"name":"get_weather","arguments":{"location":"Seoul"}}',
   ChatFormat.firefunctionV2:
       ' functools[{"name":"get_weather","arguments":{"location":"Seoul"}}]',
   ChatFormat.functionaryV32: '>>>get_weather\n{"location":"Seoul"}',

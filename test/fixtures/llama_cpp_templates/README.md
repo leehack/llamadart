@@ -23,6 +23,9 @@ that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/integration/core/engine/xml_parallel_tool_calls_upstream_test.dart` read live
 here, so those tests run on a clean checkout with no network.
 
+`GigaChat3-10B-A1.8B.jinja` is copied verbatim from llama.cpp v1.1.1
+(`1579b025`) and read by `gigachat_v3_handler_test.dart`.
+
 `swiss-ai-Apertus-v1.5.jinja` is copied verbatim from llama.cpp v1.1.1
 (`1579b02545274244eb159d204218d8dfab37baf0`). Its prompt, parser, and grammar
 fixtures are documented in [Apertus v1.5 upstream evidence](../apertus15_upstream.md).

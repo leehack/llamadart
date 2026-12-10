@@ -789,6 +789,12 @@ Inkling and throws `LlamaUnsupportedException`.
   forced-open thought), a reply that uses up `maxTokens` first ends with `length` and no
   call, as in llama-server.
 
+### GigaChat V3
+
+Use legacy `ToolParam` definitions with GigaChat V3. A reply can contain
+one JSON tool call after optional text, including when
+`parallelToolCalls` is enabled.
+
 ### Apertus v1.5
 
 Apertus v1.5 uses arrays of single-key JSON objects, where the key is the tool

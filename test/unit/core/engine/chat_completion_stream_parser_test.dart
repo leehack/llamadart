@@ -3700,6 +3700,31 @@ void main() {
         );
       });
 
+      test('GigaChat V3 streams text and holds its single call', () async {
+        const call =
+            '<|message_sep|>\n\nfunction call<|role_sep|>\n'
+            '{"name":"weather","arguments":{"city":"Paris"}}';
+        const answer = 'Let me check. <think>Literal text.</think>';
+        for (final output in [
+          answer,
+          call,
+          '$answer$call',
+          '$answer${call.substring(0, call.length - 1)}',
+        ]) {
+          await _expectStreamMatchesParse(
+            ChatFormat.gigachatV3,
+            output,
+            everySplit: true,
+          );
+        }
+        await _expectStreamMatchesParse(
+          ChatFormat.gigachatV3,
+          '$answer$call',
+          tools: false,
+          everySplit: true,
+        );
+      });
+
       test('without tools, text streams as each token arrives', () async {
         await _expectStreamedAfterEachToken(
           ChatFormat.deepseekR1,
