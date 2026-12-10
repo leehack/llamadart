@@ -220,7 +220,7 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
 
 /// `leehack/stable-diffusion-native` release tag downloaded for the opt-in
 /// stable-diffusion.cpp runtime.
-const stableDiffusionReleaseTag = 'v0.4.0-4';
+const stableDiffusionReleaseTag = 'v0.4.0-5';
 
 /// First Apple companion release containing [stableDiffusionReleaseTag], when known.
 const String? stableDiffusionAppleCompanionVersion = null;
@@ -234,13 +234,13 @@ const stableDiffusionCompatibleAppleCompanionTags = <String, String>{};
 
 /// Checksums of the exact published XCFrameworks accepted by the SD hook.
 const stableDiffusionAppleCompanionChecksums = <String, String>{
-  'v0.4.0-4':
-      '47af58f6552ce033d9233069d97546e9243641aeae3f98131bd578a4d0869723',
+  'v0.4.0-5':
+      'daaa7cc0e2108701ee77ae8d954141975cda5eca73a1aa35f8935d4f91b1cdb1',
 };
 
 /// stable_diffusion cache directory version derived from
 /// [stableDiffusionReleaseTag].
-const stableDiffusionVersion = '0.4.0-4';
+const stableDiffusionVersion = '0.4.0-5';
 
 /// A published stable-diffusion-native runtime archive and its required libraries.
 class StableDiffusionBundleSpec {
@@ -273,57 +273,57 @@ class StableDiffusionBundleSpec {
 const stableDiffusionBundleSpecs = <StableDiffusionBundleSpec>[
   StableDiffusionBundleSpec(
     'android-arm64',
-    sha256: 'c947b7ec82b848e958ff5e3cad41c6115e012f31e9cbb9622740c7aaf1364a2f',
+    sha256: '60939fe65c952037f5b4fb53a4619cf19a6c38ea713fde72379226f254a0e309',
     requiredLibraries: {'libstable-diffusion.so'},
   ),
   StableDiffusionBundleSpec(
     'ios-arm64',
-    sha256: 'c1680217a233240ecae74dcb20e85fe46d6d6281fbad54ccd0a651fbf664846d',
+    sha256: 'afab1f99ed1dc7afa58b0a16a5bf1e37205a14ae3c1d464497deec2e1062ed6a',
     requiredLibraries: {'libstable-diffusion.dylib'},
   ),
   StableDiffusionBundleSpec(
     'ios-arm64-sim',
-    sha256: '09242b29966a931613dc7f73dcca44f2d27ca8b3d96c57bf92985ffbd5171daa',
+    sha256: '1c86aaaeeff3996ee8b1236f12567e1b247fd452a5442be5543aad4bd4211b4c',
     requiredLibraries: {'libstable-diffusion.dylib'},
   ),
   StableDiffusionBundleSpec(
     'ios-x64-sim',
-    sha256: 'f6260ee5cd2d97aa1be62fb9757bc86027536b1951bf1e5ca5fd470d7051816d',
+    sha256: '1c34f4ef931424d7164b893ae7bba80e29018751a677a102410716c657232c89',
     requiredLibraries: {'libstable-diffusion.dylib'},
   ),
   StableDiffusionBundleSpec(
     'macos-arm64',
-    sha256: '87990016a444d3450bc62bfbe38d7940fcc69f455f64e9e128924462740b3519',
+    sha256: '4caa95a835f8458b2e969b953d3a1111cb2b5fb07c45511ce24a30ecc947bd7c',
     requiredLibraries: {'libstable-diffusion.dylib'},
   ),
   StableDiffusionBundleSpec(
     'macos-x64',
-    sha256: '55dab13e8f50a6905a7df7cd50552f516433f93e32403405da50aebdc48ffb08',
+    sha256: '95083c6c3bf05c9d824dfc500580a8c942f8466875b2843592d4dd6671a5b5e4',
     requiredLibraries: {'libstable-diffusion.dylib'},
   ),
   StableDiffusionBundleSpec(
     'linux-arm64',
-    sha256: 'ca9c8eabc458ea2138b93a7975fb082064b98b98067310e76e9afe21c475cfda',
+    sha256: '555630a4899105a7b5f4469fe669f5a2b4768ba7faa3d867fd733383678a7acd',
     requiredLibraries: {'libstable-diffusion.so'},
   ),
   StableDiffusionBundleSpec(
     'linux-arm64-vulkan',
-    sha256: '86337c784557089afbed3e6e9aad40b55b18ccb8cc34577ecafbb5f61ceb3641',
+    sha256: '45783a9684c14678868b126ace8f09597339d5afe454130d08293c487b04526b',
     requiredLibraries: {'libstable-diffusion.so'},
   ),
   StableDiffusionBundleSpec(
     'linux-x64',
-    sha256: '4b056c8ffe76d63569f9d669da4bb61b494da0bc3f825aa74114e0b79be9af19',
+    sha256: '331f37ec854105c29cbd8508fea17d5754a05de1ef25e47cf70959ebe2bd86d9',
     requiredLibraries: {'libstable-diffusion.so'},
   ),
   StableDiffusionBundleSpec(
     'linux-x64-vulkan',
-    sha256: '4e2fddc8859cbf364b02d8f0783cbba6f854025ac3741cc82e64c4dd02106006',
+    sha256: 'aae8e34a6165d355948053625c20afea7285e59bd80922015e3f10bf4b8f80f4',
     requiredLibraries: {'libstable-diffusion.so'},
   ),
   StableDiffusionBundleSpec(
     'windows-x64',
-    sha256: 'a7eae91701403477aba47e0a4ed31ea317617451495093469fd5a3389f632089',
+    sha256: '5b567b4416cfc020a9792536d4c759b6481a2fbc3723fb6d5cf853bc7fe04c99',
     requiredLibraries: {
       'msvcp140.dll',
       'msvcp140_codecvt_ids.dll',
@@ -334,7 +334,7 @@ const stableDiffusionBundleSpecs = <StableDiffusionBundleSpec>[
   ),
   StableDiffusionBundleSpec(
     'windows-x64-vulkan',
-    sha256: '7dcf01a9ce622f5bfd18e1e389968a8bdd0545de4b40bd8f98a04184c7628943',
+    sha256: '10c78495dcd40d0c50bb426cb36f3b2c5e15da082b951c42cec1d072638a924a',
     requiredLibraries: {
       'msvcp140.dll',
       'msvcp140_codecvt_ids.dll',

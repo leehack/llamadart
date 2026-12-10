@@ -52,7 +52,7 @@ description: >-
   `xcodebuild` show both. Use the companion with the core's `MAJOR.MINOR`. Adding it
   opts the app into the runtime (about 64 MB per Apple architecture).
 - Both prompts treat `<image:...>` as text. The engine escapes native image markers.
-- Upgrade core and the Apple companion together. The core requires the matching `v0.4.0-4` checksum.
+- Upgrade core and the Apple companion together. The core requires the matching `v0.4.0-5` checksum.
   This runtime ships precompiled Metal shaders for macOS 14+ and iOS 17+.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Android arm64 needs Armv8.2 dot-product and fp16 (CPU only). Metal runs on
