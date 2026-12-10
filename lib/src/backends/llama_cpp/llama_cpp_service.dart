@@ -2319,6 +2319,14 @@ class LlamaCppService {
             _registeredDevicesOverride == null &&
             _backendRegistrySymbolUnavailable,
       );
+      if (!hasSelectedGpuDevice &&
+          selectsNoGpuDevice(
+            splitMode: mparams.split_modeAsInt,
+            mainGpu: mparams.main_gpu,
+          )) {
+        // llama.cpp logs the requested count even when it clears the devices.
+        mparams.n_gpu_layers = 0;
+      }
       modelPtr = descriptor == null
           ? _loadOwnedModel(modelPathPtr!.cast(), mparams)
           : _calls.loadModelFromDescriptor(

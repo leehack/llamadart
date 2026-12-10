@@ -1094,6 +1094,29 @@ void main() {
       expect(headDevice(handle), isNull);
     }
 
+    test(
+      'native OpenCL offload count follows the split mode with mainGpu -1',
+      () {
+        startWith([cpu, openCl], isAndroid: true);
+        recorder.fail = (name) => name == _load;
+        for (final splitMode in [ModelSplitMode.none, ModelSplitMode.layer]) {
+          expect(
+            () => service.loadModel(
+              model,
+              ModelParams(
+                preferredBackend: GpuBackend.opencl,
+                gpuLayers: 31,
+                splitMode: splitMode,
+                mainGpu: -1,
+              ),
+            ),
+            throwsException,
+          );
+        }
+        expect(recorder.loadGpuLayers, [0, 31]);
+      },
+    );
+
     for (final (label, isAndroid, backend, hasVulkan) in [
       ('Android OpenCL only', true, GpuBackend.opencl, false),
       ('Android Mali Vulkan beside OpenCL', true, GpuBackend.opencl, true),
