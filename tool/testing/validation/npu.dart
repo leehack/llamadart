@@ -20,7 +20,8 @@ final class LocalNpuDeliveryRequired extends StateError {
     : super(
         tensorG6
             ? 'App-private NPU model staging requires the local $tensorG6NpuScenario scenario.'
-            : 'App-private NPU model staging requires local Android instrumentation. See doc/cross_platform_validation.md#npu-input-preparation.',
+            : 'App-private NPU model staging requires local Android instrumentation. '
+                  'See NPU input preparation in the cross-platform validation runbook.',
       );
 }
 
