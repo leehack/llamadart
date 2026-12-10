@@ -4330,6 +4330,8 @@ class WebGpuLlamaBackend
       } catch (error) {
         final unloaded = webGpuModelUnloadedError(error);
         if (unloaded != null) throw unloaded;
+        final workerUnsupported = webGpuMultimodalWorkerUnsupportedError(error);
+        if (workerUnsupported != null) throw workerUnsupported;
         final stagingError = webGpuModelStagingError(
           error,
           sourceUrls: [mmProjPath],

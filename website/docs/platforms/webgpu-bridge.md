@@ -627,11 +627,12 @@ staging capability flag, API-version-1 media embedding contract, and
 - A multimodal tokenizer or encoder error no longer retires the Web runtime, a
   rejected GGUF header no longer leaks a file handle, and incomplete WebKit
   model caches are repaired on prefetch.
-- On iOS 18.3.2, loading a multimodal projector in the bridge worker on a
-  CPU-loaded model can overflow the stack. The bridge reports the failure as
-  `MultimodalWorkerUnsupportedError`, which Dart surfaces as
-  `LlamaModelException`. The Dart error mapping and worker opt-out are tracked
-  in [#3072](https://github.com/leehack/llamadart/issues/3072).
+- Loading a multimodal projector for a CPU-loaded model can overflow the Web
+  worker stack, as seen on iOS 18.3.2 WebKit. Dart surfaces the bridge's
+  `MultimodalWorkerUnsupportedError` as `LlamaUnsupportedException`. Use a
+  compatible browser or a native build for media, or load the model without a
+  projector for text-only use. A Dart worker opt-out is tracked in
+  [#3072](https://github.com/leehack/llamadart/issues/3072).
 
 Provenance and the pinned manifest digest are in
 [`doc/webgpu_bridge.md`](https://github.com/leehack/llamadart/blob/main/doc/webgpu_bridge.md).

@@ -81,6 +81,31 @@ LlamaModelUnloadedException? webGpuModelUnloadedError(Object error) {
   return null;
 }
 
+/// Maps the bridge's typed projector stack overflow (assets v0.1.102+).
+LlamaUnsupportedException? webGpuMultimodalWorkerUnsupportedError(
+  Object error,
+) {
+  try {
+    final object = error as JSObject;
+    final name = object.getProperty<JSAny?>('name'.toJS);
+    final code = object.getProperty<JSAny?>('code'.toJS);
+    if (name.isA<JSString>() &&
+        (name as JSString).toDart == 'MultimodalWorkerUnsupportedError' &&
+        code.isA<JSString>() &&
+        (code as JSString).toDart == 'MULTIMODAL_WORKER_UNSUPPORTED') {
+      return LlamaUnsupportedException(
+        'Multimodal projector loading is unsupported in this Web worker. '
+        'The call stack overflowed on a CPU-loaded model '
+        '(observed on iOS 18.3.2 WebKit). Use a compatible browser or a native '
+        'build for media, or load without a projector for text-only use.',
+      );
+    }
+  } catch (_) {
+    // Dart errors and primitive JS rejections do not carry these fields.
+  }
+  return null;
+}
+
 /// Preserves direct core retirement when a capability preflight would mask it.
 void webGpuThrowIfModelUnloaded(LlamaWebGpuBridge bridge) {
   final bool unloaded;

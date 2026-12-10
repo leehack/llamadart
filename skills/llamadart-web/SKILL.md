@@ -116,6 +116,10 @@ Future<void> printBrowserSetupReport() async {
   context sizes, then on the other core (wasm32/wasm64) for memory-pressure
   failures. Safari with assets that lack the adaptive GPU probe is forced to
   CPU. Log `engine.getBackendName()` after load; do not assume GPU ran.
+- With bridge assets v0.1.102+, a CPU projector load that overflows the Web
+  worker stack throws `LlamaUnsupportedException`. This was seen on iOS 18.3.2
+  WebKit. Use a compatible browser or native build for media, or load without a
+  projector for text-only use.
 - Models, projectors, draft models, LoRA adapters and n-gram caches are URLs
   on the web, which the runtime fetches itself. Use
   `ModelSource.parse('https://...')` for a remote model or projector; a

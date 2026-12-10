@@ -322,8 +322,9 @@ physical playback, intelligibility or speaker-reference fidelity.
 - `v0.1.102+`: a projector load that overflows the bridge worker's stack on a
   CPU-loaded model rejects with `MultimodalWorkerUnsupportedError`
   (`MULTIMODAL_WORKER_UNSUPPORTED`). The bridge replaces the worker without
-  retrying the projector. Dart surfaces the load failure as
-  `LlamaModelException` ([#3072](https://github.com/leehack/llamadart/issues/3072)).
+  retrying the projector. Dart matches the error name and code and throws
+  `LlamaUnsupportedException`. Older assets without these fields still surface
+  the rejection as `LlamaModelException`.
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons

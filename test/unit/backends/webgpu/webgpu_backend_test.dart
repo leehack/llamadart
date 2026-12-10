@@ -8550,6 +8550,84 @@ void main() {
       });
     });
 
+    group('a worker projector stack overflow', () {
+      const name = 'MultimodalWorkerUnsupportedError';
+      const code = 'MULTIMODAL_WORKER_UNSUPPORTED';
+      const modelUrl = 'https://example.com/model.gguf';
+      const projectorUrl = 'https://example.com/mmproj.gguf';
+
+      void rejectProjectorWith(JSObject error) {
+        bridge.setProperty(
+          'loadMultimodalProjector'.toJS,
+          ((String path) => _rejectPromise(error)).toJS,
+        );
+      }
+
+      test('reports unsupported through LlamaEngine', () async {
+        rejectProjectorWith(
+          _jsError('Bridge advice: disableWorker: true.')
+            ..['name'] = name.toJS
+            ..['code'] = code.toJS,
+        );
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl(
+          modelUrl,
+          modelParams: const ModelParams(gpuLayers: 0),
+        );
+
+        await expectLater(
+          engine.loadMultimodalProjectorSource(ModelSource.parse(projectorUrl)),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('Multimodal projector loading'),
+                contains('Web worker'),
+                contains('call stack overflowed'),
+                contains('iOS 18.3.2 WebKit'),
+                contains('compatible browser'),
+                isNot(contains('disableWorker')),
+              ),
+            ),
+          ),
+        );
+        expect(engine.hasMultimodalProjector, isFalse);
+      });
+
+      const legacyMessage =
+          'CPU multimodal projector setup failed '
+          '(Maximum call stack size exceeded). '
+          'Reload model and retry with a smaller image.';
+      for (final (label, message, errorName, errorCode) in [
+        ('an older untyped bridge', legacyMessage, 'Error', null),
+        ('only the code matches', name, 'Error', code),
+        ('only the name matches', code, name, 'OTHER'),
+      ]) {
+        test('preserves LlamaModelException when $label', () async {
+          final error = _jsError(message)..['name'] = errorName.toJS;
+          if (errorCode != null) error['code'] = errorCode.toJS;
+          rejectProjectorWith(error);
+          await backend.modelLoadFromUrl(
+            modelUrl,
+            const ModelParams(gpuLayers: 0),
+          );
+
+          await expectLater(
+            backend.multimodalContextCreate(1, projectorUrl),
+            throwsA(
+              isA<LlamaModelException>().having(
+                (error) => error.details,
+                'details',
+                message,
+              ),
+            ),
+          );
+        });
+      }
+    });
+
     group('a rejected projector load', () {
       setUp(() {
         bridge.setProperty(

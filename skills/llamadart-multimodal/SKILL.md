@@ -39,8 +39,11 @@ speculative strategies before offering them.
   Keep using the public engine; allow for initialization latency on that request.
 - Use `engine.loadMultimodalProjectorSource(source, download: ...)` only to
   change the projector of a model that is already loaded; before a model is
-  loaded it throws `LlamaContextException`. A projector that is missing or
-  rejected by the runtime throws `LlamaModelException`.
+  loaded it throws `LlamaContextException`. A missing projector throws
+  `LlamaModelException`. With Web bridge assets v0.1.102+, a projector load on
+  a CPU-loaded model that overflows the worker stack throws
+  `LlamaUnsupportedException` (observed on iOS 18.3.2 WebKit). Use a compatible
+  browser or a native build for media input.
 - After loading the model and any projector, read
   `final caps = await engine.capabilities;` and check `caps.supportsVision`
   and `caps.supportsAudio` before offering image or audio input. A
