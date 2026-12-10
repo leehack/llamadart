@@ -148,10 +148,13 @@ description: >-
     runaway short prompts (160 ms per frame); request sampling validated but
     unused; cannot stream PCM. 48 kHz, about 3.6 GB of files: use a GPU.
   - All but Qwen3-TTS are native llama.cpp only. LFM3-Audio and Soprano need
-    llamadart-native v0.8.0 or later, Chatterbox and Pocket TTS v0.9.0, Kokoro and VoxCPM2 v1.1.1-2. On an
-    older runtime (or Apple companion lock) `load` throws
-    `LlamaUnsupportedException` naming the release before loading any file.
-    Web drives Qwen3-TTS only.
+    llamadart-native v0.8.0 or later, Chatterbox and Pocket TTS v0.9.0, and
+    Kokoro and VoxCPM2 v1.1.1-2. An older custom runtime can still run
+    Qwen3-TTS if it supports it. For an unavailable model, `load` throws
+    `LlamaUnsupportedException` naming the required release before loading
+    any file. Flutter iOS and macOS builds require the matching
+    `llamadart_llama_cpp_flutter` pin unless the core build hook explicitly
+    accepts an earlier tag. Web drives Qwen3-TTS only.
 - After `attach`, `await recognizer.capabilities` /
   `synthesizer.capabilities` and gate on `isSupported`, showing
   `unsupportedReason`. A loaded projector does not prove audio support or a
