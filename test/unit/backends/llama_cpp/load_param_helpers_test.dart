@@ -6,6 +6,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_param_helpers.dart';
+import 'package:llamadart/src/core/models/config/embedding_pooling_type.dart';
 import 'package:llamadart/src/core/models/config/flash_attention.dart';
 import 'package:llamadart/src/core/models/config/kv_cache_type.dart';
 import 'package:llamadart/src/core/models/config/rope_scaling_type.dart';
@@ -13,6 +14,22 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('uses the requested pooling wire value and preserves the default', () {
+    final context = calloc<llama_context_params>();
+    addTearDown(() => calloc.free(context));
+    for (final (type, value) in [
+      (null, -1),
+      (EmbeddingPoolingType.none, 0),
+      (EmbeddingPoolingType.mean, 1),
+      (EmbeddingPoolingType.cls, 2),
+      (EmbeddingPoolingType.last, 3),
+    ]) {
+      context.ref = llama_context_default_params();
+      applyContextParams(context.ref, ModelParams(poolingType: type));
+      expect(context.ref.pooling_typeAsInt, value);
+    }
+  });
+
   group('RoPE and YaRN context parameters', () {
     llama_context_params nativeParams(ModelParams params) {
       final context = calloc<llama_context_params>();

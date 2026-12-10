@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/config/compute_device.dart';
+import 'package:llamadart/src/core/models/config/embedding_pooling_type.dart';
 import 'package:llamadart/src/core/models/config/flash_attention.dart';
 import 'package:llamadart/src/core/models/config/gpu_backend.dart';
 import 'package:llamadart/src/core/models/config/kv_cache_type.dart';
@@ -192,6 +193,7 @@ void main() {
     expect(params.yarnBetaFast, isNull);
     expect(params.yarnBetaSlow, isNull);
     expect(params.yarnOrigCtx, isNull);
+    expect(params.poolingType, isNull);
     expect(params.hexagonAssetsDir, isNull);
     expect(ModelParams.maxGpuLayers, 999);
   });
@@ -330,6 +332,7 @@ void main() {
       yarnBetaFast: 2.0,
       yarnBetaSlow: 8.0,
       yarnOrigCtx: 4096,
+      poolingType: EmbeddingPoolingType.mean,
     );
 
     final updated = original.copyWith(gpuLayers: 12);
@@ -1227,6 +1230,7 @@ void main() {
         'yarnBetaFast': params.yarnBetaFast,
         'yarnBetaSlow': params.yarnBetaSlow,
         'yarnOrigCtx': params.yarnOrigCtx,
+        'poolingType': params.poolingType,
       };
 
       final original = fields(populated);
@@ -1260,6 +1264,7 @@ void main() {
         ('yarnBetaFast', populated.copyWith(clearYarnBetaFast: true)),
         ('yarnBetaSlow', populated.copyWith(clearYarnBetaSlow: true)),
         ('yarnOrigCtx', populated.copyWith(clearYarnOrigCtx: true)),
+        ('poolingType', populated.copyWith(clearPoolingType: true)),
       ]) {
         expect(fields(cleared), {...original, field: null}, reason: field);
       }
@@ -1484,6 +1489,7 @@ void main() {
       'yarnBetaFast': p.yarnBetaFast,
       'yarnBetaSlow': p.yarnBetaSlow,
       'yarnOrigCtx': p.yarnOrigCtx,
+      'poolingType': p.poolingType,
       'cpuMoeLayers': p.cpuMoeLayers,
       'moeCacheBytes': p.moeCacheBytes,
       'gpuMemoryFit': p.gpuMemoryFit,
@@ -1524,6 +1530,7 @@ void main() {
       yarnBetaFast: 2.0,
       yarnBetaSlow: 8.0,
       yarnOrigCtx: 4096,
+      poolingType: EmbeddingPoolingType.mean,
       cpuMoeLayers: -1,
       moeCacheBytes: 1 << 30,
       gpuMemoryFit: GpuMemoryFit(marginBytes: 1 << 29, minContextSize: 2048),
@@ -1599,6 +1606,7 @@ void main() {
         yarnBetaFast: 3.0,
         yarnBetaSlow: 9.0,
         yarnOrigCtx: 8192,
+        poolingType: EmbeddingPoolingType.cls,
         cpuMoeLayers: 4,
         moeCacheBytes: 1 << 20,
         gpuMemoryFit: const GpuMemoryFit(),
@@ -1632,6 +1640,7 @@ void main() {
         'yarnBetaFast': 3.0,
         'yarnBetaSlow': 9.0,
         'yarnOrigCtx': 8192,
+        'poolingType': EmbeddingPoolingType.cls,
         'cpuMoeLayers': 4,
         'moeCacheBytes': 1 << 20,
         'gpuMemoryFit': const GpuMemoryFit(),
@@ -1725,6 +1734,8 @@ void main() {
         #clearYarnBetaSlow: true,
         #yarnOrigCtx: 4096,
         #clearYarnOrigCtx: true,
+        #poolingType: EmbeddingPoolingType.mean,
+        #clearPoolingType: true,
         #cpuMoeLayers: -1,
         #moeCacheBytes: 1,
         #gpuMemoryFit: GpuMemoryFit(),

@@ -61,6 +61,10 @@ modalities and speculative strategies before offering them.
   take `normalize` (default `true`, L2-normalized). With normalized vectors,
   cosine similarity is the dot product. Pass `normalize: false` only when you
   need raw vectors, and then compute full cosine similarity.
+- On native llama.cpp, set `LlamaCppModelParams.poolingType` to an
+  `EmbeddingPoolingType` value to override the GGUF default. Use `mean`
+  for media embeddings. Rerankers, Web llama.cpp and LiteRT-LM reject an
+  explicit pooling override.
 - `LlamaEmbeddingInput` and `embedContent` / `embedContentBatch` accept ordered
   text/image/audio content parts. Probe `await engine.embeddingCapabilities`
   after loading: native llama.cpp v0.7.0-1 supports EmbeddingGemma-2 image/audio

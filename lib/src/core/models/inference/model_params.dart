@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../exceptions.dart';
 import '../config/compute_device.dart';
+import '../config/embedding_pooling_type.dart';
 import '../config/flash_attention.dart';
 import '../config/gpu_backend.dart';
 import '../config/kv_cache_type.dart';
@@ -564,6 +565,12 @@ class ModelParams {
   /// Null uses the model's original YaRN or training context length.
   final int? yarnOrigCtx;
 
+  /// Embedding pooling override for native llama.cpp. Null uses model
+  /// metadata. Only [EmbeddingPoolingType.mean] supports media embeddings,
+  /// and mean or CLS pooling requires the input to fit a physical micro-batch.
+  /// Reranking contexts require this field to be null.
+  final EmbeddingPoolingType? poolingType;
+
   /// Number of leading layers whose Mixture-of-Experts (MoE) expert weights
   /// llama.cpp keeps in host memory instead of offloading them, as
   /// llama.cpp's `--n-cpu-moe` does.
@@ -778,6 +785,7 @@ class ModelParams {
     this.yarnBetaFast,
     this.yarnBetaSlow,
     this.yarnOrigCtx,
+    this.poolingType,
     this.cpuMoeLayers = 0,
     this.moeCacheBytes = 0,
     this.gpuMemoryFit,
@@ -829,6 +837,7 @@ class ModelParams {
       yarnBetaFast = other.yarnBetaFast,
       yarnBetaSlow = other.yarnBetaSlow,
       yarnOrigCtx = other.yarnOrigCtx,
+      poolingType = other.poolingType,
       cpuMoeLayers = other.cpuMoeLayers,
       moeCacheBytes = other.moeCacheBytes,
       gpuMemoryFit = other.gpuMemoryFit,
@@ -1261,8 +1270,8 @@ class ModelParams {
   ///
   /// Nullable fields ([gpuDevices], [tensorSplit], [chatTemplate],
   /// [kvUnified], [ropeFrequencyBase], [ropeFrequencyScale], [ropeScalingType],
-  /// [yarnExtFactor], [yarnAttnFactor], [yarnBetaFast], [yarnBetaSlow] and
-  /// [yarnOrigCtx]) use a sentinel
+  /// [yarnExtFactor], [yarnAttnFactor], [yarnBetaFast], [yarnBetaSlow],
+  /// [yarnOrigCtx] and [poolingType]) use a sentinel
   /// pattern so callers can
   /// **explicitly clear them back to null** by passing the corresponding
   /// `clear*: true` flag. Without the sentinel, `null` would be
@@ -1381,6 +1390,8 @@ class ModelParams {
     bool clearYarnBetaSlow = false,
     int? yarnOrigCtx,
     bool clearYarnOrigCtx = false,
+    EmbeddingPoolingType? poolingType,
+    bool clearPoolingType = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
@@ -1468,6 +1479,7 @@ class ModelParams {
           ? null
           : (yarnBetaSlow ?? this.yarnBetaSlow),
       yarnOrigCtx: clearYarnOrigCtx ? null : (yarnOrigCtx ?? this.yarnOrigCtx),
+      poolingType: clearPoolingType ? null : (poolingType ?? this.poolingType),
       cpuMoeLayers: cpuMoeLayers ?? this.cpuMoeLayers,
       moeCacheBytes: moeCacheBytes ?? this.moeCacheBytes,
       gpuMemoryFit: clearGpuMemoryFit
@@ -1576,6 +1588,7 @@ class LlamaCppModelParams extends ModelParams {
     super.yarnBetaFast,
     super.yarnBetaSlow,
     super.yarnOrigCtx,
+    super.poolingType,
     super.cpuMoeLayers,
     super.moeCacheBytes,
     super.gpuMemoryFit,
@@ -1709,6 +1722,8 @@ class LlamaCppModelParams extends ModelParams {
     bool clearYarnBetaSlow = false,
     int? yarnOrigCtx,
     bool clearYarnOrigCtx = false,
+    EmbeddingPoolingType? poolingType,
+    bool clearPoolingType = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
@@ -1788,6 +1803,8 @@ class LlamaCppModelParams extends ModelParams {
         clearYarnBetaSlow: clearYarnBetaSlow,
         yarnOrigCtx: yarnOrigCtx,
         clearYarnOrigCtx: clearYarnOrigCtx,
+        poolingType: poolingType,
+        clearPoolingType: clearPoolingType,
         cpuMoeLayers: cpuMoeLayers,
         moeCacheBytes: moeCacheBytes,
         gpuMemoryFit: gpuMemoryFit,
@@ -2036,6 +2053,8 @@ class LiteRtLmModelParams extends ModelParams {
     bool clearYarnBetaSlow = false,
     int? yarnOrigCtx,
     bool clearYarnOrigCtx = false,
+    EmbeddingPoolingType? poolingType,
+    bool clearPoolingType = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
     GpuMemoryFit? gpuMemoryFit,
@@ -2075,6 +2094,7 @@ class LiteRtLmModelParams extends ModelParams {
       'yarnBetaFast': yarnBetaFast,
       'yarnBetaSlow': yarnBetaSlow,
       'yarnOrigCtx': yarnOrigCtx,
+      'poolingType': poolingType,
       'cpuMoeLayers': cpuMoeLayers,
       'moeCacheBytes': moeCacheBytes,
       'gpuMemoryFit': gpuMemoryFit,
@@ -2097,6 +2117,7 @@ class LiteRtLmModelParams extends ModelParams {
       if (clearYarnBetaFast) 'clearYarnBetaFast': true,
       if (clearYarnBetaSlow) 'clearYarnBetaSlow': true,
       if (clearYarnOrigCtx) 'clearYarnOrigCtx': true,
+      if (clearPoolingType) 'clearPoolingType': true,
       if (clearPreferMemory64) 'clearPreferMemory64': true,
       if (clearModelBytesHint) 'clearModelBytesHint': true,
       if (clearJsBackedModelStaging) 'clearJsBackedModelStaging': true,

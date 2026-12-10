@@ -571,6 +571,14 @@ directory that exists and is read-only. The first generation then throws
 
 ## Embedding-oriented model params
 
+On native llama.cpp, `LlamaCppModelParams(poolingType: EmbeddingPoolingType.mean)`
+overrides the embedding pooling declared by the model. Choices are
+`mean`, `cls`, `last` and `none`. With `none`, `embed` returns the last
+token's unpooled vector, equivalent to `last` for an input decoded in one
+pass. Reranking contexts reject any explicit override. Media embeddings
+require `mean`. Web llama.cpp and LiteRT-LM reject explicit overrides with
+`LlamaUnsupportedException`.
+
 For `embedBatch(...)`, set `batchSize` and `microBatchSize` explicitly for the
 workload and raise `maxParallelSequences` above `1` for true multi-sequence
 batching. The decoder defaults do not replace embedding tuning. See

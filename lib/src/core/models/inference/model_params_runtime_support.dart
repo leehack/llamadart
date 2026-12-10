@@ -26,6 +26,7 @@ List<String> modelParamsUnsupportedBy(
       ..._moeExpertFields(params),
       if (params.gpuMemoryFit != null) 'gpuMemoryFit',
       ..._ropeOverrideFields(params),
+      if (params.poolingType != null) 'poolingType',
     ] else ...[
       if (params.preferMemory64 != null) 'preferMemory64',
       if (params.modelBytesHint != null) 'modelBytesHint',
@@ -59,6 +60,7 @@ List<String> modelParamsUnsupportedBy(
     if (params.ropeFrequencyBase != null) 'ropeFrequencyBase',
     if (params.ropeFrequencyScale != null) 'ropeFrequencyScale',
     ..._ropeOverrideFields(params),
+    if (params.poolingType != null) 'poolingType',
     ..._moeExpertFields(params),
     if (params.gpuMemoryFit != null) 'gpuMemoryFit',
     if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
@@ -145,7 +147,7 @@ String unsupportedModelParamsMessage(
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
           'the Web runtime neither memory-maps nor locks model weights, keeps '
           'MoE experts in host memory, nor fits a load to free GPU memory. '
-          'The bridge takes no RoPE scaling type or YaRN overrides. '
+          'The bridge takes no RoPE scaling type, YaRN or pooling overrides. '
           'Leave them unset for this model.',
     (LlamaRuntime.liteRtLm, false) =>
       'LiteRtLmBackend does not support llama.cpp-specific ModelParams: '

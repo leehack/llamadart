@@ -91,6 +91,28 @@ void main() {
     }
   });
 
+  test('only native llama.cpp accepts an embedding pooling override', () {
+    const params = ModelParams(poolingType: EmbeddingPoolingType.none);
+    expect(unsupported(params, LlamaRuntime.llamaCpp, web: false), isEmpty);
+    for (final (runtime, web) in [
+      (LlamaRuntime.llamaCpp, true),
+      (LlamaRuntime.liteRtLm, false),
+      (LlamaRuntime.liteRtLm, true),
+    ]) {
+      expect(unsupported(params, runtime, web: web), ['poolingType']);
+      expect(
+        () => checkModelParamsSupportedBy(params, runtime, web: web),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('poolingType'),
+          ),
+        ),
+      );
+    }
+  });
+
   test('the OpenVINO cache is only accepted by native llama.cpp', () {
     const params = ModelParams(
       device: ComputeDevice.npu,

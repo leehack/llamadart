@@ -361,6 +361,16 @@
     },
     {
       "surfaces": [
+        "matrix:Embedding pooling override"
+      ],
+      "exemption": {
+        "id": "embedding-pooling-override",
+        "issue": "https://github.com/leehack/llamadart/issues/2994",
+        "reason": "Maintained tests cover defaults and copies, Web and LiteRT-LM refusals, native enum values, effective pooling and vectors on synthetic GGUFs, and the reranking guard. The embeddings validation-pack profiles use model pooling defaults."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:RoPE scaling type and YaRN overrides"
       ],
       "exemption": {

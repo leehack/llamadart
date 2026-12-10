@@ -5128,6 +5128,14 @@ class LlamaCppService {
     int parallelGenerationSlots = 1,
   }) {
     final model = _models[modelHandle];
+    if (reranking && params.poolingType != null) {
+      throw LlamaArgumentException(
+        'ModelParams.poolingType cannot be set for a reranking context: '
+        'reranking always uses rank pooling.',
+        name: 'poolingType',
+        invalidValue: params.poolingType,
+      );
+    }
     if (model == null) {
       throw Exception("Invalid model handle");
     }

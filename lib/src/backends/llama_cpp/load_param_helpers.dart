@@ -8,6 +8,7 @@ import 'dart:ffi';
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 
+import '../../core/models/config/embedding_pooling_type.dart';
 import '../../core/models/config/flash_attention.dart';
 import '../../core/models/config/kv_cache_type.dart';
 import '../../core/models/config/llama_cpp_param_values.dart'
@@ -207,6 +208,14 @@ FlashAttention applyContextParams(
   }
   if (params.yarnOrigCtx case final value?) {
     ctxParams.yarn_orig_ctx = value;
+  }
+  if (params.poolingType case final type?) {
+    ctxParams.pooling_type = switch (type) {
+      EmbeddingPoolingType.none => llama_pooling_type.LLAMA_POOLING_TYPE_NONE,
+      EmbeddingPoolingType.mean => llama_pooling_type.LLAMA_POOLING_TYPE_MEAN,
+      EmbeddingPoolingType.cls => llama_pooling_type.LLAMA_POOLING_TYPE_CLS,
+      EmbeddingPoolingType.last => llama_pooling_type.LLAMA_POOLING_TYPE_LAST,
+    };
   }
   ctxParams.moe_cache_size = params.moeCacheBytes;
   return resolvedFlashAttn;
