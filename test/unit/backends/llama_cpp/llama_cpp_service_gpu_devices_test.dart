@@ -1148,6 +1148,8 @@ void main() {
           ),
         ]),
       );
+      // Test the injected registry even on hosts without an OpenCL module.
+      _setPrivate(service, '_backendModuleDirectory', null);
       recorder.modelLoad = (path, params) {
         params.devices = nullptr;
         params.n_gpu_layers = 0;
