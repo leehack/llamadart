@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "npu-mediatek-mt6989",
+  "runtime": "litert",
+  "backend": "npu",
+  "model": {
+    "id": "gemma3-1b-it-mediatek-mt6989",
+    "revision": "a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0",
+    "filename": "Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm",
+    "sha256": "10b10bb55851448c54840d3730650f6242245828a904d0baa2255ec5c0e8ff89",
+    "bytes": 1032830976,
+    "kind": "chat",
+    "access": "gated-local-staging",
+    "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm"
+  },
+  "selection": "quick",
+  "context_size": 1280,
+  "threads": 4,
+  "max_tokens": 32,
+  "npu_target": {
+    "soc": "MediaTek_MT6989",
+    "abi": "arm64-v8a",
+    "minimum_android_api": 31,
+    "qairt_version": null,
+    "device_soc_models": [
+      "MT6989"
+    ],
+    "evidence": "placement_abi_1",
+    "model_delivery": "app_private_stage",
+    "kit_lock": {
+      "runtime_tag": "0.20.1-5",
+      "dispatch_source": "com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.4.1",
+      "dispatch_source_sha256": "9a9b1214b1cb5852a6f5cc9b019921eae3624af6715c289e01dc1fce12d674c3",
+      "dispatch_source_bytes": 232942
+    },
+    "libraries": {
+      "libLiteRtDispatch_MediaTek.so": {
+        "elf_machine": 183,
+        "elf_class": 2,
+        "sha256": "646334f5fba55f5bb61f3da5176cf2d48f1d69f316b228b4e63399c9d52a99d2"
+      }
+    }
+  },
+  "fixtures": {
+    "hello": {
+      "prompt": "Reply with one short sentence saying hello.",
+      "regex": "\\bhello\\b"
+    },
+    "arithmetic": {
+      "prompt": "What is 2 + 2? Reply with only the number.",
+      "regex": "^4[.!]?$"
+    }
+  }
+}

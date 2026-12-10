@@ -30,7 +30,7 @@ Future<void> main(List<String> arguments) async {
         '    Android NPU: --kit <directory> --model <file> [--execution-path public_api|native_c_api]\n'
         '  local --profile <id> [--model <path>] [--projector <path>] [--out <new-directory>]\n'
         '  report --out <run-directory>\n'
-        '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5|$tensorG6NpuProfile [--model <file>] [--kit <directory>] [--out <new-json>]\n'
+        '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5|$tensorG6NpuProfile|npu-mediatek-mt6989 [--model <file>] [--kit <directory>] [--out <new-json>]\n'
         '  plan --target firebase-android|firebase-ios|ddp-android|ddp-ios|gce-linux-cuda|gce-windows-cuda --config <local-json> --bundle <directory> --out <plan.json>\n'
         '  run --plan <plan.json>\n'
         '  status|collect|cleanup --run-id <id>\n'

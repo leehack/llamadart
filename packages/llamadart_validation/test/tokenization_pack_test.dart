@@ -6,6 +6,7 @@ import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/tokenization_evidence.dart';
 import 'package:test/test.dart';
 
+import 'support/legacy_npu_profile.dart';
 import 'validation_test.dart' as harness;
 
 /// A reversible byte tokenizer verifies public API plumbing, not real model IDs.
@@ -222,13 +223,7 @@ void main() {
   test(
     'native reference profiles cannot claim public tokenization evidence',
     () {
-      final data =
-          jsonDecode(
-                File(
-                  'assets/profiles/npu-qualcomm-sm8650.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final data = legacyNpuProfile();
       data['execution_path'] = 'native_c_api';
       data['enable_thinking'] = true;
       data['selection'] = 'focused';
