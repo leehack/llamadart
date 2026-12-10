@@ -4001,6 +4001,60 @@ void main() {
       await load(_sdxs(_local(_model), _local(_taesd)));
     });
 
+    for (final (devices, device, budgetDevice) in [
+      ('CPU\tHost\n', ComputeDevice.cpu, ImageGenerationComputeDevice.cpu),
+      (
+        'Vulkan0\tNVIDIA L4\nCPU\tHost\n',
+        ComputeDevice.gpu,
+        ImageGenerationComputeDevice.otherGpu,
+      ),
+    ]) {
+      for (final metalFp8 in [true, false]) {
+        test('counts F32 FP8 lookup tables on ${budgetDevice.name} '
+            'with Metal FP8 capability $metalFp8', () async {
+          const lookupElements = 49408 * 1024;
+          const expectedWeights = _gib + 3 * lookupElements;
+          final required = estimateImageGenerationMemoryBytes(expectedWeights);
+          driver
+            ..operatingSystem = 'linux'
+            ..status = _available(devices, loadsFp8AsF16OnMetal: metalFp8)
+            ..sizes[_model] = _gib
+            ..headers[_model] = safetensorsHeader([
+              (
+                'cond_stage_model.transformer.text_model.embeddings.token_embedding.weight',
+                [49408, 1024],
+              ),
+              ('model.diffusion_model.weight', [3, 1 << 20]),
+            ], dtype: 'F8_E4M3')
+            ..budget = (bytes: required - 1, source: 'available memory');
+          final params = ImageModelParams(device: device);
+
+          await expectLater(
+            load(_sdxs(), params: params),
+            throwsA(
+              isA<LlamaImageMemoryException>()
+                  .having(
+                    (error) => error.weightBytes,
+                    'weightBytes',
+                    expectedWeights,
+                  )
+                  .having(
+                    (error) => error.requiredBytes,
+                    'requiredBytes',
+                    required,
+                  ),
+            ),
+          );
+          expect(driver.started, isEmpty);
+
+          driver.budget = (bytes: required, source: 'available memory');
+          await load(_sdxs(), params: params);
+          expect(driver.started, hasLength(1));
+          expect(driver.budgetDevices, [budgetDevice, budgetDevice]);
+        });
+      }
+    }
+
     test('counts FP8 weights at F16 size on Metal when the runtime loads '
         'them so', () async {
       const elements = 3 << 20;

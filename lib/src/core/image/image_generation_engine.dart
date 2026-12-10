@@ -781,15 +781,17 @@ class ImageGenerationEngine
       );
     }
     var weightBytes = snapshot?.totalBytes ?? 0;
+    final estimateFp8AsF16 =
+        _isMetal(backendName) && runtime.loadsFp8AsF16OnMetal;
     if (snapshot == null) {
       for (final (index, path) in paths.indexed) {
         weightBytes += _fileSize(driver, index, path);
-        if (params.checkMemory &&
-            _isMetal(backendName) &&
-            runtime.loadsFp8AsF16OnMetal) {
-          weightBytes += await imageModelFp8AsF16ExtraBytes(
+        if (params.checkMemory) {
+          weightBytes += await imageModelFp8ExtraBytes(
             (offset, length) => driver.readFileRange(path, offset, length),
+            estimateNonLookupAsF16: estimateFp8AsF16,
           );
+          throwIfCancelled();
         }
       }
     }

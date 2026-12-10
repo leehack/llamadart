@@ -151,9 +151,10 @@ description: >-
   checkpoint sets use the separate bounded factory below; resolve other
   compatible component files individually. The guide's
   **Weight formats and layouts** section gives the limits.
-- FP8 Safetensors (`F8_E4M3`/`F8_E5M2`) and GGUF types 43/44 load on Metal
-  with runtime `v0.3.0-1` or later. `checkMemory` counts four bytes per FP8
-  lookup-table element (F32) and two per other FP8 element (F16). Earlier
+- `checkMemory` counts four bytes per FP8 lookup-table element (F32) on
+  native backends. On Metal it counts two bytes per other FP8 element (F16)
+  when the runtime supports FP8 loading. FP8 Safetensors (`F8_E4M3`/`F8_E5M2`)
+  and GGUF types 43/44 load on Metal with runtime `v0.3.0-1` or later. Earlier
   runtimes reject FP8 weights, uninspectable GGUF/Safetensors headers, and
   ordinary JSON shard indexes with `LlamaUnsupportedException` before native
   context creation, including automatic Metal selection. Choose `ComputeDevice.cpu`

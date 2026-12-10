@@ -74,11 +74,14 @@ LlamaUnsupportedException _uninspectable(String name) =>
       '(https://github.com/leehack/llamadart/issues/1446).',
     );
 
-/// The bytes a runtime with Metal FP8 loading adds to the file size of
-/// [read]'s weights: three per FP8 lookup-table element loaded as F32 and
-/// one per other FP8 element estimated at F16 size. Returns zero without a
-/// readable GGUF or Safetensors header.
-Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
+/// The bytes runtime FP8 conversion adds to the file size: three per lookup
+/// element loaded as F32 on every backend and one per other FP8 element when
+/// [estimateNonLookupAsF16] is true. Returns zero without a readable GGUF
+/// or Safetensors header.
+Future<int> imageModelFp8ExtraBytes(
+  ImageModelFileReader read, {
+  required bool estimateNonLookupAsF16,
+}) async {
   final ImageModelFileHeader header;
   try {
     header = await readImageModelFileHeader(
@@ -90,13 +93,15 @@ Future<int> imageModelFp8AsF16ExtraBytes(ImageModelFileReader read) async {
   }
   var bytes = 0;
   for (final tensor in header.tensors.where(_isFp8)) {
-    final elements = tensor.shape.fold(1, (count, size) => count * size);
     final name = _normalizeFp8LookupTableName(tensor.name);
     // T5 uses its shared table and ignores the encoder token-weight duplicate.
     final isLookupTable =
         !name.endsWith('.encoder.embed_tokens.weight') &&
         fp8LookupTableSuffixes.any(name.endsWith);
-    bytes += elements * (isLookupTable ? 3 : 1);
+    if (isLookupTable || estimateNonLookupAsF16) {
+      final elements = tensor.shape.fold(1, (count, size) => count * size);
+      bytes += elements * (isLookupTable ? 3 : 1);
+    }
   }
   return bytes;
 }
