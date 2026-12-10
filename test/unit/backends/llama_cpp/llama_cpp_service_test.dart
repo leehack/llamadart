@@ -2366,6 +2366,49 @@ void main() {
         );
       });
 
+      final splitModelLoaders =
+          <String, void Function(LlamaCppService, String)>{
+            'main': (service, path) =>
+                service.loadModel(path, _loadFailureModelParams),
+            'draft': (service, path) =>
+                _loadDraftModelForTesting(service, path, 'draft'),
+          };
+      for (final MapEntry(key: label, value: load)
+          in splitModelLoaders.entries) {
+        test(
+          '$label split GGUF load failure identifies the size as one shard',
+          () {
+            final recorder = RecordingExitTeardown(
+              ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+            )..fail = (name) => name == 'llama_dart_model_load_from_file';
+            final service = LlamaCppService(
+              objectCalls: LlamaCppObjectCalls.tracked(
+                recorder.api,
+                isWindows: Platform.isWindows,
+              ),
+            );
+            addTearDown(service.dispose);
+            final shardPath = path.join(
+              tempDir.path,
+              'model-00001-of-00002.gguf',
+            );
+            File(corruptGgufPath).copySync(shardPath);
+
+            expect(
+              () => load(service, shardPath),
+              throwsA(
+                isA<Exception>().having(
+                  (error) => error.toString(),
+                  'message',
+                  contains('size=4 bytes (shard 1 of 2),'),
+                ),
+              ),
+            );
+            expect(recorder.loadDevices, hasLength(1));
+          },
+        );
+      }
+
       test('draft-model failure uses its label and bounded root cause', () {
         final service = _warmedLoadFailureService(corruptGgufPath);
         _recordStartupDiagnosticForTesting(service, 'oldest:${'a' * 5000}');

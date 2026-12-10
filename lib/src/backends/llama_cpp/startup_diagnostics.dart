@@ -311,8 +311,9 @@ String describeModelLoadFailure({
   required int sizeBytes,
   required String backendDiagnostics,
   required List<String> startupDiagnostics,
+  String? modelPath,
 }) =>
-    'Failed to load model (size=$sizeBytes bytes, '
+    'Failed to load model (size=${_describeModelFileSize(sizeBytes, modelPath)}, '
     'diagnostics=$backendDiagnostics)'
     '${formatStartupDiagnostics(startupDiagnostics)}';
 
@@ -324,6 +325,19 @@ String describeDraftModelLoadFailure({
   required String backendDiagnostics,
   required List<String> startupDiagnostics,
 }) =>
-    'Failed to load $label (size=$sizeBytes bytes, '
+    'Failed to load $label (size=${_describeModelFileSize(sizeBytes, path)}, '
     'path=$path, diagnostics=$backendDiagnostics)'
     '${formatStartupDiagnostics(startupDiagnostics)}';
+
+final _ggufShardSuffix = RegExp(r'-([0-9]{5})-of-([0-9]{5})\.gguf$');
+
+String _describeModelFileSize(int sizeBytes, String? modelPath) {
+  final size = '$sizeBytes bytes';
+  if (modelPath == null) return size;
+  final split = _ggufShardSuffix.firstMatch(path.basename(modelPath));
+  if (split == null || split.start == 0) return size;
+  final shard = int.parse(split[1]!);
+  final count = int.parse(split[2]!);
+  if (count < 2 || shard < 1 || shard > count) return size;
+  return '$size (shard $shard of $count)';
+}
