@@ -160,7 +160,7 @@ sequenceDiagram
   backend that applies no grammar
   ([#2741](https://github.com/leehack/llamadart/issues/2741)).
 - When the template ends the prompt with an empty thought, as DeepSeek
-  V3.1, Qwen3, QwQ and Qwen3.5 templates render with thinking off, the
+  V3.1, Qwen3, QwQ, Qwen3.5 and Qwen4 templates render with thinking off, the
   DeepSeek V3, Hermes and Qwen3-Coder XML parse and stream take the reply as
   content and tool calls, thinking tags included, as llama.cpp (`620d2225`)
   does. Other formats, and templates that leave the thought open, still
