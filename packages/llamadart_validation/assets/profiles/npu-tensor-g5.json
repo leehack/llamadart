@@ -23,22 +23,24 @@
     "abi": "arm64-v8a",
     "minimum_android_api": 31,
     "qairt_version": null,
+    "device_soc_models": [
+      "Tensor G5"
+    ],
+    "evidence": "placement_abi_1",
+    "model_delivery": "app_private_stage",
+    "kit_lock": {
+      "runtime_tag": "0.20.1-5",
+      "dispatch_source": "com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1",
+      "dispatch_source_sha256": "944aadafc6b362aa7fbb5467528d3d579c641e35cb056b5bbace854e816370a7",
+      "dispatch_source_bytes": 689114
+    },
     "libraries": {
       "libLiteRtDispatch_GoogleTensor.so": {
         "elf_machine": 183,
         "elf_class": 2,
-        "sha256": "b8ff7daf8461265e64d782f267573487aa33e88eab551d04181f38ec84653798"
-      },
-      "libLlamadartVendor_GoogleTensor.so": {
-        "elf_machine": 183,
-        "elf_class": 2,
-        "sha256": "71a3847419d37ea31bf93cf38e6cf4d61562a3f46aded42903fcf03873ef9467"
+        "sha256": "c46a85d4362d77d1ce81eec8d990a2597372a30f874b78b1ad2b2d72d2a4874b"
       }
-    },
-    "device_soc_models": [
-      "Tensor G5"
-    ],
-    "firebase_model": "frankel"
+    }
   },
   "fixtures": {
     "hello": {

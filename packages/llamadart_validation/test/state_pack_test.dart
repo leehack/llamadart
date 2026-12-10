@@ -9,6 +9,7 @@ import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/state_evidence.dart';
 import 'package:test/test.dart';
 
+import 'support/legacy_npu_profile.dart';
 import 'validation_test.dart' as harness;
 
 ValidationProfile profile([String id = 'state-gguf-cpu']) =>
@@ -722,7 +723,7 @@ void main() {
           'state_persistence': {'max_abs_logprob_delta': 100},
         };
       expect(() => ValidationProfile.fromJson(override), throwsFormatException);
-      final native = profile('npu-qualcomm-sm8650').toJson()
+      final native = legacyNpuProfile()
         ..['execution_path'] = 'native_c_api'
         ..['enable_thinking'] = true
         ..['selection'] = 'focused'

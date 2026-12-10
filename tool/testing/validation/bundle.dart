@@ -813,7 +813,8 @@ Future<Directory> buildValidationBundle(
       'llamadart validation bundle\nTarget: $target\nSource: $source\n'
       'Desktop: bin/llamadart-validate --profile $profile --environment-file environment.json --out results\n'
       '${privateNpuModel
-          ? 'The verified NPU model sidecar requires local Android instrumentation and app-private staging. See $tensorG6NpuScenario.'
+          ? 'The verified NPU model sidecar requires local Android instrumentation and app-private staging. '
+                'See ${profile == tensorG6NpuProfile ? tensorG6NpuScenario : 'doc/cross_platform_validation.md#npu-input-preparation'}.'
           : npu
           ? 'NPU model and licensed vendor libraries are embedded and SHA256-verified.'
           : androidStagedModel != null
