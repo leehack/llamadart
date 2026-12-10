@@ -588,7 +588,7 @@ jobs:
         run: python3 tool/native/test_sync_stable_diffusion_bindings.py
 
       - name: Pub Publish Dry Run
-        run: python3 tool/release/check_core_archive.py
+        run: dart tool/release/check_core_archive.dart
 
       # pana converts pubspec screenshots with these libwebp tools and scores
       # the screenshots check 0/10 when the runner lacks them.

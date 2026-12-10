@@ -133,7 +133,7 @@ class SelectionTest(unittest.TestCase):
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
-            ('TOOLS_ALL_HOST_VM', 'd798c9f3fd79d7e471442c5f1b5109030e295cd243fc8dd9462b3a33222442b4',
+            ('TOOLS_ALL_HOST_VM', 'ee6e08feb920555c9a14d6ddbb23cd5ec602ec149102a207bf1303450b820233',
              hosts, True, True),
         )
         for group, fingerprint, jobs, macos, windows in cases:
@@ -216,7 +216,7 @@ class SelectionTest(unittest.TestCase):
                 'genkit_release_helpers.sh', 'verify_release_candidate.sh',
             )),
             (hosts, True, True, (
-                'check_core_archive.py', 'companion_package_contents.dart',
+                'check_core_archive.dart', 'companion_package_contents.dart',
                 'companion_pub_preflight.dart', 'pr_changelog.dart',
                 'pub_content_limits.dart', 'pub_dev_api.dart',
             )),
@@ -272,7 +272,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), 'fd575124d3cac1d3d4dd3b24cb8e7320513730d43fdb56a8a0efe5d3e310331d',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '0f10d7e654822e1589e0a88f6886cecdcce27d8c7af42e0d3ad8352720d69c9c',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
@@ -596,7 +596,7 @@ class SelectionTest(unittest.TestCase):
             'packages/llamadart_validation/native/sd_original_mode/test_native.py': {
                 basic + 'test/fixtures/image_container_native_reference.cpp': macos_vm,
             },
-            'tool/release/check_core_archive.py': {
+            'tool/release/check_core_archive.dart': {
                 basic + 'pubspec.yaml': {'analyze'},
                 basic + 'bin/llamadart_litert_embedding_example.dart': {'analyze'},
             },
@@ -608,6 +608,11 @@ class SelectionTest(unittest.TestCase):
             ), {'markdown-tests'}),
         }
         non_readers = {
+            # The archive validator test stages synthetic Basic App files.
+            'test/unit/tooling/core_archive_test.dart': {
+                basic + 'pubspec.yaml',
+                basic + 'bin/llamadart_litert_embedding_example.dart',
+            },
             # The preparation test opens a synthetic workspace.
             'test/unit/tooling/prepare_workspace_test.dart': {
                 'example/llamadart_server/pubspec.yaml',
@@ -622,7 +627,7 @@ class SelectionTest(unittest.TestCase):
             },
         }
         changes_readers = {
-            'test/ci/test_core_archive.py', 'test/ci/test_deploy_guard.py',
+            'test/ci/test_deploy_guard.py',
             'test/ci/test_select_jobs.py', 'tool/ci/select_jobs.py',
         }
         references = set(example_file_references())

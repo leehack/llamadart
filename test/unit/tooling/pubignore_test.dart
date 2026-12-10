@@ -1,11 +1,12 @@
 @TestOn('vm')
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+
+import '../../../tool/release/check_core_archive.dart';
 
 void main() {
   late Directory repository;
@@ -96,22 +97,7 @@ void main() {
       'example/basic_app/bin/llamadart_litert_embedding_example.dart',
       'example/basic_app/assets/demo.wav',
     ];
-    Future<List<Object?>> errors(List<String> files) async {
-      final result = await Process.run(
-        Platform.isWindows ? 'python' : 'python3',
-        [
-          '-c',
-          'import json,runpy,sys; '
-              'm=runpy.run_path("tool/release/check_core_archive.py"); '
-              'print(json.dumps(m["archive_errors"](json.loads(sys.argv[1]))))',
-          jsonEncode(files),
-        ],
-      );
-      expect(result.exitCode, 0, reason: '${result.stderr}');
-      return jsonDecode(result.stdout as String) as List<Object?>;
-    }
-
-    expect(await errors(shipped), isEmpty);
+    expect(archiveErrors(shipped), isEmpty);
     for (final package in [
       'packages/genkit_llamadart/pubspec.yaml',
       'packages/llamadart_model_store/pubspec.yaml',
@@ -119,13 +105,13 @@ void main() {
       'packages/llamadart_studio_core/pubspec.yaml',
       'packages/llamadart_studio/pubspec.yaml',
     ]) {
-      expect(await errors([...shipped, package]), isNotEmpty, reason: package);
+      expect(archiveErrors([...shipped, package]), isNotEmpty, reason: package);
     }
     for (final audio in [
       'test/fixtures/librispeech_dev_clean/1272-128104-0000.wav',
       'test/e2e/backends/fixtures/clip.FLAC',
     ]) {
-      expect(await errors([...shipped, audio]), [
+      expect(archiveErrors([...shipped, audio]), [
         'checkout-only test audio included: $audio',
       ]);
     }
