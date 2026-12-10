@@ -79,6 +79,7 @@ void main() {
   late RecordingAllocator allocator;
 
   void start({
+    bool? isAndroid,
     List<GgmlDeviceEntry> Function()? registeredDevices,
     VulkanDeviceProbe probe = const VulkanDeviceProbe.unavailable('test'),
     bool Function(GgmlDeviceEntry device)? splitBufferTypeProbe,
@@ -90,6 +91,7 @@ void main() {
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
     );
     service = LlamaCppService(
+      isAndroid: isAndroid,
       isMacosX64: false,
       objectCalls: LlamaCppObjectCalls.tracked(
         recorder.api,
@@ -1092,6 +1094,158 @@ void main() {
       final handle = load(GpuBackend.vulkan);
       service.freeModel(handle);
       expect(_private(service, '_modelListedDevices'), isEmpty);
+    });
+  });
+
+  group('Android loads beside a Qualcomm Vulkan device', () {
+    const adrenoName = 'Adreno (TM) 750';
+    final igpu = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value;
+    final cpu = GgmlDeviceEntry(
+      name: 'CPU',
+      registry: 'CPU',
+      type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_CPU.value,
+    );
+    final openCl = _fake('GPUOpenCL', 'OpenCL', 0x2000);
+    const openClParams = ModelParams(
+      preferredBackend: GpuBackend.opencl,
+      contextSize: 64,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+    );
+
+    void startOnAndroid({bool hasOpenCl = true, bool integrated = true}) {
+      final vulkan = GgmlDeviceEntry(
+        name: 'Vulkan0',
+        registry: 'Vulkan',
+        description: adrenoName,
+        type: integrated ? igpu : _gpu,
+        device: Pointer.fromAddress(0x1000),
+      );
+      final registered = [cpu, vulkan, if (hasOpenCl) openCl];
+      Iterable<GgmlDeviceEntry> devicesFor(GpuBackend backend) =>
+          backend == GpuBackend.auto
+          ? registered
+          : registered.where(
+              (entry) => entry.registry.toLowerCase() == backend.name,
+            );
+      start(
+        isAndroid: true,
+        registeredDevices: () => registered,
+        backendDevices: (backend) => [
+          for (final entry in devicesFor(backend)) entry.device!,
+        ],
+        deviceTypes: (backend) => [
+          for (final entry in devicesFor(backend)) entry.type,
+        ],
+        probe: VulkanDeviceProbe.devices([
+          VulkanDeviceFacts(
+            name: adrenoName,
+            deviceType: integrated ? 1 : 2,
+            instanceApiVersion: VulkanDeviceFacts.vulkan12,
+            apiVersion: VulkanDeviceFacts.vulkan12,
+            subgroupSize: 64,
+            vendorId: 0x5143,
+          ),
+        ]),
+      );
+      recorder.modelLoad = (path, params) {
+        params.devices = nullptr;
+        params.n_gpu_layers = 0;
+        return recorder.real.modelLoadFromFile(path, params);
+      };
+    }
+
+    LlamaLoadReport loadReport(int handle, ModelParams params) =>
+        service.getLoadReport(service.createContext(handle, params))!;
+
+    Matcher unsupported(String message) => throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        contains(message),
+      ),
+    );
+
+    for (final (device, integrated) in [
+      (ComputeDevice.auto, true),
+      (ComputeDevice.gpu, true),
+      (ComputeDevice.auto, false),
+    ]) {
+      test('${device.name} with OpenCL uses it for the model and auxiliaries '
+          '(Vulkan ${integrated ? 'IGPU' : 'GPU'})', () {
+        startOnAndroid(integrated: integrated);
+        final params = openClParams.copyWith(device: device);
+        final handle = service.loadModel(model, params);
+        final report = loadReport(handle, params);
+        expect(recorder.loadDevices.single, [openCl.device!.address]);
+        expect(recorder.loadGpuLayers.single, greaterThan(0));
+        expect(report.device, ComputeDevice.gpu);
+        expect(report.backendName, 'OpenCL');
+        expect(
+          report.adjustments.map((item) => item.kind),
+          isNot(contains(LlamaLoadAdjustmentKind.gpuDeviceRefused)),
+        );
+        final projector = _invokePrivate<mtmd_context_params>(
+          service,
+          '_mtmdContextParamsFor',
+          [handle],
+        );
+        expect(projector.use_gpu, isTrue);
+        expect(projector.device, integrated ? nullptr : openCl.device);
+        expect(
+          _invokePrivate<ggml_backend_dev_t?>(service, '_decisionHeadDevice', [
+            handle,
+          ]),
+          openCl.device,
+        );
+      });
+    }
+
+    for (final backend in [GpuBackend.vulkan, GpuBackend.opencl]) {
+      test(
+        'auto with ${backend.name} refuses unsafe Vulkan and loads on CPU',
+        () {
+          startOnAndroid(hasOpenCl: backend == GpuBackend.vulkan);
+          final params = openClParams.copyWith(preferredBackend: backend);
+          final report = loadReport(service.loadModel(model, params), params);
+          expect(recorder.loadGpuLayers.single, 0);
+          expect(report.device, ComputeDevice.cpu);
+          expect(report.backendName, 'CPU');
+          final refusal = report.adjustments.singleWhere(
+            (item) => item.kind == LlamaLoadAdjustmentKind.gpuDeviceRefused,
+          );
+          expect(refusal.message, contains(adrenoName));
+        },
+      );
+    }
+
+    for (final backend in [GpuBackend.vulkan, GpuBackend.auto]) {
+      test('gpu with ${backend.name} still refuses the Qualcomm driver', () {
+        startOnAndroid();
+        expect(
+          () => service.loadModel(
+            model,
+            openClParams.copyWith(
+              device: ComputeDevice.gpu,
+              preferredBackend: backend,
+            ),
+          ),
+          unsupported(adrenoName),
+        );
+        expect(recorder.calls, isNot(contains(_load)));
+      });
+    }
+
+    test('gpu with OpenCL and no OpenCL device names the missing backend', () {
+      startOnAndroid(hasOpenCl: false);
+      expect(
+        () => service.loadModel(
+          model,
+          openClParams.copyWith(device: ComputeDevice.gpu),
+        ),
+        unsupported('the opencl backend'),
+      );
+      expect(recorder.calls, isNot(contains(_load)));
     });
   });
 

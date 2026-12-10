@@ -222,8 +222,8 @@ or shipping runtimes the app does not use.
   on the CPU there; Vulkan is experimental and device-dependent, so request
   `ComputeDevice.gpu` only on devices the app has validated. When Android
   registers a Qualcomm or Imagination (PowerVR) proprietary Vulkan device,
-  llama.cpp refuses explicit GPU loads even with another backend preference.
-  A GPU attempt under `ComputeDevice.auto` falls back to CPU with a warning.
+  explicit OpenCL can use its registered GPU. On refusal,
+  `ComputeDevice.gpu` throws and `ComputeDevice.auto` falls back to CPU with a warning.
   With `ComputeDevice.auto`, a bundled OpenCL backend without a device can
   fall back to registered Vulkan devices. The active backend reports `Vulkan`
   and uses the Vulkan settings even if devices below Vulkan 1.2 were filtered.
