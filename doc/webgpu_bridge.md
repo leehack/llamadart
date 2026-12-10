@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.101`.
+Default pinned tag in the example is `v0.1.102`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.101 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.102 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.101';
+  window.__llamadartBridgeAssetsTag = 'v0.1.102';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-2`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.101` differs from the native runtime tag
-`v1.1.1-2`. Provenance for this immutable consumer artifact: release `475330607`,
-tag commit `70b988e2e89d8ce6f6aadad77e40d71323293935`, bridge source
-`5a33b90cb7af97e6f4e1a6a142d37752f3cf863b`, and manifest SHA-256
-`9bd47fd23762055d6d38ef570c999a52e0fe9146ca798332ced57d4733443f3a`.
+even though the bridge asset tag `v0.1.102` differs from the native runtime tag
+`v1.1.1-2`. Provenance for this immutable consumer artifact: release `476173869`,
+tag commit `4d193b5748fb2e69143c0a5b5fffad821b8dfd41`, bridge source
+`ad46d33015e85c1b635d8edb21eda2fb83837af1`, and manifest SHA-256
+`44a534548a970a2f99db5d855a27319ff925efa7667b4406e585ebbb7b420c17`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -319,6 +319,11 @@ physical playback, intelligibility or speaker-reference fidelity.
 - `v0.1.101+`: core preflight reports `remoteFetchAbort`. The bridge-owned
   worker forwards core support and preserves the cancel-unavailable note
   when a cancelled model load settles.
+- `v0.1.102+`: a projector load that overflows the bridge worker's stack on a
+  CPU-loaded model rejects with `MultimodalWorkerUnsupportedError`
+  (`MULTIMODAL_WORKER_UNSUPPORTED`). The bridge replaces the worker without
+  retrying the projector. Dart surfaces the load failure as
+  `LlamaModelException` ([#3072](https://github.com/leehack/llamadart/issues/3072)).
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
