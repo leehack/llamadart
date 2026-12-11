@@ -23,7 +23,7 @@ typedef _Turn = ({String text, int decoded, int total, String? error});
 void main() {
   test('Web token-limit reports match the published runtime token counts', () async {
     const moduleUrl =
-        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm';
+        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
     final manifestResponse = await window
         .fetch('http://127.0.0.1:5198/manifest.json'.toJS)
         .toDart;
@@ -145,6 +145,7 @@ void main() {
               final List<Object?> list => list.forEach(write),
               _ => null,
             };
+            if (chunk.containsKey('finish_reason')) continue;
             write(chunk);
           }
         } catch (e) {

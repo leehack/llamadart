@@ -53,7 +53,7 @@ modalities and speculative strategies before offering them.
     every call and append the assistant reply yourself.
   - `engine.generate(prompt)` only for an already-rendered raw prompt; it skips
     the chat template, except on LiteRT-LM Web, which sends the prompt as one
-    user turn through the bundle's template (`@litert-lm/core@0.20.0` has no
+    user turn through the bundle's template (`@litert-lm/core@0.20.1` has no
     raw streaming route), so never pass it a `chatTemplate()`-rendered prompt.
   - `engine.generateFromTokens(ids)` for exact vocabulary IDs on native
     llama.cpp decoder-only GGUFs. Check `supportsTokenPromptGeneration`. The
@@ -193,7 +193,7 @@ modalities and speculative strategies before offering them.
   `ModelParams(chatTemplate: liteRtLmQwen3ChatTemplate)`. The accessor in
   `package:llamadart/llamadart.dart` tracks the installed version. Renaming
   can yield empty content with thinking disabled. Generic thinking markers
-  cannot identify a family. Web `@litert-lm/core@0.20.0` rejects the
+  cannot identify a family. Web `@litert-lm/core@0.20.1` rejects the
   override at load with `LlamaUnsupportedException`.
   Other families keep native templates and adapters, including for media.
   Their overrides drive Dart-side metadata and parsing.

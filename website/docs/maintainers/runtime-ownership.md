@@ -36,9 +36,9 @@ integration correctness.
 
 ## LiteRT-LM Web package
 
-The chat app and Studio load [`@litert-lm/core@0.20.0`](https://registry.npmjs.org/@litert-lm%2fcore/0.20.0)
+The chat app and Studio load [`@litert-lm/core@0.20.1`](https://registry.npmjs.org/@litert-lm%2fcore/0.20.1)
 from jsDelivr. The npm tarball's integrity is
-`sha512-F89VykxY1aIGeB5TzkASMwaYPGgOd8AFxURPHvnnz4CoRm9yLn/IMJvtnCxsuBOCsIKClnheJz+NmwtEDXSOBg==`.
+`sha512-zg6vqO8ZFnHj9zlmy0mJCbeKqG8qGgVePJ2DH755v0QRu4wt0jIs3asAb9qmyovFjh8vWOBRMIfT6Eb+1BgLUw==`.
 The Chrome smoke records the jsDelivr module and Wasm request URLs.
 
 ## LiteRT-LM termination reporting
@@ -67,17 +67,18 @@ report why a conversation stream turn ended, and llamadart reads it
   `generationLimitUnsupportedReason` is null only after a load on a reporting
   runtime.
 
-Web `@litert-lm/core@0.20.0` exposes no cause, but its counts bound one.
+Web `@litert-lm/core@0.20.1` reports `finish_reason: 'max_tokens'` when the
+context fills and `'stop'` for both a stop token and `maxOutputTokens`.
 `withTextHistory()` loads set `benchmarkEnabled`, and after each turn
 `litert_lm_backend_web.dart` reads `getBenchmarkInfo().lastDecodeTokenCount`
 (the turn's decode steps, end-of-turn token included) and `getTokenCount()`
 (the conversation's tokens). Upstream `ShouldStop` stops on a stop token, at
 `current_step >= max_num_tokens` or at `num_decoded_steps >=
-max_output_tokens`, so fewer steps than `maxOutputTokens` and fewer tokens
-than the executor's `max_num_tokens` prove a stop-token end; anything else
-reports `contextSize` or `maxTokens`, and unreadable counts report
-`runtime`. A stop exactly at the budget is indistinguishable and reports
-`maxTokens`. Cancellation and Dart stop sequences win.
+max_output_tokens`. A reported context fill or a context count at the limit
+produces `contextSize`. Otherwise, decode steps at the output budget produce
+`maxTokens`, including a stop exactly at that budget. Unreadable counts with
+no reported context fill produce `runtime`. Cancellation and Dart stop
+sequences win.
 
 `engine.settings.mainExecutorSettings.maxNumTokens` is the engine's copy of
 the request, not the limit: a static-KV executor clamps its own copy to its
@@ -113,9 +114,9 @@ Why the cause needs the owner patch, from upstream `v0.18.0`:
   forwards only text, final and error, so a proxy-only change cannot recover
   the discarded cause.
 - The official pinned
-  [Web conversation implementation](https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/dist/conversation.js)
-  streams messages and closes after `waitUntilDone`. It exposes no terminal
-  cause; native artifact publication alone does not repair the browser package.
+  [Web conversation implementation](https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/dist/conversation.js)
+  streams the end-of-turn metadata in a final chunk before closing. Its
+  `'stop'` reason still groups stop tokens with the output budget.
 
 The owner fix must preserve the actual selected decode branch through the
 response, conversation and versioned C/proxy APIs, including streaming,

@@ -30,7 +30,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   calls. The pin is published native v0.20.1-5
   (owner `b8069033` / upstream `e88157cd`) and reports C API 1.1.0. The selected
   loader requires macOS 14+ even for legacy libraries and custom paths. Web uses
-  `@litert-lm/core@0.20.0`. On Pixel 9 Pro (Mali-G715), the exact Qwen3.5
+  `@litert-lm/core@0.20.1`. On Pixel 9 Pro (Mali-G715), the exact Qwen3.5
   0.8B int8 artifact throws `LlamaUnsupportedException` on first use with
   `ComputeDevice.gpu`. `ComputeDevice.auto` retries on the CPU.
   Text-only iOS GPU engines without speculative decoding use the smallest

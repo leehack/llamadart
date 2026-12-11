@@ -151,7 +151,7 @@ void main() {
               'condition',
               allOf(
                 contains(device == ComputeDevice.cpu ? 'Web CPU' : 'WebGPU'),
-                contains('@litert-lm/core@0.20.0'),
+                contains('@litert-lm/core@0.20.1'),
                 contains('missed native CPU parity'),
               ),
             ),
@@ -1031,7 +1031,16 @@ void main() {
             textHistory: true,
             toolDeclarations: true,
             chunks: const [],
-            chunksForRun: (run) => run == 0 ? chunks : [_messageChunk('Done.')],
+            chunksForRun: (run) => run == 0
+                ? [
+                    ...chunks,
+                    {
+                      'role': 'assistant',
+                      'finish_reason': 'stop',
+                      'executor_stats': {'module_name': 'llm'},
+                    }.jsify(),
+                  ]
+                : [_messageChunk('Done.')],
             onCreateConversation: (config) => prefaces.add(
               config.getProperty<JSAny?>('preface'.toJS)?.dartify(),
             ),
@@ -1131,7 +1140,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (e) => e.message,
               'message',
-              allOf(contains('preface.tools'), contains('@0.20.0')),
+              allOf(contains('preface.tools'), contains('@0.20.1')),
             ),
           ),
         );
@@ -1642,7 +1651,7 @@ void main() {
           isA<api.LlamaUnsupportedException>().having(
             (error) => error.message,
             'diagnostic',
-            contains('@0.20.0'),
+            contains('@0.20.1'),
           ),
         ),
       );
@@ -1859,7 +1868,7 @@ void main() {
             isA<api.LlamaUnsupportedException>().having(
               (error) => error.message,
               'diagnostic',
-              allOf(contains('getTokenCount'), contains('@0.20.0')),
+              allOf(contains('getTokenCount'), contains('@0.20.1')),
             ),
           ),
         );
@@ -1948,6 +1957,86 @@ void main() {
         });
       }
     }
+
+    test(
+      'the Web stop reason still needs counts to detect the output budget',
+      () async {
+        _installCountingFakeEngine(
+          chunks: (_) => [
+            _messageChunk('reply'),
+            {
+              'role': 'assistant',
+              'finish_reason': 'stop',
+              'executor_stats': {
+                'module_name': 'llm',
+                'metrics': {'plain_steps': 2},
+              },
+            }.jsify(),
+          ],
+          counts: (turn, budget) =>
+              (decoded: turn == 1 ? budget - 1 : budget, total: 20),
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        for (final (reason, limit) in [
+          ('stop', null),
+          ('length', internal.BackendGenerationLimit.maxTokens),
+        ]) {
+          final chunks = await engine.create(const [
+            api.LlamaChatMessage.fromText(
+              role: api.LlamaChatRole.user,
+              text: 'hi',
+            ),
+          ], params: params).toList();
+          expect(chunks.map((chunk) => chunk.text).join(), 'reply');
+          expect(chunks.last.choices.single.finishReason, reason);
+          expect(completionGenerationLimit(chunks.last), limit);
+        }
+      },
+    );
+
+    test(
+      'the Web max_tokens reason reports context fill below its count',
+      () async {
+        _installCountingFakeEngine(
+          chunks: (turn) => [
+            _messageChunk('reply'),
+            if (turn == 1)
+              {
+                'role': 'assistant',
+                'finish_reason': 'max_tokens',
+                'executor_stats': null,
+              }.jsify(),
+          ],
+          counts: (turn, budget) => switch (turn) {
+            0 => (decoded: budget, total: 20),
+            1 => (decoded: budget - 1, total: 4095),
+            _ => (decoded: budget - 1, total: 4096),
+          },
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl(
+          'model.litertlm',
+          modelParams: const ModelParams(contextSize: 4096),
+        );
+        for (final _ in [1, 2]) {
+          final chunks = await engine.create(const [
+            api.LlamaChatMessage.fromText(
+              role: api.LlamaChatRole.user,
+              text: 'hi',
+            ),
+          ], params: params).toList();
+          expect(chunks.map((chunk) => chunk.text).join(), 'reply');
+          expect(chunks.last.choices.single.finishReason, 'length');
+          expect(
+            completionGenerationLimit(chunks.last),
+            internal.BackendGenerationLimit.contextSize,
+          );
+        }
+      },
+    );
 
     test('benchmark counters do not supply per-request usage', () async {
       _installCountingFakeEngine(
@@ -2158,6 +2247,10 @@ void main() {
       final read = Completer<void>();
       final release = Completer<void>();
       final fake = _installCountingFakeEngine(
+        chunks: (_) => [
+          _messageChunk('reply'),
+          {'role': 'assistant', 'finish_reason': 'max_tokens'}.jsify(),
+        ],
         counts: (turn, budget) =>
             turn == 0 ? (decoded: budget, total: 20) : (decoded: 8, total: 90),
       );
@@ -2284,7 +2377,7 @@ void main() {
                 'message',
                 allOf(
                   contains('Qwen3'),
-                  contains('@litert-lm/core@0.20.0'),
+                  contains('@litert-lm/core@0.20.1'),
                   contains('native'),
                 ),
               ),

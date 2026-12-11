@@ -863,18 +863,19 @@ LiteRT-LM reports why a reply ended on runtimes whose
 `stream_proxy_finish_reason_abi_version` export returns 1: litert-lm-native
 `v0.18.0-3` and later, including the default pin.
 
-LiteRT-LM Web `@litert-lm/core@0.20.0` reports no cause, so
+LiteRT-LM Web `@litert-lm/core@0.20.1` reports `finish_reason: 'max_tokens'`
+when the context fills. The runtime reports `'stop'` for both an end-of-turn
+token and `maxOutputTokens`, so
 `LlamaBackend.withTextHistory()` (or `LiteRtLmBackend.withTextHistory()`)
-reads the runtime's token counts instead
+also reads the runtime's token counts
 ([#919](https://github.com/leehack/llamadart/issues/919)). The load enables
 the runtime's benchmark record, probes it with a one-token turn, and reads
 the context size the runtime enforces from its rejection of an over-long
 prompt: a model with a fixed KV cache can hold fewer tokens than
 `contextSize`, which the runtime does not report otherwise. The runtime ends
 a turn at an end-of-turn token, when its decode steps reach `maxTokens`, or
-when the conversation fills that context, so a turn with fewer decode steps
-than `maxTokens` and fewer tokens than that context ended normally; any other
-turn ends with `length`. The end-of-turn token counts as a
+when the conversation fills that context. A reported context fill or a count
+at either limit produces `length`. The end-of-turn token counts as a
 decode step, so a reply whose last token lands exactly on `maxTokens` is also
 reported as `length` and stops an automatic loop as `truncated`: give replies
 headroom.
@@ -888,7 +889,7 @@ finish reason does not prove the model reached EOS. Do not execute calls
 automatically based on that value or infer truncation from output length.
 
 LiteRT-LM Web runs manual tool calling through `LlamaBackend.withTextHistory()`
-(or `LiteRtLmBackend.withTextHistory()`) on `@litert-lm/core@0.20.0`, when the
+(or `LiteRtLmBackend.withTextHistory()`) on `@litert-lm/core@0.20.1`, when the
 loaded runtime reads `preface.tools`; `supportsToolCalling` reports it, and the
 default constructors report `false`. Tools go to the runtime's own template, the
 runtime parses the model's calls into `tool_calls`, and `create` returns them as
