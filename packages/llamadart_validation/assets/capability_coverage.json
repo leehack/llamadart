@@ -331,6 +331,18 @@
   "mappings": [
     {
       "surfaces": [
+        "api:LlamaEngine.clearControlVectors",
+        "api:LlamaEngine.setControlVectors",
+        "matrix:Control vectors"
+      ],
+      "exemption": {
+        "id": "control-vectors",
+        "issue": "https://github.com/leehack/llamadart/issues/2989",
+        "reason": "Maintained tests cover the capability probe and version skew (control_vector_api_test.dart), marshalling, statuses, replacement, layer range, prompt-cache reuse, path-free native logs and worker ordering against the bundled runtime on synthetic GGUF files (llama_cpp_service_control_vector_test.dart), source resolution and refusals (engine_control_vectors_test.dart), native routing and the Chrome refusal. No validation pack ships a control-vector file."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Single-thread GGUF without cross-origin isolation"
       ],
       "exemption": {

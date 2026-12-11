@@ -23,6 +23,7 @@ import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/chat_role.dart';
 import '../../core/models/chat/content_part.dart';
 import '../../core/models/config/compute_device.dart';
+import '../../core/models/config/control_vector_config.dart';
 import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/gpu_device_info.dart';
 import '../../core/models/config/log_level.dart';
@@ -45,6 +46,7 @@ import '../../platform/io/ios_simulator.dart';
 import 'build_identity.dart';
 import 'context_shift.dart';
 import 'context_threadpool_api.dart';
+import 'control_vector_api.dart';
 import 'decision_head.dart';
 import 'exit_teardown_api.dart';
 import 'image_token_budget_api.dart';
@@ -10784,6 +10786,92 @@ class LlamaCppService {
         part.containsKey('input_audio') ||
         part.containsKey('audio') ||
         part.containsKey('video');
+  }
+
+  /// Replaces the control vectors of [contextHandle] with the sum of
+  /// [vectors]; an empty list removes them.
+  void setControlVectors(
+    int contextHandle,
+    List<({String path, double strength})> vectors, {
+    int? layerStart,
+    int? layerEnd,
+  }) {
+    final ctx = _contexts[contextHandle];
+    if (ctx == null) {
+      throw LlamaStateException('Unknown context handle: $contextHandle');
+    }
+    _ensureNoActiveTts(contextHandle, 'change control vectors');
+    _ensureContextUsable(contextHandle, ctx);
+    if (_generatingContexts.containsKey(contextHandle)) {
+      throw LlamaStateException(
+        'Cannot change control vectors while generation is active on context '
+        '$contextHandle',
+      );
+    }
+    checkControlVectorArguments(
+      vectors.map((vector) => vector.strength),
+      layerStart: layerStart,
+      layerEnd: layerEnd,
+    );
+    for (final vector in vectors) {
+      if (vector.path.isEmpty) {
+        throw LlamaArgumentException(
+          'Control vector path must not be empty.',
+          name: 'vectors',
+          invalidValue: vector.path,
+        );
+      }
+    }
+    final api = _calls.requireControlVectors();
+
+    final count = vectors.length;
+    final natives = count == 0
+        ? nullptr
+        : calloc<llama_dart_control_vector>(count);
+    final int raw;
+    try {
+      for (var i = 0; i < count; i++) {
+        (natives + i).ref
+          ..path = vectors[i].path.toNativeUtf8().cast()
+          ..strength = vectors[i].strength;
+      }
+      raw = api.set(
+        ctx.pointer,
+        natives,
+        count,
+        layerStart ?? 0,
+        layerEnd ?? 0,
+      );
+    } finally {
+      // calloc leaves the paths of entries never written null.
+      for (var i = 0; i < count; i++) {
+        final path = (natives + i).ref.path;
+        if (path != nullptr) malloc.free(path);
+      }
+      if (natives != nullptr) calloc.free(natives);
+    }
+
+    const call = 'llama_dart_set_control_vectors';
+    switch (ControlVectorStatus.fromValue(raw)) {
+      case ControlVectorStatus.ok:
+        ctx.invalidatePromptCaches();
+      case ControlVectorStatus.rejected:
+        throw LlamaModelException(
+          _calls.failures.barrier?.caughtException() ??
+              'Control vector request was rejected by the native runtime.',
+        );
+      case ControlVectorStatus.contextUnusable:
+        ctx.invalidatePromptCaches();
+        _calls.failures.throwIfCaught(
+          call,
+          LlamaContextException.new,
+          freeOnly: [ctx.pointer],
+        );
+        _calls.failures.markFreeOnly(call, [ctx.pointer]);
+        throw LlamaContextException(
+          'Failed to apply control vectors; this context is now unusable.',
+        );
+    }
   }
 
   /// Handles LoRA adapter operations.

@@ -1575,6 +1575,38 @@ void main() {
       );
     });
 
+    test('control vectors reach the worker', () async {
+      await backend.setControlVectors(
+        1,
+        [(path: '/tmp/a.gguf', strength: 0.5)],
+        layerStart: 2,
+        layerEnd: 3,
+      );
+
+      final request = harness.received
+          .whereType<ControlVectorsRequest>()
+          .single;
+      expect(request.contextHandle, 1);
+      expect(request.vectors, [(path: '/tmp/a.gguf', strength: 0.5)]);
+      expect((request.layerStart, request.layerEnd), (2, 3));
+    });
+
+    test('control-vector errors keep the worker error kind', () async {
+      for (final (path, matcher) in [
+        ('model', isA<LlamaModelException>()),
+        ('context', isA<LlamaContextException>()),
+        ('state', isA<LlamaStateException>()),
+        ('unsupported', isA<LlamaUnsupportedException>()),
+        ('argument', isA<LlamaArgumentException>()),
+      ]) {
+        await expectLater(
+          backend.setControlVectors(1, [(path: path, strength: 1)]),
+          throwsA(matcher),
+          reason: path,
+        );
+      }
+    });
+
     test('LoRA errors keep the worker error kind', () async {
       // The worker's error kind must survive the isolate boundary.
       await expectLater(
@@ -3709,6 +3741,14 @@ class _FakeWorkerHarness {
           } else {
             message.sendPort.send(ChatTemplateResponse('templated'));
           }
+        case ControlVectorsRequest():
+          final kind = WorkerErrorKind.values
+              .asNameMap()[message.vectors.firstOrNull?.path];
+          message.sendPort.send(
+            kind == null
+                ? DoneResponse()
+                : ErrorResponse('control vectors failed', kind: kind),
+          );
         case LoraRequest():
           if (message.path == 'alora.gguf') {
             message.sendPort.send(

@@ -31,6 +31,7 @@ need no network once the model is downloaded. Web support is experimental.
 | Image generation (Preview) | Text to image with stable-diffusion.cpp on native platforms and WebGPU | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
 | Decision models | Typed yes/no and choice answers without generating text | [Decision models](https://llamadart.leehack.com/docs/guides/decision-models) |
 | LoRA adapters | Load and switch adapters at runtime on llama.cpp | [LoRA adapters](https://llamadart.leehack.com/docs/guides/lora-adapters) |
+| Control vectors | Steer a llama.cpp context with GGUF control vectors, native only | [Control vectors](https://llamadart.leehack.com/docs/guides/lora-adapters#control-vectors) |
 
 What a loaded model supports depends on its runtime and platform. Check
 `await engine.capabilities` instead of assuming; unsupported combinations throw

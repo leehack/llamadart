@@ -43,6 +43,7 @@ class NativeLlamaBackend
         LlamaBackend,
         BackendAvailability,
         BackendLoraSupport,
+        BackendControlVectorSupport,
         BackendMultimodalSupport,
         BackendMultimodalImageTokenBudgetSupport,
         BackendRuntimeDiagnostics,
@@ -1452,6 +1453,32 @@ class NativeLlamaBackend
     );
     final res = await _receiveResponse(rp);
     _expectDoneResponse(res, 'clear LoRA adapters');
+  }
+
+  @override
+  Future<void> setControlVectors(
+    int contextHandle,
+    List<({String path, double strength})> vectors, {
+    int? layerStart,
+    int? layerEnd,
+  }) async {
+    _throwIfWorkerFailed();
+    // No await with a running worker: an unload that follows synchronously
+    // must not overtake this request.
+    if (_sendPort == null) await _ensureIsolate();
+    final rp = _openResponsePort();
+    _dispatchRequest(
+      rp,
+      ControlVectorsRequest(
+        contextHandle,
+        List.unmodifiable(vectors),
+        layerStart,
+        layerEnd,
+        rp.sendPort,
+      ),
+    );
+    final res = await _receiveResponse(rp);
+    _expectDoneResponse(res, 'set control vectors');
   }
 
   @override

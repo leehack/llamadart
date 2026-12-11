@@ -1760,6 +1760,41 @@ void main() {
     }
   });
 
+  test('forwards control vectors to a llama.cpp delegate only', () async {
+    final llama = _ControlVectorFakeBackend(handle: 11);
+    NativeAutoBackend create() => NativeAutoBackend(
+      llamaCppFactory: () => llama,
+      liteRtLmFactory: () => _FakeBackend(handle: 22),
+    );
+    final backend = create();
+    final liteRtLm = create();
+    try {
+      await backend.modelLoad('/models/model.gguf', const ModelParams());
+      await backend.setControlVectors(
+        111,
+        [(path: 'a.gguf', strength: 0.5)],
+        layerStart: 2,
+        layerEnd: 3,
+      );
+      expect(llama.controlVectorCalls, ['111 [a.gguf:0.5] 2 3']);
+
+      await liteRtLm.modelLoad('/models/model.litertlm', const ModelParams());
+      expect(
+        () => liteRtLm.setControlVectors(1, const []),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('Control vectors are not supported'),
+          ),
+        ),
+      );
+    } finally {
+      await backend.dispose();
+      await liteRtLm.dispose();
+    }
+  });
+
   test('rejects LoRA and projector calls for a delegate without the '
       'capabilities', () async {
     final backend = NativeAutoBackend(
@@ -2890,6 +2925,25 @@ class _LoraFakeBackend extends _FakeBackend implements BackendLoraSupport {
   @override
   Future<void> clearLoraAdapters(int contextHandle) async =>
       loraCalls.add('clear $contextHandle');
+}
+
+class _ControlVectorFakeBackend extends _FakeBackend
+    implements BackendControlVectorSupport {
+  _ControlVectorFakeBackend({required super.handle});
+
+  final List<String> controlVectorCalls = <String>[];
+
+  @override
+  Future<void> setControlVectors(
+    int contextHandle,
+    List<({String path, double strength})> vectors, {
+    int? layerStart,
+    int? layerEnd,
+  }) async => controlVectorCalls.add(
+    '$contextHandle '
+    '[${vectors.map((v) => '${v.path}:${v.strength}').join(', ')}] '
+    '$layerStart $layerEnd',
+  );
 }
 
 /// A delegate with neither LoRA nor projector support.
