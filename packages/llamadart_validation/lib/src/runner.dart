@@ -8,6 +8,7 @@ import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 
 import 'case_catalog.dart';
+import 'device_memory_stub.dart' if (dart.library.io) 'device_memory_io.dart';
 import 'diagnostics_evidence.dart';
 import 'embedding_backend.dart';
 import 'inflight_evidence.dart';
@@ -447,6 +448,8 @@ class PublicValidationEngine
     var chunks = 0;
     Timer? cancelTimer;
     int? firstUs;
+    int? firstThinkingUs;
+    Duration? backendTtft;
     int? cancelUs;
     int? chunksBeforeCancel;
     int? firstDeltaClockUs;
@@ -530,6 +533,7 @@ class PublicValidationEngine
           chunks++;
           append(piece);
         }
+        backendTtft = rawGenerationUsage(stream)?.timeToFirstToken;
       } else {
         final stream = _engine.create(
           history ??
@@ -547,6 +551,7 @@ class PublicValidationEngine
         generationStream = stream;
         await for (final chunk in listened(stream)) {
           chunks++;
+          backendTtft ??= chunk.usage?.timeToFirstToken;
           for (final choice in chunk.choices) {
             if (choice.index != 0 || finish.isNotEmpty) ordered = false;
             for (final tool
@@ -567,7 +572,10 @@ class PublicValidationEngine
               cancel();
               throw StateError('Thinking exceeded the 64 KiB core limit');
             }
-            if (reasoning.isNotEmpty && content.isEmpty) delta();
+            if (reasoning.isNotEmpty) {
+              firstThinkingUs ??= watch.elapsedMicroseconds;
+              if (content.isEmpty) delta();
+            }
             if (choice.finishReason != null) finish.add(choice.finishReason!);
           }
         }
@@ -612,6 +620,7 @@ class PublicValidationEngine
       } catch (_) {}
     }
     final wallMs = watch.elapsedMicroseconds / 1000;
+    final nativeTtft = isWeb ? null : backendTtft;
     final nativeMs = perf?.decodeMs ?? perf?.evalMs;
     final nativeTokens = perf?.evalTokens;
     final output = <String, dynamic>{
@@ -670,7 +679,16 @@ class PublicValidationEngine
       'metrics': {
         'wall_ms': wallMs,
         'ttfa_ms': firstUs == null ? null : firstUs! / 1000,
-        'native_ttft_ms': null,
+        'cold_first_response_ms': null,
+        'first_thinking_ms': firstThinkingUs == null
+            ? null
+            : firstThinkingUs / 1000,
+        'native_ttft_ms': nativeTtft == null
+            ? null
+            : nativeTtft.inMicroseconds / 1000,
+        'native_ttft_source': nativeTtft == null
+            ? null
+            : 'per-request backend generation usage',
         'estimated_output_tokens': estimatedTokens,
         'token_count_source': collectMetrics
             ? 'retokenized visible output; not stream chunks'
@@ -819,18 +837,26 @@ class ValidationRunner {
     required Map<String, dynamic> environment,
     Map<String, dynamic> preparation = const {},
   }) async {
-    _structuredEnvironment = Map<String, dynamic>.from(environment);
+    final device = engine.isWeb
+        ? (memoryBytes: null, pageSizeBytes: null)
+        : validationDeviceMemory();
+    final journalEnvironment = {
+      ...environment,
+      'device_memory_bytes': device.memoryBytes,
+      'page_size_bytes': device.pageSizeBytes,
+    };
+    _structuredEnvironment = journalEnvironment;
     _structuredPreparation = Map<String, dynamic>.from(preparation);
     try {
       await emit({
         'type': 'manifest',
-        'schema_version': 2,
+        'schema_version': 3,
         'run_id': runId,
         'profile': profile.toJson(),
         'profile_hash': jsonHash(profile.toJson()),
         'effective_config': profile.effectiveConfig,
         'config_hash': jsonHash(profile.effectiveConfig),
-        'environment': environment,
+        'environment': journalEnvironment,
         'preparation': preparation,
         'case_ids': caseIds,
         'catalog': profile.catalog,
@@ -1743,15 +1769,21 @@ class ValidationRunner {
           'status': decoded == expected ? 'PASS' : 'FAIL',
         };
       case 'C03.raw':
-        return _nonempty(
-          await _checked(
-            () => engine.generate(
-              profile.fixtureText('raw', 'prompt'),
-              profile,
-              raw: true,
-            ),
+        final output = await _checked(
+          () => engine.generate(
+            profile.fixtureText('raw', 'prompt'),
+            profile,
+            raw: true,
           ),
         );
+        final metrics = output['metrics'] as Map<String, dynamic>?;
+        return _nonempty({
+          ...output,
+          'metrics': {
+            ...?metrics,
+            'cold_first_response_ms': metrics?['ttfa_ms'],
+          },
+        });
       case 'C04.hello':
       case 'C04.arithmetic':
         final arithmetic = id.endsWith('arithmetic');

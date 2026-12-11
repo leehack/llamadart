@@ -44,7 +44,7 @@ Map<String, dynamic> inspectPlacement(
       Map<String, dynamic>.from(profile),
     );
     final schema = manifest['schema_version'];
-    if (schema != 1 && schema != 2 ||
+    if (!const [1, 2, 3].contains(schema) ||
         schema == 1 && (parsed.selection == 'focused' || parsed.isDecision)) {
       return result;
     }
@@ -64,7 +64,7 @@ Map<String, dynamic> inspectPlacement(
             .where(
               (id) =>
                   !['C10.stop', 'C12.guards'].contains(id) ||
-                  (schema == 2 &&
+                  (schema != 1 &&
                       version is int &&
                       version >= 3 &&
                       !parsed.nativeReference),

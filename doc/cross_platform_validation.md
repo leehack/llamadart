@@ -339,7 +339,7 @@ in the runs below. The reference is
 decision E2E fixture, pinned by SHA256: a missing or altered copy makes every
 decision case ERROR. Chat cases are unselected with
 `decision_model_has_no_text_generation`. Decision catalogs require the current
-catalog version and journal schema 2; chat catalogs are unchanged.
+catalog version and journal schema 2 or later; chat catalogs are unchanged.
 
 GGUF accelerator proof for these profiles expects two model loads (`C01.load`,
 `D06.reload`) and six compute buffers: one per model load plus one encoder

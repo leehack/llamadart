@@ -12,7 +12,8 @@ class _ReplayBackend
     implements
         LlamaBackend,
         BackendGrammarConstraintsSupport,
-        BackendLazyGrammarSupport {
+        BackendLazyGrammarSupport,
+        BackendGenerationUsageReporting {
   _ReplayBackend(this.marker);
   final String marker;
   String output = '';
@@ -59,6 +60,12 @@ class _ReplayBackend
     }
   }
 
+  LlamaGenerationUsage? usage;
+
+  @override
+  LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) =>
+      usage;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -68,6 +75,59 @@ void main() {
     jsonDecode(File('assets/profiles/chat-gguf-cpu.json').readAsStringSync())
         as Map<String, dynamic>,
   );
+  test(
+    'records request TTFT separately from first text and first thinking',
+    () async {
+      final directory = Directory.systemTemp.createTempSync('wval-timing-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final model = File('${directory.path}/fixture.gguf')
+        ..writeAsBytesSync([0, 0, 0, 0]);
+      final backend = _ReplayBackend('<|channel|>')
+        ..usage = const LlamaGenerationUsage(
+          promptTokens: 4,
+          completionTokens: 5,
+          timeToFirstToken: Duration(microseconds: 12345),
+        )
+        ..output =
+            '<|channel|>analysis<|message|>Plan.<|end|>'
+            '<|start|>assistant<|channel|>final<|message|>Hello.';
+      final adapter = PublicValidationEngine(
+        engineFactory: () => LlamaEngine(backend),
+      );
+      addTearDown(adapter.dispose);
+      await adapter.load(model.path, profile);
+      final cold = await adapter.generate(
+        'Hello',
+        profile,
+        enableThinking: true,
+      );
+      expect(cold['thinking'], isNotEmpty);
+      final timing = cold['metrics'] as Map;
+      expect(timing['native_ttft_ms'], 12.345);
+      expect(
+        timing['first_thinking_ms'],
+        inInclusiveRange(0, timing['ttfa_ms'] as num),
+      );
+
+      backend
+        ..usage = null
+        ..output = 'Raw output';
+      final warm = await adapter.generate('Hello', profile, raw: true);
+      expect(warm['metrics'], containsPair('native_ttft_ms', null));
+      expect(warm['metrics'], containsPair('first_thinking_ms', null));
+
+      await adapter.unload();
+      await adapter.load(model.path, profile);
+      backend.usage = const LlamaGenerationUsage(
+        promptTokens: 4,
+        completionTokens: 5,
+        timeToFirstToken: Duration(microseconds: 23456),
+      );
+      final raw = await adapter.generate('Hello', profile, raw: true);
+      expect(raw['metrics'], containsPair('native_ttft_ms', 23.456));
+    },
+  );
+
   final tool = ToolDefinition(
     name: 'weather',
     description: 'Weather for a city.',
