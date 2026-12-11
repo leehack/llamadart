@@ -62,7 +62,7 @@ File writeSyntheticModernBertGguf(
   );
 }
 
-/// Writes a one-layer causal Llama GGUF with random F32 weights and a
+/// Writes a causal Llama GGUF of [blockCount] layers with random F32 weights and a
 /// byte-fallback SentencePiece vocabulary to [path].
 ///
 /// llama.cpp creates a KV cache for this architecture. [poolingType] is the
@@ -91,6 +91,7 @@ File writeSyntheticLlamaGguf(
   String? bosText,
   String tokenizerModel = 'llama',
   bool byteFallback = true,
+  int blockCount = 1,
   int contextLength = 1024,
   int seed = 0,
 }) {
@@ -111,7 +112,7 @@ File writeSyntheticLlamaGguf(
       '$arch.context_length': _GgufValue.uint32(contextLength),
       '$arch.embedding_length': _GgufValue.uint32(_embd),
       '$arch.feed_forward_length': _GgufValue.uint32(_ff),
-      '$arch.block_count': _GgufValue.uint32(1),
+      '$arch.block_count': _GgufValue.uint32(blockCount),
       '$arch.attention.head_count': _GgufValue.uint32(2),
       '$arch.attention.layer_norm_rms_epsilon': _GgufValue.float32(1e-5),
       if (causalAttention != null)
@@ -132,15 +133,17 @@ File writeSyntheticLlamaGguf(
     tensors: {
       'token_embd.weight': _weights(random, [_embd, tokens.length]),
       'output_norm.weight': _ones([_embd]),
-      'blk.0.attn_norm.weight': _ones([_embd]),
-      'blk.0.attn_q.weight': _weights(random, [_embd, _embd]),
-      'blk.0.attn_k.weight': _weights(random, [_embd, _embd]),
-      'blk.0.attn_v.weight': _weights(random, [_embd, _embd]),
-      'blk.0.attn_output.weight': _weights(random, [_embd, _embd]),
-      'blk.0.ffn_norm.weight': _ones([_embd]),
-      'blk.0.ffn_gate.weight': _weights(random, [_embd, _ff]),
-      'blk.0.ffn_up.weight': _weights(random, [_embd, _ff]),
-      'blk.0.ffn_down.weight': _weights(random, [_ff, _embd]),
+      for (var block = 0; block < blockCount; block++) ...{
+        'blk.$block.attn_norm.weight': _ones([_embd]),
+        'blk.$block.attn_q.weight': _weights(random, [_embd, _embd]),
+        'blk.$block.attn_k.weight': _weights(random, [_embd, _embd]),
+        'blk.$block.attn_v.weight': _weights(random, [_embd, _embd]),
+        'blk.$block.attn_output.weight': _weights(random, [_embd, _embd]),
+        'blk.$block.ffn_norm.weight': _ones([_embd]),
+        'blk.$block.ffn_gate.weight': _weights(random, [_embd, _ff]),
+        'blk.$block.ffn_up.weight': _weights(random, [_embd, _ff]),
+        'blk.$block.ffn_down.weight': _weights(random, [_ff, _embd]),
+      },
     },
   );
 }
@@ -240,6 +243,38 @@ File writeSyntheticT5Gguf(String path, {int seed = 0}) {
       'dec.blk.0.ffn_down.weight': _weights(random, [_ff, _embd]),
     },
   );
+}
+
+/// Writes a control-vector GGUF with one 1-D F32 tensor `direction.<layer>`
+/// per entry of [directions] to [path].
+File writeSyntheticControlVectorGguf(
+  String path,
+  Map<int, List<double>> directions,
+) {
+  final header = _GgufBytes()
+    ..raw('GGUF'.codeUnits)
+    ..uint32(3)
+    ..uint64(directions.length)
+    ..uint64(0);
+  var offset = 0;
+  for (final MapEntry(key: layer, value: values) in directions.entries) {
+    header
+      ..string('direction.$layer')
+      ..uint32(1)
+      ..uint64(values.length)
+      ..uint32(0)
+      ..uint64(offset);
+    offset = _align(offset + values.length * 4);
+  }
+  final out = BytesBuilder(copy: false)..add(header.bytes);
+  out.add(Uint8List(_align(out.length) - out.length));
+  for (final values in directions.values) {
+    final data = Float32List.fromList(values).buffer.asUint8List();
+    out
+      ..add(data)
+      ..add(Uint8List(_align(data.length) - data.length));
+  }
+  return File(path)..writeAsBytesSync(out.takeBytes());
 }
 
 final _tokens = <String>[

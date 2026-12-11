@@ -33,6 +33,7 @@ export 'src/backends/backend.dart'
         BackendBatchEmbeddings,
         BackendChatPromptGeneration,
         BackendChatScope,
+        BackendControlVectorSupport,
         BackendDartLogLevel,
         BackendDecision,
         BackendDecisionCapabilities,

@@ -22,6 +22,7 @@ import 'token_logprobs.dart';
 import '../template/response_format.dart';
 import '../exceptions.dart';
 import '../models/config/gpu_backend.dart';
+import '../models/config/control_vector_config.dart';
 import '../models/config/lora_config.dart';
 import '../models/config/gpu_device_info.dart';
 import '../models/config/log_level.dart';
@@ -4814,6 +4815,151 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
     _loraLocations.clear();
   }
+
+  // ============================================================
+  // CONTROL VECTORS
+  // ============================================================
+
+  /// Steers the loaded context with [vectors], on native llama.cpp from
+  /// llamadart-native `v1.1.1-4`.
+  ///
+  /// Each call replaces the active set with the sum of the files, each scaled
+  /// by its strength, so pass vectors to combine in one list; an empty list
+  /// removes them, as [clearControlVectors] does. [layerStart] and [layerEnd]
+  /// are 1-based, inclusive, in `1..2147483647` and default to all layers;
+  /// llama.cpp steers layers 1 to `n - 1` of an `n`-layer model.
+  ///
+  /// The vectors apply to every later generation, score and embedding on the
+  /// loaded context, not to a speculative draft model, and are lost when the
+  /// model is unloaded. Saved states do not record them.
+  ///
+  /// Sources resolve as in [setLoraSource], with [download] and [onProgress]
+  /// covering all files together. Credentials go to one host only and
+  /// [ModelLoadOptions.sha256] needs a single file.
+  ///
+  /// A call made while text generation runs waits for it and applies before
+  /// later generations. Once the files are resolved and the call reaches the
+  /// backend it is not cancellable: it completes or fails as a whole, and an
+  /// unload started afterwards frees the context after it. Disposing the
+  /// backend instead fails an update that is still queued.
+  ///
+  /// Throws [LlamaContextException] when no model is loaded or the runtime
+  /// left the context unusable, [LlamaArgumentException] for a non-finite
+  /// strength, bad bounds or bounds with an empty list,
+  /// [LlamaUnsupportedException] on another runtime or an older native
+  /// library, [LlamaModelException] when a file or the range does not fit the
+  /// model (the earlier set stays active), and [LlamaStateException] while
+  /// text-to-speech or live speech recognition holds the context, or when the
+  /// engine is disposed or the model unloaded before the call reaches the
+  /// backend.
+  Future<void> setControlVectors(
+    List<ControlVectorConfig> vectors, {
+    int? layerStart,
+    int? layerEnd,
+    ModelLoadOptions download = ModelLoadOptions.defaults,
+    ModelDownloadProgressCallback? onProgress,
+  }) async {
+    _ensureReady();
+    final requested = List<ControlVectorConfig>.of(vectors);
+    checkControlVectorArguments(
+      requested.map((vector) => vector.strength),
+      layerStart: layerStart,
+      layerEnd: layerEnd,
+    );
+    if (runtime == LlamaRuntime.liteRtLm) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM has no control-vector API, so the files are not '
+        'downloaded.',
+      );
+    }
+    // No await before the submission when nothing resolves, so an unload
+    // started right after this call cannot overtake it.
+    final candidate = backend;
+    if (candidate is! BackendControlVectorSupport) {
+      throw LlamaUnsupportedException(
+        '${await _backendNameOf(candidate)} does not support control vectors '
+        '(LlamaEngine.setControlVectors). Control vectors need native '
+        'llama.cpp from llamadart-native v1.1.1-4.',
+      );
+    }
+    final controlVectors = candidate as BackendControlVectorSupport;
+    final epoch = _modelEpoch;
+    bool unloaded() => isDisposed || _modelEpoch != epoch;
+    var locations = const <String>[];
+    if (requested.isNotEmpty) {
+      final sources = [for (final vector in requested) vector.source];
+      try {
+        locations = await _unlessDisposed(
+          _resolveControlVectors(sources, download, onProgress, unloaded),
+        );
+      } on Object {
+        if (unloaded()) throw _controlVectorsModelChanged();
+        rethrow;
+      }
+      if (unloaded()) throw _controlVectorsModelChanged();
+      _ensureReady();
+    }
+    try {
+      await controlVectors.setControlVectors(
+        _contextHandle!,
+        [
+          for (final (index, location) in locations.indexed)
+            (path: location, strength: requested[index].strength),
+        ],
+        layerStart: layerStart,
+        layerEnd: layerEnd,
+      );
+    } on UnsupportedError catch (error) {
+      throw _unsupportedBackendOperation('Control vectors', error);
+    }
+  }
+
+  /// Removes the control vectors of the loaded context.
+  ///
+  /// Throws as [setControlVectors] does.
+  Future<void> clearControlVectors() => setControlVectors(const []);
+
+  Future<List<String>> _resolveControlVectors(
+    List<ModelSource> sources,
+    ModelLoadOptions download,
+    ModelDownloadProgressCallback? onProgress,
+    bool Function() unloaded,
+  ) {
+    const assetType = 'control vector';
+    if (backend.supportsUrlLoading) {
+      return resolveModelSourceUrls(
+        sources,
+        resolver: modelResolver,
+        download: download,
+        assetType: assetType,
+      );
+    }
+    final callerToken = download.cancelToken;
+    return resolveModelSourceFiles(
+      sources,
+      store: ModelFileStore(
+        resolver: modelResolver,
+        downloadManager: modelDownloadManager,
+      ),
+      download: _withCancelToken(
+        download,
+        _LinkedCancelToken([
+          unloaded,
+          if (callerToken != null) () => callerToken.isCancelled,
+        ]),
+      ),
+      operation: 'Control vector loading',
+      onProgress: onProgress,
+      assetType: assetType,
+    );
+  }
+
+  LlamaStateException _controlVectorsModelChanged() => LlamaStateException(
+    isDisposed
+        ? _disposedDuringLoadMessage
+        : 'The model was unloaded while its control vectors resolved, so they '
+              'were not applied.',
+  );
 
   // ============================================================
   // BACKEND UTILITIES

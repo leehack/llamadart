@@ -195,6 +195,40 @@ implemented.
 Custom native runtimes must export the aLoRA metadata functions; see
 [Native Build Hooks](../platforms/native-build-hooks).
 
+## Control vectors
+
+A control vector steers activations with per-layer directions from a GGUF file.
+It needs native llama.cpp from llamadart-native `v1.1.1-4`.
+
+```dart
+await engine.setControlVectors([
+  ControlVectorConfig(ModelSource.path('/models/happy.gguf'), strength: 0.8),
+], layerStart: 2);
+await engine.clearControlVectors();
+```
+
+- Each call replaces the active set with the sum of the files, each scaled by
+  its strength, so pass vectors to combine in one list.
+- `layerStart` and `layerEnd` are 1-based and inclusive, in `1..2147483647`,
+  and default to all layers. llama.cpp steers layers 1 to `n - 1` of an
+  `n`-layer model: a direction for layer `n` loads and has no effect.
+- The vectors apply to the loaded context, including its scores and embeddings,
+  not to a speculative draft model, and are gone after an unload. The next
+  request decodes its whole prompt again. Saved states do not record them.
+- Sources resolve like LoRA sources. Across several files, credentials go to
+  one host only and `ModelLoadOptions.sha256` is rejected.
+- A call made during text generation waits for it and applies before later
+  generations. While text-to-speech or live speech recognition holds the
+  context it throws `LlamaStateException`.
+- Once the call reaches the backend it is not cancellable and completes or
+  fails as a whole. An unload started afterwards frees the context after it;
+  disposing the backend fails an update that is still queued.
+- Errors: `LlamaArgumentException` for a non-finite strength or bad bounds;
+  `LlamaModelException` for a file or range that does not fit the model, which
+  leaves the earlier set active; `LlamaContextException` when the context is
+  left unusable, so reload the model; `LlamaUnsupportedException` on WebGPU,
+  LiteRT-LM or an older native library.
+
 ## Lifecycle notes
 
 - LoRA activation is tied to the active context.

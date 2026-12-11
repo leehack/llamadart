@@ -167,6 +167,24 @@ abstract class BackendLoraSupport {
   Future<void> clearLoraAdapters(int contextHandle);
 }
 
+/// Optional backend capability: control vectors on a context.
+///
+/// `LlamaEngine` control-vector calls throw [LlamaUnsupportedException] on a
+/// backend without it. A backend whose support depends on its runtime
+/// implements it and throws [LlamaUnsupportedException] or [UnsupportedError]
+/// from a call that runtime cannot run.
+abstract class BackendControlVectorSupport {
+  /// Replaces the control vectors of [contextHandle] with [vectors]; an empty
+  /// list removes them. [layerStart] and [layerEnd] are 1-based and
+  /// inclusive, and null means all layers.
+  Future<void> setControlVectors(
+    int contextHandle,
+    List<({String path, double strength})> vectors, {
+    int? layerStart,
+    int? layerEnd,
+  });
+}
+
 /// Optional backend capability for multimodal projectors.
 ///
 /// `LlamaEngine` projector loads throw [LlamaUnsupportedException] on a
