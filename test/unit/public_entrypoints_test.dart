@@ -438,6 +438,7 @@ void main() {
       'BackendModelFileTypeDiagnostics',
       'BackendModelFormatRouting',
       'BackendUrlModelLoadCancellation',
+      'BackendMultimodalImageTokenBudgetSupport',
       'BackendMultimodalSupport',
       'BackendNativeChatGeneration',
       'BackendNextTokenScoring',
