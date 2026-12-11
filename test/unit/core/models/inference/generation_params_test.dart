@@ -5,6 +5,20 @@ import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('adaptive-p defaults and independent copy updates', () {
+    const defaults = GenerationParams();
+    expect(defaults.adaptiveTarget, -1.0);
+    expect(defaults.adaptiveDecay, 0.9);
+
+    final enabled = defaults.copyWith(adaptiveTarget: 0.5);
+    expect(enabled.adaptiveTarget, 0.5);
+    expect(enabled.adaptiveDecay, 0.9);
+
+    final tuned = enabled.copyWith(adaptiveDecay: 0.2);
+    expect(tuned.adaptiveTarget, 0.5);
+    expect(tuned.adaptiveDecay, 0.2);
+  });
+
   test('GenerationParams copyWith updates selected fields', () {
     const params = GenerationParams(temp: 0.5, maxTokens: 10);
     final updated = params.copyWith(

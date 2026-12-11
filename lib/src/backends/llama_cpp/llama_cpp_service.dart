@@ -4441,6 +4441,7 @@ class LlamaCppService {
         SamplerControl.xtc,
         SamplerControl.dynamicTemperature,
         SamplerControl.mirostat,
+        SamplerControl.adaptiveP,
         SamplerControl.dry,
       },
       tokenLogprobs: true,
@@ -6298,6 +6299,38 @@ class LlamaCppService {
         throw LlamaUnsupportedException(_dynamicTemperatureWithMasking);
       }
     }
+    final adaptiveTarget = params.adaptiveTarget;
+    final adaptiveDecay = params.adaptiveDecay;
+    if (adaptiveTarget != -1 && !(adaptiveTarget >= 0 && adaptiveTarget <= 1)) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveTarget must be -1 to disable adaptive-p, '
+        'or a finite value between 0 and 1.',
+        name: 'adaptiveTarget',
+        invalidValue: adaptiveTarget,
+      );
+    }
+    if (!(adaptiveDecay >= 0 && adaptiveDecay <= 0.99)) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveDecay must be a finite value between 0 and 0.99.',
+        name: 'adaptiveDecay',
+        invalidValue: adaptiveDecay,
+      );
+    }
+    if (adaptiveTarget == defaults.adaptiveTarget &&
+        adaptiveDecay != defaults.adaptiveDecay) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveDecay has no effect while adaptiveTarget is -1.',
+        name: 'adaptiveDecay',
+        invalidValue: adaptiveDecay,
+      );
+    }
+    if (adaptiveTarget >= 0 && !(params.temp > 0)) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveTarget requires a positive temp.',
+        name: 'adaptiveTarget',
+        invalidValue: adaptiveTarget,
+      );
+    }
     if (mirostat == 0) {
       if (mirostatTau != defaults.mirostatTau ||
           mirostatEta != defaults.mirostatEta) {
@@ -6322,6 +6355,7 @@ class LlamaCppService {
       if (topNSigma != defaults.topNSigma) 'topNSigma',
       if (xtcProbability != defaults.xtcProbability) 'xtcProbability',
       if (dynatempRange != defaults.dynatempRange) 'dynatempRange',
+      if (adaptiveTarget != defaults.adaptiveTarget) 'adaptiveTarget',
     ];
     if (replaced.isNotEmpty) {
       throw LlamaArgumentException(
@@ -9293,7 +9327,16 @@ class LlamaCppService {
         llama_sampler_chain_add(sampler, infillSampler);
       }
 
-      if (params.temp <= 0) {
+      if (params.adaptiveTarget >= 0) {
+        llama_sampler_chain_add(
+          sampler,
+          llama_sampler_init_adaptive_p(
+            params.adaptiveTarget,
+            params.adaptiveDecay,
+            seed,
+          ),
+        );
+      } else if (params.temp <= 0) {
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
       } else {
         llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed));
@@ -9351,6 +9394,7 @@ class LlamaCppService {
     if (params.grammarLazy ||
         params.topNSigma > 0 ||
         params.mirostat != 0 ||
+        params.adaptiveTarget >= 0 ||
         params.isSpeculativeDecodingEnabled) {
       return grammarSampler;
     }

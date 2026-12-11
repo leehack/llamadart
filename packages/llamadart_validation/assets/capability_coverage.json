@@ -641,6 +641,16 @@
     },
     {
       "surfaces": [
+        "matrix:adaptiveTarget, adaptiveDecay"
+      ],
+      "exemption": {
+        "id": "adaptive-p",
+        "reason": "Native tests check sampler order, grammar routing, token frequencies, decay, seed, token bans, input validation and n-gram generation. Stories15M verifies the effect on sampled-token probabilities. Engine, WebGPU and LiteRT-LM tests cover unsupported requests. No sampler_controls pack case sets adaptive-p.",
+        "issue": "https://github.com/leehack/llamadart/issues/2990"
+      }
+    },
+    {
+      "surfaces": [
         "matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, drySequenceBreakers"
       ],
       "pack": "sampler_controls",

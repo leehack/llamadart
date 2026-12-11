@@ -1270,6 +1270,9 @@ Set<SamplerControl> requestedSamplerControls(GenerationParams params) {
         params.mirostatTau != defaults.mirostatTau ||
         params.mirostatEta != defaults.mirostatEta)
       SamplerControl.mirostat,
+    if (params.adaptiveTarget != defaults.adaptiveTarget ||
+        params.adaptiveDecay != defaults.adaptiveDecay)
+      SamplerControl.adaptiveP,
     if (params.dryMultiplier != defaults.dryMultiplier) SamplerControl.dry,
   };
 }
@@ -1308,6 +1311,10 @@ String unsupportedSamplerControlsMessage(
       if (params.mirostatTau != defaults.mirostatTau) 'mirostatTau',
       if (params.mirostatEta != defaults.mirostatEta) 'mirostatEta',
     ],
+    if (controls.contains(SamplerControl.adaptiveP) &&
+        params.adaptiveTarget == defaults.adaptiveTarget &&
+        params.adaptiveDecay != defaults.adaptiveDecay)
+      'adaptiveDecay',
   ];
   final message =
       '$backendName does not support GenerationParams sampler controls: '

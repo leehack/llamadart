@@ -5754,6 +5754,7 @@ void main() {
         xtcProbability: 0.5,
         dynatempRange: 0.5,
         mirostat: 2,
+        adaptiveTarget: 0.5,
         dryMultiplier: 0.8,
       );
       final error = emitsError(
@@ -5770,6 +5771,7 @@ void main() {
             contains('xtc'),
             contains('dynamicTemperature'),
             contains('mirostat'),
+            contains('adaptiveP'),
             contains('dry'),
           ]),
         ),

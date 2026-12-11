@@ -906,6 +906,9 @@ enum SamplerControl {
   /// [GenerationParams.mirostatEta].
   mirostat,
 
+  /// Applies [GenerationParams.adaptiveTarget] and [GenerationParams.adaptiveDecay].
+  adaptiveP,
+
   /// Applies [GenerationParams.dryMultiplier], [GenerationParams.dryBase],
   /// [GenerationParams.dryAllowedLength], [GenerationParams.dryPenaltyLastN]
   /// and [GenerationParams.drySequenceBreakers].
@@ -1048,7 +1051,7 @@ class GenerationParams {
   /// Mirostat replaces the top-K, top-P, min-P and `dist` stages of the
   /// sampler chain with temperature followed by Mirostat; penalties,
   /// [logitBias] and the grammar still apply. Combining it with [typicalP],
-  /// [topNSigma], XTC or dynamic temperature, or with a [temp] of zero,
+  /// [topNSigma], XTC, dynamic temperature, adaptive-p or nonpositive [temp]
   /// throws `LlamaArgumentException`.
   final int mirostat;
 
@@ -1057,6 +1060,21 @@ class GenerationParams {
 
   /// Mirostat learning rate, positive and finite.
   final double mirostatEta;
+
+  /// Target probability for native llama.cpp's adaptive-p sampler.
+  ///
+  /// The default, -1.0, disables it. A value from 0 to 1 replaces the final
+  /// seeded draw and steers the average probability of selected tokens toward
+  /// the target. A lower target selects more surprising tokens. Keep a
+  /// truncation sampler such as [minP] to avoid near-random output at low targets.
+  /// Requires a positive [temp] and cannot be combined with [mirostat].
+  final double adaptiveTarget;
+
+  /// Decay of the adaptive-p probability average, from 0 to 0.99 (default 0.9).
+  ///
+  /// The average remembers about `1 / (1 - decay)` tokens. Only applies when
+  /// [adaptiveTarget] is enabled.
+  final double adaptiveDecay;
 
   /// Strength of the "Don't Repeat Yourself" (DRY) repetition penalty on
   /// native llama.cpp, from 0 to 100.
@@ -1265,6 +1283,8 @@ class GenerationParams {
     this.mirostat = 0,
     this.mirostatTau = 5.0,
     this.mirostatEta = 0.1,
+    this.adaptiveTarget = -1.0,
+    this.adaptiveDecay = 0.9,
     this.dryMultiplier = 0.0,
     this.dryBase = 1.75,
     this.dryAllowedLength = 2,
@@ -1322,6 +1342,8 @@ class GenerationParams {
     int? mirostat,
     double? mirostatTau,
     double? mirostatEta,
+    double? adaptiveTarget,
+    double? adaptiveDecay,
     double? dryMultiplier,
     double? dryBase,
     int? dryAllowedLength,
@@ -1366,6 +1388,8 @@ class GenerationParams {
       mirostat: mirostat ?? this.mirostat,
       mirostatTau: mirostatTau ?? this.mirostatTau,
       mirostatEta: mirostatEta ?? this.mirostatEta,
+      adaptiveTarget: adaptiveTarget ?? this.adaptiveTarget,
+      adaptiveDecay: adaptiveDecay ?? this.adaptiveDecay,
       dryMultiplier: dryMultiplier ?? this.dryMultiplier,
       dryBase: dryBase ?? this.dryBase,
       dryAllowedLength: dryAllowedLength ?? this.dryAllowedLength,

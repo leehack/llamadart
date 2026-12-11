@@ -696,6 +696,14 @@ Important fields:
   top-P, min-P, XTC, then temperature. Invalid values throw
   `LlamaArgumentException` before decoding. Every value is checked as the
   32-bit float llama.cpp receives, so one that rounds to 0 or infinity throws.
+- `adaptiveTarget` and `adaptiveDecay` enable adaptive-p on native llama.cpp.
+  A target from 0 to 1 replaces the final seeded draw and steers the average
+  probability of selected tokens. Keep a truncation sampler such as `minP`
+  to avoid near-random output at low targets. `adaptiveDecay` sets how long
+  the average remembers, from 0 to 0.99, with a default of 0.9. To disable
+  adaptive-p, set `adaptiveTarget` to -1 and reset `adaptiveDecay` to 0.9.
+  Adaptive-p requires positive `temp` and throws `LlamaArgumentException`
+  when combined with Mirostat. Speculative decoding can change seeded output.
 - `dryMultiplier`, `dryBase`, `dryAllowedLength`, `dryPenaltyLastN` and
   `drySequenceBreakers`: the "Don't Repeat Yourself" (DRY) repetition penalty
   on native llama.cpp. A `dryMultiplier` above 0 (at most 100; `llama-server`
@@ -806,7 +814,7 @@ reject unsupported non-default options as described below.
 | --- | --- | --- | --- | --- | --- |
 | `penalty` | `supportsPenalty` | Yes | Yes | Runtime export resolves | No |
 | `presencePenalty` | `supportsPresencePenalty` | Yes | Bridge reports | Runtime export resolves | No |
-| `frequencyPenalty`, `penaltyLastN`, `logitBias`, `typicalP`, `topNSigma`, XTC, dynamic temperature, `mirostat`, DRY | `samplerControls` | Yes | No | No | No |
+| `frequencyPenalty`, `penaltyLastN`, `logitBias`, `typicalP`, `topNSigma`, XTC, dynamic temperature, `mirostat`, adaptive-p, DRY | `samplerControls` | Yes | No | No | No |
 | `topLogprobs` | `supportsTokenLogprobs` | Yes, without speculative decoding | No | No | No |
 | `minP` | `supportsMinP` | Yes | Bridge reports | No | No |
 | `thinkingBudget` | `supportsThinkingBudget` | Runtime export resolves | Bridge reports | Runtime export resolves and the bundle declares a thinking channel | No |
