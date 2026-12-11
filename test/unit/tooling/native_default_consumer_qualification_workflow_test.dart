@@ -122,7 +122,7 @@ void main() {
         'persist-credentials': false,
       });
       final flutter = steps().singleWhere(
-        (step) => step['uses'] == 'subosito/flutter-action@v2',
+        (step) => step['uses'] == './.github/actions/setup-flutter',
       );
       expect(flutter['with'], {
         'flutter-version': File('.flutter-version').readAsStringSync().trim(),
@@ -138,7 +138,7 @@ void main() {
         unorderedEquals([
           'actions/checkout@v7',
           'actions/setup-python@v7',
-          'subosito/flutter-action@v2',
+          './.github/actions/setup-flutter',
           'actions/upload-artifact@v7',
         ]),
       );

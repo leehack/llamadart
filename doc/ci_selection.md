@@ -393,6 +393,10 @@ desktop and Web builds. A deferred target is absent from the matrix.
 when `Desktop windows-2022` is absent. A break in a deferred build first shows on
 the push to `main` or the patch branch after merge.
 
+Windows Flutter jobs use `.github/actions/setup-flutter` to extract cold SDK
+downloads with Windows System32 `tar.exe`. Changes to the action select the
+Windows validation bundle and LiteRT-LM smoke on PRs.
+
 ## Main macOS CI
 
 Every `main` push event queues `main_macos.yml`. When a run starts, it

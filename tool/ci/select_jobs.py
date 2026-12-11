@@ -66,7 +66,7 @@ _NATIVE_BUILD_INPUTS = ('hook/', 'lib/src/hook/', 'pubspec.yaml', 'pubspec.lock'
                         'tool/testing/validation/', 'tool/testing/validation.dart')
 _DESKTOP_BUILD_INPUTS = _BUNDLE_WORKFLOW + _NATIVE_BUILD_INPUTS + ('.flutter-version',)
 POST_MERGE_TARGETS = {
-    'windows-2022': _DESKTOP_BUILD_INPUTS,
+    'windows-2022': _DESKTOP_BUILD_INPUTS + ('.github/actions/setup-flutter/',),
     'macos-15': _DESKTOP_BUILD_INPUTS,
     'android': _BUNDLE_WORKFLOW + _NATIVE_BUILD_INPUTS + tuple(
         'packages/' + name + '/' + part for name in COMPANIONS

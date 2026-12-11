@@ -1,0 +1,46 @@
+name: Set up Flutter
+description: Set up Flutter with the Windows system ZIP extractor.
+inputs:
+  flutter-version:
+    description: Flutter SDK version
+    required: true
+  channel:
+    description: Flutter release channel
+    default: stable
+  cache:
+    description: Enable the Flutter action caches
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Supply the Windows ZIP extractor
+      if: runner.os == 'Windows'
+      id: windows-extractor
+      shell: bash
+      run: |
+        if [[ ! -x "$(cygpath --sysdir)/tar.exe" ]]; then
+          echo 'Windows System32 tar.exe is required to extract the Flutter SDK ZIP.' >&2
+          exit 1
+        fi
+        bash_env="$(mktemp "$(cygpath -au "$RUNNER_TEMP")/flutter-unzip.XXXXXX")"
+        # Git for Windows no longer ships unzip. Scope the adapter to flutter-action.
+        cat > "$bash_env" <<'BASH'
+        unzip() {
+          if [[ $# != 5 || $1 != -q || $2 != -o || $4 != -d ]]; then
+            echo 'Expected flutter-action to call unzip -q -o ARCHIVE -d DIRECTORY.' >&2
+            return 2
+          fi
+          echo 'Extracting the Flutter SDK ZIP with Windows tar.exe.'
+          "$(cygpath --sysdir)/tar.exe" -xf "$3" -C "$5"
+        }
+        export -f unzip
+        BASH
+        printf 'bash-env=%s\n' "$(cygpath -am "$bash_env")" >> "$GITHUB_OUTPUT"
+
+    - uses: subosito/flutter-action@v2
+      env:
+        BASH_ENV: ${{ steps.windows-extractor.outputs.bash-env }}
+      with:
+        flutter-version: ${{ inputs.flutter-version }}
+        channel: ${{ inputs.channel }}
+        cache: ${{ inputs.cache }}
