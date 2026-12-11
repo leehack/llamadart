@@ -8902,16 +8902,6 @@ void main() {
         await chunks;
       }
 
-      Future<ModelCacheEntryLock> hold(String lockPath) async {
-        final lock = await acquireModelCacheEntryLock(
-          lockPath,
-          throwIfCancelled: () => fail('$lockPath is already held'),
-        );
-        expect(lock, isNotNull, reason: 'the file system must support locks');
-        addTearDown(lock!.release);
-        return lock;
-      }
-
       Directory newCacheDir([String name = 'cache']) =>
           Directory('${tempDir.path}/$name')..createSync();
 
@@ -8989,7 +8979,7 @@ void main() {
         'waits for a lock held under the documented path, then creates',
         () async {
           final cacheDir = newCacheDir();
-          final holder = await hold(
+          final holder = await _holdCreationLock(
             liteRtLmCacheCreationLockPath(cacheDir.path, 'model.litertlm'),
           );
           final client = _FakeLiteRtLmRuntimeClient();
@@ -9171,7 +9161,7 @@ void main() {
             cacheDir.path,
             'model.litertlm',
           );
-          final holder = await hold(lockPath);
+          final holder = await _holdCreationLock(lockPath);
           final queued = Completer<void>();
           final acquired = Completer<ModelCacheEntryLock>();
           final conversation = _FakeLiteRtLmRuntimeClient(
@@ -9251,7 +9241,7 @@ void main() {
 
             // A successful retry returns without calling throwIfCancelled.
             await holder.release();
-            final retry = _RecordingLock(await hold(lockPath));
+            final retry = _RecordingLock(await _holdCreationLock(lockPath));
             acquired.complete(retry);
             worker.send(LiteRtLmDisposeRequest(disposed.sendPort));
             final result = await disposed
@@ -9400,7 +9390,7 @@ void main() {
       test('the waiting engine logs once at info', () async {
         LlamaLogger.instance.setLevel(LlamaLogLevel.info);
         final cacheDir = newCacheDir();
-        final holder = await hold(
+        final holder = await _holdCreationLock(
           liteRtLmCacheCreationLockPath(cacheDir.path, 'model.litertlm'),
         );
         final client = _FakeLiteRtLmRuntimeClient();
@@ -9905,11 +9895,9 @@ void main() {
 
     test('arms only after the creation lock is held', () async {
       final cacheDir = Directory(p.join(appData.path, 'files'))..createSync();
-      final lock = await acquireModelCacheEntryLock(
+      final lock = await _holdCreationLock(
         liteRtLmCacheCreationLockPath(cacheDir.path, 'model.litertlm'),
-        throwIfCancelled: () => fail('the creation lock is already held'),
       );
-      addTearDown(lock!.release);
       final runtime = service();
       final tensorParams = LiteRtLmModelParams(
         device: ComputeDevice.npu,
@@ -12772,6 +12760,25 @@ Uint8List _thinkingBundle({
 
 String _nativeMessage(Object error) =>
     error is LlamaException ? error.message : (error as StateError).message;
+
+Future<ModelCacheEntryLock> _holdCreationLock(String lockPath) async {
+  const timeout = Duration(seconds: 10);
+  final elapsed = Stopwatch()..start();
+  final lock = await acquireModelCacheEntryLock(
+    lockPath,
+    throwIfCancelled: () {
+      // An interrupted flock also enters the retry path.
+      if (elapsed.elapsed >= timeout) {
+        fail(
+          'Could not acquire the creation lock at $lockPath within $timeout',
+        );
+      }
+    },
+  );
+  expect(lock, isNotNull, reason: 'the file system must support locks');
+  addTearDown(lock!.release);
+  return lock;
+}
 
 final class _RecordingLock implements ModelCacheEntryLock {
   _RecordingLock(this._lock);
