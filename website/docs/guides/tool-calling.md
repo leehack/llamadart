@@ -795,6 +795,12 @@ Use legacy `ToolParam` definitions with GigaChat V3. A reply can contain
 one JSON tool call after optional text, including when
 `parallelToolCalls` is enabled.
 
+### Muse Spark
+
+Use legacy `ToolParam` definitions with Muse Spark. `to=commentary` streams
+visible content before a tool call. Both `to=tool` and a named recipient can
+carry an ATEM call. Set `parallelToolCalls` to allow several call frames.
+
 ### Apertus v1.5
 
 Apertus v1.5 uses arrays of single-key JSON objects, where the key is the tool

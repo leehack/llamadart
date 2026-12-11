@@ -151,12 +151,12 @@ class MuseGlimmerHandler extends DirectJinjaHandler
 
   @override
   String? buildGrammar(List<ToolDefinition>? tools) {
-    return _MuseGrammarBuilder(tools).build();
+    return MuseAtemGrammarBuilder(tools).buildGlimmer();
   }
 
   @override
   String? buildRequiredGrammar(List<ToolDefinition>? tools) {
-    return _MuseGrammarBuilder(tools).build(required: true);
+    return MuseAtemGrammarBuilder(tools).buildGlimmer(required: true);
   }
 }
 
@@ -200,28 +200,41 @@ String _hideIncompleteMuseRoute(String input) {
   return input.substring(0, hideFrom);
 }
 
-class _MuseGrammarBuilder {
+/// Builds the ATEM invoke rules shared by Muse Glimmer and Muse Spark.
+class MuseAtemGrammarBuilder {
   static const _scopeStart = '<atem:function_calls>';
   static const _scopeEnd = '</atem:function_calls>';
 
-  final List<ToolDefinition>? tools;
+  final List<ToolDefinition>? _tools;
+  final String _format;
+  final Set<String> _reservedRecipients;
   final JsonSchemaConverter _converter = JsonSchemaConverter();
   final List<String> _rules = <String>[];
 
-  _MuseGrammarBuilder(this.tools);
+  /// Creates a builder with the recipient names reserved by its format.
+  MuseAtemGrammarBuilder(
+    this._tools, {
+    String format = 'Muse Glimmer',
+    Set<String> reservedRecipients = const {'self', 'user'},
+  }) : _format = format,
+       _reservedRecipients = reservedRecipients;
 
-  String? build({bool required = false}) {
-    final resolvedTools = tools;
-    if (resolvedTools == null || resolvedTools.isEmpty) {
-      return null;
-    }
-    requireUniqueToolNames(resolvedTools, format: 'Muse Glimmer');
+  /// Adds the invoke and argument rules in tool order.
+  ///
+  /// [includeGlimmerRecipients] also adds Glimmer's recipient rules in their
+  /// existing order within the generated grammar.
+  List<String> addToolRules({bool includeGlimmerRecipients = false}) {
+    final resolvedTools = _tools ?? const <ToolDefinition>[];
+    requireUniqueToolNames(resolvedTools, format: _format);
 
     final toolRules = <String>[];
-    final requiredToolRules = <String>[];
     for (var toolIndex = 0; toolIndex < resolvedTools.length; toolIndex++) {
       final tool = resolvedTools[toolIndex];
-      _requireMuseRecipientName(tool.name);
+      _requireMuseRecipientName(
+        tool.name,
+        format: _format,
+        reservedRecipients: _reservedRecipients,
+      );
       final schema = tool.toJsonSchema();
       _converter.resolveRefs(schema, schema);
       final properties = schemaProperties(schema);
@@ -232,7 +245,7 @@ class _MuseGrammarBuilder {
       for (final entry in properties.entries) {
         requireNonEmptyProtocolName(
           entry.key,
-          format: 'Muse Glimmer',
+          format: _format,
           kind: 'parameter',
         );
         final argumentRule = 'muse-tool-$toolIndex-arg-${propertyIndex++}';
@@ -254,7 +267,7 @@ class _MuseGrammarBuilder {
         _rules,
         'muse-tool-$toolIndex-optional',
         optionalRules,
-        format: 'Muse Glimmer',
+        format: _format,
         schemaPath: 'tool "${tool.name}" arguments',
         separator: 'muse-space',
       );
@@ -272,41 +285,58 @@ class _MuseGrammarBuilder {
       );
       toolRules.add(toolRule);
 
-      final requiredToolRule = 'muse-required-tool-$toolIndex';
-      _rules.add(
-        '$requiredToolRule ::= '
-        '${ToolCallGrammarUtils.literal(' to=${tool.name}<|message|>$_scopeStart')} '
-        'muse-space $toolRule ${ToolCallGrammarUtils.literal(_scopeEnd)}',
-      );
-      requiredToolRules.add(requiredToolRule);
+      if (includeGlimmerRecipients) {
+        _rules.add(
+          '${_glimmerRecipientRule(toolIndex)} ::= '
+          '${ToolCallGrammarUtils.literal(' to=${tool.name}<|message|>$_scopeStart')} '
+          'muse-space $toolRule ${ToolCallGrammarUtils.literal(_scopeEnd)}',
+        );
+      }
     }
+    return toolRules;
+  }
 
-    final buffer = StringBuffer();
+  static String _glimmerRecipientRule(int index) => 'muse-required-tool-$index';
+
+  /// Builds one of Muse Glimmer's existing root grammars.
+  String? buildGlimmer({bool required = false}) {
+    final toolRules = addToolRules(includeGlimmerRecipients: true);
+    if (toolRules.isEmpty) return null;
+
+    final roots = <String>[];
     if (required) {
       final analysisBody = addUntilRules(
         _rules,
         'muse-analysis-body',
         '<|eom|>',
       );
-      buffer
-        ..writeln(
-          'root ::= (${ToolCallGrammarUtils.literal('<|start|>assistant')})? '
-          'muse-analysis* muse-required-tool',
-        )
-        ..writeln(
-          'muse-analysis ::= '
-          '${ToolCallGrammarUtils.literal(' to=self<|message|>')} '
-          '$analysisBody '
-          '${ToolCallGrammarUtils.literal('<|eom|><|start|>assistant')}',
-        )
-        ..writeln('muse-required-tool ::= ${requiredToolRules.join(' | ')}');
+      final requiredRules = [
+        for (var i = 0; i < toolRules.length; i++) _glimmerRecipientRule(i),
+      ];
+      roots.addAll([
+        'root ::= (${ToolCallGrammarUtils.literal('<|start|>assistant')})? '
+            'muse-analysis* muse-required-tool',
+        'muse-analysis ::= '
+            '${ToolCallGrammarUtils.literal(' to=self<|message|>')} '
+            '$analysisBody '
+            '${ToolCallGrammarUtils.literal('<|eom|><|start|>assistant')}',
+        'muse-required-tool ::= ${requiredRules.join(' | ')}',
+      ]);
     } else {
-      buffer
-        ..writeln(
-          'root ::= ${ToolCallGrammarUtils.literal(_scopeStart)} muse-space '
-          'muse-tool+ ${ToolCallGrammarUtils.literal(_scopeEnd)}',
-        )
-        ..writeln('muse-tool ::= ${toolRules.join(' | ')}');
+      roots.addAll([
+        'root ::= ${ToolCallGrammarUtils.literal(_scopeStart)} muse-space '
+            'muse-tool+ ${ToolCallGrammarUtils.literal(_scopeEnd)}',
+        'muse-tool ::= ${toolRules.join(' | ')}',
+      ]);
+    }
+    return finish(roots);
+  }
+
+  /// Writes [roots] followed by the shared whitespace, invoke and JSON rules.
+  String finish(List<String> roots) {
+    final buffer = StringBuffer();
+    for (final root in roots) {
+      buffer.writeln(root);
     }
     buffer.writeln(r'muse-space ::= [ \t\n\r]*');
     for (final rule in _rules) {
@@ -398,16 +428,20 @@ List<LlamaCompletionChunkToolCall>? _parseAtemCalls(
   return calls.isEmpty ? null : calls;
 }
 
-void _requireMuseRecipientName(String value) {
+void _requireMuseRecipientName(
+  String value, {
+  required String format,
+  required Set<String> reservedRecipients,
+}) {
   if (value.isEmpty ||
       value.trim() != value ||
-      value == 'self' ||
-      value == 'user' ||
+      reservedRecipients.contains(value) ||
       value.contains('<')) {
+    final reserved = reservedRecipients.map((name) => '"$name"').join(' or ');
     throw LlamaUnsupportedException(
-      'Muse Glimmer cannot represent tool name "$value" in its recipient '
+      '$format cannot represent tool name "$value" in its recipient '
       'channel. Use a non-empty name without surrounding whitespace or "<", '
-      'and do not use the reserved names "self" or "user".',
+      'and do not use the reserved names $reserved.',
     );
   }
 }

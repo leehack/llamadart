@@ -3725,6 +3725,33 @@ void main() {
         );
       });
 
+      test('Muse Spark keeps commentary and holds split tool frames', () async {
+        const self = ' to=self<|message|>Thinking.<|eom|>';
+        const commentary = ' to=commentary<|message|>Checking.<|eom|>';
+        const assistant = '<|start|>assistant';
+        const answer = ' to=user<|message|>Done.<|eot|>';
+        const call =
+            ' to=tool<|message|><atem:function_calls>'
+            '<atem:invoke name="weather">'
+            '<atem:parameter name="city">Paris</atem:parameter>'
+            '</atem:invoke></atem:function_calls>';
+        for (final output in [
+          '$self$assistant$commentary$assistant$answer',
+          '$commentary$assistant$call',
+          '$call<|eot|>',
+          'Plain text.',
+        ]) {
+          for (final tools in [true, false]) {
+            await _expectStreamMatchesParse(
+              ChatFormat.museSpark,
+              output,
+              tools: tools,
+              everySplit: true,
+            );
+          }
+        }
+      });
+
       test('without tools, text streams as each token arrives', () async {
         await _expectStreamedAfterEachToken(
           ChatFormat.deepseekR1,

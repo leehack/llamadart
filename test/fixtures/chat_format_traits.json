@@ -822,6 +822,23 @@
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
+    },
+    "museSpark": {
+      "toolCallOpening": null,
+      "keepsThoughtTagsAsContent": false,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": true,
+      "handlerOwnsPartialToolContent": true,
+      "retainsTextAroundToolCalls": true,
+      "endsThoughtAtToolCallOpening": false,
+      "hasRepeatedContentChannels": true,
+      "streamsWithoutToolsThroughParser": true,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
     }
   },
   "incompleteToolCalls": {
@@ -1426,6 +1443,18 @@
       "text <tool_call>": "calls=0"
     },
     "gigachatV3": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "museSpark": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -2050,6 +2079,18 @@
       "<tool_call:opensource>": "calls=0",
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
+    },
+    "museSpark": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
     }
   },
   "routing": {
@@ -2072,6 +2113,16 @@
       "responseSchema": "kimiK3 lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.kimiK3. Use a supported JSON-envelope format or the legacy ToolParam API."
+    },
+    "museSpark": {
+      "noTools": "museSpark lazy=false grammar=false",
+      "noToolsNone": "museSpark lazy=false grammar=false",
+      "auto": "museSpark lazy=true grammar=true",
+      "required": "museSpark lazy=false grammar=true",
+      "none": "museSpark lazy=false grammar=false",
+      "responseSchema": "museSpark lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.museSpark. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "museGlimmer": {
       "noTools": "museGlimmer lazy=false grammar=false",

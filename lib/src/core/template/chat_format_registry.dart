@@ -39,6 +39,7 @@ import 'handlers/minimax_m2_handler.dart';
 import 'handlers/ministral_handler.dart';
 import 'handlers/mistral_handler.dart';
 import 'handlers/muse_glimmer_handler.dart';
+import 'handlers/muse_spark_handler.dart';
 import 'handlers/nemotron_v2_handler.dart';
 import 'handlers/qwen3_coder_xml_handler.dart';
 import 'handlers/seed_oss_handler.dart';
@@ -246,6 +247,20 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       mayEmbedToolEnvelopeAfterContent: true,
+    ),
+  ),
+  // Muse Spark also carries Muse Glimmer's markers.
+  ChatFormatRegistration(
+    ChatFormat.museSpark,
+    MuseSparkHandler.new,
+    detect: (s) => _hasAll(s, const ['to=commentary', '<|eom|>']),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      mayEmbedToolEnvelopeAfterContent: true,
+      handlerOwnsPartialToolContent: true,
+      retainsTextAroundToolCalls: true,
+      hasRepeatedContentChannels: true,
+      streamsWithoutToolsThroughParser: true,
     ),
   ),
   // Recipient channels and ATEM calls.

@@ -172,6 +172,9 @@ enum ChatFormat {
 
   /// GigaChat V3 with role separators and single JSON function calls.
   gigachatV3,
+
+  /// Muse Spark recipient frames with commentary and ATEM tool calls.
+  museSpark,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

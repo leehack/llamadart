@@ -78,6 +78,12 @@ const Map<ChatFormat, String> _sampleOutputsByFormat = <ChatFormat, String>{
       '</｜DSML｜parameter>\n'
       '</｜DSML｜invoke>\n'
       '</｜DSML｜function_calls>',
+  ChatFormat.museSpark:
+      ' to=commentary<|message|>Let me check.<|eom|>'
+      '<|start|>assistant to=tool<|message|><atem:function_calls>\n'
+      '<atem:invoke name="get_weather">\n'
+      '<atem:parameter name="location">Seoul</atem:parameter>\n'
+      '</atem:invoke>\n</atem:function_calls>',
   ChatFormat.museGlimmer:
       ' to=get_weather<|message|><atem:function_calls>\n'
       '<atem:invoke name="get_weather">\n'

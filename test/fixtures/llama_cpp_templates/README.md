@@ -23,6 +23,10 @@ that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/integration/core/engine/xml_parallel_tool_calls_upstream_test.dart` read live
 here, so those tests run on a clean checkout with no network.
 
+`muse-spark.jinja` is copied verbatim from llama.cpp v1.1.1
+(`1579b025`) and used by `muse_spark_handler_test.dart` and
+`muse_spark_framing_test.dart`.
+
 `GigaChat3-10B-A1.8B.jinja` is copied verbatim from llama.cpp v1.1.1
 (`1579b025`) and read by `gigachat_v3_handler_test.dart`.
 
