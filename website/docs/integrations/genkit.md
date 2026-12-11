@@ -24,6 +24,10 @@ matching companion; see [installation](../getting-started/installation).
 iOS requires 16.4+ and macOS 14.0+. On Windows install the matching Microsoft
 Visual C++ runtime. CPU is the baseline; GPU placement needs its own qualification.
 
+The adapter in the source repository supports llamadart 0.21.0 up to, but
+excluding, 0.28.0. Source consumers using llamadart 0.27.x on Apple SwiftPM
+also need the 0.27.x companion for their runtime.
+
 ## Generate, then stream
 
 Save as `bin/main.dart` and run `dart run bin/main.dart /path/to/chat.gguf` with
