@@ -85,6 +85,14 @@ the context.
 CPU loads pass an empty device list because listing the CPU creates a second
 CPU backend that bypasses the attached pool.
 
+`ControlVectorApi` and `ImageTokenBudgetApi` require API version 1 from
+`v1.1.1-4` or later. `LlamaCppObjectCalls.requireControlVectors` admits
+`llama_dart_set_control_vectors`, which holds a teardown guard while it reads
+and applies the vectors to the context. `LlamaCppObjectCalls.requireImageTokenBudget`
+admits `llama_dart_mtmd_supports_image_token_budget`, which holds a creation
+guard while probing the projector GGUF metadata before projector creation.
+Both are unavailable without tracked teardown and the matching version export.
+
 `lib/src/backends/llama_cpp/native_barrier_api.dart` holds the functions
 `v0.6.0-1` adds (`NativeBarrierApi`): the last-error accessors, and wrappers
 for the upstream functions the service used to call directly and that throw

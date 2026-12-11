@@ -4844,8 +4844,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// backend instead fails an update that is still queued.
   ///
   /// Throws [LlamaContextException] when no model is loaded or the runtime
-  /// left the context unusable, [LlamaArgumentException] for a non-finite
-  /// strength, bad bounds or bounds with an empty list,
+  /// left the context unusable, [LlamaArgumentException] for a strength that
+  /// is non-finite after conversion to float32, bad bounds or bounds with an
+  /// empty list,
   /// [LlamaUnsupportedException] on another runtime or an older native
   /// library, [LlamaModelException] when a file or the range does not fit the
   /// model (the earlier set stays active), and [LlamaStateException] while

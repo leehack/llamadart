@@ -222,6 +222,20 @@ void main() {
       expect(fake.calls, isEmpty);
     });
 
+    test('rejects float32 strength overflow before calling native code', () {
+      setUpService();
+
+      for (final strength in [1e39, -1e39]) {
+        expect(() => set([('a', strength)]), _argument('vectors'));
+      }
+      expect(fake.calls, isEmpty);
+
+      set([('a', 3.4e38)]);
+      final (path, strength) = fake.calls.single.vectors.single;
+      expect(path, 'a');
+      expect(strength, closeTo(3.4e38, 1e31));
+    });
+
     for (final isWindows in [false, true]) {
       test('a rejection leaves the context usable (Windows rule: '
           '$isWindows)', () {

@@ -79,6 +79,18 @@ void main() {
     },
   );
 
+  test('submits a control-vector update synchronously', () async {
+    final sender = _RecordingWorkerSender();
+    final backend = NativeLlamaBackend(initialSendPort: sender);
+    addTearDown(backend.dispose);
+
+    final update = backend.setControlVectors(1, []);
+    final submitted = sender.requests.singleOrNull;
+    await update;
+
+    expect(submitted, isA<ControlVectorsRequest>());
+  });
+
   group('NativeLlamaBackend request routing', () {
     late _FakeWorkerHarness harness;
     late _TrackingNativeLlamaBackend backend;
@@ -3366,6 +3378,17 @@ class _TrackingNativeLlamaBackend extends NativeLlamaBackend {
   void cancelGeneration() {
     cancelGenerationCalled = true;
     super.cancelGeneration();
+  }
+}
+
+class _RecordingWorkerSender implements SendPort {
+  final requests = <WorkerRequest>[];
+
+  @override
+  void send(Object? message) {
+    final request = message as WorkerRequest;
+    requests.add(request);
+    request.sendPort.send(DoneResponse());
   }
 }
 
