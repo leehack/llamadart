@@ -6400,6 +6400,9 @@ external int llama_dart_context_attach_threadpool(
   int poll,
 );
 
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_control_vector_api_version();
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_context>, llama_batch)>()
 external int llama_dart_decode(
   ffi.Pointer<llama_context> ctx,
@@ -6584,6 +6587,9 @@ external bool llama_dart_ggml_backend_tensor_set(
   int offset,
   int size,
 );
+
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_image_token_budget_api_version();
 
 @ffi.Native<
   ffi.Pointer<llama_context> Function(
@@ -10319,7 +10325,11 @@ const int GGML_TENSOR_SIZE = 336;
 
 const int LLAMA_DART_ASR_STREAM_API_VERSION = 1;
 
+const int LLAMA_DART_CONTROL_VECTOR_API_VERSION = 1;
+
 const int LLAMA_DART_FIT_MAX_DEVICES = 16;
+
+const int LLAMA_DART_IMAGE_TOKEN_BUDGET_API_VERSION = 1;
 
 const int LLAMA_DART_OPENVINO_API_VERSION = 1;
 

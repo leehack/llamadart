@@ -150,16 +150,17 @@ direct C `exit()` on Linux.
 
 ## What teardown waits for
 
-Teardown waits up to two seconds for guarded calls in flight, then for a
-250 ms settle after the end of the last guarded call, and frees the tracked
-objects. It knows nothing about other native calls:
+Starting with `llamadart-native` `v1.1.1-3`, teardown waits up to five seconds
+by default for guarded calls in flight. It allows 250 ms to settle after the
+last guarded call ends, then frees the tracked objects. It knows nothing about
+other native calls:
 
 - An unguarded call on a tracked object (metadata reads, sampler
   construction without a native wrapper, and on a runtime older than
   `v0.6.0-1` also tokenize, detokenize, sampler accept, memory clear and
   media decode) that is in flight when teardown runs is not protected,
   however short it is. Teardown frees the object under it.
-- A guarded call that is still running after two seconds (an image or audio
+- A guarded call that outlasts the wait (an image or audio
   evaluation, a long batch) makes teardown free nothing, and ggml-metal
   aborts as before.
 
@@ -325,7 +326,7 @@ refused or narrowed.
 | Flutter macOS quit (`-[NSApplication terminate:]`: the Quit menu item, a Quit Apple event, a last-window close, `exitApplication`) | The engine shuts the isolates down before C `exit`, so held objects are freed by their isolate. Teardown frees what no isolate held yet: a quit while a model loads, and a quit after a hot restart during a load, no longer abort. |
 | Dart program returns from `main` or dies of an unhandled error; an isolate is killed | The VM shuts the isolates down first. An object created by a native call the isolate never returned from in Dart is freed by teardown. A killed worker in a process that keeps running: see "Forced worker exit". |
 | `exit()` from `dart:io` | Runs no static destructors: no teardown and no abort. |
-| C `exit()` while an isolate is still running (through FFI, or a native host that skips the engine shutdown) | Covered only while the isolate is idle, freeing an object, or inside a guarded call that returns within two seconds. Inside an unguarded call it is a use after free; inside a longer guarded call ggml-metal aborts. |
+| C `exit()` while an isolate is still running (through FFI, or a native host that skips the engine shutdown) | Covered only while the isolate is idle, freeing an object, or inside a guarded call that returns within the wait (five seconds by default). Inside an unguarded call it is a use after free; inside a longer guarded call ggml-metal aborts. |
 
 In a Flutter macOS quit with models idle, either layer is enough alone
 (debug build on an M4 Max, each of the five quits `chat-app-macos-quit`
@@ -730,8 +731,9 @@ runtime's default waits apply.
   `sd_dart_last_error`) are not calls in flight and need no wait: they touch
   no context and stay valid during and after teardown. Each can wait up to
   100 ms for a thread that is copying a message.
-- The two runtimes wait one after the other: with a llama.cpp call and an
-  image generation both in flight an exit can take about 17.5 seconds.
+- The two runtimes wait one after the other. With a llama.cpp call and an
+  image generation both in flight, the default waits and settle windows can
+  add about 20.5 seconds to an exit.
 
 ### Which exits are covered for image models
 

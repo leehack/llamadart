@@ -1331,7 +1331,7 @@ void main() {
   test('default assets include the qualified media embedding API', () {
     expect(readPinnedBridgeTag(Directory.current), 'v0.1.103');
     expect(bridgeNativeReleaseTag, 'v1.1.1');
-    expect(bridgeApprovedNativePin, 'v1.1.1-3');
+    expect(bridgeApprovedNativePin, 'v1.1.1-4');
     expect(
       normalizeNativeLlamaCppTag(bridgeApprovedNativePin),
       bridgeLlamaCppTag,
