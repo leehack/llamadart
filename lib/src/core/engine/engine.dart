@@ -839,7 +839,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         _throwIfDisposedDuringLoad();
         if (projector != null) {
           await _withMmLifecycle(
-            () => _loadMultimodalProjectorLocked(projector),
+            () => _loadMultimodalProjectorLocked(
+              projector,
+              imageMinTokens: model.projectorImageMinTokens,
+              imageMaxTokens: model.projectorImageMaxTokens,
+            ),
           );
         }
         throwIfCancelled();
@@ -878,6 +882,21 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     ModelParams params,
   ) {
     params.validate();
+    final imageMinTokens = model.projectorImageMinTokens;
+    final imageMaxTokens = model.projectorImageMaxTokens;
+    if (model.projector == null &&
+        (imageMinTokens != null || imageMaxTokens != null)) {
+      throw LlamaArgumentException(
+        'A projector image-token budget requires LlamaModel.projector.',
+        name: 'projector',
+      );
+    }
+    validateProjectorImageTokenBudget(
+      imageMinTokens,
+      imageMaxTokens,
+      minName: 'projectorImageMinTokens',
+      maxName: 'projectorImageMaxTokens',
+    );
     final source = model.source;
     final format =
         source.format ??
@@ -936,7 +955,13 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                     LlamaRuntime.liteRtLm))) {
       throw LlamaUnsupportedException(_liteRtLmProjectorUnsupportedReason);
     }
-    if (model.projector != null) _requireMultimodalBackend();
+    if (model.projector != null) {
+      _requireMultimodalBackend();
+      if (model.projectorImageMinTokens != null ||
+          model.projectorImageMaxTokens != null) {
+        _requireMultimodalImageTokenBudgetBackend();
+      }
+    }
     if (format == ModelFormat.gguf) {
       _rejectGgufLoadParams(params);
     } else if (format != null) {
@@ -1635,8 +1660,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ///
   /// On the native llama.cpp backend, throws [LlamaModelException] when
   /// [mmProjPath] is not an existing file or the runtime rejects the projector
-  /// for the loaded model, and [LlamaUnsupportedException] only when the
-  /// runtime cannot run an mtmd function this package calls. A backend error
+  /// for the loaded model, and [LlamaUnsupportedException] when the
+  /// runtime cannot run an mtmd function this package calls or the requested
+  /// budget is unsupported. See [loadMultimodalProjectorSource] for the
+  /// requirements on [imageMinTokens] and [imageMaxTokens]. A backend error
   /// that is not a [LlamaException] becomes a [LlamaModelException] without
   /// the URL secrets of [mmProjPath].
   /// Throws [LlamaStateException] if the model is unloaded, replaced or
@@ -1646,8 +1673,19 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     'LlamaEngine.load or setModel, or loadMultimodalProjectorSource to change '
     'the projector of a loaded model. This will be removed in 1.0.',
   )
-  Future<void> loadMultimodalProjector(String mmProjPath) {
-    return _withMmLifecycle(() => _loadMultimodalProjectorLocked(mmProjPath));
+  Future<void> loadMultimodalProjector(
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) {
+    return _withMmLifecycle(() {
+      validateProjectorImageTokenBudget(imageMinTokens, imageMaxTokens);
+      return _loadMultimodalProjectorLocked(
+        mmProjPath,
+        imageMinTokens: imageMinTokens,
+        imageMaxTokens: imageMaxTokens,
+      );
+    });
   }
 
   /// Loads a multimodal projector from a structured [source], replacing the
@@ -1678,6 +1716,17 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// [options] is the deprecated name of [download]; setting both throws
   /// [LlamaArgumentException].
   ///
+  /// [imageMinTokens] and [imageMaxTokens] guide resizing for supported GGUF
+  /// vision projectors. A null bound keeps the projector default. Each
+  /// supplied bound must be in 1..2147483647, and a supplied minimum must not
+  /// exceed a supplied maximum. Invalid bounds throw [LlamaArgumentException].
+  /// These bounds do not cap the total tokens in an encoded image chunk.
+  /// Web, LiteRT-LM and custom backends without budget support refuse before
+  /// download. Native llama.cpp checks for llamadart-native v1.1.1-4 or later
+  /// at projector creation, which may follow download. An older native
+  /// runtime or projector that does not apply the requested budget throws
+  /// [LlamaUnsupportedException].
+  ///
   /// Throws [LlamaUnsupportedException] when the active backend cannot load
   /// multimodal projectors, when the resolver returns a remote target that
   /// disallows browser/backend caching, or when URL-backend loading is
@@ -1690,6 +1739,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     @Deprecated('Use download. This will be removed in 1.0.')
     ModelLoadOptions? options,
     ModelDownloadProgressCallback? onProgress,
+    int? imageMinTokens,
+    int? imageMaxTokens,
   }) {
     if (download != null && options != null) {
       throw LlamaArgumentException(
@@ -1700,9 +1751,13 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
     final requested = download ?? options ?? ModelLoadOptions.defaults;
     return _withMmLifecycle(() async {
+      validateProjectorImageTokenBudget(imageMinTokens, imageMaxTokens);
       _ensureReady(requireContext: false);
       _rejectLiteRtLmProjector();
       _requireMultimodalBackend();
+      if (imageMinTokens != null || imageMaxTokens != null) {
+        _requireMultimodalImageTokenBudgetBackend();
+      }
       final epoch = _modelEpoch;
       bool abandoned() => isDisposed || _modelEpoch != epoch;
       var resolveOptions = requested;
@@ -1731,7 +1786,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         rethrow;
       }
       if (abandoned()) throw _projectorModelChanged();
-      return _loadMultimodalProjectorLocked(location);
+      return _loadMultimodalProjectorLocked(
+        location,
+        imageMinTokens: imageMinTokens,
+        imageMaxTokens: imageMaxTokens,
+      );
     });
   }
 
@@ -1795,19 +1854,35 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     throw LlamaUnsupportedException(_liteRtLmProjectorUnsupportedReason);
   }
 
-  Future<void> _loadMultimodalProjectorLocked(String mmProjPath) async {
+  Future<void> _loadMultimodalProjectorLocked(
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) async {
     final mmProjName = _displayNameForSource(mmProjPath);
     LlamaLogger.instance.info('Loading multimodal projector: $mmProjName');
     _ensureReady(requireContext: false);
     _rejectLiteRtLmProjector();
     final epoch = _modelEpoch;
+    final budget = imageMinTokens != null || imageMaxTokens != null
+        ? _requireMultimodalImageTokenBudgetBackend()
+        : null;
     try {
       if (_mmContextHandle != null) {
         await _unloadMultimodalProjectorLocked();
       }
       if (!_isLoadedAt(epoch)) throw _projectorModelChanged();
-      _mmContextHandle = await _requireMultimodalBackend()
-          .multimodalContextCreate(_modelHandle!, mmProjPath);
+      _mmContextHandle = budget == null
+          ? await _requireMultimodalBackend().multimodalContextCreate(
+              _modelHandle!,
+              mmProjPath,
+            )
+          : await budget.multimodalContextCreateWithImageTokenBudget(
+              _modelHandle!,
+              mmProjPath,
+              imageMinTokens: imageMinTokens,
+              imageMaxTokens: imageMaxTokens,
+            );
       _mmProjector = LoadedMultimodalProjector._(mmProjPath);
       if (!_isLoadedAt(epoch)) throw _projectorModelChanged();
       LlamaLogger.instance.info(
@@ -3665,6 +3740,19 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     throw _missingBackendCapability(
       'Multimodal projectors',
       'BackendMultimodalSupport',
+    );
+  }
+
+  BackendMultimodalImageTokenBudgetSupport
+  _requireMultimodalImageTokenBudgetBackend() {
+    final candidate = backend;
+    if (candidate is BackendMultimodalImageTokenBudgetSupport) {
+      return candidate as BackendMultimodalImageTokenBudgetSupport;
+    }
+    throw LlamaUnsupportedException(
+      'The active backend does not support GGUF projector image-token '
+      'budgets. imageMinTokens and imageMaxTokens are available with native '
+      'llama.cpp and llamadart-native v1.1.1-4 or later.',
     );
   }
 

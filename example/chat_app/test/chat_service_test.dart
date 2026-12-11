@@ -475,6 +475,8 @@ class _FailingProjectorEngine extends MockLlamaEngine {
     ModelLoadOptions? download,
     ModelLoadOptions? options,
     ModelDownloadProgressCallback? onProgress,
+    int? imageMinTokens,
+    int? imageMaxTokens,
   }) async {
     loadMultimodalProjectorCalls += 1;
     lastLoadedMmprojPath = source.path;

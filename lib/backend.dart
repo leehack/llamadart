@@ -64,6 +64,7 @@ export 'src/backends/backend.dart'
         BackendModelFileTypeDiagnostics,
         BackendModelFormatRouting,
         BackendUrlModelLoadCancellation,
+        BackendMultimodalImageTokenBudgetSupport,
         BackendMultimodalSupport,
         BackendNativeChatGeneration,
         BackendNextTokenScoring,

@@ -1074,6 +1074,42 @@ void main() {
       );
     });
 
+    test(
+      'dispatches both projector bounds and preserves typed refusal',
+      () async {
+        expect(
+          await backend.multimodalContextCreateWithImageTokenBudget(
+            1,
+            'mmproj.gguf',
+            imageMinTokens: 32,
+            imageMaxTokens: 256,
+          ),
+          33,
+        );
+        final request = harness.received
+            .whereType<MultimodalContextCreateRequest>()
+            .single;
+        expect(request.modelHandle, 1);
+        expect(request.mmProjPath, 'mmproj.gguf');
+        expect(request.imageMinTokens, 32);
+        expect(request.imageMaxTokens, 256);
+        await expectLater(
+          backend.multimodalContextCreateWithImageTokenBudget(
+            1,
+            'mmproj.gguf',
+            imageMaxTokens: 123,
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('v1.1.1-4'),
+            ),
+          ),
+        );
+      },
+    );
+
     test('routes the text-to-speech model support probe', () async {
       expect(
         await backend.textToSpeechModelUnsupportedReason(
@@ -2929,6 +2965,8 @@ class _PublicAsrWorkerFakeService extends _LoggingLlamaCppService {
     int modelHandle,
     String mmProjPath, {
     bool warmup = true,
+    int? imageMinTokens,
+    int? imageMaxTokens,
   }) => 2;
 
   @override
@@ -3473,6 +3511,13 @@ class _FakeWorkerHarness {
         case MultimodalContextCreateRequest():
           if (message.modelHandle < 0) {
             message.sendPort.send(ErrorResponse('mm create failed'));
+          } else if (message.imageMaxTokens == 123) {
+            message.sendPort.send(
+              ErrorResponse(
+                'Image-token budgets require llamadart-native v1.1.1-4.',
+                kind: WorkerErrorKind.unsupported,
+              ),
+            );
           } else {
             message.sendPort.send(HandleResponse(33));
           }

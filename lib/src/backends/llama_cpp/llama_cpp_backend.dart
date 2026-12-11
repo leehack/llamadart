@@ -44,6 +44,7 @@ class NativeLlamaBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendMultimodalImageTokenBudgetSupport,
         BackendRuntimeDiagnostics,
         BackendModelFileTypeDiagnostics,
         BackendFileDescriptorModelLoad,
@@ -1662,14 +1663,26 @@ class NativeLlamaBackend
   }
 
   @override
-  Future<int?> multimodalContextCreate(
+  Future<int?> multimodalContextCreate(int modelHandle, String mmProjPath) =>
+      multimodalContextCreateWithImageTokenBudget(modelHandle, mmProjPath);
+
+  @override
+  Future<int?> multimodalContextCreateWithImageTokenBudget(
     int modelHandle,
-    String mmProjPath,
-  ) async {
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) async {
     final rp = _openResponsePort();
     _dispatchRequest(
       rp,
-      MultimodalContextCreateRequest(modelHandle, mmProjPath, rp.sendPort),
+      MultimodalContextCreateRequest(
+        modelHandle,
+        mmProjPath,
+        rp.sendPort,
+        imageMinTokens: imageMinTokens,
+        imageMaxTokens: imageMaxTokens,
+      ),
     );
     final res = await _receiveResponse(rp);
     if (res is HandleResponse) return res.handle;

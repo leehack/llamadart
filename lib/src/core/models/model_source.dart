@@ -250,7 +250,12 @@ class ModelSource {
 class LlamaModel {
   /// Describes the model at [source], with the multimodal [projector] of a
   /// llama.cpp model.
-  const LlamaModel(this.source, {this.projector});
+  const LlamaModel(
+    this.source, {
+    this.projector,
+    this.projectorImageMinTokens,
+    this.projectorImageMaxTokens,
+  });
 
   /// The model file: a GGUF, which llama.cpp runs, or a `.litertlm` bundle,
   /// which LiteRT-LM runs. The engine picks the runtime for each model.
@@ -261,6 +266,20 @@ class LlamaModel {
   ///
   /// A `.litertlm` bundle carries its own media encoders and takes none.
   final ModelSource? projector;
+
+  /// Minimum resize budget in image tokens. Null keeps the projector default.
+  ///
+  /// Requires [projector] and a native llama.cpp GGUF vision projector that
+  /// applies the bound with llamadart-native v1.1.1-4 or later. Allowed values
+  /// are 1..2147483647 and must not exceed [projectorImageMaxTokens] when set.
+  final int? projectorImageMinTokens;
+
+  /// Maximum resize budget in image tokens. Null keeps the projector default.
+  ///
+  /// It has the same runtime and range requirements as
+  /// [projectorImageMinTokens]. It guides image resizing. The encoded image
+  /// chunk can still contain more tokens.
+  final int? projectorImageMaxTokens;
 }
 
 ModelSource _parseModelSource(String value, ModelFormat? format) {

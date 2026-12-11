@@ -595,6 +595,16 @@
     },
     {
       "surfaces": [
+        "matrix:Projector image-token budget"
+      ],
+      "exemption": {
+        "id": "projector-image-token-budget",
+        "issue": "https://github.com/leehack/llamadart/issues/2993",
+        "reason": "The multimodal_chat pack loads projector defaults without custom bounds. Image-token budget API, native service, engine, and WebGPU unit tests cover explicit bounds, native version skew, metadata validation, and unsupported backend refusal."
+      }
+    },
+    {
+      "surfaces": [
         "api:LlamaEngine.scoreNextToken",
         "api:LlamaEngine.supportsNextTokenScoring",
         "capability:LlamaEngineCapabilities.supportsNextTokenScoring",

@@ -9277,6 +9277,53 @@ void main() {
       expect(sawAudioBytes, isTrue);
     });
 
+    for (final auto in [false, true]) {
+      test(
+        'refuses projector budgets before Web fetch, auto router $auto',
+        () async {
+          final resolver = _ProjectorBudgetResolver();
+          final engine = LlamaEngine(
+            auto ? WebAutoBackend(webBackend: backend) : backend,
+            modelResolver: resolver,
+          );
+          addTearDown(engine.dispose);
+          final modelSource = ModelSource.parse(
+            'https://example.invalid/model.gguf',
+          );
+          final projector = ModelSource.parse(
+            'https://example.invalid/mmproj.gguf',
+          );
+          final model = LlamaModel(
+            modelSource,
+            projector: projector,
+            projectorImageMaxTokens: 256,
+          );
+          final unsupported = isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('image-token budgets'),
+          );
+          final check = await engine.checkLoad(model);
+          expect(check.status, LlamaLoadCheckStatus.unsupported);
+          expect(check.error, unsupported);
+          await expectLater(engine.setModel(model), throwsA(unsupported));
+          expect(requestedContextSizes, isEmpty);
+          expect(mmLoaded, isFalse);
+          expect(resolver.sources, isEmpty);
+          await engine.setModel(LlamaModel(modelSource));
+          await expectLater(
+            engine.loadMultimodalProjectorSource(
+              projector,
+              imageMaxTokens: 256,
+            ),
+            throwsA(unsupported),
+          );
+          expect(mmLoaded, isFalse);
+          expect(resolver.sources, [modelSource]);
+        },
+      );
+    }
+
     test('speech and media preflights preserve direct retirement', () async {
       backend = WebGpuLlamaBackend(
         promptSpeechToTextSupported: true,
@@ -11807,6 +11854,19 @@ void main() {
       });
     });
   });
+}
+
+final class _ProjectorBudgetResolver extends DefaultModelResolver {
+  final sources = <ModelSource>[];
+
+  @override
+  Future<ModelLoadTarget> resolve(
+    ModelSource source,
+    ModelResolveRequest request,
+  ) {
+    sources.add(source);
+    return super.resolve(source, request);
+  }
 }
 
 final class _ResultRecorder extends LlamaEngineObserver {

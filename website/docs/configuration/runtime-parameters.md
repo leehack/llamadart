@@ -388,6 +388,25 @@ configuration. `LlamaLoadAdjustmentKind.npuMetadataMissing` identifies a
 specialized bundle that resolved settings without NPU executor metadata.
 Admission and turn observations separately describe placement.
 
+## Projector image-token budget
+
+Set `LlamaModel.projectorImageMinTokens` and `projectorImageMaxTokens` when
+loading a model with a GGUF projector. For `loadMultimodalProjectorSource`,
+use `imageMinTokens` and `imageMaxTokens`. Each supplied bound is in
+1..2147483647, and the minimum must be no larger than the maximum. Omitting
+a bound keeps the projector default. The budget guides image resizing and
+allows the resulting image chunk to exceed the bound.
+
+Native llama.cpp requires llamadart-native `v1.1.1-4` or later. The runtime
+checks the [GGUF projector type and metadata](../guides/multimodal#image-token-budgets)
+at projector creation, which may follow download. Web, LiteRT-LM and custom
+backends without budget support refuse before download.
+
+An unsupported runtime or projector throws `LlamaUnsupportedException`.
+Invalid bounds or bounds outside the projector's range throw
+`LlamaArgumentException`. A projector that cannot be read or checked throws
+`LlamaModelException`.
+
 ## LiteRT-LM runtime controls
 
 Native `.litertlm` loads accept `contextSize`, `chatTemplate` and the

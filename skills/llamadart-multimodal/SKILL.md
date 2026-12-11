@@ -44,6 +44,14 @@ speculative strategies before offering them.
   a CPU-loaded model that overflows the worker stack throws
   `LlamaUnsupportedException` (observed on iOS 18.3.2 WebKit). Use a compatible
   browser or a native build for media input.
+- On native llama.cpp with llamadart-native `v1.1.1-4` or later, set
+  `projectorImageMinTokens` / `projectorImageMaxTokens` on `LlamaModel`, or
+  `imageMinTokens` / `imageMaxTokens` on `loadMultimodalProjectorSource`.
+  These bounds guide image resizing. Use values in 1..2147483647, keep
+  minimum ≤ maximum, and leave either side null to keep its default.
+  Unsupported runtimes or projectors throw `LlamaUnsupportedException`.
+  A projector can reject an otherwise valid integer bound with
+  `LlamaArgumentException`.
 - After loading the model and any projector, read
   `final caps = await engine.capabilities;` and check `caps.supportsVision`
   and `caps.supportsAudio` before offering image or audio input. A
@@ -136,6 +144,23 @@ speculative strategies before offering them.
   Real-model qualification is pending.
 
 ## Examples
+
+Load an LFM2-VL model with an explicit projector resize budget:
+
+```dart
+import 'package:llamadart/llamadart.dart';
+
+Future<LlamaEngine> loadVisionModel(String modelPath, String projectorPath) {
+  return LlamaEngine.load(
+    LlamaModel(
+      ModelSource.path(modelPath),
+      projector: ModelSource.path(projectorPath),
+      projectorImageMinTokens: 64,
+      projectorImageMaxTokens: 128,
+    ),
+  );
+}
+```
 
 GGUF model plus projector, with capability checks before sending an image:
 

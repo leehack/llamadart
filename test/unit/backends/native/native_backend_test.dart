@@ -49,6 +49,37 @@ import '../../core/engine/engine_test.dart';
 import '../../core/engine/multimodal_embeddings_test.dart';
 
 void main() {
+  test('routes projector budgets to llama.cpp and refuses LiteRT-LM', () async {
+    final llama = _BudgetFakeBackend(handle: 11);
+    final router = NativeAutoBackend(
+      llamaCppFactory: () => llama,
+      liteRtLmFactory: () => _FakeBackend(handle: 22),
+    );
+    addTearDown(router.dispose);
+
+    await router.modelLoad('/models/model.gguf', const ModelParams());
+    expect(
+      await router.multimodalContextCreateWithImageTokenBudget(
+        11,
+        'mmproj.gguf',
+        imageMinTokens: 32,
+        imageMaxTokens: 256,
+      ),
+      111,
+    );
+    expect(llama.budget, (11, 'mmproj.gguf', 32, 256));
+
+    await router.modelLoad('/models/model.litertlm', const ModelParams());
+    expect(
+      () => router.multimodalContextCreateWithImageTokenBudget(
+        22,
+        'mmproj.gguf',
+        imageMaxTokens: 256,
+      ),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
+
   test(
     'prompt penalty capability follows the loaded delegate and explicit false probe',
     () async {
@@ -2820,6 +2851,24 @@ class _FakeBackend
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _BudgetFakeBackend extends _FakeBackend
+    implements BackendMultimodalImageTokenBudgetSupport {
+  _BudgetFakeBackend({required super.handle});
+
+  (int, String, int?, int?)? budget;
+
+  @override
+  Future<int?> multimodalContextCreateWithImageTokenBudget(
+    int modelHandle,
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) async {
+    budget = (modelHandle, mmProjPath, imageMinTokens, imageMaxTokens);
+    return 111;
+  }
 }
 
 class _LoraFakeBackend extends _FakeBackend implements BackendLoraSupport {

@@ -587,12 +587,20 @@ class MultimodalContextCreateRequest extends WorkerRequest {
   /// Path to the multimodal projector file (mmproj).
   final String mmProjPath;
 
+  /// Custom minimum resize budget in image tokens, if supplied.
+  final int? imageMinTokens;
+
+  /// Custom maximum resize budget in image tokens, if supplied.
+  final int? imageMaxTokens;
+
   /// Creates a new [MultimodalContextCreateRequest].
   MultimodalContextCreateRequest(
     this.modelHandle,
     this.mmProjPath,
-    super.sendPort,
-  );
+    super.sendPort, {
+    this.imageMinTokens,
+    this.imageMaxTokens,
+  });
 }
 
 /// Request to free a multimodal context.

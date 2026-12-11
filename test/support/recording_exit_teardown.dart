@@ -32,6 +32,9 @@ final class RecordingExitTeardown {
   /// The projector the fake `llama_dart_mtmd_init_from_file` returns.
   static final Pointer<mtmd_context> projector = Pointer.fromAddress(0x30);
 
+  /// Image-token bounds passed to the guarded projector constructor.
+  final projectorImageTokenBounds = <(int, int)>[];
+
   /// The functions that do the work.
   final ExitTeardownApi real;
 
@@ -251,6 +254,10 @@ final class RecordingExitTeardown {
       return context;
     },
     mtmdInitFromFile: (path, model, params) {
+      projectorImageTokenBounds.add((
+        params.ref.image_min_tokens,
+        params.ref.image_max_tokens,
+      ));
       if (!_proceeds('llama_dart_mtmd_init_from_file')) return nullptr;
       owned.add(projector.address);
       return projector;
