@@ -8,10 +8,12 @@ import 'dart:ffi';
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 
+import '../../core/models/config/embedding_pooling_type.dart';
 import '../../core/models/config/flash_attention.dart';
 import '../../core/models/config/kv_cache_type.dart';
 import '../../core/models/config/llama_cpp_param_values.dart'
     as llama_cpp_values;
+import '../../core/models/config/rope_scaling_type.dart';
 import '../../core/models/inference/model_params.dart';
 import 'bindings.dart';
 
@@ -182,6 +184,39 @@ FlashAttention applyContextParams(
   if (params.ropeFrequencyScale != null) {
     ctxParams.rope_freq_scale = params.ropeFrequencyScale!;
   }
+  if (params.ropeScalingType case final type?) {
+    ctxParams.rope_scaling_type = switch (type) {
+      RopeScalingType.none =>
+        llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_NONE,
+      RopeScalingType.linear =>
+        llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_LINEAR,
+      RopeScalingType.yarn =>
+        llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_YARN,
+    };
+  }
+  if (params.yarnExtFactor case final value?) {
+    ctxParams.yarn_ext_factor = value;
+  }
+  if (params.yarnAttnFactor case final value?) {
+    ctxParams.yarn_attn_factor = value;
+  }
+  if (params.yarnBetaFast case final value?) {
+    ctxParams.yarn_beta_fast = value;
+  }
+  if (params.yarnBetaSlow case final value?) {
+    ctxParams.yarn_beta_slow = value;
+  }
+  if (params.yarnOrigCtx case final value?) {
+    ctxParams.yarn_orig_ctx = value;
+  }
+  if (params.poolingType case final type?) {
+    ctxParams.pooling_type = switch (type) {
+      EmbeddingPoolingType.none => llama_pooling_type.LLAMA_POOLING_TYPE_NONE,
+      EmbeddingPoolingType.mean => llama_pooling_type.LLAMA_POOLING_TYPE_MEAN,
+      EmbeddingPoolingType.cls => llama_pooling_type.LLAMA_POOLING_TYPE_CLS,
+      EmbeddingPoolingType.last => llama_pooling_type.LLAMA_POOLING_TYPE_LAST,
+    };
+  }
   ctxParams.moe_cache_size = params.moeCacheBytes;
   return resolvedFlashAttn;
 }
@@ -189,8 +224,8 @@ FlashAttention applyContextParams(
 /// The canonical encoding of the [ctxParams] fields that change the layout
 /// or the content of a saved llama.cpp state: K and V cache types,
 /// flash-attention mode, sequence count, unified KV, full-size SWA cache, and
-/// the RoPE frequency base and scale written into the params (0 keeps the
-/// model's value).
+/// the RoPE frequency base, scale, scaling type and YaRN settings written
+/// into the params, including sentinels for model defaults.
 ///
 /// The flash-attention mode is the requested one: llama.cpp resolves `auto`
 /// per device, and rejects a state whose V cache transposition differs.
@@ -198,7 +233,7 @@ FlashAttention applyContextParams(
 /// restore without error but score wrongly. Changing a field or its spelling
 /// needs a new version tag.
 String stateContextConfigEncoding(llama_context_params ctxParams) => [
-  'llamadart-state-context/2',
+  'llamadart-state-context/3',
   'type_k=${ctxParams.type_k.name}',
   'type_v=${ctxParams.type_v.name}',
   'flash_attn=${ctxParams.flash_attn_type.name}',
@@ -207,6 +242,12 @@ String stateContextConfigEncoding(llama_context_params ctxParams) => [
   'swa_full=${ctxParams.swa_full}',
   'rope_freq_base=${ctxParams.rope_freq_base}',
   'rope_freq_scale=${ctxParams.rope_freq_scale}',
+  'rope_scaling_type=${ctxParams.rope_scaling_type.name}',
+  'yarn_ext_factor=${ctxParams.yarn_ext_factor}',
+  'yarn_attn_factor=${ctxParams.yarn_attn_factor}',
+  'yarn_beta_fast=${ctxParams.yarn_beta_fast}',
+  'yarn_beta_slow=${ctxParams.yarn_beta_slow}',
+  'yarn_orig_ctx=${ctxParams.yarn_orig_ctx}',
 ].join(';');
 
 /// The SHA-256 hex digest of [stateContextConfigEncoding].

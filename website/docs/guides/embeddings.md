@@ -203,6 +203,13 @@ try {
   model, so the model limits below still apply.
 - Native llama.cpp/GGUF backends support embeddings, including batched
   embeddings, when the loaded model was built for embedding output.
+  Set `LlamaCppModelParams.poolingType` to `mean`, `cls`, `last`, or
+  `none` to override the model's pooling. With `none`, `embed` returns the
+  last token's unpooled vector, matching `last` for a single-pass input.
+  When an override selects a mode other than `mean`, `embeddingCapabilities`
+  reports why media embeddings are unavailable. Reranking contexts reject
+  explicit pooling with `LlamaArgumentException`. Web llama.cpp and
+  LiteRT-LM reject it with `LlamaUnsupportedException`.
 - On native and on Web, rank-pooled reranker
   GGUFs (such as Qwen3-Reranker) return classifier scores rather than
   embeddings, so `embed(...)` and `embedBatch(...)` throw

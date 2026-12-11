@@ -32,6 +32,7 @@ import '../../core/models/inference/gpu_layer_count.dart';
 import '../../core/models/inference/infill_request.dart';
 import '../../core/template/media_placeholders.dart';
 import '../../core/models/inference/model_params.dart';
+import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/next_token_scores.dart';
@@ -2564,6 +2565,10 @@ class LlamaCppService {
     );
     applyContextParams(measured, modelParams);
 
+    if (_mayRewriteYarnTrainingContext(measured)) {
+      _validateYarnTrainingContextForFit(modelPath, measured);
+    }
+
     final path = modelPath.toNativeUtf8(allocator: allocator);
     final fitted = allocator<llama_model_params>();
     final context = allocator<llama_context_params>();
@@ -2683,6 +2688,86 @@ class LlamaCppService {
         allocator.free(overrides);
       }
     }
+  }
+
+  void _validateYarnTrainingContextForFit(
+    String path,
+    llama_context_params params,
+  ) {
+    // The fitter creates a temporary native context before the main model
+    // loads. Read its hyperparameters without loading weights.
+    final model = using(
+      (arena) => _loadOwnedModel(
+        path.toNativeUtf8(allocator: arena).cast(),
+        llama_model_default_params()..vocab_only = true,
+      ),
+    );
+    if (model == nullptr) {
+      throw LlamaModelException(
+        "Could not read the model's RoPE metadata before fitting GPU memory.",
+      );
+    }
+    IsolateShutdownReleases.current.hold(
+      ShutdownStage.model,
+      _calls.modelFreeAddress,
+      model,
+    );
+    try {
+      _validateModelYarnTrainingContext(model, params);
+    } finally {
+      IsolateShutdownReleases.current.release(model);
+      _calls.freeModel(model);
+    }
+  }
+
+  // llama.cpp rewrites the training length only when an explicit scale
+  // differs from the trained one.
+  bool _mayRewriteYarnTrainingContext(llama_context_params params) =>
+      params.rope_freq_scale != 0 &&
+      (params.rope_scaling_type ==
+              llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_YARN ||
+          params.rope_scaling_type ==
+              llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_UNSPECIFIED);
+
+  void _validateModelYarnTrainingContext(
+    Pointer<llama_model> model,
+    llama_context_params params,
+  ) {
+    if (!_mayRewriteYarnTrainingContext(params)) return;
+    final scale = params.rope_freq_scale;
+    if (scale == llama_model_rope_freq_scale_train(model)) return;
+
+    final architecture = _readModelMetadataValue(model, 'general.architecture');
+    if (params.rope_scaling_type ==
+            llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_UNSPECIFIED &&
+        _readModelMetadataValue(model, '$architecture.rope.scaling.type') !=
+            'yarn') {
+      return;
+    }
+
+    final override = params.yarn_orig_ctx;
+    final originalLength = override != 0
+        ? override
+        : int.tryParse(
+                _readModelMetadataValue(
+                      model,
+                      '$architecture.rope.scaling.original_context_length',
+                    ) ??
+                    _readModelMetadataValue(
+                      model,
+                      '$architecture.context_length',
+                    ) ??
+                    '',
+              ) ??
+              0;
+    validateYarnTrainingContextLength(
+      originalLength: originalLength != 0
+          ? originalLength
+          : llama_model_n_ctx_train(model),
+      frequencyScale: scale,
+      field: override != 0 ? 'yarnOrigCtx' : 'ropeFrequencyScale',
+      value: override != 0 ? override : params.rope_freq_scale,
+    );
   }
 
   /// The message of the exception for a model whose context [createContext]
@@ -5136,6 +5221,14 @@ class LlamaCppService {
     int parallelGenerationSlots = 1,
   }) {
     final model = _models[modelHandle];
+    if (reranking && params.poolingType != null) {
+      throw LlamaArgumentException(
+        'ModelParams.poolingType cannot be set for a reranking context: '
+        'reranking always uses rank pooling.',
+        name: 'poolingType',
+        invalidValue: params.poolingType,
+      );
+    }
     if (model == null) {
       throw Exception("Invalid model handle");
     }
@@ -5226,6 +5319,7 @@ class LlamaCppService {
 
     params.validate();
     final resolvedFlashAttn = applyContextParams(ctxParams, params);
+    _validateModelYarnTrainingContext(model.pointer, ctxParams);
     if (resolvedFlashAttn != params.flashAttention) {
       LlamaLogger.instance.debug(
         'llama_cpp_service: promoting flash_attn=enabled for non-F16 KV '
@@ -6994,6 +7088,13 @@ class LlamaCppService {
                 'speculative draft model',
                 loadMtp: speculativeConfig.usesMtp,
               );
+        if (draftModel != null || speculativeConfig.usesMtp) {
+          // Bundled MTP builds its draft context on the target model.
+          _validateModelYarnTrainingContext(
+            draftModel?.pointer ?? model.pointer,
+            modelParams,
+          );
+        }
         if (draftModel != null) {
           _validateDraftBlockFitsMicroBatch(
             speculativeConfig,

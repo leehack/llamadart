@@ -34,6 +34,36 @@ await engine.setModel(
 Important fields:
 
 - `contextSize`: total context window.
+- `ropeScalingType` and the YaRN overrides apply on native llama.cpp.
+  Leave a field unset to select the model or runtime default. Web llama.cpp
+  and LiteRT-LM reject explicit overrides with `LlamaUnsupportedException`.
+
+  | Field | When it applies |
+  | --- | --- |
+  | `ropeScalingType` | `none`, `linear`, or `yarn`. `none` fixes the frequency scale at 1 and rejects an explicit `ropeFrequencyScale` or positive `yarnExtFactor`. |
+  | `yarnExtFactor` | Controls extrapolation mixing. Set it to 0 to disable mixing. A scale of 1 makes the mix ineffective. |
+  | `yarnAttnFactor` | Requires explicit `yarnExtFactor: 0`. With a nonzero mix, llama.cpp computes the factor itself. The model's attention multiplier still applies. |
+  | `yarnBetaFast`, `yarnBetaSlow`, `yarnOrigCtx` | Require a positive `yarnExtFactor`. llama.cpp uses them during extrapolation. `yarnOrigCtx` accepts 1 to 2,147,483,647 tokens. |
+
+  Speculative draft contexts inherit these settings. Creating a YaRN context
+  at a different frequency scale can change the loaded model's reported
+  training context length to its original YaRN length divided by the new
+  scale. When unset, the original length comes from the GGUF and the
+  frequency scale stays at its trained value. An override that would
+  produce a training length outside 1 to 2,147,483,647 tokens after
+  llama.cpp's float32 calculation throws `LlamaArgumentException`.
+  Architectures with their own RoPE implementation, such as DeepSeek V4,
+  may skip some overrides.
+
+  ```dart
+  const params = LlamaCppModelParams(
+    contextSize: 16384,
+    ropeScalingType: RopeScalingType.yarn,
+    ropeFrequencyScale: 0.25,
+    yarnExtFactor: 1,
+    yarnOrigCtx: 4096,
+  );
+  ```
 - `device`: `ComputeDevice.auto` (default), `cpu`, `gpu` or `npu`, for every
   runtime. `auto` keeps each runtime's default; an explicit device runs there
   or throws `LlamaUnsupportedException`. On llama.cpp, `cpu` ignores
@@ -544,6 +574,14 @@ directory that exists and is read-only. The first generation then throws
 `ComputeDevice.gpu` or `ComputeDevice.npu` was requested.
 
 ## Embedding-oriented model params
+
+On native llama.cpp, `LlamaCppModelParams(poolingType: EmbeddingPoolingType.mean)`
+overrides the embedding pooling declared by the model. Choices are
+`mean`, `cls`, `last` and `none`. With `none`, `embed` returns the last
+token's unpooled vector, equivalent to `last` for an input decoded in one
+pass. Reranking contexts reject any explicit override. Media embeddings
+require `mean`. Web llama.cpp and LiteRT-LM reject explicit overrides with
+`LlamaUnsupportedException`.
 
 For `embedBatch(...)`, set `batchSize` and `microBatchSize` explicitly for the
 workload and raise `maxParallelSequences` above `1` for true multi-sequence

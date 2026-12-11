@@ -261,6 +261,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   `.litertlm` (LiteRT-LM options without the prefix: `cacheDir`,
   `dispatchLibDir`, `embeddingEngine`, ...); either one used for the other
   runtime throws. The `liteRtLm*` arguments of `ModelParams` are deprecated.
+  For native GGUFs, `ropeScalingType` selects the scaling method.
+  `yarnAttnFactor` requires `yarnExtFactor: 0`. `yarnBetaFast`,
+  `yarnBetaSlow` and `yarnOrigCtx` require a positive `yarnExtFactor`.
 - Import only `package:llamadart/llamadart.dart` in app code. Custom
   backends and backend test fakes (`implements LlamaBackend,
   BackendTextToSpeech`, ...) and direct LiteRT-LM runtime access also import

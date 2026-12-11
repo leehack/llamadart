@@ -6,12 +6,88 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_param_helpers.dart';
+import 'package:llamadart/src/core/models/config/embedding_pooling_type.dart';
 import 'package:llamadart/src/core/models/config/flash_attention.dart';
 import 'package:llamadart/src/core/models/config/kv_cache_type.dart';
+import 'package:llamadart/src/core/models/config/rope_scaling_type.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('uses the requested pooling wire value and preserves the default', () {
+    final context = calloc<llama_context_params>();
+    addTearDown(() => calloc.free(context));
+    for (final (type, value) in [
+      (null, -1),
+      (EmbeddingPoolingType.none, 0),
+      (EmbeddingPoolingType.mean, 1),
+      (EmbeddingPoolingType.cls, 2),
+      (EmbeddingPoolingType.last, 3),
+    ]) {
+      context.ref = llama_context_default_params();
+      applyContextParams(context.ref, ModelParams(poolingType: type));
+      expect(context.ref.pooling_typeAsInt, value);
+    }
+  });
+
+  group('RoPE and YaRN context parameters', () {
+    llama_context_params nativeParams(ModelParams params) {
+      final context = calloc<llama_context_params>();
+      addTearDown(() => calloc.free(context));
+      context.ref = llama_context_default_params();
+      applyContextParams(context.ref, params);
+      return context.ref;
+    }
+
+    test('maps each explicit scaling type to its llama.cpp wire value', () {
+      for (final (type, value) in [
+        (RopeScalingType.none, 0),
+        (RopeScalingType.linear, 1),
+        (RopeScalingType.yarn, 2),
+      ]) {
+        expect(
+          nativeParams(
+            ModelParams(ropeScalingType: type),
+          ).rope_scaling_typeAsInt,
+          value,
+        );
+      }
+    });
+
+    test('applies YaRN extrapolation parameters', () {
+      final context = nativeParams(
+        const ModelParams(
+          yarnExtFactor: 1,
+          yarnBetaFast: 2,
+          yarnBetaSlow: 8,
+          yarnOrigCtx: 4096,
+        ),
+      );
+      expect(context.yarn_ext_factor, 1);
+      expect(context.yarn_beta_fast, 2);
+      expect(context.yarn_beta_slow, 8);
+      expect(context.yarn_orig_ctx, 4096);
+    });
+
+    test('applies explicit attention magnitude with no extrapolation', () {
+      final context = nativeParams(
+        const ModelParams(yarnExtFactor: 0, yarnAttnFactor: 4),
+      );
+      expect(context.yarn_ext_factor, 0);
+      expect(context.yarn_attn_factor, 4);
+    });
+
+    test('keeps native sentinels for unset fields', () {
+      final context = nativeParams(const ModelParams());
+      expect(context.rope_scaling_typeAsInt, -1);
+      expect(context.yarn_ext_factor, -1);
+      expect(context.yarn_attn_factor, -1);
+      expect(context.yarn_beta_fast, -1);
+      expect(context.yarn_beta_slow, -1);
+      expect(context.yarn_orig_ctx, 0);
+    });
+  });
+
   group('withSpeculativeDraftBiases', () {
     test('appends in-range model suppressions after caller biases', () {
       final entries = withSpeculativeDraftBiases(
@@ -485,6 +561,13 @@ void main() {
         'swa_full': (p) => p.swa_full = !p.swa_full,
         'rope_freq_base': (p) => p.rope_freq_base = 1000,
         'rope_freq_scale': (p) => p.rope_freq_scale = 0.5,
+        'rope_scaling_type': (p) => p.rope_scaling_type =
+            llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_YARN,
+        'yarn_ext_factor': (p) => p.yarn_ext_factor = 1,
+        'yarn_attn_factor': (p) => p.yarn_attn_factor = 4,
+        'yarn_beta_fast': (p) => p.yarn_beta_fast = 2,
+        'yarn_beta_slow': (p) => p.yarn_beta_slow = 8,
+        'yarn_orig_ctx': (p) => p.yarn_orig_ctx = 4096,
       };
       final digests = <String>{base};
       for (final MapEntry(:key, :value) in changes.entries) {
@@ -495,7 +578,7 @@ void main() {
       expect(digests, hasLength(changes.length + 1));
     });
 
-    test('pins the version 2 encoding and its digest', () {
+    test('pins the version 3 encoding and its digest', () {
       final c = calloc<llama_context_params>();
       try {
         c.ref = llama_context_default_params();
@@ -508,16 +591,25 @@ void main() {
           ..kv_unified = true
           ..swa_full = false
           ..rope_freq_base = 10000
-          ..rope_freq_scale = 0.25;
+          ..rope_freq_scale = 0.25
+          ..rope_scaling_type =
+              llama_rope_scaling_type.LLAMA_ROPE_SCALING_TYPE_YARN
+          ..yarn_ext_factor = 1
+          ..yarn_beta_fast = 32
+          ..yarn_beta_slow = 1
+          ..yarn_orig_ctx = 4096;
         const encoding =
-            'llamadart-state-context/2;type_k=GGML_TYPE_F16;'
+            'llamadart-state-context/3;type_k=GGML_TYPE_F16;'
             'type_v=GGML_TYPE_Q8_0;flash_attn=LLAMA_FLASH_ATTN_TYPE_ENABLED;'
             'n_seq_max=2;kv_unified=true;swa_full=false;'
-            'rope_freq_base=10000.0;rope_freq_scale=0.25';
+            'rope_freq_base=10000.0;rope_freq_scale=0.25;'
+            'rope_scaling_type=LLAMA_ROPE_SCALING_TYPE_YARN;'
+            'yarn_ext_factor=1.0;yarn_attn_factor=-1.0;yarn_beta_fast=32.0;'
+            'yarn_beta_slow=1.0;yarn_orig_ctx=4096';
         expect(stateContextConfigEncoding(c.ref), encoding);
         expect(
           stateContextConfigDigest(c.ref),
-          '0a3035d07e11d509527c587268e60af51b99d35c026d8a7392ab558dd5435a9a',
+          '9609b8d6fe262e28e8c3871b9dd5204efc6bca36fd1363406fa3cfce71165b3c',
         );
       } finally {
         calloc.free(c);
