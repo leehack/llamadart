@@ -292,7 +292,7 @@ and Web real-model results are pending. See the
 | Multimodal | Image and audio with a projector | Image and audio with a projector URL. On CPU, a projector load that overflows the Web worker stack (seen on iOS 18.3.2 WebKit) throws `LlamaUnsupportedException` with assets v0.1.102+. Use a compatible browser or a native build. | Image and audio files or bytes, when the bundle supports them | No |
 | Video | No | No | No | No |
 | Tool-result media | Images with a vision projector and a Hermes-style, Qwen3.5/Qwen3-Coder XML or Gemma 4 template. On macOS CPU and Metal, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image`. With F16 projectors and embedded XML templates, `Qwen3.5-0.8B Q4_K_M` passed seeded history and `Qwen3.5-2B Q4_K_M` passed the handler loop, both with thinking on and off. Qwen3-Coder rendering is covered by upstream prompt fixtures. `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector passed history and handler loops on macOS CPU and Metal in both thinking modes. Audio with an audio projector passed seeded history and handler loops on `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector on macOS CPU and Metal, thinking on and off. Audio in Hermes, Qwen XML and the older interleaved Gemma 4 31B template has prompt-parity evidence. | Images as bytes only, with a vision projector and bridge assets v0.1.75+ reporting `lazyGrammar`. Uses the standard Web media limits. The bridge accepts Hermes-style, Qwen XML and Gemma 4 templates when these checks pass. Only Qwen3-VL Q8_0 with a Hermes-style template has real-model Web qualification. It passed in Chrome 158 on CPU Wasm and WebGPU in direct and worker runtimes, with memory64 and with JS-backed staging on wasm32. Qwen XML and Gemma 4 are unqualified on Web. Audio is unsupported. | No | No |
-| llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.1.1-2`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 generated on Galaxy S24 (SM8650/v75, API 34) and S25 Ultra (SM8750/v79, API 35) with the earlier `v1.1.0-6` sidecar; `v1.1.1-2` has not run on a device yet. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
+| llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.1.1-3`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 generated on Galaxy S24 (SM8650/v75, API 34) and S25 Ultra (SM8750/v79, API 35) with the earlier `v1.1.0-6` sidecar; `v1.1.1-3` has not run on a device yet. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
 | llama.cpp OpenVINO NPU (Linux x64, opt-in) | Experimental Intel NPU with `openvino` bundled and `ComputeDevice.npu`. The model-free `probeLlamaCppOpenVino()` reports typed prerequisites. Intel hardware and Windows qualification are pending ([#2554](https://github.com/leehack/llamadart/issues/2554)). | No | N/A | N/A |
 
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
@@ -350,7 +350,7 @@ across both automatic-selection lifetimes.
 
 | Runtime | Pinned release |
 | --- | --- |
-| llama.cpp native | `leehack/llamadart-native@v1.1.1-2` |
+| llama.cpp native | `leehack/llamadart-native@v1.1.1-3` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.20.1-5` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.4.0-5`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
@@ -362,10 +362,10 @@ that serves valid HTTP byte ranges. The single-thread core cannot use this path.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 
 The native-assets hook currently pins `llamadart-native` tag
-`v1.1.1-2` and
+`v1.1.1-3` and
 `litert-lm-native` tag `v0.20.1-5` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
-architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-2`
+architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-3`
 XCFramework.
 
 The direct native client, service probes and speech worker share ABI-aware
