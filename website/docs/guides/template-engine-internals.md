@@ -225,6 +225,11 @@ the parser and stream accept those spaces; parallel calls are separated by
 `<|end|>`, and frame bodies are trimmed like GPT-OSS frames. Its tool grammar
 and triggers follow `llama.cpp`'s.
 
+With `responseFormat`, GPT-OSS, Harmony XML and LLM-jp Harmony allow optional
+`analysis` frames and constrain the JSON in the `final` frame, matching
+`llama.cpp`. A frame marker inside a JSON string in the answer is kept as
+part of the string.
+
 Apertus v1.5 uses `ChatFormat.apertus15`. It normalizes every assistant turn to
 `content.blocks`, in thinking, response, then tool-call order. The parser takes
 a thought only at the start of the reply and accepts a complete tool-call

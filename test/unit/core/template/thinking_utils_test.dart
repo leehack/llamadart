@@ -1,4 +1,5 @@
 import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
+import 'package:llamadart/src/core/template/template_internal_metadata.dart';
 import 'package:llamadart/src/core/template/thinking_utils.dart';
 import 'package:test/test.dart';
 
@@ -497,6 +498,17 @@ void main() {
   });
 
   group('withThoughtMarksOf', () {
+    test('copies framed response metadata', () {
+      LlamaChatTemplateResult result() => LlamaChatTemplateResult(prompt: 'p');
+      for (final framed in [false, true]) {
+        final source = withFramedJsonResponse(result(), framed: framed);
+        expect(
+          framedJsonResponseOf(withThoughtMarksOf(result(), source)),
+          framed,
+        );
+      }
+    });
+
     test('copies each thought mark of the source', () {
       LlamaChatTemplateResult result() =>
           LlamaChatTemplateResult(prompt: 'assistant\n<think></think>\n');

@@ -14,6 +14,7 @@ import '../template/handlers/cohere2_moe_handler.dart';
 import '../template/handlers/command_r7b_handler.dart';
 import '../template/handlers/gpt_oss_handler.dart';
 import '../template/handlers/llama3_handler.dart';
+import '../template/json_value_scanner.dart';
 import '../template/peg_chat_parser.dart';
 import '../template/template_internal_metadata.dart';
 import '../template/thinking_utils.dart';
@@ -270,6 +271,7 @@ class ChatCompletionStreamParser {
           templateResult.format == ChatFormat.harmonyXml.index,
       spacedSpecialTokens:
           templateResult.format == ChatFormat.llmJpHarmony.index,
+      jsonFinal: framedJsonResponseOf(templateResult),
     );
     final thoughtTags = _ThoughtTagState();
     // Without tools, Cohere2 MoE and Command R7B content streams raw, but
@@ -534,6 +536,7 @@ class ChatCompletionStreamParser {
           thinkingForcedOpen: templateResult.thinkingForcedOpen,
           thoughtClosedForThinkingOff: thoughtClosedForThinkingOff,
           singleToolCall: singleToolCallOf(templateResult),
+          framedJsonResponse: framedJsonResponseOf(templateResult),
           parser: templateResult.parser,
           tools: tools,
         );
@@ -659,6 +662,7 @@ class ChatCompletionStreamParser {
           thinkingForcedClosed: thinkingForcedClosed,
           singleToolCall: singleToolCallOf(templateResult),
           bareFirstCall: bareFirstCallOf(templateResult),
+          framedJsonResponse: framedJsonResponseOf(templateResult),
           parser: templateResult.parser,
           tools: tools,
         );
@@ -1603,6 +1607,7 @@ class _GptOssFrameStream {
     required this.parseToolCalls,
     this.dropsRecipientFrames = false,
     this.spacedSpecialTokens = false,
+    this.jsonFinal = false,
   });
 
   static const _messageTag = '<|message|>';
@@ -1619,6 +1624,11 @@ class _GptOssFrameStream {
   /// Whether spaces may follow `<|start|>` and `<|channel|>`, as LLM-jp's
   /// tokenizer emits them.
   final bool spacedSpecialTokens;
+
+  /// Whether a content frame holds a response schema's JSON value, in whose
+  /// strings `<|end|>` is text.
+  final bool jsonFinal;
+  JsonValueScanner? _json;
   final _content = _JoinedParts();
   final _reasoning = _JoinedParts();
   var _pending = '';
@@ -1673,6 +1683,9 @@ class _GptOssFrameStream {
           break;
         }
         _body = _bodyChannel(_pending.substring(0, message));
+        _json = jsonFinal && identical(_body, _content)
+            ? JsonValueScanner()
+            : null;
         _pending = _pending.substring(message + _messageTag.length);
         _headerScanFrom = 0;
         _inHeader = false;
@@ -1680,9 +1693,10 @@ class _GptOssFrameStream {
         continue;
       }
       if (_inBody) {
-        final end = _pending.indexOf(_endTag);
+        final from = _json?.consume(_pending) ?? 0;
+        final end = _pending.indexOf(_endTag, from);
         if (end < 0) {
-          final hold = _trailingPrefixLength(_pending, _endTag);
+          final hold = _trailingPrefixLength(_pending.substring(from), _endTag);
           release(_body, _pending.substring(0, _pending.length - hold));
           _pending = _pending.substring(_pending.length - hold);
           break;

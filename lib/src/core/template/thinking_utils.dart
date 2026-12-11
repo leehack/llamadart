@@ -422,29 +422,32 @@ LlamaChatTemplateResult withCompactThought(
 bool compactThoughtOf(LlamaChatTemplateResult result) =>
     _compactThought[result] ?? false;
 
-/// Returns [copy] with the thought and tool-call marks of [source], which it
-/// copies.
+/// Returns [copy] with the thought, tool-call and response-framing marks
+/// of [source].
 LlamaChatTemplateResult withThoughtMarksOf(
   LlamaChatTemplateResult copy,
   LlamaChatTemplateResult source,
-) => withLfm2AutoGrammarOf(
-  withCompactThought(
-    withBareFirstCall(
-      withSingleToolCall(
-        withThoughtClosedForThinkingOff(
-          withThinkingForcedClosed(
-            copy,
-            closed: thinkingForcedClosedOf(source),
+) => withFramedJsonResponse(
+  withLfm2AutoGrammarOf(
+    withCompactThought(
+      withBareFirstCall(
+        withSingleToolCall(
+          withThoughtClosedForThinkingOff(
+            withThinkingForcedClosed(
+              copy,
+              closed: thinkingForcedClosedOf(source),
+            ),
+            closed: thoughtClosedForThinkingOffOf(source),
           ),
-          closed: thoughtClosedForThinkingOffOf(source),
+          single: singleToolCallOf(source),
         ),
-        single: singleToolCallOf(source),
+        bare: bareFirstCallOf(source),
       ),
-      bare: bareFirstCallOf(source),
+      compact: compactThoughtOf(source),
     ),
-    compact: compactThoughtOf(source),
+    source,
   ),
-  source,
+  framed: framedJsonResponseOf(source),
 );
 
 /// Returns the thinking flag a request renders, parses and streams with.

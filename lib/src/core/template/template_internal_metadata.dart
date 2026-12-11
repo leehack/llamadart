@@ -128,3 +128,25 @@ LlamaChatTemplateResult withBareFirstCall(
 /// Whether [withBareFirstCall] marked [result].
 bool bareFirstCallOf(LlamaChatTemplateResult result) =>
     _bareFirstCall[result] ?? false;
+
+final Expando<bool> _framedJsonResponse = Expando<bool>(
+  'llamadart.framedJsonResponse',
+);
+
+/// Returns [result], marked when [framed] as a render whose response grammar
+/// puts the schema's JSON value in the format's answer frame.
+///
+/// The parse then ends that frame after the JSON value, so a frame marker
+/// inside one of its strings is text. Internal engine plumbing, not part of
+/// the public API.
+LlamaChatTemplateResult withFramedJsonResponse(
+  LlamaChatTemplateResult result, {
+  required bool framed,
+}) {
+  if (framed) _framedJsonResponse[result] = true;
+  return result;
+}
+
+/// Whether [withFramedJsonResponse] marked [result].
+bool framedJsonResponseOf(LlamaChatTemplateResult result) =>
+    _framedJsonResponse[result] ?? false;

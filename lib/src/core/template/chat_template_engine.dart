@@ -21,8 +21,9 @@ import 'chat_template_handler.dart';
 import 'media_placeholders.dart';
 import 'handlers/apertus15_handler.dart';
 import 'handlers/cohere2_moe_handler.dart';
-import 'handlers/generic_handler.dart';
 import 'handlers/deepseek_v3_handler.dart';
+import 'handlers/generic_handler.dart';
+import 'handlers/gpt_oss_handler.dart';
 import 'handlers/inkling_handler.dart';
 import 'handlers/ling3_handler.dart';
 import 'handlers/hermes_handler.dart';
@@ -648,7 +649,10 @@ class ChatTemplateEngine {
         parser: result.parser,
         tokenCount: result.tokenCount,
       );
-      return withThoughtMarksOf(copy, result);
+      return withFramedJsonResponse(
+        withThoughtMarksOf(copy, result),
+        framed: responseGrammar != null,
+      );
     }
 
     final resultFormat = result.format < ChatFormat.values.length
@@ -819,7 +823,8 @@ class ChatTemplateEngine {
   /// to a prompt that opens no thought has one only when it starts with
   /// `<seed:think>`; and a Seed-OSS or Cohere2 MoE thought closed because
   /// thinking is off still ends at a thinking tag or, for Cohere2 MoE, at the
-  /// start of a text or action.
+  /// start of a text or action. For a framed response schema, a frame marker
+  /// inside a JSON string belongs to the answer.
   ///
   /// [isPartial], [cancelled], [parseToolCalls] and [tools] behave as in
   /// [parse]. Output that a PEG parser cannot parse, or that is nested too
@@ -852,6 +857,7 @@ class ChatTemplateEngine {
     thinkingForcedClosed: thinkingForcedClosedOf(rendered),
     singleToolCall: singleToolCallOf(rendered),
     bareFirstCall: bareFirstCallOf(rendered),
+    framedJsonResponse: framedJsonResponseOf(rendered),
     parser: rendered.parser,
     tools: tools,
   );
@@ -877,6 +883,7 @@ class ChatTemplateEngine {
     bool promptOpensNoThought = false,
     bool singleToolCall = false,
     bool bareFirstCall = false,
+    bool framedJsonResponse = false,
     String? parser,
     List<ToolDefinition>? tools,
   }) {
@@ -891,6 +898,7 @@ class ChatTemplateEngine {
       promptOpensNoThought: promptOpensNoThought,
       singleToolCall: singleToolCall,
       bareFirstCall: bareFirstCall,
+      framedJsonResponse: framedJsonResponse,
       parser: parser,
       tools: tools,
     );
@@ -950,6 +958,7 @@ class ChatTemplateEngine {
     required bool promptOpensNoThought,
     required bool singleToolCall,
     required bool bareFirstCall,
+    required bool framedJsonResponse,
     String? parser,
     List<ToolDefinition>? tools,
   }) {
@@ -1042,6 +1051,14 @@ class ChatTemplateEngine {
         parseToolCalls: parseToolCalls,
         thinkingForcedOpen: thinkingForcedOpen,
         singleToolCall: singleToolCall,
+      );
+    } else if (handler is GptOssHandler) {
+      result = handler.parse(
+        output,
+        isPartial: isPartial,
+        parseToolCalls: parseToolCalls,
+        thinkingForcedOpen: thinkingForcedOpen,
+        jsonFinal: framedJsonResponse,
       );
     } else if (handler is DeepseekV3Handler) {
       result = handler.parse(
@@ -1427,7 +1444,8 @@ ChatFormatTraits _traitsOf(int formatIndex) =>
 /// start of the reply, and a DeepSeek V3 reply with an end tag before any
 /// start tag keeps its thinking tags as content. With [singleToolCall], a
 /// Qwen3-Coder XML, Ling 3 or Inkling reply has at most one tool call, and with [bareFirstCall]
-/// its first call may leave out `<tool_call>`.
+/// its first call may leave out `<tool_call>`. With [framedJsonResponse],
+/// the handler distinguishes frame markers inside JSON strings from terminators.
 ChatParseResult parseRenderedOutput(
   int formatIndex,
   String output, {
@@ -1439,6 +1457,7 @@ ChatParseResult parseRenderedOutput(
   bool thinkingForcedClosed = false,
   bool singleToolCall = false,
   bool bareFirstCall = false,
+  bool framedJsonResponse = false,
   String? parser,
   List<ToolDefinition>? tools,
 }) => ChatTemplateEngine._parseOutput(
@@ -1456,6 +1475,7 @@ ChatParseResult parseRenderedOutput(
   promptOpensNoThought: !thoughtClosedForThinkingOff,
   singleToolCall: singleToolCall,
   bareFirstCall: bareFirstCall,
+  framedJsonResponse: framedJsonResponse,
   parser: parser,
   tools: tools,
 );
