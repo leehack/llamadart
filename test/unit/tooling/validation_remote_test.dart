@@ -2116,7 +2116,10 @@ void main() {
       File(
         'packages/llamadart_validation/assets/profiles/decision-gguf-metal.json',
       ).copySync(p.join(bundle.path, 'profile.json'));
-      Future<String?> collect(Map<String, String> files) async {
+      Future<String?> collect(
+        Map<String, String> files, {
+        String target = 'firebase-ios',
+      }) async {
         final run = Directory(p.join(scratch.path, 'collected-ios'));
         if (run.existsSync()) run.deleteSync(recursive: true);
         for (final MapEntry(:key, :value) in files.entries) {
@@ -2128,7 +2131,32 @@ void main() {
         try {
           await assessCollectedRun(
             Directory.current.path,
-            plan(target: 'firebase-ios', profile: 'decision-gguf-metal'),
+            target == 'firebase-ios'
+                ? plan(target: target, profile: 'decision-gguf-metal')
+                : RemotePlan({
+                    ...plan(
+                      target: 'firebase-ios',
+                      profile: 'decision-gguf-metal',
+                    ).json,
+                    'target': target,
+                    'settings': {
+                      'device': 'iphone17pro-26-5',
+                      'test_timeout_minutes': 10,
+                      'usd_per_minute': 0.083,
+                      'budget': {
+                        'verified_at': now.toIso8601String(),
+                        'evidence': 'checked billing console',
+                        'window_start': now
+                            .subtract(const Duration(hours: 1))
+                            .toIso8601String(),
+                        'expires_at': now
+                            .add(const Duration(hours: 6))
+                            .toIso8601String(),
+                        'maximum_run_usd': 1,
+                        'maximum_total_usd': 2,
+                      },
+                    },
+                  }),
             run,
             execute:
                 (
@@ -2182,6 +2210,185 @@ void main() {
       expect(
         await collect({'$device/stderr.log': stray, attachment: journal}),
         stray,
+      );
+
+      final records = [
+        for (final line in LineSplitter.split(console))
+          if (line.startsWith('LLAMADART_VALIDATION ')) line,
+      ].join('\n');
+      const exportedJournal =
+          'xctest-attachments-0/6A495A17-447B-4B4C-A981-6207DA86A49A.jsonl';
+      const exportedLog =
+          'xctest-attachments-0/2D7BA836-EA2F-4F1B-B30C-1BA14AAF8A8D.log';
+      String manifest(List<List<(String, String)>> tests) => jsonEncode([
+        for (final (i, test) in tests.indexed)
+          {
+            'testIdentifier': 'RunnerTests/test$i()',
+            'attachments': [
+              for (final (file, name) in test)
+                {
+                  'exportedFileName': p.basename(file),
+                  'suggestedHumanReadableName':
+                      '${p.basenameWithoutExtension(name)}_0_'
+                      'A450586D-A0F2-42A7-BFFE-3AF9C90E750$i'
+                      '${p.extension(name)}',
+                },
+            ],
+          },
+      ]);
+      final bound = manifest([
+        [(exportedJournal, 'events.jsonl'), (exportedLog, 'stderr.log')],
+      ]);
+      final console2 = '$records\n';
+      Map<String, String> firebase([Map<String, String> more = const {}]) => {
+        '$device/xcodebuild_output.log': console2,
+        'xctest-attachments-0/manifest.json': bound,
+        exportedJournal: journal,
+        exportedLog: native,
+        ...more,
+      };
+      expect(
+        await collect(firebase()),
+        native,
+        reason: 'stderr.log attached beside the journal, as XCTest exports it',
+      );
+      for (final (name, files) in [
+        (
+          'native lines on the console too',
+          firebase({'$device/xcodebuild_output.log': console}),
+        ),
+        (
+          'stderr.log attached to another test than the journal',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [(exportedJournal, 'events.jsonl')],
+              [(exportedLog, 'stderr.log')],
+            ]),
+          }),
+        ),
+        (
+          'a second exported stderr.log',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [
+                (exportedJournal, 'events.jsonl'),
+                (exportedLog, 'stderr.log'),
+                ('xctest-attachments-0/other.log', 'stderr.log'),
+              ],
+            ]),
+            'xctest-attachments-0/other.log': native,
+          }),
+        ),
+        (
+          'a journal attachment of another run',
+          firebase({
+            exportedJournal: journal.replaceFirst(
+              '"id":"decision-gguf-metal"',
+              '"id":"chat-gguf-metal"',
+            ),
+          }),
+        ),
+        (
+          'two journal attachments in the test',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [
+                (exportedJournal, 'events.jsonl'),
+                ('xctest-attachments-0/copy.jsonl', 'events.jsonl'),
+                (exportedLog, 'stderr.log'),
+              ],
+            ]),
+            'xctest-attachments-0/copy.jsonl': journal,
+          }),
+        ),
+        (
+          'another test attaching a stderr.log too',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [(exportedJournal, 'events.jsonl'), (exportedLog, 'stderr.log')],
+              [('xctest-attachments-0/other.log', 'stderr.log')],
+            ]),
+            'xctest-attachments-0/other.log': native,
+          }),
+        ),
+        (
+          'an oversized device stderr.log beside the exported one',
+          firebase({'$device/stderr.log': '${'x' * (8 * 1024 * 1024)}\n'}),
+        ),
+        (
+          'a second export without a manifest',
+          firebase({
+            'xctest-attachments-1/6A495A17-447B-4B4C-A981-6207DA86A49B.jsonl':
+                journal,
+            'xctest-attachments-1/2D7BA836-EA2F-4F1B-B30C-1BA14AAF8A8C.log':
+                native,
+          }),
+        ),
+        (
+          'a second export with an unreadable manifest',
+          firebase({
+            'xctest-attachments-1/manifest.json': 'not json',
+            'xctest-attachments-1/2D7BA836-EA2F-4F1B-B30C-1BA14AAF8A8C.log':
+                native,
+          }),
+        ),
+        (
+          'a device stderr.log beside the exported one',
+          firebase({'$device/stderr.log': stray}),
+        ),
+        (
+          'a device stderr.log and a copy of the journal',
+          {
+            '$device/xcodebuild_output.log': console2,
+            '$device/stderr.log': native,
+            '$device/diagnostic-copy.jsonl': journal,
+            attachment: journal,
+          },
+        ),
+        (
+          'a journal and log under the device results',
+          {
+            '$device/xcodebuild_output.log': console2,
+            '$device/diagnostics/events.jsonl': journal,
+            '$device/diagnostics/stderr.log': native,
+          },
+        ),
+        (
+          'a literal stderr.log beside the journal export',
+          {
+            '$device/xcodebuild_output.log': console2,
+            attachment: journal,
+            'xctest-attachments-0/stderr.log': native,
+          },
+        ),
+      ]) {
+        expect(await collect(files), isNull, reason: name);
+      }
+      expect(
+        await collect(
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [(exportedJournal, 'events.jsonl')],
+            ]),
+          }),
+        ),
+        '',
+        reason: 'a file no manifest entry names is no log',
+      );
+      expect(
+        await collect(firebase(), target: 'ddp-ios'),
+        '',
+        reason: 'only Firebase reads an exported stderr.log',
+      );
+      expect(
+        await collect({
+          'remote-results/qa-one/iphone17pro-26.5/validation/runs/id/stderr.log':
+              native,
+          'remote-results/qa-one/iphone17pro-26.5/validation/runs/id/events.jsonl':
+              journal,
+        }, target: 'ddp-ios'),
+        native,
+        reason: 'a pulled run directory',
       );
     });
   });
@@ -3277,6 +3484,72 @@ void main() {
       }
     },
   );
+
+  test('DDP iOS collection grades the pulled Metal stderr.log', () async {
+    const fixtures = 'packages/llamadart_validation/test/fixtures/ios_stderr';
+    const name = 'iphone17pro-tiny-gguf-metal';
+    final journal = File('$fixtures/$name.events.jsonl').readAsStringSync();
+    final log = File('$fixtures/$name.stderr.txt').readAsStringSync();
+    final manifest = jsonDecode(LineSplitter.split(journal).first) as Map;
+    File(
+      p.join(bundle.path, 'profile.json'),
+    ).writeAsStringSync(jsonEncode(manifest['profile']));
+    await writeBundleManifest(bundle, {
+      'target': 'ios',
+      for (final key in const [
+        'source_commit',
+        'source_dirty',
+        'hook_sha256',
+        'native_tag',
+        'litert_tag',
+        'bridge_tag',
+      ])
+        key: (manifest['environment'] as Map)[key],
+    });
+    final selected = RemotePlan({
+      ...plan(profile: 'tiny-gguf-metal').json,
+      'target': 'ddp-ios',
+      'settings': {
+        'device': 'iphone17pro-26-5',
+        'test_timeout_minutes': 10,
+        'usd_per_minute': 0.083,
+      },
+    });
+    final reporter = PreparedReporterSpy(scratch);
+    final run = Directory(p.join(scratch.path, 'ios-metal-collected'));
+    final app = Directory(
+      p.join(
+        run.path,
+        'remote-results/session-fixture/job-000/execution-000/artifacts/app-1',
+      ),
+    )..createSync(recursive: true);
+    File(p.join(app.path, 'events.jsonl')).writeAsStringSync(journal);
+    Future<Map> assess() async {
+      await assessCollectedRun(
+        reporter.repository.path,
+        selected,
+        run,
+        execute: reporter.execute,
+        offline: true,
+      );
+      return (jsonDecode(
+            File(p.join(run.path, 'report', 'results.json')).readAsStringSync(),
+          )
+          as Map)['summary'];
+    }
+
+    final without = await assess();
+    expect(without['qualified'], false);
+    expect(
+      without['qualification_gaps'],
+      contains('accelerator_evidence_missing'),
+    );
+
+    File(p.join(app.path, 'stderr.log')).writeAsStringSync(log);
+    final summary = await assess();
+    expect(summary['qualified'], true, reason: '${summary['problems']}');
+    expect(summary['accelerator_verified'], true);
+  });
 
   test(
     'DDP iOS collection requires staged source and exact locked filename',

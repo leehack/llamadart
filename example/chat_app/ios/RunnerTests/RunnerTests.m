@@ -12,22 +12,32 @@ INTEGRATION_TEST_IOS_RUNNER(RunnerTests)
                                  inDomains:NSUserDomainMask].firstObject;
   [self llamadart_attachLatestRunIn:[documents URLByAppendingPathComponent:@"validation/runs" isDirectory:YES]
                          extensions:@[@"json", @"jsonl", @"csv", @"xml", @"html"]
+                              names:@[]
                            maxBytes:2 * 1024 * 1024];
+  // Test Lab returns no run directory on this path, and the app redirects
+  // llama.cpp's stderr into this file, out of the console log.
+  [self llamadart_attachLatestRunIn:[documents URLByAppendingPathComponent:@"validation/runs" isDirectory:YES]
+                         extensions:@[]
+                              names:@[@"stderr.log"]
+                           maxBytes:8 * 1024 * 1024];
   // The image tests write their receipts and PNGs to the app cache
   // directory, which Test Lab does not collect on iOS.
   NSURL *caches = [files URLsForDirectory:NSCachesDirectory
                                 inDomains:NSUserDomainMask].firstObject;
   [self llamadart_attachLatestRunIn:[caches URLByAppendingPathComponent:@"image_generation_e2e" isDirectory:YES]
                          extensions:@[@"json", @"png"]
+                              names:@[]
                            maxBytes:16 * 1024 * 1024];
   [self llamadart_attachLatestRunIn:[caches URLByAppendingPathComponent:@"image_settings" isDirectory:YES]
                          extensions:@[@"json", @"jsonl", @"png"]
+                              names:@[]
                            maxBytes:16 * 1024 * 1024];
   [super tearDown];
 }
 
 - (void)llamadart_attachLatestRunIn:(NSURL *)runs
                          extensions:(NSArray<NSString *> *)extensions
+                              names:(NSArray<NSString *> *)names
                            maxBytes:(unsigned long long)maxBytes {
   NSFileManager *files = NSFileManager.defaultManager;
   NSArray<NSURL *> *directories = [files contentsOfDirectoryAtURL:runs
@@ -41,7 +51,8 @@ INTEGRATION_TEST_IOS_RUNNER(RunnerTests)
     NSNumber *size = nil;
     [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     if (size != nil && size.unsignedLongLongValue <= maxBytes &&
-        [extensions containsObject:url.pathExtension]) {
+        ([extensions containsObject:url.pathExtension] ||
+         [names containsObject:url.lastPathComponent])) {
       XCTAttachment *attachment = [XCTAttachment attachmentWithContentsOfFileAtURL:url];
       attachment.name = url.lastPathComponent;
       attachment.lifetime = XCTAttachmentLifetimeKeepAlways;
