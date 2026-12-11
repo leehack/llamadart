@@ -955,6 +955,15 @@ void runLlamaWorkerForTesting(
             );
             message.sendPort.send(DoneResponse());
 
+          case ControlVectorsRequest():
+            service.setControlVectors(
+              message.contextHandle,
+              message.vectors,
+              layerStart: message.layerStart,
+              layerEnd: message.layerEnd,
+            );
+            message.sendPort.send(DoneResponse());
+
           case BackendInfoRequest():
             final info = service.getActiveBackendName();
             message.sendPort.send(BackendInfoResponse(info));

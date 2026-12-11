@@ -480,6 +480,14 @@ final class NativeCallFailures {
     throw error('llama.cpp raised an exception in $call.', message);
   }
 
+  /// Leaves [objects] free-only after [call] reported by status, without an
+  /// exception message, that they are unusable.
+  void markFreeOnly(String call, List<Pointer<NativeType>> objects) {
+    for (final object in objects) {
+      if (object != nullptr) _freeOnly[object.address] = call;
+    }
+  }
+
   /// Throws [LlamaStateException] when a failed call left [object], described
   /// as [what], free-only.
   void ensureUsable(Pointer<NativeType> object, String what) {

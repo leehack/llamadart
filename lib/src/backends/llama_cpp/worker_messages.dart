@@ -477,6 +477,30 @@ class LoraRequest extends WorkerRequest {
   }) : super(sendPort);
 }
 
+/// Request to replace the control vectors of a context.
+class ControlVectorsRequest extends WorkerRequest {
+  /// The handle of the context.
+  final int contextHandle;
+
+  /// The files and their strengths; empty removes the control vectors.
+  final List<({String path, double strength})> vectors;
+
+  /// First steered layer, or null for the first.
+  final int? layerStart;
+
+  /// Last steered layer, or null for the last.
+  final int? layerEnd;
+
+  /// Creates a new [ControlVectorsRequest].
+  ControlVectorsRequest(
+    this.contextHandle,
+    this.vectors,
+    this.layerStart,
+    this.layerEnd,
+    SendPort sendPort,
+  ) : super(sendPort);
+}
+
 /// Request for backend information.
 class BackendInfoRequest extends WorkerRequest {
   @override

@@ -1541,6 +1541,38 @@ void main() {
       },
     );
 
+    test('refuses control vectors without resolving a file', () async {
+      for (final candidate in <LlamaBackend>[
+        backend,
+        WebAutoBackend(webBackend: backend),
+      ]) {
+        final resolver = _CountingModelResolver();
+        final engine = LlamaEngine(candidate, modelResolver: resolver);
+        await engine.loadModelFromUrl('https://example.com/model.gguf');
+        resolver.requests = 0;
+
+        for (final call in [
+          () => engine.setControlVectors([
+            ControlVectorConfig(ModelSource.path('vector.gguf')),
+          ]),
+          engine.clearControlVectors,
+        ]) {
+          await expectLater(
+            call(),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(contains('control vectors'), contains('v1.1.1-4')),
+              ),
+            ),
+          );
+        }
+        expect(resolver.requests, 0);
+        await engine.unloadModel();
+      }
+    });
+
     test('reports the llama.cpp runtime', () {
       expect(WebGpuLlamaBackend().runtime, LlamaRuntime.llamaCpp);
     });
@@ -11884,4 +11916,17 @@ final class _ResultObserver extends LlamaOperationObserver {
 
   @override
   void onEnd(LlamaOperationResult result) => results.add(result);
+}
+
+class _CountingModelResolver implements ModelResolver {
+  int requests = 0;
+
+  @override
+  Future<ModelLoadTarget> resolve(
+    ModelSource source,
+    ModelResolveRequest request,
+  ) {
+    requests++;
+    return const DefaultModelResolver().resolve(source, request);
+  }
 }

@@ -55,6 +55,7 @@ class NativeAutoBackend
         LlamaBackend,
         BackendAvailability,
         BackendLoraSupport,
+        BackendControlVectorSupport,
         BackendMultimodalSupport,
         BackendMultimodalImageTokenBudgetSupport,
         BackendDirectMediaInput,
@@ -616,6 +617,28 @@ class NativeAutoBackend
   @override
   Future<void> clearLoraAdapters(int contextHandle) {
     return _requireLora().clearLoraAdapters(contextHandle);
+  }
+
+  @override
+  Future<void> setControlVectors(
+    int contextHandle,
+    List<({String path, double strength})> vectors, {
+    int? layerStart,
+    int? layerEnd,
+  }) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendControlVectorSupport) {
+      throw LlamaUnsupportedException(
+        'Control vectors are not supported by the active native runtime: they '
+        'need a GGUF model on native llama.cpp.',
+      );
+    }
+    return (delegate as BackendControlVectorSupport).setControlVectors(
+      contextHandle,
+      vectors,
+      layerStart: layerStart,
+      layerEnd: layerEnd,
+    );
   }
 
   BackendLoraSupport _requireLora() {
