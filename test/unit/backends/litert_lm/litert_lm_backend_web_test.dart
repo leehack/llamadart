@@ -2038,6 +2038,59 @@ void main() {
       },
     );
 
+    test(
+      'Web conversation creation keeps thinking tokens in turn counts',
+      () async {
+        final fake = _installCountingFakeEngine(
+          maxNumTokens: 1024,
+          chunks: (turn) => [
+            _messageChunk('reply'),
+            if (turn == 1 || turn == 3)
+              {
+                'role': 'assistant',
+                'finish_reason': turn == 1 ? 'stop' : 'max_tokens',
+              }.jsify(),
+          ],
+          counts: (turn, budget) => switch (turn) {
+            0 => (decoded: budget, total: 20),
+            1 => (decoded: 80, total: 100),
+            _ => (decoded: 990, total: 1024),
+          },
+          filteredTotal: (turn) => switch (turn) {
+            0 => null,
+            1 => 35,
+            _ => 526,
+          },
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl(
+          'model.litertlm',
+          modelParams: const ModelParams(contextSize: 1024),
+        );
+        expect(fake.budgets, [1]);
+        for (final (reason, limit) in [
+          ('stop', null),
+          ('length', internal.BackendGenerationLimit.contextSize),
+          ('length', internal.BackendGenerationLimit.contextSize),
+        ]) {
+          final last = await engine.create(
+            const [
+              api.LlamaChatMessage.fromText(
+                role: api.LlamaChatRole.user,
+                text: 'hi',
+              ),
+            ],
+            params: params.copyWith(maxTokens: limit == null ? 512 : 4096),
+          ).last;
+          expect(last.choices.single.finishReason, reason);
+          expect(completionGenerationLimit(last), limit);
+        }
+        expect(fake.filterChannelContent, isNotEmpty);
+        expect(fake.filterChannelContent, everyElement(isFalse));
+      },
+    );
+
     test('benchmark counters do not supply per-request usage', () async {
       _installCountingFakeEngine(
         counts: (_, budget) => (decoded: budget, total: 20),
@@ -5376,6 +5429,7 @@ final class _CountingFake {
   final List<Map<String, Object?>> settings = [];
   final List<String> prompts = [];
   final List<int> budgets = [];
+  final List<bool?> filterChannelContent = [];
   Future<void> Function()? beforeCounts;
   int created = 0;
   int deleted = 0;
@@ -5387,6 +5441,7 @@ final class _CountingFake {
 _CountingFake _installCountingFakeEngine({
   required _TurnCounts? Function(int turn, int budget) counts,
   List<JSAny?> Function(int turn)? chunks,
+  int? Function(int turn)? filteredTotal,
   bool countsApi = true,
   int? Function(int? mode)? mtpRounds,
   int reportedBackend = 3,
@@ -5430,6 +5485,10 @@ _CountingFake _installCountingFakeEngine({
           'createConversation'.toJS,
           ((JSObject config) {
             fake.created++;
+            final filterChannelContent = config
+                .getProperty<JSBoolean?>('filterChannelContentFromKvCache'.toJS)
+                ?.toDart;
+            fake.filterChannelContent.add(filterChannelContent);
             final preface = config.getProperty<JSAny?>('preface'.toJS);
             // @litert-lm/core@0.19.0 serializes the whole preface.
             if (preface != null) {
@@ -5513,10 +5572,12 @@ _CountingFake _installCountingFakeEngine({
                 )
                 ..setProperty(
                   'getTokenCount'.toJS,
-                  (() => read()
-                          .then<JSAny?>((counts) => counts.total.toJS)
-                          .toJS)
-                      .toJS,
+                  (() => read().then<JSAny?>((counts) {
+                    final filtered = filterChannelContent == false
+                        ? null
+                        : filteredTotal?.call(turn ?? -1);
+                    return (filtered ?? counts.total).toJS;
+                  }).toJS).toJS,
                 );
             }
             return Future<JSObject>.value(conversation).toJS;

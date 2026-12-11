@@ -964,6 +964,9 @@ class LiteRtLmBackend
 
     final config = JSObject();
     config.setProperty('sessionConfig'.toJS, sessionConfig);
+    // This conversation is deleted after the turn. Rewinding its cache would
+    // hide the post-decode token count used to detect truncation.
+    config.setProperty('filterChannelContentFromKvCache'.toJS, false.toJS);
     if (history.isNotEmpty || tools.isNotEmpty) {
       config.setProperty(
         'preface'.toJS,

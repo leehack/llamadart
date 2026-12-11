@@ -16,7 +16,13 @@ import 'package:llamadart/src/core/engine/engine.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart';
 
-typedef _Turn = ({String text, int decoded, int total, String? error});
+typedef _Turn = ({
+  String text,
+  int decoded,
+  int total,
+  String? finishReason,
+  String? error,
+});
 
 // The maintained runner supplies only an existing local file, never downloads
 // model weights, and hashes that file before serving it with byte ranges.
@@ -107,11 +113,12 @@ void main() {
         .getProperty<JSObject>('mainExecutorSettings'.toJS)
         .getProperty<JSNumber>('maxNumTokens'.toJS)
         .toDartInt;
-    Future<_Turn> reference(String prompt, int budget) async {
-      final conversation = await direct
+    Future<_Turn> reference(JSObject runtime, String prompt, int budget) async {
+      final conversation = await runtime
           .callMethod<JSPromise<JSObject>>(
             'createConversation'.toJS,
             <String, Object>{
+              'filterChannelContentFromKvCache': false,
               'sessionConfig': {
                 'maxOutputTokens': budget,
                 'samplerBackend': directBackend,
@@ -121,6 +128,7 @@ void main() {
           )
           .toDart;
       final text = StringBuffer();
+      String? finishReason;
       String? error;
       try {
         final reader = conversation
@@ -145,7 +153,10 @@ void main() {
               final List<Object?> list => list.forEach(write),
               _ => null,
             };
-            if (chunk.containsKey('finish_reason')) continue;
+            if (chunk.containsKey('finish_reason')) {
+              finishReason = chunk['finish_reason'] as String?;
+              continue;
+            }
             write(chunk);
           }
         } catch (e) {
@@ -165,6 +176,7 @@ void main() {
               .getProperty<JSNumber>('lastDecodeTokenCount'.toJS)
               .toDartInt,
           total: total.toDartInt,
+          finishReason: finishReason,
           error: error,
         );
       } finally {
@@ -175,6 +187,7 @@ void main() {
     Map<String, Object?> describe(_Turn turn) => {
       'decoded': turn.decoded,
       'total': turn.total,
+      'finishReason': turn.finishReason,
       'textChars': turn.text.length,
       'tail': turn.text.substring(
         turn.text.length < 80 ? 0 : turn.text.length - 80,
@@ -182,13 +195,13 @@ void main() {
       'error': turn.error,
     };
 
-    final natural = await reference(shortPrompt, 512);
+    final natural = await reference(direct, shortPrompt, 512);
     final steps = natural.decoded;
-    final atSteps = await reference(shortPrompt, steps);
-    final aboveSteps = await reference(shortPrompt, steps + 1);
-    final lastTextStep = await reference(shortPrompt, steps - 1);
-    final belowSteps = await reference(shortPrompt, steps - 2);
-    final filled = await reference(longPrompt, longBudget);
+    final atSteps = await reference(direct, shortPrompt, steps);
+    final aboveSteps = await reference(direct, shortPrompt, steps + 1);
+    final lastTextStep = await reference(direct, shortPrompt, steps - 1);
+    final belowSteps = await reference(direct, shortPrompt, steps - 2);
+    final filled = await reference(direct, longPrompt, longBudget);
     await direct.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
     print(
       'LITERT_TRUNCATION_DIRECT ${jsonEncode({
@@ -221,8 +234,15 @@ void main() {
     expect(belowSteps.text, isNot(natural.text));
     // A turn that fills the context ends with every context token used and
     // fewer decode steps than its budget.
-    expect(filled.decoded, lessThan(longBudget));
-    expect(filled.total, greaterThanOrEqualTo(contextSize));
+    final filledDiagnostic = jsonEncode(describe(filled));
+    expect(filled.error, isNull, reason: filledDiagnostic);
+    expect(filled.finishReason, 'max_tokens', reason: filledDiagnostic);
+    expect(filled.decoded, lessThan(longBudget), reason: filledDiagnostic);
+    expect(
+      filled.total,
+      greaterThanOrEqualTo(contextSize),
+      reason: filledDiagnostic,
+    );
 
     final backend = LiteRtLmBackend.withTextHistory(moduleUrl: moduleUrl);
     final engine = LlamaEngine(backend);
@@ -418,44 +438,7 @@ void main() {
     final executorContext = int.parse(
       RegExp(r'>= (\d+)$').firstMatch(rejection ?? '')![1]!,
     );
-    final directLarge = await (() async {
-      final conversation = await large
-          .callMethod<JSPromise<JSObject>>(
-            'createConversation'.toJS,
-            <String, Object>{
-              'sessionConfig': {
-                'maxOutputTokens': largeBudget,
-                'samplerBackend': directBackend,
-                'samplerParams': {'k': 1, 'p': 1, 'temperature': 0, 'seed': 42},
-              },
-            }.jsify(),
-          )
-          .toDart;
-      try {
-        final reader = conversation
-            .callMethod<JSObject>('sendMessageStreaming'.toJS, longPrompt.toJS)
-            .callMethod<JSObject>('getReader'.toJS);
-        while (!(await reader
-                .callMethod<JSPromise<JSObject>>('read'.toJS)
-                .toDart)
-            .getProperty<JSBoolean>('done'.toJS)
-            .toDart) {}
-        final info = await conversation
-            .callMethod<JSPromise<JSObject>>('getBenchmarkInfo'.toJS)
-            .toDart;
-        final total = await conversation
-            .callMethod<JSPromise<JSNumber>>('getTokenCount'.toJS)
-            .toDart;
-        return (
-          decoded: info
-              .getProperty<JSNumber>('lastDecodeTokenCount'.toJS)
-              .toDartInt,
-          total: total.toDartInt,
-        );
-      } finally {
-        await conversation.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
-      }
-    })();
+    final directLarge = await reference(large, longPrompt, largeBudget);
     await large.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
 
     final largeBackend = LiteRtLmBackend.withTextHistory(moduleUrl: moduleUrl);
@@ -471,24 +454,29 @@ void main() {
       LlamaChatMessage.fromText(role: LlamaChatRole.user, text: longPrompt),
     ], params: greedy(largeBudget)).toList();
     final largeLast = largeChunks.last;
-    print(
-      'LITERT_TRUNCATION_LARGE_CONTEXT ${jsonEncode({
-        'requested': largeContext,
-        'settings': largeSettings,
-        'executor': executorContext,
-        'direct': {'decoded': directLarge.decoded, 'total': directLarge.total},
-        'adapterReason': largeReason,
-        'finishReason': largeLast.choices.single.finishReason,
-        'limit': completionGenerationLimit(largeLast)?.name,
-      })}',
-    );
+    final largeEvidence = {
+      'requested': largeContext,
+      'settings': largeSettings,
+      'executor': executorContext,
+      'direct': describe(directLarge),
+      'adapterReason': largeReason,
+      'finishReason': largeLast.choices.single.finishReason,
+      'limit': completionGenerationLimit(largeLast)?.name,
+    };
+    print('LITERT_TRUNCATION_LARGE_CONTEXT ${jsonEncode(largeEvidence)}');
     expect(largeSettings, largeContext);
     expect(executorContext, lessThanOrEqualTo(largeContext));
+    final largeDiagnostic = jsonEncode(describe(directLarge));
+    expect(directLarge.error, isNull, reason: largeDiagnostic);
+    if (directLarge.total >= executorContext) {
+      expect(directLarge.finishReason, 'max_tokens', reason: largeDiagnostic);
+    }
     // The turn ended at a budget: the executor's context or maxTokens.
     expect(
       directLarge.total >= executorContext ||
           directLarge.decoded >= largeBudget,
       isTrue,
+      reason: largeDiagnostic,
     );
     expect(largeReason, isNull);
     expect(largeLast.choices.single.finishReason, 'length');

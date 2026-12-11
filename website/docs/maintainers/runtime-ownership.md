@@ -72,8 +72,10 @@ context fills and `'stop'` for both a stop token and `maxOutputTokens`.
 `withTextHistory()` loads set `benchmarkEnabled`, and after each turn
 `litert_lm_backend_web.dart` reads `getBenchmarkInfo().lastDecodeTokenCount`
 (the turn's decode steps, end-of-turn token included) and `getTokenCount()`
-(the conversation's tokens). Upstream `ShouldStop` stops on a stop token, at
-`current_step >= max_num_tokens` or at `num_decoded_steps >=
+(the conversation's tokens). The adapter sets
+`filterChannelContentFromKvCache: false` on each single-turn conversation to
+preserve the post-decode context count. Upstream `ShouldStop` stops on a stop
+token, at `current_step >= max_num_tokens` or at `num_decoded_steps >=
 max_output_tokens`. A reported context fill or a context count at the limit
 produces `contextSize`. Otherwise, decode steps at the output budget produce
 `maxTokens`, including a stop exactly at that budget. Unreadable counts with
