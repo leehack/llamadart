@@ -300,6 +300,12 @@ void main() {
     ),
     ('top-n-sigma', _params.copyWith(topNSigma: 1), _minVocab, false),
     ('Mirostat', _params.copyWith(temp: 0.8, mirostat: 2), _minVocab, false),
+    (
+      'adaptive-p',
+      _params.copyWith(temp: 0.8, adaptiveTarget: 0.5),
+      _minVocab,
+      false,
+    ),
     ('requested logprobs', _params.copyWith(topLogprobs: 0), _minVocab, true),
     (
       'requested top 5 logprobs with K=64 P=0.95',

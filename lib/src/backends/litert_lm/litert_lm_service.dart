@@ -2711,6 +2711,7 @@ class LiteRtLmService {
   void _validateGenerationParams(GenerationParams params) {
     rejectUnsupportedSamplerControls(params, 'LiteRT-LM');
     rejectUnsupportedTokenLogprobs(params, 'LiteRT-LM');
+    rejectUnsupportedContextShift(params, 'LiteRT-LM');
     const defaults = GenerationParams();
     final unsupported = <String>[];
     if (params.minP != defaults.minP) {

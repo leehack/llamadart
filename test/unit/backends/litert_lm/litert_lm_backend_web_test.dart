@@ -3086,6 +3086,7 @@ void main() {
       ('mirostat', GenerationParams(mirostat: 1)),
       ('mirostat', GenerationParams(mirostatTau: 4)),
       ('mirostat', GenerationParams(mirostatEta: 0.2)),
+      ('adaptiveP', GenerationParams(adaptiveTarget: 0.5)),
       ('dry', GenerationParams(dryMultiplier: 0.8)),
     ];
     Matcher namedUnsupported(String option) =>
@@ -3108,6 +3109,31 @@ void main() {
         emitsError(namedUnsupported(option)),
       );
     }
+  });
+
+  test('rejects context shift on LiteRT-LM Web', () async {
+    _installFakeEngine(chunks: <JSAny?>[]);
+    final backend = LiteRtLmBackend();
+    addTearDown(backend.dispose);
+    final model = await backend.modelLoadFromUrl(
+      'https://example.com/model.litertlm',
+      const ModelParams(),
+    );
+    final context = await backend.contextCreate(model, const ModelParams());
+    await expectLater(
+      backend.generate(
+        context,
+        'hello',
+        const GenerationParams(contextShift: ContextShift()),
+      ),
+      emitsError(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('LiteRT-LM Web'), contains('contextShift')),
+        ),
+      ),
+    );
   });
 
   test('rejects token log-probabilities on LiteRT-LM Web', () async {

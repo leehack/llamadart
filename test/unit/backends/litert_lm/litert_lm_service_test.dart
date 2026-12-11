@@ -11966,6 +11966,7 @@ void main() {
       );
 
       for (final (option, params) in const [
+        ('contextShift', GenerationParams(contextShift: ContextShift())),
         ('frequencyPenalty', GenerationParams(frequencyPenalty: 1)),
         ('penaltyLastN', GenerationParams(penaltyLastN: 0)),
         ('logitBias', GenerationParams(logitBias: {3: 1})),
@@ -11978,6 +11979,7 @@ void main() {
         ('mirostat', GenerationParams(mirostat: 1)),
         ('mirostat', GenerationParams(mirostatTau: 4)),
         ('mirostat', GenerationParams(mirostatEta: 0.2)),
+        ('adaptiveP', GenerationParams(adaptiveTarget: 0.5)),
         ('dry', GenerationParams(dryMultiplier: 0.8)),
       ]) {
         await expectLater(

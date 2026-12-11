@@ -3,6 +3,7 @@ library;
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:mirrors';
 
 import 'package:ffi/ffi.dart';
@@ -13,6 +14,7 @@ import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
+import '../../../test_helper.dart';
 
 const _modelParams = ModelParams(
   numberOfThreads: 2,
@@ -117,6 +119,29 @@ void main() {
     }
   }
 
+  Future<List<LlamaGeneratedTokenLogprobs>> adaptiveScores(
+    GenerationParams params, {
+    int? ctx,
+    String prompt = 'ab',
+  }) async {
+    final cancel = calloc<Int8>();
+    try {
+      final scores = <LlamaGeneratedTokenLogprobs>[];
+      await service
+          .generate(
+            ctx ?? context,
+            prompt,
+            params.copyWith(topLogprobs: 0),
+            cancel.address,
+            onTokenLogprobs: scores.addAll,
+          )
+          .drain<void>();
+      return scores;
+    } finally {
+      calloc.free(cancel);
+    }
+  }
+
   List<String> chainNames(
     GenerationParams params, [
     List<int> suppressed = const [],
@@ -162,7 +187,169 @@ void main() {
       SamplerControl.xtc,
       SamplerControl.dynamicTemperature,
       SamplerControl.mirostat,
+      SamplerControl.adaptiveP,
       SamplerControl.dry,
+    });
+  });
+
+  group('adaptive-p', () {
+    final params = _sampled.copyWith(
+      maxTokens: 200,
+      minP: 0.05,
+      ignoreEos: true,
+    );
+    const b = _a + 1;
+
+    Future<List<int>> tokens(GenerationParams params) async => [
+      for (final score in await adaptiveScores(params)) score.sampled.token,
+    ];
+
+    test('replaces the final seeded draw', () {
+      final names = chainNames(const GenerationParams(adaptiveTarget: 0.5));
+      expect(names.last, 'adaptive-p');
+      expect(names, isNot(contains('dist')));
+    });
+
+    test('moves the majority toward the target', () async {
+      final biased = params.copyWith(logitBias: {_a: 7, b: 5.5});
+      for (final (target, majority) in [(-1.0, _a), (0.2, b), (0.8, _a)]) {
+        final output = await tokens(biased.copyWith(adaptiveTarget: target));
+        expect(output, hasLength(200));
+        expect(
+          output.where((id) => id == majority).length,
+          greaterThan(100),
+          reason: 'adaptiveTarget: $target',
+        );
+      }
+    });
+
+    test('decay changes which tokens are selected', () async {
+      final biased = params.copyWith(
+        adaptiveTarget: 0.2,
+        logitBias: {_a: 6, b: 5},
+      );
+      expect(
+        await tokens(biased.copyWith(adaptiveDecay: 0.0)),
+        isNot(await tokens(biased.copyWith(adaptiveDecay: 0.99))),
+      );
+    });
+
+    test('seed repeats output and a different seed changes it', () async {
+      final biased = params.copyWith(
+        adaptiveTarget: 0.2,
+        logitBias: {_a: 6, b: 5},
+      );
+      final first = await tokens(biased);
+      expect(await tokens(biased), first);
+      expect(await tokens(biased.copyWith(seed: 8)), isNot(first));
+    });
+
+    test('does not select a banned token', () async {
+      final output = await tokens(
+        params.copyWith(
+          adaptiveTarget: 0.2,
+          logitBias: {_a: double.negativeInfinity, b: 5.5},
+        ),
+      );
+      expect(output, hasLength(200));
+      expect(output, isNot(contains(_a)));
+    });
+
+    for (final (label, field, invalid) in [
+      (
+        'negative target',
+        'adaptiveTarget',
+        const GenerationParams(adaptiveTarget: -0.5),
+      ),
+      (
+        'target above one',
+        'adaptiveTarget',
+        const GenerationParams(adaptiveTarget: 1.5),
+      ),
+      (
+        'NaN target',
+        'adaptiveTarget',
+        const GenerationParams(adaptiveTarget: double.nan),
+      ),
+      (
+        'negative decay',
+        'adaptiveDecay',
+        const GenerationParams(adaptiveTarget: 0.5, adaptiveDecay: -0.1),
+      ),
+      (
+        'decay above 0.99',
+        'adaptiveDecay',
+        const GenerationParams(adaptiveTarget: 0.5, adaptiveDecay: 1.0),
+      ),
+      (
+        'decay alone',
+        'adaptiveDecay',
+        const GenerationParams(adaptiveDecay: 0.5),
+      ),
+      (
+        'greedy sampling',
+        'adaptiveTarget',
+        const GenerationParams(adaptiveTarget: 0.5, temp: 0),
+      ),
+      (
+        'Mirostat',
+        'mirostat',
+        const GenerationParams(adaptiveTarget: 0.5, mirostat: 2),
+      ),
+    ]) {
+      test('rejects $label before decoding', () async {
+        await expectLater(
+          generate(invalid.copyWith(maxTokens: 1)),
+          throwsA(
+            isA<LlamaArgumentException>().having((e) => e.name, 'name', field),
+          ),
+        );
+        expect(decodes, 0);
+      });
+    }
+
+    test('steers mean raw token probability on Stories15M', () async {
+      final realModel = service.loadModel(
+        (await TestHelper.getTestModel()).path,
+        _modelParams,
+      );
+      final realContext = service.createContext(realModel, _modelParams);
+
+      Future<double> mean(double target) async {
+        final scores = await adaptiveScores(
+          params.copyWith(adaptiveTarget: target),
+          ctx: realContext,
+          prompt: 'Once upon a time',
+        );
+        expect(scores, hasLength(200));
+        return scores
+                .map((score) => math.exp(score.sampled.logprob))
+                .reduce((a, b) => a + b) /
+            scores.length;
+      }
+
+      final low = await mean(0.1);
+      final medium = await mean(0.5);
+      final high = await mean(0.9);
+      final dist = await mean(-1.0);
+      expect(low + 0.08, lessThan(medium));
+      expect(medium + 0.08, lessThan(high));
+      expect(low + 0.2, lessThan(dist));
+    });
+
+    test('completes n-gram speculative decoding', () async {
+      final output = await generate(
+        params.copyWith(
+          maxTokens: 40,
+          topK: 2,
+          adaptiveTarget: 0.5,
+          logitBias: {_a: 7, b: 5.5},
+          speculativeDecodingConfig:
+              const SpeculativeDecodingConfig.ngramSimple(),
+        ),
+      );
+      expect(output, hasLength(40));
+      expect(output, everyElement(isIn([0x61, 0x62])));
     });
   });
 

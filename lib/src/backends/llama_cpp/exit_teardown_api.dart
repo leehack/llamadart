@@ -869,6 +869,17 @@ final class LlamaCppObjectCalls {
     return _contextSequenceCapacity(context);
   }
 
+  /// Whether [context] has memory that llama.cpp can shift.
+  bool contextCanShift(Pointer<llama_context> context) {
+    failures.ensureUsable(context, 'This context');
+    return _contextCanShift(context);
+  }
+
+  static bool _probeContextCanShift(Pointer<llama_context> context) {
+    final memory = llama_get_memory(context);
+    return memory != nullptr && llama_memory_can_shift(memory);
+  }
+
   /// Probes live ASR streaming support for [context] and [projector].
   int asrStreamGetInfo({
     required Pointer<llama_context> context,
@@ -1219,6 +1230,7 @@ final class LlamaCppObjectCalls {
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
+    bool Function(Pointer<llama_context>)? contextCanShift,
     bool? infillSamplerAvailable,
     LlamaCppFimTokens? Function(Pointer<llama_model>)? fimTokens,
   }) : _mixedBatchResolver = mixedBatchResolver,
@@ -1226,10 +1238,12 @@ final class LlamaCppObjectCalls {
        _contextThreadpoolResolver = contextThreadpoolResolver,
        _modelInputWidth = modelInputWidth ?? llama_model_n_embd_inp,
        _contextSequenceCapacity = contextSequenceCapacity ?? llama_n_ctx_seq,
+       _contextCanShift = contextCanShift ?? _probeContextCanShift,
        _infillSamplerAvailable = infillSamplerAvailable,
        _fimTokens = fimTokens;
 
   final int Function(Pointer<llama_context>) _contextSequenceCapacity;
+  final bool Function(Pointer<llama_context>) _contextCanShift;
   final bool? _infillSamplerAvailable;
   final LlamaCppFimTokens? Function(Pointer<llama_model>)? _fimTokens;
 
@@ -1248,6 +1262,7 @@ final class LlamaCppObjectCalls {
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
+    bool Function(Pointer<llama_context>)? contextCanShift,
   }) {
     final failures = NativeCallFailures(barrier, isWindows: isWindows);
     final grammarTopKWrapper = barrier?.samplerInitGrammarTopK;
@@ -1261,6 +1276,7 @@ final class LlamaCppObjectCalls {
       contextThreadpoolResolver: contextThreadpoolResolver,
       modelInputWidth: modelInputWidth,
       contextSequenceCapacity: contextSequenceCapacity,
+      contextCanShift: contextCanShift,
       loadModel: (path, params) {
         final model = exit.modelLoadFromFile(path, params);
         if (model == nullptr) {
@@ -1587,6 +1603,8 @@ final class LlamaCppObjectCalls {
   /// with [synchronize] before they return, as the tracked calls do, so the
   /// duration of an evaluation includes the backend's work.
   factory LlamaCppObjectCalls.untracked({
+    int Function(Pointer<llama_context>)? contextSequenceCapacity,
+    bool Function(Pointer<llama_context>)? contextCanShift,
     int Function(Pointer<llama_context> ctx, llama_batch batch) decode =
         llama_decode,
     int Function(Pointer<llama_context> ctx, llama_batch batch) encode =
@@ -1603,6 +1621,8 @@ final class LlamaCppObjectCalls {
   }) => LlamaCppObjectCalls._(
     exit: null,
     failures: NativeCallFailures(null, isWindows: false),
+    contextSequenceCapacity: contextSequenceCapacity,
+    contextCanShift: contextCanShift,
     loadModel: llama_model_load_from_file,
     freeModel: llama_model_free,
     modelFreeAddress:

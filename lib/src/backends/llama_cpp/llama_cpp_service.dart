@@ -43,6 +43,7 @@ import '../../core/template/tool_call_grammar_utils.dart';
 import '../../hook/native_release_pins.dart';
 import '../../platform/io/ios_simulator.dart';
 import 'build_identity.dart';
+import 'context_shift.dart';
 import 'context_threadpool_api.dart';
 import 'decision_head.dart';
 import 'exit_teardown_api.dart';
@@ -4441,9 +4442,11 @@ class LlamaCppService {
         SamplerControl.xtc,
         SamplerControl.dynamicTemperature,
         SamplerControl.mirostat,
+        SamplerControl.adaptiveP,
         SamplerControl.dry,
       },
       tokenLogprobs: true,
+      contextShift: !isDiffusion,
       tokenPromptGeneration:
           !isDiffusion &&
           model.vocabSize > 0 &&
@@ -6298,6 +6301,38 @@ class LlamaCppService {
         throw LlamaUnsupportedException(_dynamicTemperatureWithMasking);
       }
     }
+    final adaptiveTarget = params.adaptiveTarget;
+    final adaptiveDecay = params.adaptiveDecay;
+    if (adaptiveTarget != -1 && !(adaptiveTarget >= 0 && adaptiveTarget <= 1)) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveTarget must be -1 to disable adaptive-p, '
+        'or a finite value between 0 and 1.',
+        name: 'adaptiveTarget',
+        invalidValue: adaptiveTarget,
+      );
+    }
+    if (!(adaptiveDecay >= 0 && adaptiveDecay <= 0.99)) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveDecay must be a finite value between 0 and 0.99.',
+        name: 'adaptiveDecay',
+        invalidValue: adaptiveDecay,
+      );
+    }
+    if (adaptiveTarget == defaults.adaptiveTarget &&
+        adaptiveDecay != defaults.adaptiveDecay) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveDecay has no effect while adaptiveTarget is -1.',
+        name: 'adaptiveDecay',
+        invalidValue: adaptiveDecay,
+      );
+    }
+    if (adaptiveTarget >= 0 && !(params.temp > 0)) {
+      throw LlamaArgumentException(
+        'GenerationParams.adaptiveTarget requires a positive temp.',
+        name: 'adaptiveTarget',
+        invalidValue: adaptiveTarget,
+      );
+    }
     if (mirostat == 0) {
       if (mirostatTau != defaults.mirostatTau ||
           mirostatEta != defaults.mirostatEta) {
@@ -6322,6 +6357,7 @@ class LlamaCppService {
       if (topNSigma != defaults.topNSigma) 'topNSigma',
       if (xtcProbability != defaults.xtcProbability) 'xtcProbability',
       if (dynatempRange != defaults.dynatempRange) 'dynatempRange',
+      if (adaptiveTarget != defaults.adaptiveTarget) 'adaptiveTarget',
     ];
     if (replaced.isNotEmpty) {
       throw LlamaArgumentException(
@@ -6808,8 +6844,31 @@ class LlamaCppService {
       final nCtx = _calls.contextSequenceCapacity(ctx.pointer);
       final sequence = ctx.primarySequence;
       final vocab = llama_model_get_vocab(model.pointer);
+      final contextShift = params.contextShift;
+      if (contextShift != null) {
+        if (contextShift.keepTokens < -1) {
+          throw LlamaArgumentException(
+            'GenerationParams.contextShift.keepTokens must be -1 or greater.',
+            name: 'contextShift',
+            invalidValue: contextShift.keepTokens,
+          );
+        }
+        final discardTokens = contextShift.discardTokens;
+        if (discardTokens != null && discardTokens < 1) {
+          throw LlamaArgumentException(
+            'GenerationParams.contextShift.discardTokens must be positive.',
+            name: 'contextShift',
+            invalidValue: discardTokens,
+          );
+        }
+      }
       final List<int>? framedTokens;
       if (infill != null) {
+        if (contextShift != null) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift does not support infill requests.',
+          );
+        }
         if (params.maxTokens < 0) {
           throw LlamaArgumentException(
             'GenerationParams.maxTokens must be 0 or greater.',
@@ -6896,8 +6955,10 @@ class LlamaCppService {
         }
         if (params.isSpeculativeDecodingEnabled) {
           throw LlamaUnsupportedException(
-            'Token prompt generation does not support speculative decoding. '
-            'Disable it in GenerationParams.',
+            contextShift != null
+                ? 'GenerationParams.contextShift does not support speculative decoding.'
+                : 'Token prompt generation does not support speculative decoding. '
+                      'Disable it in GenerationParams.',
           );
         }
         if (tokenIds.isEmpty) {
@@ -6929,6 +6990,12 @@ class LlamaCppService {
           false;
       final hasVideoParts =
           parts?.any((part) => part is LlamaVideoContent) ?? false;
+      if (contextShift != null && (hasMediaParts || hasVideoParts)) {
+        throw LlamaUnsupportedException(
+          'GenerationParams.contextShift does not support image, audio or '
+          'video input. Submit a text-only request or disable context shift.',
+        );
+      }
       if (ctx.qwen35VulkanRestricted &&
           (hasMediaParts ||
               hasVideoParts ||
@@ -6999,6 +7066,26 @@ class LlamaCppService {
         params,
         hasMediaParts: hasMediaParts,
       );
+      if (contextShift != null) {
+        if (speculativeConfig != null) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift does not support speculative decoding.',
+          );
+        }
+        if (nCtx < 8) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift requires a sequence capacity of '
+            'at least 8 tokens. This context has $nCtx.',
+          );
+        }
+        _calls.synchronize(ctx.pointer);
+        if (!_calls.contextCanShift(ctx.pointer)) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift is unavailable for this model '
+            'because llama.cpp cannot shift its context memory.',
+          );
+        }
+      }
       if (topLogprobs != null && speculativeConfig != null) {
         throw LlamaUnsupportedException(
           'GenerationParams.topLogprobs cannot be combined with speculative '
@@ -7164,6 +7251,18 @@ class LlamaCppService {
             useInfillSampler: infill != null,
           );
 
+      ({int keep, int discard})? shiftRange(int promptTokenCount) =>
+          contextShift == null
+          ? null
+          : contextShiftRange(
+              capacity: nCtx,
+              promptTokens: promptTokenCount,
+              startsWithBos:
+                  promptTokenCount > 0 &&
+                  tokensPtr[0] == llama_vocab_bos(vocab),
+              shift: contextShift,
+            );
+
       if (parallel) {
         final promptTokenCount =
             effectiveTokenIds?.length ??
@@ -7187,6 +7286,7 @@ class LlamaCppService {
           sampler: sampler,
           currentPosition: 0,
           capacity: nCtx,
+          contextShift: shiftRange(promptTokenCount),
           maxTokens: params.maxTokens,
           cancelToken: cancelToken,
           pieceBuffer: pieceBuf,
@@ -7331,6 +7431,7 @@ class LlamaCppService {
           onLimit,
           logprobRecorder,
           onTokenLogprobs,
+          contextShift: shiftRange(promptTokenCount),
         );
       }
     } finally {
@@ -7549,8 +7650,7 @@ class LlamaCppService {
     try {
       _calls.synchronize(ctx.pointer);
       if (resetPerformance) _resetRequestPerformance(contextHandle, ctx);
-      _clearContextMemory(ctx.pointer, strict: false);
-      ctx.invalidatePromptCaches();
+      _clearContextMemory(ctx, strict: false);
       llama_set_embeddings(ctx.pointer, true);
 
       var decodedTokens = 0;
@@ -7753,8 +7853,7 @@ class LlamaCppService {
       final batch = _batchInit(groupTokenCount, 0, groupSize);
       try {
         _calls.synchronize(ctx.pointer);
-        _clearContextMemory(ctx.pointer, strict: false);
-        ctx.invalidatePromptCaches();
+        _clearContextMemory(ctx, strict: false);
         llama_set_embeddings(ctx.pointer, true);
 
         batch.n_tokens = groupTokenCount;
@@ -8060,27 +8159,22 @@ class LlamaCppService {
     _calls.synchronize(ctx.pointer);
 
     if (clearMemory) {
-      _clearContextMemory(ctx.pointer);
-      ctx.invalidatePromptCaches();
+      _clearContextMemory(ctx);
     }
 
     _contexts[contextHandle] = ctx;
     return ctx;
   }
 
-  void _clearContextMemory(
-    Pointer<llama_context> contextPointer, {
-    bool strict = true,
-  }) {
-    final memory = llama_get_memory(contextPointer);
-    if (memory == nullptr) {
-      if (strict) {
-        throw Exception("Failed to reset context memory");
-      }
-      return;
+  void _clearContextMemory(_LlamaContextWrapper ctx, {bool strict = true}) {
+    final memory = llama_get_memory(ctx.pointer);
+    if (memory == nullptr && strict) {
+      throw Exception("Failed to reset context memory");
     }
-
-    _calls.memoryClear(contextPointer, memory, true);
+    if (memory != nullptr) _calls.memoryClear(ctx.pointer, memory, true);
+    for (final sequence in ctx._sequences) {
+      sequence.resetMemory();
+    }
   }
 
   /// Ingests the prompt (text or multimodal).
@@ -8791,8 +8885,7 @@ class LlamaCppService {
     _LlamaCppSpeculativeConfig? speculativeConfig,
     required bool Function() isCancelled,
   }) {
-    ctx.invalidatePromptCaches();
-    _clearContextMemory(ctx.pointer);
+    _clearContextMemory(ctx);
     final decoded = _decodePromptSegment(
       batch,
       tokensPtr,
@@ -9293,7 +9386,16 @@ class LlamaCppService {
         llama_sampler_chain_add(sampler, infillSampler);
       }
 
-      if (params.temp <= 0) {
+      if (params.adaptiveTarget >= 0) {
+        llama_sampler_chain_add(
+          sampler,
+          llama_sampler_init_adaptive_p(
+            params.adaptiveTarget,
+            params.adaptiveDecay,
+            seed,
+          ),
+        );
+      } else if (params.temp <= 0) {
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
       } else {
         llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed));
@@ -9351,6 +9453,7 @@ class LlamaCppService {
     if (params.grammarLazy ||
         params.topNSigma > 0 ||
         params.mirostat != 0 ||
+        params.adaptiveTarget >= 0 ||
         params.isSpeculativeDecodingEnabled) {
       return grammarSampler;
     }
@@ -9440,8 +9543,10 @@ class LlamaCppService {
     List<String> stopSequences,
     void Function(BackendGenerationLimit limit)? onLimit,
     TokenLogprobRecorder? logprobs,
-    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
-  ) async* {
+    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)?
+    onTokenLogprobs, {
+    required ({int keep, int discard})? contextShift,
+  }) async* {
     final run = _LlamaGenerationRun(
       calls: _calls,
       context: ctx.pointer,
@@ -9449,6 +9554,7 @@ class LlamaCppService {
       sampler: sampler,
       currentPosition: startPos,
       capacity: nCtx,
+      contextShift: contextShift,
       maxTokens: params.maxTokens,
       cancelToken: Pointer<Int8>.fromAddress(cancelTokenAddress),
       pieceBuffer: pieceBuf,
@@ -9469,6 +9575,7 @@ class LlamaCppService {
 
       batch.n_tokens = 1;
       batch.token[0] = sampled.token;
+      run.shiftIfFull(sequence);
       batch.pos[0] = run.currentPosition++;
       batch.n_seq_id[0] = 1;
       batch.seq_id[0][0] = sequence.id;
@@ -10266,6 +10373,13 @@ class LlamaCppService {
         'Cannot save state while $activity is active on context $contextHandle',
       );
     }
+    if (tokens.isNotEmpty && ctx.primarySequence.shifted) {
+      throw LlamaStateException(
+        'Cannot save state with token metadata after a context shift '
+        'or a state load without tokens. '
+        'Pass an empty token list or evaluate a fresh prompt before saving.',
+      );
+    }
     _calls.synchronize(ctx.pointer);
     final pathPtr = path.toNativeUtf8();
     final tokensPtr = tokens.isEmpty ? nullptr : malloc<Int32>(tokens.length);
@@ -10384,6 +10498,8 @@ class LlamaCppService {
         );
       }
       final loaded = List<int>.generate(actual, (i) => tokensPtr[i]);
+      ctx.primarySequence.resetMemory();
+      ctx.primarySequence.shifted = loaded.isEmpty;
       ctx.primarySequence.cachedPromptTokens = loaded;
       ctx.primarySequence.kvFromStateLoad = true;
       return loaded;
@@ -13711,6 +13827,7 @@ class _LlamaGenerationRun {
     required this.sampler,
     required this.currentPosition,
     required this.capacity,
+    required this.contextShift,
     required this.maxTokens,
     required this.cancelToken,
     required this.pieceBuffer,
@@ -13725,6 +13842,7 @@ class _LlamaGenerationRun {
   final Pointer<llama_vocab> vocab;
   final Pointer<llama_sampler> sampler;
   final int capacity;
+  final ({int keep, int discard})? contextShift;
   final int maxTokens;
   final Pointer<Int8> cancelToken;
   final Pointer<Uint8> pieceBuffer;
@@ -13746,11 +13864,35 @@ class _LlamaGenerationRun {
       stopWithoutLimit();
       return false;
     }
-    if (currentPosition >= capacity) {
+    if (currentPosition >= capacity && contextShift == null) {
       _limit = BackendGenerationLimit.contextSize;
       return false;
     }
     return true;
+  }
+
+  void shiftIfFull(_LlamaSequenceState sequence) {
+    final shift = contextShift;
+    if (shift == null || currentPosition < capacity) return;
+    // Refresh the exit-teardown settle window before touching KV memory.
+    calls.synchronize(context);
+    final memory = llama_get_memory(context);
+    sequence.invalidatePromptCache();
+    sequence.shifted = true;
+    final end = shift.keep + shift.discard;
+    if (!llama_memory_seq_rm(memory, sequence.id, shift.keep, end)) {
+      throw LlamaInferenceException(
+        'llama.cpp could not discard ${shift.discard} tokens during context shift.',
+      );
+    }
+    llama_memory_seq_add(
+      memory,
+      sequence.id,
+      end,
+      currentPosition,
+      -shift.discard,
+    );
+    currentPosition -= shift.discard;
   }
 
   ({int token, List<int> visible})? sample(int index) {
@@ -13829,11 +13971,17 @@ class _LlamaSequenceState {
   /// single-token resume path; without the gate, the in-process reuse path
   /// would diverge from the cleared+full-decode baseline (parity property).
   bool kvFromStateLoad = false;
+  bool shifted = false;
   int lastPerfCachedPromptTokens = 0;
 
   void invalidatePromptCache() {
     cachedPromptTokens = null;
     kvFromStateLoad = false;
+  }
+
+  void resetMemory() {
+    invalidatePromptCache();
+    shifted = false;
   }
 }
 

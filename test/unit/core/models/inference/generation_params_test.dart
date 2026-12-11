@@ -5,6 +5,30 @@ import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('context shift is opt-in and copyWith can clear it', () {
+    const defaults = GenerationParams();
+    const shift = ContextShift(keepTokens: -1, discardTokens: 7);
+    expect(defaults.contextShift, isNull);
+    final configured = defaults.copyWith(contextShift: shift);
+    expect(configured.contextShift, same(shift));
+    expect(configured.copyWith(maxTokens: 4).contextShift, same(shift));
+    expect(configured.copyWith(clearContextShift: true).contextShift, isNull);
+  });
+
+  test('adaptive-p defaults and independent copy updates', () {
+    const defaults = GenerationParams();
+    expect(defaults.adaptiveTarget, -1.0);
+    expect(defaults.adaptiveDecay, 0.9);
+
+    final enabled = defaults.copyWith(adaptiveTarget: 0.5);
+    expect(enabled.adaptiveTarget, 0.5);
+    expect(enabled.adaptiveDecay, 0.9);
+
+    final tuned = enabled.copyWith(adaptiveDecay: 0.2);
+    expect(tuned.adaptiveTarget, 0.5);
+    expect(tuned.adaptiveDecay, 0.2);
+  });
+
   test('GenerationParams copyWith updates selected fields', () {
     const params = GenerationParams(temp: 0.5, maxTokens: 10);
     final updated = params.copyWith(

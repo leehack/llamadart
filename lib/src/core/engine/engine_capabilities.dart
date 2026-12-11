@@ -168,6 +168,10 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// llama.cpp.
   final bool supportsTokenLogprobs;
 
+  /// Whether the runtime applies [GenerationParams.contextShift].
+  /// Native llama.cpp can still refuse it for a particular model or request.
+  final bool supportsContextShift;
+
   /// Whether the loaded model accepts exact token IDs as a generation prompt.
   ///
   /// Built-in support is available on native llama.cpp with a decoder-only model.
@@ -242,6 +246,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsIgnoreEos = false,
     this.samplerControls = const {},
     this.supportsTokenLogprobs = false,
+    this.supportsContextShift = false,
     this.supportsTokenPromptGeneration = false,
     this.supportsInfill = false,
     this.speculativeDecodingStrategies = const <SpeculativeDecodingStrategy>{},

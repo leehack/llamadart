@@ -41,6 +41,9 @@ modalities and speculative strategies before offering them.
   exclude diagnostics. All executable calls remain withheld at length.
   Natural EOF/cancellation expose no diagnostics and retain existing policy;
   none/parsing-disabled output stays literal.
+- Check `supportsContextShift` on native llama.cpp before passing `GenerationParams(maxTokens: 4096, contextShift: ContextShift(keepTokens: -1))`.
+  Prompts must fit. A shift drops old unkept tokens and forces full prompt evaluation next time.
+  Media, speculation, infill, unshiftable memory, WebGPU and LiteRT-LM throw `LlamaUnsupportedException`.
 - Pick the entry point by who owns history:
   - `ChatSession.create(parts)` applies the system prompt, appends both turns
     and trims history to `maxContextTokens` (default: `engine.getContextSize()`).
@@ -212,35 +215,31 @@ modalities and speculative strategies before offering them.
   This requires llamadart-native `v1.0.0-4` or WebGPU assets `v0.1.87+` with `thinkingBudgetMultiEnd`. `supportsThinkingBudget` describes
   basic support. An explicit `endTag`, including `</think>`, selects a
   single delimiter.
+- Check `samplerControls` for `SamplerControl.adaptiveP`. Use `adaptiveTarget` from 0 to 1 with
+  positive `temp` and a truncation sampler such as `minP`. `adaptiveDecay` ranges from 0 to 0.99.
+  Disable with `adaptiveTarget: -1` and `adaptiveDecay: 0.9` (both defaults). Adaptive-p excludes Mirostat.
 - Check `(await engine.capabilities).samplerControls` before setting
-  `frequencyPenalty`, `penaltyLastN`, or `logitBias`. Native llama.cpp
-  supports these controls. The penalty window defaults to 64; use -1 for the
-  full context or 0 to disable repeat, frequency and presence penalties.
+  `frequencyPenalty`, `penaltyLastN`, or `logitBias` on native llama.cpp. The
+  penalty window defaults to 64. Use -1 for the full context or 0 to disable penalties.
   The same set covers `typicalP`, `topNSigma`, XTC (`xtcProbability`,
   `xtcThreshold`), dynamic temperature (`dynatempRange`, `dynatempExponent`)
-  and Mirostat (`mirostat` 1 or 2, `mirostatTau`, `mirostatEta`). To disable
-  them, set `xtcProbability`, `dynatempRange` or `mirostat` to 0 and reset
-  its tuning fields to their defaults (`xtcThreshold: 0.1`,
-  `dynatempExponent: 1`, or `mirostatTau: 5, mirostatEta: 0.1`).
-  Mirostat replaces top-K, top-P and min-P and needs a positive `temp`; invalid values
-  throw `LlamaArgumentException`. Dynamic temperature needs `temp` minus
-  `dynatempRange` of at least 0.01 as a 32-bit float and throws
-  `LlamaUnsupportedException` with a grammar, thinking budget, `ignoreEos`,
-  model-suppressed tokens or a banned token (`-infinity` `logitBias`).
-  DRY (`dryMultiplier` above 0, up to 100) penalizes tokens that extend a
-  repeat of at least `dryAllowedLength` (default 2) tokens within the last
-  `dryPenaltyLastN` tokens (default 64), including the prompt. The window is
-  capped at the context size reported by llama.cpp and must exceed
-  `dryAllowedLength`. DRY subtracts `dryMultiplier * dryBase ^ (length -
-  dryAllowedLength)` from the logit. Text after a `drySequenceBreakers` entry (default newline,
-  `:`, `"` and `*`) starts a new repeat. DRY runs after the penalties and
-  before a grammar (including tools or `responseFormat`) or thinking budget,
-  and works with Mirostat. With token bans or runtime suppression, validation
-  uses the remaining candidate count, DRY window and temperature; with a
-  grammar or thinking budget it assumes one remaining candidate. It throws
-  `LlamaArgumentException` naming `dryMultiplier` before decoding if no finite
-  candidate is guaranteed. The default DRY settings pass.
-  While `dryMultiplier` is 0 the other DRY fields are ignored.
+  and Mirostat (`mirostat` 1 or 2, `mirostatTau`, `mirostatEta`). To disable them,
+  set `xtcProbability`, `dynatempRange` or `mirostat` to 0 and restore its tuning
+  defaults (`xtcThreshold: 0.1`, `dynatempExponent: 1`, or `mirostatTau: 5, mirostatEta: 0.1`).
+  Mirostat replaces top-K, top-P and min-P and throws `LlamaArgumentException` without positive `temp`.
+  Dynamic temperature needs `temp - dynatempRange` of at least 0.01 as a 32-bit float. It throws
+  `LlamaUnsupportedException` with a grammar, thinking budget, `ignoreEos`, model-suppressed
+  tokens or a banned token (`-infinity` `logitBias`).
+  DRY (`dryMultiplier` above 0, up to 100) penalizes tokens extending a repeat of at least
+  `dryAllowedLength` tokens (default 2) in the last `dryPenaltyLastN` tokens (default 64), including
+  the prompt. The window is capped at the actual context size and must exceed `dryAllowedLength`.
+  DRY subtracts `dryMultiplier * dryBase ^ (length - dryAllowedLength)` from the logit. Text after a
+  `drySequenceBreakers` entry (default newline, `:`, `"` and `*`) starts a new repeat.
+  DRY runs after penalties and before grammar (including tools or `responseFormat`) or thinking budget.
+  It works with Mirostat. For token bans or runtime suppression, validation uses candidate count,
+  DRY window and temperature. With grammar or thinking budget it assumes one candidate. If no finite
+  candidate is guaranteed, it throws `LlamaArgumentException` naming `dryMultiplier` before decoding.
+  The defaults pass. `dryMultiplier: 0` ignores the other DRY fields.
 - Native llama.cpp checks candidates progressively for eligible strict grammars
   across vocabulary sizes (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
   it checks the highest-logit candidate at any `topK` before progressive
@@ -248,7 +247,7 @@ modalities and speculative strategies before offering them.
   (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
   progressively on `v1.1.0-5` (`topK` `1..64` on `v1.1.0-3`), keeping bit-exact
   seeded parity, including eligible requests with DRY, thinking budgets or `topLogprobs`.
-  Stochastic requests with `topK > 128` or no truncation fall back to the full scan.
+  Adaptive-p and stochastic requests with `topK > 128` or no truncation use the full scan.
 - Check `(await engine.capabilities).supportsTokenLogprobs` before setting
   `GenerationParams(topLogprobs: n)` (0 to 20) on native llama.cpp. They are
   raw-distribution values, before logit bias, penalties, grammar and

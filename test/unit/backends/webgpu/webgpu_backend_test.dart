@@ -10315,6 +10315,7 @@ void main() {
           ('mirostat', GenerationParams(mirostat: 1)),
           ('mirostat', GenerationParams(mirostatTau: 4)),
           ('mirostat', GenerationParams(mirostatEta: 0.2)),
+          ('adaptiveP', GenerationParams(adaptiveTarget: 0.5)),
           ('dry', GenerationParams(dryMultiplier: 0.8)),
         ];
         Matcher namedUnsupported(String option) =>
@@ -10377,6 +10378,25 @@ void main() {
           ),
         );
         expect((await backend.generationCapabilities()).tokenLogprobs, isFalse);
+        expect(fake().completionCalls, 0);
+      });
+
+      test('rejects context shift on WebGPU', () async {
+        await loadModel();
+        expect(
+          () => backend.generate(
+            1,
+            'Hello',
+            const GenerationParams(contextShift: ContextShift()),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('WebGPU'), contains('contextShift')),
+            ),
+          ),
+        );
         expect(fake().completionCalls, 0);
       });
 

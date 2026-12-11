@@ -34,6 +34,8 @@ final class _ScheduledGeneration {
 
   bool get cancelled => abandoned || run.cancelToken.value == 1;
 
+  int get promptTokensIngested => cached + promptEvaluated;
+
   int commonPrefix(_LlamaSequenceState sequence) {
     final candidate = sequence.cachedPromptTokens;
     if (candidate == null || !reusePrompt) return 0;
@@ -128,7 +130,7 @@ final class _SequenceScheduler {
           generation.run.stopWithoutLimit();
           if (!generation.abandoned &&
               generation.slot != null &&
-              generation.run.currentPosition < generation.promptLength) {
+              generation.promptTokensIngested < generation.promptLength) {
             _rememberPrompt(generation);
           }
           _finish(generation);
@@ -165,7 +167,7 @@ final class _SequenceScheduler {
           !llama_memory_seq_rm(memory, sequence.id, retained, -1)) {
         retained = 0;
       }
-      if (retained == 0) _clearSequence(memory, sequence.id);
+      if (retained == 0) _clearSequence(memory, sequence);
       generation.cached = retained;
       generation.run.currentPosition = retained;
     }
@@ -218,12 +220,14 @@ final class _SequenceScheduler {
 
   void _rememberPrompt(_ScheduledGeneration generation) {
     generation.slot!.cachedPromptTokens = List<int>.of(
-      generation.tokens.asTypedList(generation.run.currentPosition),
+      generation.tokens.asTypedList(generation.promptTokensIngested),
       growable: false,
     );
   }
 
   void _decodeTokens(List<_ScheduledGeneration> generations) {
+    generations = generations.where(_shiftIfFull).toList();
+    if (generations.isEmpty) return;
     final ordered = generations.length > 1
         ? ([...generations]..sort((a, b) => a.slot!.id.compareTo(b.slot!.id)))
         : generations;
@@ -254,6 +258,14 @@ final class _SequenceScheduler {
         }
       });
     }
+  }
+
+  bool _shiftIfFull(_ScheduledGeneration generation) {
+    _postProcess(
+      generation,
+      () => generation.run.shiftIfFull(generation.slot!),
+    );
+    return _active.contains(generation);
   }
 
   void _writeRow(
@@ -299,7 +311,7 @@ final class _SequenceScheduler {
     if (!generation.abandoned) {
       final tail = generation.run.finish();
       if (tail.isNotEmpty) generation.output.add(tail);
-      final prompt = generation.cached + generation.promptEvaluated;
+      final prompt = generation.promptTokensIngested;
       final completion = generation.run.generatedTokens;
       generation.onUsage((
         promptTokens: prompt,
@@ -335,7 +347,7 @@ final class _SequenceScheduler {
       final sequence = generation.slot;
       if (sequence != null) {
         sequence.invalidatePromptCache();
-        _clearSequence(_sequenceMemory(), sequence.id);
+        _clearSequence(_sequenceMemory(), sequence);
       }
       _fail(generation, error, stack);
     }
@@ -351,12 +363,13 @@ final class _SequenceScheduler {
     return memory;
   }
 
-  void _clearSequence(llama_memory_t memory, int id) {
-    if (!llama_memory_seq_rm(memory, id, -1, -1)) {
+  void _clearSequence(llama_memory_t memory, _LlamaSequenceState sequence) {
+    if (!llama_memory_seq_rm(memory, sequence.id, -1, -1)) {
       throw LlamaContextException(
-        'Failed to clear KV for generation sequence $id.',
+        'Failed to clear KV for generation sequence ${sequence.id}.',
       );
     }
+    sequence.resetMemory();
   }
 
   void _fail(

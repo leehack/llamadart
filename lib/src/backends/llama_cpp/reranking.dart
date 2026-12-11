@@ -133,8 +133,7 @@ extension NativeReranking on LlamaCppService {
       }
       final batch = _batchInit(count, 0, 1);
       try {
-        _clearContextMemory(context.pointer, strict: false);
-        context.invalidatePromptCaches();
+        _clearContextMemory(context, strict: false);
         _calls.setRerankingOutput(context.pointer, true);
         batch.n_tokens = count;
         var row = 0;
