@@ -31,6 +31,10 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
     format: ChatFormat.minimaxM1,
     source: '<begin_of_document><beginning_of_sentence><tool_calls>',
   ),
+  'k2Horizon': (
+    format: ChatFormat.k2Horizon,
+    source: '<|ifm|im_start|><ifm|tool_calls>',
+  ),
   'laguna': (
     format: ChatFormat.laguna,
     source: '<assistant></assistant><tool_response><arg_key><arg_value>',

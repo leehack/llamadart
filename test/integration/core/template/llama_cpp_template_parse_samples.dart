@@ -103,6 +103,13 @@ const Map<ChatFormat, String> _sampleOutputsByFormat = <ChatFormat, String>{
   ChatFormat.inkling:
       '<|message_model|>get_weather<|content_invoke_tool_json|>'
       '{"name":"get_weather","args":{"location":"Seoul"}}<|end_message|>',
+  ChatFormat.k2Horizon:
+      '</ifm|think><ifm|tool_calls>\n'
+      '<ifm|tool_call>get_weather\n'
+      '<ifm|arg_key>location</ifm|arg_key>\n'
+      '<ifm|arg_value>Seoul</ifm|arg_value>\n'
+      '</ifm|tool_call>\n'
+      '</ifm|tool_calls>',
   ChatFormat.ling3:
       '</think><tool_call>get_weather\n'
       '<arg_key>location</arg_key>\n'

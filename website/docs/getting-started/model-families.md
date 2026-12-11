@@ -96,6 +96,10 @@ Key format-specific behavior and exceptions:
   reasoning, tool calls with IDs, and JSON-schema responses. The template and
   parser are tested against llama.cpp v1.1.1 (`1579b025`) fixtures. Runtime
   qualification is pending because model weights were unavailable.
+- **K2 Horizon:** Templates with `<|ifm|im_start|>` and `<ifm|tool_calls>`
+  support effort-specific reasoning, XML and JSON tool calls, and
+  response-schema grammars. Tests use llama.cpp v1.1.1 (`1579b025`)
+  fixtures. Real-model qualification is pending because weights were unavailable.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).

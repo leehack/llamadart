@@ -25,6 +25,7 @@ import 'handlers/harmony_xml_handler.dart';
 import 'handlers/hermes_handler.dart';
 import 'handlers/hunyuan_v3_handler.dart';
 import 'handlers/inkling_handler.dart';
+import 'handlers/k2_horizon_handler.dart';
 import 'handlers/kimi_k2_handler.dart';
 import 'handlers/kimi_k3_handler.dart';
 import 'handlers/laguna_handler.dart';
@@ -338,6 +339,20 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       mayEmbedToolEnvelopeAfterContent: true,
+    ),
+  ),
+  // Before Ling 3, as in llama.cpp.
+  ChatFormatRegistration(
+    ChatFormat.k2Horizon,
+    K2HorizonHandler.new,
+    detect: (s) => _hasAll(s, const ['<|ifm|im_start|>', '<ifm|tool_calls>']),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      mayEmbedToolEnvelopeAfterContent: true,
+      handlerOwnsPartialToolContent: true,
+      retainsTextAroundToolCalls: true,
+      endsThoughtAtToolCallOpening: true,
+      streamsWithoutToolsThroughParser: true,
     ),
   ),
   // Shares GLM-style argument tags but uses explicit assistant and
