@@ -293,6 +293,12 @@ void main() {
 
         final restored = service.createContext(model, _modelParams);
         expect(service.stateLoadFile(restored, file, _capacity), isEmpty);
+        final resave = '${states.path}/resaved.bin';
+        expect(
+          () => service.stateSaveFile(restored, resave, _referencePrompt),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(File(resave).existsSync(), isFalse);
         final fresh = service.createContext(model, _modelParams);
         final params = reuse.copyWith(maxTokens: 5);
         final actual = await run(restored, '', params, ids: followup);

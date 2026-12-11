@@ -10375,7 +10375,8 @@ class LlamaCppService {
     }
     if (tokens.isNotEmpty && ctx.primarySequence.shifted) {
       throw LlamaStateException(
-        'Cannot save state with token metadata after a context shift. '
+        'Cannot save state with token metadata after a context shift '
+        'or a state load without tokens. '
         'Pass an empty token list or evaluate a fresh prompt before saving.',
       );
     }
@@ -10498,6 +10499,7 @@ class LlamaCppService {
       }
       final loaded = List<int>.generate(actual, (i) => tokensPtr[i]);
       ctx.primarySequence.resetMemory();
+      ctx.primarySequence.shifted = loaded.isEmpty;
       ctx.primarySequence.cachedPromptTokens = loaded;
       ctx.primarySequence.kvFromStateLoad = true;
       return loaded;

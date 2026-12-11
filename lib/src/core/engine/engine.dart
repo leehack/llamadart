@@ -3829,6 +3829,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// File format is whatever llama.cpp emits — opaque, not portable
   /// across builds, and tied to the same model used at save time.
   ///
+  /// Native llama.cpp throws [LlamaStateException] for non-empty [tokens]
+  /// after a context shift or a state load without tokens. A full memory
+  /// clear or loading a state with tokens allows token metadata again.
+  ///
   /// Returns true on success.
   Future<bool> stateSaveFile(String path, {required List<int> tokens}) async {
     _ensureReady();
