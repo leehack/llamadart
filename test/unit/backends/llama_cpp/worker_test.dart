@@ -326,6 +326,31 @@ void main() {
       },
     );
 
+    test('forwards image-token budgets when creating a projector', () async {
+      final service = _ProjectorRequestService();
+      final worker = await _startWorkerInCurrentIsolate(service);
+      try {
+        final response = await _sendRequest(
+          worker.sendPort,
+          (port) => MultimodalContextCreateRequest(
+            42,
+            'mmproj.gguf',
+            port,
+            imageMinTokens: 64,
+            imageMaxTokens: 256,
+          ),
+        );
+
+        expect(service.requests, [(42, 'mmproj.gguf', 64, 256)]);
+        expect(
+          response,
+          isA<HandleResponse>().having((r) => r.handle, 'handle', 7),
+        );
+      } finally {
+        await _disposeWorker(worker);
+      }
+    });
+
     test('forwards the load report for the requested context', () async {
       final worker = await _startWorkerInCurrentIsolate(_DecisionService());
       try {
@@ -1958,6 +1983,30 @@ class _FailingInitializationLlamaCppService extends LlamaCppService {
   void dispose() {
     disposeCalls += 1;
   }
+}
+
+class _ProjectorRequestService extends LlamaCppService {
+  final requests = <(int, String, int?, int?)>[];
+
+  @override
+  void initializeBackend() {}
+
+  @override
+  void setLogLevel(LlamaLogLevel level) {}
+
+  @override
+  int createMultimodalContext(
+    int modelHandle,
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) {
+    requests.add((modelHandle, mmProjPath, imageMinTokens, imageMaxTokens));
+    return 7;
+  }
+
+  @override
+  void dispose() {}
 }
 
 class _UnsupportedGenerationLlamaCppService extends LlamaCppService {
