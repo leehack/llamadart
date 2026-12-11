@@ -12,7 +12,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart';
 
-const _moduleUrl = 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm';
+const _moduleUrl = 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
 const _legacyModuleUrl =
     'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.19.0/+esm';
 const _contextSize = 1024;

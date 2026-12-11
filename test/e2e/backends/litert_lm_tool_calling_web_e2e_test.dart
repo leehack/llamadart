@@ -18,7 +18,7 @@ import 'package:web/web.dart';
 void main() {
   test('manual tool calls match the published JS runtime', () async {
     const moduleUrl =
-        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm';
+        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
     final manifestResponse = await window
         .fetch('http://127.0.0.1:5198/manifest.json'.toJS)
         .toDart;
