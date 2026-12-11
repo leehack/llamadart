@@ -23,6 +23,9 @@ that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/integration/core/engine/xml_parallel_tool_calls_upstream_test.dart` read live
 here, so those tests run on a clean checkout with no network.
 
+`OVHaiLLM-Olala-v1.0-mini.jinja` is copied verbatim from llama.cpp v1.1.1
+(`1579b025`) for Olala detection, rendering, and framing tests.
+
 `muse-spark.jinja` is copied verbatim from llama.cpp v1.1.1
 (`1579b025`) and used by `muse_spark_handler_test.dart` and
 `muse_spark_framing_test.dart`.

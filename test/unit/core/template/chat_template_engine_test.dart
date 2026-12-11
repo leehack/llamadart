@@ -686,6 +686,7 @@ void main() {
         ChatFormat.deepseekV4: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.deepseekV32: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.museSpark: TemplateToolCallSerialization.normalizeOnly,
+        ChatFormat.olala: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.museGlimmer: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.laguna: TemplateToolCallSerialization.normalizeOnly,
         ChatFormat.ling3: TemplateToolCallSerialization.normalizeOnly,

@@ -28,6 +28,7 @@ import 'handlers/inkling_handler.dart';
 import 'handlers/ling3_handler.dart';
 import 'handlers/hermes_handler.dart';
 import 'handlers/muse_spark_handler.dart';
+import 'handlers/olala_handler.dart';
 import 'handlers/qwen3_coder_xml_handler.dart';
 import 'resolved_thinking_budget.dart';
 import 'response_format.dart';
@@ -1075,6 +1076,15 @@ class ChatTemplateEngine {
         tools: tools,
         isPartial: isPartial,
         parseToolCalls: parseToolCalls,
+        jsonResponse: framedJsonResponse,
+      );
+    } else if (handler is OlalaHandler) {
+      result = handler.parseWithTools(
+        output,
+        tools: tools,
+        isPartial: isPartial,
+        parseToolCalls: parseToolCalls,
+        thinkingForcedOpen: thinkingForcedOpen,
         jsonResponse: framedJsonResponse,
       );
     } else if (handler is ToolSchemaAwareChatTemplateHandler) {

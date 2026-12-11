@@ -20,6 +20,11 @@ description: >-
   call. Both `to=tool` and a named recipient can carry a call. Use legacy
   `ToolParam` definitions and set `parallelToolCalls` for multiple call frames.
 
+- Olala uses legacy `ToolParam` definitions and keeps call IDs. Calls in the
+  `tools` channel must match declared names and parameters. Malformed channels
+  and `<toolcalls>` quoted in `final` stay in `content`. Olala rejects tool
+  names containing `</name>`.
+
 - For the Apertus v1.5 template use `ToolChoice.required` when a call is
   mandatory, and set `parallelToolCalls: true` to permit multiple calls in
   the first `<|tools_prefix|>` envelope. A complete tool array can end before

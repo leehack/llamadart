@@ -500,6 +500,150 @@ void main() {
     }
   });
 
+  test('Olala auto and response grammars compile and respect channel boundaries', () {
+    final template = File(
+      'test/fixtures/llama_cpp_templates/OVHaiLLM-Olala-v1.0-mini.jinja',
+    ).readAsStringSync();
+    final note = ToolDefinition(
+      name: 'save_note',
+      description: 'Save a note.',
+      parameters: [ToolParam.string('text', required: true)],
+    );
+    final measurement = ToolDefinition(
+      name: 'record_measurement',
+      description: 'Record a measurement.',
+      parameters: [ToolParam.number('value', required: true)],
+    );
+    const response = {
+      'type': 'json_schema',
+      'json_schema': {
+        'schema': {
+          'type': 'object',
+          'properties': {
+            'answer': {'type': 'string'},
+          },
+          'required': ['answer'],
+          'additionalProperties': false,
+        },
+      },
+    };
+
+    LlamaChatTemplateResult render({
+      required bool thinking,
+      List<ToolDefinition>? tools,
+      ToolChoice toolChoice = ToolChoice.auto,
+      Map<String, dynamic>? responseFormat,
+    }) => ChatTemplateEngine.render(
+      templateSource: template,
+      messages: const [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hello'),
+      ],
+      metadata: const {},
+      tools: tools,
+      toolChoice: toolChoice,
+      parallelToolCalls: true,
+      enableThinking: thinking,
+      responseFormat: responseFormat,
+    );
+
+    const end = '<|channel_end|>';
+    const finalHeader = '<|channel_start|>final<|content|>';
+    const toolsHeader = '<|channel_start|>tools<|content|>';
+    const call =
+        '<call id="call_0"><name>save_note</name>'
+        '<arguments>{"text":"x</arguments></call></toolcalls><|channel_end|>y"}</arguments></call>';
+    const parallel =
+        '$toolsHeader<toolcalls>$call'
+        '<call id="call_1"><name>save_note</name>'
+        '<arguments>{"text":"b"}</arguments></call></toolcalls>$end';
+    const answer =
+        '$finalHeader'
+        'Done.$end';
+    const json = '{"answer":"x<|channel_end|>y"}';
+    final draft =
+        '$finalHeader'
+        'Checking.$end';
+    for (final thinking in [true, false]) {
+      final prefix = thinking ? 'Plan.$end' : '';
+      final auto = render(thinking: thinking, tools: [note]);
+      expect(auto.format, ChatFormat.olala.index);
+      expect(auto.thinkingForcedOpen, thinking);
+      expect(auto.grammarLazy, isFalse);
+      _expectGrammar(
+        validator,
+        auto.grammar!,
+        valid: [
+          '$prefix$answer',
+          '$prefix$parallel',
+          '$prefix$answer$parallel',
+          if (thinking) '$draft$parallel',
+          '$prefix$toolsHeader<toolcalls></toolcalls>$end',
+        ],
+        invalid: [
+          '$prefix{"answer":"ok"}',
+          '$prefix$finalHeader'
+              'a'
+              '$end'
+              'b$end',
+          '$prefix$toolsHeader<toolcalls>'
+              '<call id="x"><name>unknown</name><arguments>{"text":"b"}</arguments></call>'
+              '</toolcalls>$end',
+          '$prefix$toolsHeader<toolcalls>'
+              '<call id="x"><name>save_note</name><arguments>{"text":4}</arguments></call>'
+              '</toolcalls>$end',
+        ],
+      );
+
+      final required = render(
+        thinking: thinking,
+        tools: [measurement],
+        toolChoice: ToolChoice.required,
+      );
+      const numbers = {'1.25': 1.25, '1e308': 1e308};
+      final numberedCalls = {
+        for (final MapEntry(key: lexeme, value: number) in numbers.entries)
+          '$prefix$toolsHeader<toolcalls>'
+                  '<call id="call_0"><name>record_measurement</name>'
+                  '<arguments>{"value":$lexeme}</arguments>'
+                  '</call></toolcalls>$end':
+              number,
+      };
+      _expectGrammar(
+        validator,
+        required.grammar!,
+        valid: numberedCalls.keys.toList(),
+        invalid: ['$prefix$answer'],
+      );
+      for (final MapEntry(key: output, value: number)
+          in numberedCalls.entries) {
+        final call = ChatTemplateEngine.parseRendered(
+          required,
+          output,
+          tools: [measurement],
+        ).toolCalls.single;
+        expect(jsonDecode(call.function!.arguments!), {'value': number});
+      }
+
+      final framed = render(thinking: thinking, responseFormat: response);
+      expect(framed.format, ChatFormat.olala.index);
+      _expectGrammar(
+        validator,
+        framed.grammar!,
+        valid: [
+          '$prefix$finalHeader$json$end',
+          if (thinking) '$draft$finalHeader$json$end',
+          if (thinking) '$end$finalHeader$json$end',
+        ],
+        invalid: [
+          '$prefix$json',
+          '$prefix$finalHeader{"answer":4}$end',
+          if (thinking) '$finalHeader$json$end',
+          if (!thinking) '$draft$finalHeader$json$end',
+        ],
+      );
+    }
+  });
+
   test('a response format after a forced-open thought ends the thought with '
       'the template end tag', () {
     for (final (template, format) in [

@@ -14,6 +14,7 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
     format: ChatFormat.museGlimmer,
     source: '<atem:function_calls><|eom|>',
   ),
+  'olala': (format: ChatFormat.olala, source: '<|channel_start|><toolcalls>'),
   'minimaxM3': (
     format: ChatFormat.minimaxM3,
     source: ']<]minimax[>[<tool_call><invoke name=',

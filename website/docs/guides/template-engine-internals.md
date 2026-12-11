@@ -433,6 +433,28 @@ and leaves Markdown fences out of the response syntax.
 template kwarg takes precedence. Frame tokens are preserved for every request.
 The native end-of-generation token `<|eot|>` needs no extra stop sequence.
 
+### Olala
+
+Templates with `<|channel_start|>` and `<toolcalls>` match Olala after Muse
+Glimmer. The reply continues the prompt. By default the prompt opens an
+`analysis` channel, so everything through its closing delimiter is read in
+that channel. A channel header inside the body is reasoning text. The
+`final` channel carries visible content. The stream parses these channels
+even without tools.
+
+The `tools` channel preserves call IDs. With declared tools, the parser
+returns calls only when all names and arguments match the declarations.
+Otherwise it keeps the malformed channel as visible text. Framing reads a
+JSON argument or schema-constrained answer before looking for its closing
+delimiter, so strings can contain protocol markers.
+
+All Olala grammars constrain the whole reply eagerly, including the
+prompt-opened reasoning body. `ToolChoice.auto` permits an answer, tools,
+or both. llama.cpp scans for the tools header in auto mode. Olala's
+whole-reply grammar keeps that header as text when it appears inside
+reasoning or an answer. `ToolChoice.required` requires at least one call.
+`responseFormat` constrains the JSON inside the `final` channel.
+
 ### GigaChat V3
 
 The `gigachatV3` detector requires `<|role_sep|>` and `<|message_sep|>`
