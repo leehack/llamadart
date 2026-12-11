@@ -9,6 +9,7 @@ const Map<String, ChatFormatTrigger> chatFormatTriggers = {
     format: ChatFormat.kimiK3,
     source: '<|open|><|close|><|end_of_msg|>',
   ),
+  'museSpark': (format: ChatFormat.museSpark, source: 'to=commentary<|eom|>'),
   'museGlimmer': (
     format: ChatFormat.museGlimmer,
     source: '<atem:function_calls><|eom|>',

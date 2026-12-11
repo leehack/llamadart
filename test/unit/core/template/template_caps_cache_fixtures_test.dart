@@ -52,6 +52,7 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/MiniMax-M3.jinja': '11111101',
   'test/fixtures/llama_cpp_templates/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16.jinja':
       '11111011',
+  'test/fixtures/llama_cpp_templates/muse-spark.jinja': '11111101',
   'test/fixtures/llama_cpp_templates/openbmb-MiniCPM5-1B.jinja': '11111011',
   'test/fixtures/llama_cpp_templates/tencent-Hy3.jinja': '11111101',
   // Command R+, Hermes and Ling 3.0 are pinned from Dart detection, without a

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
+import 'package:llamadart/src/core/models/tools/tool_param.dart';
 import 'package:llamadart/src/core/template/chat_format.dart';
 import 'package:llamadart/src/core/template/chat_template_engine.dart';
 import 'package:llamadart/src/core/template/handlers/muse_glimmer_handler.dart';
@@ -9,6 +13,38 @@ import 'specialized_handler_test_fixtures.dart';
 
 void main() {
   group('Muse Glimmer', () {
+    test('preserves both public grammar forms byte for byte', () {
+      final tools = [
+        ToolDefinition(
+          name: 'save&note',
+          description: '',
+          parameters: [
+            ToolParam.string('body', required: true),
+            ToolParam.object('meta', properties: [ToolParam.string('label')]),
+          ],
+        ),
+        ToolDefinition(
+          name: 'status',
+          description: '',
+          parameters: [
+            ToolParam.integer('code', required: true),
+            ToolParam.boolean('verbose'),
+          ],
+        ),
+      ];
+      final handler = MuseGlimmerHandler();
+      expect(
+        sha256.convert(utf8.encode(handler.buildGrammar(tools)!)).toString(),
+        '55d4a383d93894132e7e8291e8ef97451f11b7f590b8a7b6c20e41b14edcdcfe',
+      );
+      expect(
+        sha256
+            .convert(utf8.encode(handler.buildRequiredGrammar(tools)!))
+            .toString(),
+        'b1b90a42332342741f02f15ab7bf3adf6a5fe153c49828e68682dbe757ed9754',
+      );
+    });
+
     const atem =
         '<atem:function_calls>\n'
         '<atem:invoke name="weather">\n'

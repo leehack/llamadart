@@ -183,6 +183,7 @@ void main() {
         'google-gemma-4-31B-it-interleaved.jinja',
         'mistralai-Ministral-3-14B-Reasoning-2512.jinja',
         'moonshotai-Kimi-K2.jinja',
+        'muse-spark.jinja',
         'swiss-ai-Apertus-v1.5.jinja',
         'tencent-Hy3.jinja',
         'thinkingmachines-Inkling-2-Small.jinja',

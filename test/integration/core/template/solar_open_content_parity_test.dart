@@ -104,7 +104,7 @@ void main() {
           if (registration.traits.hasRepeatedContentChannels)
             registration.format,
       ],
-      [ChatFormat.solarOpen, ChatFormat.inkling],
+      [ChatFormat.museSpark, ChatFormat.solarOpen, ChatFormat.inkling],
     );
   });
   for (final tools in [false, true]) {

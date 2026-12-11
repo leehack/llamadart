@@ -414,6 +414,25 @@ listed above that starts with a forced-open thought or a tool call. A partial
 parse taken before `</think>` arrives can stream leading whitespace of a
 forced-open thought that the final parse trims.
 
+### Muse Spark
+
+Templates with `to=commentary` and `<|eom|>` match Muse Spark before Muse
+Glimmer. `to=self` carries reasoning. Commentary and final frames append
+visible text in order. Tool frames use the ATEM invoke name to identify the
+call. The parser reads typed JSON values before looking for frame markers, so
+markers inside JSON strings survive streaming.
+
+`ToolChoice.auto` uses a lazy word trigger on `<atem:function_calls>`.
+The recipient arrives before the grammar activates. `ToolChoice.required`
+constrains the whole reply and permits reasoning and commentary before a
+call. Set `parallelToolCalls` to allow more than one call in either grammar.
+With `responseFormat`, the grammar accepts bare JSON inside the final frame
+and leaves Markdown fences out of the response syntax.
+
+`enableThinking: false` defaults `disable_reasoning` to true. An explicit
+template kwarg takes precedence. Frame tokens are preserved for every request.
+The native end-of-generation token `<|eot|>` needs no extra stop sequence.
+
 ### GigaChat V3
 
 The `gigachatV3` detector requires `<|role_sep|>` and `<|message_sep|>`

@@ -88,6 +88,10 @@ Key format-specific behavior and exceptions:
   fixtures from llama.cpp v1.1.1 (`1579b025`). Runtime qualification is pending.
   Templates that also include `<|function_call|>` (GigaChat V3.1) route to
   `contentOnly`.
+- **Muse Spark:** `to=commentary` and `<|eom|>` identify Spark before
+  Muse Glimmer. Commentary is visible content, `to=self` carries reasoning,
+  and tool calls use ATEM markup. Template and parser fixtures come from
+  llama.cpp v1.1.1 (`1579b025`). Runtime qualification is pending.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
