@@ -135,7 +135,7 @@ class QualificationControls(unittest.TestCase):
             self.assertNotIn(forbidden, config)
 
     def test_rebuild_receipt_reports_exact_pin_completion(self):
-        for tag in ('v1.0.0-2', 'v1.0.0-3', 'v1.0.0-4', 'v1.1.0', 'v1.1.0-1', 'v1.1.0-2', 'v1.1.0-3', 'v1.1.0-4', 'v1.1.0-5', 'v1.1.0-6', 'v1.1.1', 'v1.1.1-1', 'v1.1.1-2', 'v1.1.1-3'):
+        for tag in ('v1.0.0-2', 'v1.0.0-3', 'v1.0.0-4', 'v1.1.0', 'v1.1.0-1', 'v1.1.0-2', 'v1.1.0-3', 'v1.1.0-4', 'v1.1.0-5', 'v1.1.0-6', 'v1.1.1', 'v1.1.1-1', 'v1.1.1-2', 'v1.1.1-3', 'v1.1.1-4'):
             with self.subTest(tag=tag):
                 self.assertIn('macos-arm64', v.pins(pin_fixture(tag), tag, 'macos-arm64'))
                 output = self.root / tag

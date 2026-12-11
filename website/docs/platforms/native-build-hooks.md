@@ -255,7 +255,7 @@ another GPU backend, and `ComputeDevice.gpu` with `GpuBackend.opencl` throws.
 ggml-opencl admits only Adreno (and Intel) GPUs; Mali is dropped at
 registration. On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
 the experimental `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
-sidecar from the pinned `v1.1.1-3` release. The hook checks the pinned archive
+sidecar from the pinned `v1.1.1-4` release. The hook checks the pinned archive
 SHA-256 and verifies `hexagon-assets.json` against the DSP assets, the backend,
 and the core `libllamadart.so`. It emits `libggml-hexagon.so` as a native code
 asset and leaves the DSP skeletons for app-asset staging. Default builds skip
@@ -331,7 +331,7 @@ directory receives all eight payload files, including the original
 `.dart_tool/llamadart/licenses/openvino/` when redistributing the sidecar.
 A local `llamadart_native_path` bundle must include the core, the manifest, all
 eight files and their notices. The sidecar requires glibc 2.38 or newer. The
-pinned `v1.1.1-3` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
+pinned `v1.1.1-4` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
 core refuses an earlier sidecar.
 
 The hook rejects requests on other exact bundle keys before downloading.
@@ -411,11 +411,12 @@ Variant names are normalized, so `baseline`, `armv8_6_1`, `v9_0_1`,
 
 ### Linux arm64 CPU variants
 
-A `linux-arm64` bundle may ship `libggml-cpu-linux_armv8.6_1.so`
-(`DOTPROD`, `FP16_VECTOR_ARITHMETIC`, `MATMUL_INT8`) and
-`libggml-cpu-linux_armv8.2_2.so` (`DOTPROD`, `FP16_VECTOR_ARITHMETIC`) beside
-the baseline `libggml-cpu.so`. The hook bundles all of them, and every backend
-mode loads the highest variant the CPU supports, falling back to the baseline.
+Starting with `llamadart-native` `v1.1.1-3`, `linux-arm64` bundles ship the
+baseline `libggml-cpu.so` and `libggml-cpu-linux_armv8.2_2.so` (`DOTPROD`,
+`FP16_VECTOR_ARITHMETIC`). Older bundles may also ship
+`libggml-cpu-linux_armv8.6_1.so` (`DOTPROD`, `FP16_VECTOR_ARITHMETIC`,
+`MATMUL_INT8`). The hook bundles the available modules, and every backend mode
+loads the highest variant the CPU supports, falling back to the baseline.
 
 ## Override the llama.cpp release
 
@@ -479,7 +480,7 @@ hooks:
   release ships CUDA only when the `windows-x64-cuda12` archive is extracted
   into the same directory.
 
-The pinned `v1.1.1-3` runtime matches this core's FFI bindings. For a custom
+The pinned `v1.1.1-4` runtime matches this core's FFI bindings. For a custom
 bundle, use the required llama.cpp commit above and preserve the pinned
 runtime's struct layouts and symbols. The hook logs a warning when an
 override is active.

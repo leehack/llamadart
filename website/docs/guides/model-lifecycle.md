@@ -136,8 +136,8 @@ It does not cover a native host that calls C `exit()` while a llamadart
 isolate is still working: an exit during a call the runtime does not guard
 (tokenizing, detokenizing, reading metadata, building a sampler, decoding an
 image or audio file) can crash, and an exit during a guarded call that runs
-longer than two seconds (an image or audio evaluation, a long batch) aborts
-as before.
+longer than the default five-second wait (an image or audio evaluation, a
+long batch) aborts as before.
 
 The stable_diffusion runtime (`stable-diffusion-native` `v0.2.0-1` and later)
 does the same for image models, and no longer calls back into Dart to report
@@ -153,7 +153,7 @@ progress. That covers:
   or the generation up to 15 seconds: stable-diffusion.cpp stops only before
   a sampling step or before decoding an image, and cannot interrupt a load.
   A phase that takes longer than that is not freed, and ggml-metal aborts as
-  before. With a llama.cpp call running too, the exit can take about 17.5
+  before. With a llama.cpp call running too, the exit can take about 20.5
   seconds.
 
 - A Dart program that returns from `main` or dies of an unhandled error does

@@ -1003,6 +1003,21 @@ Kokoro and VoxCPM2 text-to-speech model types (values 6 and 7 of
 `llama_dart_tts_model_type`, bits 6 and 7 of the accepted-types mask). The
 headers change by those two enum values only.
 
+The [`v1.1.1-3` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-3)
+keeps the same upstream commit, adds the control-vector and image-token-budget
+operations and raises the default exit-teardown wait from two to five seconds.
+The Linux arm64 archive drops the separate Armv8.6 CPU module while the
+Android arm64 archive retains it.
+
+The [`v1.1.1-4` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-4)
+keeps the same upstream commit. The wrapper reads control-vector and projector
+budget GGUF inputs through regular-file handles and omits caller filenames
+from its diagnostics. The regenerated bindings include
+`llama_dart_control_vector_api_version` and
+`llama_dart_image_token_budget_api_version` for the SDK follow-ups. The hook
+and SwiftPM companion use the new artifact checksums. Companion version and
+dependency-floor changes are deferred to release preparation.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are
