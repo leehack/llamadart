@@ -809,6 +809,17 @@ match the declaration. A malformed tools channel stays in `content`.
 `<toolcalls>` quoted in the `final` channel also stays in `content`.
 Tool names containing `</name>` throw `LlamaUnsupportedException`.
 
+### K2 Horizon
+
+Use legacy `ToolParam` definitions. Set `reasoning_effort` in
+`chatTemplateKwargs` to `high` (default), `medium`, or `low`. Set
+`tool_call_format` to `xml` (default), `xml_typed`, or `json`. XML
+string values are returned as written, including values declared as enums.
+
+XML and typed XML refuse tool names containing a line break or starting
+with `{` after leading whitespace, and parameter names containing
+`</ifm|arg_key>`. Set `tool_call_format: "json"` to use those names.
+
 ### Apertus v1.5
 
 Apertus v1.5 uses arrays of single-key JSON objects, where the key is the tool

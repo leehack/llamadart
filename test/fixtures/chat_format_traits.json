@@ -856,6 +856,23 @@
       "toolChoiceNoneRendersContentOnly": false,
       "qualifiesJsonSchemaTools": false,
       "hasIncompleteToolCallCheck": false
+    },
+    "k2Horizon": {
+      "toolCallOpening": null,
+      "keepsThoughtTagsAsContent": false,
+      "parsesCallsInsideThoughts": false,
+      "mayEmbedToolEnvelopeAfterContent": true,
+      "handlerOwnsPartialToolContent": true,
+      "retainsTextAroundToolCalls": true,
+      "endsThoughtAtToolCallOpening": true,
+      "hasRepeatedContentChannels": false,
+      "streamsWithoutToolsThroughParser": true,
+      "disabledByResponseSchema": false,
+      "requiredKeepsLazyGrammar": false,
+      "routesThroughGeneric": false,
+      "toolChoiceNoneRendersContentOnly": false,
+      "qualifiesJsonSchemaTools": false,
+      "hasIncompleteToolCallCheck": false
     }
   },
   "incompleteToolCalls": {
@@ -1484,6 +1501,18 @@
       "text <tool_call>": "calls=0"
     },
     "olala": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
+    },
+    "k2Horizon": {
       "plain reply": "calls=0",
       "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
       "{\"tool_calls\": [": "calls=0",
@@ -2132,6 +2161,18 @@
       "<tool_call:opensource>": "calls=0",
       "<tool_calls:opensource>": "calls=0",
       "text <tool_call>": "calls=0"
+    },
+    "k2Horizon": {
+      "plain reply": "calls=0",
+      "{\"tool_call\": {\"name\": \"inspect\"": "calls=0",
+      "{\"tool_calls\": [": "calls=0",
+      "<tool_call>{\"name\": \"inspect\"": "calls=0",
+      "<tool_call>": "calls=0",
+      "[TOOL_CALLS]": "calls=0",
+      "[TOOL_CALLS]inspect[ARGS]{": "calls=0",
+      "<tool_call:opensource>": "calls=0",
+      "<tool_calls:opensource>": "calls=0",
+      "text <tool_call>": "calls=0"
     }
   },
   "routing": {
@@ -2224,6 +2265,16 @@
       "responseSchema": "minimaxM1 lazy=false grammar=true",
       "toolsAndResponseSchema": "generic lazy=false grammar=true",
       "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.minimaxM1. Use a supported JSON-envelope format or the legacy ToolParam API."
+    },
+    "k2Horizon": {
+      "noTools": "k2Horizon lazy=false grammar=false",
+      "noToolsNone": "k2Horizon lazy=false grammar=false",
+      "auto": "k2Horizon lazy=true grammar=true",
+      "required": "k2Horizon lazy=false grammar=true",
+      "none": "k2Horizon lazy=false grammar=false",
+      "responseSchema": "k2Horizon lazy=false grammar=true",
+      "toolsAndResponseSchema": "generic lazy=false grammar=true",
+      "schemaTool": "LlamaUnsupportedException: Canonical JSON Schema tools are not qualified for ChatFormat.k2Horizon. Use a supported JSON-envelope format or the legacy ToolParam API."
     },
     "laguna": {
       "noTools": "laguna lazy=false grammar=false",

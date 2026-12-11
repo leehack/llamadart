@@ -25,6 +25,12 @@ description: >-
   and `<toolcalls>` quoted in `final` stay in `content`. Olala rejects tool
   names containing `</name>`.
 
+- K2 Horizon uses legacy `ToolParam`. Set `reasoning_effort` to `high`,
+  `medium` or `low` and `tool_call_format` to `xml`, `xml_typed` or `json`
+  through `chatTemplateKwargs`. XML strings are returned as written, including
+  enums. Use `json` for tool names with line breaks or a leading `{` after
+  whitespace, or parameter names containing `</ifm|arg_key>`.
+
 - For the Apertus v1.5 template use `ToolChoice.required` when a call is
   mandatory, and set `parallelToolCalls: true` to permit multiple calls in
   the first `<|tools_prefix|>` envelope. A complete tool array can end before

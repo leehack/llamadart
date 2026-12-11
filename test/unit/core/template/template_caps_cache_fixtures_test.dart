@@ -57,12 +57,13 @@ const Map<String, String> _pinnedCaps = <String, String>{
   'test/fixtures/llama_cpp_templates/muse-spark.jinja': '11111101',
   'test/fixtures/llama_cpp_templates/openbmb-MiniCPM5-1B.jinja': '11111011',
   'test/fixtures/llama_cpp_templates/tencent-Hy3.jinja': '11111101',
-  // Command R+, Hermes and Ling 3.0 are pinned from Dart detection, without a
-  // server probe.
+  // Command R+, K2 Horizon, Hermes and Ling 3.0 are pinned from Dart
+  // detection, without a server probe.
   'test/fixtures/llama_cpp_templates/inclusionai-ling-3.0-flash.jinja':
       '11111011',
   'test/fixtures/llama_cpp_templates/CohereForAI-c4ai-command-r-plus-tool_use.jinja':
       '11111001',
+  'test/fixtures/llama_cpp_templates/IFM-K2-Horizon.jinja': '10001000',
   'test/fixtures/llama_cpp_templates/GigaChat3-10B-A1.8B.jinja': '11101001',
   'test/fixtures/llama_cpp_templates/GLM-4.6.jinja': '11111111',
   'test/fixtures/llama_cpp_templates/GLM-4.7-Flash.jinja': '11111111',
