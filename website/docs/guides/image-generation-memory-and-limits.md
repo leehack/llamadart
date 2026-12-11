@@ -34,8 +34,12 @@ or its warning.
 
 Before downloading, pass the combined model and component file sizes to
 `estimateImageGenerationMemoryBytes`. It returns a planning estimate in bytes.
-The load check can count more for weights that expand at runtime, and actual
-memory use varies with the model, backend and generation settings.
+The load check counts some weights at their runtime size. It counts more for
+FP8 weights that expand to F16 on Metal and less for a UNet checkpoint's F32
+convolution weights, which load as F16. The checkpoint's embedded VAE still
+counts when you pass a `taesd` or `vae` file because the runtime can fall back
+to it if it cannot read the external decoder. Actual memory use varies with
+the model, backend and generation settings.
 
 ### Vulkan GPUs
 

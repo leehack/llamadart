@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import '../engine/engine_capabilities.dart';
@@ -784,13 +785,23 @@ class ImageGenerationEngine
     final estimateFp8AsF16 =
         _isMetal(backendName) && runtime.loadsFp8AsF16OnMetal;
     if (snapshot == null) {
+      final checkpoint = assignment.roles[ImageModelRole.checkpoint];
       for (final (index, path) in paths.indexed) {
-        weightBytes += _fileSize(driver, index, path);
+        final fileBytes = _fileSize(driver, index, path);
+        weightBytes += fileBytes;
         if (params.checkMemory) {
+          Future<Uint8List> read(int offset, int length) =>
+              driver.readFileRange(path, offset, length);
           weightBytes += await imageModelFp8ExtraBytes(
-            (offset, length) => driver.readFileRange(path, offset, length),
+            read,
             estimateNonLookupAsF16: estimateFp8AsF16,
           );
+          if (index == checkpoint) {
+            weightBytes -= await imageModelF32ConvolutionSavedBytes(
+              read,
+              fileBytes: fileBytes,
+            );
+          }
           throwIfCancelled();
         }
       }
@@ -1760,8 +1771,9 @@ class ImageGenerationEngine
 /// Estimates peak memory in bytes from [weightBytes], the total bytes of the
 /// model weights. It adds a quarter for compute buffers and 512 MiB for the
 /// VAE decode and runtime. For disk-based planning, sum the model and
-/// component file sizes. The load check can count more for weights expanded
-/// at runtime, such as FP8 weights expanded to F16 on Metal.
+/// component file sizes. The load check counts some weights at their runtime
+/// size, including FP8 weights expanded to F16 on Metal and a UNet
+/// checkpoint's F32 convolution weights reduced to F16.
 ///
 /// This heuristic is calibrated against the following measurements. Actual
 /// memory use varies by model, backend and generation settings.

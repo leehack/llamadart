@@ -264,7 +264,10 @@ description: >-
   estimate exceeds the refusal budget. Read `requiredBytes`, `availableBytes`
   and `weightBytes` for the figures and `source` for display.
   Before downloading, use `estimateImageGenerationMemoryBytes` with the
-  combined file sizes. Actual memory use varies by model, backend and settings.
+  combined file sizes. At load, the check counts a UNet checkpoint's F32
+  convolution weights, such as those in an F32-heavy Q8 conversion, at their
+  F16 runtime size, so `weightBytes` can be below the combined file sizes.
+  Actual memory use varies by model, backend and settings.
   See [Memory check](https://llamadart.leehack.com/docs/next/guides/image-generation-memory-and-limits#memory-check)
   for platform budgets and Vulkan warning and refusal rules.
   SD-Turbo usually loads on 8 GB Android phones when no chat model is loaded,

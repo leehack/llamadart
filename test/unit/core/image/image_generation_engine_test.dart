@@ -4104,6 +4104,149 @@ void main() {
       }
     });
 
+    group('F32 convolution weights of a UNet checkpoint', () {
+      // GGUF order: kernel width, kernel height, input and output channels.
+      const unet = [
+        ('model.diffusion_model.input_blocks.0.0.weight', [3, 3, 4, 320]),
+        ('model.diffusion_model.out.2.weight', [3, 3, 320, 4]),
+        ('model.diffusion_model.input_blocks.1.1.proj_in.weight', [1024, 1024]),
+      ];
+      const vae = [
+        ('first_stage_model.decoder.conv_in.weight', [3, 3, 4, 512]),
+        ('first_stage_model.encoder.conv_in.weight', [3, 3, 3, 128]),
+      ];
+      const textEncoder = [
+        ('cond_stage_model.model.ln_final.weight', [1024]),
+      ];
+      const convolutionElements =
+          2 * 3 * 3 * 4 * 320 + 3 * 3 * 4 * 512 + 3 * 3 * 3 * 128;
+      const f32Bytes = 4 * (convolutionElements + 1024 * 1024 + 1024);
+      const fileBytes = _gib;
+      const runtimeBytes = fileBytes - 2 * convolutionElements;
+      final f32Checkpoint = ggufHeader(
+        tensors: [...unet, ...vae, ...textEncoder],
+      );
+
+      Future<void> expectWeights(
+        ImageGenerationModel model,
+        int weightBytes,
+      ) async {
+        final required = estimateImageGenerationMemoryBytes(weightBytes);
+        driver.budget = (bytes: required - 1, source: 'physical memory');
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaImageMemoryException>()
+                .having((e) => e.weightBytes, 'weightBytes', weightBytes)
+                .having((e) => e.requiredBytes, 'requiredBytes', required),
+          ),
+        );
+        driver.budget = (bytes: required, source: 'physical memory');
+        await load(model);
+      }
+
+      setUp(() {
+        driver
+          ..sizes[_model] = fileBytes
+          ..headers[_model] = f32Checkpoint;
+      });
+
+      test('count at the F16 size the runtime keeps', () async {
+        await expectWeights(_sdxs(), runtimeBytes);
+      });
+
+      test('keep the embedded VAE with a tiny decoder, which the runtime '
+          'falls back from when it cannot read the file', () async {
+        for (final taesd in [
+          ImageModelComponent.auto(_local(_taesd)),
+          ImageModelComponent(
+            _local('/models/taesd.pth'),
+            role: ImageModelRole.taesd,
+          ),
+        ]) {
+          driver.sizes['/models/taesd.pth'] = 9 << 20;
+          await expectWeights(
+            ImageGenerationModel(_local(_model), components: [taesd]),
+            runtimeBytes + (9 << 20),
+          );
+        }
+      });
+
+      for (final (kind, tensors) in [
+        (
+          'complete',
+          [
+            ('decoder.conv_in.weight', [512, 4, 3, 3]),
+            ('encoder.conv_in.weight', [128, 3, 3, 3]),
+          ],
+        ),
+        (
+          'incomplete',
+          [
+            ('decoder.conv_in.weight', [512, 4, 3, 3]),
+            ('post_quant_conv.weight', [4, 4, 1, 1]),
+          ],
+        ),
+      ]) {
+        test('keep the embedded VAE with a $kind external VAE, counted at '
+            'file size', () async {
+          const external = '/models/vae.safetensors';
+          driver
+            ..sizes[external] = 320 << 20
+            ..headers[external] = safetensorsHeader(tensors, dtype: 'F32');
+          await expectWeights(
+            ImageGenerationModel(
+              _local(_model),
+              components: [ImageModelComponent.auto(_local(external))],
+            ),
+            runtimeBytes + (320 << 20),
+          );
+        });
+      }
+
+      test('stay at file size in a file that loads in another role', () async {
+        const labeled = '/models/labeled.gguf';
+        driver
+          ..headers[_model] = ImageModelHeaders.sdTurboCheckpoint
+          ..sizes[labeled] = fileBytes
+          ..headers[labeled] = f32Checkpoint;
+        await expectWeights(
+          ImageGenerationModel(
+            _local(_model),
+            components: [
+              ImageModelComponent(_local(labeled), role: ImageModelRole.vae),
+            ],
+          ),
+          2 * fileBytes,
+        );
+      });
+
+      test('stay at file size without a readable header', () async {
+        driver.headers[_model] = Uint8List.fromList('PK\x03\x04'.codeUnits);
+        await expectWeights(
+          ImageGenerationModel(_local(_model), role: ImageModelRole.checkpoint),
+          fileBytes,
+        );
+      });
+
+      test('stay at file size when the header declares more F32 data than '
+          'that file holds, whatever the other files hold', () async {
+        driver
+          ..sizes[_model] = f32Bytes - 1
+          ..sizes[_taesd] = _gib;
+        await expectWeights(
+          _sdxs(_local(_model), _local(_taesd)),
+          f32Bytes - 1 + _gib,
+        );
+
+        driver.sizes[_model] = f32Bytes;
+        await expectWeights(
+          _sdxs(_local(_model), _local(_taesd)),
+          f32Bytes - 2 * convolutionElements + _gib,
+        );
+      });
+    });
+
     test('is skipped without a budget or when checkMemory is false', () async {
       driver.sizes[_model] = 64 * _gib;
 
