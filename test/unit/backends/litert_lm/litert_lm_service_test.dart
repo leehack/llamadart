@@ -4288,6 +4288,7 @@ void main() {
             kvUnified: true,
             ropeFrequencyBase: 10000,
             ropeFrequencyScale: 1.0,
+            yarnExtFactor: 0,
           ),
         ),
         throwsA(
@@ -4310,6 +4311,7 @@ void main() {
                 'kvUnified',
                 'ropeFrequencyBase',
                 'ropeFrequencyScale',
+                'yarnExtFactor',
               ].every(message.contains),
               'contains every unsupported ModelParams field',
             ),

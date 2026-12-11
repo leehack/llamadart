@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../engine/engine_observer.dart';
 import '../../exceptions.dart';
 import '../config/flash_attention.dart';
@@ -25,6 +27,8 @@ List<String> modelParamsUnsupportedBy(
       if (params.useMlock) 'useMlock',
       ..._moeExpertFields(params),
       if (params.gpuMemoryFit != null) 'gpuMemoryFit',
+      ..._ropeOverrideFields(params),
+      if (params.poolingType != null) 'poolingType',
     ] else ...[
       if (params.preferMemory64 != null) 'preferMemory64',
       if (params.modelBytesHint != null) 'modelBytesHint',
@@ -57,6 +61,8 @@ List<String> modelParamsUnsupportedBy(
     if (params.kvUnified != null) 'kvUnified',
     if (params.ropeFrequencyBase != null) 'ropeFrequencyBase',
     if (params.ropeFrequencyScale != null) 'ropeFrequencyScale',
+    ..._ropeOverrideFields(params),
+    if (params.poolingType != null) 'poolingType',
     ..._moeExpertFields(params),
     if (params.gpuMemoryFit != null) 'gpuMemoryFit',
     if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
@@ -66,6 +72,15 @@ List<String> modelParamsUnsupportedBy(
     if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',
   ],
 };
+
+List<String> _ropeOverrideFields(ModelParams params) => [
+  if (params.ropeScalingType != null) 'ropeScalingType',
+  if (params.yarnExtFactor != null) 'yarnExtFactor',
+  if (params.yarnAttnFactor != null) 'yarnAttnFactor',
+  if (params.yarnBetaFast != null) 'yarnBetaFast',
+  if (params.yarnBetaSlow != null) 'yarnBetaSlow',
+  if (params.yarnOrigCtx != null) 'yarnOrigCtx',
+];
 
 List<String> _moeExpertFields(ModelParams params) => [
   if (params.cpuMoeLayers != 0) 'cpuMoeLayers',
@@ -134,6 +149,7 @@ String unsupportedModelParamsMessage(
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
           'the Web runtime neither memory-maps nor locks model weights, keeps '
           'MoE experts in host memory, nor fits a load to free GPU memory. '
+          'The bridge takes no RoPE scaling type, YaRN or pooling overrides. '
           'Leave them unset for this model.',
     (LlamaRuntime.liteRtLm, false) =>
       'LiteRtLmBackend does not support llama.cpp-specific ModelParams: '
@@ -194,3 +210,35 @@ List<String> _gpuDeviceFields(ModelParams params) => [
   if (params.gpuDevices != null) 'gpuDevices',
   if (params.tensorSplit != null) 'tensorSplit',
 ];
+
+/// The signed limit exposed by llama.cpp's training context accessor.
+const int maxLlamaTrainingContextLength = 0x7FFFFFFF;
+
+/// Validates a new training context length before llama.cpp stores it.
+void validateYarnTrainingContextLength({
+  required int originalLength,
+  required double frequencyScale,
+  required String field,
+  required num? value,
+}) {
+  // C++ converts the original length to float32, divides in float32, then
+  // truncates to an integer. The float32 value immediately above the signed
+  // limit is 2^31, so even a quotient just below the limit can round to it.
+  final native = Float32List(2)
+    ..[0] = originalLength.toDouble()
+    ..[1] = frequencyScale;
+  if (native[1] == 0) return; // A zero override selects the trained scale.
+  native[0] = native[0] / native[1];
+  final length = native[0];
+  if (!length.isFinite ||
+      length < 1 ||
+      length > maxLlamaTrainingContextLength) {
+    throw LlamaArgumentException(
+      'ModelParams.$field would derive a YaRN training context of $length '
+      'tokens from $originalLength / ${native[1]}. The length must fit '
+      'in 1..$maxLlamaTrainingContextLength.',
+      name: field,
+      invalidValue: value,
+    );
+  }
+}

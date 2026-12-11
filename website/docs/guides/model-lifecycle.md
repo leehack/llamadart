@@ -472,10 +472,12 @@ base can load and then score wrongly. On native llama.cpp with
 build identity (sources, patches, compiler, target and built ggml backends,
 with no paths), the session format version, the context size, and a digest of
 the K/V cache types, requested flash-attention mode, sequence count, unified
-KV, full-size SWA, and RoPE frequency base and scale. Batch sizes, threads,
-GPU offload and the selected device are not part of it. Store it with the
-file, together with your own digest of the model file, its adapters and
-projector, and compare before loading:
+KV, full-size SWA, RoPE frequency base and scale, scaling type, and YaRN
+overrides. Adding the RoPE and YaRN fields changed the digest version, so
+older stored digests fail this comparison. The digest excludes batch sizes,
+threads, GPU offload and device selection. Store it with the file and your
+own digest of the model file, its adapters and projector. Compare both
+before loading:
 
 ```dart
 final identity = await engine.stateIdentity();

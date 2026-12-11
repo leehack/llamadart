@@ -2,10 +2,12 @@ import 'dart:math' as math;
 
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/config/compute_device.dart';
+import 'package:llamadart/src/core/models/config/embedding_pooling_type.dart';
 import 'package:llamadart/src/core/models/config/flash_attention.dart';
 import 'package:llamadart/src/core/models/config/gpu_backend.dart';
 import 'package:llamadart/src/core/models/config/kv_cache_type.dart';
 import 'package:llamadart/src/core/models/config/lora_config.dart';
+import 'package:llamadart/src/core/models/config/rope_scaling_type.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
@@ -185,6 +187,13 @@ void main() {
     expect(params.kvUnified, isNull);
     expect(params.ropeFrequencyBase, isNull);
     expect(params.ropeFrequencyScale, isNull);
+    expect(params.ropeScalingType, isNull);
+    expect(params.yarnExtFactor, isNull);
+    expect(params.yarnAttnFactor, isNull);
+    expect(params.yarnBetaFast, isNull);
+    expect(params.yarnBetaSlow, isNull);
+    expect(params.yarnOrigCtx, isNull);
+    expect(params.poolingType, isNull);
     expect(params.hexagonAssetsDir, isNull);
     expect(ModelParams.maxGpuLayers, 999);
   });
@@ -317,6 +326,13 @@ void main() {
       kvUnified: true,
       ropeFrequencyBase: 1000000.0,
       ropeFrequencyScale: 0.5,
+      ropeScalingType: RopeScalingType.yarn,
+      yarnExtFactor: 1.0,
+      yarnAttnFactor: 1.2,
+      yarnBetaFast: 2.0,
+      yarnBetaSlow: 8.0,
+      yarnOrigCtx: 4096,
+      poolingType: EmbeddingPoolingType.mean,
     );
 
     final updated = original.copyWith(gpuLayers: 12);
@@ -1074,6 +1090,147 @@ void main() {
     });
   });
 
+  group('RoPE scaling and YaRN validation', () {
+    void expectInvalid(ModelParams params, String name) {
+      expect(
+        params.validate,
+        throwsA(
+          isA<LlamaArgumentException>().having((e) => e.name, 'name', name),
+        ),
+      );
+    }
+
+    test('accepts explicit combinations the native runtime applies', () {
+      for (final params in [
+        const ModelParams(),
+        for (final type in RopeScalingType.values)
+          ModelParams(ropeScalingType: type),
+        const ModelParams(yarnExtFactor: 0),
+        const ModelParams(yarnExtFactor: 0, yarnAttnFactor: 1.2),
+        const ModelParams(
+          yarnExtFactor: 1,
+          yarnBetaFast: 2,
+          yarnBetaSlow: 8,
+          yarnOrigCtx: 4096,
+        ),
+        const ModelParams(
+          ropeScalingType: RopeScalingType.yarn,
+          ropeFrequencyScale: 0.25,
+          yarnExtFactor: 1,
+          yarnOrigCtx: 4096,
+        ),
+        const ModelParams(
+          ropeScalingType: RopeScalingType.none,
+          yarnExtFactor: 0,
+          yarnAttnFactor: 2,
+        ),
+      ]) {
+        expect(params.validate, returnsNormally);
+      }
+    });
+
+    test('attention needs explicitly disabled extrapolation', () {
+      for (final params in [
+        const ModelParams(yarnAttnFactor: 1.2),
+        const ModelParams(yarnExtFactor: 1, yarnAttnFactor: 1.2),
+        const ModelParams(
+          ropeScalingType: RopeScalingType.yarn,
+          yarnAttnFactor: 1.2,
+        ),
+      ]) {
+        expectInvalid(params, 'yarnAttnFactor');
+      }
+    });
+
+    test(
+      'YaRN correction bounds and original context need explicit extrapolation',
+      () {
+        for (final params in [
+          const ModelParams(),
+          const ModelParams(yarnExtFactor: 0),
+          const ModelParams(ropeScalingType: RopeScalingType.yarn),
+        ]) {
+          expectInvalid(params.copyWith(yarnBetaFast: 2), 'yarnBetaFast');
+          expectInvalid(params.copyWith(yarnBetaSlow: 8), 'yarnBetaSlow');
+          expectInvalid(params.copyWith(yarnOrigCtx: 4096), 'yarnOrigCtx');
+        }
+      },
+    );
+
+    test('no scaling rejects scale or extrapolation overrides', () {
+      const none = ModelParams(ropeScalingType: RopeScalingType.none);
+      expectInvalid(
+        none.copyWith(ropeFrequencyScale: 0.5),
+        'ropeFrequencyScale',
+      );
+      expectInvalid(none.copyWith(yarnExtFactor: 1), 'yarnExtFactor');
+    });
+
+    test('YaRN floats must be nonnegative and representable as float32', () {
+      for (final value in [double.nan, double.infinity, -1.0, 1e39, 1e-46]) {
+        expectInvalid(ModelParams(yarnExtFactor: value), 'yarnExtFactor');
+        expectInvalid(
+          ModelParams(yarnExtFactor: 0, yarnAttnFactor: value),
+          'yarnAttnFactor',
+        );
+        expectInvalid(
+          ModelParams(yarnExtFactor: 1, yarnBetaFast: value),
+          'yarnBetaFast',
+        );
+        expectInvalid(
+          ModelParams(yarnExtFactor: 1, yarnBetaSlow: value),
+          'yarnBetaSlow',
+        );
+      }
+      expect(
+        const ModelParams(
+          yarnExtFactor: 1e-45,
+          yarnOrigCtx: 0x7FFFFFFF,
+        ).validate,
+        returnsNormally,
+      );
+    });
+
+    test(
+      'checks an explicit YaRN training length using native float32 math',
+      () {
+        const yarn = ModelParams(
+          ropeScalingType: RopeScalingType.yarn,
+          yarnExtFactor: 1,
+          ropeFrequencyScale: 0.5,
+        );
+        expect(
+          yarn.copyWith(yarnOrigCtx: 0x3FFFFFDF).validate,
+          returnsNormally,
+        );
+        for (final original in [0x3FFFFFFF, 0x40000000]) {
+          expectInvalid(yarn.copyWith(yarnOrigCtx: original), 'yarnOrigCtx');
+        }
+        for (final scale in [1e-39, double.infinity, double.nan, -1.0, 9.0]) {
+          expectInvalid(
+            yarn.copyWith(yarnOrigCtx: 8, ropeFrequencyScale: scale),
+            'yarnOrigCtx',
+          );
+        }
+        for (final scale in [0.0, 8.0]) {
+          expect(
+            yarn.copyWith(yarnOrigCtx: 8, ropeFrequencyScale: scale).validate,
+            returnsNormally,
+          );
+        }
+      },
+    );
+
+    test('original context must be a positive int32', () {
+      for (final value in [0, -1, 0x80000000, 0xFFFFFFFF, 0x100000000]) {
+        expectInvalid(
+          ModelParams(yarnExtFactor: 1, yarnOrigCtx: value),
+          'yarnOrigCtx',
+        );
+      }
+    });
+  });
+
   group('copyWith can clear nullable fields back to null', () {
     const populated = ModelParams(
       chatTemplate: 'custom-template',
@@ -1097,6 +1254,13 @@ void main() {
         'kvUnified': params.kvUnified,
         'ropeFrequencyBase': params.ropeFrequencyBase,
         'ropeFrequencyScale': params.ropeFrequencyScale,
+        'ropeScalingType': params.ropeScalingType,
+        'yarnExtFactor': params.yarnExtFactor,
+        'yarnAttnFactor': params.yarnAttnFactor,
+        'yarnBetaFast': params.yarnBetaFast,
+        'yarnBetaSlow': params.yarnBetaSlow,
+        'yarnOrigCtx': params.yarnOrigCtx,
+        'poolingType': params.poolingType,
       };
 
       final original = fields(populated);
@@ -1124,6 +1288,13 @@ void main() {
           'ropeFrequencyScale',
           populated.copyWith(clearRopeFrequencyScale: true),
         ),
+        ('ropeScalingType', populated.copyWith(clearRopeScalingType: true)),
+        ('yarnExtFactor', populated.copyWith(clearYarnExtFactor: true)),
+        ('yarnAttnFactor', populated.copyWith(clearYarnAttnFactor: true)),
+        ('yarnBetaFast', populated.copyWith(clearYarnBetaFast: true)),
+        ('yarnBetaSlow', populated.copyWith(clearYarnBetaSlow: true)),
+        ('yarnOrigCtx', populated.copyWith(clearYarnOrigCtx: true)),
+        ('poolingType', populated.copyWith(clearPoolingType: true)),
       ]) {
         expect(fields(cleared), {...original, field: null}, reason: field);
       }
@@ -1342,6 +1513,13 @@ void main() {
       'kvUnified': p.kvUnified,
       'ropeFrequencyBase': p.ropeFrequencyBase,
       'ropeFrequencyScale': p.ropeFrequencyScale,
+      'ropeScalingType': p.ropeScalingType,
+      'yarnExtFactor': p.yarnExtFactor,
+      'yarnAttnFactor': p.yarnAttnFactor,
+      'yarnBetaFast': p.yarnBetaFast,
+      'yarnBetaSlow': p.yarnBetaSlow,
+      'yarnOrigCtx': p.yarnOrigCtx,
+      'poolingType': p.poolingType,
       'cpuMoeLayers': p.cpuMoeLayers,
       'moeCacheBytes': p.moeCacheBytes,
       'gpuMemoryFit': p.gpuMemoryFit,
@@ -1376,6 +1554,13 @@ void main() {
       kvUnified: true,
       ropeFrequencyBase: 10000,
       ropeFrequencyScale: 0.5,
+      ropeScalingType: RopeScalingType.yarn,
+      yarnExtFactor: 1.0,
+      yarnAttnFactor: 1.2,
+      yarnBetaFast: 2.0,
+      yarnBetaSlow: 8.0,
+      yarnOrigCtx: 4096,
+      poolingType: EmbeddingPoolingType.mean,
       cpuMoeLayers: -1,
       moeCacheBytes: 1 << 30,
       gpuMemoryFit: GpuMemoryFit(marginBytes: 1 << 29, minContextSize: 2048),
@@ -1445,6 +1630,13 @@ void main() {
         kvUnified: false,
         ropeFrequencyBase: 20000,
         ropeFrequencyScale: 0.25,
+        ropeScalingType: RopeScalingType.linear,
+        yarnExtFactor: 0.5,
+        yarnAttnFactor: 1.5,
+        yarnBetaFast: 3.0,
+        yarnBetaSlow: 9.0,
+        yarnOrigCtx: 8192,
+        poolingType: EmbeddingPoolingType.cls,
         cpuMoeLayers: 4,
         moeCacheBytes: 1 << 20,
         gpuMemoryFit: const GpuMemoryFit(),
@@ -1472,6 +1664,13 @@ void main() {
         'kvUnified': false,
         'ropeFrequencyBase': 20000.0,
         'ropeFrequencyScale': 0.25,
+        'ropeScalingType': RopeScalingType.linear,
+        'yarnExtFactor': 0.5,
+        'yarnAttnFactor': 1.5,
+        'yarnBetaFast': 3.0,
+        'yarnBetaSlow': 9.0,
+        'yarnOrigCtx': 8192,
+        'poolingType': EmbeddingPoolingType.cls,
         'cpuMoeLayers': 4,
         'moeCacheBytes': 1 << 20,
         'gpuMemoryFit': const GpuMemoryFit(),
@@ -1553,6 +1752,20 @@ void main() {
         #clearRopeFrequencyBase: true,
         #ropeFrequencyScale: 1.0,
         #clearRopeFrequencyScale: true,
+        #ropeScalingType: RopeScalingType.yarn,
+        #clearRopeScalingType: true,
+        #yarnExtFactor: 1.0,
+        #clearYarnExtFactor: true,
+        #yarnAttnFactor: 1.2,
+        #clearYarnAttnFactor: true,
+        #yarnBetaFast: 2.0,
+        #clearYarnBetaFast: true,
+        #yarnBetaSlow: 8.0,
+        #clearYarnBetaSlow: true,
+        #yarnOrigCtx: 4096,
+        #clearYarnOrigCtx: true,
+        #poolingType: EmbeddingPoolingType.mean,
+        #clearPoolingType: true,
         #cpuMoeLayers: -1,
         #moeCacheBytes: 1,
         #gpuMemoryFit: GpuMemoryFit(),

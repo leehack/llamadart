@@ -522,6 +522,56 @@ void main() {
     },
   );
 
+  test('rejects a model-resolved YaRN overflow before running the fitter', () {
+    start();
+    final file = writeSyntheticLlamaGguf(
+      '${dir.path}/yarn.gguf',
+      stringMetadata: const {'llama.rope.scaling.type': 'yarn'},
+      uint32Metadata: const {
+        'llama.rope.scaling.original_context_length': 0x40000000,
+      },
+    );
+    expect(
+      () => service.loadModel(
+        file.path,
+        params().copyWith(ropeFrequencyScale: 0.5),
+      ),
+      throwsA(
+        isA<LlamaArgumentException>()
+            .having((e) => e.name, 'name', 'ropeFrequencyScale')
+            .having((e) => e.message, 'limit', contains('2147483647')),
+      ),
+    );
+    for (final original in [0x3FFFFFFF, 0x40000000, 0xFFFFFFFF]) {
+      expect(
+        () => service.loadModel(
+          file.path,
+          params().copyWith(
+            ropeFrequencyScale: 0.5,
+            yarnExtFactor: 1,
+            yarnOrigCtx: original,
+          ),
+        ),
+        throwsA(
+          isA<LlamaArgumentException>().having(
+            (e) => e.name,
+            'name',
+            'yarnOrigCtx',
+          ),
+        ),
+        reason: 'original length 0x${original.toRadixString(16)}',
+      );
+    }
+    expect(fit.seen, isEmpty);
+    allocator.expectAllFreed();
+
+    final valid = params().copyWith(ropeFrequencyScale: 1);
+    final model = service.loadModel(file.path, valid);
+    expect(fit.seen, hasLength(1));
+    expect(service.createContext(model, valid), greaterThan(0));
+    allocator.expectAllFreed();
+  });
+
   test('the fit measures the context that is created', () {
     start();
     final measured = ModelParams(

@@ -361,6 +361,26 @@
     },
     {
       "surfaces": [
+        "matrix:Embedding pooling override"
+      ],
+      "exemption": {
+        "id": "embedding-pooling-override",
+        "issue": "https://github.com/leehack/llamadart/issues/2994",
+        "reason": "Maintained tests cover defaults and copies, Web and LiteRT-LM refusals, native enum values, effective pooling and vectors on synthetic GGUFs, and the reranking guard. The embeddings validation-pack profiles use model pooling defaults."
+      }
+    },
+    {
+      "surfaces": [
+        "matrix:RoPE scaling type and YaRN overrides"
+      ],
+      "exemption": {
+        "id": "rope-yarn-overrides",
+        "issue": "https://github.com/leehack/llamadart/issues/2991",
+        "reason": "Maintained tests cover parameter validation and copies, Web and LiteRT-LM refusals, native parameter and state digest wiring, synthetic llama.cpp scoring and the attention-factor tripwire, and public engine scoring with stories15M.gguf. No validation-pack profile sets RoPE overrides."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:GPU device list and split (gpuDevices, tensorSplit)"
       ],
       "exemption": {
