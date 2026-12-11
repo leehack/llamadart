@@ -349,6 +349,8 @@ void main() {
     expect(backend, isA<BackendBatchEmbeddings>());
     expect(backend, isA<BackendStatePersistence>());
     expect(backend, isA<BackendStatePersistenceSupport>());
+    expect(backend, isA<BackendStateIdentity>());
+    expect(createTextHistoryBackend(), isA<BackendStateIdentity>());
     expect(backend, isA<BackendPromptSpeechToTextSupport>());
     expect(backend, isA<BackendTextToSpeech>());
     expect(backend, isA<BackendDecision>());
@@ -712,6 +714,96 @@ void main() {
       expect(await supported.embed(1, 'hello'), <double>[1, 2, 3]);
     },
   );
+
+  group('WebAutoBackend state identity', () {
+    late FakeFeatureBridge fake;
+    late WebGpuLlamaBackend webGpu;
+    late int identityCalls;
+
+    Matcher unsupported(Object message) => throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        message,
+      ),
+    );
+
+    setUp(() {
+      addTearDown(fakeCrossOriginIsolation());
+      identityCalls = 0;
+      fake = FakeFeatureBridge();
+      fake.object['stateSaveFile'] = ((JSAny? _, JSAny? _) => true.toJS).toJS;
+      fake.object['stateLoadFile'] = ((JSAny? _, JSAny? _) => true.toJS).toJS;
+      fake.object['getStateIdentity'] = (() {
+        identityCalls++;
+        return Future<JSAny?>.value(fakeWebGpuStateIdentity()).toJS;
+      }).toJS;
+      webGpu = WebGpuLlamaBackend(bridgeFactory: ([_]) => fake.bridge);
+    });
+
+    Future<LlamaEngine> load(WebAutoBackend router, String filename) async {
+      final engine = LlamaEngine(router);
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('https://example.com/$filename');
+      return engine;
+    }
+
+    for (final textHistory in [false, true]) {
+      test(
+        'forwards through the engine with textHistory=$textHistory',
+        () async {
+          final router = textHistory
+              ? WebAutoBackend.withTextHistory(webBackend: webGpu)
+              : WebAutoBackend(webBackend: webGpu);
+          final engine = await load(router, 'identity.gguf');
+          expect((await engine.stateIdentity()).contextSize, 1024);
+          expect(identityCalls, 1);
+        },
+      );
+    }
+
+    test('requires a selected runtime', () {
+      final router = WebAutoBackend();
+      expect(
+        () => (router as BackendStateIdentity).stateIdentity(1),
+        throwsA(isA<LlamaStateException>()),
+      );
+    });
+
+    test('a persisting delegate without identity is unsupported', () async {
+      final router = WebAutoBackend(webBackend: _PersistingWebBackend());
+      final engine = await load(router, 'identity.gguf');
+      expect(
+        () => (router as BackendStateIdentity).stateIdentity(1),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        engine.stateIdentity(),
+        unsupported(
+          'State identity is not supported by the active backend: '
+          'The active Web runtime does not report a state identity.',
+        ),
+      );
+    });
+
+    test('LiteRT-LM has no state to identify', () async {
+      final router = WebAutoBackend(
+        webGpuFactory: () => webGpu,
+        liteRtLmFactory: _LiteRtWebWithoutState.new,
+      );
+      final engine = await load(router, 'identity.litertlm');
+      expect(router.runtime, LlamaRuntime.liteRtLm);
+      expect(
+        () => (router as BackendStateIdentity).stateIdentity(1),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        engine.stateIdentity(),
+        unsupported(startsWith('State persistence is not supported')),
+      );
+      expect(identityCalls, 0);
+    });
+  });
 
   test('WebAutoBackend reports state support from injected delegate', () async {
     final backend = WebAutoBackend(webBackend: _NoStateBackend());
@@ -1453,6 +1545,35 @@ class _NoStateBackend implements LlamaBackend {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PersistingWebBackend extends _NoStateBackend
+    implements BackendStatePersistence {
+  @override
+  void cancelGeneration() {}
+
+  @override
+  Future<bool> stateSaveFile(
+    int contextHandle,
+    String path,
+    List<int> tokens,
+  ) async => true;
+
+  @override
+  Future<StateLoadResult> stateLoadFile(
+    int contextHandle,
+    String path,
+    int tokenCapacity,
+  ) async => const StateLoadResult(tokens: []);
+}
+
+class _LiteRtWebWithoutState extends _PersistingWebBackend
+    implements BackendRuntimeIdentity, BackendStatePersistenceSupport {
+  @override
+  LlamaRuntime get runtime => LlamaRuntime.liteRtLm;
+
+  @override
+  bool get supportsStatePersistence => false;
 }
 
 class _LoraMultimodalBackend extends _NoStateBackend

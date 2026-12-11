@@ -120,6 +120,7 @@ void main() {
           allOf(
             startsWith('State identity is not supported by the active backend'),
             contains('llamadart-native v0.7.0-3 or newer'),
+            contains('llama-web-bridge-assets v0.1.103+'),
             contains('WebGPU'),
           ),
         ),

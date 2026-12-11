@@ -36,7 +36,7 @@ void main() {
         web: true,
         diagnostics: {'backend_name': 'WebGPU'},
       ),
-      false,
+      isNull,
     );
     expect(profile.caseIds.where((id) => id.startsWith('P')), [
       'P01.capability',

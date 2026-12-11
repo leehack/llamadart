@@ -15,6 +15,7 @@ import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/next_token_scores.dart';
+import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import '../../core/models/model_load_options.dart';
 import '../../core/template/media_placeholders.dart';
@@ -68,7 +69,8 @@ class WebAutoBackend
         BackendNextTokenScoring,
         BackendNextTokenScoringSupport,
         BackendStatePersistence,
-        BackendStatePersistenceSupport {
+        BackendStatePersistenceSupport,
+        BackendStateIdentity {
   static const String _decisionUnsupportedMessage =
       'The active Web runtime does not run decision models. Load a '
       'ModernBERT encoder GGUF, which uses the llama.cpp WebGPU bridge.';
@@ -709,6 +711,17 @@ class WebAutoBackend
     }
     throw UnsupportedError(
       'State persistence is not supported by the active web backend.',
+    );
+  }
+
+  @override
+  Future<LlamaStateIdentity> stateIdentity(int contextHandle) {
+    final delegate = _requireDelegate();
+    if (delegate is BackendStateIdentity) {
+      return (delegate as BackendStateIdentity).stateIdentity(contextHandle);
+    }
+    throw UnsupportedError(
+      'The active Web runtime does not report a state identity.',
     );
   }
 

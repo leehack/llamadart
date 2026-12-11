@@ -3051,12 +3051,12 @@ rechecks the four raw fields, their equality, and the model/configuration/snapsh
 bindings; a producer's `matches: true` cannot establish equality. Catalogs 1–13
 retain their original definitions and inventories.
 
-The identity unsupported contract is independent of persistence: Web can persist
-state but has no native build identity. The identity case checks typed
-`LlamaUnsupportedException` and generation recovery for a known unsupported
-route; accepting identity there fails. Only the maintained CPU profile is mapped
-here. Unsupported-route replay is contract coverage, not Web or LiteRT model
-qualification. Missing build identity on old native runtimes remains unsupported.
+Web bridge assets `v0.1.103+` can report a state identity. The harness
+ships no Web identity oracle, so a browser run records `P05.identity` as `NOT_RUN`
+with `state_profile_or_host_unqualified`. For a known unsupported route the
+identity case checks `LlamaUnsupportedException` and generation recovery. Only
+the maintained native CPU profile has model-backed qualification here. Older
+native runtimes without a build identity remain unsupported.
 Old P01–P04 receipts do not qualify P05; it requires a fresh run. Identity equality
 does not identify model weights, guarantee exact continuation or establish
 cross-build, sampler/RNG, GPU or device compatibility.

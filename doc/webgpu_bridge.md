@@ -325,6 +325,10 @@ physical playback, intelligibility or speaker-reference fidelity.
   retrying the projector. Dart matches the error name and code and throws
   `LlamaUnsupportedException`. Older assets without these fields still surface
   the rejection as `LlamaModelException`.
+- `v0.1.103+`: `getStateIdentity()` reads the active context on every call in
+  direct and worker mode. `LlamaEngine.stateIdentity()` reports the Wasm core
+  build and the Web context digest. An older bridge, worker, or core that
+  cannot report an identity surfaces `LlamaUnsupportedException`.
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
@@ -660,6 +664,7 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 - `detokenize(tokens, special)`
 - `stateSaveFile(path, tokens)`
 - `stateLoadFile(path, tokenCapacity)`
+- `getStateIdentity()` (assets v0.1.103+)
 - `getEmbeddingCapabilities()` (API version 1, assets v0.1.64+)
 - `embed(input, { normalize })` (string or ordered content parts)
 - `embedBatch(inputs, { normalize })`
@@ -772,8 +777,8 @@ tag:
 gates against real assets and models; its header lists the setup.
 `test/e2e/webgpu/bridge_runtime_fixes_e2e_test.dart` (local-only) checks the
 `v0.1.67+` state-file, relative-URL and reload behavior, the `v0.1.69+`
-truncated-snapshot rejection and the `v0.1.73+` string embedding rejections,
-in both runtimes.
+truncated-snapshot rejection, the `v0.1.73+` string embedding rejections,
+and the `v0.1.103+` state identity across model reloads in both runtimes.
 
 ## Notes
 

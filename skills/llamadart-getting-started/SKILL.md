@@ -156,8 +156,9 @@ interface does not establish backend/model support; read `await engine.capabilit
   saved, compare the `LlamaStateIdentity` stored with it to
   `await engine.stateIdentity()` with `matches`, and compare a digest of the
   model file, adapters and projector you store yourself; on a mismatch, or a
-  `LlamaStateException` from a matching file, evaluate the prompt again. Native llama.cpp needs `llamadart-native`
-  `v0.7.0-3`+; other runtimes throw `LlamaUnsupportedException`.
+  `LlamaStateException` from a matching file, evaluate the prompt again.
+  Native llama.cpp needs `llamadart-native` `v0.7.0-3`+. Web needs bridge assets
+  `v0.1.103+` and its identities compare only with other Web identities.
 - Name the model with `ModelSource.parse(...)` (`hf://owner/repo/file.gguf`,
   an HTTP(S) URL, or a local path) and pass `params:` (`ModelParams`),
   `download:` (`ModelLoadOptions`) and `onProgress:` to `LlamaEngine.load` or

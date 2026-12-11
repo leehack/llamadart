@@ -61,9 +61,10 @@ final class LlamaStateIdentity {
     }
   }
 
-  /// The build identity of the native runtime, which names the sources,
-  /// patches, compiler, target and ggml backends it was built from. It holds
-  /// no path, host name, user or time.
+  /// The build identity of the native library or the Web bridge Wasm core.
+  /// It names the sources, patches, compiler, target and ggml backends. The
+  /// Web target includes the memory width and threading mode. The identity
+  /// holds no path, host name, user or time.
   final String runtimeBuild;
 
   /// The llama.cpp session file format version (`LLAMA_SESSION_VERSION`).
@@ -75,7 +76,9 @@ final class LlamaStateIdentity {
   /// A digest of the context settings that change the saved state: the K and
   /// V cache types, the requested flash-attention mode, the sequence count,
   /// unified KV, full-size SWA cache, and the RoPE frequency base and scale.
-  /// Batch sizes, threads and GPU offload are not part of it.
+  /// On native llama.cpp it also covers the RoPE scaling type and YaRN
+  /// settings. Web and native use distinct encodings. Batch sizes, threads
+  /// and GPU offload are excluded.
   final String contextConfigDigest;
 
   /// Whether a state saved under this identity belongs to an engine that

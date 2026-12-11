@@ -475,9 +475,18 @@ the K/V cache types, requested flash-attention mode, sequence count, unified
 KV, full-size SWA, RoPE frequency base and scale, scaling type, and YaRN
 overrides. Adding the RoPE and YaRN fields changed the digest version, so
 older stored digests fail this comparison. The digest excludes batch sizes,
-threads, GPU offload and device selection. Store it with the file and your
-own digest of the model file, its adapters and projector. Compare both
-before loading:
+threads, GPU offload and device selection.
+
+On Web with `llama-web-bridge-assets` `v0.1.103+`, `stateIdentity()`
+reads the loaded Wasm core build (including its memory width and threading
+mode), session version, context size and context digest. The Web digest covers
+the K/V cache types, requested flash attention, sequence count, unified KV,
+full-size SWA and the RoPE frequency base and scale. A Web identity compares
+only with another Web identity. WASMFS state files are still lost on page
+reload.
+
+Store the identity with the file and your own digest of the model file, its
+adapters and projector. Compare both before loading:
 
 ```dart
 final identity = await engine.stateIdentity();
@@ -499,9 +508,11 @@ if (!saved.matches(await engine.stateIdentity())) {
 A matching identity does not guarantee the load: flash attention `auto`
 resolves per device, and llama.cpp then rejects a different V layout with
 `LlamaStateException`, which you handle by evaluating the prompt again. Nor do
-resumed scores equal a fresh evaluation exactly (see the caveats above). Web, LiteRT-LM,
-custom backends without `BackendStateIdentity`, and native runtimes older than
-`v0.7.0-3` or built outside git throw `LlamaUnsupportedException`.
+resumed scores equal a fresh evaluation exactly (see the caveats above).
+LiteRT-LM, custom backends without `BackendStateIdentity`, native runtimes older
+than `v0.7.0-3`, and Web bridge assets without the state identity API throw
+`LlamaUnsupportedException`. A runtime that reports no build identity also
+throws it.
 
 ## LiteRT-LM interrupted cleanup
 

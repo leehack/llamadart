@@ -130,6 +130,10 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   /// Loads KV-cache/session state from a bridge WASMFS path.
   external JSPromise<JSAny?>? stateLoadFile(String path, int tokenCapacity);
 
+  /// Reads the loaded context's state identity from the core (assets
+  /// `v0.1.103+`); resolves `null` for a core without the export.
+  external JSPromise<JSAny?>? getStateIdentity();
+
   /// Probes loaded-model embedding modalities (API version 1).
   external JSPromise<JSAny?>? getEmbeddingCapabilities();
 
@@ -383,6 +387,44 @@ extension type WebGpuThinkingBudgetOptions._(JSObject _) implements JSObject {
   /// when the loaded core reports `thinkingBudgetPauseGrammar`.
   @JS('pauseGrammar')
   external set pauseGrammar(bool value);
+}
+
+/// The state identity reported by `getStateIdentity` (`StateIdentityInfo`).
+@JS()
+@anonymous
+extension type WebGpuStateIdentityInfo._(JSObject _) implements JSObject {
+  /// The Wasm core's build identity, empty when not built from git checkouts.
+  external JSAny? get runtimeBuild;
+
+  /// `LLAMA_SESSION_VERSION` of the core.
+  external JSAny? get sessionFormatVersion;
+
+  /// The allocated context size, in tokens.
+  external JSAny? get contextSize;
+
+  /// The K cache type, as `ggml_type_name` spells it.
+  external JSAny? get typeK;
+
+  /// The V cache type, as `ggml_type_name` spells it.
+  external JSAny? get typeV;
+
+  /// The requested flash-attention mode: `auto`, `disabled` or `enabled`.
+  external JSAny? get flashAttn;
+
+  /// The sequence count.
+  external JSAny? get nSeqMax;
+
+  /// Whether the KV cache is unified.
+  external JSAny? get kvUnified;
+
+  /// Whether the SWA cache is full size.
+  external JSAny? get swaFull;
+
+  /// The RoPE frequency base written into the context params.
+  external JSAny? get ropeFreqBase;
+
+  /// The RoPE frequency scale written into the context params.
+  external JSAny? get ropeFreqScale;
 }
 
 /// Completion options reported by `getCompletionCapabilities`.

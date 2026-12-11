@@ -36,18 +36,19 @@ bool? expectedStateCapability(
   return true;
 }
 
-/// Identity support is independent of persistence: Web can persist state while
-/// lacking the native build identity required by this public API.
+/// Identity support is independent of persistence.
 bool? expectedStateIdentityCapability(
   ValidationProfile profile, {
   required bool web,
   required Map diagnostics,
 }) {
-  if (web) return false;
   if (profile.runtime == 'litert') {
     final name = diagnostics['backend_name'];
     return name is String && name.startsWith('LiteRT-LM ') ? false : null;
   }
+  // Web bridge assets v0.1.103+ report an identity. The harness has no Web
+  // identity oracle, so a browser receipt cannot qualify this case.
+  if (web) return null;
   return expectedStateCapability(profile, web: false, diagnostics: diagnostics);
 }
 

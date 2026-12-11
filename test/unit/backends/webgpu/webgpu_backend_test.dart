@@ -7043,6 +7043,222 @@ void main() {
       });
     });
 
+    group('state identity', () {
+      late List<JSAny? Function()> replies;
+      late int calls;
+
+      Matcher unsupported(Object message) => throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          message,
+        ),
+      );
+
+      setUp(() {
+        replies = [];
+        calls = 0;
+        bridge['getStateIdentity'] = (() {
+          final reply = calls < replies.length ? replies[calls] : replies.last;
+          calls += 1;
+          final value = reply();
+          return value.isA<JSPromise>()
+              ? value
+              : Future<JSAny?>.value(value).toJS;
+        }).toJS;
+      });
+
+      Future<LlamaEngine> loadEngine() async {
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('https://example.com/identity.gguf');
+        return engine;
+      }
+
+      test(
+        'reports the identity the core reports, read on every call',
+        () async {
+          replies = [
+            fakeWebGpuStateIdentity,
+            () => fakeWebGpuStateIdentity()
+              ..['contextSize'] = 512.toJS
+              ..['ropeFreqScale'] = 0.10000000149011612.toJS,
+          ];
+          final engine = await loadEngine();
+          final first = await engine.stateIdentity();
+          expect(
+            first.runtimeBuild,
+            startsWith('llama-web-bridge-build/1;owner='),
+          );
+          expect(first.sessionFormatVersion, 11);
+          expect(first.contextSize, 1024);
+          expect(
+            first.contextConfigDigest,
+            '41a054567968b744b93b11a67320ba1ea41dda2cc84a615710bd3a70e75ad2df',
+          );
+          final second = await engine.stateIdentity();
+          expect(second.contextSize, 512);
+          expect(
+            second.contextConfigDigest,
+            'c512a72b0db7fad8c092adba29367d47c9cec4d562aae260f8644fde91bedc52',
+          );
+          expect(first.matches(second), isFalse);
+          expect(calls, 2);
+        },
+      );
+
+      test('a bridge without getStateIdentity is unsupported', () async {
+        final engine = await loadEngine();
+        bridge.delete('getStateIdentity'.toJS);
+        await expectLater(
+          engine.stateIdentity(),
+          unsupported(
+            allOf(
+              contains('v0.1.103+'),
+              contains('no getStateIdentity method'),
+              contains('web_setup'),
+            ),
+          ),
+        );
+      });
+
+      for (final message in [
+        'e[u] is not a function',
+        'bridge[method] is not a function',
+        "e[u] is not a function. (In 'e[u](...m||[])', 'e[u]' is undefined)",
+      ]) {
+        test('an older worker bundle is unsupported: $message', () async {
+          replies = [() => _rejectPromise(_jsError(message))];
+          final engine = await loadEngine();
+          await expectLater(
+            engine.stateIdentity(),
+            unsupported(allOf(contains('v0.1.103+'), contains('worker'))),
+          );
+        });
+      }
+
+      test('a core without the export is unsupported', () async {
+        replies = [() => null];
+        final engine = await loadEngine();
+        await expectLater(
+          engine.stateIdentity(),
+          unsupported(allOf(contains('v0.1.103+'), contains('custom build'))),
+        );
+      });
+
+      test('an empty build identity is unsupported', () async {
+        replies = [() => fakeWebGpuStateIdentity()..['runtimeBuild'] = ''.toJS];
+        final engine = await loadEngine();
+        await expectLater(
+          engine.stateIdentity(),
+          unsupported(contains('empty build identity')),
+        );
+      });
+
+      test('a no-model rejection is a state error', () async {
+        replies = [
+          () => _rejectPromise(
+            _jsError('No model loaded. Call loadModelFromUrl first.'),
+          ),
+        ];
+        final engine = await loadEngine();
+        await expectLater(
+          engine.stateIdentity(),
+          throwsA(
+            isA<LlamaStateException>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'The Web runtime could not report the state identity.',
+                )
+                .having(
+                  (e) => e.details,
+                  'details',
+                  contains('No model loaded'),
+                ),
+          ),
+        );
+      });
+
+      test('a core abort maps to LlamaModelUnloadedException', () async {
+        replies = [
+          () => _rejectPromise(
+            _jsError('unloaded')
+              ..['code'] = 'MODEL_UNLOADED_AFTER_CORE_ABORT'.toJS,
+          ),
+        ];
+        final engine = await loadEngine();
+        await expectLater(
+          engine.stateIdentity(),
+          throwsA(isA<LlamaModelUnloadedException>()),
+        );
+      });
+
+      test('a malformed identity is a state error', () async {
+        final engine = await loadEngine();
+        for (final mutate in <void Function(JSObject)>[
+          (o) => o['contextSize'] = 0.toJS,
+          (o) => o['contextSize'] = 1.5.toJS,
+          (o) => o['contextSize'] = double.nan.toJS,
+          (o) => o['contextSize'] = double.infinity.toJS,
+          (o) => o['contextSize'] = 0x80000000.toJS,
+          (o) => o['sessionFormatVersion'] = '11'.toJS,
+          (o) => o.delete('typeK'.toJS),
+          (o) => o['typeV'] = 'f16;x=1'.toJS,
+          (o) => o['kvUnified'] = 1.toJS,
+          (o) => o.delete('ropeFreqBase'.toJS),
+          (o) => o['ropeFreqScale'] = double.infinity.toJS,
+          (o) => o['nSeqMax'] = 0.toJS,
+        ]) {
+          replies = [
+            () {
+              final identity = fakeWebGpuStateIdentity();
+              mutate(identity);
+              return identity;
+            },
+          ];
+          await expectLater(
+            engine.stateIdentity(),
+            throwsA(
+              isA<LlamaStateException>().having(
+                (e) => e.message,
+                'message',
+                'The Web runtime reported an invalid state identity.',
+              ),
+            ),
+          );
+        }
+        replies = [() => 'identity'.toJS];
+        await expectLater(
+          engine.stateIdentity(),
+          throwsA(isA<LlamaStateException>()),
+        );
+      });
+
+      test(
+        'rejects an unknown context handle and an inactive bridge',
+        () async {
+          replies = [fakeWebGpuStateIdentity];
+          await expectLater(
+            (backend as BackendStateIdentity).stateIdentity(1),
+            throwsA(isA<LlamaStateException>()),
+          );
+          await loadEngine();
+          await expectLater(
+            (backend as BackendStateIdentity).stateIdentity(2),
+            throwsA(
+              isA<LlamaStateException>().having(
+                (e) => e.message,
+                'message',
+                'Unknown context handle: 2',
+              ),
+            ),
+          );
+          expect(calls, 0);
+        },
+      );
+    });
+
     test('forwards state persistence calls to bridge', () async {
       expect(backend.supportsStatePersistence, isFalse);
       await backend.modelLoadFromUrl(
