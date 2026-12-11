@@ -7,6 +7,7 @@ import '../../hook/native_release_pins.dart';
 import '../isolate_shutdown_releases.dart';
 import 'bindings.dart';
 import 'context_threadpool_api.dart';
+import 'control_vector_api.dart';
 import 'image_token_budget_api.dart';
 import 'load_param_helpers.dart';
 import 'native_barrier_api.dart';
@@ -622,6 +623,28 @@ final class LlamaCppObjectCalls {
       api.attachThreadpool(context, ContextThreadpoolApi.poll),
     );
   }
+
+  /// The control-vector call, or `null` when the runtime lacks it or is older
+  /// than [ExitTeardownApi.minimumNativeRelease]: [upstream] has none.
+  late final ControlVectorApi? controlVectors = exit == null
+      ? null
+      : _controlVectorResolver != null
+      ? _controlVectorResolver()
+      : ControlVectorApi.tryResolve(isWindows: failures.isWindows);
+
+  final ControlVectorApi? Function()? _controlVectorResolver;
+
+  /// [controlVectors], or throws [LlamaUnsupportedException] naming the
+  /// functions and the required native release.
+  ControlVectorApi requireControlVectors() =>
+      controlVectors ??
+      (throw LlamaUnsupportedException(
+        'Control vectors need llama_dart_control_vector_api_version (>= '
+        '${ControlVectorApi.minimumVersion}) and '
+        'llama_dart_set_control_vectors, which llamadart-native exports from '
+        '${ControlVectorApi.minimumNativeRelease}; the loaded native runtime '
+        'does not satisfy both.',
+      ));
 
   /// [modelFd], or throws [LlamaUnsupportedException] naming the platform or
   /// runtime condition and the required native release.
@@ -1243,6 +1266,7 @@ final class LlamaCppObjectCalls {
     ModelFdApi? Function()? modelFdResolver,
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     ImageTokenBudgetApi? Function()? imageTokenBudgetResolver,
+    ControlVectorApi? Function()? controlVectorResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
     bool Function(Pointer<llama_context>)? contextCanShift,
@@ -1252,6 +1276,7 @@ final class LlamaCppObjectCalls {
        _modelFdResolver = modelFdResolver,
        _contextThreadpoolResolver = contextThreadpoolResolver,
        _imageTokenBudgetResolver = imageTokenBudgetResolver,
+       _controlVectorResolver = controlVectorResolver,
        _modelInputWidth = modelInputWidth ?? llama_model_n_embd_inp,
        _contextSequenceCapacity = contextSequenceCapacity ?? llama_n_ctx_seq,
        _contextCanShift = contextCanShift ?? _probeContextCanShift,
@@ -1277,6 +1302,7 @@ final class LlamaCppObjectCalls {
     ModelFdApi? Function()? modelFdResolver,
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     ImageTokenBudgetApi? Function()? imageTokenBudgetResolver,
+    ControlVectorApi? Function()? controlVectorResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
     bool Function(Pointer<llama_context>)? contextCanShift,
@@ -1292,6 +1318,7 @@ final class LlamaCppObjectCalls {
       modelFdResolver: modelFdResolver,
       contextThreadpoolResolver: contextThreadpoolResolver,
       imageTokenBudgetResolver: imageTokenBudgetResolver,
+      controlVectorResolver: controlVectorResolver,
       modelInputWidth: modelInputWidth,
       contextSequenceCapacity: contextSequenceCapacity,
       contextCanShift: contextCanShift,
@@ -1696,6 +1723,7 @@ final class LlamaCppObjectCalls {
     ModelFdApi? Function()? modelFdResolver,
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
     ImageTokenBudgetApi? Function()? imageTokenBudgetResolver,
+    ControlVectorApi? Function()? controlVectorResolver,
   }) {
     final exit = ExitTeardownApi.tryResolve(
       isWindows: isWindows,
@@ -1723,6 +1751,14 @@ final class LlamaCppObjectCalls {
           (symbol == null
               ? null
               : () => ContextThreadpoolApi.tryResolve(
+                  isWindows: isWindows,
+                  symbol: symbol,
+                )),
+      controlVectorResolver:
+          controlVectorResolver ??
+          (symbol == null
+              ? null
+              : () => ControlVectorApi.tryResolve(
                   isWindows: isWindows,
                   symbol: symbol,
                 )),
