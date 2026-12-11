@@ -21,6 +21,30 @@ const List<String> fakeSpeculativeStrategies = <String>[
   'ngram-cache',
 ];
 
+/// State identity reported by the threaded wasm32 core in release 477673013
+/// for a default Stories15M load with a 1024-token context.
+JSObject fakeWebGpuStateIdentity() =>
+    <String, Object>{
+          'runtimeBuild':
+              'llama-web-bridge-build/1;'
+              'owner=ee74f475bb4ed97c1d465686caa1211650f24136;'
+              'llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;'
+              'ggml=6ae59e0a8438b1aee132e1452ed885e7f4d8ca3b;'
+              'patches=283f49b3781c1cea;config=Release;compiler=emcc-6.0.8;'
+              'target=wasm32,threaded;backends=cpu,webgpu;options=b48b76ae34e7a373',
+          'sessionFormatVersion': 11,
+          'contextSize': 1024,
+          'typeK': 'f16',
+          'typeV': 'f16',
+          'flashAttn': 'auto',
+          'nSeqMax': 1,
+          'kvUnified': false,
+          'swaFull': true,
+          'ropeFreqBase': 0,
+          'ropeFreqScale': 0,
+        }.jsify()
+        as JSObject;
+
 /// A fake llama-web-bridge instance with the optional completion options
 /// probe, the runtime LoRA API and the draft model API.
 ///

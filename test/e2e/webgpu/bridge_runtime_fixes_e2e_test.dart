@@ -7,6 +7,9 @@
 /// - a missing state file throws `LlamaStateException` and leaves the runtime
 ///   usable instead of aborting it
 ///   ([#116](https://github.com/leehack/llama-web-bridge/issues/116));
+/// - state identity describes the loaded context in `v0.1.103+` assets and
+///   changes with the RoPE configuration
+///   ([#389](https://github.com/leehack/llama-web-bridge/issues/389));
 /// - a truncated state snapshot rejects and leaves the runtime usable instead
 ///   of aborting it
 ///   ([#169](https://github.com/leehack/llama-web-bridge/issues/169));
@@ -77,9 +80,10 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/backends/webgpu/interop.dart';
 import 'package:llamadart/backend.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/web/web_backend.dart';
+import 'package:llamadart/src/backends/webgpu/interop.dart';
 import 'package:llamadart/src/backends/webgpu/webgpu_backend.dart';
 import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
 import 'package:test/test.dart';
@@ -135,27 +139,23 @@ void main() {
         );
       }
 
+      WebGpuLlamaBackend createWebGpu() => WebGpuLlamaBackend(
+        bridgeFactory: ([_]) =>
+            bridge = bridgeConstructor.callAsConstructor<LlamaWebGpuBridge>(
+              JSObject()
+                ..['disableWorker'] = (!worker).toJS
+                ..['workerUrl'] = asset(
+                  'llama_webgpu_bridge_worker.js',
+                ).toString().toJS
+                ..['coreModuleUrl'] = asset(
+                  'llama_webgpu_core.js',
+                ).toString().toJS
+                ..['wasmUrl'] = asset('llama_webgpu_core.wasm').toString().toJS,
+            ),
+      );
+
       setUp(() {
-        // The backend disposes its bridge when it unloads a model and asks
-        // for a new one on the next load, as in production.
-        engine = LlamaEngine(
-          WebGpuLlamaBackend(
-            bridgeFactory: ([_]) =>
-                bridge = bridgeConstructor.callAsConstructor<LlamaWebGpuBridge>(
-                  JSObject()
-                    ..['disableWorker'] = (!worker).toJS
-                    ..['workerUrl'] = asset(
-                      'llama_webgpu_bridge_worker.js',
-                    ).toString().toJS
-                    ..['coreModuleUrl'] = asset(
-                      'llama_webgpu_core.js',
-                    ).toString().toJS
-                    ..['wasmUrl'] = asset(
-                      'llama_webgpu_core.wasm',
-                    ).toString().toJS,
-                ),
-          ),
-        );
+        engine = LlamaEngine(createWebGpu());
         addTearDown(engine.dispose);
       });
 
@@ -230,6 +230,52 @@ void main() {
           baseline,
         );
         expectRuntime('state round trip');
+      });
+
+      test('reports state identity across reloads and a RoPE change', () async {
+        final routed = LlamaEngine(WebAutoBackend(webGpuFactory: createWebGpu));
+        addTearDown(routed.dispose);
+        final model = _relativeToDocument(fixture('model'));
+        final params = modelParams().copyWith(
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
+        );
+        await routed.loadModelFromUrl(model, modelParams: params);
+        expectRuntime('state identity load');
+        final identity = await routed.stateIdentity();
+        expect(
+          identity.runtimeBuild,
+          allOf(
+            startsWith('llama-web-bridge-build/1;owner='),
+            contains('backends=cpu,webgpu'),
+          ),
+        );
+        expect(identity.sessionFormatVersion, greaterThan(0));
+        expect(identity.contextSize, 2048);
+        expect(
+          identity.contextConfigDigest,
+          matches(RegExp(r'^[0-9a-f]{64}$')),
+        );
+
+        await routed.unloadModel();
+        await routed.loadModelFromUrl(model, modelParams: params);
+        expectRuntime('state identity reload');
+        expect(identity.matches(await routed.stateIdentity()), isTrue);
+
+        await routed.unloadModel();
+        await routed.loadModelFromUrl(
+          model,
+          modelParams: params.copyWith(ropeFrequencyScale: 0.5),
+        );
+        expectRuntime('state identity RoPE reload');
+        final scaled = await routed.stateIdentity();
+        expect(scaled.runtimeBuild, identity.runtimeBuild);
+        expect(scaled.contextSize, identity.contextSize);
+        expect(scaled.contextConfigDigest, isNot(identity.contextConfigDigest));
+        print(
+          '[bridge-fixes] $runtime state identity: $identity, RoPE digest: '
+          '${scaled.contextConfigDigest}',
+        );
       });
 
       test(

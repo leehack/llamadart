@@ -3894,12 +3894,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// example when flash attention `auto` resolves differently on another
   /// device; handle [LlamaStateException] by evaluating the prompt again.
   ///
-  /// Supported on native llama.cpp from `llamadart-native` `v0.7.0-3`, which
-  /// reports its build identity. Throws [LlamaUnsupportedException] when the
-  /// active backend has no state persistence (LiteRT-LM, or WebGPU bridges
-  /// older than `v0.1.15`), cannot report a build identity (WebGPU, custom
-  /// backends without [BackendStateIdentity]), or when the loaded native
-  /// runtime is older than `v0.7.0-3` or reports an empty build identity.
+  /// Supported by native llama.cpp with `llamadart-native` `v0.7.0-3` or newer
+  /// and by the WebGPU bridge with `llama-web-bridge-assets` `v0.1.103+`. A Web
+  /// identity identifies the Wasm core and compares with other Web identities.
+  /// Throws [LlamaUnsupportedException] for LiteRT-LM,
+  /// custom backends without [BackendStateIdentity], and older or custom
+  /// runtimes that lack state persistence or a build identity.
   Future<LlamaStateIdentity> stateIdentity() async {
     _ensureReady();
     await _resolveStatePersistence();
@@ -3918,9 +3918,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
   static const String _stateIdentityUnsupportedMessage =
       'State identity is not supported by the active backend: it needs a '
-      'runtime that reports its own build, which only native llama.cpp with '
-      'llamadart-native v0.7.0-3 or newer does. WebGPU bridges and custom '
-      'backends without BackendStateIdentity do not.';
+      'runtime that reports its own build. Use native llama.cpp with '
+      'llamadart-native v0.7.0-3 or newer, the WebGPU bridge with '
+      'llama-web-bridge-assets v0.1.103+, or a custom backend '
+      'that implements BackendStateIdentity.';
 
   Future<BackendStatePersistence> _resolveStatePersistence() async {
     final candidate = backend;

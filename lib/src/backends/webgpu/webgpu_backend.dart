@@ -23,6 +23,7 @@ import '../../core/models/inference/gpu_layer_count.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/next_token_scores.dart';
+import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import '../../core/models/model_load_options.dart';
 import '../../core/template/media_placeholders.dart';
@@ -36,8 +37,9 @@ import 'webgpu_decision.dart';
 import 'webgpu_errors.dart';
 import 'webgpu_load_retry_policy.dart';
 import 'webgpu_lora.dart';
-import 'webgpu_url.dart';
 import 'webgpu_speculative.dart';
+import 'webgpu_state_identity.dart';
+import 'webgpu_url.dart';
 
 @JS('Object.keys')
 external JSArray _objectKeys(JSObject obj);
@@ -98,6 +100,7 @@ class WebGpuLlamaBackend
         BackendNextTokenScoringSupport,
         BackendStatePersistence,
         BackendStatePersistenceSupport,
+        BackendStateIdentity,
         BackendLazyGrammarSupport {
   static const Duration _bridgeReadyTimeout = Duration(seconds: 12);
 
@@ -4188,6 +4191,127 @@ class WebGpuLlamaBackend
       }
       throw _stateError('load', error, path);
     }
+  }
+
+  static const String _stateIdentityRequirement =
+      'Web state identity requires llama-web-bridge-assets v0.1.103+, whose '
+      'core reports its build identity.';
+
+  @override
+  Future<LlamaStateIdentity> stateIdentity(int contextHandle) async {
+    final bridge = _requireBridge();
+    if (contextHandle != 1) {
+      throw LlamaStateException('Unknown context handle: $contextHandle');
+    }
+    if (!_hasBridgeFunction(bridge, 'getStateIdentity')) {
+      throw LlamaUnsupportedException(
+        '$_stateIdentityRequirement The loaded bridge has no '
+        'getStateIdentity method. Run dart run llamadart:web_setup.',
+      );
+    }
+    final JSAny? raw;
+    try {
+      raw = await _toFuture(bridge.getStateIdentity());
+    } catch (error) {
+      // An older worker bundle behind a current facade rejects the call by
+      // name; the minified text names no method.
+      if (_errorText(error).toLowerCase().contains('is not a function')) {
+        throw LlamaUnsupportedException(
+          '$_stateIdentityRequirement The loaded bridge worker is older. '
+          'Run dart run llamadart:web_setup.',
+        );
+      }
+      throw webGpuModelUnloadedError(error) ??
+          LlamaStateException(
+            'The Web runtime could not report the state identity.',
+            webGpuBridgeErrorText(error),
+          );
+    }
+    if (raw == null) {
+      throw LlamaUnsupportedException(
+        '$_stateIdentityRequirement The loaded core does not report a state '
+        'identity. It may be older or a custom build.',
+      );
+    }
+    final ({
+      String runtimeBuild,
+      int sessionFormatVersion,
+      int contextSize,
+      String digest,
+    })
+    identity;
+    try {
+      identity = _parseStateIdentity(raw);
+    } on FormatException catch (error) {
+      throw LlamaStateException(
+        'The Web runtime reported an invalid state identity.',
+        error.message,
+      );
+    }
+    if (identity.runtimeBuild.trim().isEmpty) {
+      throw LlamaUnsupportedException(
+        '$_stateIdentityRequirement The loaded core reports an empty build '
+        'identity. Use a core built from git checkouts of llama-web-bridge '
+        'and llama.cpp.',
+      );
+    }
+    return LlamaStateIdentity(
+      runtimeBuild: identity.runtimeBuild,
+      sessionFormatVersion: identity.sessionFormatVersion,
+      contextSize: identity.contextSize,
+      contextConfigDigest: identity.digest,
+    );
+  }
+
+  static ({
+    String runtimeBuild,
+    int sessionFormatVersion,
+    int contextSize,
+    String digest,
+  })
+  _parseStateIdentity(JSAny raw) {
+    if (!raw.isA<JSObject>()) {
+      throw const FormatException('The state identity is not an object.');
+    }
+    final info = raw as WebGpuStateIdentityInfo;
+    String string(String name, JSAny? value) => value.isA<JSString>()
+        ? (value as JSString).toDart
+        : throw FormatException('$name is not a string.');
+    bool boolean(String name, JSAny? value) => value.isA<JSBoolean>()
+        ? (value as JSBoolean).toDart
+        : throw FormatException('$name is not a boolean.');
+    double number(String name, JSAny? value) => value.isA<JSNumber>()
+        ? (value as JSNumber).toDartDouble
+        : throw FormatException('$name is not a number.');
+    int positiveInt(String name, JSAny? value) {
+      final parsed = number(name, value);
+      if (!parsed.isFinite ||
+          parsed < 1 ||
+          parsed > _maxInt32 ||
+          parsed != parsed.truncateToDouble()) {
+        throw FormatException('$name is not a positive integer.');
+      }
+      return parsed.toInt();
+    }
+
+    return (
+      runtimeBuild: string('runtimeBuild', info.runtimeBuild),
+      sessionFormatVersion: positiveInt(
+        'sessionFormatVersion',
+        info.sessionFormatVersion,
+      ),
+      contextSize: positiveInt('contextSize', info.contextSize),
+      digest: webStateContextConfigDigest(
+        typeK: string('typeK', info.typeK),
+        typeV: string('typeV', info.typeV),
+        flashAttn: string('flashAttn', info.flashAttn),
+        nSeqMax: positiveInt('nSeqMax', info.nSeqMax),
+        kvUnified: boolean('kvUnified', info.kvUnified),
+        swaFull: boolean('swaFull', info.swaFull),
+        ropeFreqBase: number('ropeFreqBase', info.ropeFreqBase),
+        ropeFreqScale: number('ropeFreqScale', info.ropeFreqScale),
+      ),
+    );
   }
 
   static LlamaStateException _stateError(

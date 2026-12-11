@@ -524,7 +524,7 @@ void main() {
       }
     },
   );
-  test('identity unsupported oracle is independent of Web persistence', () {
+  test('Web has no identity oracle', () {
     final selected = profile();
     final evidence = <String, dynamic>{
       'web': true,
@@ -541,7 +541,7 @@ void main() {
         web: true,
         diagnostics: evidence['diagnostics'] as Map,
       ),
-      true,
+      false,
     );
     evidence['identity_rejection'] = 'accepted';
     evidence['matches'] = true;

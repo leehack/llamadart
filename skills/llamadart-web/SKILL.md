@@ -218,6 +218,8 @@ Future<void> printBrowserSetupReport() async {
   auto tool parsing without a lazy grammar. State files live in
   the bridge's WASMFS and are lost on reload; loading a
   missing one throws `LlamaStateException` and the runtime stays usable.
+  `stateIdentity()` requires bridge assets `v0.1.103+` and identifies the active
+  Wasm core and context. Compare it only with another Web identity.
   `getPerformanceContext()` returns null.
 - LiteRT-LM on the web: preload `@litert-lm/core` and set
   `window.LiteRtLmEngine = module.Engine` and

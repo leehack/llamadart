@@ -471,7 +471,9 @@ The feature-by-runtime table is in the
 - State files live in the bridge's WASMFS virtual filesystem and do not
   survive a page reload. Loading a missing state file throws
   `LlamaStateException` and the runtime stays usable; a truncated state
-  snapshot rejects too and the current context state is kept.
+  snapshot rejects too and the current context state is kept. With `v0.1.103+` assets,
+  `stateIdentity()` reports the loaded Wasm core build and context digest in
+  both direct and worker mode.
 - A character split across tokens, including at the start of a response,
   streams once complete instead of as a wrong character, and `detokenize`
   returns U+FFFD for invalid bytes or an incomplete tail instead of wrong
@@ -693,3 +695,4 @@ checks the probe.
 | `v0.1.99+` | Cancelling an opt-in WasmFS (fetch-backed) load stops its in-flight requests (`supportsRemoteFetchAbort`) | A warning is logged and the load ends when the transfer settles |
 | `v0.1.100+` | Full-VAE image decoding when both `supportsFullVaeDecode` and `capabilities.fullVaeDecode` are boolean `true` | Full-VAE checkpoints throw `LlamaUnsupportedException` |
 | `v0.1.101+` | Core preflight reports WasmFS cancellation support, so a cancelled load can warn about an older core | The bridge probe can report support even with an older core |
+| `v0.1.103+` | `stateIdentity()` queries the active Wasm core in direct and worker mode | `LlamaUnsupportedException` when the bridge, worker or core cannot report an identity |
