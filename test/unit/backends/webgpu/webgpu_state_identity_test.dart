@@ -49,7 +49,7 @@ void main() {
         ropeFreqBase: 10000,
         ropeFreqScale: 0.10000000149011612,
       ),
-      matches(RegExp(r'^[0-9a-f]{64}$')),
+      '6aefd1d81061d161378d7b9ee61e2609cc4da2d923ce5f3520f4a77ea2543142',
     );
   });
 

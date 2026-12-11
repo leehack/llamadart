@@ -170,11 +170,13 @@ Future<List<Map<String, dynamic>>> runState({
   bool spi = true,
   ValidationProfile? selected,
   bool supported = true,
+  bool web = false,
 }) async {
   MemoryWorkspace? current;
   final state = StateEngine(() => current!)
     ..fault = fault
-    ..supported = supported;
+    ..supported = supported
+    ..isWeb = web;
   if ((selected ?? profile()).runtime == 'litert') {
     state.diagnosticsValue = {'backend_name': 'LiteRT-LM CPU'};
   }
@@ -684,19 +686,22 @@ void main() {
       final litert = profile('chat-litert-cpu').toJson()
         ..['selection'] = 'focused'
         ..['focus_features'] = ['state_persistence'];
-      final excluded = await runState(
-        selected: ValidationProfile.fromJson(litert),
-        supported: false,
-      );
+      final selected = ValidationProfile.fromJson(litert);
+      final excluded = await runState(selected: selected, supported: false);
       expect(caseRecord(excluded, 'P01.capability')['status'], 'PASS');
-      final falseClaim = await runState(
-        selected: ValidationProfile.fromJson(litert),
-        supported: true,
-      );
+      final falseClaim = await runState(selected: selected, supported: true);
       expect(caseRecord(falseClaim, 'P01.capability')['status'], 'FAIL');
       expect(excluded.any((e) => e['case_id'] == 'P02.roundtrip'), false);
       expect(caseRecord(excluded, 'P05.identity')['status'], 'PASS');
       expect(caseRecord(falseClaim, 'P05.identity')['status'], 'FAIL');
+      final webExcluded = await runState(
+        selected: selected,
+        supported: false,
+        web: true,
+      );
+      final webIdentity = caseRecord(webExcluded, 'P05.identity');
+      expect(webIdentity['status'], 'PASS');
+      expect(webIdentity['identity_rejection'], 'LlamaUnsupportedException');
     },
   );
   test(

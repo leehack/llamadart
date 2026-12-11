@@ -42,13 +42,13 @@ bool? expectedStateIdentityCapability(
   required bool web,
   required Map diagnostics,
 }) {
-  // Web bridge assets v0.1.103+ report an identity. The harness has no Web
-  // identity oracle, so a browser receipt cannot qualify this case.
-  if (web) return null;
   if (profile.runtime == 'litert') {
     final name = diagnostics['backend_name'];
     return name is String && name.startsWith('LiteRT-LM ') ? false : null;
   }
+  // Web bridge assets v0.1.103+ report an identity. The harness has no Web
+  // identity oracle, so a browser receipt cannot qualify this case.
+  if (web) return null;
   return expectedStateCapability(profile, web: false, diagnostics: diagnostics);
 }
 

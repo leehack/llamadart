@@ -7112,7 +7112,13 @@ void main() {
         bridge.delete('getStateIdentity'.toJS);
         await expectLater(
           engine.stateIdentity(),
-          unsupported(allOf(contains('v0.1.103+'), contains('web_setup'))),
+          unsupported(
+            allOf(
+              contains('v0.1.103+'),
+              contains('no getStateIdentity method'),
+              contains('web_setup'),
+            ),
+          ),
         );
       });
 
