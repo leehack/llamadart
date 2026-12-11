@@ -263,6 +263,24 @@ final _plainTokens = <String>['<unk>', '<s>', '</s>', '▁', 'a', 'b'];
 (List<int>, List<double>) _ones(List<int> shape) =>
     (shape, List<double>.filled(shape.reduce((a, b) => a * b), 1));
 
+/// Writes projector metadata for the native image-token budget probe.
+File writeSyntheticProjectorGguf(String path, String projectorType) {
+  final metadata = _GgufBytes()
+    ..raw('GGUF'.codeUnits)
+    ..uint32(3)
+    ..uint64(0)
+    ..uint64(2)
+    ..string('clip.projector_type');
+  _GgufValue.string(projectorType).write(metadata);
+  metadata.string('clip.vision.patch_size');
+  _GgufValue.uint32(14).write(metadata);
+  final header = metadata.bytes;
+  return File(path)..writeAsBytesSync([
+    ...header,
+    ...Uint8List(_align(header.length) - header.length),
+  ]);
+}
+
 File _writeGguf(
   String path, {
   required String arch,

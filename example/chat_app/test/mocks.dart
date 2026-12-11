@@ -297,6 +297,8 @@ class MockLlamaEngine extends LlamaEngine {
     ModelLoadOptions? download,
     ModelLoadOptions? options,
     ModelDownloadProgressCallback? onProgress,
+    int? imageMinTokens,
+    int? imageMaxTokens,
   }) async {
     loadMultimodalProjectorCalls += 1;
     lastLoadedMmprojPath = source.path ?? source.resolvedUri.toString();
@@ -304,6 +306,8 @@ class MockLlamaEngine extends LlamaEngine {
       source,
       download: download,
       onProgress: onProgress,
+      imageMinTokens: imageMinTokens,
+      imageMaxTokens: imageMaxTokens,
     );
     mmprojLoaded = true;
   }

@@ -47,6 +47,7 @@ import 'context_shift.dart';
 import 'context_threadpool_api.dart';
 import 'decision_head.dart';
 import 'exit_teardown_api.dart';
+import 'image_token_budget_api.dart';
 import 'ggml_graph_api.dart';
 import 'gpu_device_placement.dart';
 import 'gpu_memory_fit.dart';
@@ -11213,7 +11214,13 @@ class LlamaCppService {
   }
 
   /// Creates a multimodal context (projector) for the model.
-  int createMultimodalContext(int modelHandle, String mmProjPath) {
+  int createMultimodalContext(
+    int modelHandle,
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) {
+    validateProjectorImageTokenBudget(imageMinTokens, imageMaxTokens);
     final model = _models[modelHandle];
     if (model == null) {
       throw Exception("Invalid model handle");
@@ -11227,11 +11234,20 @@ class LlamaCppService {
     final mmProjPathPtr = mmProjPath.toNativeUtf8();
     Pointer<mtmd_context> mmCtx = nullptr;
     try {
-      mmCtx = _mtmdInitFromFile(
-        mmProjPathPtr.cast(),
-        model.pointer,
-        _mtmdContextParamsFor(modelHandle),
-      );
+      final hasBudget = imageMinTokens != null || imageMaxTokens != null;
+      if (hasBudget) {
+        _checkProjectorImageTokenBudget(
+          mmProjPathPtr.cast(),
+          imageMinTokens,
+          imageMaxTokens,
+        );
+      }
+      final ctxParams = _mtmdContextParamsFor(modelHandle);
+      if (hasBudget) {
+        ctxParams.image_min_tokens = imageMinTokens ?? -1;
+        ctxParams.image_max_tokens = imageMaxTokens ?? -1;
+      }
+      mmCtx = _mtmdInitFromFile(mmProjPathPtr.cast(), model.pointer, ctxParams);
     } finally {
       malloc.free(mmProjPathPtr);
     }
@@ -11251,6 +11267,42 @@ class LlamaCppService {
     _mtmdProjectorPaths[handle] = mmProjPath;
     _mtmdProjectorTypes.remove(handle);
     return handle;
+  }
+
+  void _checkProjectorImageTokenBudget(
+    Pointer<Char> path,
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  ) {
+    final api = _calls.requireImageTokenBudget();
+    final status = ImageTokenBudgetStatus.fromValue(
+      api.supports(path, imageMinTokens ?? 0, imageMaxTokens ?? 0),
+    );
+    switch (status) {
+      case ImageTokenBudgetStatus.supported:
+        return;
+      case ImageTokenBudgetStatus.unsupported:
+        throw LlamaUnsupportedException(
+          'This GGUF projector does not apply the requested image-token '
+          'budget (imageMinTokens=$imageMinTokens, '
+          'imageMaxTokens=$imageMaxTokens) with the loaded llama.cpp runtime.',
+        );
+      case ImageTokenBudgetStatus.outOfRange:
+        throw LlamaArgumentException(
+          'This projector rejects the image-token budget '
+          '(imageMinTokens=$imageMinTokens, imageMaxTokens=$imageMaxTokens). '
+          'An omitted bound keeps the projector default. A maximum below '
+          'the default minimum requires an explicit imageMinTokens. Some '
+          'projectors require imageMaxTokens when setting imageMinTokens. '
+          'Gemma 4 accepts at most 1120 image tokens for the maximum.',
+        );
+      case ImageTokenBudgetStatus.error:
+        throw LlamaModelException(
+          'The native runtime could not check the projector GGUF '
+          'image-token budget.',
+          _calls.failures.barrier?.caughtException(),
+        );
+    }
   }
 
   mtmd_context_params _mtmdContextParamsFor(int modelHandle) {

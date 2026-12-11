@@ -1013,6 +1013,8 @@ void runLlamaWorkerForTesting(
             final handle = service.createMultimodalContext(
               message.modelHandle,
               message.mmProjPath,
+              imageMinTokens: message.imageMinTokens,
+              imageMaxTokens: message.imageMaxTokens,
             );
             message.sendPort.send(HandleResponse(handle));
 

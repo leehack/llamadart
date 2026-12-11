@@ -76,6 +76,55 @@ the projector with the model.
 `unloadMultimodalProjector()` releases only the projector and keeps the model
 loaded. Loading another projector replaces the active one.
 
+### Image-token budgets
+
+With native llama.cpp and llamadart-native `v1.1.1-4` or later, set
+`projectorImageMinTokens` and `projectorImageMaxTokens` on `LlamaModel`, or
+`imageMinTokens` and `imageMaxTokens` on `loadMultimodalProjectorSource`
+when replacing a loaded projector:
+
+```dart
+await engine.setModel(
+  LlamaModel(
+    ModelSource.path('/models/LFM2-VL-450M-Q4_0.gguf'),
+    projector: ModelSource.path('/models/mmproj-LFM2-VL-450M-Q8_0.gguf'),
+    projectorImageMinTokens: 64,
+    projectorImageMaxTokens: 128,
+  ),
+);
+```
+
+Each supplied bound must be in 1..2147483647, and the minimum must be no
+larger than the maximum. An omitted bound keeps the projector's default.
+These settings guide resizing. An encoded image chunk can contain more
+tokens, and context and batch limits still apply.
+For example, LFM2-VL-450M with its Q8_0 projector generated with bounds
+64–128 on a 512×512 image. Bounds 32–32 initialized the projector but failed
+to decode that image in a 1024-token context on both Dart and the pinned
+llama.cpp CLI.
+
+The runtime checks the actual GGUF metadata and bounds. Candidate vision
+projector types at this llama.cpp pin are `idefics3`, `lightonocr`, `lfm2`,
+`d1omni_v`, `pixtral`, `kimivl`, `kimik25`, `kimik31`, `deepseek4v`,
+`deepseek41v`, `gemma4v`, `gemma4uv`, `qwen2vl_merger`,
+`qwen2.5vl_merger`, `qwen2.5o`, `qwen3vl_merger`, `ling3vl`,
+`sensenova_u1`, `lfm3vl`, `minimax_m3`, `inkling2v`, `muse-glimmer`,
+`youtuvl`, `glm4v`, `glm5v`, `hunyuanvl`, and `hy_v4_flash`.
+Saved metadata can override either bound on some of these types.
+
+- `LlamaUnsupportedException` means the projector does not apply the
+  requested bounds, or the backend or runtime lacks the capability. Web,
+  LiteRT-LM, and custom backends without the capability refuse before
+  download. Older native runtimes refuse at projector creation, which
+  may follow download.
+- `LlamaArgumentException` means the supplied bounds are invalid or the
+  projector rejects them. If the maximum is below the default minimum,
+  also set a minimum. Some families, including `idefics3` and `lightonocr`,
+  require a maximum whenever you set a minimum. For Gemma 4 the maximum
+  is limited to 1120.
+- `LlamaModelException` means the runtime could not read, check, or load
+  the projector.
+
 ### Inkling 2
 
 For Inkling 2 still-image prompts, pair the text GGUF with the matching

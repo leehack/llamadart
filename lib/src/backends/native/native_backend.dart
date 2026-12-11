@@ -56,6 +56,7 @@ class NativeAutoBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendMultimodalImageTokenBudgetSupport,
         BackendDirectMediaInput,
         BackendToolResultMedia,
         BackendRuntimeDiagnostics,
@@ -759,6 +760,30 @@ class NativeAutoBackend
       modelHandle,
       mmProjPath,
     );
+  }
+
+  @override
+  Future<int?> multimodalContextCreateWithImageTokenBudget(
+    int modelHandle,
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  }) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendMultimodalImageTokenBudgetSupport) {
+      throw LlamaUnsupportedException(
+        'The active native runtime does not support GGUF projector '
+        'image-token budgets. They require native llama.cpp with '
+        'llamadart-native v1.1.1-4 or later.',
+      );
+    }
+    return (delegate as BackendMultimodalImageTokenBudgetSupport)
+        .multimodalContextCreateWithImageTokenBudget(
+          modelHandle,
+          mmProjPath,
+          imageMinTokens: imageMinTokens,
+          imageMaxTokens: imageMaxTokens,
+        );
   }
 
   @override

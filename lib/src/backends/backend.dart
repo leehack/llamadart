@@ -195,6 +195,56 @@ abstract class BackendMultimodalSupport {
   Future<bool> supportsAudio(int mmContextHandle);
 }
 
+/// Optional support for resize budgets on GGUF vision projectors.
+///
+/// Implement this alongside [BackendMultimodalSupport]. Projectors that do
+/// not apply the requested bounds must throw [LlamaUnsupportedException].
+abstract class BackendMultimodalImageTokenBudgetSupport {
+  /// Loads the projector and returns its handle.
+  ///
+  /// An omitted bound keeps the projector's default. Supplied bounds are in
+  /// 1..2147483647, and a supplied minimum must not exceed a supplied maximum.
+  /// Throws [LlamaArgumentException] for invalid bounds and
+  /// [LlamaModelException] when the projector cannot be read or loaded.
+  Future<int?> multimodalContextCreateWithImageTokenBudget(
+    int modelHandle,
+    String mmProjPath, {
+    int? imageMinTokens,
+    int? imageMaxTokens,
+  });
+}
+
+/// Checks bounds before passing them to a backend or narrowing them to int32.
+void validateProjectorImageTokenBudget(
+  int? min,
+  int? max, {
+  String minName = 'imageMinTokens',
+  String maxName = 'imageMaxTokens',
+}) {
+  const maxInt32 = 0x7fffffff;
+  if (min != null && (min < 1 || min > maxInt32)) {
+    throw LlamaArgumentException(
+      '$minName must be in 1..$maxInt32.',
+      name: minName,
+      invalidValue: min,
+    );
+  }
+  if (max != null && (max < 1 || max > maxInt32)) {
+    throw LlamaArgumentException(
+      '$maxName must be in 1..$maxInt32.',
+      name: maxName,
+      invalidValue: max,
+    );
+  }
+  if (min != null && max != null && min > max) {
+    throw LlamaArgumentException(
+      '$minName must not exceed $maxName.',
+      name: minName,
+      invalidValue: min,
+    );
+  }
+}
+
 /// Optional backend capability for exposing selectable backend options.
 abstract class BackendAvailability {
   /// Returns backend options available for user selection.

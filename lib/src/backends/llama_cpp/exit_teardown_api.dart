@@ -7,6 +7,7 @@ import '../../hook/native_release_pins.dart';
 import '../isolate_shutdown_releases.dart';
 import 'bindings.dart';
 import 'context_threadpool_api.dart';
+import 'image_token_budget_api.dart';
 import 'load_param_helpers.dart';
 import 'native_barrier_api.dart';
 import 'llama_cpp_raw_bindings.dart' as raw_bindings;
@@ -593,6 +594,19 @@ final class LlamaCppObjectCalls {
       : ContextThreadpoolApi.tryResolve(isWindows: failures.isWindows);
 
   final ContextThreadpoolApi? Function()? _contextThreadpoolResolver;
+
+  late final ImageTokenBudgetApi? _imageTokenBudget = exit == null
+      ? null
+      : _imageTokenBudgetResolver != null
+      ? _imageTokenBudgetResolver()
+      : ImageTokenBudgetApi.tryResolve(isWindows: failures.isWindows);
+
+  final ImageTokenBudgetApi? Function()? _imageTokenBudgetResolver;
+
+  /// Requires the guarded projector metadata probe with path-safe diagnostics.
+  ImageTokenBudgetApi requireImageTokenBudget() =>
+      _imageTokenBudget ??
+      (throw LlamaUnsupportedException(ImageTokenBudgetApi.unsupportedReason));
 
   /// Gives [context] persistent CPU threadpools sized from the thread counts
   /// it was created with, and returns what the runtime reported.
@@ -1228,6 +1242,7 @@ final class LlamaCppObjectCalls {
     LlamaCppMixedBatchApi? Function()? mixedBatchResolver,
     ModelFdApi? Function()? modelFdResolver,
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
+    ImageTokenBudgetApi? Function()? imageTokenBudgetResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
     bool Function(Pointer<llama_context>)? contextCanShift,
@@ -1236,6 +1251,7 @@ final class LlamaCppObjectCalls {
   }) : _mixedBatchResolver = mixedBatchResolver,
        _modelFdResolver = modelFdResolver,
        _contextThreadpoolResolver = contextThreadpoolResolver,
+       _imageTokenBudgetResolver = imageTokenBudgetResolver,
        _modelInputWidth = modelInputWidth ?? llama_model_n_embd_inp,
        _contextSequenceCapacity = contextSequenceCapacity ?? llama_n_ctx_seq,
        _contextCanShift = contextCanShift ?? _probeContextCanShift,
@@ -1260,6 +1276,7 @@ final class LlamaCppObjectCalls {
     LlamaCppMixedBatchApi? Function()? mixedBatchResolver,
     ModelFdApi? Function()? modelFdResolver,
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
+    ImageTokenBudgetApi? Function()? imageTokenBudgetResolver,
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
     bool Function(Pointer<llama_context>)? contextCanShift,
@@ -1274,6 +1291,7 @@ final class LlamaCppObjectCalls {
       mixedBatchResolver: mixedBatchResolver,
       modelFdResolver: modelFdResolver,
       contextThreadpoolResolver: contextThreadpoolResolver,
+      imageTokenBudgetResolver: imageTokenBudgetResolver,
       modelInputWidth: modelInputWidth,
       contextSequenceCapacity: contextSequenceCapacity,
       contextCanShift: contextCanShift,
@@ -1677,6 +1695,7 @@ final class LlamaCppObjectCalls {
     LlamaCppMixedBatchApi? Function()? mixedBatchResolver,
     ModelFdApi? Function()? modelFdResolver,
     ContextThreadpoolApi? Function()? contextThreadpoolResolver,
+    ImageTokenBudgetApi? Function()? imageTokenBudgetResolver,
   }) {
     final exit = ExitTeardownApi.tryResolve(
       isWindows: isWindows,
@@ -1704,6 +1723,14 @@ final class LlamaCppObjectCalls {
           (symbol == null
               ? null
               : () => ContextThreadpoolApi.tryResolve(
+                  isWindows: isWindows,
+                  symbol: symbol,
+                )),
+      imageTokenBudgetResolver:
+          imageTokenBudgetResolver ??
+          (symbol == null
+              ? null
+              : () => ImageTokenBudgetApi.tryResolve(
                   isWindows: isWindows,
                   symbol: symbol,
                 )),
