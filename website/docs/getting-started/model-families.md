@@ -92,6 +92,10 @@ Key format-specific behavior and exceptions:
   Muse Glimmer. Commentary is visible content, `to=self` carries reasoning,
   and tool calls use ATEM markup. Template and parser fixtures come from
   llama.cpp v1.1.1 (`1579b025`). Runtime qualification is pending.
+- **Olala:** Templates with `<|channel_start|>` and `<toolcalls>` support
+  reasoning, tool calls with IDs, and JSON-schema responses. The template and
+  parser are tested against llama.cpp v1.1.1 (`1579b025`) fixtures. Runtime
+  qualification is pending because model weights were unavailable.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).

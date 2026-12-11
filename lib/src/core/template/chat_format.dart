@@ -175,6 +175,9 @@ enum ChatFormat {
 
   /// Muse Spark recipient frames with commentary and ATEM tool calls.
   museSpark,
+
+  /// Olala channel frames.
+  olala,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

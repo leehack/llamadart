@@ -3752,6 +3752,36 @@ void main() {
         }
       });
 
+      test('Olala streams channel bodies and holds split calls', () async {
+        const end = '<|channel_end|>';
+        const answer = '<|channel_start|>final<|content|>Sunny.$end';
+        const call =
+            '<|channel_start|>tools<|content|><toolcalls>'
+            '<call id="call_0"><name>weather</name>'
+            '<arguments>{"city":"Paris"}</arguments></call></toolcalls>$end';
+        for (final (output, forcedOpen) in [
+          ('Plan.$end$answer', true),
+          ('Plan.$end$answer$call', true),
+          ('<|channel_start|>final<|content|>Draft.$end$answer', true),
+          (answer, false),
+          (
+            '<|channel_start|>final<|content|><toolcalls></toolcalls>$end',
+            false,
+          ),
+          ('<|channel_start|>analysis<|content|>Plan.$end$answer', false),
+        ]) {
+          for (final tools in [true, false]) {
+            await _expectStreamMatchesParse(
+              ChatFormat.olala,
+              output,
+              forcedOpen: forcedOpen,
+              tools: tools,
+              everySplit: true,
+            );
+          }
+        }
+      });
+
       test('without tools, text streams as each token arrives', () async {
         await _expectStreamedAfterEachToken(
           ChatFormat.deepseekR1,

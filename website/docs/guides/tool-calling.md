@@ -801,6 +801,14 @@ Use legacy `ToolParam` definitions with Muse Spark. `to=commentary` streams
 visible content before a tool call. Both `to=tool` and a named recipient can
 carry an ATEM call. Set `parallelToolCalls` to allow several call frames.
 
+### Olala
+
+Use legacy `ToolParam` definitions. Olala keeps call IDs and returns calls
+from the `tools` channel when every name is declared and its arguments
+match the declaration. A malformed tools channel stays in `content`.
+`<toolcalls>` quoted in the `final` channel also stays in `content`.
+Tool names containing `</name>` throw `LlamaUnsupportedException`.
+
 ### Apertus v1.5
 
 Apertus v1.5 uses arrays of single-key JSON objects, where the key is the tool

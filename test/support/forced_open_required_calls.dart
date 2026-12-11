@@ -28,6 +28,15 @@ const forcedOpenRequiredCalls =
             '"parameters": {"location": "Paris"}}]<|END_ACTION|>',
       ),
       (
+        template: 'OVHaiLLM-Olala-v1.0-mini.jinja',
+        format: ChatFormat.olala,
+        output:
+            'plan<|channel_end|><|channel_start|>tools<|content|><toolcalls>'
+            '<call id="call_0"><name>get_weather</name>'
+            '<arguments>{"location": "Paris"}</arguments></call></toolcalls>'
+            '<|channel_end|>',
+      ),
+      (
         template: 'openbmb-MiniCPM5-1B.jinja',
         format: ChatFormat.minicpm5,
         output:

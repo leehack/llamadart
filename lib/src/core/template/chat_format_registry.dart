@@ -41,6 +41,7 @@ import 'handlers/mistral_handler.dart';
 import 'handlers/muse_glimmer_handler.dart';
 import 'handlers/muse_spark_handler.dart';
 import 'handlers/nemotron_v2_handler.dart';
+import 'handlers/olala_handler.dart';
 import 'handlers/qwen3_coder_xml_handler.dart';
 import 'handlers/seed_oss_handler.dart';
 import 'handlers/solar_open_handler.dart';
@@ -271,6 +272,18 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
     traits: ChatFormatTraits(
       qualifiesJsonSchemaTools: false,
       mayEmbedToolEnvelopeAfterContent: true,
+    ),
+  ),
+  ChatFormatRegistration(
+    ChatFormat.olala,
+    OlalaHandler.new,
+    detect: (s) => _hasAll(s, const ['<|channel_start|>', '<toolcalls>']),
+    traits: ChatFormatTraits(
+      qualifiesJsonSchemaTools: false,
+      mayEmbedToolEnvelopeAfterContent: true,
+      handlerOwnsPartialToolContent: true,
+      retainsTextAroundToolCalls: true,
+      streamsWithoutToolsThroughParser: true,
     ),
   ),
   // Before Hermes: the namespaced envelope contains a literal <tool_call>.

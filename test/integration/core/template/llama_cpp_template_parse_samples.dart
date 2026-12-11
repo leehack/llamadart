@@ -78,6 +78,11 @@ const Map<ChatFormat, String> _sampleOutputsByFormat = <ChatFormat, String>{
       '</｜DSML｜parameter>\n'
       '</｜DSML｜invoke>\n'
       '</｜DSML｜function_calls>',
+  ChatFormat.olala:
+      '<|channel_end|><|channel_start|>tools<|content|><toolcalls>'
+      '<call id="call_0"><name>get_weather</name>'
+      '<arguments>{"location":"Seoul"}</arguments></call></toolcalls>'
+      '<|channel_end|>',
   ChatFormat.museSpark:
       ' to=commentary<|message|>Let me check.<|eom|>'
       '<|start|>assistant to=tool<|message|><atem:function_calls>\n'
