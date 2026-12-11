@@ -160,6 +160,31 @@ void main() {
     expect(backend.updates, isEmpty);
   });
 
+  test('rejects float32 strength overflow before resolving sources', () async {
+    final backend = _Backend();
+    final engine = await start(backend);
+
+    for (final strength in [1e39, -1e39]) {
+      await expectLater(
+        engine.setControlVectors([
+          ControlVectorConfig(_remote, strength: strength),
+        ]),
+        throwsA(
+          isA<LlamaArgumentException>()
+              .having((error) => error.name, 'name', 'vectors')
+              .having((error) => error.invalidValue, 'invalidValue', strength),
+        ),
+      );
+    }
+    expect(downloads.requested, isEmpty);
+    expect(backend.updates, isEmpty);
+
+    await engine.setControlVectors([
+      ControlVectorConfig(_remote, strength: 3.4e38),
+    ]);
+    expect(backend.updates.single.vectors, [('/cache/calm.gguf', 3.4e38)]);
+  });
+
   test('sends credentials to one host only', () async {
     final backend = _Backend();
     final engine = await start(backend);

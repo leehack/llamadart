@@ -188,6 +188,8 @@ Future<void> loadLiteRtLmWithAdapter(LlamaEngine engine) {
 - Each call replaces the whole set, so pass vectors to combine in one list;
   `clearControlVectors()` removes them. Layers are 1-based and inclusive, and
   llama.cpp steers 1 to `n - 1` of an `n`-layer model.
+- Strengths must remain finite when converted to float32. Overflow throws
+  `LlamaArgumentException` before file resolution.
 - An unload drops them; set them again after loading. A file that does not fit
   the model throws `LlamaModelException` and keeps the earlier set.
   `LlamaContextException` means the context is unusable: reload the model.

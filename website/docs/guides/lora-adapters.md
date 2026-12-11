@@ -223,7 +223,8 @@ await engine.clearControlVectors();
 - Once the call reaches the backend it is not cancellable and completes or
   fails as a whole. An unload started afterwards frees the context after it;
   disposing the backend fails an update that is still queued.
-- Errors: `LlamaArgumentException` for a non-finite strength or bad bounds;
+- Errors: `LlamaArgumentException` for a strength that is non-finite in
+  float32 or bad bounds;
   `LlamaModelException` for a file or range that does not fit the model, which
   leaves the earlier set active; `LlamaContextException` when the context is
   left unusable, so reload the model; `LlamaUnsupportedException` on WebGPU,

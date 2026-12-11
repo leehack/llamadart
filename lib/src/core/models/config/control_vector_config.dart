@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../exceptions.dart';
 import '../model_source.dart';
 
@@ -10,6 +12,7 @@ class ControlVectorConfig {
   final ModelSource source;
 
   /// The factor its directions are scaled by; negative reverses them.
+  /// Must remain finite when converted to float32.
   final double strength;
 }
 
@@ -27,10 +30,12 @@ void checkControlVectorArguments(
       invalidValue: layerStart ?? layerEnd,
     );
   }
+  final float32 = Float32List(1);
   for (final strength in strengths) {
-    if (!strength.isFinite) {
+    float32[0] = strength;
+    if (!float32[0].isFinite) {
       throw LlamaArgumentException(
-        'Control vector strength must be finite.',
+        'Control vector strength must be finite when converted to float32.',
         name: 'vectors',
         invalidValue: strength,
       );
