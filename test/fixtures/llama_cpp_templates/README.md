@@ -23,6 +23,11 @@ that `test/unit/core/template/handlers/firefunction_v2_handler_test.dart`,
 `test/integration/core/engine/xml_parallel_tool_calls_upstream_test.dart` read live
 here, so those tests run on a clean checkout with no network.
 
+`IFM-K2-Horizon.jinja` is copied verbatim from llama.cpp v1.1.1
+(`1579b025`). `k2_horizon_handler_test.dart` uses it for detection and rendering,
+and `k2_horizon_call_grammar_test.dart` and the compiled grammar suite use it
+for parser, streaming, and grammar checks.
+
 `OVHaiLLM-Olala-v1.0-mini.jinja` is copied verbatim from llama.cpp v1.1.1
 (`1579b025`) for Olala detection, rendering, and framing tests.
 

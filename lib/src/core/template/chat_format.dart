@@ -178,6 +178,9 @@ enum ChatFormat {
 
   /// Olala channel frames.
   olala,
+
+  /// K2 Horizon `<ifm|think>` reasoning and `<ifm|tool_calls>` sections.
+  k2Horizon,
 }
 
 /// Detects the [ChatFormat] by scanning a Jinja template source string

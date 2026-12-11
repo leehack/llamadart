@@ -409,8 +409,9 @@ whitespace, so the stream keeps it.
 Streams built from partial parses hold back trailing whitespace until more
 text arrives. They are used for Gemma 4 output, and, when tool calls are
 parsed, for PEG output, Kimi K3, MiniMax M1 and M3, DeepSeek V3.2 and V4,
-Muse Glimmer, GLM 4.5, Laguna and Ling 3.0 output, and output of other formats not
-listed above that starts with a forced-open thought or a tool call. A partial
+Muse Glimmer, GLM 4.5, Laguna, K2 Horizon and Ling 3.0 output, and output of
+other formats not listed above that starts with a forced-open thought or a tool
+call. A partial
 parse taken before `</think>` arrives can stream leading whitespace of a
 forced-open thought that the final parse trims.
 
@@ -454,6 +455,27 @@ or both. llama.cpp scans for the tools header in auto mode. Olala's
 whole-reply grammar keeps that header as text when it appears inside
 reasoning or an answer. `ToolChoice.required` requires at least one call.
 `responseFormat` constrains the JSON inside the `final` channel.
+
+### K2 Horizon
+
+Templates with `<|ifm|im_start|>` and `<ifm|tool_calls>` match K2 Horizon
+before Ling 3.0, as in llama.cpp. The reply continues the prompt-opened
+thought. The parser ends it at any of `</ifm|think>`,
+`</ifm|think_fast>`, `</ifm|think_faster>`, or `<ifm|tool_calls>`.
+With thinking disabled, llamadart closes the prompt's thought using
+`<ifm|think></ifm|think>`. The upstream fixture leaves the thought open.
+
+`ToolChoice.auto` starts the lazy grammar at `<ifm|tool_calls>`.
+`ToolChoice.required` applies the grammar from the first token and requires
+a thought closer when the prompt opened a thought. The parser also accepts
+a section that directly ends a thought. A response schema constrains bare
+JSON after the thought.
+
+The parser returns calls only when the entire section is valid for the
+declared tools. An invalid section, a section without declared tools,
+and text after a valid section stay in `content`. The grammar limits
+generation to one call unless `parallelToolCalls` is enabled. The parser
+accepts complete sections with multiple calls.
 
 ### GigaChat V3
 

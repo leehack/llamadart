@@ -28,6 +28,16 @@ const forcedOpenRequiredCalls =
             '"parameters": {"location": "Paris"}}]<|END_ACTION|>',
       ),
       (
+        template: 'IFM-K2-Horizon.jinja',
+        format: ChatFormat.k2Horizon,
+        output:
+            'plan</ifm|think><ifm|tool_calls>\n'
+            '<ifm|tool_call>get_weather\n'
+            '<ifm|arg_key>location</ifm|arg_key>\n'
+            '<ifm|arg_value>Paris</ifm|arg_value>\n'
+            '</ifm|tool_call>\n</ifm|tool_calls>',
+      ),
+      (
         template: 'OVHaiLLM-Olala-v1.0-mini.jinja',
         format: ChatFormat.olala,
         output:

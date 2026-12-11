@@ -644,6 +644,191 @@ void main() {
     }
   });
 
+  test(
+    'compiled K2 Horizon grammars respect call formats and thought boundaries',
+    () {
+      final template = File(
+        'test/fixtures/llama_cpp_templates/IFM-K2-Horizon.jinja',
+      ).readAsStringSync();
+      final tool = ToolDefinition(
+        name: 'special_function',
+        description: 'Process a value.',
+        parameters: [
+          ToolParam.integer('arg1', required: true),
+          ToolParam.string('text'),
+        ],
+      );
+      const thoughtEnd = '</ifm|think>';
+      const fastEnd = '</ifm|think_fast>';
+      const fasterEnd = '</ifm|think_faster>';
+      const sectionStart = '<ifm|tool_calls>';
+      const sectionEnd = '</ifm|tool_calls>';
+      const callStart = '<ifm|tool_call>';
+      const callEnd = '</ifm|tool_call>';
+      const hostileText = 'a$callEnd$sectionEnd';
+      const response = '{"answer":42}';
+
+      LlamaChatTemplateResult render({
+        String effort = 'high',
+        String callFormat = 'xml',
+        bool thinking = true,
+        ToolChoice? choice,
+        Map<String, dynamic>? schema,
+      }) => ChatTemplateEngine.render(
+        templateSource: template,
+        messages: const [
+          LlamaChatMessage.fromText(
+            role: LlamaChatRole.user,
+            text: 'Go ahead.',
+          ),
+        ],
+        metadata: const {},
+        enableThinking: thinking,
+        tools: choice == null ? null : [tool],
+        toolChoice: choice ?? ToolChoice.auto,
+        chatTemplateKwargs: {
+          'reasoning_effort': effort,
+          'tool_call_format': callFormat,
+        },
+        responseFormat: schema == null
+            ? null
+            : {
+                'type': 'json_schema',
+                'json_schema': {'schema': schema},
+              },
+      );
+
+      String section(String call) => '$sectionStart\n$call\n$sectionEnd';
+      String xmlCall(String value, {bool typed = false}) =>
+          '$callStart'
+          'special_function\n<ifm|arg_key>arg1</ifm|arg_key>\n'
+          '${typed ? '<ifm|arg_type>integer</ifm|arg_type>\n' : ''}'
+          '<ifm|arg_value>$value</ifm|arg_value>\n'
+          '<ifm|arg_key>text</ifm|arg_key>\n'
+          '<ifm|arg_value>$hostileText</ifm|arg_value>\n$callEnd';
+      String jsonCall(String value) =>
+          '$callStart\n{"name":"special_function","arguments":'
+          '{"arg1":$value,"text":"a</ifm|arg_value>$callEnd$sectionEnd"}}$callEnd';
+
+      for (final format in ['xml', 'xml_typed', 'json']) {
+        final call = format == 'json'
+            ? jsonCall('1')
+            : xmlCall('1', typed: format == 'xml_typed');
+        final invalidValue = format == 'json'
+            ? jsonCall('"one"')
+            : xmlCall('"one"', typed: format == 'xml_typed');
+        final valid = section(call);
+        final auto = render(callFormat: format, choice: ToolChoice.auto);
+        expect(auto.format, ChatFormat.k2Horizon.index);
+        expect(auto.grammarLazy, isTrue);
+        expect(auto.grammarTriggers.single.value, sectionStart);
+        _expectGrammar(
+          validator,
+          auto.grammar!,
+          valid: [valid, if (format == 'xml_typed') section(xmlCall('1'))],
+          invalid: [
+            '$sectionStart$sectionEnd',
+            section(invalidValue),
+            section(call.replaceFirst('special_function', 'unknown')),
+            section('$call\n$call'),
+            '$valid trailing',
+            if (format == 'xml') section(xmlCall('1', typed: true)),
+            if (format != 'json') section(jsonCall('1')),
+          ],
+        );
+        for (final (effort, closer) in [
+          ('high', thoughtEnd),
+          ('medium', fastEnd),
+          ('low', fasterEnd),
+        ]) {
+          final required = render(
+            effort: effort,
+            callFormat: format,
+            choice: ToolChoice.required,
+          );
+          expect(required.grammarLazy, isFalse);
+          _expectGrammar(
+            validator,
+            required.grammar!,
+            valid: [
+              'plan$closer$valid',
+              '$closer\n\n  $valid',
+              'plan$thoughtEnd$valid',
+            ],
+            invalid: [
+              valid,
+              'plan$closer',
+              'plan$closer prose $valid',
+              'plan$sectionStart more$closer$valid',
+              for (final other in [fastEnd, fasterEnd])
+                if (other != closer) 'plan$other$valid',
+              'plan$closer${section(invalidValue)}',
+            ],
+          );
+        }
+        final closed = render(
+          callFormat: format,
+          choice: ToolChoice.required,
+          thinking: false,
+        );
+        _expectGrammar(
+          validator,
+          closed.grammar!,
+          valid: [valid],
+          invalid: ['plan$thoughtEnd$valid'],
+        );
+      }
+
+      const objectSchema = {
+        'type': 'object',
+        'properties': {
+          'answer': {'type': 'integer'},
+        },
+        'required': ['answer'],
+        'additionalProperties': false,
+      };
+      for (final (effort, closer) in [
+        ('high', thoughtEnd),
+        ('medium', fastEnd),
+        ('low', fasterEnd),
+      ]) {
+        final framed = render(effort: effort, schema: objectSchema);
+        _expectGrammar(
+          validator,
+          framed.grammar!,
+          valid: [
+            'plan$closer$response',
+            '$closer\n\n  $response',
+            'plan$thoughtEnd$response',
+          ],
+          invalid: [
+            response,
+            'plan$closer{"answer":"x"}',
+            'plan$sectionStart more$closer$response',
+            for (final other in [fastEnd, fasterEnd])
+              if (other != closer) 'plan$other$response',
+            'plan$closer$response$thoughtEnd',
+          ],
+        );
+        final rootString = render(effort: effort, schema: {'type': 'string'});
+        final quoted = jsonEncode('$thoughtEnd$fastEnd$fasterEnd$sectionStart');
+        _expectGrammar(
+          validator,
+          rootString.grammar!,
+          valid: ['$closer$quoted'],
+          invalid: [quoted, '$closer$response'],
+        );
+      }
+      final closed = render(thinking: false, schema: objectSchema);
+      _expectGrammar(
+        validator,
+        closed.grammar!,
+        valid: [response],
+        invalid: ['plan$thoughtEnd$response'],
+      );
+    },
+  );
+
   test('a response format after a forced-open thought ends the thought with '
       'the template end tag', () {
     for (final (template, format) in [

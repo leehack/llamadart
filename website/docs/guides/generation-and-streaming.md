@@ -548,6 +548,14 @@ keeps the reply constrained after the budget runs out. Every lazy grammar and
 every other root waits until the thought ends. That includes a typical caller
 `grammar` and required-call grammars for Qwen3-Coder XML, Ling 3
 (`ling3-thought`), DeepSeek R1/V3.2/V4, Laguna, Kimi K3 and MiniMax M3.
+
+K2 Horizon's required-call and response-schema grammars use a `think-body`
+root when the prompt opens a thought. Its default budget tags are
+`<ifm|think>` and `</ifm|think>`. At `medium` or `low`, pass the effort's
+`startTag` and `endTag` explicitly. The budget keeps counting when
+`<ifm|tool_calls>` opens an unclosed thought, and the lazy grammar waits
+for the configured end tag.
+
 Native llama.cpp, WebGPU bridges that report `thinkingBudget` and native
 LiteRT-LM chat generation on bundles with a thinking channel support a budget
 (see [Runtime parameters](../configuration/runtime-parameters)); other
