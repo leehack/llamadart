@@ -6800,6 +6800,13 @@ external ffi.Pointer<mtmd_context> llama_dart_mtmd_init_from_file(
   ffi.Pointer<mtmd_context_params> ctx_params,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Int32, ffi.Int32)>()
+external int llama_dart_mtmd_supports_image_token_budget(
+  ffi.Pointer<ffi.Char> mmproj_fname,
+  int min_tokens,
+  int max_tokens,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Int32)>()
 external int llama_dart_mtmd_supports_image_token_limit(
   ffi.Pointer<ffi.Char> mmproj_fname,
@@ -7111,6 +7118,23 @@ external int llama_dart_sampler_sample_and_accept_n(
   int draft_count,
   ffi.Pointer<llama_token> out_tokens,
   int out_capacity,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<llama_context>,
+    ffi.Pointer<llama_dart_control_vector>,
+    ffi.Size,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int llama_dart_set_control_vectors(
+  ffi.Pointer<llama_context> ctx,
+  ffi.Pointer<llama_dart_control_vector> vectors,
+  int n_vectors,
+  int layer_start,
+  int layer_end,
 );
 
 @ffi.Native<ffi.Void Function(ffi.Int)>()
@@ -12345,6 +12369,40 @@ enum llama_dart_asr_stream_status {
   };
 }
 
+final class llama_dart_control_vector extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> path;
+
+  @ffi.Float()
+  external double strength;
+
+  static ffi.Pointer<llama_dart_control_vector> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<ffi.Char> path,
+    required double strength,
+  }) => $allocator<llama_dart_control_vector>()
+    ..ref.path = path
+    ..ref.strength = strength;
+}
+
+enum llama_dart_control_vector_status {
+  LLAMA_DART_CONTROL_VECTOR_STATUS_OK(0),
+  LLAMA_DART_CONTROL_VECTOR_STATUS_REJECTED(-1),
+  LLAMA_DART_CONTROL_VECTOR_STATUS_CONTEXT_UNUSABLE(-2);
+
+  final int value;
+  const llama_dart_control_vector_status(this.value);
+
+  static llama_dart_control_vector_status fromValue(int value) =>
+      switch (value) {
+        0 => LLAMA_DART_CONTROL_VECTOR_STATUS_OK,
+        -1 => LLAMA_DART_CONTROL_VECTOR_STATUS_REJECTED,
+        -2 => LLAMA_DART_CONTROL_VECTOR_STATUS_CONTEXT_UNUSABLE,
+        _ => throw ArgumentError(
+          'Unknown value for llama_dart_control_vector_status: $value',
+        ),
+      };
+}
+
 enum llama_dart_exit_stage {
   LLAMA_DART_EXIT_STAGE_SESSION(0),
   LLAMA_DART_EXIT_STAGE_SCHEDULER(1),
@@ -12448,6 +12506,27 @@ enum llama_dart_fit_status {
     2 => LLAMA_DART_FIT_STATUS_ERROR,
     _ => throw ArgumentError('Unknown value for llama_dart_fit_status: $value'),
   };
+}
+
+enum llama_dart_image_token_budget_status {
+  LLAMA_DART_IMAGE_TOKEN_BUDGET_ERROR(-1),
+  LLAMA_DART_IMAGE_TOKEN_BUDGET_UNSUPPORTED(0),
+  LLAMA_DART_IMAGE_TOKEN_BUDGET_SUPPORTED(1),
+  LLAMA_DART_IMAGE_TOKEN_BUDGET_OUT_OF_RANGE(2);
+
+  final int value;
+  const llama_dart_image_token_budget_status(this.value);
+
+  static llama_dart_image_token_budget_status fromValue(int value) =>
+      switch (value) {
+        -1 => LLAMA_DART_IMAGE_TOKEN_BUDGET_ERROR,
+        0 => LLAMA_DART_IMAGE_TOKEN_BUDGET_UNSUPPORTED,
+        1 => LLAMA_DART_IMAGE_TOKEN_BUDGET_SUPPORTED,
+        2 => LLAMA_DART_IMAGE_TOKEN_BUDGET_OUT_OF_RANGE,
+        _ => throw ArgumentError(
+          'Unknown value for llama_dart_image_token_budget_status: $value',
+        ),
+      };
 }
 
 enum llama_dart_model_fd_status {
