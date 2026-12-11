@@ -1053,20 +1053,27 @@ whether a submission succeeded. An unverified candidate ID is diagnostic only.
 Android pulls external app result files. The first live S24 run recovered a
 complete journal through this path, but its collected console log contained no
 validation JSONL; console-only recovery is not yet qualified on Flutter devices.
-iOS attaches bounded result files to XCTest; collection exports `.xcresult`
-attachments on macOS. Missing, truncated or conflicting evidence remains incomplete.
-iOS writes no `stderr.log`; its native log is in `xcodebuild_output.log`.
+iOS attaches bounded result files, and the run's `stderr.log`, to XCTest;
+collection exports `.xcresult` attachments on macOS. Missing, truncated or
+conflicting evidence remains incomplete.
+The iOS validation app writes `stderr.log` into the run directory for GGUF
+Metal profiles, as Android does for Vulkan. DDP pulls it with the journal, and
+the collected file is the native log. Firebase attaches it beside the journal,
+so its `xcodebuild_output.log` no longer carries the native lines.
 Collection keeps the lines between that log's first and last
 `LLAMADART_VALIDATION` records, only if those records are exactly the
 collected journal, writes them to `report/native.log` and passes that to the
-reporter. With no such log, or more than one native log source, GGUF reports
+reporter. When the run has a `stderr.log`, the log wins; Firebase iOS accepts
+it alongside an `xcodebuild_output.log` only if it sits in the journal's
+attachment directory and the console holds no offload or compute-buffer lines.
+With no such log, or more than one native log source, GGUF reports
 keep `accelerator_evidence_missing`. Trimmed iPhone 16 Pro Firebase logs in
-`packages/llamadart_validation/test/fixtures/ios_xctest/` pin this (their
-`bridge_tag` reads `fixture-bridge`); the `decision-gguf-metal` log yields
-both 29/29-layer `MTL0` loads and verifies placement.
+`packages/llamadart_validation/test/fixtures/ios_xctest/` pin the console path
+(their `bridge_tag` reads `fixture-bridge`); the `decision-gguf-metal` log
+yields both 29/29-layer `MTL0` loads and verifies placement.
 
 The Android validation app writes `stderr.log` into the run directory for
-GGUF Vulkan profiles only: it redirects the process's stderr, where llama.cpp
+GGUF Vulkan profiles: it redirects the process's stderr, where llama.cpp
 logs placement and which Android otherwise discards, from `prepare` until
 `finish`, and grades the same text in its own `results.json`. The file is created
 group-readable because the device provider's pull skips a file its shell user
@@ -2207,6 +2214,23 @@ gap. Two earlier probe sessions showed why the file is group-readable: a
 0600 capture was not pulled at all. No Adreno Vulkan capture exists yet. The
 earlier probe's journal and log are replayed from
 `packages/llamadart_validation/test/fixtures/android_stderr/`.
+
+## iOS GGUF Metal native log (#3007, 2026-12-11)
+
+`tiny-gguf-metal` on an iPhone 17 Pro (`iphone17pro-26-5`, Apple A19 Pro GPU)
+through Google's device provider, source `433b2c60` (clean), `llamadart-native`
+`v1.1.1-4`, session `session-adf22e51-c066-4348-a8ff-1a889ab1e64c`: PASSED,
+15 of 15 cases. The pulled run directory held `events.jsonl`, `manifest.json`,
+`preparation.jsonl`, `results.json`, `junit.xml`, `samples.csv`,
+`summary.html` and the 167,187-byte `stderr.log`, which has three loads on
+`MTL0 (Apple A19 Pro GPU) (unknown id)`, `offloaded 7/7 layers to GPU` and a
+65.77 MiB `MTL0` compute buffer each, and no URL. The on-device
+`results.json` and the host reporter both report `qualified` and
+`accelerator_verified` with no qualification gap. The first
+[#2871](https://github.com/leehack/llamadart/issues/2871) Metal rows had
+reported `accelerator_evidence_missing` without this file. The run's journal
+and log are replayed from
+`packages/llamadart_validation/test/fixtures/ios_stderr/`.
 
 ## macOS arm64 matrix (#2868, 2026-12-07)
 

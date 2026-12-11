@@ -8,8 +8,7 @@ import 'package:llamadart_chat_example/validation/host_native.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:path/path.dart' as p;
 
-const _fixtures =
-    '../../packages/llamadart_validation/test/fixtures/android_stderr';
+const _fixtures = '../../packages/llamadart_validation/test/fixtures';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -103,40 +102,41 @@ void main() {
     );
   }
 
-  test('the device report grades the captured log', () async {
-    final directory = await stage();
-    final events = [
-      for (final line in File(
-        '$_fixtures/pixel9pro-tiny-gguf-vulkan.events.jsonl',
-      ).readAsLinesSync())
-        if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, dynamic>,
-    ];
-    final recorded = Map<String, dynamic>.from(
-      (events.first['profile'] as Map)['model'] as Map,
-    );
-    final profile = stageModel(
-      directory,
-      Map<String, dynamic>.from(events.first['profile'] as Map),
-    );
-    (events.first['profile'] as Map)['model'] = recorded;
-    final host = createHost(
-      androidStagedModel: true,
-      captureNativeStderr: true,
-    );
-    await host.start('native-log-report');
-    await host.prepare(profile);
-    stderr.write(
-      File(
-        '$_fixtures/pixel9pro-tiny-gguf-vulkan.stderr.txt',
-      ).readAsStringSync(),
-    );
-    await stderr.flush();
-    for (final event in events) {
-      await host.emit(event);
-    }
-    final report = await host.finish();
-    expect(report.acceleratorVerified, isTrue, reason: '${report.placement}');
-  }, skip: Platform.isWindows);
+  for (final (platform, fixture) in [
+    ('Android', 'android_stderr/pixel9pro-tiny-gguf-vulkan'),
+    ('iOS', 'ios_stderr/iphone17pro-tiny-gguf-metal'),
+  ]) {
+    test('the $platform device report grades the captured log', () async {
+      final directory = await stage();
+      final events = [
+        for (final line in File(
+          '$_fixtures/$fixture.events.jsonl',
+        ).readAsLinesSync())
+          if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, dynamic>,
+      ];
+      final recorded = Map<String, dynamic>.from(
+        (events.first['profile'] as Map)['model'] as Map,
+      );
+      final profile = stageModel(
+        directory,
+        Map<String, dynamic>.from(events.first['profile'] as Map),
+      );
+      (events.first['profile'] as Map)['model'] = recorded;
+      final host = createHost(
+        androidStagedModel: true,
+        captureNativeStderr: true,
+      );
+      await host.start('native-log-report');
+      await host.prepare(profile);
+      stderr.write(File('$_fixtures/$fixture.stderr.txt').readAsStringSync());
+      await stderr.flush();
+      for (final event in events) {
+        await host.emit(event);
+      }
+      final report = await host.finish();
+      expect(report.acceleratorVerified, isTrue, reason: '${report.placement}');
+    }, skip: Platform.isWindows);
+  }
 
   for (final profile in ['tiny-gguf-cpu', 'chat-litert-gpu']) {
     test('$profile leaves native stderr alone', () async {

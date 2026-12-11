@@ -3364,6 +3364,72 @@ void main() {
     },
   );
 
+  test('DDP iOS collection grades the pulled Metal stderr.log', () async {
+    const fixtures = 'packages/llamadart_validation/test/fixtures/ios_stderr';
+    const name = 'iphone17pro-tiny-gguf-metal';
+    final journal = File('$fixtures/$name.events.jsonl').readAsStringSync();
+    final log = File('$fixtures/$name.stderr.txt').readAsStringSync();
+    final manifest = jsonDecode(LineSplitter.split(journal).first) as Map;
+    File(
+      p.join(bundle.path, 'profile.json'),
+    ).writeAsStringSync(jsonEncode(manifest['profile']));
+    await writeBundleManifest(bundle, {
+      'target': 'ios',
+      for (final key in const [
+        'source_commit',
+        'source_dirty',
+        'hook_sha256',
+        'native_tag',
+        'litert_tag',
+        'bridge_tag',
+      ])
+        key: (manifest['environment'] as Map)[key],
+    });
+    final selected = RemotePlan({
+      ...plan(profile: 'tiny-gguf-metal').json,
+      'target': 'ddp-ios',
+      'settings': {
+        'device': 'iphone17pro-26-5',
+        'test_timeout_minutes': 10,
+        'usd_per_minute': 0.083,
+      },
+    });
+    final reporter = PreparedReporterSpy(scratch);
+    final run = Directory(p.join(scratch.path, 'ios-metal-collected'));
+    final app = Directory(
+      p.join(
+        run.path,
+        'remote-results/session-fixture/job-000/execution-000/artifacts/app-1',
+      ),
+    )..createSync(recursive: true);
+    File(p.join(app.path, 'events.jsonl')).writeAsStringSync(journal);
+    Future<Map> assess() async {
+      await assessCollectedRun(
+        reporter.repository.path,
+        selected,
+        run,
+        execute: reporter.execute,
+        offline: true,
+      );
+      return (jsonDecode(
+            File(p.join(run.path, 'report', 'results.json')).readAsStringSync(),
+          )
+          as Map)['summary'];
+    }
+
+    final without = await assess();
+    expect(without['qualified'], false);
+    expect(
+      without['qualification_gaps'],
+      contains('accelerator_evidence_missing'),
+    );
+
+    File(p.join(app.path, 'stderr.log')).writeAsStringSync(log);
+    final summary = await assess();
+    expect(summary['qualified'], true, reason: '${summary['problems']}');
+    expect(summary['accelerator_verified'], true);
+  });
+
   test(
     'DDP iOS collection requires staged source and exact locked filename',
     () async {
