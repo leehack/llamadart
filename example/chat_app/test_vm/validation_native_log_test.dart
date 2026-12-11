@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart_chat_example/validation/host_native.dart';
+import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:path/path.dart' as p;
 
@@ -138,10 +139,57 @@ void main() {
     }, skip: Platform.isWindows);
   }
 
+  test('a journal close failure still restores native stderr', () async {
+    final directory = await stage();
+    final profile = stageModel(
+      directory,
+      jsonDecode(
+            await rootBundle.loadString(
+              'packages/llamadart_validation/assets/profiles/tiny-gguf-metal.json',
+            ),
+          )
+          as Map<String, dynamic>,
+    );
+    final host = createHost(
+      androidStagedModel: true,
+      captureNativeStderr: true,
+      journalFactory: _FailingCloseJournal.new,
+    );
+    await host.start('native-log-close-failure');
+    await host.prepare(profile);
+    stderr.writeln('during the run');
+    await stderr.flush();
+    await expectLater(host.finish, throwsA(isA<FileSystemException>()));
+    stderr.writeln('after the failed finish');
+    await stderr.flush();
+    expect(
+      File(
+        p.join(
+          directory.path,
+          'validation',
+          'runs',
+          'native-log-close-failure',
+          'stderr.log',
+        ),
+      ).readAsStringSync(),
+      'during the run\n',
+    );
+  }, skip: Platform.isWindows);
+
   for (final profile in ['tiny-gguf-cpu', 'chat-litert-gpu']) {
     test('$profile leaves native stderr alone', () async {
       final log = await run(profile, 'native-log-$profile');
       expect(log.existsSync(), isFalse);
     }, skip: Platform.isWindows);
+  }
+}
+
+class _FailingCloseJournal extends FileValidationJournal {
+  _FailingCloseJournal(super.directory);
+
+  @override
+  void close() {
+    super.close();
+    throw const FileSystemException('injected close failure');
   }
 }

@@ -1063,9 +1063,11 @@ so its `xcodebuild_output.log` no longer carries the native lines.
 Collection keeps the lines between that log's first and last
 `LLAMADART_VALIDATION` records, only if those records are exactly the
 collected journal, writes them to `report/native.log` and passes that to the
-reporter. When the run has a `stderr.log`, the log wins; Firebase iOS accepts
-it alongside an `xcodebuild_output.log` only if it sits in the journal's
-attachment directory and the console holds no offload or compute-buffer lines.
+reporter. When the run has a `stderr.log`, the log wins. Firebase iOS accepts
+an exported one (XCTest names the file by UUID and keeps `stderr.log` in the
+export's `manifest.json`) only when it is the only `stderr.log` of the run, sits
+in the same test entry as exactly the collected journal, and no
+`xcodebuild_output.log` offload or compute-buffer lines compete with it.
 With no such log, or more than one native log source, GGUF reports
 keep `accelerator_evidence_missing`. Trimmed iPhone 16 Pro Firebase logs in
 `packages/llamadart_validation/test/fixtures/ios_xctest/` pin the console path

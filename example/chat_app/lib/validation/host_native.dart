@@ -24,10 +24,12 @@ ValidationHost createHost({
     'VALIDATION_IOS_STAGED_MODEL',
   ),
   bool? captureNativeStderr,
+  FileValidationJournal Function(Directory)? journalFactory,
 }) => _NativeHost(
   androidStagedModel,
   iosStagedModel,
   captureNativeStderr ?? (Platform.isAndroid || Platform.isIOS),
+  journalFactory ?? FileValidationJournal.new,
 );
 
 class _NativeHost implements ValidationHost {
@@ -35,6 +37,7 @@ class _NativeHost implements ValidationHost {
     this._androidStagedModel,
     this._iosStagedModel,
     this._captureNativeStderr,
+    this._journalFactory,
   ) {
     if (_androidStagedModel && _iosStagedModel) {
       throw StateError('Cannot enable both Android and iOS staged models');
@@ -44,6 +47,7 @@ class _NativeHost implements ValidationHost {
   static const _nativeStderrLimit = 8 * 1024 * 1024;
   static const _groupReadableMode = 420; // 0644
   final bool _captureNativeStderr;
+  final FileValidationJournal Function(Directory) _journalFactory;
   AndroidQualificationStderr? _nativeStderr;
 
   static const _npuChannel = MethodChannel('llamadart_validation/npu');
@@ -307,7 +311,7 @@ class _NativeHost implements ValidationHost {
       throw StateError('No validation output directory available');
     }
     _output = Directory(p.join(base.path, 'validation', 'runs', runId));
-    _journal = FileValidationJournal(_output!);
+    _journal = _journalFactory(_output!);
   }
 
   @override
@@ -317,11 +321,15 @@ class _NativeHost implements ValidationHost {
   @override
   Future<ValidationReport> finish() async {
     if (_diagnostic != null) return _diagnostic!.finish();
-    _journal!.close();
+    final capture = _nativeStderr;
+    _nativeStderr = null;
+    try {
+      _journal!.close();
+    } finally {
+      capture?.close();
+    }
     String? nativeLog;
-    if (_nativeStderr != null) {
-      _nativeStderr!.close();
-      _nativeStderr = null;
+    if (capture != null) {
       final log = File(p.join(_output!.path, 'stderr.log'));
       if (log.lengthSync() <= _nativeStderrLimit) {
         nativeLog = utf8.decode(log.readAsBytesSync(), allowMalformed: true);

@@ -91,7 +91,6 @@ Future<bool> assessCollectedRun(
     );
   }
   final candidates = <String, String>{};
-  final journalDirectories = <String, Set<String>>{};
   final consoles = <String>[];
   for (final file in files) {
     if (file.lengthSync() > 16 * 1024 * 1024) continue;
@@ -131,11 +130,7 @@ Future<bool> assessCollectedRun(
         continue;
       }
       final canonical = '${lines.join('\n')}\n';
-      final hash = sha256.convert(utf8.encode(canonical)).toString();
-      candidates[hash] = canonical;
-      if (name.endsWith('.jsonl')) {
-        (journalDirectories[hash] ??= {}).add(p.dirname(file.path));
-      }
+      candidates[sha256.convert(utf8.encode(canonical)).toString()] = canonical;
     } catch (_) {
       continue;
     }
@@ -157,19 +152,21 @@ Future<bool> assessCollectedRun(
     for (final console in consoles)
       ?boundConsoleNativeLog(console, candidates.values.single),
   ];
-  // Firebase iOS attaches the run's stderr.log next to its journal, so the
-  // console it also returns carries no native log of its own.
-  final attachedStderr =
-      plan.target == 'firebase-ios' &&
-      stderrLogs.length == 1 &&
-      consoleLogs.length == 1 &&
-      (journalDirectories[candidates.keys.single] ?? const {}).contains(
-        p.dirname(stderrLogs.single),
-      ) &&
-      !_hasPlacementRecords(consoleLogs.single);
+  // Firebase iOS attaches the run's stderr.log to the same test as its journal,
+  // so the console it also returns carries no native log of its own. Any other
+  // source beside an exported stderr.log leaves the run unbound.
+  final exported = plan.target == 'firebase-ios'
+      ? _exportedStderr(run, candidates.values.single)
+      : (bound: null, count: 0);
   String? nativeLog;
-  if (attachedStderr) {
-    nativeLog = stderrLogs.single;
+  if (exported.count > 0) {
+    if (exported.bound != null &&
+        exported.count == 1 &&
+        stderrLogs.isEmpty &&
+        consoleLogs.length <= 1 &&
+        !consoleLogs.any(_hasPlacementRecords)) {
+      nativeLog = exported.bound!.path;
+    }
   } else if (stderrLogs.length + consoleLogs.length == 1) {
     nativeLog = stderrLogs.isNotEmpty
         ? stderrLogs.single
@@ -329,6 +326,62 @@ String? boundConsoleNativeLog(String console, String journal) {
     return null;
   }
   return native.map((line) => '$line\n').join();
+}
+
+/// The `stderr.log` attachments an XCTest export names, and the one among
+/// them in the same test entry as exactly the collected [journal]. The export
+/// names a file by UUID; its manifest keeps the attachment's own name.
+({File? bound, int count}) _exportedStderr(Directory run, String journal) {
+  final bound = <File>[];
+  var count = 0;
+  for (final exported in run.listSync().whereType<Directory>().where(
+    (d) => p.basename(d.path).startsWith('xctest-attachments-'),
+  )) {
+    final manifest = File(p.join(exported.path, 'manifest.json'));
+    if (!manifest.existsSync()) continue;
+    try {
+      for (final test in jsonDecode(manifest.readAsStringSync()) as List) {
+        final journals = <File>[];
+        final logs = <File>[];
+        for (final attachment in (test as Map)['attachments'] as List) {
+          final match = exportedAttachmentName.firstMatch(
+            '${(attachment as Map)['suggestedHumanReadableName']}',
+          );
+          final file = File(
+            p.join(
+              exported.path,
+              p.basename('${attachment['exportedFileName']}'),
+            ),
+          );
+          switch (match == null ? null : '${match[1]}${match[2]}') {
+            case 'events.jsonl':
+              journals.add(file);
+            case 'stderr.log':
+              logs.add(file);
+          }
+        }
+        count += logs.length;
+        if (logs.length == 1 &&
+            journals.length == 1 &&
+            _canonicalJournal(journals.single) == journal &&
+            logs.single.existsSync() &&
+            logs.single.lengthSync() <= 8 * 1024 * 1024) {
+          bound.add(logs.single);
+        }
+      }
+    } catch (_) {
+      return (bound: null, count: count + 1);
+    }
+  }
+  return (bound: bound.length == 1 ? bound.single : null, count: count);
+}
+
+String? _canonicalJournal(File file) {
+  if (!file.existsSync() || file.lengthSync() > 16 * 1024 * 1024) return null;
+  final lines = const LineSplitter()
+      .convert(file.readAsStringSync())
+      .where((s) => s.trim().isNotEmpty);
+  return '${lines.join('\n')}\n';
 }
 
 bool _hasPlacementRecords(String log) =>

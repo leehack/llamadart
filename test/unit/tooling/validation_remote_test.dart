@@ -2216,48 +2216,148 @@ void main() {
         for (final line in LineSplitter.split(console))
           if (line.startsWith('LLAMADART_VALIDATION ')) line,
       ].join('\n');
-      const sibling = 'xctest-attachments-0/stderr.log';
+      const exportedJournal =
+          'xctest-attachments-0/6A495A17-447B-4B4C-A981-6207DA86A49A.jsonl';
+      const exportedLog =
+          'xctest-attachments-0/2D7BA836-EA2F-4F1B-B30C-1BA14AAF8A8D.log';
+      String manifest(List<List<(String, String)>> tests) => jsonEncode([
+        for (final (i, test) in tests.indexed)
+          {
+            'testIdentifier': 'RunnerTests/test$i()',
+            'attachments': [
+              for (final (file, name) in test)
+                {
+                  'exportedFileName': p.basename(file),
+                  'suggestedHumanReadableName':
+                      '${p.basenameWithoutExtension(name)}_0_'
+                      'A450586D-A0F2-42A7-BFFE-3AF9C90E750$i'
+                      '${p.extension(name)}',
+                },
+            ],
+          },
+      ]);
+      final bound = manifest([
+        [(exportedJournal, 'events.jsonl'), (exportedLog, 'stderr.log')],
+      ]);
+      final console2 = '$records\n';
+      Map<String, String> firebase([Map<String, String> more = const {}]) => {
+        '$device/xcodebuild_output.log': console2,
+        'xctest-attachments-0/manifest.json': bound,
+        exportedJournal: journal,
+        exportedLog: native,
+        ...more,
+      };
       expect(
-        await collect({
-          '$device/xcodebuild_output.log': '$records\n',
-          attachment: journal,
-          sibling: native,
-        }),
+        await collect(firebase()),
         native,
-        reason: 'stderr.log attached beside the journal',
+        reason: 'stderr.log attached beside the journal, as XCTest exports it',
       );
       for (final (name, files) in [
         (
           'native lines on the console too',
+          firebase({'$device/xcodebuild_output.log': console}),
+        ),
+        (
+          'stderr.log attached to another test than the journal',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [(exportedJournal, 'events.jsonl')],
+              [(exportedLog, 'stderr.log')],
+            ]),
+          }),
+        ),
+        (
+          'a second exported stderr.log',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [
+                (exportedJournal, 'events.jsonl'),
+                (exportedLog, 'stderr.log'),
+                ('xctest-attachments-0/other.log', 'stderr.log'),
+              ],
+            ]),
+            'xctest-attachments-0/other.log': native,
+          }),
+        ),
+        (
+          'a journal attachment of another run',
+          firebase({
+            exportedJournal: journal.replaceFirst(
+              '"id":"decision-gguf-metal"',
+              '"id":"chat-gguf-metal"',
+            ),
+          }),
+        ),
+        (
+          'two journal attachments in the test',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [
+                (exportedJournal, 'events.jsonl'),
+                ('xctest-attachments-0/copy.jsonl', 'events.jsonl'),
+                (exportedLog, 'stderr.log'),
+              ],
+            ]),
+            'xctest-attachments-0/copy.jsonl': journal,
+          }),
+        ),
+        (
+          'another test attaching a stderr.log too',
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [(exportedJournal, 'events.jsonl'), (exportedLog, 'stderr.log')],
+              [('xctest-attachments-0/other.log', 'stderr.log')],
+            ]),
+            'xctest-attachments-0/other.log': native,
+          }),
+        ),
+        (
+          'a device stderr.log beside the exported one',
+          firebase({'$device/stderr.log': stray}),
+        ),
+        (
+          'a device stderr.log and a copy of the journal',
           {
-            '$device/xcodebuild_output.log': console,
+            '$device/xcodebuild_output.log': console2,
+            '$device/stderr.log': native,
+            '$device/diagnostic-copy.jsonl': journal,
             attachment: journal,
-            sibling: native,
           },
         ),
         (
-          'stderr.log outside the journal attachment',
+          'a journal and log under the device results',
           {
-            '$device/xcodebuild_output.log': '$records\n',
-            attachment: journal,
-            'xctest-attachments-1/stderr.log': native,
+            '$device/xcodebuild_output.log': console2,
+            '$device/diagnostics/events.jsonl': journal,
+            '$device/diagnostics/stderr.log': native,
           },
         ),
         (
-          'stderr.log without a journal attachment',
-          {'$device/xcodebuild_output.log': '$records\n', sibling: native},
+          'a literal stderr.log beside the journal export',
+          {
+            '$device/xcodebuild_output.log': console2,
+            attachment: journal,
+            'xctest-attachments-0/stderr.log': native,
+          },
         ),
       ]) {
         expect(await collect(files), isNull, reason: name);
       }
       expect(
-        await collect({
-          '$device/xcodebuild_output.log': '$records\n',
-          attachment: journal,
-          sibling: native,
-        }, target: 'ddp-ios'),
-        isNull,
-        reason: 'only Firebase attaches both files',
+        await collect(
+          firebase({
+            'xctest-attachments-0/manifest.json': manifest([
+              [(exportedJournal, 'events.jsonl')],
+            ]),
+          }),
+        ),
+        '',
+        reason: 'a file no manifest entry names is no log',
+      );
+      expect(
+        await collect(firebase(), target: 'ddp-ios'),
+        '',
+        reason: 'only Firebase reads an exported stderr.log',
       );
       expect(
         await collect({
