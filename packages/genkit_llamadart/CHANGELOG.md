@@ -1,3 +1,8 @@
+## 3.17.0 - 2026-12-11
+
+- Support llamadart 0.27.x alongside 0.21.x through 0.26.x.
+- Update the DartPad example to WebGPU bridge assets v0.1.102.
+
 ## 3.16.0 - 2026-12-07
 
 - Support llamadart 0.26.x alongside 0.21.x through 0.25.x.
