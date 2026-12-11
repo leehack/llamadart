@@ -1683,6 +1683,54 @@ for event,attempt in itertools.product(('push','pull_request','workflow_dispatch
     expect(neither['plan']['test-other-os-matrix'], isEmpty);
   });
 
+  test('Windows Flutter jobs share the cold-cache ZIP extractor', () async {
+    const action = './.github/actions/setup-flutter';
+    final pin = File('.flutter-version').readAsStringSync().trim();
+    for (final (workflow, job, cache) in [
+      ('ci', 'test-other-os', true),
+      ('ci', 'validation-harness', true),
+      ('validation_bundles', 'desktop', true),
+      ('litert_lm_smoke', 'native-smoke', true),
+      ('native_default_consumer_qualification', 'qualify', false),
+    ]) {
+      final steps = readWorkflow(workflow)['jobs'][job]['steps'] as List;
+      final checkout = steps.indexWhere(
+        (s) => s['uses'] == 'actions/checkout@v7',
+      );
+      final setup = steps.indexWhere((s) => s['uses'] == action);
+      expect(checkout, greaterThanOrEqualTo(0), reason: '$workflow/$job');
+      expect(setup, greaterThan(checkout), reason: '$workflow/$job');
+      expect('${steps[setup]['with']['flutter-version']}', pin);
+      expect(steps[setup]['with']['cache'], cache);
+    }
+
+    final bootstrap = loadYaml(File('$action/action.yml').readAsStringSync());
+    expect(bootstrap['runs']['using'], 'composite');
+    final [extractor, flutter] = bootstrap['runs']['steps'] as List;
+    expect(extractor['if'], "runner.os == 'Windows'");
+    expect(extractor['run'], contains(r'"$(cygpath --sysdir)/tar.exe" -xf'));
+    expect(flutter['uses'], 'subosito/flutter-action@v2');
+    expect(
+      flutter['env']['BASH_ENV'],
+      r'${{ steps.windows-extractor.outputs.bash-env }}',
+    );
+    for (final input in ['flutter-version', 'channel', 'cache']) {
+      expect(flutter['with'][input], '\${{ inputs.$input }}');
+    }
+
+    final smoke = readWorkflow('litert_lm_smoke')['on'] as Map;
+    for (final event in ['push', 'pull_request']) {
+      expect(
+        smoke[event]['paths'],
+        contains('.github/actions/setup-flutter/**'),
+      );
+    }
+    final plan = await selected([
+      '.github/actions/setup-flutter/action.yml',
+    ], pullRequest: true);
+    expect(plan['desktops'], contains('windows-2022'));
+  });
+
   test('Genkit lower bounds run on a fresh tree before Flutter is set up', () {
     final jobs = readWorkflow('ci')['jobs'] as Map<String, dynamic>;
     expect(jobs.containsKey('genkit-lower-bounds'), isFalse);
