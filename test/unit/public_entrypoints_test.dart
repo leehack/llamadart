@@ -50,6 +50,7 @@ const _appNames = <String>{
   'ChoiceOf',
   'ChoiceQuestion',
   'ComputeDevice',
+  'ContextShift',
   'ControlNetImageGenerationRequest',
   'DecisionAnswer',
   'DecisionCapabilities',
