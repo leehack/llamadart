@@ -414,6 +414,18 @@ listed above that starts with a forced-open thought or a tool call. A partial
 parse taken before `</think>` arrives can stream leading whitespace of a
 forced-open thought that the final parse trims.
 
+### GigaChat V3
+
+The `gigachatV3` detector requires `<|role_sep|>` and `<|message_sep|>`
+and excludes the `<|function_call|>` marker used by GigaChat V3.1. The
+handler preserves both separators and parses a single JSON function call
+after the `function call` role header. The stream emits preceding text
+and holds the tool envelope until the final parse.
+
+`ToolChoice.auto` activates the grammar at the full role prefix.
+`ToolChoice.required` constrains the reply from its first token and
+permits text before the call. Both modes limit the reply to one call.
+
 ### Inkling
 
 The `inkling` format matches templates with `<|message_user|>` and

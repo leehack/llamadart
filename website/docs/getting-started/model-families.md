@@ -83,6 +83,11 @@ Key format-specific behavior and exceptions:
   are detected before the other Harmony formats, as in `llama.cpp`. Reasoning,
   content, tool calls and parallel calls parse and stream; tool calls are
   grammar-constrained. Qualified on `llm-jp-4.1-8b-thinking` Q4_K_M.
+- **GigaChat V3:** Templates with `<|role_sep|>` and `<|message_sep|>`
+  support one tool call per reply. The template and parser are tested against
+  fixtures from llama.cpp v1.1.1 (`1579b025`). Runtime qualification is pending.
+  Templates that also include `<|function_call|>` (GigaChat V3.1) route to
+  `contentOnly`.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).

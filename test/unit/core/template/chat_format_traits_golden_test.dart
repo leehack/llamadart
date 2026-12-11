@@ -15,6 +15,7 @@ import 'package:llamadart/src/core/template/handlers/firefunction_v2_handler.dar
 import 'package:llamadart/src/core/template/handlers/function_gemma_handler.dart';
 import 'package:llamadart/src/core/template/handlers/functionary_v31_llama31_handler.dart';
 import 'package:llamadart/src/core/template/handlers/gemma_handler.dart';
+import 'package:llamadart/src/core/template/handlers/gigachat_v3_handler.dart';
 import 'package:llamadart/src/core/template/handlers/granite_handler.dart';
 import 'package:llamadart/src/core/template/handlers/gpt_oss_handler.dart';
 import 'package:llamadart/src/core/template/handlers/hermes_handler.dart';
@@ -90,6 +91,7 @@ final Map<String, Function> _openings = {
   'FunctionGemmaHandler': FunctionGemmaHandler.toolCallOpening,
   'FunctionaryV31Llama31Handler': FunctionaryV31Llama31Handler.toolCallOpening,
   'GemmaHandler': GemmaHandler.toolCallOpening,
+  'GigachatV3Handler': GigachatV3Handler.toolCallOpening,
   'GraniteHandler': GraniteHandler.toolCallOpening,
   'GptOssHandler': GptOssHandler.toolCallOpening,
   'HermesHandler': HermesHandler.toolCallOpening,

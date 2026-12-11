@@ -60,6 +60,7 @@ const Map<String, String> _pinnedCaps = <String, String>{
       '11111011',
   'test/fixtures/llama_cpp_templates/CohereForAI-c4ai-command-r-plus-tool_use.jinja':
       '11111001',
+  'test/fixtures/llama_cpp_templates/GigaChat3-10B-A1.8B.jinja': '11101001',
   'test/fixtures/llama_cpp_templates/GLM-4.6.jinja': '11111111',
   'test/fixtures/llama_cpp_templates/GLM-4.7-Flash.jinja': '11111111',
   'test/fixtures/llama_cpp_templates/HuggingFaceTB-SmolLM3-3B.jinja':

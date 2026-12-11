@@ -57,7 +57,7 @@ void main() {
           ChatFormat.commandR7B,
       'GLM-4.6.jinja': ChatFormat.glm45,
       'GLM-4.7-Flash.jinja': ChatFormat.glm45,
-      'GigaChat3-10B-A1.8B.jinja': ChatFormat.contentOnly,
+      'GigaChat3-10B-A1.8B.jinja': ChatFormat.gigachatV3,
       'GigaChat3.1-10B-A1.8B.jinja': ChatFormat.contentOnly,
       'HuggingFaceTB-SmolLM3-3B.jinja': ChatFormat.contentOnly,
       'Kimi-K2-Instruct.jinja': ChatFormat.kimiK2,
