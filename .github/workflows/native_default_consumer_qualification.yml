@@ -71,7 +71,7 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as stream:
               stream.write('LLAMADART_DEFAULT_AOT_MODEL_PATH=' + str(root / 'qwen2.5-1.5b-instruct-q4_k_m.gguf') + '\n')
               stream.write('LLAMADART_DEFAULT_AOT_OUTPUT_ROOT=' + str(root / 'results') + '\n')
-      - uses: subosito/flutter-action@v2
+      - uses: ./.github/actions/setup-flutter
         with:
           flutter-version: '3.47.1'
           channel: stable
