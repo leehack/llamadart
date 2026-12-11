@@ -7650,8 +7650,7 @@ class LlamaCppService {
     try {
       _calls.synchronize(ctx.pointer);
       if (resetPerformance) _resetRequestPerformance(contextHandle, ctx);
-      _clearContextMemory(ctx.pointer, strict: false);
-      ctx.invalidatePromptCaches();
+      _clearContextMemory(ctx, strict: false);
       llama_set_embeddings(ctx.pointer, true);
 
       var decodedTokens = 0;
@@ -7854,8 +7853,7 @@ class LlamaCppService {
       final batch = _batchInit(groupTokenCount, 0, groupSize);
       try {
         _calls.synchronize(ctx.pointer);
-        _clearContextMemory(ctx.pointer, strict: false);
-        ctx.invalidatePromptCaches();
+        _clearContextMemory(ctx, strict: false);
         llama_set_embeddings(ctx.pointer, true);
 
         batch.n_tokens = groupTokenCount;
@@ -8161,27 +8159,22 @@ class LlamaCppService {
     _calls.synchronize(ctx.pointer);
 
     if (clearMemory) {
-      _clearContextMemory(ctx.pointer);
-      ctx.invalidatePromptCaches();
+      _clearContextMemory(ctx);
     }
 
     _contexts[contextHandle] = ctx;
     return ctx;
   }
 
-  void _clearContextMemory(
-    Pointer<llama_context> contextPointer, {
-    bool strict = true,
-  }) {
-    final memory = llama_get_memory(contextPointer);
-    if (memory == nullptr) {
-      if (strict) {
-        throw Exception("Failed to reset context memory");
-      }
-      return;
+  void _clearContextMemory(_LlamaContextWrapper ctx, {bool strict = true}) {
+    final memory = llama_get_memory(ctx.pointer);
+    if (memory == nullptr && strict) {
+      throw Exception("Failed to reset context memory");
     }
-
-    _calls.memoryClear(contextPointer, memory, true);
+    if (memory != nullptr) _calls.memoryClear(ctx.pointer, memory, true);
+    for (final sequence in ctx._sequences) {
+      sequence.resetMemory();
+    }
   }
 
   /// Ingests the prompt (text or multimodal).
@@ -8892,8 +8885,7 @@ class LlamaCppService {
     _LlamaCppSpeculativeConfig? speculativeConfig,
     required bool Function() isCancelled,
   }) {
-    ctx.invalidatePromptCaches();
-    _clearContextMemory(ctx.pointer);
+    _clearContextMemory(ctx);
     final decoded = _decodePromptSegment(
       batch,
       tokensPtr,
@@ -10381,6 +10373,12 @@ class LlamaCppService {
         'Cannot save state while $activity is active on context $contextHandle',
       );
     }
+    if (tokens.isNotEmpty && ctx.primarySequence.shifted) {
+      throw LlamaStateException(
+        'Cannot save state with token metadata after a context shift. '
+        'Pass an empty token list or evaluate a fresh prompt before saving.',
+      );
+    }
     _calls.synchronize(ctx.pointer);
     final pathPtr = path.toNativeUtf8();
     final tokensPtr = tokens.isEmpty ? nullptr : malloc<Int32>(tokens.length);
@@ -10499,6 +10497,7 @@ class LlamaCppService {
         );
       }
       final loaded = List<int>.generate(actual, (i) => tokensPtr[i]);
+      ctx.primarySequence.resetMemory();
       ctx.primarySequence.cachedPromptTokens = loaded;
       ctx.primarySequence.kvFromStateLoad = true;
       return loaded;
@@ -13877,6 +13876,7 @@ class _LlamaGenerationRun {
     calls.synchronize(context);
     final memory = llama_get_memory(context);
     sequence.invalidatePromptCache();
+    sequence.shifted = true;
     final end = shift.keep + shift.discard;
     if (!llama_memory_seq_rm(memory, sequence.id, shift.keep, end)) {
       throw LlamaInferenceException(
@@ -13969,11 +13969,17 @@ class _LlamaSequenceState {
   /// single-token resume path; without the gate, the in-process reuse path
   /// would diverge from the cleared+full-decode baseline (parity property).
   bool kvFromStateLoad = false;
+  bool shifted = false;
   int lastPerfCachedPromptTokens = 0;
 
   void invalidatePromptCache() {
     cachedPromptTokens = null;
     kvFromStateLoad = false;
+  }
+
+  void resetMemory() {
+    invalidatePromptCache();
+    shifted = false;
   }
 }
 

@@ -968,6 +968,7 @@ class GenerationParams {
   /// default), a stop sequence, the model's end token, or cancellation.
   /// Context shift is unavailable with media, speculative decoding, infill,
   /// or context memory that llama.cpp cannot shift.
+  /// Saving shifted state requires an empty token list.
   final ContextShift? contextShift;
 
   /// Temperature for sampling (higher = more creative/random, lower = more deterministic).

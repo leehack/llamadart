@@ -240,6 +240,118 @@ void main() {
     );
   }
 
+  group('state persistence after context shift', () {
+    final reuse = _greedy.copyWith(reusePromptPrefix: true);
+    final followup = [..._referencePrompt, 263];
+    late Directory states;
+    late int context;
+
+    setUp(() {
+      states = Directory.systemTemp.createTempSync('b2-shift-state-');
+      addTearDown(() => states.deleteSync(recursive: true));
+      context = service.createContext(model, _modelParams);
+    });
+
+    Future<void> shift() async {
+      final shifted = await run(
+        context,
+        '',
+        reuse.copyWith(maxTokens: 300, contextShift: const ContextShift()),
+        ids: _referencePrompt,
+      );
+      expect(shifted.tokens, hasLength(300));
+    }
+
+    Future<void> saveUnshifted(String file) async {
+      final control = await run(
+        context,
+        '',
+        reuse.copyWith(maxTokens: 100),
+        ids: _referencePrompt,
+      );
+      expect(control.tokens, hasLength(100));
+      expect(service.stateSaveFile(context, file, _referencePrompt), isTrue);
+    }
+
+    test(
+      'refuses prompt tokens and allows saving without token metadata',
+      () async {
+        await shift();
+        final file = '${states.path}/shifted.bin';
+        expect(
+          () => service.stateSaveFile(context, file, _referencePrompt),
+          throwsA(
+            isA<LlamaStateException>().having(
+              (error) => error.message,
+              'message',
+              contains('context shift'),
+            ),
+          ),
+        );
+        expect(File(file).existsSync(), isFalse);
+        expect(service.stateSaveFile(context, file, []), isTrue);
+
+        final restored = service.createContext(model, _modelParams);
+        expect(service.stateLoadFile(restored, file, _capacity), isEmpty);
+        final fresh = service.createContext(model, _modelParams);
+        final params = reuse.copyWith(maxTokens: 5);
+        final actual = await run(restored, '', params, ids: followup);
+        final expected = await run(fresh, '', params, ids: followup);
+        expect(actual.tokens, expected.tokens);
+        expect(
+          actual.scores.first.sampled.logprob,
+          closeTo(expected.scores.first.sampled.logprob, 1e-6),
+        );
+      },
+    );
+
+    test(
+      'allows prompt tokens again after the next full prompt decode',
+      () async {
+        final file = '${states.path}/unshifted.bin';
+        await saveUnshifted(file);
+        await shift();
+        await saveUnshifted(file);
+      },
+    );
+
+    test(
+      'allows prompt tokens again after loading a valid unshifted state',
+      () async {
+        final file = '${states.path}/unshifted.bin';
+        await saveUnshifted(file);
+        await shift();
+        final missing = '${states.path}/missing.bin';
+        expect(
+          () => service.stateLoadFile(context, missing, _capacity),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(
+          () => service.stateSaveFile(context, missing, _referencePrompt),
+          throwsA(isA<LlamaStateException>()),
+        );
+
+        expect(
+          service.stateLoadFile(context, file, _capacity),
+          _referencePrompt,
+        );
+        expect(
+          service.stateSaveFile(
+            context,
+            '${states.path}/resaved.bin',
+            _referencePrompt,
+          ),
+          isTrue,
+        );
+        final fresh = service.createContext(model, _modelParams);
+        final params = reuse.copyWith(maxTokens: 5);
+        final actual = await run(context, '', params, ids: followup);
+        final expected = await run(fresh, '', params, ids: followup);
+        expect(actual.tokens, expected.tokens);
+      },
+    );
+  });
+
   test('a shift invalidates the entire prompt prefix cache', () async {
     final context = service.createContext(model, _modelParams);
     final cached = _greedy.copyWith(reusePromptPrefix: true);

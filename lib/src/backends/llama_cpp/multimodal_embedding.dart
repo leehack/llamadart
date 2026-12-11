@@ -396,8 +396,7 @@ extension NativeContentEmbeddings on LlamaCppService {
       });
       checkCancelled();
       _calls.synchronize(context.pointer);
-      _clearContextMemory(context.pointer, strict: false);
-      context.invalidatePromptCaches();
+      _clearContextMemory(context, strict: false);
       _calls.setEmbeddingOutput(context.pointer, true);
       embeddingsEnabled = true;
       _calls.processEmbeddingBatch(context.pointer, batch);

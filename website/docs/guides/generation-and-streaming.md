@@ -585,6 +585,7 @@ and LiteRT-LM reject the option with the same exception.
 
 After a shift, the next request evaluates its full prompt again. Context
 shift acts within one request. `ChatSession` trims history before a request.
+`stateSaveFile` requires an empty token list while the context holds shifted KV.
 
 ## Structured JSON output
 
