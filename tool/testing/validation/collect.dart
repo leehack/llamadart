@@ -162,7 +162,7 @@ Future<bool> assessCollectedRun(
   if (exported.count > 0) {
     if (exported.bound != null &&
         exported.count == 1 &&
-        stderrLogs.isEmpty &&
+        !files.any((f) => p.basename(f.path) == 'stderr.log') &&
         consoleLogs.length <= 1 &&
         !consoleLogs.any(_hasPlacementRecords)) {
       nativeLog = exported.bound!.path;
@@ -338,7 +338,20 @@ String? boundConsoleNativeLog(String console, String journal) {
     (d) => p.basename(d.path).startsWith('xctest-attachments-'),
   )) {
     final manifest = File(p.join(exported.path, 'manifest.json'));
-    if (!manifest.existsSync()) continue;
+    if (!manifest.existsSync()) {
+      // Without its manifest, a nonempty log cannot be ruled out as a stderr.log.
+      if (exported
+          .listSync(recursive: true)
+          .whereType<File>()
+          .any(
+            (f) =>
+                const {'.log', '.txt'}.contains(p.extension(f.path)) &&
+                f.lengthSync() > 0,
+          )) {
+        count++;
+      }
+      continue;
+    }
     try {
       for (final test in jsonDecode(manifest.readAsStringSync()) as List) {
         final journals = <File>[];

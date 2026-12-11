@@ -2312,6 +2312,27 @@ void main() {
           }),
         ),
         (
+          'an oversized device stderr.log beside the exported one',
+          firebase({'$device/stderr.log': '${'x' * (8 * 1024 * 1024)}\n'}),
+        ),
+        (
+          'a second export without a manifest',
+          firebase({
+            'xctest-attachments-1/6A495A17-447B-4B4C-A981-6207DA86A49B.jsonl':
+                journal,
+            'xctest-attachments-1/2D7BA836-EA2F-4F1B-B30C-1BA14AAF8A8C.log':
+                native,
+          }),
+        ),
+        (
+          'a second export with an unreadable manifest',
+          firebase({
+            'xctest-attachments-1/manifest.json': 'not json',
+            'xctest-attachments-1/2D7BA836-EA2F-4F1B-B30C-1BA14AAF8A8C.log':
+                native,
+          }),
+        ),
+        (
           'a device stderr.log beside the exported one',
           firebase({'$device/stderr.log': stray}),
         ),

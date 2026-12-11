@@ -1968,9 +1968,9 @@ void main() {
     final report = ValidationReport.parse(journal, nativeLog: log);
     expect(report.qualified, true, reason: '${report.problems}');
     expect(report.acceleratorVerified, true, reason: '${report.placement}');
-    expect(report.placement?['expected_loads'], 3);
-    expect(report.placement?['offload_records'], hasLength(3));
-    expect(report.placement?['compute_records'], hasLength(3));
+    expect(report.placement['expected_loads'], 3);
+    expect(report.placement['offload_records'], hasLength(3));
+    expect(report.placement['compute_records'], hasLength(3));
 
     final missing = ValidationReport.parse(journal);
     expect(missing.acceleratorVerified, false);
