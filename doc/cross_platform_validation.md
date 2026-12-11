@@ -2410,56 +2410,72 @@ seconds while they run.
   Qwen3.5 program cache was not pruned by a second process loading Qwen3 under
   the cap, and a third process deleted that cache once the first had exited.
 
-## Galaxy S24 and Pixel 9 Pro on Developer Device Platform (#2870, 2026-12-07)
+## Galaxy S24 and Pixel 9 Pro on Developer Device Platform (#2870, 2026-12-11)
 
 Pixel 9 Pro `caiman-35` (API 35, ARM Mali-G715) and Galaxy S24 `sc-51e-36`
-(API 36, Adreno 750), one profile per session, debug APKs, no resubmissions.
-Every session finished with collection `COMPLETE` and cleanup `VERIFIED`.
-Spend is estimated from session wall time at $0.083 per minute: about $12.62
-of the $14.50 stop limit. Wave sources: wave 1 `ab5a180b7a`, wave 2
-`f7766c1917`, wave 3 `cee9754555` (LiteRT-LM `0.20.1-2`), confirmation
-`24f772d513`; llama.cpp native `v1.1.1-1`.
+(API 36, Qualcomm Adreno 750), one profile per session, debug APKs. The
+`sc-51e-36` S24 was allocated every time, so no `e1q-36` substitution was
+needed. Every session finished with collection `COMPLETE` and cleanup
+`VERIFIED`. Spend is estimated from provider session wall time at $0.083 per
+minute: about $20.77 across the Android waves, including $3.76 for the
+December 11 refresh. Sources: wave 1 `ab5a180b7a`, wave 2 `f7766c1917`, wave 3
+`cee9754555`, #2939 confirmations `24f772d513` and `b0a05f5a93`, wave 4b
+`4b058fe697`, wave 4c `e19eaa6db0`, wave 5 `70356565b1` and wave 6 `226e7c5986`.
+Waves 1 to 3 and the #2939 confirmations ran llama.cpp native `v1.1.1-1`; waves
+4b to 5 ran LiteRT-LM `v0.20.1-3`; wave 6 ran the current pins, llama.cpp native
+`v1.1.1-4` and LiteRT-LM `v0.20.1-5`.
 
 | Profile | Pixel 9 Pro | Galaxy S24 |
 | --- | --- | --- |
 | `chat-gguf-cpu` | 20/20 PASS, qualified | 20/20 PASS, qualified |
 | `chat-gguf-vulkan` | 20/20 PASS, qualified (`offloaded 25/25 layers`, 497.02 MiB `Vulkan0` compute buffer on three loads) | 20/20 PASS, **not qualified**: `offloaded 0/25 layers`, `accelerator_evidence_missing` |
-| `gemma4-gguf-cpu` | 20/20 PASS, qualified | wave 2: `C08.cancel` `case_timeout`, 6 PASS, **not qualified**; wave 3: 20/20 PASS, qualified |
-| `gemma4-gguf-vulkan` | wave 2 and wave 3: `C08.cancel` `case_timeout`, 6 PASS, **not qualified**; confirmation: 20/20 PASS, qualified (`36/36` layers, 524.01 MiB compute buffer on three loads) | 20/20 PASS, **not qualified**: `offloaded 0/36 layers`, `accelerator_evidence_missing` |
-| `qwen35-litert-cpu` | 17/17 PASS, qualified | 17/17 PASS, qualified |
-| `qwen35-litert-gpu` | 1 PASS, 16 `NOT_RUN`, **not qualified**: Scudo out of memory and `SIGABRT` during native initialization after `C01.load` | 17/17 PASS, **not qualified**: no placement evidence collected and the engine cleanup timed out |
-| `gemma4-litert-cpu` | 17/17 PASS, qualified | 17/17 PASS, qualified |
-| `gemma4-litert-gpu` | 17/17 PASS, qualified (Mali-G715 OpenCL on three loads) | 17/17 PASS, qualified (Adreno 750 OpenCL on three loads) |
+| `gemma4-gguf-cpu` | 20/20 PASS, qualified | wave 6 at `v1.1.1-4`: 20/20 PASS, qualified (`C08.cancel` 16.2 s, `C08.overlap` 17.5 s) |
+| `gemma4-gguf-vulkan` | wave 6 at `v1.1.1-4`: 20/20 PASS, qualified (`Vulkan0 (Mali-G715)`, `offloaded 36/36 layers`, 524.01 MiB compute buffer on three loads; `C08.cancel` 70.8 s, `C08.overlap` 90.7 s) | 20/20 PASS, **not qualified**: `offloaded 0/36 layers`, `accelerator_evidence_missing` |
+| `qwen35-litert-cpu` | `v0.20.1-3`: 17/17 PASS, qualified | `v0.20.1-3`: 17/17 PASS, qualified |
+| `qwen35-litert-gpu` | `v0.20.1-3`: typed `LlamaUnsupportedException` refusal, 1 PASS, 15 ERROR, 1 `NOT_RUN`, no abort ([#2946](https://github.com/leehack/llamadart/issues/2946)) | wave 6 at `v0.20.1-5`: 17/17 PASS, qualified (Adreno 750 OpenCL on three loads, cleanup `PASS` in 10.5 s) |
+| `gemma4-litert-cpu` | `v0.20.1-3`: 17/17 PASS, qualified | `v0.20.1-3`: 17/17 PASS, qualified |
+| `gemma4-litert-gpu` | wave 6 at `v0.20.1-5`: 17/17 PASS, qualified (Mali-G715 OpenCL on three loads) | wave 6 at `v0.20.1-5`: 17/17 PASS, qualified (Adreno 750 OpenCL on three loads) |
 
 Qualified OpenCL rows verify delegate initialization per load, not per-request
-execution. The Galaxy `gemma4-gguf-cpu` confirmation after
-[#2939](https://github.com/leehack/llamadart/issues/2939) passed on the
-device, but the local runner kept a polling `TimeoutException`, so its summary
-stays `qualified: false` ([#2948](https://github.com/leehack/llamadart/issues/2948)).
+execution. The Pixel `qwen35-litert-gpu` refusal is a named gap, not a
+regression: the locked Qwen3.5 0.8B int8 model cannot create an OpenCL engine
+on the Mali-G715 until [LiteRT-LM #4178](https://github.com/google-ai-edge/LiteRT-LM/issues/4178)
+is fixed, and the row was not rerun at `v0.20.1-5`. The Galaxy Vulkan gap is
+the Qualcomm proprietary-driver refusal
+([#2348](https://github.com/leehack/llamadart/issues/2348)), also a named gap,
+and the Mali GPU layer offload flags stay in
+[#2413](https://github.com/leehack/llamadart/issues/2413).
 
-The Galaxy Vulkan gap is the Qualcomm proprietary-driver refusal
-([#2348](https://github.com/leehack/llamadart/issues/2348)), a named gap, not a
-regression. Gemma 4 GGUF `C08.cancel` and `C08.overlap` now pass on the Pixel
-after the 180 s deadline (73.7 s and 83.6 s; the uncancelled control takes
-57 s), and the Galaxy cancel case takes 16.7 s
-([#2939](https://github.com/leehack/llamadart/issues/2939)). The Pixel
-`qwen35-litert-gpu` abort is tracked in
-[#2946](https://github.com/leehack/llamadart/issues/2946); the Qwen3.5 GPU
-cleanup timeout seen on the Galaxy and on Windows in
-[#2942](https://github.com/leehack/llamadart/issues/2942). The logs showed no
-Adreno Vulkan shader-compiler crash.
+Wave 6 builds came from clean `226e7c5986`. Each APK's arm64 libraries matched
+the published `llamadart-native-android-arm64-v1.1.1-4.tar.gz` (SHA-256
+`c6df9ce6a559a34e0063f0864ba93e306c639f390dd7c391c7d2de87be02b00a`) and
+`litert-lm-native-runtime-android-arm64-v0.20.1-5.tar.gz` (SHA-256
+`75c10423638c7e52806ce31e338ebbaf9752e8c8c8eea5620491dd9d3ea94d20`) byte for
+byte after the NDK `llvm-strip --strip-unneeded` that Android packaging applies.
+The sessions were `session-51478a8c-f49f-46be-8579-b2c2035b22da`
+(`gemma4-gguf-vulkan`, Pixel), `session-9d0bb44f-22d6-47ca-bb76-df16445ed154`
+(`gemma4-gguf-cpu`, Galaxy), `session-71a658ca-e349-4ec4-8066-77838d4bd8b4`
+(`gemma4-litert-gpu`, Pixel), `session-81a4c766-7987-4ef9-80b8-8daa1aa7d038`
+(`gemma4-litert-gpu`, Galaxy) and `session-f44aa198-4785-4250-8a66-4531fe48c22a`
+(`qwen35-litert-gpu`, Galaxy). A first Galaxy `qwen35-litert-gpu` submission,
+`session-4f386a49-c9f5-4757-bb48-225caeb107c0`, failed before any case ran:
+the on-device Hugging Face download received 601,852,596 of 963,184,864 bytes
+before its fixed 10-minute deadline. The rerun staged the verified model
+(SHA-256 `684d4d34adf7176eb47f6026ff65c33d42584737254e5524a8d1ad62edc21b98`)
+instead. The Gemma 4 GGUF cancel timeouts
+([#2939](https://github.com/leehack/llamadart/issues/2939)), the Galaxy
+`gemma4-gguf-cpu` polling `TimeoutException`
+([#2948](https://github.com/leehack/llamadart/issues/2948)), the Qwen3.5 GPU
+cleanup timeout ([#2942](https://github.com/leehack/llamadart/issues/2942)) and
+the Pixel abort ([#2946](https://github.com/leehack/llamadart/issues/2946)) seen
+in earlier waves are all closed. The Pixel refusal receipt is
+`session-60337575-ee42-404e-8915-3f8027e5cf4c`: zero Scudo errors, aborts or
+tombstones, and the run reached `run_end` with cleanup `PASS`.
 
-On December 8, Firebase DDP session `session-60337575-ee42-404e-8915-3f8027e5cf4c`
-ran the same `qwen35-litert-gpu` profile on Pixel 9 Pro `caiman-35` (API 35)
-at `4419854eca` with LiteRT-LM native `v0.20.1-3`. The device verified the
-locked Qwen3.5 0.8B int8 model bytes. All GPU attempts returned
-`LlamaUnsupportedException` carrying `FAILED_PRECONDITION`,
-`Android GPU safety restriction`, and CPU guidance. The journal records one
-load pass, 15 errors, and one cancellation-restart case whose first request
-was refused before it could issue a second request. The run reached
-`run_end` with cleanup `PASS`. Logcat and the collected artifacts showed
-zero Scudo errors, aborts, or tombstones. Firebase recorded `FAILED` because
-the profile expects generation to succeed.
+Rows without a pin ran llama.cpp native `v1.1.1-1`. Every primary profile now
+has a qualified result or a named gap on both devices; the rows still on an
+earlier pin are the four `chat-gguf-*` rows, the Pixel `gemma4-gguf-cpu` row, the
+four LiteRT CPU rows and the Pixel `qwen35-litert-gpu` refusal.
 
 ## Planned platform/backend coverage
 

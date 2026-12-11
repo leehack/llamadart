@@ -1153,7 +1153,7 @@ not every-model-by-every-device permutations.
 | --- | --- |
 | Feature packs, model locks and capability exemptions | [#1196](https://github.com/leehack/llamadart/issues/1196) |
 | Desktop matrices (macOS, Windows, Linux) | [#2868](https://github.com/leehack/llamadart/issues/2868), [#2869](https://github.com/leehack/llamadart/issues/2869), [#2867](https://github.com/leehack/llamadart/issues/2867) |
-| Android and iOS device rotation | [#2870](https://github.com/leehack/llamadart/issues/2870), [#2871](https://github.com/leehack/llamadart/issues/2871), [#2873](https://github.com/leehack/llamadart/issues/2873), [#2882](https://github.com/leehack/llamadart/issues/2882) |
+| Android and iOS device rotation | [#2871](https://github.com/leehack/llamadart/issues/2871), [#2873](https://github.com/leehack/llamadart/issues/2873), [#2882](https://github.com/leehack/llamadart/issues/2882) |
 | Pre-staged models and DDP targets | [#2865](https://github.com/leehack/llamadart/issues/2865), [#2866](https://github.com/leehack/llamadart/issues/2866) |
 | NPU (Tensor G5, Tensor G6, Hexagon, MediaTek, Intel) | [#2872](https://github.com/leehack/llamadart/issues/2872), [#2451](https://github.com/leehack/llamadart/issues/2451), [#2454](https://github.com/leehack/llamadart/issues/2454), [#2455](https://github.com/leehack/llamadart/issues/2455), [#2456](https://github.com/leehack/llamadart/issues/2456) |
 | Platform and packaging rows (Android virtual 4K/16K, Linux arm64, hosted runners) | [#2874](https://github.com/leehack/llamadart/issues/2874), [#2875](https://github.com/leehack/llamadart/issues/2875), [#2876](https://github.com/leehack/llamadart/issues/2876) |
