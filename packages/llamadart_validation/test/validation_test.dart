@@ -1957,6 +1957,35 @@ void main() {
     );
   });
 
+  test('iOS Metal identity accepts the unknown id of a captured run', () {
+    const fixtures = 'test/fixtures/ios_stderr';
+    final journal = File(
+      '$fixtures/iphone17pro-tiny-gguf-metal.events.jsonl',
+    ).readAsStringSync();
+    final log = File(
+      '$fixtures/iphone17pro-tiny-gguf-metal.stderr.txt',
+    ).readAsStringSync();
+    final report = ValidationReport.parse(journal, nativeLog: log);
+    expect(report.qualified, true, reason: '${report.problems}');
+    expect(report.acceleratorVerified, true, reason: '${report.placement}');
+    expect(report.placement['expected_loads'], 3);
+    expect(report.placement['offload_records'], hasLength(3));
+    expect(report.placement['compute_records'], hasLength(3));
+
+    final missing = ValidationReport.parse(journal);
+    expect(missing.acceleratorVerified, false);
+    expect(missing.qualified, false);
+    for (final invalid in [
+      log.replaceAll('7/7', '0/7'),
+      log.replaceAll('MTL0', 'CPU'),
+    ]) {
+      expect(
+        ValidationReport.parse(journal, nativeLog: invalid).acceleratorVerified,
+        false,
+      );
+    }
+  });
+
   for (final selection in ['focused', 'release']) {
     test('$selection GPU proof includes every selected reload', () {
       final data =
