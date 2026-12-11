@@ -2116,7 +2116,10 @@ void main() {
       File(
         'packages/llamadart_validation/assets/profiles/decision-gguf-metal.json',
       ).copySync(p.join(bundle.path, 'profile.json'));
-      Future<String?> collect(Map<String, String> files) async {
+      Future<String?> collect(
+        Map<String, String> files, {
+        String target = 'firebase-ios',
+      }) async {
         final run = Directory(p.join(scratch.path, 'collected-ios'));
         if (run.existsSync()) run.deleteSync(recursive: true);
         for (final MapEntry(:key, :value) in files.entries) {
@@ -2128,7 +2131,32 @@ void main() {
         try {
           await assessCollectedRun(
             Directory.current.path,
-            plan(target: 'firebase-ios', profile: 'decision-gguf-metal'),
+            target == 'firebase-ios'
+                ? plan(target: target, profile: 'decision-gguf-metal')
+                : RemotePlan({
+                    ...plan(
+                      target: 'firebase-ios',
+                      profile: 'decision-gguf-metal',
+                    ).json,
+                    'target': target,
+                    'settings': {
+                      'device': 'iphone17pro-26-5',
+                      'test_timeout_minutes': 10,
+                      'usd_per_minute': 0.083,
+                      'budget': {
+                        'verified_at': now.toIso8601String(),
+                        'evidence': 'checked billing console',
+                        'window_start': now
+                            .subtract(const Duration(hours: 1))
+                            .toIso8601String(),
+                        'expires_at': now
+                            .add(const Duration(hours: 6))
+                            .toIso8601String(),
+                        'maximum_run_usd': 1,
+                        'maximum_total_usd': 2,
+                      },
+                    },
+                  }),
             run,
             execute:
                 (
@@ -2182,6 +2210,64 @@ void main() {
       expect(
         await collect({'$device/stderr.log': stray, attachment: journal}),
         stray,
+      );
+
+      final records = [
+        for (final line in LineSplitter.split(console))
+          if (line.startsWith('LLAMADART_VALIDATION ')) line,
+      ].join('\n');
+      const sibling = 'xctest-attachments-0/stderr.log';
+      expect(
+        await collect({
+          '$device/xcodebuild_output.log': '$records\n',
+          attachment: journal,
+          sibling: native,
+        }),
+        native,
+        reason: 'stderr.log attached beside the journal',
+      );
+      for (final (name, files) in [
+        (
+          'native lines on the console too',
+          {
+            '$device/xcodebuild_output.log': console,
+            attachment: journal,
+            sibling: native,
+          },
+        ),
+        (
+          'stderr.log outside the journal attachment',
+          {
+            '$device/xcodebuild_output.log': '$records\n',
+            attachment: journal,
+            'xctest-attachments-1/stderr.log': native,
+          },
+        ),
+        (
+          'stderr.log without a journal attachment',
+          {'$device/xcodebuild_output.log': '$records\n', sibling: native},
+        ),
+      ]) {
+        expect(await collect(files), isNull, reason: name);
+      }
+      expect(
+        await collect({
+          '$device/xcodebuild_output.log': '$records\n',
+          attachment: journal,
+          sibling: native,
+        }, target: 'ddp-ios'),
+        isNull,
+        reason: 'only Firebase attaches both files',
+      );
+      expect(
+        await collect({
+          'remote-results/qa-one/iphone17pro-26.5/validation/runs/id/stderr.log':
+              native,
+          'remote-results/qa-one/iphone17pro-26.5/validation/runs/id/events.jsonl':
+              journal,
+        }, target: 'ddp-ios'),
+        native,
+        reason: 'a pulled run directory',
       );
     });
   });

@@ -27,7 +27,7 @@ ValidationHost createHost({
 }) => _NativeHost(
   androidStagedModel,
   iosStagedModel,
-  captureNativeStderr ?? Platform.isAndroid,
+  captureNativeStderr ?? (Platform.isAndroid || Platform.isIOS),
 );
 
 class _NativeHost implements ValidationHost {
@@ -79,6 +79,12 @@ class _NativeHost implements ValidationHost {
   @override
   String get outputLocation => _output?.path ?? '';
 
+  bool _capturesPlacementOf(String backend) => Platform.isAndroid
+      ? backend == 'vulkan'
+      : Platform.isIOS
+      ? backend == 'metal'
+      : backend == 'vulkan' || backend == 'metal';
+
   @override
   Future<({String path, Map<String, dynamic> evidence})> prepare(
     ValidationProfile profile,
@@ -91,9 +97,10 @@ class _NativeHost implements ValidationHost {
         _journal != null &&
         _nativeStderr == null &&
         profile.runtime == 'gguf' &&
-        profile.backend == 'vulkan') {
-      // Android discards stderr, where llama.cpp logs placement. The device
-      // provider cannot pull a file its shell user cannot read.
+        _capturesPlacementOf(profile.backend)) {
+      // Android and iOS leave stderr, where llama.cpp logs placement, out of
+      // what the device provider pulls. It cannot pull a file its shell user
+      // cannot read.
       _nativeStderr = AndroidQualificationStderr.capture(
         File(p.join(_output!.path, 'stderr.log')),
         mode: _groupReadableMode,

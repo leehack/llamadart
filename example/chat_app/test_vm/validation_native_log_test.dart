@@ -84,19 +84,24 @@ void main() {
     );
   }
 
-  test(
-    'a GGUF Vulkan run keeps its native stderr beside the journal',
-    () async {
-      final log = await run('tiny-gguf-vulkan', 'native-log-vulkan');
-      expect(
-        log.readAsStringSync(),
-        'load_tensors: offloaded 7/7 layers to GPU\n',
-      );
-      // The device provider pulls the run directory as another user.
-      expect(log.statSync().mode & 0x20, 0x20);
-    },
-    skip: Platform.isWindows,
-  );
+  for (final (backend, runId) in [
+    ('vulkan', 'native-log-vulkan'),
+    ('metal', 'native-log-metal'),
+  ]) {
+    test(
+      'a GGUF ${backend[0].toUpperCase()}${backend.substring(1)} run keeps its native stderr beside the journal',
+      () async {
+        final log = await run('tiny-gguf-$backend', runId);
+        expect(
+          log.readAsStringSync(),
+          'load_tensors: offloaded 7/7 layers to GPU\n',
+        );
+        // The device provider pulls the run directory as another user.
+        expect(log.statSync().mode & 0x20, 0x20);
+      },
+      skip: Platform.isWindows,
+    );
+  }
 
   test('the device report grades the captured log', () async {
     final directory = await stage();

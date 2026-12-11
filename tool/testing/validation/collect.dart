@@ -91,6 +91,7 @@ Future<bool> assessCollectedRun(
     );
   }
   final candidates = <String, String>{};
+  final journalDirectories = <String, Set<String>>{};
   final consoles = <String>[];
   for (final file in files) {
     if (file.lengthSync() > 16 * 1024 * 1024) continue;
@@ -130,7 +131,11 @@ Future<bool> assessCollectedRun(
         continue;
       }
       final canonical = '${lines.join('\n')}\n';
-      candidates[sha256.convert(utf8.encode(canonical)).toString()] = canonical;
+      final hash = sha256.convert(utf8.encode(canonical)).toString();
+      candidates[hash] = canonical;
+      if (name.endsWith('.jsonl')) {
+        (journalDirectories[hash] ??= {}).add(p.dirname(file.path));
+      }
     } catch (_) {
       continue;
     }
@@ -152,8 +157,20 @@ Future<bool> assessCollectedRun(
     for (final console in consoles)
       ?boundConsoleNativeLog(console, candidates.values.single),
   ];
+  // Firebase iOS attaches the run's stderr.log next to its journal, so the
+  // console it also returns carries no native log of its own.
+  final attachedStderr =
+      plan.target == 'firebase-ios' &&
+      stderrLogs.length == 1 &&
+      consoleLogs.length == 1 &&
+      (journalDirectories[candidates.keys.single] ?? const {}).contains(
+        p.dirname(stderrLogs.single),
+      ) &&
+      !_hasPlacementRecords(consoleLogs.single);
   String? nativeLog;
-  if (stderrLogs.length + consoleLogs.length == 1) {
+  if (attachedStderr) {
+    nativeLog = stderrLogs.single;
+  } else if (stderrLogs.length + consoleLogs.length == 1) {
     nativeLog = stderrLogs.isNotEmpty
         ? stderrLogs.single
         : (retainedLog..writeAsStringSync(consoleLogs.single, flush: true))
@@ -313,6 +330,10 @@ String? boundConsoleNativeLog(String console, String journal) {
   }
   return native.map((line) => '$line\n').join();
 }
+
+bool _hasPlacementRecords(String log) =>
+    log.contains('load_tensors: offloaded') ||
+    log.contains('compute buffer size');
 
 /// A Firebase device log covers the whole device session; a quick run is
 /// about 15 MB. It is streamed, so this bounds time rather than memory.
