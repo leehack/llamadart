@@ -11966,6 +11966,7 @@ void main() {
       );
 
       for (final (option, params) in const [
+        ('contextShift', GenerationParams(contextShift: ContextShift())),
         ('frequencyPenalty', GenerationParams(frequencyPenalty: 1)),
         ('penaltyLastN', GenerationParams(penaltyLastN: 0)),
         ('logitBias', GenerationParams(logitBias: {3: 1})),

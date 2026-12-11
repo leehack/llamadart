@@ -43,6 +43,7 @@ import '../../core/template/tool_call_grammar_utils.dart';
 import '../../hook/native_release_pins.dart';
 import '../../platform/io/ios_simulator.dart';
 import 'build_identity.dart';
+import 'context_shift.dart';
 import 'context_threadpool_api.dart';
 import 'decision_head.dart';
 import 'exit_teardown_api.dart';
@@ -4445,6 +4446,7 @@ class LlamaCppService {
         SamplerControl.dry,
       },
       tokenLogprobs: true,
+      contextShift: !isDiffusion,
       tokenPromptGeneration:
           !isDiffusion &&
           model.vocabSize > 0 &&
@@ -6842,8 +6844,31 @@ class LlamaCppService {
       final nCtx = _calls.contextSequenceCapacity(ctx.pointer);
       final sequence = ctx.primarySequence;
       final vocab = llama_model_get_vocab(model.pointer);
+      final contextShift = params.contextShift;
+      if (contextShift != null) {
+        if (contextShift.keepTokens < -1) {
+          throw LlamaArgumentException(
+            'GenerationParams.contextShift.keepTokens must be -1 or greater.',
+            name: 'contextShift',
+            invalidValue: contextShift.keepTokens,
+          );
+        }
+        final discardTokens = contextShift.discardTokens;
+        if (discardTokens != null && discardTokens < 1) {
+          throw LlamaArgumentException(
+            'GenerationParams.contextShift.discardTokens must be positive.',
+            name: 'contextShift',
+            invalidValue: discardTokens,
+          );
+        }
+      }
       final List<int>? framedTokens;
       if (infill != null) {
+        if (contextShift != null) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift does not support infill requests.',
+          );
+        }
         if (params.maxTokens < 0) {
           throw LlamaArgumentException(
             'GenerationParams.maxTokens must be 0 or greater.',
@@ -6930,8 +6955,10 @@ class LlamaCppService {
         }
         if (params.isSpeculativeDecodingEnabled) {
           throw LlamaUnsupportedException(
-            'Token prompt generation does not support speculative decoding. '
-            'Disable it in GenerationParams.',
+            contextShift != null
+                ? 'GenerationParams.contextShift does not support speculative decoding.'
+                : 'Token prompt generation does not support speculative decoding. '
+                      'Disable it in GenerationParams.',
           );
         }
         if (tokenIds.isEmpty) {
@@ -6963,6 +6990,12 @@ class LlamaCppService {
           false;
       final hasVideoParts =
           parts?.any((part) => part is LlamaVideoContent) ?? false;
+      if (contextShift != null && (hasMediaParts || hasVideoParts)) {
+        throw LlamaUnsupportedException(
+          'GenerationParams.contextShift does not support image, audio or '
+          'video input. Submit a text-only request or disable context shift.',
+        );
+      }
       if (ctx.qwen35VulkanRestricted &&
           (hasMediaParts ||
               hasVideoParts ||
@@ -7033,6 +7066,26 @@ class LlamaCppService {
         params,
         hasMediaParts: hasMediaParts,
       );
+      if (contextShift != null) {
+        if (speculativeConfig != null) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift does not support speculative decoding.',
+          );
+        }
+        if (nCtx < 8) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift requires a sequence capacity of '
+            'at least 8 tokens. This context has $nCtx.',
+          );
+        }
+        _calls.synchronize(ctx.pointer);
+        if (!_calls.contextCanShift(ctx.pointer)) {
+          throw LlamaUnsupportedException(
+            'GenerationParams.contextShift is unavailable for this model '
+            'because llama.cpp cannot shift its context memory.',
+          );
+        }
+      }
       if (topLogprobs != null && speculativeConfig != null) {
         throw LlamaUnsupportedException(
           'GenerationParams.topLogprobs cannot be combined with speculative '
@@ -7198,6 +7251,18 @@ class LlamaCppService {
             useInfillSampler: infill != null,
           );
 
+      ({int keep, int discard})? shiftRange(int promptTokenCount) =>
+          contextShift == null
+          ? null
+          : contextShiftRange(
+              capacity: nCtx,
+              promptTokens: promptTokenCount,
+              startsWithBos:
+                  promptTokenCount > 0 &&
+                  tokensPtr[0] == llama_vocab_bos(vocab),
+              shift: contextShift,
+            );
+
       if (parallel) {
         final promptTokenCount =
             effectiveTokenIds?.length ??
@@ -7221,6 +7286,7 @@ class LlamaCppService {
           sampler: sampler,
           currentPosition: 0,
           capacity: nCtx,
+          contextShift: shiftRange(promptTokenCount),
           maxTokens: params.maxTokens,
           cancelToken: cancelToken,
           pieceBuffer: pieceBuf,
@@ -7365,6 +7431,7 @@ class LlamaCppService {
           onLimit,
           logprobRecorder,
           onTokenLogprobs,
+          contextShift: shiftRange(promptTokenCount),
         );
       }
     } finally {
@@ -9484,8 +9551,10 @@ class LlamaCppService {
     List<String> stopSequences,
     void Function(BackendGenerationLimit limit)? onLimit,
     TokenLogprobRecorder? logprobs,
-    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)? onTokenLogprobs,
-  ) async* {
+    void Function(List<LlamaGeneratedTokenLogprobs> logprobs)?
+    onTokenLogprobs, {
+    required ({int keep, int discard})? contextShift,
+  }) async* {
     final run = _LlamaGenerationRun(
       calls: _calls,
       context: ctx.pointer,
@@ -9493,6 +9562,7 @@ class LlamaCppService {
       sampler: sampler,
       currentPosition: startPos,
       capacity: nCtx,
+      contextShift: contextShift,
       maxTokens: params.maxTokens,
       cancelToken: Pointer<Int8>.fromAddress(cancelTokenAddress),
       pieceBuffer: pieceBuf,
@@ -9513,6 +9583,7 @@ class LlamaCppService {
 
       batch.n_tokens = 1;
       batch.token[0] = sampled.token;
+      run.shiftIfFull(sequence);
       batch.pos[0] = run.currentPosition++;
       batch.n_seq_id[0] = 1;
       batch.seq_id[0][0] = sequence.id;
@@ -13755,6 +13826,7 @@ class _LlamaGenerationRun {
     required this.sampler,
     required this.currentPosition,
     required this.capacity,
+    required this.contextShift,
     required this.maxTokens,
     required this.cancelToken,
     required this.pieceBuffer,
@@ -13769,6 +13841,7 @@ class _LlamaGenerationRun {
   final Pointer<llama_vocab> vocab;
   final Pointer<llama_sampler> sampler;
   final int capacity;
+  final ({int keep, int discard})? contextShift;
   final int maxTokens;
   final Pointer<Int8> cancelToken;
   final Pointer<Uint8> pieceBuffer;
@@ -13790,11 +13863,34 @@ class _LlamaGenerationRun {
       stopWithoutLimit();
       return false;
     }
-    if (currentPosition >= capacity) {
+    if (currentPosition >= capacity && contextShift == null) {
       _limit = BackendGenerationLimit.contextSize;
       return false;
     }
     return true;
+  }
+
+  void shiftIfFull(_LlamaSequenceState sequence) {
+    final shift = contextShift;
+    if (shift == null || currentPosition < capacity) return;
+    // Refresh the exit-teardown settle window before touching KV memory.
+    calls.synchronize(context);
+    final memory = llama_get_memory(context);
+    sequence.invalidatePromptCache();
+    final end = shift.keep + shift.discard;
+    if (!llama_memory_seq_rm(memory, sequence.id, shift.keep, end)) {
+      throw LlamaInferenceException(
+        'llama.cpp could not discard ${shift.discard} tokens during context shift.',
+      );
+    }
+    llama_memory_seq_add(
+      memory,
+      sequence.id,
+      end,
+      currentPosition,
+      -shift.discard,
+    );
+    currentPosition -= shift.discard;
   }
 
   ({int token, List<int> visible})? sample(int index) {

@@ -190,8 +190,11 @@ index before yielding, since the next decode replaces the logits.
 
 Slot admission and failed-slot cleanup call guarded synchronize before updating
 KV. Sequence removal is unguarded and runs in the same synchronous section,
-inside the settle window. A failed partial removal falls back to clearing the
-same sequence. A sampler or post-processing error clears that request's
+inside the settle window. The context-shift probe also follows guarded
+synchronize. Serial and parallel generation call it again immediately before
+`llama_memory_seq_rm` and `llama_memory_seq_add` shift a full sequence for the
+next decode. A failed partial removal during admission falls back to clearing
+the same sequence. A sampler or post-processing error clears that request's
 sequence and leaves other requests running when the context and vocabulary
 remain usable. A caught decode exception leaves the context free-only and the
 scheduler ends all its streams with the error.

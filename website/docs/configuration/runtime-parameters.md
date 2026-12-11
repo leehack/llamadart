@@ -631,6 +631,8 @@ const params = GenerationParams(
 Important fields:
 
 - `maxTokens`: generation length cap.
+- `contextShift`: [continue past a full context window](../guides/generation-and-streaming#context-shift-native-llamacpp)
+  on native llama.cpp. Defaults to `null`.
 - `temp`: randomness. Native llama.cpp requires a finite value: at most 0
   selects greedy decoding, otherwise 0.000001 to 1000000.
 - `topK`, `topP`, `minP`: token filtering controls. WebGPU applies a
@@ -816,6 +818,7 @@ reject unsupported non-default options as described below.
 | `presencePenalty` | `supportsPresencePenalty` | Yes | Bridge reports | Runtime export resolves | No |
 | `frequencyPenalty`, `penaltyLastN`, `logitBias`, `typicalP`, `topNSigma`, XTC, dynamic temperature, `mirostat`, adaptive-p, DRY | `samplerControls` | Yes | No | No | No |
 | `topLogprobs` | `supportsTokenLogprobs` | Yes, without speculative decoding | No | No | No |
+| `contextShift` | `supportsContextShift` | Yes, for text generation with shiftable memory and without speculation or infill | No | No | No |
 | `minP` | `supportsMinP` | Yes | Bridge reports | No | No |
 | `thinkingBudget` | `supportsThinkingBudget` | Runtime export resolves | Bridge reports | Runtime export resolves and the bundle declares a thinking channel | No |
 | `grammar`, `grammarTriggers`, `preservedTokens` | `supportsGrammar` | Yes | Yes | No | No |

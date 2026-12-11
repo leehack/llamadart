@@ -1227,6 +1227,10 @@ class BackendGenerationCapabilities {
   /// such as one with speculative decoding.
   final bool tokenLogprobs;
 
+  /// Whether this runtime applies [GenerationParams.contextShift].
+  /// Native llama.cpp can still refuse it for a particular model or request.
+  final bool contextShift;
+
   /// Whether the loaded model accepts [BackendTokenPromptGeneration] requests.
   final bool tokenPromptGeneration;
 
@@ -1244,6 +1248,7 @@ class BackendGenerationCapabilities {
     this.ignoreEos = false,
     this.samplerControls = const {},
     this.tokenLogprobs = false,
+    this.contextShift = false,
     this.tokenPromptGeneration = false,
     this.infill = false,
   });
@@ -1334,6 +1339,18 @@ void rejectUnsupportedTokenLogprobs(
   throw LlamaUnsupportedException(
     '$backendName does not support GenerationParams.topLogprobs. '
     'Token log-probabilities are available on native llama.cpp.',
+  );
+}
+
+/// Rejects [GenerationParams.contextShift] on a runtime that cannot apply it.
+void rejectUnsupportedContextShift(
+  GenerationParams params,
+  String backendName,
+) {
+  if (params.contextShift == null) return;
+  throw LlamaUnsupportedException(
+    '$backendName does not support GenerationParams.contextShift. '
+    'Context shift is available on native llama.cpp.',
   );
 }
 

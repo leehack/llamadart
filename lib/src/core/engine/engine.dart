@@ -333,6 +333,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       supportsIgnoreEos: generation.ignoreEos,
       samplerControls: Set.unmodifiable(generation.samplerControls),
       supportsTokenLogprobs: generation.tokenLogprobs,
+      supportsContextShift: generation.contextShift,
       supportsTokenPromptGeneration:
           candidate is BackendTokenPromptGeneration &&
           generation.tokenPromptGeneration,
@@ -3002,6 +3003,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         await _checkTokenLogprobs(resolvedParams, requestEpoch);
         if (request.isCancelled()) return;
       }
+      if (resolvedParams.contextShift != null) {
+        await _checkContextShift(resolvedParams, requestEpoch);
+        if (request.isCancelled()) return;
+      }
       if (excludePromptFromPenalties) {
         markPromptExcludedFromPenalties(resolvedParams);
       }
@@ -3149,6 +3154,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           '${await _backendNameOf(backend)} generates chat natively and '
           'does not report GenerationParams.topLogprobs.',
         );
+      }
+      if (resolvedParams.contextShift != null) {
+        await _checkContextShift(resolvedParams, requestEpoch);
+        if (request.isCancelled()) return;
       }
       _ensureReady();
       // In the step that hands the request to the backend: the caller can
@@ -4235,6 +4244,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       'GenerationParams.topLogprobs. Token log-probabilities are available '
       'on native llama.cpp.',
     );
+  }
+
+  Future<void> _checkContextShift(
+    GenerationParams params,
+    int requestEpoch,
+  ) async {
+    final candidate = backend;
+    final supported = (await _generationCapabilities()).contextShift;
+    if (_modelEpoch != requestEpoch) {
+      throw LlamaStateException('The model changed during generation setup.');
+    }
+    if (!supported) {
+      rejectUnsupportedContextShift(params, await _backendNameOf(candidate));
+    }
   }
 
   BackendDecision _decisionBackend() {

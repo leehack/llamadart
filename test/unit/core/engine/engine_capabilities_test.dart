@@ -151,6 +151,7 @@ void main() {
     expect(capabilities.supportsGrammar, isFalse);
     expect(capabilities.supportsPenalty, isFalse);
     expect(capabilities.supportsTokenLogprobs, isFalse);
+    expect(capabilities.supportsContextShift, isFalse);
     expect(capabilities.speculativeDecodingStrategies, isEmpty);
   });
 

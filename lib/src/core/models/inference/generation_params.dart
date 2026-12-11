@@ -877,6 +877,21 @@ class ThinkingBudget {
   final String? forcedMessage;
 }
 
+/// Controls which tokens native llama.cpp drops when a sequence is full.
+class ContextShift {
+  /// Prompt tokens to keep, excluding a leading BOS token, which is always
+  /// kept. Set to -1 to keep the whole prompt. The total is capped at four
+  /// tokens below the sequence capacity.
+  final int keepTokens;
+
+  /// Tokens dropped by each shift. Defaults to half of the unkept tokens.
+  /// At least one unkept token remains after each shift.
+  final int? discardTokens;
+
+  /// Creates a context shift policy. By default it keeps only a leading BOS.
+  const ContextShift({this.keepTokens = 0, this.discardTokens});
+}
+
 /// Optional sampler controls that a runtime can apply.
 enum SamplerControl {
   /// Applies [GenerationParams.frequencyPenalty].
@@ -942,6 +957,18 @@ class GenerationParams {
 
   /// Maximum number of new tokens to generate.
   final int maxTokens;
+
+  /// Enables context shift on native llama.cpp. The default `null` stops
+  /// generation at the context limit.
+  ///
+  /// When a sequence is full, the runtime drops its oldest unkept tokens
+  /// before decoding again. The model loses access to the dropped text. The
+  /// prompt must fit the context and the next request decodes its full prompt
+  /// again after a shift. Generation continues until [maxTokens] (4096 by
+  /// default), a stop sequence, the model's end token, or cancellation.
+  /// Context shift is unavailable with media, speculative decoding, infill,
+  /// or context memory that llama.cpp cannot shift.
+  final ContextShift? contextShift;
 
   /// Temperature for sampling (higher = more creative/random, lower = more deterministic).
   /// Range is typically 0.0 to 2.0. Native LiteRT-LM CPU/GPU and LiteRT-LM Web
@@ -1265,6 +1292,7 @@ class GenerationParams {
   /// Creates generation parameters with default values.
   const GenerationParams({
     this.maxTokens = 4096,
+    this.contextShift,
     this.temp = 0.8,
     this.topK = 40,
     this.topP = 0.9,
@@ -1324,6 +1352,8 @@ class GenerationParams {
   /// Creates a copy of this [GenerationParams] with updated fields.
   GenerationParams copyWith({
     int? maxTokens,
+    ContextShift? contextShift,
+    bool clearContextShift = false,
     double? temp,
     int? topK,
     double? topP,
@@ -1370,6 +1400,9 @@ class GenerationParams {
   }) {
     return GenerationParams(
       maxTokens: maxTokens ?? this.maxTokens,
+      contextShift: clearContextShift
+          ? null
+          : (contextShift ?? this.contextShift),
       temp: temp ?? this.temp,
       topK: topK ?? this.topK,
       topP: topP ?? this.topP,

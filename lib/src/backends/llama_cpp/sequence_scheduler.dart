@@ -34,6 +34,8 @@ final class _ScheduledGeneration {
 
   bool get cancelled => abandoned || run.cancelToken.value == 1;
 
+  int get promptTokensIngested => cached + promptEvaluated;
+
   int commonPrefix(_LlamaSequenceState sequence) {
     final candidate = sequence.cachedPromptTokens;
     if (candidate == null || !reusePrompt) return 0;
@@ -128,7 +130,7 @@ final class _SequenceScheduler {
           generation.run.stopWithoutLimit();
           if (!generation.abandoned &&
               generation.slot != null &&
-              generation.run.currentPosition < generation.promptLength) {
+              generation.promptTokensIngested < generation.promptLength) {
             _rememberPrompt(generation);
           }
           _finish(generation);
@@ -218,12 +220,14 @@ final class _SequenceScheduler {
 
   void _rememberPrompt(_ScheduledGeneration generation) {
     generation.slot!.cachedPromptTokens = List<int>.of(
-      generation.tokens.asTypedList(generation.run.currentPosition),
+      generation.tokens.asTypedList(generation.promptTokensIngested),
       growable: false,
     );
   }
 
   void _decodeTokens(List<_ScheduledGeneration> generations) {
+    generations = generations.where(_shiftIfFull).toList();
+    if (generations.isEmpty) return;
     final ordered = generations.length > 1
         ? ([...generations]..sort((a, b) => a.slot!.id.compareTo(b.slot!.id)))
         : generations;
@@ -254,6 +258,14 @@ final class _SequenceScheduler {
         }
       });
     }
+  }
+
+  bool _shiftIfFull(_ScheduledGeneration generation) {
+    _postProcess(
+      generation,
+      () => generation.run.shiftIfFull(generation.slot!),
+    );
+    return _active.contains(generation);
   }
 
   void _writeRow(
@@ -299,7 +311,7 @@ final class _SequenceScheduler {
     if (!generation.abandoned) {
       final tail = generation.run.finish();
       if (tail.isNotEmpty) generation.output.add(tail);
-      final prompt = generation.cached + generation.promptEvaluated;
+      final prompt = generation.promptTokensIngested;
       final completion = generation.run.generatedTokens;
       generation.onUsage((
         promptTokens: prompt,

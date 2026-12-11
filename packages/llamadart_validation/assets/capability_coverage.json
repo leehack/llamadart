@@ -641,6 +641,17 @@
     },
     {
       "surfaces": [
+        "capability:LlamaEngineCapabilities.supportsContextShift",
+        "matrix:Context shift"
+      ],
+      "exemption": {
+        "id": "context-shift",
+        "reason": "Stories15M tests fill the native context, compare shifted scores against a raw llama.cpp reference, and check prompt reuse and parallel slots including cancellation. Unit tests check memory, capacity, request and runtime refusals and engine capability routing. No validation-pack profile fills the context.",
+        "issue": "https://github.com/leehack/llamadart/issues/2992"
+      }
+    },
+    {
+      "surfaces": [
         "matrix:adaptiveTarget, adaptiveDecay"
       ],
       "exemption": {

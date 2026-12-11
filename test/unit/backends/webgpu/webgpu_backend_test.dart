@@ -10381,6 +10381,25 @@ void main() {
         expect(fake().completionCalls, 0);
       });
 
+      test('rejects context shift on WebGPU', () async {
+        await loadModel();
+        expect(
+          () => backend.generate(
+            1,
+            'Hello',
+            const GenerationParams(contextShift: ContextShift()),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('WebGPU'), contains('contextShift')),
+            ),
+          ),
+        );
+        expect(fake().completionCalls, 0);
+      });
+
       test('rejects ignoreEos', () async {
         await loadModel();
         expect(

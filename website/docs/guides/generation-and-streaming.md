@@ -558,6 +558,34 @@ When a MiniMax M3 reply starts outside a thought, a thinking delimiter can
 open or close a thought only at the very start. Once the response body begins,
 full and split thinking tags in that body stay visible.
 
+## Context shift (native llama.cpp)
+
+Set `contextShift` to continue generation beyond a full context window. The
+prompt still has to fit. When the context fills, llama.cpp drops the oldest
+tokens after the kept prefix. The model loses access to the discarded text.
+Generation can continue until `maxTokens` (4096 by default), a stop
+sequence, the model's end token or cancellation.
+
+By default a shift keeps a leading BOS token and drops half the remaining
+tokens. `keepTokens` counts prompt tokens after BOS. Set it to -1 to keep
+the whole prompt, capped at four tokens below the context capacity.
+`discardTokens` controls the number dropped, leaving at least one unkept token.
+
+```dart
+const params = GenerationParams(
+  maxTokens: 4096,
+  contextShift: ContextShift(keepTokens: -1),
+);
+```
+
+Check `LlamaEngineCapabilities.supportsContextShift` before offering the
+option. Requests with images, audio, video, speculative decoding, infill or
+memory that llama.cpp cannot shift throw `LlamaUnsupportedException`. WebGPU
+and LiteRT-LM reject the option with the same exception.
+
+After a shift, the next request evaluates its full prompt again. Context
+shift acts within one request. `ChatSession` trims history before a request.
+
 ## Structured JSON output
 
 Use `LlamaStructuredOutput` when you want strict JSON plus final validation and

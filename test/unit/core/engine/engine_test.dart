@@ -5817,6 +5817,74 @@ void main() {
     await expectLater(engine.create(messages, params: off), error);
   });
 
+  group('LlamaEngine context shift', () {
+    const params = GenerationParams(contextShift: ContextShift());
+    const messages = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+    ];
+
+    for (final (label, backend) in [
+      ('a backend without capability reporting', MockLlamaBackend()),
+      (
+        'a backend that reports no context shift',
+        GenerationCapabilitiesMockBackend(
+          const BackendGenerationCapabilities(
+            presencePenalty: false,
+            minP: false,
+            thinkingBudget: false,
+          ),
+        ),
+      ),
+      ('a native chat backend', LimitReportingMockBackend()..nativeChat = true),
+    ]) {
+      test('rejects $label before handing off generation', () async {
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('qwen-test.gguf');
+        expect((await engine.capabilities).supportsContextShift, isFalse);
+        final error = emitsError(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains(backend.backendName),
+              contains('GenerationParams.contextShift'),
+            ),
+          ),
+        );
+        await expectLater(engine.generate('hi', params: params), error);
+        await expectLater(engine.create(messages, params: params), error);
+        expect(backend.lastGenerationParams, isNull);
+        if (backend is LimitReportingMockBackend) {
+          expect(backend.nativeGenerateChatCalls, 0);
+        }
+      });
+    }
+
+    test(
+      'reports context shift and passes it to a supporting backend',
+      () async {
+        final backend = GenerationCapabilitiesMockBackend(
+          const BackendGenerationCapabilities(
+            presencePenalty: false,
+            minP: false,
+            thinkingBudget: false,
+            contextShift: true,
+          ),
+        );
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('qwen-test.gguf');
+        expect((await engine.capabilities).supportsContextShift, isTrue);
+        await engine.generate('hi', params: params).drain<void>();
+        expect(
+          backend.lastGenerationParams?.contextShift,
+          same(params.contextShift),
+        );
+      },
+    );
+  });
+
   group('LlamaEngine token log-probabilities', () {
     const messages = [
       LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),

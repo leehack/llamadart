@@ -4,6 +4,25 @@ import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('context shift refusal names the backend and option', () {
+    expect(
+      () => rejectUnsupportedContextShift(const GenerationParams(), 'WebGPU'),
+      returnsNormally,
+    );
+    expect(
+      () => rejectUnsupportedContextShift(
+        const GenerationParams(contextShift: ContextShift()),
+        'WebGPU',
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('WebGPU'), contains('GenerationParams.contextShift')),
+        ),
+      ),
+    );
+  });
   test('reports adaptive-p when either parameter is changed', () {
     const defaults = GenerationParams();
     expect(requestedSamplerControls(defaults), isEmpty);
