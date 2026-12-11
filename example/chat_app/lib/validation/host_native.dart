@@ -24,10 +24,12 @@ ValidationHost createHost({
     'VALIDATION_IOS_STAGED_MODEL',
   ),
   bool? captureNativeStderr,
+  FileValidationJournal Function(Directory)? journalFactory,
 }) => _NativeHost(
   androidStagedModel,
   iosStagedModel,
-  captureNativeStderr ?? Platform.isAndroid,
+  captureNativeStderr ?? (Platform.isAndroid || Platform.isIOS),
+  journalFactory ?? FileValidationJournal.new,
 );
 
 class _NativeHost implements ValidationHost {
@@ -35,6 +37,7 @@ class _NativeHost implements ValidationHost {
     this._androidStagedModel,
     this._iosStagedModel,
     this._captureNativeStderr,
+    this._journalFactory,
   ) {
     if (_androidStagedModel && _iosStagedModel) {
       throw StateError('Cannot enable both Android and iOS staged models');
@@ -44,6 +47,7 @@ class _NativeHost implements ValidationHost {
   static const _nativeStderrLimit = 8 * 1024 * 1024;
   static const _groupReadableMode = 420; // 0644
   final bool _captureNativeStderr;
+  final FileValidationJournal Function(Directory) _journalFactory;
   AndroidQualificationStderr? _nativeStderr;
 
   static const _npuChannel = MethodChannel('llamadart_validation/npu');
@@ -79,6 +83,12 @@ class _NativeHost implements ValidationHost {
   @override
   String get outputLocation => _output?.path ?? '';
 
+  bool _capturesPlacementOf(String backend) => Platform.isAndroid
+      ? backend == 'vulkan'
+      : Platform.isIOS
+      ? backend == 'metal'
+      : backend == 'vulkan' || backend == 'metal';
+
   @override
   Future<({String path, Map<String, dynamic> evidence})> prepare(
     ValidationProfile profile,
@@ -91,9 +101,10 @@ class _NativeHost implements ValidationHost {
         _journal != null &&
         _nativeStderr == null &&
         profile.runtime == 'gguf' &&
-        profile.backend == 'vulkan') {
-      // Android discards stderr, where llama.cpp logs placement. The device
-      // provider cannot pull a file its shell user cannot read.
+        _capturesPlacementOf(profile.backend)) {
+      // Android and iOS leave stderr, where llama.cpp logs placement, out of
+      // what the device provider pulls. It cannot pull a file its shell user
+      // cannot read.
       _nativeStderr = AndroidQualificationStderr.capture(
         File(p.join(_output!.path, 'stderr.log')),
         mode: _groupReadableMode,
@@ -300,7 +311,7 @@ class _NativeHost implements ValidationHost {
       throw StateError('No validation output directory available');
     }
     _output = Directory(p.join(base.path, 'validation', 'runs', runId));
-    _journal = FileValidationJournal(_output!);
+    _journal = _journalFactory(_output!);
   }
 
   @override
@@ -310,11 +321,15 @@ class _NativeHost implements ValidationHost {
   @override
   Future<ValidationReport> finish() async {
     if (_diagnostic != null) return _diagnostic!.finish();
-    _journal!.close();
+    final capture = _nativeStderr;
+    _nativeStderr = null;
+    try {
+      _journal!.close();
+    } finally {
+      capture?.close();
+    }
     String? nativeLog;
-    if (_nativeStderr != null) {
-      _nativeStderr!.close();
-      _nativeStderr = null;
+    if (capture != null) {
       final log = File(p.join(_output!.path, 'stderr.log'));
       if (log.lengthSync() <= _nativeStderrLimit) {
         nativeLog = utf8.decode(log.readAsBytesSync(), allowMalformed: true);

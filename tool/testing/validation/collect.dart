@@ -152,8 +152,22 @@ Future<bool> assessCollectedRun(
     for (final console in consoles)
       ?boundConsoleNativeLog(console, candidates.values.single),
   ];
+  // Firebase iOS attaches the run's stderr.log to the same test as its journal,
+  // so the console it also returns carries no native log of its own. Any other
+  // source beside an exported stderr.log leaves the run unbound.
+  final exported = plan.target == 'firebase-ios'
+      ? _exportedStderr(run, candidates.values.single)
+      : (bound: null, count: 0);
   String? nativeLog;
-  if (stderrLogs.length + consoleLogs.length == 1) {
+  if (exported.count > 0) {
+    if (exported.bound != null &&
+        exported.count == 1 &&
+        !files.any((f) => p.basename(f.path) == 'stderr.log') &&
+        consoleLogs.length <= 1 &&
+        !consoleLogs.any(_hasPlacementRecords)) {
+      nativeLog = exported.bound!.path;
+    }
+  } else if (stderrLogs.length + consoleLogs.length == 1) {
     nativeLog = stderrLogs.isNotEmpty
         ? stderrLogs.single
         : (retainedLog..writeAsStringSync(consoleLogs.single, flush: true))
@@ -313,6 +327,79 @@ String? boundConsoleNativeLog(String console, String journal) {
   }
   return native.map((line) => '$line\n').join();
 }
+
+/// The `stderr.log` attachments an XCTest export names, and the one among
+/// them in the same test entry as exactly the collected [journal]. The export
+/// names a file by UUID; its manifest keeps the attachment's own name.
+({File? bound, int count}) _exportedStderr(Directory run, String journal) {
+  final bound = <File>[];
+  var count = 0;
+  for (final exported in run.listSync().whereType<Directory>().where(
+    (d) => p.basename(d.path).startsWith('xctest-attachments-'),
+  )) {
+    final manifest = File(p.join(exported.path, 'manifest.json'));
+    if (!manifest.existsSync()) {
+      // Without its manifest, a nonempty log cannot be ruled out as a stderr.log.
+      if (exported
+          .listSync(recursive: true)
+          .whereType<File>()
+          .any(
+            (f) =>
+                const {'.log', '.txt'}.contains(p.extension(f.path)) &&
+                f.lengthSync() > 0,
+          )) {
+        count++;
+      }
+      continue;
+    }
+    try {
+      for (final test in jsonDecode(manifest.readAsStringSync()) as List) {
+        final journals = <File>[];
+        final logs = <File>[];
+        for (final attachment in (test as Map)['attachments'] as List) {
+          final match = exportedAttachmentName.firstMatch(
+            '${(attachment as Map)['suggestedHumanReadableName']}',
+          );
+          final file = File(
+            p.join(
+              exported.path,
+              p.basename('${attachment['exportedFileName']}'),
+            ),
+          );
+          switch (match == null ? null : '${match[1]}${match[2]}') {
+            case 'events.jsonl':
+              journals.add(file);
+            case 'stderr.log':
+              logs.add(file);
+          }
+        }
+        count += logs.length;
+        if (logs.length == 1 &&
+            journals.length == 1 &&
+            _canonicalJournal(journals.single) == journal &&
+            logs.single.existsSync() &&
+            logs.single.lengthSync() <= 8 * 1024 * 1024) {
+          bound.add(logs.single);
+        }
+      }
+    } catch (_) {
+      return (bound: null, count: count + 1);
+    }
+  }
+  return (bound: bound.length == 1 ? bound.single : null, count: count);
+}
+
+String? _canonicalJournal(File file) {
+  if (!file.existsSync() || file.lengthSync() > 16 * 1024 * 1024) return null;
+  final lines = const LineSplitter()
+      .convert(file.readAsStringSync())
+      .where((s) => s.trim().isNotEmpty);
+  return '${lines.join('\n')}\n';
+}
+
+bool _hasPlacementRecords(String log) =>
+    log.contains('load_tensors: offloaded') ||
+    log.contains('compute buffer size');
 
 /// A Firebase device log covers the whole device session; a quick run is
 /// about 15 MB. It is streamed, so this bounds time rather than memory.

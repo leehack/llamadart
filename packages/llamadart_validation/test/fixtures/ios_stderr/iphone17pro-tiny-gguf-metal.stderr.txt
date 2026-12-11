@@ -1,0 +1,2883 @@
+2026-12-11 11:11:13.303367-0800 Runner[776:21661] flutter: [2026-12-11T11:11:13.303311] [INFO] Loading model: stories15M.gguf
+ggml_metal_device_init: testing tensor API for f16 support
+ggml_metal_device_init: testing tensor API for bfloat support
+ggml_metal_library_init: using embedded metal library
+2026-12-11 11:11:13.813023-0800 Runner[776:21693] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:14.384096-0800 Runner[776:21697] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:14.469216-0800 Runner[776:21698] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:14.523771-0800 Runner[776:21817] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:14.860032-0800 Runner[776:21825] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:15.355888-0800 Runner[776:21816] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:15.355893-0800 Runner[776:21690] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:17.468275-0800 Runner[776:21828] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:17.468307-0800 Runner[776:21838] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468332-0800 Runner[776:21837] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+2026-12-11 11:11:17.468363-0800 Runner[776:21839] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468381-0800 Runner[776:21841] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468366-0800 Runner[776:21840] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+2026-12-11 11:11:17.468418-0800 Runner[776:21843] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468430-0800 Runner[776:21844] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468402-0800 Runner[776:21842] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468492-0800 Runner[776:21846] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468492-0800 Runner[776:21845] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468530-0800 Runner[776:21847] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468543-0800 Runner[776:21848] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468512-0800 Runner[776:21833] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+2026-12-11 11:11:17.468574-0800 Runner[776:21849] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468585-0800 Runner[776:21850] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:1682:21: warning: unused function 'bilinear_tri' [-Wunused-function]
+static inline float bilinear_tri(float x) {
+                    ^
+2026-12-11 11:11:17.468602-0800 Runner[776:21851] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468628-0800 Runner[776:21852] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.468637-0800 Runner[776:21853] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1527:33: warning: unused variable 'kvalues_iq4nl_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_iq4nl_f[16] = {
+                                ^
+program_source:1532:33: warning: unused variable 'kvalues_mxfp4_f' [-Wunused-const-variable]
+constexpr constant static float kvalues_mxfp4_f[16] = {
+                                ^
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: unused function 'e8m0_to_fp32' [-Wunused-function]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: unused function 'ue4m3_to_fp32' [-Wunused-function]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+2026-12-11 11:11:17.807022-0800 Runner[776:21836] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+2026-12-11 11:11:18.366736-0800 Runner[776:21834] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+2026-12-11 11:11:19.200242-0800 Runner[776:21835] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+2026-12-11 11:11:20.369979-0800 Runner[776:21832] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:20.701191-0800 Runner[776:21831] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:20.925617-0800 Runner[776:21827] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:21.511314-0800 Runner[776:21829] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:21.756608-0800 Runner[776:21824] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:22.109630-0800 Runner[776:21830] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:22.201606-0800 Runner[776:21822] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+2026-12-11 11:11:23.320025-0800 Runner[776:21826] [Metal Compiler Warning] Warning: Compilation succeeded with: 
+
+program_source:1536:19: warning: unused function 'best_index_int8' [-Wunused-function]
+static inline int best_index_int8(int n, constant float * val, float x) {
+                  ^
+program_source:1547:21: warning: function 'e8m0_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float e8m0_to_fp32(uint8_t x) {
+                    ^
+program_source:1560:21: warning: function 'ue4m3_to_fp32' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline float ue4m3_to_fp32(uint8_t x) {
+                    ^
+program_source:1571:21: warning: unused function 'dot' [-Wunused-function]
+static inline float dot(float x, float y) {
+                    ^
+program_source:1575:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float x) {
+                    ^
+program_source:1579:21: warning: unused function 'sum' [-Wunused-function]
+static inline float sum(float4 x) {
+                    ^
+program_source:1588:16: warning: unused variable 'GELU_COEF_A' [-Wunused-const-variable]
+constant float GELU_COEF_A     = 0.044715f;
+               ^
+program_source:1589:16: warning: unused variable 'GELU_QUICK_COEF' [-Wunused-const-variable]
+constant float GELU_QUICK_COEF = -1.702f;
+               ^
+program_source:1590:16: warning: unused variable 'SQRT_2_OVER_PI' [-Wunused-const-variable]
+constant float SQRT_2_OVER_PI  = 0.79788456080286535587989211986876f;
+               ^
+program_source:1591:16: warning: unused variable 'SQRT_2_INV' [-Wunused-const-variable]
+constant float SQRT_2_INV      = 0.70710678118654752440084436210484f;
+               ^
+program_source:1595:16: warning: variable 'p_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float p_erf  = 0.3275911f;
+               ^
+program_source:1596:16: warning: variable 'a1_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a1_erf = 0.254829592f;
+               ^
+program_source:1597:16: warning: variable 'a2_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a2_erf = -0.284496736f;
+               ^
+program_source:1598:16: warning: variable 'a3_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a3_erf = 1.421413741f;
+               ^
+program_source:1599:16: warning: variable 'a4_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a4_erf = -1.453152027f;
+               ^
+program_source:1600:16: warning: variable 'a5_erf' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+constant float a5_erf = 1.061405429f;
+               ^
+program_source:2166:27: warning: variable 'kmask_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, kmask_iq2xs, 8)
+                          ^
+program_source:2170:27: warning: variable 'ksigns_iq2xs' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint8_t, ksigns_iq2xs, 128)
+                          ^
+program_source:2181:28: warning: unused variable 'ksigns64' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(uint64_t, ksigns64, 128)
+                           ^
+program_source:2217:28: warning: variable 'iq2xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xxs_grid, 256)
+                           ^
+program_source:2284:28: warning: variable 'iq2xs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2xs_grid, 512)
+                           ^
+program_source:2415:28: warning: variable 'iq2s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint64_t, iq2s_grid, 1024)
+                           ^
+program_source:2674:28: warning: variable 'iq3xxs_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3xxs_grid, 256)
+                           ^
+program_source:2709:28: warning: variable 'iq3s_grid' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq3s_grid, 512)
+                           ^
+program_source:2777:26: warning: unused variable 'kvalues_iq4nl' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_iq4nl, 16)
+                         ^
+program_source:2783:26: warning: unused variable 'kvalues_fp4' [-Wunused-const-variable]
+GGML_TABLE_BEGIN(int8_t, kvalues_fp4, 16)
+                         ^
+program_source:3307:28: warning: variable 'iq1s_grid_gpu' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+GGML_TABLE_BEGIN(uint32_t, iq1s_grid_gpu, NGRID_IQ1S)
+                           ^
+program_source:4028:22: warning: function 'get_scale_min_k4_just2' is not needed and will not be emitted [-Wunneeded-internal-declaration]
+static inline uchar2 get_scale_min_k4_just2(int j, int k, device const uchar * q) {
+                     ^
+ggml_metal_library_compile_all: loaded 37 libraries from embedded data in 9.716 sec (max single = 9.715 sec)
+ggml_metal_device_init: GPU name:   MTL0 (Apple A19 Pro GPU)
+ggml_metal_device_init: GPU family: MTLGPUFamilyApple10  (1010)
+ggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)
+ggml_metal_device_init: simdgroup reduction   = true
+ggml_metal_device_init: simdgroup matrix mul. = true
+ggml_metal_device_init: has unified memory    = true
+ggml_metal_device_init: has bfloat            = true
+ggml_metal_device_init: has tensor            = true
+ggml_metal_device_init: use residency sets    = false
+ggml_metal_device_init: use shared buffers    = true
+ggml_metal_device_init: recommendedMaxWorkingSetSize  =  8589.95 MB
+llama_model_loader: loaded meta data with 18 key-value pairs and 57 tensors from /var/mobile/Containers/Data/Application/2E16991D-F38D-499C-8BC5-3D6AE253851B/Library/Application Support/validation/models/61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a/stories15M.gguf (version GGUF V3 (latest))
+llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+llama_model_loader: - kv   0:                      tokenizer.ggml.tokens arr[str,32000]   = ["<unk>", "<s>", "</s>", "<0x00>", "<...
+llama_model_loader: - kv   1:                      tokenizer.ggml.scores arr[f32,32000]   = [0.000000, 0.000000, 0.000000, 0.0000...
+llama_model_loader: - kv   2:                  tokenizer.ggml.token_type arr[i32,32000]   = [2, 3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, ...
+llama_model_loader: - kv   3:                       tokenizer.ggml.model str              = llama
+llama_model_loader: - kv   4:                       general.architecture str              = llama
+llama_model_loader: - kv   5:                               general.name str              = llama
+llama_model_loader: - kv   6:            tokenizer.ggml.unknown_token_id u32              = 0
+llama_model_loader: - kv   7:                tokenizer.ggml.bos_token_id u32              = 1
+llama_model_loader: - kv   8:                tokenizer.ggml.eos_token_id u32              = 2
+llama_model_loader: - kv   9:          tokenizer.ggml.seperator_token_id u32              = 4294967295
+llama_model_loader: - kv  10:            tokenizer.ggml.padding_token_id u32              = 4294967295
+llama_model_loader: - kv  11:                       llama.context_length u32              = 128
+llama_model_loader: - kv  12:                     llama.embedding_length u32              = 288
+llama_model_loader: - kv  13:                  llama.feed_forward_length u32              = 768
+llama_model_loader: - kv  14:                 llama.attention.head_count u32              = 6
+llama_model_loader: - kv  15:                          llama.block_count u32              = 6
+llama_model_loader: - kv  16:                 llama.rope.dimension_count u32              = 48
+llama_model_loader: - kv  17:     llama.attention.layer_norm_rms_epsilon f32              = 0.000010
+llama_model_loader: - type  f32:   57 tensors
+print_info: file format = GGUF V3 (latest)
+print_info: file type   = (guessed) all F32
+print_info: file size   = 93.11 MiB (32.00 BPW) 
+llama_prepare_model_devices: using device MTL0 (Apple A19 Pro GPU) (unknown id) - 8134 MiB free
+load: bad special token: 'tokenizer.ggml.seperator_token_id' = 4294967295, using default id -1
+load: bad special token: 'tokenizer.ggml.padding_token_id' = 4294967295, using default id -1
+load: 0 unused tokens
+load: printing all EOG tokens:
+load:   - 2 ('</s>')
+load: special tokens cache size = 3
+load: token to piece cache size = 0.1684 MB
+print_info: arch                  = llama
+print_info: vocab_only            = 0
+print_info: no_alloc              = 0
+print_info: n_ctx_train           = 128
+print_info: n_embd_inp            = 288
+print_info: n_embd                = 288
+print_info: n_embd_out            = 288
+print_info: n_layer               = 6
+print_info: n_layer_all           = 6
+print_info: n_head                = 6
+print_info: n_head_kv             = 6
+print_info: n_rot                 = 48
+print_info: n_swa                 = 0
+print_info: is_swa_any            = 0
+print_info: non_causal_type       = 0
+print_info: n_embd_head_k         = 48
+print_info: n_embd_head_v         = 48
+print_info: n_gqa                 = 1
+print_info: n_embd_k_gqa          = 288
+print_info: n_embd_v_gqa          = 288
+print_info: f_norm_eps            = 0.0e+00
+print_info: f_norm_rms_eps        = 1.0e-05
+print_info: f_clamp_kqv           = 0.0e+00
+print_info: f_max_alibi_bias      = 0.0e+00
+print_info: f_logit_scale         = 0.0e+00
+print_info: f_attn_scale          = 0.0e+00
+print_info: f_attn_value_scale    = 0.0000
+print_info: n_ff                  = 768
+print_info: n_expert              = 0
+print_info: n_expert_used         = 0
+print_info: n_expert_groups       = 0
+print_info: n_group_used          = 0
+print_info: causal attn           = 1
+print_info: pooling type          = -1
+print_info: rope type             = 0
+print_info: rope scaling          = linear
+print_info: freq_base_train       = 10000.0
+print_info: freq_scale_train      = 1
+print_info: n_ctx_orig_yarn       = 128
+print_info: rope_yarn_log_mul     = 0.0000
+print_info: rope_finetuned        = unknown
+print_info: model type            = ?B
+print_info: model params          = 24.41 M
+print_info: general.name          = llama
+print_info: vocab type            = SPM
+print_info: n_vocab               = 32000
+print_info: n_merges              = 0
+print_info: BOS token             = 1 '<s>'
+print_info: EOS token             = 2 '</s>'
+print_info: UNK token             = 0 '<unk>'
+print_info: LF token              = 13 '<0x0A>'
+print_info: EOG token             = 2 '</s>'
+print_info: max token length      = 48
+load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+load_tensors: offloading output layer to GPU
+load_tensors: offloading 5 repeating layers to GPU
+load_tensors: offloaded 7/7 layers to GPU
+load_tensors:   CPU_Mapped model buffer size =    35.16 MiB
+load_tensors:  MTL0_Mapped model buffer size =    57.95 MiB
+llama_context: constructing llama_context
+llama_context: n_seq_max             = 1
+llama_context: n_ctx                 = 1024
+llama_context: n_ctx_seq             = 1024
+llama_context: n_batch               = 1024
+llama_context: n_ubatch              = 512
+llama_context: causal_attn           = 1
+llama_context: flash_attn            = auto
+llama_context: kv_unified            = false
+llama_context: freq_base             = 10000.0
+llama_context: freq_scale            = 1
+llama_context: n_rs_seq              = 0
+llama_context: rs_replay             = false
+llama_context: n_outputs_max         = 1024
+llama_context: n_outputs_max_per_seq = 1
+llama_context: n_ctx_seq (1024) > n_ctx_train (128) -- possible training context overflow
+ggml_metal_init: allocating
+ggml_metal_init: picking default device: Apple A19 Pro GPU
+ggml_metal_init: use fusion         = true
+ggml_metal_init: use concurrency    = true
+ggml_metal_init: use graph optimize = true
+llama_context:        CPU  output buffer size =     0.12 MiB
+llama_kv_cache:       MTL0 KV buffer size =     6.75 MiB
+llama_kv_cache: size =    6.75 MiB (  1024 cells,   6 layers,  1/1 seqs), K (f16):    3.38 MiB, V (f16):    3.38 MiB
+llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 48
+llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 48
+sched_reserve: reserving ...
+resolve_fused_ops: Flash Attention enabled
+resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+resolve_fused_ops: fused DeepSeek V4 HC post enabled
+sched_reserve:       MTL0 compute buffer size =    65.77 MiB
+sched_reserve:        CPU compute buffer size =     3.27 MiB
+sched_reserve: graph: nodes = 195, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 1.14 ms, sched copies = 1
+2026-12-11 11:11:23.333550-0800 Runner[776:21661] flutter: [2026-12-11T11:11:23.333509] [INFO] Model stories15M.gguf loaded successfully from /var/mobile/Containers/Data/Application/2E16991D-F38D-499C-8BC5-3D6AE253851B/Library/Application Support/validation/models/61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a/stories15M.gguf
+2026-12-11 11:11:24.664903-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.664858] [INFO] Unloading model...
+ggml_metal_free: deallocating
+2026-12-11 11:11:24.665921-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.665904] [INFO] Model unloaded.
+2026-12-11 11:11:24.666397-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.666386] [INFO] Loading model: stories15M.gguf
+llama_model_loader: loaded meta data with 18 key-value pairs and 57 tensors from /var/mobile/Containers/Data/Application/2E16991D-F38D-499C-8BC5-3D6AE253851B/Library/Application Support/validation/models/61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a/stories15M.gguf (version GGUF V3 (latest))
+llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+llama_model_loader: - kv   0:                      tokenizer.ggml.tokens arr[str,32000]   = ["<unk>", "<s>", "</s>", "<0x00>", "<...
+llama_model_loader: - kv   1:                      tokenizer.ggml.scores arr[f32,32000]   = [0.000000, 0.000000, 0.000000, 0.0000...
+llama_model_loader: - kv   2:                  tokenizer.ggml.token_type arr[i32,32000]   = [2, 3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, ...
+llama_model_loader: - kv   3:                       tokenizer.ggml.model str              = llama
+llama_model_loader: - kv   4:                       general.architecture str              = llama
+llama_model_loader: - kv   5:                               general.name str              = llama
+llama_model_loader: - kv   6:            tokenizer.ggml.unknown_token_id u32              = 0
+llama_model_loader: - kv   7:                tokenizer.ggml.bos_token_id u32              = 1
+llama_model_loader: - kv   8:                tokenizer.ggml.eos_token_id u32              = 2
+llama_model_loader: - kv   9:          tokenizer.ggml.seperator_token_id u32              = 4294967295
+llama_model_loader: - kv  10:            tokenizer.ggml.padding_token_id u32              = 4294967295
+llama_model_loader: - kv  11:                       llama.context_length u32              = 128
+llama_model_loader: - kv  12:                     llama.embedding_length u32              = 288
+llama_model_loader: - kv  13:                  llama.feed_forward_length u32              = 768
+llama_model_loader: - kv  14:                 llama.attention.head_count u32              = 6
+llama_model_loader: - kv  15:                          llama.block_count u32              = 6
+llama_model_loader: - kv  16:                 llama.rope.dimension_count u32              = 48
+llama_model_loader: - kv  17:     llama.attention.layer_norm_rms_epsilon f32              = 0.000010
+llama_model_loader: - type  f32:   57 tensors
+print_info: file format = GGUF V3 (latest)
+print_info: file type   = (guessed) all F32
+print_info: file size   = 93.11 MiB (32.00 BPW) 
+llama_prepare_model_devices: using device MTL0 (Apple A19 Pro GPU) (unknown id) - 8134 MiB free
+load: bad special token: 'tokenizer.ggml.seperator_token_id' = 4294967295, using default id -1
+load: bad special token: 'tokenizer.ggml.padding_token_id' = 4294967295, using default id -1
+load: 0 unused tokens
+load: printing all EOG tokens:
+load:   - 2 ('</s>')
+load: special tokens cache size = 3
+load: token to piece cache size = 0.1684 MB
+print_info: arch                  = llama
+print_info: vocab_only            = 0
+print_info: no_alloc              = 0
+print_info: n_ctx_train           = 128
+print_info: n_embd_inp            = 288
+print_info: n_embd                = 288
+print_info: n_embd_out            = 288
+print_info: n_layer               = 6
+print_info: n_layer_all           = 6
+print_info: n_head                = 6
+print_info: n_head_kv             = 6
+print_info: n_rot                 = 48
+print_info: n_swa                 = 0
+print_info: is_swa_any            = 0
+print_info: non_causal_type       = 0
+print_info: n_embd_head_k         = 48
+print_info: n_embd_head_v         = 48
+print_info: n_gqa                 = 1
+print_info: n_embd_k_gqa          = 288
+print_info: n_embd_v_gqa          = 288
+print_info: f_norm_eps            = 0.0e+00
+print_info: f_norm_rms_eps        = 1.0e-05
+print_info: f_clamp_kqv           = 0.0e+00
+print_info: f_max_alibi_bias      = 0.0e+00
+print_info: f_logit_scale         = 0.0e+00
+print_info: f_attn_scale          = 0.0e+00
+print_info: f_attn_value_scale    = 0.0000
+print_info: n_ff                  = 768
+print_info: n_expert              = 0
+print_info: n_expert_used         = 0
+print_info: n_expert_groups       = 0
+print_info: n_group_used          = 0
+print_info: causal attn           = 1
+print_info: pooling type          = -1
+print_info: rope type             = 0
+print_info: rope scaling          = linear
+print_info: freq_base_train       = 10000.0
+print_info: freq_scale_train      = 1
+print_info: n_ctx_orig_yarn       = 128
+print_info: rope_yarn_log_mul     = 0.0000
+print_info: rope_finetuned        = unknown
+print_info: model type            = ?B
+print_info: model params          = 24.41 M
+print_info: general.name          = llama
+print_info: vocab type            = SPM
+print_info: n_vocab               = 32000
+print_info: n_merges              = 0
+print_info: BOS token             = 1 '<s>'
+print_info: EOS token             = 2 '</s>'
+print_info: UNK token             = 0 '<unk>'
+print_info: LF token              = 13 '<0x0A>'
+print_info: EOG token             = 2 '</s>'
+print_info: max token length      = 48
+load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+load_tensors: offloading output layer to GPU
+load_tensors: offloading 5 repeating layers to GPU
+load_tensors: offloaded 7/7 layers to GPU
+load_tensors:   CPU_Mapped model buffer size =    35.16 MiB
+load_tensors:  MTL0_Mapped model buffer size =    57.95 MiB
+llama_context: constructing llama_context
+llama_context: n_seq_max             = 1
+llama_context: n_ctx                 = 1024
+llama_context: n_ctx_seq             = 1024
+llama_context: n_batch               = 1024
+llama_context: n_ubatch              = 512
+llama_context: causal_attn           = 1
+llama_context: flash_attn            = auto
+llama_context: kv_unified            = false
+llama_context: freq_base             = 10000.0
+llama_context: freq_scale            = 1
+llama_context: n_rs_seq              = 0
+llama_context: rs_replay             = false
+llama_context: n_outputs_max         = 1024
+llama_context: n_outputs_max_per_seq = 1
+llama_context: n_ctx_seq (1024) > n_ctx_train (128) -- possible training context overflow
+ggml_metal_init: allocating
+ggml_metal_init: picking default device: Apple A19 Pro GPU
+ggml_metal_init: use fusion         = true
+ggml_metal_init: use concurrency    = true
+ggml_metal_init: use graph optimize = true
+llama_context:        CPU  output buffer size =     0.12 MiB
+llama_kv_cache:       MTL0 KV buffer size =     6.75 MiB
+llama_kv_cache: size =    6.75 MiB (  1024 cells,   6 layers,  1/1 seqs), K (f16):    3.38 MiB, V (f16):    3.38 MiB
+llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 48
+llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 48
+sched_reserve: reserving ...
+resolve_fused_ops: Flash Attention enabled
+resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+resolve_fused_ops: fused DeepSeek V4 HC post enabled
+sched_reserve:       MTL0 compute buffer size =    65.77 MiB
+sched_reserve:        CPU compute buffer size =     3.27 MiB
+sched_reserve: graph: nodes = 195, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 0.85 ms, sched copies = 1
+2026-12-11 11:11:24.685999-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.685982] [INFO] Model stories15M.gguf loaded successfully from /var/mobile/Containers/Data/Application/2E16991D-F38D-499C-8BC5-3D6AE253851B/Library/Application Support/validation/models/61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a/stories15M.gguf
+parse: error parsing grammar: unexpected end of input
+
+root ::= "unterminated
+failed to parse grammar
+2026-12-11 11:11:24.786381-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.786364] [INFO] Unloading model...
+ggml_metal_free: deallocating
+2026-12-11 11:11:24.787149-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.787139] [INFO] Model unloaded.
+2026-12-11 11:11:24.787566-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.787559] [INFO] Loading model: stories15M.gguf
+llama_model_loader: loaded meta data with 18 key-value pairs and 57 tensors from /var/mobile/Containers/Data/Application/2E16991D-F38D-499C-8BC5-3D6AE253851B/Library/Application Support/validation/models/61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a/stories15M.gguf (version GGUF V3 (latest))
+llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+llama_model_loader: - kv   0:                      tokenizer.ggml.tokens arr[str,32000]   = ["<unk>", "<s>", "</s>", "<0x00>", "<...
+llama_model_loader: - kv   1:                      tokenizer.ggml.scores arr[f32,32000]   = [0.000000, 0.000000, 0.000000, 0.0000...
+llama_model_loader: - kv   2:                  tokenizer.ggml.token_type arr[i32,32000]   = [2, 3, 3, 6, 6, 6, 6, 6, 6, 6, 6, 6, ...
+llama_model_loader: - kv   3:                       tokenizer.ggml.model str              = llama
+llama_model_loader: - kv   4:                       general.architecture str              = llama
+llama_model_loader: - kv   5:                               general.name str              = llama
+llama_model_loader: - kv   6:            tokenizer.ggml.unknown_token_id u32              = 0
+llama_model_loader: - kv   7:                tokenizer.ggml.bos_token_id u32              = 1
+llama_model_loader: - kv   8:                tokenizer.ggml.eos_token_id u32              = 2
+llama_model_loader: - kv   9:          tokenizer.ggml.seperator_token_id u32              = 4294967295
+llama_model_loader: - kv  10:            tokenizer.ggml.padding_token_id u32              = 4294967295
+llama_model_loader: - kv  11:                       llama.context_length u32              = 128
+llama_model_loader: - kv  12:                     llama.embedding_length u32              = 288
+llama_model_loader: - kv  13:                  llama.feed_forward_length u32              = 768
+llama_model_loader: - kv  14:                 llama.attention.head_count u32              = 6
+llama_model_loader: - kv  15:                          llama.block_count u32              = 6
+llama_model_loader: - kv  16:                 llama.rope.dimension_count u32              = 48
+llama_model_loader: - kv  17:     llama.attention.layer_norm_rms_epsilon f32              = 0.000010
+llama_model_loader: - type  f32:   57 tensors
+print_info: file format = GGUF V3 (latest)
+print_info: file type   = (guessed) all F32
+print_info: file size   = 93.11 MiB (32.00 BPW) 
+llama_prepare_model_devices: using device MTL0 (Apple A19 Pro GPU) (unknown id) - 8134 MiB free
+load: bad special token: 'tokenizer.ggml.seperator_token_id' = 4294967295, using default id -1
+load: bad special token: 'tokenizer.ggml.padding_token_id' = 4294967295, using default id -1
+load: 0 unused tokens
+load: printing all EOG tokens:
+load:   - 2 ('</s>')
+load: special tokens cache size = 3
+load: token to piece cache size = 0.1684 MB
+print_info: arch                  = llama
+print_info: vocab_only            = 0
+print_info: no_alloc              = 0
+print_info: n_ctx_train           = 128
+print_info: n_embd_inp            = 288
+print_info: n_embd                = 288
+print_info: n_embd_out            = 288
+print_info: n_layer               = 6
+print_info: n_layer_all           = 6
+print_info: n_head                = 6
+print_info: n_head_kv             = 6
+print_info: n_rot                 = 48
+print_info: n_swa                 = 0
+print_info: is_swa_any            = 0
+print_info: non_causal_type       = 0
+print_info: n_embd_head_k         = 48
+print_info: n_embd_head_v         = 48
+print_info: n_gqa                 = 1
+print_info: n_embd_k_gqa          = 288
+print_info: n_embd_v_gqa          = 288
+print_info: f_norm_eps            = 0.0e+00
+print_info: f_norm_rms_eps        = 1.0e-05
+print_info: f_clamp_kqv           = 0.0e+00
+print_info: f_max_alibi_bias      = 0.0e+00
+print_info: f_logit_scale         = 0.0e+00
+print_info: f_attn_scale          = 0.0e+00
+print_info: f_attn_value_scale    = 0.0000
+print_info: n_ff                  = 768
+print_info: n_expert              = 0
+print_info: n_expert_used         = 0
+print_info: n_expert_groups       = 0
+print_info: n_group_used          = 0
+print_info: causal attn           = 1
+print_info: pooling type          = -1
+print_info: rope type             = 0
+print_info: rope scaling          = linear
+print_info: freq_base_train       = 10000.0
+print_info: freq_scale_train      = 1
+print_info: n_ctx_orig_yarn       = 128
+print_info: rope_yarn_log_mul     = 0.0000
+print_info: rope_finetuned        = unknown
+print_info: model type            = ?B
+print_info: model params          = 24.41 M
+print_info: general.name          = llama
+print_info: vocab type            = SPM
+print_info: n_vocab               = 32000
+print_info: n_merges              = 0
+print_info: BOS token             = 1 '<s>'
+print_info: EOS token             = 2 '</s>'
+print_info: UNK token             = 0 '<unk>'
+print_info: LF token              = 13 '<0x0A>'
+print_info: EOG token             = 2 '</s>'
+print_info: max token length      = 48
+load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+load_tensors: offloading output layer to GPU
+load_tensors: offloading 5 repeating layers to GPU
+load_tensors: offloaded 7/7 layers to GPU
+load_tensors:   CPU_Mapped model buffer size =    35.16 MiB
+load_tensors:  MTL0_Mapped model buffer size =    57.95 MiB
+llama_context: constructing llama_context
+llama_context: n_seq_max             = 1
+llama_context: n_ctx                 = 1024
+llama_context: n_ctx_seq             = 1024
+llama_context: n_batch               = 1024
+llama_context: n_ubatch              = 512
+llama_context: causal_attn           = 1
+llama_context: flash_attn            = auto
+llama_context: kv_unified            = false
+llama_context: freq_base             = 10000.0
+llama_context: freq_scale            = 1
+llama_context: n_rs_seq              = 0
+llama_context: rs_replay             = false
+llama_context: n_outputs_max         = 1024
+llama_context: n_outputs_max_per_seq = 1
+llama_context: n_ctx_seq (1024) > n_ctx_train (128) -- possible training context overflow
+ggml_metal_init: allocating
+ggml_metal_init: picking default device: Apple A19 Pro GPU
+ggml_metal_init: use fusion         = true
+ggml_metal_init: use concurrency    = true
+ggml_metal_init: use graph optimize = true
+llama_context:        CPU  output buffer size =     0.12 MiB
+llama_kv_cache:       MTL0 KV buffer size =     6.75 MiB
+llama_kv_cache: size =    6.75 MiB (  1024 cells,   6 layers,  1/1 seqs), K (f16):    3.38 MiB, V (f16):    3.38 MiB
+llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 48
+llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 48
+sched_reserve: reserving ...
+resolve_fused_ops: Flash Attention enabled
+resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+resolve_fused_ops: fused DeepSeek V4 HC post enabled
+sched_reserve:       MTL0 compute buffer size =    65.77 MiB
+sched_reserve:        CPU compute buffer size =     3.27 MiB
+sched_reserve: graph: nodes = 195, splits = 2, input objects = 4, input tensors = 9
+sched_reserve: reserve took 0.79 ms, sched copies = 1
+2026-12-11 11:11:24.797871-0800 Runner[776:21661] flutter: [2026-12-11T11:11:24.797858] [INFO] Model stories15M.gguf loaded successfully from /var/mobile/Containers/Data/Application/2E16991D-F38D-499C-8BC5-3D6AE253851B/Library/Application Support/validation/models/61b50d457809a5194818fd22e6724b456cd7bb9a6264c52c8110684c53f3704a/stories15M.gguf
+2026-12-11 11:11:25.032784-0800 Runner[776:21661] flutter: [2026-12-11T11:11:25.032757] [INFO] Unloading model...
+ggml_metal_free: deallocating
+2026-12-11 11:11:25.033567-0800 Runner[776:21661] flutter: [2026-12-11T11:11:25.033555] [INFO] Model unloaded.

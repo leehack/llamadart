@@ -411,7 +411,7 @@ final _EvidenceLayout _settingsEvidence = (
 );
 
 /// Exported attachments are named `<stem>_<index>_<UUID>.<extension>`.
-final _exportedAttachment = RegExp(
+final exportedAttachmentName = RegExp(
   r'^(.+)_\d+_[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}'
   r'(\.[a-z]+)$',
 );
@@ -439,7 +439,7 @@ Directory _locateImageEvidence(
     if (!manifest.existsSync()) continue;
     for (final test in jsonDecode(manifest.readAsStringSync()) as List) {
       for (final attachment in (test as Map)['attachments'] as List) {
-        final match = _exportedAttachment.firstMatch(
+        final match = exportedAttachmentName.firstMatch(
           '${(attachment as Map)['suggestedHumanReadableName']}',
         );
         final name = match == null ? null : '${match[1]}${match[2]}';
