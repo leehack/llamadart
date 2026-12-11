@@ -24,6 +24,7 @@ List<Map<String, Object?>> validationCoverage() {
     String status = 'NOT_RUN',
     String reason = 'Requires exact-artifact and platform execution evidence.',
     String? target,
+    String? issue,
     String? profile,
     String priority = 'primary',
   }) {
@@ -36,6 +37,8 @@ List<Map<String, Object?>> validationCoverage() {
       'use_case': useCase,
       'status': status,
       'reason': reason,
+      if (issue != null)
+        'issue': 'https://github.com/leehack/llamadart/issues/$issue',
       'target_soc': target,
       'profile':
           profile ??
@@ -133,6 +136,7 @@ List<Map<String, Object?>> validationCoverage() {
         'npu',
         useCase == 'chat' ? 'qwen35-08b' : 'speech-model-unavailable',
         useCase,
+        issue: platform == 'android-arm64' && useCase == 'chat' ? null : '514',
         status: platform == 'android-arm64' && useCase == 'chat'
             ? 'UNVERIFIED'
             : 'UNSUPPORTED',
@@ -148,6 +152,7 @@ List<Map<String, Object?>> validationCoverage() {
           'gemma4-e2b',
           useCase,
           status: 'UNSUPPORTED',
+          issue: '514',
           reason:
               'NPU selector is Android native only; Apple and desktop '
               'NPU hardware does not establish a public runtime path.',

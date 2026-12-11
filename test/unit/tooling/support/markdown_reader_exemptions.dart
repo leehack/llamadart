@@ -595,6 +595,19 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
+  'test/unit/tooling/validation_aggregate_test.dart': (
+    reason:
+        'Aggregates temporary JSON run reports against locked JSON profiles. '
+        'The selected CLI command reads no Markdown.',
+    evidence: {
+      ..._studioSourceFiles,
+      ..._validationFiles,
+      ..._pinTableFiles,
+      'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
+      'tool/testing/validation/remote.dart': 'listSync @98b30580',
+    },
+    gate: null,
+  ),
   'test/unit/tooling/validation_android_java_home_test.dart': (
     reason: _validationTooling,
     evidence: {

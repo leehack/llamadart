@@ -2452,6 +2452,29 @@ execution evidence is still required; `UNVERIFIED` identifies an artifact or
 compatibility gap; `UNSUPPORTED` identifies a current runtime/API boundary.
 Actual results remain in collected run reports. The catalog never emits PASS.
 
+Generate a local heatmap from retained run reports:
+
+```bash
+dart run tool/testing/validation.dart aggregate \
+  --runs .dart_tool/validation/runs --out .dart_tool/validation/coverage
+```
+
+The input is a directory containing one subdirectory per run. The command
+reads `report/results.json` and the lifecycle receipt from collected remote
+runs, or `results.json` from local and portable runs. It writes
+`coverage.json` and `coverage.html` to a new directory outside the inputs.
+The `coverage` platform, backend and use-case filters also apply to `aggregate`.
+
+Each cell shows the strongest saved verdict for the exact planned profile and
+platform. Expand it to see every matching run, including failures and named
+gaps. Remote qualification requires successful collection, assessment, provider
+result and verified cleanup. Rows without matching evidence retain their
+planning reason. An explicit issue-backed exemption is marked exempt.
+Unmatched reports are listed separately. Standalone speech and image reports
+currently have no matching text-journal profile binding. Reported qualification
+is historical and belongs to the recorded configuration, artifact and runtime.
+Aggregation runs offline and applies no performance thresholds.
+
 Gemma 4 E2B and Qwen3.5 0.8B are primary chat families. Gemma 4 Tensor G5 and
 Qualcomm SM8750 NPU rows require immutable artifacts and matched vendor kits
 before executable profiles can be added. SM8750 does not qualify S24 SM8650.
