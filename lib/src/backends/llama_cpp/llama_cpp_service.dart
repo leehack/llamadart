@@ -356,7 +356,8 @@ class LlamaCppService {
   /// of each context's token batch, whose blocks `malloc`'s free must be able
   /// to free: an isolate exit frees a batch still held with it, the operating
   /// system that decides whether [ModelParams.gpuMemoryFit] applies, and the
-  /// native call that fits a load.
+  /// native call that fits a load. Tests can also replace the model's
+  /// diffusion capability probe.
   LlamaCppService({
     void Function()? backendInit,
     Abi? abi,
@@ -386,6 +387,7 @@ class LlamaCppService {
     GpuMemoryFitRunner? Function()? gpuMemoryFitRunner,
     String? Function()? buildIdentity,
     String? Function(Pointer<llama_model> model)? modelArchitecture,
+    bool Function(Pointer<llama_model> model)? diffusionProbe,
     String? Function()? ggmlVersion,
     Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
     LlamaCppHexagonResolver? hexagonResolver,
@@ -417,6 +419,7 @@ class LlamaCppService {
        _gpuMemoryFitRunnerOverride = gpuMemoryFitRunner,
        _readBuildIdentity = buildIdentity,
        _modelArchitectureOverride = modelArchitecture,
+       _diffusionProbe = diffusionProbe ?? llama_model_is_diffusion,
        _readGgmlVersion = ggmlVersion,
        _asrStreamApi = asrStreamSymbolLookup == null
            ? null
@@ -750,6 +753,7 @@ class LlamaCppService {
   final Map<int, Map<String, _LlamaLoraWrapper>> _loraAdapters = {};
   final Map<int, Map<String, double>> _activeLoras = {};
   final String? Function(Pointer<llama_model>)? _modelArchitectureOverride;
+  final bool Function(Pointer<llama_model>) _diffusionProbe;
   final Map<int, String> _modelResolvedBackends = <int, String>{};
   final Map<int, String?> _modelArchitectures = <int, String?>{};
   final Map<int, String> _modelBackendNames = <int, String>{};
@@ -3408,6 +3412,8 @@ class LlamaCppService {
     required String? sourcePath,
   }) {
     try {
+      // Read the flag in the tracked load's teardown settle window.
+      final isDiffusion = _probeDiffusionModel(modelPointer);
       final info = _calls.samplingModelInfo(modelPointer);
       return _LlamaModelWrapper(
         modelPointer,
@@ -3415,6 +3421,8 @@ class LlamaCppService {
         sourcePath: sourcePath,
         vocabSize: info.vocabSize,
         suppressedTokens: info.suppressedTokens,
+        diffusionProbeAttempted: true,
+        isDiffusion: isDiffusion,
       );
     } catch (_) {
       IsolateShutdownReleases.current.release(modelPointer);
@@ -7794,22 +7802,40 @@ class LlamaCppService {
     return null;
   }
 
+  bool? _probeDiffusionModel(Pointer<llama_model> modelPointer) {
+    try {
+      return _diffusionProbe(modelPointer);
+    } on Object {
+      return null;
+    }
+  }
+
   bool _isDiffusionModel(
     int modelHandle,
     String diagnostic, {
     bool Function(Pointer<llama_model>)? diffusionProbe,
   }) {
-    try {
-      return (diffusionProbe ?? llama_model_is_diffusion)(
-        _models[modelHandle]!.pointer,
-      );
-    } on Object {
-      throw LlamaUnsupportedException(
-        '$diagnostic: the runtime does not expose the required '
-        'llama_model_is_diffusion probe. Use the pinned native runtime '
-        '$llamaCppTag or a compatible version before decoding.',
-      );
+    bool? isDiffusion;
+    if (diffusionProbe != null) {
+      try {
+        isDiffusion = diffusionProbe(_models[modelHandle]!.pointer);
+      } on Object {
+        isDiffusion = null;
+      }
+    } else {
+      final model = _models[modelHandle]!;
+      if (!model._diffusionProbeAttempted) {
+        model._isDiffusion = _probeDiffusionModel(model.pointer);
+        model._diffusionProbeAttempted = true;
+      }
+      isDiffusion = model._isDiffusion;
     }
+    if (isDiffusion != null) return isDiffusion;
+    throw LlamaUnsupportedException(
+      '$diagnostic: the runtime does not expose the required '
+      'llama_model_is_diffusion probe. Use the pinned native runtime '
+      '$llamaCppTag or a compatible version before decoding.',
+    );
   }
 
   void _ensureAutoregressiveDecoding(int modelHandle, String capability) {
@@ -13552,6 +13578,8 @@ class _LlamaModelWrapper {
   final String? sourcePath;
   final int vocabSize;
   final List<int> suppressedTokens;
+  bool _diffusionProbeAttempted;
+  bool? _isDiffusion;
 
   /// [suppressedTokens] plus every end-of-generation token, read by the
   /// first `ignoreEos` generation: other loads skip the vocabulary walk.
@@ -13563,7 +13591,10 @@ class _LlamaModelWrapper {
     this.sourcePath,
     required this.vocabSize,
     required this.suppressedTokens,
-  });
+    bool diffusionProbeAttempted = false,
+    bool? isDiffusion,
+  }) : _diffusionProbeAttempted = diffusionProbeAttempted,
+       _isDiffusion = isDiffusion;
   void dispose() {
     IsolateShutdownReleases.current.release(pointer);
     _calls.failures.forget(llama_model_get_vocab(pointer));
