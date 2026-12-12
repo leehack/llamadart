@@ -130,6 +130,10 @@ modalities and speculative strategies before offering them.
   items can waste compute; never truncate or return partial results. Still treat
   `LlamaUnsupportedException` from `embed` as a configuration error, not
   something to retry or swallow.
+- Clef and Clef-Omni require at least two tokens per embedding input.
+  Shorter inputs throw `LlamaUnsupportedException` before any item in
+  the batch is embedded. On native, media counts after expansion. On Web,
+  Clef media embeddings throw because the bridge cannot preflight that count.
 - Rank-pooled reranker GGUFs (such as Qwen3-Reranker) produce classifier
   scores, not embeddings; `embed`/`embedBatch` throw
   `LlamaUnsupportedException` for them, as do encoder-decoder models such as

@@ -96,6 +96,7 @@ extension NativeContentEmbeddings on LlamaCppService {
     final modelInfo = _calls.embeddingModelInfo(model.pointer);
     final contextInfo = _calls.embeddingContextInfo(context.pointer);
     final vocab = modelInfo.vocab;
+    final requirements = _decisionOnlyModelRequirements(modelHandle);
     final projector = _mtmdContexts[_modelToMtmd[modelHandle]];
     final prepared = <_PreparedEmbedding>[];
     void checkCancelled() {
@@ -118,6 +119,7 @@ extension NativeContentEmbeddings on LlamaCppService {
             vocab,
             text,
             contextInfo.sequenceCapacity,
+            requirements,
           );
           _checkEmbeddingPassTokenLimit(
             tokens.length,
@@ -133,6 +135,10 @@ extension NativeContentEmbeddings on LlamaCppService {
           final item = _prepareEmbedding(input, projector!, vocab);
           prepared.add(item);
           final count = _calls.mixedBatch!.tokenCount(item.chunks);
+          requirements?.checkEmbeddingTokens(
+            'Native content embeddings',
+            count,
+          );
           final limits = _calls.embeddingContextInfo(context.pointer);
           final capacity = limits.capacity;
           if (count <= 0 || count > capacity || limits.sequences < 1) {

@@ -26,6 +26,7 @@ import '../models/config/control_vector_config.dart';
 import '../models/config/lora_config.dart';
 import '../models/config/gpu_device_info.dart';
 import '../models/config/log_level.dart';
+import '../models/decision_model_requirements.dart';
 import '../models/diagnostics/model_file_type.dart';
 import '../models/chat/chat_message.dart';
 import '../models/chat/chat_role.dart';
@@ -134,10 +135,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   set _isReady(bool value) {
     _isReadyState = value;
     _modelEpoch++;
+    _decisionProbe = null;
   }
 
   String? _completionModel;
   Map<String, String>? _cachedModelMetadata;
+  ({DecisionOnlyModelRequirements? requirements})? _decisionProbe;
   String? _modelChatTemplate;
   final Map<int, int> _decisionHeadHandles = <int, int>{};
   final Map<String, String> _loraLocations = <String, String>{};
@@ -2994,6 +2997,16 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     try {
       // Before the capability requests below.
       rejectDeferredToolsOnRuntime(runtime, null, const [], parts: parts);
+      final decisionModel = await _decisionOnlyModelRequirements();
+      if (request.isCancelled()) return;
+      _ensureDecisionProbeEpoch(requestEpoch);
+      decisionModel?.rejectAutoregressiveDecoding(
+        infill != null
+            ? 'Infill generation'
+            : tokenIds != null
+            ? 'Exact-token generation'
+            : 'Text generation',
+      );
       final candidate = backend;
       if (infill != null) {
         final supported =
@@ -3211,6 +3224,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     var reachedBackend = false;
     try {
       if (request.isCancelled()) return;
+      final decisionModel = await _decisionOnlyModelRequirements();
+      if (request.isCancelled()) return;
+      _ensureDecisionProbeEpoch(requestEpoch);
+      decisionModel?.rejectAutoregressiveDecoding('Chat generation');
       final draftParams = await _resolveDraftModel(params, request);
       if (draftParams == null) return;
       final resolvedParams = _snapshotLogitBias(draftParams);
@@ -3547,7 +3564,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ///
   /// All modality probes are checked before any batch inference. Empty batches
   /// return an empty list after checking engine readiness. Empty batches and
-  /// modality-preflight failures do not refresh inference counters. Runtimes reject
+  /// modality-preflight failures do not refresh inference counters. Clef
+  /// decision-only models require at least two tokens per input. Runtimes reject
   /// oversized inputs rather than silently truncate them. A backend returning
   /// the wrong vector count throws [LlamaInferenceException]. See [embedContent].
   Future<List<List<double>>> embedContentBatch(
@@ -3587,8 +3605,27 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   }) async {
     _ensureReady();
     try {
+      final context = _contextHandle!;
+      final epoch = _modelEpoch;
+      if (inputs.isNotEmpty) {
+        await _checkDecisionEmbeddingText(
+          'Content embeddings',
+          inputs
+              .where(
+                (input) =>
+                    input.parts.every((part) => part is LlamaTextContent),
+              )
+              .map(
+                (input) => input.parts
+                    .cast<LlamaTextContent>()
+                    .map((part) => part.text)
+                    .join(),
+              ),
+        );
+        _ensureDecisionProbeEpoch(epoch);
+      }
       final vectors = await backend.embedContentWithFallback(
-        _contextHandle!,
+        context,
         inputs,
         normalize: normalize,
         onCompute: (compute) {
@@ -3598,6 +3635,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               'Content embedding cancelled before dispatch.',
             );
           }
+          _ensureDecisionProbeEpoch(epoch);
           return _contextCall(compute);
         },
       );
@@ -3639,7 +3677,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// native inference fails. Native llama.cpp overflow, and on Web bridge
   /// assets v0.1.73+ input over one micro-batch, throws
   /// [LlamaEmbeddingInputTooLongException] (an inference exception) with its
-  /// effective capacity and input count, without truncation.
+  /// effective capacity and input count, without truncation. Clef decision-only
+  /// models require at least two tokens with the embedding tokenizer.
   Future<List<double>> embed(String text, {bool normalize = true}) =>
       _observeEmbeddings(
         <String>[text],
@@ -3651,9 +3690,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     _ensureReady();
     try {
       final embeddingBackend = _resolveEmbeddingBackend();
+      final context = _contextHandle!;
+      final epoch = _modelEpoch;
+      await _checkDecisionEmbeddingText('Embeddings', [text]);
+      _ensureDecisionProbeEpoch(epoch);
       return await _contextCall(
-        () =>
-            embeddingBackend.embed(_contextHandle!, text, normalize: normalize),
+        () => embeddingBackend.embed(context, text, normalize: normalize),
       );
     } on UnsupportedError catch (error) {
       throw _unsupportedBackendOperation('Embeddings', error);
@@ -3663,15 +3705,19 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// Generates embedding vectors for all [texts] in order.
   ///
   /// When [normalize] is true, each returned vector is L2-normalized. Throws
-  /// the same exceptions as [embed].
+  /// the same exceptions as [embed]. For Clef decision-only models, every
+  /// input must meet the two-token minimum before the batch is dispatched.
   Future<List<List<double>>> embedBatch(
     List<String> texts, {
     bool normalize = true,
-  }) => _observeEmbeddings(
-    texts,
-    normalize,
-    () => _embedBatch(texts, normalize: normalize),
-  );
+  }) {
+    final snapshot = List<String>.unmodifiable(texts);
+    return _observeEmbeddings(
+      snapshot,
+      normalize,
+      () => _embedBatch(snapshot, normalize: normalize),
+    );
+  }
 
   Future<T> _observeEmbeddings<T>(
     List<String> inputs,
@@ -3701,11 +3747,15 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
 
     final embeddingBackend = _resolveEmbeddingBackend();
+    final context = _contextHandle!;
+    final epoch = _modelEpoch;
     try {
+      await _checkDecisionEmbeddingText('Batch embeddings', texts);
+      _ensureDecisionProbeEpoch(epoch);
       return await _contextCall(() async {
         if (embeddingBackend is BackendBatchEmbeddings) {
           return embeddingBackend.embedBatch(
-            _contextHandle!,
+            context,
             texts,
             normalize: normalize,
           );
@@ -3714,7 +3764,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         final vectors = <List<double>>[];
         for (final text in texts) {
           final vector = await embeddingBackend.embed(
-            _contextHandle!,
+            context,
             text,
             normalize: normalize,
           );
@@ -3835,7 +3885,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// Throws [ArgumentError] for an empty [prompt], a negative token id or
   /// [topK], or when both [candidates] and [topK] ask for nothing;
   /// [RangeError] for a token id or [topK] beyond the vocabulary; and
-  /// [LlamaUnsupportedException] when [supportsNextTokenScoring] is false.
+  /// [LlamaUnsupportedException] when [supportsNextTokenScoring] is false
+  /// or the loaded model has a Clef decision head.
   Future<LlamaNextTokenScores> scoreNextToken(
     String prompt, {
     List<int> candidates = const [],
@@ -3858,17 +3909,23 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       throw ArgumentError('Pass candidates, a positive topK, or both.');
     }
     final candidate = backend;
-    if (!supportsNextTokenScoring) {
-      throw LlamaUnsupportedException(
-        'Next-token scoring is not supported by the active backend.',
-      );
-    }
+    final context = _contextHandle!;
+    final epoch = _modelEpoch;
+    final snapshot = List<int>.of(candidates);
     try {
+      final decisionModel = await _decisionOnlyModelRequirements();
+      _ensureDecisionProbeEpoch(epoch);
+      decisionModel?.rejectAutoregressiveDecoding('Next-token scoring');
+      if (!supportsNextTokenScoring) {
+        throw LlamaUnsupportedException(
+          'Next-token scoring is not supported by the active backend.',
+        );
+      }
       return await _contextCall(
         () => (candidate as BackendNextTokenScoring).scoreNextToken(
-          _contextHandle!,
+          context,
           prompt,
-          candidates: List<int>.of(candidates),
+          candidates: snapshot,
           topK: topK,
           reusePromptPrefix: reusePromptPrefix,
         ),
@@ -4080,8 +4137,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (!_isReady || _modelHandle == null) {
       return <String, String>{};
     }
+    final epoch = _modelEpoch;
     final metadata = await backend.modelMetadata(_modelHandle!);
-    _cachedModelMetadata = Map<String, String>.from(metadata);
+    if (epoch == _modelEpoch) {
+      _cachedModelMetadata = Map<String, String>.from(metadata);
+    }
     return metadata;
   }
 
@@ -5141,9 +5201,55 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       return Map<String, String>.from(_cachedModelMetadata!);
     }
 
-    final metadata = await getMetadata();
-    _cachedModelMetadata = Map<String, String>.from(metadata);
-    return Map<String, String>.from(_cachedModelMetadata!);
+    return getMetadata();
+  }
+
+  void _ensureDecisionProbeEpoch(int epoch) {
+    if (epoch != _modelEpoch) {
+      throw LlamaStateException('The model changed during inference setup.');
+    }
+  }
+
+  Future<DecisionOnlyModelRequirements?>
+  _decisionOnlyModelRequirements() async {
+    if (_decisionProbe case final probe?) return probe.requirements;
+    final epoch = _modelEpoch;
+    DecisionOnlyModelRequirements? requirements;
+    try {
+      final metadata = await _getCachedMetadata();
+      requirements = inspectDecisionOnlyModel((key) => metadata[key]);
+    } on Object catch (error) {
+      // Some custom backends supported inference without implementing metadata.
+      if (error is! UnsupportedError &&
+          error is! UnimplementedError &&
+          error is! NoSuchMethodError) {
+        rethrow;
+      }
+    }
+    _ensureDecisionProbeEpoch(epoch);
+    _decisionProbe = (requirements: requirements);
+    return requirements;
+  }
+
+  Future<void> _checkDecisionEmbeddingText(
+    String capability,
+    Iterable<String> texts,
+  ) async {
+    if (texts.isEmpty) return;
+    final epoch = _modelEpoch;
+    final requirements = await _decisionOnlyModelRequirements();
+    _ensureDecisionProbeEpoch(epoch);
+    if (requirements == null) return;
+    final model = _modelHandle!;
+    final candidate = backend;
+    for (final text in texts) {
+      final count = candidate is BackendEmbeddingTextTokenization
+          ? await (candidate as BackendEmbeddingTextTokenization)
+                .countEmbeddingTextTokens(model, text)
+          : (await tokenize(text)).length;
+      _ensureDecisionProbeEpoch(epoch);
+      requirements.checkEmbeddingTokens(capability, count);
+    }
   }
 
   Future<void> _withModelLifecycle(

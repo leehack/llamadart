@@ -1848,6 +1848,12 @@ extension BackendEmbeddingDispatch on LlamaBackend {
   }
 }
 
+/// Internal hook for runtimes whose text embedding and prompt tokenizers differ.
+abstract interface class BackendEmbeddingTextTokenization {
+  /// Counts tokens with the text embedding runtime's tokenization policy.
+  Future<int> countEmbeddingTextTokens(int modelHandle, String text);
+}
+
 /// Optional backend capability for batching text embedding requests.
 abstract class BackendBatchEmbeddings extends BackendEmbeddings {
   /// Generates embedding vectors for all [texts] in order.
