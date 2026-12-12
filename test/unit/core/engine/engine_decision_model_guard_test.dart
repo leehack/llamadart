@@ -159,6 +159,15 @@ void main() {
     },
   );
 
+  test('inference works when the backend has no model metadata', () async {
+    backend.metadataError = UnsupportedError('model metadata unavailable');
+    await engine.loadModel('fixture.gguf');
+    expect(await engine.generate('a').join(), 'response');
+    expect(await engine.embed('a'), isNotEmpty);
+    expect(backend.modelMetadataCalls, 1);
+    expect(backend.tokenizeCalls, 0);
+  });
+
   test(
     'ModernBERT with or without a decision block still embeds one token',
     () async {
@@ -185,6 +194,7 @@ final class _DecisionBackend extends MockBatchEmbeddingBackend
         BackendTokenPromptGeneration,
         BackendNextTokenScoring {
   Map<String, String> metadata = {};
+  Object? metadataError;
   int contentCalls = 0;
   int scoringCalls = 0;
   int tokenGenerationCalls = 0;
@@ -194,6 +204,7 @@ final class _DecisionBackend extends MockBatchEmbeddingBackend
   @override
   Future<Map<String, String>> modelMetadata(int modelHandle) async {
     modelMetadataCalls++;
+    if (metadataError case final error?) throw error;
     return Map.of(metadata);
   }
 

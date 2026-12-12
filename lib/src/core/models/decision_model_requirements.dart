@@ -16,7 +16,7 @@ final class DecisionOnlyModelRequirements {
     if (count >= minimumInputTokens) return;
     throw LlamaUnsupportedException(
       '$capability on a Clef decision-only model '
-      '(general.architecture=$architecture) requires at least '
+      '(general.architecture=$architecture) require at least '
       '$minimumInputTokens tokens per input (got $count).',
     );
   }

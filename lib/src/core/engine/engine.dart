@@ -3608,14 +3608,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       final context = _contextHandle!;
       final epoch = _modelEpoch;
       if (inputs.isNotEmpty) {
-        await _checkDecisionEmbeddingText('Content embeddings', [
-          for (final input in inputs)
-            if (input.parts.every((part) => part is LlamaTextContent))
-              input.parts
-                  .cast<LlamaTextContent>()
-                  .map((part) => part.text)
-                  .join(),
-        ]);
+        await _checkDecisionEmbeddingText(
+          'Content embeddings',
+          inputs
+              .where(
+                (input) =>
+                    input.parts.every((part) => part is LlamaTextContent),
+              )
+              .map(
+                (input) => input.parts
+                    .cast<LlamaTextContent>()
+                    .map((part) => part.text)
+                    .join(),
+              ),
+        );
         _ensureDecisionProbeEpoch(epoch);
       }
       final vectors = await backend.embedContentWithFallback(
@@ -5208,16 +5214,26 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   _decisionOnlyModelRequirements() async {
     if (_decisionProbe case final probe?) return probe.requirements;
     final epoch = _modelEpoch;
-    final metadata = await _getCachedMetadata();
+    DecisionOnlyModelRequirements? requirements;
+    try {
+      final metadata = await _getCachedMetadata();
+      requirements = inspectDecisionOnlyModel((key) => metadata[key]);
+    } on Object catch (error) {
+      // Some custom backends supported inference without implementing metadata.
+      if (error is! UnsupportedError &&
+          error is! UnimplementedError &&
+          error is! NoSuchMethodError) {
+        rethrow;
+      }
+    }
     _ensureDecisionProbeEpoch(epoch);
-    final requirements = inspectDecisionOnlyModel((key) => metadata[key]);
     _decisionProbe = (requirements: requirements);
     return requirements;
   }
 
   Future<void> _checkDecisionEmbeddingText(
     String capability,
-    List<String> texts,
+    Iterable<String> texts,
   ) async {
     if (texts.isEmpty) return;
     final epoch = _modelEpoch;
