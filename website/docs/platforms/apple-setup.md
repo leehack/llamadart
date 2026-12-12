@@ -20,7 +20,7 @@ platform :ios, '16.4'
 ```
 
 The deployment target is a build requirement, not a tested floor for every
-runtime. LiteRT-LM has run on devices only on iOS 18.3.2 to 26.5.1; see
+runtime. LiteRT-LM has run on devices only on iOS 18.3.2 to 26.5.2; see
 [Known platform issues](./known-platform-issues).
 
 ## Companion packages

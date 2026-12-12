@@ -2243,15 +2243,21 @@ NOT_RUN; every run below passed with no failures. Metal rows are qualified: the
 pulled `stderr.log` has three loads on `MTL0` with `offloaded N/N layers to GPU`
 and a compute buffer each ([#3007](https://github.com/leehack/llamadart/issues/3007)).
 
-| Profile | iPhone 16 Pro, iOS 18.3.2 | iPhone 17 Pro, iOS 26.5.1 | iPhone SE 3, iOS 26.3.1 |
+Cells without a prefix ran in this rotation. Prefixed cells are earlier runs
+with their own pin and OS build. Phones are `iphone16pro-18-3` (installed iOS
+18.3.2 where the receipt records it), `iphone17pro-26-5` (26.5.1 in this
+rotation) and `iphonese3-26-3` (26.3.1).
+
+| Profile | iPhone 16 Pro | iPhone 17 Pro | iPhone SE 3 |
 | --- | --- | --- | --- |
 | `tiny-gguf-metal` | 15/0/0/0, A18 Pro GPU | 15/0/0/0, A19 Pro GPU | 15/0/0/0, A15 GPU |
-| `chat-gguf-cpu` (Qwen3.5 0.8B Q4_0) | wave 5, 20/0/0/0 | wave 5, 20/0/0/0 | 20/0/0/0 |
-| `chat-gguf-metal` | 20/0/0/0 | 20/0/0/0 | 20/0/0/0 |
-| `gemma4-gguf-metal` (Gemma 4 E2B Q4_K_S) | 20/0/0/0 | 20/0/0/0 | not run: 2,098 MB app limit |
-| `qwen35-litert-cpu` | `0.20.1-4`, 17/0/0/0 | `0.20.1-4`, 17/0/0/0 | 17/0/0/0 |
-| `qwen35-litert-gpu` | `0.20.1-4`, 17/0/0/0, placement unverified | `0.20.1-4`, 17/0/0/0, placement unverified | 17/0/0/0, `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)) |
-| `gemma4-litert-gpu` | not run: waits for litert-lm-native `v0.20.2` | not run, same | not run |
+| `chat-gguf-cpu` (Qwen3.5 0.8B Q4_0) | wave 5, `v1.1.1-1`: 20/0/0/0 | wave 5, `v1.1.1-1`: 20/0/0/0 | 20/0/0/0 |
+| `chat-gguf-metal` | 20/0/0/0, iOS 18.3.2 | 20/0/0/0, iOS 26.5.1 | 20/0/0/0 |
+| `gemma4-gguf-metal` (Gemma 4 E2B Q4_K_S) | 20/0/0/0, iOS 18.3.2 | 20/0/0/0, iOS 26.5.1 | not run: 2,098 MB app limit |
+| `qwen35-litert-cpu` | #3016, `0.20.1-3`, iOS 18.3.2: 17/0/0/0 | #3016, `0.20.1-3`, iOS 26.5.2: 17/0/0/0 | 17/0/0/0 (iOS 18.4 at `0.20.1-3`: 17/0/0/0) |
+| `qwen35-litert-gpu` | #3015, `0.20.1-4`, iOS 18.3.2: 17/0/0/0, placement unverified | #3015, `0.20.1-4`, iOS 26.5.1: 17/0/0/0, placement unverified | 17/0/0/0, `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)) (iOS 18.4 at `0.20.1-4`: 17/0/0/0, placement unverified) |
+| `gemma4-litert-cpu` | wave 5, `0.20.1-3`, iOS 18.3.2: 17/0/0/0 | wave 5, `0.20.1-3`, iOS 26.5.2: 17/0/0/0 | not run: 2,098 MB app limit |
+| `gemma4-litert-gpu` | not run: waits for litert-lm-native `v0.20.2`; wave 5, `0.20.1-3`: engine creation failed | not run, same | not run |
 
 The iPhone SE 3 on iOS 18.4 (`iphonese3-18-4`) had `AVAILABILITY_NONE` for this
 rotation, so `iphonese3-26-3` stands in; its Metal and `chat-gguf` rows are not
