@@ -1233,6 +1233,32 @@ void main() {
       });
     });
 
+    test('a layer-split decision head prefers a listed discrete GPU', () {
+      final integrated = GgmlDeviceEntry(
+        name: 'CUDA1',
+        registry: 'CUDA',
+        type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value,
+        device: Pointer.fromAddress(0x5000),
+      );
+      final discrete = _fake('CUDA0', 'CUDA', 0x6000);
+      startWith([cpu, discrete, integrated]);
+      final handle = service.loadModel(
+        model,
+        const ModelParams(
+          preferredBackend: GpuBackend.cuda,
+          splitMode: ModelSplitMode.layer,
+          mainGpu: 1,
+        ),
+      );
+
+      expect(recorder.loadDevices.single, [
+        discrete.device!.address,
+        integrated.device!.address,
+      ]);
+      expect(headDevice(handle), discrete.device);
+      allocator.expectAllFreed();
+    });
+
     test(
       'native OpenCL offload count follows the split mode with mainGpu -1',
       () {
@@ -1416,6 +1442,18 @@ void main() {
         numberOfThreadsBatch: 2,
       );
       final openClList = [openCl.device!.address];
+
+      test('a decision head follows CUDA0 after excluding HTP0', () {
+        startWith([cpu, htp, cuda0]);
+        final handle = service.loadModel(
+          model,
+          const ModelParams(splitMode: ModelSplitMode.none),
+        );
+
+        expect(recorder.loadDevices.single, [cuda0.device!.address]);
+        expect(headDevice(handle), cuda0.device);
+        allocator.expectAllFreed();
+      });
 
       test(
         'unlisted Android fallback uses OpenCL for the model and auxiliaries',
