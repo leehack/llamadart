@@ -160,6 +160,99 @@ void main() {
     });
   });
 
+  group('selectedLoadBackendName', () {
+    final openCl = _device('OpenCL0');
+    final cuda = _device('CUDA0');
+    final integrated = _device('Vulkan0', type: _igpuType);
+
+    String? name({
+      bool usesGpu = true,
+      List<GgmlDeviceEntry>? registered,
+      List<GgmlDeviceEntry>? listed,
+      int splitMode = _layer,
+      int mainGpu = 0,
+      bool registryUnavailable = false,
+    }) => selectedLoadBackendName(
+      usesGpu: usesGpu,
+      registered: registered ?? [_cpu, openCl, cuda],
+      listed: listed,
+      splitMode: splitMode,
+      mainGpu: mainGpu,
+      displayNameOf: (registry) => registry,
+      registryUnavailable: registryUnavailable,
+    );
+
+    test('offload and a selected GPU are required', () {
+      expect(name(usesGpu: false), isNull);
+      expect(name(splitMode: _none, mainGpu: -1), isNull);
+    });
+
+    test('explicitly listed devices work without a readable registry', () {
+      expect(name(registryUnavailable: true), isNull);
+      expect(name(listed: [openCl], registryUnavailable: true), 'OpenCL');
+    });
+
+    test('uses an integrated GPU only when there is no discrete GPU', () {
+      expect(name(registered: [_cpu, integrated]), 'Vulkan');
+      expect(name(registered: [_cpu, integrated, openCl]), 'OpenCL');
+    });
+
+    test('uses the first registry for a physical GPU', () {
+      expect(
+        name(
+          registered: [
+            _cpu,
+            _device('OpenCL0', deviceId: 'same-device'),
+            _device('Vulkan0', deviceId: 'same-device'),
+          ],
+        ),
+        'OpenCL',
+      );
+    });
+
+    test('single-device split uses the requested main GPU', () {
+      expect(name(splitMode: _none), 'OpenCL');
+      expect(name(splitMode: _none, mainGpu: 1), 'CUDA');
+      expect(name(splitMode: _none, mainGpu: 2), isNull);
+    });
+
+    test('layer and row splits report distinct registries in device order', () {
+      final secondCuda = _device('CUDA1');
+      for (final mode in [_layer, _row]) {
+        expect(name(registered: [cuda, secondCuda], splitMode: mode), 'CUDA');
+        expect(
+          name(
+            registered: [openCl, _device('OpenCL1'), cuda, secondCuda],
+            splitMode: mode,
+          ),
+          'OpenCL, CUDA',
+        );
+      }
+    });
+
+    test('tensor split includes both integrated and discrete GPUs', () {
+      expect(
+        name(registered: [_cpu, integrated, openCl], splitMode: _tensor),
+        'Vulkan, OpenCL',
+      );
+    });
+
+    test('listed devices take precedence over registered devices', () {
+      expect(
+        name(registered: [_cpu, _device('Vulkan0'), openCl], listed: [openCl]),
+        'OpenCL',
+      );
+    });
+
+    test('skips NPU and blank registries while retaining other names', () {
+      final unnamed = _device('unnamed', registry: ' ');
+      final htp = _device('HTP0');
+      final rpc = _device('RPC0');
+      expect(name(listed: [htp, unnamed]), isNull);
+      expect(name(listed: [htp, unnamed, rpc]), 'RPC');
+    });
+  });
+
   group('selectModelDevices', () {
     List<String> select(
       List<GgmlDeviceEntry> registered, {

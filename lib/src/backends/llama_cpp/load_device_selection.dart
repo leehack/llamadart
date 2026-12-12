@@ -160,6 +160,37 @@ bool modelSelectsGpuDevice({
   );
 }
 
+/// Distinct diagnostic backend names in selected-device order.
+/// Returns `null` when no GPU is selected or the placement is unknown.
+String? selectedLoadBackendName({
+  required bool usesGpu,
+  required List<GgmlDeviceEntry> registered,
+  required List<GgmlDeviceEntry>? listed,
+  required int splitMode,
+  required int mainGpu,
+  required String Function(String registry) displayNameOf,
+  bool registryUnavailable = false,
+}) {
+  if (!usesGpu ||
+      selectsNoGpuDevice(splitMode: splitMode, mainGpu: mainGpu) ||
+      (listed == null && registryUnavailable)) {
+    return null;
+  }
+  final selected = selectModelDevices(
+    registered: registered,
+    listed: listed,
+    splitMode: splitMode,
+    mainGpu: mainGpu,
+  );
+  final names = <String>{};
+  for (final device in selected) {
+    if (device.isNpuBackend) continue;
+    final name = displayNameOf(device.registry).trim();
+    if (name.isNotEmpty) names.add(name);
+  }
+  return names.isEmpty ? null : names.join(', ');
+}
+
 /// Why llama.cpp cannot load in [splitMode] row on the model [devices]
 /// (`selectModelDevices`, or the list the load passes), or `null` when it can
 /// or [splitMode] is not row.
