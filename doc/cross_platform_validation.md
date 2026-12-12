@@ -2243,9 +2243,10 @@ and log are replayed from
 Physical Device Run XCTest from clean `origin/main` `8e9765d4e` (Flutter 3.47.1,
 Xcode 27.2, `llamadart-native` `v1.1.1-4`, LiteRT-LM `0.20.1-5`), one signed
 bundle per profile reused across devices. Counts are PASS / FAIL / ERROR /
-NOT_RUN; every run below passed with no failures. Metal rows are qualified: the
-pulled `stderr.log` has three loads on `MTL0` with `offloaded N/N layers to GPU`
-and a compute buffer each ([#3007](https://github.com/leehack/llamadart/issues/3007)).
+NOT_RUN. Every run in this rotation passed. The GGUF Metal rows qualified.
+The pulled `stderr.log` has three loads on `MTL0` with
+`offloaded N/N layers to GPU` and a compute buffer each
+([#3007](https://github.com/leehack/llamadart/issues/3007)).
 
 Cells without a prefix ran in this rotation. Prefixed cells are earlier runs
 with their own pin and OS build. Phones are `iphone16pro-18-3` (installed iOS
@@ -2258,8 +2259,8 @@ rotation) and `iphonese3-26-3` (26.3.1).
 | `chat-gguf-cpu` (Qwen3.5 0.8B Q4_0) | wave 5, `v1.1.1-1`: 20/0/0/0 | wave 5, `v1.1.1-1`: 20/0/0/0 | 20/0/0/0 |
 | `chat-gguf-metal` | 20/0/0/0, iOS 18.3.2 | 20/0/0/0, iOS 26.5.1 | 20/0/0/0 |
 | `gemma4-gguf-metal` (Gemma 4 E2B Q4_K_S) | 20/0/0/0, iOS 18.3.2 | 20/0/0/0, iOS 26.5.1 | not run: 2,098 MB app limit |
-| `qwen35-litert-cpu` | #3016, `0.20.1-3`, iOS 18.3.2: 17/0/0/0 | #3016, `0.20.1-3`, iOS 26.5.2: 17/0/0/0 | 17/0/0/0 (iOS 18.4 at `0.20.1-3`: 17/0/0/0) |
-| `qwen35-litert-gpu` | #3015, `0.20.1-4`, iOS 18.3.2: 17/0/0/0, placement unverified | #3015, `0.20.1-4`, iOS 26.5.1: 17/0/0/0, placement unverified | 17/0/0/0, `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)) (iOS 18.4 at `0.20.1-4`: 17/0/0/0, placement unverified) |
+| `qwen35-litert-cpu` | #3016, `0.20.1-3`, iOS patch unrecorded: 17/0/0/0 | #3016, `0.20.1-3`, iOS 26.5.2: 17/0/0/0 | 17/0/0/0 (iOS 18.4 at `0.20.1-3`: 17/0/0/0) |
+| `qwen35-litert-gpu` | #3015, `0.20.1-4`, iOS patch unrecorded: 17/0/0/0, placement unverified | #3015, `0.20.1-4`, iOS 26.5.1: 17/0/0/0, placement unverified | 17/0/0/0, `accelerator_evidence_missing` ([#1019](https://github.com/leehack/llamadart/issues/1019)) (iOS 18.4 at `0.20.1-4`: 17/0/0/0, placement unverified) |
 | `gemma4-litert-cpu` | wave 5, `0.20.1-3`, iOS 18.3.2: 17/0/0/0 | wave 5, `0.20.1-3`, iOS 26.5.2: 17/0/0/0 | not run: 2,098 MB app limit |
 | `gemma4-litert-gpu` | not run: waits for litert-lm-native `v0.20.2`; wave 5, `0.20.1-3`: engine creation failed | not run, same | not run |
 
