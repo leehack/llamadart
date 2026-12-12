@@ -15,6 +15,9 @@ EXPORT void * llama_model_get_vocab(void * model) {
     return (void *) (uintptr_t) 0x2000;
 }
 EXPORT bool llama_model_has_decoder(const void * model) { return true; }
+EXPORT int32_t llama_model_meta_val_str(const void * model, const char * key, char * buf, size_t buf_size) {
+    return -1;
+}
 #ifndef OMIT_DIFFUSION_PROBE
 EXPORT bool llama_model_is_diffusion(const void * model) { return false; }
 #endif
