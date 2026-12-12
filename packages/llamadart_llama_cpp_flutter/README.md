@@ -23,14 +23,14 @@ Source for this package lives in
 
 ## Install
 
-Use the companion that shares the core's `MAJOR.MINOR`: companion `0.27.x` pairs
-with core `0.27.x`. Upgrade both together. Earlier pairings are in the
+Use the companion that shares the core's `MAJOR.MINOR`: companion `0.28.x` pairs
+with core `0.28.x`. Upgrade both together. Earlier pairings are in the
 [changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
 
 ```yaml
 dependencies:
-  llamadart: ^0.27.0
-  llamadart_llama_cpp_flutter: ^0.27.0
+  llamadart: ^0.28.0
+  llamadart_llama_cpp_flutter: ^0.28.0
 ```
 
 The Apple SwiftPM manifest pins `leehack/llamadart-native@v1.1.1-4`.
