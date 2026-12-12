@@ -16,6 +16,7 @@ import '../../core/models/config/compute_device.dart';
 import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/llama_cpp_param_values.dart';
 import '../../core/models/config/log_level.dart';
+import '../../core/models/decision_model_requirements.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
@@ -86,6 +87,7 @@ class WebGpuLlamaBackend
         BackendToolResultMedia,
         BackendChatMessageValidation,
         BackendBatchEmbeddings,
+        BackendEmbeddingTextTokenization,
         BackendMultimodalEmbeddings,
         BackendPromptSpeechToTextSupport,
         BackendTextToSpeech,
@@ -2584,7 +2586,9 @@ class WebGpuLlamaBackend
         !(bridge.supportsVision() ?? false)) {
       return;
     }
-    if (_webGpuMultimodalWarmupDone || _webGpuMultimodalWarmupAttempted) {
+    if (_webGpuMultimodalWarmupDone ||
+        _webGpuMultimodalWarmupAttempted ||
+        _decisionModelRequirements(bridge) != null) {
       return;
     }
 
@@ -3554,6 +3558,19 @@ class WebGpuLlamaBackend
     if (version != 1 || text is! bool || image is! bool || audio is! bool) {
       return legacy;
     }
+    if (image || audio) {
+      final model = _decisionModelRequirements(bridge);
+      if (model != null) {
+        return LlamaEmbeddingCapabilities(
+          text: legacy.text,
+          mediaUnsupportedReason:
+              'The Web bridge cannot verify the minimum '
+              '${DecisionOnlyModelRequirements.minimumInputTokens} tokens '
+              'per media input on a Clef decision-only model '
+              '(general.architecture=${model.architecture}).',
+        );
+      }
+    }
     final missing = [if (!image) 'image', if (!audio) 'audio'];
     return LlamaEmbeddingCapabilities(
       // The probe's text flag means pooled parts, excluding legacy last-token
@@ -3981,6 +3998,15 @@ class WebGpuLlamaBackend
     return _stripLeadingToken(prompt, candidates);
   }
 
+  DecisionOnlyModelRequirements? _decisionModelRequirements(
+    LlamaWebGpuBridge bridge,
+  ) {
+    final metadata = bridge.getModelMetadata();
+    return inspectDecisionOnlyModel(
+      (key) => _jsValueAsString(metadata?.getProperty<JSAny?>(key.toJS)),
+    );
+  }
+
   String? _jsValueAsString(JSAny? value) {
     if (value == null) {
       return null;
@@ -4094,6 +4120,14 @@ class WebGpuLlamaBackend
         lowered.contains('llamadart_webgpu_state_save_file') ||
         lowered.contains('llamadart_webgpu_state_load_file') ||
         lowered.contains('unknown function') && lowered.contains('state_');
+  }
+
+  @override
+  Future<int> countEmbeddingTextTokens(int modelHandle, String text) async {
+    final bridge = _requireBridge();
+    // The bridge embeds the raw text with add_special and parse_special set.
+    final result = await _toFuture(bridge.tokenize(text, true));
+    return _parseTokenList(result).length;
   }
 
   @override

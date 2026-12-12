@@ -211,6 +211,12 @@ try {
   reports why media embeddings are unavailable. Reranking contexts reject
   explicit pooling with `LlamaArgumentException`. Web llama.cpp and
   LiteRT-LM reject it with `LlamaUnsupportedException`.
+- Clef and Clef-Omni decision-only GGUFs require at least two tokens per
+  input, counted with the runtime's embedding tokenizer. Text batches containing
+  a shorter input throw `LlamaUnsupportedException` before embedding any item.
+  Native content embeddings check the count after media expansion. Web
+  media embeddings are unavailable on Clef because the bridge cannot report
+  the expanded count before inference.
 - On native and on Web, rank-pooled reranker
   GGUFs (such as Qwen3-Reranker) return classifier scores rather than
   embeddings, so `embed(...)` and `embedBatch(...)` throw

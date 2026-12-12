@@ -6823,6 +6823,38 @@ void main() {
       expect(rawVector, <double>[11.0, 0.0]);
     });
 
+    test(
+      'Clef embeddings use raw bridge tokenization through the Web router',
+      () async {
+        bridgeRuntimeHints.addAll({
+          'general.architecture': 'clef',
+          'tokenizer.ggml.bos_token': '<|startoftext|>',
+          'tokenizer.ggml.add_bos_token': 'true',
+        });
+        const rawText = '<|startoftext|>a';
+        final tokenized = <(String, bool)>[];
+        bridge.setProperty(
+          'tokenize'.toJS,
+          ((String text, bool addSpecial) {
+            tokenized.add((text, addSpecial));
+            final count = text == rawText ? 2 : text.length;
+            return Future<JSUint32Array>.value(
+              JSUint32Array.withLength(count),
+            ).toJS;
+          }).toJS,
+        );
+        final engine = LlamaEngine(WebAutoBackend(webBackend: backend));
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('https://example.com/model.gguf');
+        expect(await engine.embed(rawText), [rawText.length.toDouble(), 1.0]);
+        await expectLater(
+          engine.embedBatch([rawText, 'a']),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(tokenized, [(rawText, true), (rawText, true), ('a', true)]);
+      },
+    );
+
     test('generates embedding batch from bridge', () async {
       await backend.modelLoadFromUrl(
         'https://example.com/model.gguf',
@@ -9110,6 +9142,30 @@ void main() {
         expect([capabilities.image, capabilities.audio], [image, audio]);
       });
     }
+
+    test(
+      'Clef media embeddings refuse when expanded rows cannot be counted',
+      () async {
+        bridgeRuntimeHints['general.architecture'] = 'clef-omni';
+        setEmbeddingProbe(image: true, audio: true);
+        await loadWithProjector();
+        expect(warmupCallCount, 0);
+        final capabilities = await backend.getEmbeddingCapabilities(1);
+        expect([capabilities.image, capabilities.audio], [false, false]);
+        await expectLater(
+          backend.embedContentBatch(1, [
+            LlamaEmbeddingInput([LlamaImageContent(bytes: Uint8List(4))]),
+          ]),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'minimum expanded count',
+              contains('minimum 2 tokens'),
+            ),
+          ),
+        );
+      },
+    );
 
     test('keeps the generation warmup for a chat VLM without media '
         'embedding support', () async {
