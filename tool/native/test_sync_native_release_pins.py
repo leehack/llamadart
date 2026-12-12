@@ -873,11 +873,13 @@ class LiteRtRuntimeInventoryDispatchTest(unittest.TestCase):
         self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
         self.manifest["upstream"]["compatibilityTag"] = "v0.20.1"
         self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
+        self.manifest["upstream"]["compatibilityTag"] = "v0.20.2"
+        self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
         self.manifest["upstream"]["compatibilityTag"] = "v0.18.1"
         self.assertFalse(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
 
     def test_unknown_or_malformed_api_mapping_refuses(self) -> None:
-        for version in ("v0.19.2", "v0.20.2", "v0.21.0", "v1.0.0", "g83ce6067f2e2", "", None):
+        for version in ("v0.19.2", "v0.20.3", "v0.21.0", "v1.0.0", "g83ce6067f2e2", "", None):
             with self.subTest(version=version):
                 self.manifest["upstream"]["compatibilityTag"] = version
                 with self.assertRaises(ReleaseError):
@@ -1227,7 +1229,7 @@ class LiteRtV019SamplerTransitionTest(unittest.TestCase):
         self.macos["artifactPaths"].remove("bin/macos/arm64/libLiteRtWebGpuAccelerator.dylib")
         with self.assertRaisesRegex(ReleaseError, "owner inventory"):
             self.prepare(self.original)
-        for unreviewed in ("v0.19.2", "v0.20.2", "v0.21.0"):
+        for unreviewed in ("v0.19.2", "v0.20.3", "v0.21.0"):
             with self.subTest(version=unreviewed):
                 self.setUp()
                 self.manifest["upstream"]["compatibilityTag"] = unreviewed
@@ -1886,6 +1888,76 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(ReleaseError, "compatibility tag"):
                 self.validate(Path(temp))
+
+
+class LiteRtStableOfficialAssetsTest(unittest.TestCase):
+    def release_fixture(self, tag: str, official_assets: bool) -> tuple[dict, dict]:
+        fixture = (
+            Path(__file__).resolve().parents[2]
+            / "test/fixtures/native/litert_lm_v0_20_1_manifest.json"
+        )
+        manifest = json.loads(fixture.read_text(encoding="utf-8").replace("v0.20.1", tag))
+        manifest["capabilities"]["officialUpstreamAssets"] = official_assets
+        if not official_assets:
+            manifest["artifacts"] = [
+                artifact for artifact in manifest["artifacts"]
+                if not artifact["path"].startswith("dist/official/")
+            ]
+        names = [
+            "manifest.json",
+            "SHA256SUMS",
+            "release-result.json",
+            f"litert-lm-native-prebuilts-{tag}.tar.gz",
+            *(platform["releaseAsset"] for platform in manifest["platforms"]),
+        ]
+        if official_assets:
+            names.append(f"litert-lm-native-official-assets-{tag}.tar.gz")
+        release = {
+            "tag_name": tag,
+            "target_commitish": manifest["native"]["commit"],
+            "draft": False,
+            "prerelease": False,
+            "assets": [
+                *({"name": name, "digest": f"sha256:{'a' * 64}"} for name in names),
+                *(
+                    {"name": artifact["fileName"], "digest": f"sha256:{artifact['sha256']}"}
+                    for artifact in manifest["artifacts"]
+                    if artifact["path"].startswith("dist/spm/")
+                ),
+            ],
+        }
+        return manifest, release
+
+    def validate(self, manifest: dict, release: dict) -> dict:
+        with tempfile.TemporaryDirectory() as temp:
+            _materialize_schema2_release_fixtures(Path(temp), manifest, release)
+            return validate_litert_lm_release_manifest(
+                release,
+                repo="leehack/litert-lm-native",
+                tag=manifest["release"]["tag"],
+                release_json_dir=temp,
+                required_bundles=list(pins.REQUIRED_LITERT_PLATFORM_BUNDLES),
+            )
+
+    def test_v0202_accepts_source_only_stable_release_with_17_assets(self) -> None:
+        manifest, release = self.release_fixture("v0.20.2", official_assets=False)
+        self.assertEqual(len(release["assets"]), 17)
+        self.assertEqual(self.validate(manifest, release), manifest)
+        release["assets"].pop()
+        with self.assertRaisesRegex(ReleaseError, "asset inventory does not match"):
+            self.validate(manifest, release)
+
+    def test_v0202_rejects_official_asset_claim(self) -> None:
+        manifest, release = self.release_fixture("v0.20.2", official_assets=True)
+        with self.assertRaisesRegex(ReleaseError, "must not claim official assets"):
+            self.validate(manifest, release)
+
+    def test_v0201_still_requires_official_assets(self) -> None:
+        manifest, release = self.release_fixture("v0.20.1", official_assets=True)
+        self.assertEqual(self.validate(manifest, release), manifest)
+        manifest, release = self.release_fixture("v0.20.1", official_assets=False)
+        with self.assertRaisesRegex(ReleaseError, "lacks official upstream assets"):
+            self.validate(manifest, release)
 
 
 class SyncNativeReleasePinsTest(unittest.TestCase):
