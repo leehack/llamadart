@@ -1279,6 +1279,18 @@ void main() {
       );
       final openClList = [openCl.device!.address];
 
+      test('a decision head follows CUDA0 after excluding HTP0', () {
+        startWith([cpu, htp, cuda0]);
+        final handle = service.loadModel(
+          model,
+          const ModelParams(splitMode: ModelSplitMode.none),
+        );
+
+        expect(recorder.loadDevices.single, [cuda0.device!.address]);
+        expect(headDevice(handle), cuda0.device);
+        allocator.expectAllFreed();
+      });
+
       test(
         'unlisted Android fallback uses OpenCL for the model and auxiliaries',
         () {
