@@ -3728,6 +3728,22 @@ void main() {
         );
       });
 
+      test('GigaChat V3 restores schema-invalid calls as text', () async {
+        const opening =
+            'Checking.<|message_sep|>\n\nfunction call<|role_sep|>\n';
+        for (final payload in [
+          '{"name":"unknown","arguments":{"city":"Paris"}}',
+          '{"name":"weather","arguments":{}}',
+          '{"name":"weather","arguments":{"city":1}}',
+        ]) {
+          await _expectStreamMatchesParse(
+            ChatFormat.gigachatV3,
+            '$opening$payload',
+            everySplit: true,
+          );
+        }
+      });
+
       test('Muse Spark keeps commentary and holds split tool frames', () async {
         const self = ' to=self<|message|>Thinking.<|eom|>';
         const commentary = ' to=commentary<|message|>Checking.<|eom|>';

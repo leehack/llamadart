@@ -84,6 +84,30 @@ void main() {
     expect(parsed.toolCalls, isEmpty);
   });
 
+  for (final (reason, payload) in [
+    ('an undeclared name', '{"name":"unknown","arguments":{"arg1":1}}'),
+    ('a missing argument', '{"name":"special_function","arguments":{}}'),
+    (
+      'a wrong argument type',
+      '{"name":"special_function","arguments":{"arg1":"1"}}',
+    ),
+  ]) {
+    test('rejects $reason with declared tools', () {
+      final rendered = render(ToolChoice.auto);
+      final output = '$_answer$_toolPrefix$payload';
+      for (final isPartial in [true, false]) {
+        final parsed = ChatTemplateEngine.parseRendered(
+          rendered,
+          output,
+          tools: [tool],
+          isPartial: isPartial,
+        );
+        expect(parsed.toolCalls, isEmpty);
+        expect(parsed.content, isPartial ? _answer : output);
+      }
+    });
+  }
+
   test('normalizes leading whitespace while retaining final trailing text', () {
     final rendered = render(ToolChoice.auto);
     final plain = ChatTemplateEngine.parseRendered(

@@ -3,13 +3,16 @@ import '../../models/chat/chat_template_result.dart';
 import '../../models/tools/tool_definition.dart';
 import '../chat_format.dart';
 import '../chat_parse_result.dart';
+import '../chat_template_handler.dart';
 import '../thinking_utils.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
+import '../tool_schema_utils.dart';
 import 'specialized_handler_utils.dart';
 
 /// GigaChat V3 renders a single JSON tool call as its own role.
-class GigachatV3Handler extends DirectJinjaHandler {
+class GigachatV3Handler extends DirectJinjaHandler
+    implements ToolSchemaAwareChatTemplateHandler {
   static const _messageSeparator = '<|message_sep|>\n\n';
   static const _roleSeparator = '<|role_sep|>\n';
   static const _toolCallPrefix =
@@ -72,6 +75,20 @@ class GigachatV3Handler extends DirectJinjaHandler {
     bool isPartial = false,
     bool parseToolCalls = true,
     bool thinkingForcedOpen = false,
+  }) => parseWithTools(
+    output,
+    isPartial: isPartial,
+    parseToolCalls: parseToolCalls,
+    thinkingForcedOpen: thinkingForcedOpen,
+  );
+
+  @override
+  ChatParseResult parseWithTools(
+    String output, {
+    List<ToolDefinition>? tools,
+    bool isPartial = false,
+    bool parseToolCalls = true,
+    bool thinkingForcedOpen = false,
   }) {
     if (!parseToolCalls) return ChatParseResult(content: output.trim());
 
@@ -92,10 +109,15 @@ class GigachatV3Handler extends DirectJinjaHandler {
     if (call is Map<String, dynamic> && call.length == 2) {
       final name = call['name'];
       final arguments = call['arguments'];
+      final schemas = toolSchemas(tools);
+      final schema = schemas[name];
       if (name is String &&
           name.isNotEmpty &&
           arguments is Map<String, dynamic> &&
-          ToolCallParsingUtils.hasUniqueJsonObjectKeys(payload)) {
+          ToolCallParsingUtils.hasUniqueJsonObjectKeys(payload) &&
+          (schemas.isEmpty ||
+              schema != null &&
+                  validateToolSchemaValue(arguments, schema).valid)) {
         return ChatParseResult(
           content: content,
           toolCalls: [
