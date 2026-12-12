@@ -1095,6 +1095,144 @@ void main() {
       expect(headDevice(handle), isNull);
     }
 
+    LlamaLoadReport reportFor(int handle, ModelParams params) =>
+        service.getLoadReport(service.createContext(handle, params))!;
+
+    const diagnosticParams = ModelParams(
+      contextSize: 64,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+    );
+
+    group('auto backend diagnostics', () {
+      final cuda = _fake('CUDA0', 'CUDA', 0x5000);
+
+      for (final mode in [ModelSplitMode.layer, ModelSplitMode.none]) {
+        test('unlisted auto beside an iGPU with ${mode.name} split', () {
+          startWith([cpu, vulkan, openCl]);
+          final params = diagnosticParams.copyWith(splitMode: mode);
+          final handle = service.loadModel(model, params);
+          expect(recorder.loadDevices.single, isNull);
+          expect(service.getActiveBackendName(), 'OpenCL');
+          expect(reportFor(handle, params).backendName, 'OpenCL');
+        });
+      }
+
+      for (final (mode, devices, expected) in [
+        (ModelSplitMode.layer, [cpu, openCl, cuda], 'OpenCL, CUDA'),
+        (ModelSplitMode.tensor, [cpu, vulkan, openCl], 'Vulkan, OpenCL'),
+      ]) {
+        test('mixed backends with ${mode.name} split', () {
+          startWith(devices);
+          final params = diagnosticParams.copyWith(splitMode: mode);
+          final handle = service.loadModel(model, params);
+          expect(recorder.loadSplitModes.single, mode.llamaCppValue);
+          expect(service.getActiveBackendName(), expected);
+          expect(reportFor(handle, params).backendName, expected);
+        });
+      }
+
+      test('two registries for one physical GPU report the first', () {
+        startWith([
+          cpu,
+          GgmlDeviceEntry(
+            name: openCl.name,
+            registry: openCl.registry,
+            type: openCl.type,
+            device: openCl.device,
+            deviceId: 'pci:01:00.0',
+          ),
+          GgmlDeviceEntry(
+            name: vulkan.name,
+            registry: vulkan.registry,
+            type: _gpu,
+            device: vulkan.device,
+            deviceId: 'pci:01:00.0',
+          ),
+        ]);
+        final handle = service.loadModel(model, diagnosticParams);
+        expect(service.getActiveBackendName(), 'OpenCL');
+        expect(reportFor(handle, diagnosticParams).backendName, 'OpenCL');
+      });
+
+      test('Vulkan below 1.2 leaves only OpenCL in the diagnostic', () {
+        startWith(
+          [cpu, _fake('Vulkan0', 'Vulkan', 0x1000), openCl],
+          probe: const VulkanDeviceProbe.devices([
+            VulkanDeviceFacts(
+              name: 'Vulkan0',
+              deviceType: 2,
+              instanceApiVersion: VulkanDeviceFacts.vulkan12,
+              apiVersion: 1 << 22 | 1 << 12,
+              subgroupSize: 32,
+            ),
+          ]),
+        );
+        final handle = service.loadModel(model, diagnosticParams);
+        expect(recorder.loadDevices.single, [openCl.device!.address]);
+        expect(service.getActiveBackendName(), 'OpenCL');
+        expect(reportFor(handle, diagnosticParams).backendName, 'OpenCL');
+      });
+
+      for (final (registry, expected) in [('MTL', 'Metal'), ('ROCm', 'HIP')]) {
+        test('reports $registry as $expected', () {
+          startWith([
+            cpu,
+            htp,
+            vulkan,
+            _fake('${registry}0', registry, 0x5000),
+          ]);
+          final handle = service.loadModel(model, diagnosticParams);
+          expect(service.getActiveBackendName(), expected);
+          expect(reportFor(handle, diagnosticParams).backendName, expected);
+        });
+      }
+
+      test('uses the loaded module when the registry cannot be read', () {
+        start(isAndroid: false, registryUnavailable: true);
+        loadCpuFixture();
+        (_private(service, '_loadedBackendModules') as Set<String>).add(
+          'opencl',
+        );
+        final handle = service.loadModel(model, diagnosticParams);
+        expect(service.getActiveBackendName(), 'OpenCL');
+        expect(reportFor(handle, diagnosticParams).backendName, 'OpenCL');
+        expect(_private(service, '_modelDiagnosticBackends'), isEmpty);
+      });
+
+      test('negative main GPU in single-device split reports CPU', () {
+        startWith([cpu, htp, vulkan, openCl]);
+        final params = diagnosticParams.copyWith(
+          splitMode: ModelSplitMode.none,
+          mainGpu: -1,
+        );
+        final handle = service.loadModel(model, params);
+        expect(service.getActiveBackendName(), 'CPU');
+        expect(reportFor(handle, params).backendName, 'CPU');
+        expect(_private(service, '_modelDiagnosticBackends'), isEmpty);
+      });
+
+      test('restores the remaining model diagnostic after freeing a model', () {
+        startWith([cpu, htp, vulkan, openCl]);
+        final gpuModel = service.loadModel(model, diagnosticParams);
+        final cpuModel = service.loadModel(
+          model,
+          diagnosticParams.copyWith(gpuLayers: 0),
+        );
+        expect(service.getActiveBackendName(), 'CPU');
+        service.freeModel(cpuModel);
+        expect(service.getActiveBackendName(), 'OpenCL');
+        service.freeModel(gpuModel);
+        expect(service.getActiveBackendName(), 'CPU');
+        expect(_private(service, '_modelDiagnosticBackends'), isEmpty);
+
+        final next = service.loadModel(model, diagnosticParams);
+        expect(_private(service, '_modelDiagnosticBackends'), {next: 'OpenCL'});
+        service.dispose();
+        expect(_private(service, '_modelDiagnosticBackends'), isEmpty);
+      });
+    });
+
     test('a layer-split decision head prefers a listed discrete GPU', () {
       final integrated = GgmlDeviceEntry(
         name: 'CUDA1',
@@ -1423,6 +1561,9 @@ void main() {
             expect(projector(handle).use_gpu, isTrue);
             expect(projector(handle).device, selected.device);
             expect(headDevice(handle), selected.device);
+            final expected = mainGpu == 0 ? 'OpenCL' : 'CUDA';
+            expect(service.getActiveBackendName(), expected);
+            expect(reportFor(handle, diagnosticParams).backendName, expected);
             allocator.expectAllFreed();
           },
         );
@@ -1440,6 +1581,13 @@ void main() {
           expect(projector(handle).use_gpu, isTrue);
           expect(projector(handle).device, selected.device);
           expect(headDevice(handle), selected.device);
+          final expected = hasDiscreteGpu ? 'OpenCL' : 'Vulkan';
+          expect(service.getActiveBackendName(), expected);
+          expect(reportFor(handle, diagnosticParams).backendName, expected);
+          expect(_private(service, '_modelResolvedBackends'), {
+            handle: 'Vulkan',
+          });
+          expect(_private(service, '_modelBackendNames'), {handle: 'Vulkan'});
           allocator.expectAllFreed();
         });
       }

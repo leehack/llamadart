@@ -762,6 +762,8 @@ class LlamaCppService {
   final Map<int, String> _modelResolvedBackends = <int, String>{};
   final Map<int, String?> _modelArchitectures = <int, String?>{};
   final Map<int, String> _modelBackendNames = <int, String>{};
+  // Keep diagnostics separate from auxiliary routing and Android Vulkan guards.
+  final Map<int, String> _modelDiagnosticBackends = <int, String>{};
   final Map<int, int> _modelResolvedGpuLayers = <int, int>{};
   // Retain the raw load layers for auxiliary placement, but report zero and
   // disable context offload when the load selected no GPU.
@@ -2300,8 +2302,7 @@ class LlamaCppService {
         }
       }
     }
-    // Without a backend-specific device list llama.cpp offloads to every
-    // non-NPU registered GPU, whichever backend was requested.
+    // Without a backend-specific list, llama.cpp selects from the registry.
     final reportedBackend = preferredDevices == null || excludedRegisteredNpu
         ? GpuBackend.auto
         : modelParams.preferredBackend;
@@ -2312,6 +2313,7 @@ class LlamaCppService {
 
     Pointer<llama_model> modelPtr = nullptr;
     late final bool hasSelectedGpuDevice;
+    String? diagnosticBackend;
     final modelPathPtr = modelPath?.toNativeUtf8(
       allocator: _modelLoadAllocator,
     );
@@ -2321,18 +2323,31 @@ class LlamaCppService {
       final registered = usesGpu
           ? _registeredDevices()
           : const <GgmlDeviceEntry>[];
+      final listedEntries = !usesGpu || preferredDevices == null
+          ? null
+          : _listedDeviceEntries(preferredDevices, registered);
+      final registryUnavailable =
+          _registeredDevicesOverride == null &&
+          _backendRegistrySymbolUnavailable;
       hasSelectedGpuDevice = modelSelectsGpuDevice(
         usesGpu: usesGpu,
         registered: registered,
-        listed: !usesGpu || preferredDevices == null
-            ? null
-            : _listedDeviceEntries(preferredDevices, registered),
+        listed: listedEntries,
         splitMode: mparams.split_modeAsInt,
         mainGpu: mparams.main_gpu,
-        registryUnavailable:
-            _registeredDevicesOverride == null &&
-            _backendRegistrySymbolUnavailable,
+        registryUnavailable: registryUnavailable,
       );
+      if (reportedBackend == GpuBackend.auto) {
+        diagnosticBackend = selectedLoadBackendName(
+          usesGpu: usesGpu,
+          registered: registered,
+          listed: listedEntries,
+          splitMode: mparams.split_modeAsInt,
+          mainGpu: mparams.main_gpu,
+          displayNameOf: _displayNameForRegistry,
+          registryUnavailable: registryUnavailable,
+        );
+      }
       if (!hasSelectedGpuDevice &&
           selectsNoGpuDevice(
             splitMode: mparams.split_modeAsInt,
@@ -2423,6 +2438,9 @@ class LlamaCppService {
             filteredDevices: placement == null ? vulkan?.devices : null,
           );
     _modelResolvedBackends[handle] = resolvedBackend;
+    if (diagnosticBackend != null) {
+      _modelDiagnosticBackends[handle] = diagnosticBackend;
+    }
     _modelBackendNames[handle] = isNpu
         ? (isOpenVino ? openVinoNpuBackendName : '$resolvedBackend (HTP0)')
         : placement == null
@@ -2820,11 +2838,17 @@ class LlamaCppService {
           splitMode: params.splitMode.llamaCppValue,
           mainGpu: params.mainGpu,
         );
+    final diagnosticBackend = _modelDiagnosticBackends[handle];
+    final placement = _modelPlacements[handle];
     // Retain load metadata for auxiliary device selection and apply placement
     // separately where a consumer must follow the model onto the CPU.
     _activeBackendName = noGpu
         ? _backendDisplayName('cpu')
-        : _modelBackendNames[handle]!;
+        : diagnosticBackend == null
+        ? _modelBackendNames[handle]!
+        : placement == null
+        ? diagnosticBackend
+        : '$diagnosticBackend (${placement.deviceNames})';
     _activeResolvedGpuLayers = noGpu || _modelsOnNoGpu.contains(handle)
         ? 0
         : _modelResolvedGpuLayers[handle]!;
@@ -5161,6 +5185,7 @@ class LlamaCppService {
     }
 
     _modelResolvedBackends.remove(modelHandle);
+    _modelDiagnosticBackends.remove(modelHandle);
     _modelArchitectures.remove(modelHandle);
     _modelBackendNames.remove(modelHandle);
     _modelResolvedGpuLayers.remove(modelHandle);
@@ -11120,7 +11145,9 @@ class LlamaCppService {
           : ComputeDevice.gpu,
       backendName: isNpu
           ? (_modelBackendNames[modelHandle] ?? 'Hexagon (HTP0)')
-          : resolvedBackend,
+          : noGpu
+          ? resolvedBackend
+          : _modelDiagnosticBackends[modelHandle] ?? resolvedBackend,
       gpuLayers: gpuLayers,
       contextSize: getContextSize(contextHandle),
       threads: contextParams.n_threads,
@@ -11233,6 +11260,15 @@ class LlamaCppService {
     return moduleBackends;
   }
 
+  static String _displayNameForRegistry(String registry) {
+    final trimmed = registry.trim();
+    if (trimmed.isEmpty) return '';
+    final backend = gpuBackendFromRegName(trimmed);
+    return _backendDisplayName(
+      backend == GpuBackend.auto ? trimmed : backend.name,
+    );
+  }
+
   static String _backendDisplayName(String backend) {
     switch (backend.toLowerCase()) {
       case 'cpu':
@@ -11294,6 +11330,7 @@ class LlamaCppService {
     _speculativeDraftModels.clear();
     _modelToSpeculativeDraftModelKeys.clear();
     _modelResolvedBackends.clear();
+    _modelDiagnosticBackends.clear();
     _modelArchitectures.clear();
     _modelBackendNames.clear();
     _modelResolvedGpuLayers.clear();
