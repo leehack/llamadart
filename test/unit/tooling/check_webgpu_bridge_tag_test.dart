@@ -1461,6 +1461,12 @@ void main() {
     ]) {
       expect(moduleUrls(path), chatAppDefault, reason: path);
     }
+    expect(
+      moduleUrls(
+        'test/e2e/backends/litert_lm_speculative_web_e2e_test.dart',
+      ).first,
+      chatAppDefault.single,
+    );
   });
 
   test('a pin quoting a different tag is reported', () {

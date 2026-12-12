@@ -54,7 +54,7 @@
         "assets/profiles/chat-gguf-cpu.json",
         "assets/profiles/chat-litert-web-cpu.json"
       ],
-      "notes": "Catalog 28 adds chat-litert-web-cpu: Qwen3-0.6B LiteRT-LM on the Web CPU runtime (@litert-lm/core@0.20.0) through LlamaBackend.withTextHistory(), run in Chrome by the Web validation host. Each load records the public capability report and the runtime metadata, and the importer pins them: LiteRT-LM web cpu, system-user-assistant-text-and-tools chat scope and supportsMultiTurnChat true, so a single-turn LlamaBackend() load fails the pack. C06.history must recall the code from the ordered system, user and assistant text. LiteRT-LM Web exposes no thinking control, so the profile keeps the model default and its prompts carry Qwen3's /no_think switch; C02, C03, C04, C08, C10 and B01 are outside its scope. Safari, Firefox, WebGPU LiteRT-LM, media and template parity are not covered; the litert-lm-web-text-history local runner still compares a pinned JS reference and preface-bypass controls. Mapping is not qualification of another browser, model or host."
+      "notes": "Catalog 28 adds chat-litert-web-cpu: Qwen3-0.6B LiteRT-LM on the Web CPU runtime (@litert-lm/core@0.20.1) through LlamaBackend.withTextHistory(), run in Chrome by the Web validation host. Each load records the public capability report and the runtime metadata, and the importer pins them: LiteRT-LM web cpu, system-user-assistant-text-and-tools chat scope and supportsMultiTurnChat true, so a single-turn LlamaBackend() load fails the pack. C06.history must recall the code from the ordered system, user and assistant text. LiteRT-LM Web exposes no thinking control, so the profile keeps the model default and its prompts carry Qwen3's /no_think switch; C02, C03, C04, C08, C10 and B01 are outside its scope. Safari, Firefox, WebGPU LiteRT-LM, media and template parity are not covered; the litert-lm-web-text-history local runner still compares a pinned JS reference and preface-bypass controls. Mapping is not qualification of another browser, model or host."
     },
     {
       "id": "lifecycle",
@@ -289,7 +289,7 @@
       "profiles": [
         "assets/profiles/litert-qwen3-routing-cpu.json"
       ],
-      "notes": "Catalog 27 loads the locked Qwen3-0.6B LiteRT-LM CPU bundle under the renamed filename download.litertlm with no template, and with liteRtLmQwen3ChatTemplate, and requires clean answers with thinking off, separated reasoning with thinking on, and the Qwen3 end-of-turn token and chat template reported as selected for every trial, so a regression that stops recognizing the declared Qwen3 bundle fails the no-template control. This revision declares Qwen3 in its bundle metadata, so native routing selects the Qwen3 template without the override: the case does not prove that the override is needed and does not reproduce an undeclared legacy bundle. That case stays with the local-only litert_lm_renamed_qwen3_e2e_test.dart and the host protobuf and service tests under #1196. Native LiteRT-LM only: @litert-lm/core 0.20.0 has no template setter and rejects the override. Mapping is not qualification of another bundle, accelerator or host."
+      "notes": "Catalog 27 loads the locked Qwen3-0.6B LiteRT-LM CPU bundle under the renamed filename download.litertlm with no template, and with liteRtLmQwen3ChatTemplate, and requires clean answers with thinking off, separated reasoning with thinking on, and the Qwen3 end-of-turn token and chat template reported as selected for every trial, so a regression that stops recognizing the declared Qwen3 bundle fails the no-template control. This revision declares Qwen3 in its bundle metadata, so native routing selects the Qwen3 template without the override: the case does not prove that the override is needed and does not reproduce an undeclared legacy bundle. That case stays with the local-only litert_lm_renamed_qwen3_e2e_test.dart and the host protobuf and service tests under #1196. Native LiteRT-LM only: @litert-lm/core@0.20.1 has no template setter and rejects the override. Mapping is not qualification of another bundle, accelerator or host."
     },
     {
       "id": "litert_bundle_routing",
@@ -502,7 +502,7 @@
       ],
       "exemption": {
         "id": "automatic-tool-loops",
-        "reason": "Reliable runtime termination and automatic-loop rollback, including native LiteRT-LM finish reasons and LiteRT-LM Web limits inferred from @litert-lm/core@0.20.0 token counts, need their own validation contract; the litert-lm-chat-features-smoke local check covers the native LiteRT-LM cutoff, and production-path Chrome tests plus the litert-lm-web-truncation local runner (direct-runtime token counts at the maxTokens boundary and a filled context, completed and truncated loops) cover LiteRT-LM Web. Ordinary best-effort tool-call cases are insufficient.",
+        "reason": "Reliable runtime termination and automatic-loop rollback, including native LiteRT-LM finish reasons and LiteRT-LM Web limits from @litert-lm/core@0.20.1 context-fill reports and token counts (finish_reason 'stop' covers both EOS and maxOutputTokens), need their own validation contract; the litert-lm-chat-features-smoke local check covers the native LiteRT-LM cutoff, and production-path Chrome tests plus the litert-lm-web-truncation local runner (direct-runtime token counts at the maxTokens boundary and a filled context, completed and truncated loops) cover LiteRT-LM Web. Ordinary best-effort tool-call cases are insufficient.",
         "issue": "https://github.com/leehack/llamadart/issues/919"
       }
     },
@@ -871,7 +871,7 @@
         "matrix:Multi-turn ChatSession"
       ],
       "pack": "history",
-      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.20.0); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests still cover old or missing runtime APIs, typed rejection and reset/cancellation isolation, and the litert-lm-web-text-history local runner compares a pinned JS reference. Media and template parity stay out of scope."
+      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.20.1); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests still cover old or missing runtime APIs, typed rejection and reset/cancellation isolation, and the litert-lm-web-text-history local runner compares a pinned JS reference. Media and template parity stay out of scope."
     },
     {
       "surfaces": [
@@ -939,7 +939,7 @@
         "matrix:Tool calling"
       ],
       "pack": "tools",
-      "notes": "The tools pack binds the LiteRT-LM Web column through chat-litert-web-cpu (manual calls, results and the typed ToolChoice.required refusal, #1790); the coverage check fails when the tools pack lists no web_cpu profile. The litert-lm-web-tool-calling local runner still compares a pinned @litert-lm/core@0.20.0 reference and a no-tools control. Automatic loops and truncation stay in the automatic-tool-loops exemption (#919)."
+      "notes": "The tools pack binds the LiteRT-LM Web column through chat-litert-web-cpu (manual calls, results and the typed ToolChoice.required refusal, #1790); the coverage check fails when the tools pack lists no web_cpu profile. The litert-lm-web-tool-calling local runner still compares a pinned @litert-lm/core@0.20.1 reference and a no-tools control. Automatic loops and truncation stay in the automatic-tool-loops exemption (#919)."
     },
     {
       "surfaces": [

@@ -4,8 +4,13 @@ import 'manifest.dart';
 
 /// The refusal LiteRT-LM Web gives a `ToolChoice.required` request.
 const liteRtWebRequiredToolRefusal =
-    'LiteRT-LM Web @litert-lm/core@0.20.0 exposes neither '
+    'LiteRT-LM Web @litert-lm/core@0.20.1 exposes neither '
     'ToolChoice.required enforcement nor a parallel tool-call switch.';
+
+final _liteRtWebRequiredToolRefusalPattern = RegExp(
+  r'LiteRT-LM Web @litert-lm/core@0\.20\.(?:0|1) exposes neither '
+  r'ToolChoice\.required enforcement nor a parallel tool-call switch\.',
+);
 
 /// The public capability report each catalog 28 Web pack profile's engine
 /// must give after a load.
@@ -168,7 +173,9 @@ bool _validTools(Map<String, dynamic> record, ValidationProfile profile) {
       required['tool_choice'] != 'required' ||
       required['documented_web_rejection'] != true ||
       required['message'] is! String ||
-      !(required['message'] as String).contains(liteRtWebRequiredToolRefusal)) {
+      !_liteRtWebRequiredToolRefusalPattern.hasMatch(
+        required['message'] as String,
+      )) {
     return false;
   }
   if (none is! Map ||

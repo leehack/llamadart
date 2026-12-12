@@ -76,7 +76,7 @@ class _LiteRtWebEngine extends harness.FakeEngine
     }
     if (enableThinking == false) {
       throw LlamaUnsupportedException(
-        'LiteRT-LM Web @litert-lm/core@0.20.0 chat does not expose thinking, '
+        'LiteRT-LM Web @litert-lm/core@0.20.1 chat does not expose thinking, '
         'template kwargs, language or template-clock controls. Use the model '
         'defaults.',
       );
@@ -294,6 +294,34 @@ void main() {
       );
     }
   });
+
+  test(
+    'Web tool evidence accepts only the qualified LiteRT-LM versions',
+    () async {
+      final profile = _profile(_litert);
+      final result = await _run(_LiteRtWebEngine());
+      const refusal =
+          'LiteRT-LM Web @litert-lm/core@VERSION exposes neither '
+          'ToolChoice.required enforcement nor a parallel tool-call switch.';
+      for (final (message, accepted) in [
+        (refusal.replaceFirst('VERSION', '0.20.0'), true),
+        (refusal.replaceFirst('VERSION', '0.20.1'), true),
+        (refusal.replaceFirst('VERSION', '0.19.0'), false),
+        ('ToolChoice.required needs a lazy tool-call grammar.', false),
+        ('ToolChoice.required is unsupported.', false),
+      ]) {
+        final record =
+            jsonDecode(jsonEncode(_record(result.events, 'C07.tools')))
+                as Map<String, dynamic>;
+        (record['trials'] as List)[1]['message'] = message;
+        expect(
+          validWebPackCaseEvidence('C07.tools', record, profile, web: true),
+          accepted,
+          reason: message,
+        );
+      }
+    },
+  );
 
   test('load cases record the public capability report', () async {
     final result = await _run(_LiteRtWebEngine());

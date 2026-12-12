@@ -3464,7 +3464,7 @@ tool and media capabilities.
 
 | Profile | Selected cases | Required observation |
 | --- | --- | --- |
-| `chat-litert-web-cpu` | `C01.load`, `C06.history`, `C07.tools`, `C07.tools.auto_text`, `C09.reload`, `C12.recovery` | Qwen3-0.6B LiteRT-LM on the Web CPU runtime (`@litert-lm/core@0.20.0`) loaded through `LlamaBackend.withTextHistory()`: backend `LiteRT-LM web cpu`, chat scope `system-user-assistant-text-and-tools`, structured chat, and `supportsMultiTurnChat` and `supportsToolCalling` true. `C06.history` recalls `cedar17` from the ordered system, user and assistant messages. `C07.tools` returns a parsed `get_weather` call for `auto`, answers `17` from its tool result, answers in text for `none`, and gets the typed refusal `LiteRT-LM Web @litert-lm/core@0.20.0 exposes neither ToolChoice.required enforcement nor a parallel tool-call switch.` for `required`. |
+| `chat-litert-web-cpu` | `C01.load`, `C06.history`, `C07.tools`, `C07.tools.auto_text`, `C09.reload`, `C12.recovery` | Qwen3-0.6B LiteRT-LM on the Web CPU runtime (`@litert-lm/core@0.20.1`) loaded through `LlamaBackend.withTextHistory()`: backend `LiteRT-LM web cpu`, chat scope `system-user-assistant-text-and-tools`, structured chat, and `supportsMultiTurnChat` and `supportsToolCalling` true. `C06.history` recalls `cedar17` from the ordered system, user and assistant messages. `C07.tools` returns a parsed `get_weather` call for `auto`, answers `17` from its tool result, answers in text for `none`, and gets the typed refusal `LiteRT-LM Web @litert-lm/core@0.20.1 exposes neither ToolChoice.required enforcement nor a parallel tool-call switch.` for `required`. |
 | `qwen3vl-gguf-webgpu` | GGUF quick core and `M01.tool_result_image` | Qwen3-VL-2B Q8_0 with its Q8_0 projector on the pinned WebGPU bridge: backend `WebGPU, CPU`, `n_gpu_layers` 999, the locked model size, a loaded projector and vision, and `toolResultMedia` `image`. The Web host verifies the projector's SHA-256 and size and forwards its URL. `M01.tool_result_image` names the red and blue tool-result images. |
 
 LiteRT-LM Web rejects every thinking control and hides the reasoning it
@@ -3495,6 +3495,23 @@ log carries `LLAMADART_VALIDATION` records up to 32 KiB, which excludes the
 manifest; the exported report carries the manifest and every case record.
 Safari, Firefox, LiteRT-LM WebGPU, Web tool-result audio and other models
 require separate qualification.
+
+### LiteRT-LM Web `0.20.1` qualification (2026-12-11)
+
+The runtime candidate `30e474bb5` ran on an Apple M4 Max with macOS 27.2.1
+and Chrome 158.0.8127.108. The Flutter chat smoke used Chrome Headless Shell
+160.0.8195.19. Both browsers loaded `@litert-lm/core@0.20.1` from jsDelivr.
+
+| Model and backend | SHA-256 | Result |
+| --- | --- | --- |
+| Qwen3-0.6B, WebAssembly CPU | `c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108` | `chat-litert-web-cpu` passed all six cases and re-imported with no problems. The truncation scenario verified the 4,096-token executor clamp, output and context limits, and rollback without executing a truncated tool call. |
+| Gemma 4 E2B IT Web, `GPU_ARTISAN` | `3a08e8d94e23b814ae5414469c370c503813949acb8ceaa17e4ebf8a35af35b5` | Direct Web history and truncation passed. The 65,536-token context stayed available and the 8,192-token output cap reported `maxTokens`. Headed Chrome verified the typed MTP refusal for this drafter-free bundle and a plain reload. The Flutter chat smoke returned `4` and recorded the 0.20.1 module and Wasm requests. |
+
+The direct Qwen3 context-fill control decoded 994 tokens in all three runs.
+The 0.20.0 default reported 1,024 context tokens without terminal metadata.
+The 0.20.1 default reported `max_tokens` and 526 context tokens after its
+channel-filter rewind. With `filterChannelContentFromKvCache: false`, 0.20.1
+reported the same `max_tokens` finish and preserved all 1,024 context tokens.
 
 ## Catalog 29: LiteRT-LM NPU restart placement
 

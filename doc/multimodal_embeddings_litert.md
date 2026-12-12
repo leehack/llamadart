@@ -190,6 +190,8 @@ comparison have not been regenerated on the published release.
 
 The gate requires cosine **>= 0.9998** and relative L2 **< 2%** for every input.
 Web CPU missed it on six of seven inputs. WebGPU missed it on all seven.
+Web CPU and WebGPU embedding loads are still refused on the unqualified
+`@litert-lm/core@0.20.1`.
 
 ## Unsupported paths and upstream gaps
 
@@ -216,8 +218,9 @@ Web CPU missed it on six of seven inputs. WebGPU missed it on all seven.
   WebGPU accelerator, and EmbeddingGemma 2 still crashed on GPU there. No later
   runtime has been requalified on GPU; no unsafe accelerator call or silent CPU
   fallback is made. NPU embeddings are unqualified.
-- **Web CPU and WebGPU:** llamadart refuses embedding loads before I/O
-  because both routes miss the native CPU parity gate. Upstream fixed
+- **Web CPU and WebGPU:** llamadart refuses unqualified embedding loads before
+  I/O. Both routes missed the native CPU parity gate in the comparison above.
+  Upstream fixed
   Web CPU external-weight loading in
   [`3e24a71425`](https://github.com/google-ai-edge/LiteRT-LM/commit/3e24a71425),
   included in `@litert-lm/core@0.20.0`.

@@ -18,7 +18,7 @@ import 'package:web/web.dart';
 void main() {
   test('text history and system prompts match the published JS runtime', () async {
     const moduleUrl =
-        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm';
+        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
     final manifestResponse = await window
         .fetch('http://127.0.0.1:5198/manifest.json'.toJS)
         .toDart;
@@ -38,7 +38,7 @@ void main() {
               .map((entry) => entry.name)
               .where(
                 (name) => name.startsWith(
-                  'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/',
+                  'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/',
                 ),
               )
               .toSet()
