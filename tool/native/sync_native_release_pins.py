@@ -202,6 +202,7 @@ LITERT_PREBUILT_OVERRIDES = {
     "v0.19.1": LITERT_ANDROID_DAWN_OVERRIDES,
     "v0.20.0": LITERT_ANDROID_DAWN_OVERRIDES,
     "v0.20.1": LITERT_ANDROID_DAWN_OVERRIDES,
+    "v0.20.2": LITERT_ANDROID_DAWN_OVERRIDES,
 }
 LITERT_REQUIRED_RUNTIME_PATHS = {
     "bin/android/arm64/libLiteRtLm.so",
@@ -413,7 +414,10 @@ def _litert_compatibility_version(compatibility_tag: str) -> tuple[int, ...]:
 
 # Upstream versions reviewed to export C API 1 and link both TopK samplers
 # from source. Add a version only after comparing its C API exports.
-LITERT_V1_COMPATIBILITY_VERSIONS = {(0, 19, 0), (0, 19, 1), (0, 20, 0), (0, 20, 1)}
+LITERT_V1_COMPATIBILITY_VERSIONS = {
+    (0, 19, 0), (0, 19, 1), (0, 20, 0), (0, 20, 1), (0, 20, 2),
+}
+LITERT_SOURCE_ONLY_STABLE_VERSIONS = {(0, 20, 2)}
 # v0.19 LiteRtLm embeds LiteRT, so owner releases after v0.19.1-3 drop the
 # macOS libLiteRt and WebGPU accelerator it never opens (#1911).
 LITERT_UNUSED_APPLE_COMPANION_TARGETS = ("LiteRt", "LiteRtWebGpuAccelerator")
@@ -2666,10 +2670,20 @@ def validate_litert_lm_release_manifest(
         for name in ("textGeneration", "streaming", "streamChunkAccessors", "asr")
     ):
         raise ReleaseError("LiteRT-LM manifest lacks required generation capabilities")
-    if development is None and capabilities.get("officialUpstreamAssets") is not True:
+    official_assets = capabilities.get("officialUpstreamAssets")
+    if development is not None:
+        if official_assets is not False:
+            raise ReleaseError("Development LiteRT-LM release must not claim official assets")
+    elif (
+        _litert_compatibility_version(compatibility_tag)
+        in LITERT_SOURCE_ONLY_STABLE_VERSIONS
+    ):
+        if official_assets is not False:
+            raise ReleaseError(
+                f"Source-only stable LiteRT-LM release {tag} must not claim official assets"
+            )
+    elif official_assets is not True:
         raise ReleaseError("Stable LiteRT-LM release lacks official upstream assets")
-    if development is not None and capabilities.get("officialUpstreamAssets") is not False:
-        raise ReleaseError("Development LiteRT-LM release must not claim official assets")
 
     platforms = manifest.get("platforms")
     if not isinstance(platforms, list):
@@ -2877,7 +2891,7 @@ def validate_litert_lm_release_manifest(
     required_paths = required_litert_manifest_paths(
         compatibility_tag,
         tag,
-        official_assets=capabilities["officialUpstreamAssets"] is True,
+        official_assets=official_assets is True,
     )
     missing_paths = sorted(required_paths - set(artifacts_by_path))
     if missing_paths:
