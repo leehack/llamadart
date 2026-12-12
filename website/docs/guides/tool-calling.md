@@ -204,9 +204,9 @@ if (reply.toolCalls.isNotEmpty) {
 - With `engine.create`, append the collected `completion.message` (a
   `LlamaToolCallContent` per call) and the tool messages to your own list
   before the next call.
-- Check `call.name` against your tools before invoking: when no tool uses
-  `ToolDefinition.fromJsonSchema`, calls come back as the model wrote them,
-  even with an undeclared name, and `ToolParam` arguments are never checked.
+- Check `call.name` and its arguments before invoking a tool. Validation of
+  generated calls against legacy `ToolParam` definitions depends on the
+  template format.
 - Cap the rounds: a model can keep calling tools.
 
 For LFM2/LFM2.5, a quoted `<|tool_call_end|>` inside an argument is literal
@@ -793,7 +793,9 @@ Inkling and throws `LlamaUnsupportedException`.
 
 Use legacy `ToolParam` definitions with GigaChat V3. A reply can contain
 one JSON tool call after optional text, including when
-`parallelToolCalls` is enabled.
+`parallelToolCalls` is enabled. The parser checks the name and arguments
+against the declared tools. A call with an undeclared name or invalid
+arguments stays in the reply's `content`.
 
 ### Muse Spark
 

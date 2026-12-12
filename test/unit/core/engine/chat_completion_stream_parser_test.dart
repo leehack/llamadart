@@ -3701,15 +3701,18 @@ void main() {
       });
 
       test('GigaChat V3 streams text and holds its single call', () async {
-        const call =
-            '<|message_sep|>\n\nfunction call<|role_sep|>\n'
-            '{"name":"weather","arguments":{"city":"Paris"}}';
+        const opening = '<|message_sep|>\n\nfunction call<|role_sep|>\n';
+        const payload = '{"name":"weather","arguments":{"city":"Paris"}}';
+        const call = '$opening$payload';
         const answer = 'Let me check. <think>Literal text.</think>';
         for (final output in [
           answer,
           call,
           '$answer$call',
           '$answer${call.substring(0, call.length - 1)}',
+          '$answer$opening{"name":"weather","arguments":{"city":"Paris"},"extra":true}',
+          '$answer$opening${payload.replaceFirst('weather', '')}',
+          '$answer$call$payload',
         ]) {
           await _expectStreamMatchesParse(
             ChatFormat.gigachatV3,
@@ -3723,6 +3726,22 @@ void main() {
           tools: false,
           everySplit: true,
         );
+      });
+
+      test('GigaChat V3 restores schema-invalid calls as text', () async {
+        const opening =
+            'Checking.<|message_sep|>\n\nfunction call<|role_sep|>\n';
+        for (final payload in [
+          '{"name":"unknown","arguments":{"city":"Paris"}}',
+          '{"name":"weather","arguments":{}}',
+          '{"name":"weather","arguments":{"city":1}}',
+        ]) {
+          await _expectStreamMatchesParse(
+            ChatFormat.gigachatV3,
+            '$opening$payload',
+            everySplit: true,
+          );
+        }
       });
 
       test('Muse Spark keeps commentary and holds split tool frames', () async {

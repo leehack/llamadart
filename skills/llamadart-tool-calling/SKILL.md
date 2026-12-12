@@ -14,7 +14,9 @@ description: >-
 - Native LiteRT-LM selects the FunctionGemma template by filename or declared model type and parses the runtime's JSON tool calls.
 
 - GigaChat V3 uses legacy `ToolParam` definitions and returns at most one
-  tool call per reply, including when `parallelToolCalls` is enabled.
+  tool call per reply, including when `parallelToolCalls` is enabled. Calls
+  with undeclared names or arguments that fail schema validation stay in
+  `content`.
 
 - Muse Spark streams `to=commentary` as visible content before an ATEM tool
   call. Both `to=tool` and a named recipient can carry a call. Use legacy

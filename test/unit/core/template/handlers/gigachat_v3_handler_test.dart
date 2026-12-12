@@ -30,11 +30,12 @@ void main() {
   LlamaChatTemplateResult render(
     ToolChoice choice, {
     List<LlamaChatMessage> messages = _messages,
+    List<ToolDefinition>? tools,
   }) => ChatTemplateEngine.render(
     templateSource: fixture,
     messages: messages,
     metadata: const {},
-    tools: [tool],
+    tools: tools ?? [tool],
     toolChoice: choice,
     parallelToolCalls: true,
   );
@@ -82,6 +83,30 @@ void main() {
     expect(parsed.content, '$_answer$_call');
     expect(parsed.toolCalls, isEmpty);
   });
+
+  for (final (reason, payload) in [
+    ('an undeclared name', '{"name":"unknown","arguments":{"arg1":1}}'),
+    ('a missing argument', '{"name":"special_function","arguments":{}}'),
+    (
+      'a wrong argument type',
+      '{"name":"special_function","arguments":{"arg1":"1"}}',
+    ),
+  ]) {
+    test('rejects $reason with declared tools', () {
+      final rendered = render(ToolChoice.auto);
+      final output = '$_answer$_toolPrefix$payload';
+      for (final isPartial in [true, false]) {
+        final parsed = ChatTemplateEngine.parseRendered(
+          rendered,
+          output,
+          tools: [tool],
+          isPartial: isPartial,
+        );
+        expect(parsed.toolCalls, isEmpty);
+        expect(parsed.content, isPartial ? _answer : output);
+      }
+    });
+  }
 
   test('normalizes leading whitespace while retaining final trailing text', () {
     final rendered = render(ToolChoice.auto);
@@ -136,12 +161,30 @@ void main() {
       '{"name":"special_function","name":"different","arguments":{"arg1":1}}',
       '{"arguments":{"arg1":1}}',
       '[{"name":"special_function","arguments":{"arg1":1}}]',
+      '{"name":"special_function","arguments":{"arg1":1},"extra":true}',
+      '{"name":"","arguments":{"arg1":1}}',
+      _call.substring(_toolPrefix.length) * 2,
       _call.substring(_toolPrefix.length) + _call,
     ]) {
       final output = '$_answer$_toolPrefix$payload';
       final parsed = ChatTemplateEngine.parseRendered(rendered, output);
-      expect(parsed.content, output);
-      expect(parsed.toolCalls, isEmpty);
+      expect(parsed.content, output, reason: payload);
+      expect(parsed.toolCalls, isEmpty, reason: payload);
+    }
+  });
+
+  test('rejects duplicate tool names before building the grammar', () {
+    for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+      expect(
+        () => render(choice, tools: [tool, tool]),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.toString(),
+            'message',
+            contains('GigaChat V3 cannot bind duplicate tool name'),
+          ),
+        ),
+      );
     }
   });
 

@@ -783,9 +783,8 @@ class ChatTemplateEngine {
   /// When [tools] has a `ToolDefinition.fromJsonSchema` tool, a final parse also
   /// throws [LlamaInferenceException] for a call to an undeclared name, for a
   /// malformed or incomplete call, and for arguments of a schema tool that do
-  /// not match its schema. Calls to
-  /// `ToolParam` tools are returned as parsed, as is every call when no tool has
-  /// a schema, so check the name before invoking one.
+  /// not match its schema. Individual formats can also validate calls against
+  /// `ToolParam` definitions. Check the name before invoking a returned call.
   static ChatParseResult parse(
     int formatIndex,
     String output, {
