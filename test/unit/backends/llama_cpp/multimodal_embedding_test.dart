@@ -1026,6 +1026,34 @@ void main() {
     },
   );
 
+  test('Clef content embeddings check the expanded row count', () {
+    final h = _MixedEmbeddingHarness(decisionModel: true);
+    for (final rows in [0, 1]) {
+      h.expandedRows = rows;
+      expect(
+        () => h.service.embedContentBatch(h.context, [h.input('a')]),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'expanded count',
+            contains('got $rows'),
+          ),
+        ),
+      );
+    }
+    expect(h.calls, isNot(contains('encode')));
+    expect(h.calls, isNot(contains('process')));
+    expect(h.chunksFreed, 2);
+    expect(h.bitmapsFreed, 2);
+
+    h.expandedRows = 2;
+    expect(
+      h.service.embedContentBatch(h.context, [h.input('a')]).single,
+      hasLength(16),
+    );
+    expect(h.calls, contains('process'));
+  });
+
   test(
     'mixed call sites preserve BOS equals EOS and use resolved API pointers',
     () {
@@ -1227,7 +1255,10 @@ final class _MixedEmbeddingHarness {
   late final LlamaCppService service;
   late final int context;
 
-  _MixedEmbeddingHarness({bool overrideBatchFree = false}) {
+  _MixedEmbeddingHarness({
+    bool overrideBatchFree = false,
+    bool decisionModel = false,
+  }) {
     final dir = Directory.systemTemp.createTempSync('mixed_embedding_calls_');
     addTearDown(() => dir.deleteSync(recursive: true));
     final tokens = calloc<llama_token>()..value = 3;
@@ -1376,6 +1407,13 @@ final class _MixedEmbeddingHarness {
       poolingType: 1,
       causalAttention: false,
       eosTokenId: 1,
+      uint32Metadata: {
+        if (decisionModel) ...{
+          'llama.decision.routing_block_count': 2,
+          'llama.decision.block_count': 4,
+          'llama.decision.head_count': 16,
+        },
+      },
     );
     const params = ModelParams(
       numberOfThreads: 2,

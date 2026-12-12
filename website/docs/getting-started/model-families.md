@@ -103,6 +103,9 @@ Key format-specific behavior and exceptions:
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
   `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+- **Clef decision-only models:** Clef and Clef-Omni reject autoregressive
+  generation and next-token scoring with `LlamaUnsupportedException`.
+  [Embedding inputs](../guides/embeddings) require at least two tokens.
 - **Generic JSON fallback:** When a selected template has no recognized native
   tool-call format (for example, Gemma 2/3/3n, Phi-3.5, or SmolLM3),
   `llamadart` asks the model to answer with a `tool_call` or `response` JSON

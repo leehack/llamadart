@@ -32,6 +32,9 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   per question, with no text generation. It needs a ModernBERT
   (`modern-bert`) encoder GGUF, such as `laya-Q8_0.gguf` from
   `fr0stbit3/laya-gguf`, plus a head file such as `laya-head.safetensors`.
+- Clef and Clef-Omni have integrated decision heads. In `LlamaEngine` they
+  reject generation and next-token scoring with `LlamaUnsupportedException`;
+  embeddings require at least two tokens per input.
 - Load with `DecisionEngine.load(DecisionModel(encoder: ..., head: ...),
   params: DecisionModelParams(...), download: ModelLoadOptions(...),
   onProgress: ...)`. Every file is a `ModelSource` (path, URL or `hf://`),

@@ -51,6 +51,7 @@ class WebAutoBackend
         BackendEmbeddingsSupport,
         BackendMultimodalEmbeddings,
         BackendBatchEmbeddings,
+        BackendEmbeddingTextTokenization,
         BackendPromptSpeechToTextSupport,
         BackendGrammarConstraintsSupport,
         BackendLazyGrammarSupport,
@@ -723,6 +724,16 @@ class WebAutoBackend
     throw UnsupportedError(
       'The active Web runtime does not report a state identity.',
     );
+  }
+
+  @override
+  Future<int> countEmbeddingTextTokens(int modelHandle, String text) async {
+    final delegate = _requireDelegate();
+    if (delegate is BackendEmbeddingTextTokenization) {
+      return (delegate as BackendEmbeddingTextTokenization)
+          .countEmbeddingTextTokens(modelHandle, text);
+    }
+    return (await delegate.tokenize(modelHandle, text)).length;
   }
 
   @override

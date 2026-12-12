@@ -27,6 +27,7 @@ import '../../core/models/config/control_vector_config.dart';
 import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/gpu_device_info.dart';
 import '../../core/models/config/log_level.dart';
+import '../../core/models/decision_model_requirements.dart';
 import '../../core/models/diagnostics/model_file_type.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/gpu_layer_count.dart';
@@ -4461,10 +4462,12 @@ class LlamaCppService {
       );
     }
     _ensureModelUsable(model);
-    final isDiffusion = _isDiffusionModel(
-      modelHandle,
-      'Cannot verify native generation capabilities',
-    );
+    final supportsAutoregressiveDecoding =
+        _decisionOnlyModelRequirements(modelHandle) == null &&
+        !_isDiffusionModel(
+          modelHandle,
+          'Cannot verify native generation capabilities',
+        );
     return BackendGenerationCapabilities(
       penalty: true,
       presencePenalty: true,
@@ -4485,12 +4488,12 @@ class LlamaCppService {
         SamplerControl.dry,
       },
       tokenLogprobs: true,
-      contextShift: !isDiffusion,
+      contextShift: supportsAutoregressiveDecoding,
       tokenPromptGeneration:
-          !isDiffusion &&
+          supportsAutoregressiveDecoding &&
           model.vocabSize > 0 &&
           _calls.supportsTokenPromptGeneration(model.pointer),
-      infill: !isDiffusion && _supportsInfill(model),
+      infill: supportsAutoregressiveDecoding && _supportsInfill(model),
       speculativeDecodingStrategies:
           _modelUsesOpenVinoNpu(modelHandle) ||
               _requiresQwen35VulkanRestriction(modelHandle)
@@ -7667,7 +7670,12 @@ class LlamaCppService {
 
     final vocab = llama_model_get_vocab(model.pointer);
     final nSeqCtx = llama_n_ctx_seq(ctx.pointer);
-    final tokens = _tokenizeEmbeddingText(vocab, text, nSeqCtx);
+    final tokens = _tokenizeEmbeddingText(
+      vocab,
+      text,
+      nSeqCtx,
+      _decisionOnlyModelRequirements(modelHandle),
+    );
     final passTokenLimit = _embeddingPassTokenLimit(
       modelHandle,
       ctx.pointer,
@@ -7816,9 +7824,10 @@ class LlamaCppService {
     );
     final embeddingSize = _resolveEmbeddingDimension(model.pointer);
 
+    final requirements = _decisionOnlyModelRequirements(modelHandle);
     final tokenizedInputs = <List<int>>[];
     for (final text in texts) {
-      final tokens = _tokenizeEmbeddingText(vocab, text, nSeqCtx);
+      final tokens = _tokenizeEmbeddingText(vocab, text, nSeqCtx, requirements);
       _checkEmbeddingPassTokenLimit(tokens.length, passTokenLimit);
       tokenizedInputs.add(tokens);
     }
@@ -7951,6 +7960,7 @@ class LlamaCppService {
     Pointer<llama_vocab> vocab,
     String text,
     int maxTokens,
+    DecisionOnlyModelRequirements? requirements,
   ) {
     final shouldAddSpecial = _embeddingAddsSpecial(vocab, text);
     final (textPtr, textLength) = _toNativeUtf8WithLength(text);
@@ -7965,6 +7975,10 @@ class LlamaCppService {
         0,
         shouldAddSpecial,
         true,
+      );
+      requirements?.checkEmbeddingTokens(
+        'Native embeddings',
+        requiredTokenCount,
       );
     } catch (_) {
       malloc.free(textPtr);
@@ -8000,6 +8014,7 @@ class LlamaCppService {
         shouldAddSpecial,
         true,
       );
+      requirements?.checkEmbeddingTokens('Native embeddings', actualTokenCount);
       if (actualTokenCount <= 0 || actualTokenCount > maxTokens) {
         throw LlamaInferenceException('Failed to encode embedding input');
       }
@@ -8076,7 +8091,23 @@ class LlamaCppService {
     );
   }
 
+  DecisionOnlyModelRequirements? _decisionOnlyModelRequirements(
+    int modelHandle,
+  ) {
+    final model = _models[modelHandle]!;
+    if (!model._decisionProbeAttempted) {
+      model._decisionRequirements = inspectDecisionOnlyModel(
+        (key) => _getModelMetadataValue(modelHandle, key),
+      );
+      model._decisionProbeAttempted = true;
+    }
+    return model._decisionRequirements;
+  }
+
   void _ensureAutoregressiveDecoding(int modelHandle, String capability) {
+    _decisionOnlyModelRequirements(
+      modelHandle,
+    )?.rejectAutoregressiveDecoding(capability);
     if (!_isDiffusionModel(
       modelHandle,
       'Cannot verify autoregressive decoding for $capability',
@@ -13999,6 +14030,8 @@ class _LlamaModelWrapper {
   final List<int> suppressedTokens;
   bool _diffusionProbeAttempted;
   bool? _isDiffusion;
+  bool _decisionProbeAttempted = false;
+  DecisionOnlyModelRequirements? _decisionRequirements;
 
   /// [suppressedTokens] plus every end-of-generation token, read by the
   /// first `ignoreEos` generation: other loads skip the vocabulary walk.

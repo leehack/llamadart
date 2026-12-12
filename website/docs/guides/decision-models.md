@@ -21,6 +21,12 @@ ticket questions below from the command line, as
 [Laya Tetris example](../examples/laya-tetris) plays real-time Tetris with it
 in a Flutter app.
 
+Clef and Clef-Omni GGUFs contain their own decision head. The
+`DecisionEngine` API supports the ModernBERT and Laya combination above.
+When Clef is loaded in `LlamaEngine`, autoregressive generation and
+next-token scoring throw `LlamaUnsupportedException`. See
+[Embeddings](./embeddings) for Clef's two-token minimum.
+
 ## Glossary
 
 The API keeps the names of TypeSafe's
