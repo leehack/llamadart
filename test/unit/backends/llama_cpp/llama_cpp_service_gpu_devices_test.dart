@@ -1189,6 +1189,85 @@ void main() {
       expect(projector(handle).device, nullptr);
     });
 
+    group('draft native offload count', () {
+      const params = ModelParams(
+        preferredBackend: GpuBackend.opencl,
+        gpuLayers: 31,
+        splitMode: ModelSplitMode.none,
+      );
+
+      for (final (splitMode, mainGpu, expected) in [
+        (ModelSplitMode.none, -1, 0),
+        (ModelSplitMode.none, -2, 0),
+        (ModelSplitMode.none, 0, 31),
+        (ModelSplitMode.layer, -1, 31),
+      ]) {
+        test('OpenCL ${splitMode.name} with mainGpu $mainGpu', () {
+          startWith([cpu, openCl], isAndroid: true);
+          final target = service.loadModel(
+            model,
+            params.copyWith(splitMode: splitMode, mainGpu: mainGpu),
+          );
+          _loadDraft(service, target, model);
+          expect(recorder.loadGpuLayers, [expected, expected]);
+        });
+      }
+
+      test('explicit gpuDevices can select no GPU for a draft', () {
+        startWith([cpu, openCl]);
+        final target = service.loadModel(
+          model,
+          params.copyWith(gpuDevices: [0], mainGpu: -1),
+        );
+        _loadDraft(service, target, model);
+        expect(recorder.loadGpuLayers, [0, 0]);
+        allocator.expectAllFreed();
+      });
+
+      for (final (mainGpu, expected) in [(0, 31), (-1, 0)]) {
+        test('BLAS none with mainGpu $mainGpu', () {
+          startWith([cpu, blas]);
+          final target = service.loadModel(
+            model,
+            params.copyWith(
+              preferredBackend: GpuBackend.blas,
+              mainGpu: mainGpu,
+            ),
+          );
+          _loadDraft(service, target, model);
+          expect(recorder.loadGpuLayers, [expected, expected]);
+        });
+      }
+
+      test('unlisted Android fallback filters HTP0 with negative mainGpu', () {
+        startWith([cpu, htp, openCl], isAndroid: true);
+        final target = service.loadModel(
+          model,
+          params.copyWith(preferredBackend: GpuBackend.vulkan, mainGpu: -1),
+        );
+        _loadDraft(service, target, model);
+        final listed = [openCl.device!.address];
+        expect(recorder.loadDevices, [listed, listed]);
+        expect(recorder.loadGpuLayers, [0, 0]);
+      });
+
+      test('none with negative mainGpu and unavailable registry', () {
+        start(isAndroid: false, registryUnavailable: true);
+        loadCpuFixture();
+        final target = service.loadModel(
+          model,
+          params.copyWith(preferredBackend: GpuBackend.auto, mainGpu: -1),
+        );
+        // Model backend reporting is independent of the draft offload count.
+        (_private(service, '_modelBackendNames') as Map<int, String>).remove(
+          target,
+        );
+        _loadDraft(service, target, model);
+        expect(recorder.loadDevices, [null, null]);
+        expect(recorder.loadGpuLayers, [0, 0]);
+      });
+    });
+
     group('loads after Hexagon registers HTP0', () {
       final cuda0 = _fake('CUDA0', 'CUDA', 0x5000);
       final cuda1 = _fake('CUDA1', 'CUDA', 0x6000);

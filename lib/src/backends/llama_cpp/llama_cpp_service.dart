@@ -3404,6 +3404,13 @@ class LlamaCppService {
       preferredDevices,
     ).llamaCppValue;
     mparams.main_gpu = targetModelParams.mainGpu;
+    if (selectsNoGpuDevice(
+      splitMode: mparams.split_modeAsInt,
+      mainGpu: mparams.main_gpu,
+    )) {
+      // llama.cpp logs the requested count even when it clears the devices.
+      mparams.n_gpu_layers = 0;
+    }
     applyModelParams(mparams, targetModelParams.copyWith(loadMtp: loadMtp));
     if (preferredDevices != null) {
       mparams.devices = preferredDevices;
