@@ -1175,7 +1175,7 @@ void main() {
       });
 
       for (final (registry, expected) in [('MTL', 'Metal'), ('ROCm', 'HIP')]) {
-        test('reports ${registry} as $expected', () {
+        test('reports $registry as $expected', () {
           startWith([
             cpu,
             htp,
