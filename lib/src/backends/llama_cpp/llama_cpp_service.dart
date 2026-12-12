@@ -2054,6 +2054,7 @@ class LlamaCppService {
       isMacosX64: _isMacosX64,
     );
     var forcedCpuFallback = false;
+    var excludedRegisteredNpu = false;
     var loadsOnNoGpu = false;
     var unusableBackendModule = false;
     VulkanLoadDecision? vulkan;
@@ -2125,7 +2126,10 @@ class LlamaCppService {
           _noGpuMessage(effectiveBackend, forcedCpuFallback: forcedCpuFallback),
         );
       }
-      preferredDevices ??= _excludeRegisteredOpenVino(modelParams.splitMode);
+      if (preferredDevices == null) {
+        preferredDevices = _excludeRegisteredNpu(modelParams.splitMode);
+        excludedRegisteredNpu = preferredDevices != null;
+      }
       loadsOnNoGpu =
           gpuLayers != 0 &&
           (preferredDevices == null
@@ -2195,6 +2199,7 @@ class LlamaCppService {
           _modelLoadAllocator.free(preferredDevices);
         }
         preferredDevices = _createDeviceList(placement.devices);
+        excludedRegisteredNpu = false;
       }
       try {
         _checkRowSplitSupported(modelParams, preferredDevices);
@@ -2295,9 +2300,9 @@ class LlamaCppService {
         }
       }
     }
-    // Without a device list llama.cpp offloads to every registered GPU,
-    // whichever backend was requested.
-    final reportedBackend = preferredDevices == null
+    // Without a backend-specific device list llama.cpp offloads to every
+    // non-NPU registered GPU, whichever backend was requested.
+    final reportedBackend = preferredDevices == null || excludedRegisteredNpu
         ? GpuBackend.auto
         : modelParams.preferredBackend;
 
@@ -3357,7 +3362,7 @@ class LlamaCppService {
     final mparams = llama_model_default_params();
     var preferredDevices =
         _createPreferredDeviceList(draftBackend) ??
-        _excludeRegisteredOpenVino(draftSplitMode);
+        _excludeRegisteredNpu(draftSplitMode);
     if (preferredDevices?[0] == nullptr) draftGpuLayers = 0;
     // The target load already decided whether the GPU is usable; a draft
     // only needs the same devices left out.
@@ -5019,14 +5024,12 @@ class LlamaCppService {
         'registryApisUnavailable=$_backendRegistrySymbolUnavailable}';
   }
 
-  Pointer<ggml_backend_dev_t>? _excludeRegisteredOpenVino(
-    ModelSplitMode splitMode,
-  ) {
-    if (_npuOperatingSystem != 'linux' || _abi != Abi.linuxX64) return null;
+  Pointer<ggml_backend_dev_t>? _excludeRegisteredNpu(ModelSplitMode splitMode) {
     final registered = _registeredDevices();
-    if (!registered.any((device) => device.isOpenVino)) return null;
-    // Native default selection can see modules registered by another consumer.
-    // Preserve the full GPU order so native can apply mainGpu to a NONE split.
+    if (!registered.any((device) => device.isNpuBackend)) return null;
+    // Native default selection counts globally registered NPU backends
+    // (Hexagon HTP0, OpenVINO) as GPUs. Preserve the full non-NPU GPU order
+    // so native can apply mainGpu to a NONE split.
     return _createDeviceList(
       selectModelDevices(
         registered: registered,
@@ -11414,9 +11417,15 @@ class LlamaCppService {
       }
     } else if (ctxParams.use_gpu) {
       final listed = _modelListedDevices[modelHandle];
+      final params = _modelLoadParams[modelHandle] ?? const ModelParams();
       final device = listed == null
           ? null
-          : listedProjectorDevice(_registeredDevices(), listed)?.device;
+          : listedProjectorDevice(
+              _registeredDevices(),
+              listed,
+              splitMode: params.splitMode.llamaCppValue,
+              mainGpu: params.mainGpu,
+            )?.device;
       if (device != null) ctxParams.device = device;
     }
     ctxParams.cb_eval = _ttsEvalCallback();
@@ -12919,6 +12928,16 @@ class LlamaCppService {
     if (_modelPlacements.containsKey(modelHandle)) {
       return _placedAuxiliaryDevice(modelHandle);
     }
+    final params = _modelLoadParams[modelHandle] ?? const ModelParams();
+    final listed = _modelListedDevices[modelHandle];
+    if (listed != null && listed.isNotEmpty) {
+      return listedAuxiliaryDevice(
+        _registeredDevices(),
+        listed,
+        splitMode: params.splitMode.llamaCppValue,
+        mainGpu: params.mainGpu,
+      )?.device;
+    }
     final devices = [
       for (final entry in _registeredNonNpuDevices())
         if (entry.device != null &&
@@ -12929,7 +12948,6 @@ class LlamaCppService {
                     ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value))
           entry,
     ];
-    final params = _modelLoadParams[modelHandle] ?? const ModelParams();
     final index = decisionHeadDeviceIndex(
       splitMode: params.splitMode,
       modelBackendName: _modelBackendNames[modelHandle],

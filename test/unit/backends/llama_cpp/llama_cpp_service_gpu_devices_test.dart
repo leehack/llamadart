@@ -1056,6 +1056,7 @@ void main() {
         params.devices = nullptr;
         params.n_gpu_layers = 0;
         params.main_gpu = -1;
+        params.split_modeAsInt = ModelSplitMode.layer.llamaCppValue;
         return recorder.real.modelLoadFromFile(path, params);
       };
     }
@@ -1172,10 +1173,211 @@ void main() {
       loadCpuFixture();
       final handle = service.loadModel(model, const ModelParams());
 
-      expect(recorder.loadDevices.single, isNull);
-      expect(recorder.loadGpuLayers.single, ModelParams.maxGpuLayers);
+      // A missing registry cannot report the real GPU's name. Keep the
+      // target's backend unknown to exercise the draft's unlisted branch.
+      (_private(service, '_modelBackendNames') as Map<int, String>).remove(
+        handle,
+      );
+      _loadDraft(service, handle, model);
+      expect(recorder.loadDevices, [null, null]);
+      expect(recorder.loadGpuLayers, [
+        ModelParams.maxGpuLayers,
+        ModelParams.maxGpuLayers,
+      ]);
       expect(projector(handle).use_gpu, isTrue);
+      allocator.expectAllFreed();
       expect(projector(handle).device, nullptr);
+    });
+
+    group('loads after Hexagon registers HTP0', () {
+      final cuda0 = _fake('CUDA0', 'CUDA', 0x5000);
+      final cuda1 = _fake('CUDA1', 'CUDA', 0x6000);
+      const fallback = ModelParams(
+        preferredBackend: GpuBackend.vulkan,
+        contextSize: 64,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
+      );
+      final openClList = [openCl.device!.address];
+
+      test(
+        'unlisted Android fallback uses OpenCL for the model and auxiliaries',
+        () {
+          startWith([cpu, htp, openCl], isAndroid: true);
+          final params = fallback.copyWith(splitMode: ModelSplitMode.none);
+          final handle = service.loadModel(model, params);
+          final report = service.getLoadReport(
+            service.createContext(handle, params),
+          )!;
+          expect(report.device, ComputeDevice.gpu);
+          expect(report.backendName, 'OpenCL');
+          expect(recorder.loadDevices.single, openClList);
+          expect(projector(handle).use_gpu, isTrue);
+          expect(projector(handle).device, openCl.device);
+          expect(headDevice(handle), openCl.device);
+          _loadDraft(service, handle, model);
+          expect(recorder.loadDevices, [openClList, openClList]);
+          allocator.expectAllFreed();
+        },
+      );
+
+      test(
+        'single-GPU Android fallback does not count HTP0 toward mainGpu',
+        () {
+          startWith([cpu, htp, openCl], isAndroid: true);
+          final handle = service.loadModel(
+            model,
+            fallback.copyWith(splitMode: ModelSplitMode.none, mainGpu: 1),
+          );
+          expect(recorder.loadDevices.single, openClList);
+          expectCpuAuxiliaries(handle);
+          allocator.expectAllFreed();
+        },
+      );
+
+      for (final splitMode in [ModelSplitMode.layer, ModelSplitMode.tensor]) {
+        test('unlisted Android ${splitMode.name} filters main and draft', () {
+          startWith([cpu, htp, openCl], isAndroid: true);
+          final handle = service.loadModel(
+            model,
+            fallback.copyWith(splitMode: splitMode),
+          );
+          _loadDraft(service, handle, model);
+          expect(recorder.loadDevices, [openClList, openClList]);
+          allocator.expectAllFreed();
+        });
+      }
+
+      for (final (label, devices, backend, mode) in [
+        (
+          'HTP0 first',
+          [cpu, htp, cuda0, cuda1],
+          GpuBackend.auto,
+          ModelSplitMode.none,
+        ),
+        (
+          'HTP0 last',
+          [cpu, cuda0, cuda1, htp],
+          GpuBackend.auto,
+          ModelSplitMode.none,
+        ),
+        (
+          'explicit CUDA',
+          [cpu, cuda0, cuda1],
+          GpuBackend.cuda,
+          ModelSplitMode.none,
+        ),
+        (
+          'layer split',
+          [cpu, htp, cuda0, cuda1],
+          GpuBackend.auto,
+          ModelSplitMode.layer,
+        ),
+      ]) {
+        test('$label follows CUDA1 with mainGpu 1', () {
+          startWith(devices);
+          final handle = service.loadModel(
+            model,
+            ModelParams(preferredBackend: backend, splitMode: mode, mainGpu: 1),
+          );
+          final listed = [cuda0.device!.address, cuda1.device!.address];
+          expect(projector(handle).use_gpu, isTrue);
+          expect(projector(handle).device, cuda1.device);
+          expect(headDevice(handle), cuda1.device);
+          _loadDraft(service, handle, model);
+          expect(recorder.loadDevices, [listed, listed]);
+          allocator.expectAllFreed();
+        });
+      }
+
+      for (final (mainGpu, selected) in [openCl, cuda0].indexed) {
+        test(
+          'mixed backend list follows ${selected.name} with mainGpu $mainGpu',
+          () {
+            startWith([cpu, htp, openCl, cuda0]);
+            final handle = service.loadModel(
+              model,
+              ModelParams(splitMode: ModelSplitMode.none, mainGpu: mainGpu),
+            );
+            expect(recorder.loadDevices.single, [
+              openCl.device!.address,
+              cuda0.device!.address,
+            ]);
+            expect(projector(handle).use_gpu, isTrue);
+            expect(projector(handle).device, selected.device);
+            expect(headDevice(handle), selected.device);
+            allocator.expectAllFreed();
+          },
+        );
+      }
+
+      for (final hasDiscreteGpu in [false, true]) {
+        final selected = hasDiscreteGpu ? openCl : vulkan;
+        test('HTP0 beside an iGPU selects ${selected.name}', () {
+          startWith([cpu, htp, vulkan, if (hasDiscreteGpu) openCl]);
+          final handle = service.loadModel(
+            model,
+            const ModelParams(splitMode: ModelSplitMode.none),
+          );
+          expect(recorder.loadDevices.single, [selected.device!.address]);
+          expect(projector(handle).use_gpu, isTrue);
+          expect(projector(handle).device, selected.device);
+          expect(headDevice(handle), selected.device);
+          allocator.expectAllFreed();
+        });
+      }
+
+      for (final splitMode in [
+        ModelSplitMode.none,
+        ModelSplitMode.layer,
+        ModelSplitMode.tensor,
+      ]) {
+        test(
+          'HTP0 without a GPU loads on CPU with ${splitMode.name} split',
+          () {
+            startWith([cpu, htp]);
+            final params = fallback.copyWith(
+              preferredBackend: GpuBackend.auto,
+              splitMode: splitMode,
+            );
+            final handle = service.loadModel(model, params);
+            expect(recorder.loadDevices.single, <int>[]);
+            final report = service.getLoadReport(
+              service.createContext(handle, params),
+            )!;
+            expect(recorder.loadGpuLayers.single, 0);
+            expect(
+              recorder.loadSplitModes.single,
+              (splitMode == ModelSplitMode.tensor
+                      ? ModelSplitMode.layer
+                      : splitMode)
+                  .llamaCppValue,
+            );
+            expectCpuAuxiliaries(handle);
+            expect(report.device, ComputeDevice.cpu);
+            expect(report.backendName, 'CPU');
+            expect(report.gpuLayers, 0);
+            allocator.expectAllFreed();
+          },
+        );
+      }
+
+      test(
+        'frees the filtered device list after main and draft load failures',
+        () {
+          startWith([cpu, htp, openCl], isAndroid: true);
+          recorder.fail = (name) => name == _load;
+          expect(() => service.loadModel(model, fallback), throwsException);
+          allocator.expectAllFreed();
+
+          recorder.fail = null;
+          final target = service.loadModel(model, fallback);
+          recorder.fail = (name) => name == _load;
+          expect(() => _loadDraft(service, target, model), throwsException);
+          allocator.expectAllFreed();
+          expect(recorder.loadDevices, [openClList, openClList, openClList]);
+        },
+      );
     });
 
     for (final devices in [
