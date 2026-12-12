@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../../../tool/testing/validation/aggregate.dart';
+
 const profilePath =
     'packages/llamadart_validation/assets/profiles/gemma4-gguf-cpu.json';
 
@@ -136,8 +138,8 @@ void main() {
     },
   );
 
-  test('escape evidence labels and apply the coverage filters', () async {
-    Directory(p.join(runs.path, '<script>')).createSync();
+  test('applies the coverage filters', () async {
+    Directory(p.join(runs.path, 'evidence&run')).createSync();
     final result = await aggregate([
       '--platform',
       'macos-arm64',
@@ -159,6 +161,14 @@ void main() {
       expect(row['status'], 'not_run');
     }
     final html = File(p.join(output.path, 'coverage.html')).readAsStringSync();
+    expect(html, contains('evidence&amp;run'));
+    expect(html, isNot(contains('evidence&run')));
+  });
+
+  test('escapes evidence labels containing angle brackets', () {
+    final html = renderValidationHeatmap(const [], const [
+      {'directory': '<script>', 'reason': 'missing_results_json'},
+    ]);
     expect(html, contains('&lt;script&gt;'));
     expect(html, isNot(contains('<script>')));
   });

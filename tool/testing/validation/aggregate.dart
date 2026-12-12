@@ -104,7 +104,7 @@ void aggregateValidation({
     );
     File(
       p.join(staged.path, 'coverage.html'),
-    ).writeAsStringSync(_heatmap(rows, unmatched));
+    ).writeAsStringSync(renderValidationHeatmap(rows, unmatched));
     if (FileSystemEntity.typeSync(destination, followLinks: false) !=
         FileSystemEntityType.notFound) {
       throw const FormatException(
@@ -304,7 +304,8 @@ String? _platform(Map environment, Object? target) {
 String _escape(Object? value) =>
     const HtmlEscape().convert(value?.toString() ?? '');
 
-String _heatmap(
+/// Renders the aggregate report's coverage rows and unmatched evidence as HTML.
+String renderValidationHeatmap(
   List<Map<String, Object?>> rows,
   List<Map<String, String>> unmatched,
 ) {
