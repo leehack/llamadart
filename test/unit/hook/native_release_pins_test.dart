@@ -154,6 +154,29 @@ void main() {
             as Map<String, dynamic>;
     final tag = (manifest['release'] as Map<String, dynamic>)['tag'];
     expect(liteRtLmReleaseTag, tag);
+    final platforms = (manifest['platforms'] as List)
+        .cast<Map<String, dynamic>>();
+    final assetNames = {
+      for (final platform in platforms)
+        '${platform['platform']}-${platform['arch']}':
+            platform['releaseAsset'] as String,
+    };
+    final bundleDigests =
+        jsonDecode(
+              File(
+                'test/fixtures/native/litert_lm_v0_20_2_runtime_digests.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    expect(bundleDigests.keys, unorderedEquals(assetNames.values));
+    expect(
+      liteRtLmBundleSpecs.map((spec) => spec.bundle),
+      unorderedEquals(assetNames.keys),
+    );
+    for (final spec in liteRtLmBundleSpecs) {
+      final assetName = assetNames[spec.bundle]!;
+      expect(spec.sha256, bundleDigests[assetName], reason: assetName);
+    }
     final artifacts = (manifest['artifacts'] as List)
         .cast<Map<String, dynamic>>();
     final swift = File(
