@@ -45,6 +45,158 @@ void main() {
     expect(listedProjectorDevice([gpu, blas], [blas.device!.address]), isNull);
   });
 
+  group('listed model auxiliaries', () {
+    GgmlDeviceEntry withAddress(
+      String name,
+      String registry,
+      int address, {
+      int? type,
+    }) => GgmlDeviceEntry(
+      name: name,
+      registry: registry,
+      type: type ?? _gpu,
+      device: Pointer.fromAddress(address),
+    );
+
+    final htp = withAddress('HTP0', 'HTP', 0x1000);
+    final cuda0 = withAddress('CUDA0', 'CUDA', 0x2000);
+    final cuda1 = withAddress('CUDA1', 'CUDA', 0x3000);
+    final openCl = withAddress('GPUOpenCL', 'OpenCL', 0x4000);
+    final blas = withAddress(
+      'BLAS',
+      'BLAS',
+      0x5000,
+      type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value,
+    );
+    final none = ModelSplitMode.none.llamaCppValue;
+    final layer = ModelSplitMode.layer.llamaCppValue;
+
+    for (final (label, registered, listed, mode, mainGpu, target, projector)
+        in [
+          (
+            'HTP0 first',
+            [_host, htp, cuda0, cuda1],
+            [cuda0, cuda1],
+            none,
+            1,
+            cuda1,
+            cuda1,
+          ),
+          (
+            'HTP0 last',
+            [_host, cuda0, cuda1, htp],
+            [cuda0, cuda1],
+            none,
+            1,
+            cuda1,
+            cuda1,
+          ),
+          (
+            'no HTP0',
+            [_host, cuda0, cuda1],
+            [cuda0, cuda1],
+            none,
+            1,
+            cuda1,
+            cuda1,
+          ),
+          (
+            'mtmd default',
+            [_host, cuda0, cuda1],
+            [cuda0, cuda1],
+            none,
+            0,
+            cuda0,
+            null,
+          ),
+          (
+            'layer index',
+            [_host, htp, cuda0, cuda1],
+            [cuda0, cuda1],
+            layer,
+            1,
+            cuda1,
+            cuda1,
+          ),
+          (
+            'layer negative index',
+            [_host, htp, cuda0, cuda1],
+            [cuda0, cuda1],
+            layer,
+            -1,
+            cuda0,
+            cuda0,
+          ),
+          (
+            'layer out of range',
+            [_host, htp, cuda0, cuda1],
+            [cuda0, cuda1],
+            layer,
+            9,
+            cuda0,
+            cuda0,
+          ),
+          (
+            'none out of range',
+            [_host, htp, openCl],
+            [openCl],
+            none,
+            1,
+            null,
+            null,
+          ),
+          (
+            'mixed backends',
+            [_host, htp, cuda0, openCl],
+            [openCl, cuda0],
+            none,
+            0,
+            openCl,
+            openCl,
+          ),
+          (
+            'accelerator selected',
+            [_host, openCl, blas],
+            [blas, openCl],
+            none,
+            0,
+            null,
+            null,
+          ),
+          (
+            'accelerator occupies an index',
+            [_host, htp, openCl, blas],
+            [blas, openCl],
+            none,
+            1,
+            openCl,
+            openCl,
+          ),
+        ]) {
+      test('$label follows the model selection', () {
+        final addresses = [for (final device in listed) device.device!.address];
+        expect(
+          listedAuxiliaryDevice(
+            registered,
+            addresses,
+            splitMode: mode,
+            mainGpu: mainGpu,
+          ),
+          target,
+        );
+        expect(
+          listedProjectorDevice(
+            registered,
+            addresses,
+            splitMode: mode,
+            mainGpu: mainGpu,
+          ),
+          projector,
+        );
+      });
+    }
+  });
+
   GpuDevicePlacement? resolve(
     ModelParams params, {
     GpuBackend backend = GpuBackend.cuda,

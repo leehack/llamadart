@@ -10,6 +10,8 @@ final int _typeGpu = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value;
 final int _typeIgpu = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value;
 final int _typeAccel =
     ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value;
+final int _splitNone = llama_split_mode.LLAMA_SPLIT_MODE_NONE.value;
+final int _splitLayer = llama_split_mode.LLAMA_SPLIT_MODE_LAYER.value;
 
 /// The devices and tensor split a model load passes to llama.cpp for
 /// [ModelParams.gpuDevices] and [ModelParams.tensorSplit].
@@ -156,27 +158,86 @@ GgmlDeviceEntry? auxiliaryPlacementDevice(
   return mainGpu >= 0 && mainGpu < gpus.length ? gpus[mainGpu] : gpus.first;
 }
 
+/// The GPU or integrated GPU auxiliary work (projector, decision head) should
+/// use for a model whose load listed the [listed] device addresses under
+/// [splitMode] and [mainGpu], or `null` when the selection has none.
+///
+/// Mirrors [selectModelDevices] on [listed] so single-device
+/// (`LLAMA_SPLIT_MODE_NONE`) loads follow the exact `mainGpu` device llama.cpp
+/// selects. For multi-device split modes, picks [mainGpu] among the selected
+/// discrete GPUs (else integrated GPUs), falling back to the first one when
+/// [mainGpu] is out of range.
+GgmlDeviceEntry? listedAuxiliaryDevice(
+  List<GgmlDeviceEntry> registered,
+  List<int> listed, {
+  int? splitMode,
+  int mainGpu = 0,
+}) {
+  final mode = splitMode ?? _splitLayer;
+  final listedEntries = [
+    for (final address in listed)
+      ...registered.where((device) => device.device?.address == address),
+  ];
+  final selected = selectModelDevices(
+    registered: registered,
+    listed: listedEntries,
+    splitMode: mode,
+    mainGpu: mainGpu,
+  );
+  final gpus = [
+    for (final device in selected)
+      if (!device.isNpuBackend &&
+          device.type == _typeGpu &&
+          device.device != null &&
+          device.device != nullptr)
+        device,
+  ];
+  final igpus = [
+    for (final device in selected)
+      if (!device.isNpuBackend &&
+          device.type == _typeIgpu &&
+          device.device != null &&
+          device.device != nullptr)
+        device,
+  ];
+  final candidates = gpus.isNotEmpty ? gpus : igpus;
+  if (candidates.isEmpty) return null;
+  if (mode == _splitNone) return candidates.single;
+  return mainGpu >= 0 && mainGpu < candidates.length
+      ? candidates[mainGpu]
+      : candidates.first;
+}
+
 /// The device to name for the mtmd projector of a model whose load listed the
 /// [listed] device addresses, or `null` to leave mtmd its own choice.
 ///
 /// mtmd takes the first GPU of [registered], else its first integrated GPU,
-/// whatever backend the model is on. ggml-opencl segfaults when mtmd is the
-/// first to use it (llamadart-native#313), and an Adreno lists OpenCL as a GPU
-/// and Vulkan as an integrated one. A [listed] set with neither keeps mtmd's
-/// choice.
+/// whatever backend or device index the model is on. ggml-opencl segfaults
+/// when mtmd is the first to use it (llamadart-native#313), and an Adreno
+/// lists OpenCL as a GPU and Vulkan as an integrated one. Returns `null` when
+/// the model's selected GPU is already mtmd's default choice, or when the
+/// selection has neither a GPU nor an integrated GPU.
 GgmlDeviceEntry? listedProjectorDevice(
   List<GgmlDeviceEntry> registered,
-  List<int> listed,
-) {
+  List<int> listed, {
+  int? splitMode,
+  int mainGpu = 0,
+}) {
   GgmlDeviceEntry? mtmdChoice(Iterable<GgmlDeviceEntry> devices) =>
       devices.where((device) => device.type == _typeGpu).firstOrNull ??
       devices.where((device) => device.type == _typeIgpu).firstOrNull;
   final own = mtmdChoice(registered);
-  if (own == null || listed.contains(own.device?.address)) return null;
-  return mtmdChoice([
-    for (final address in listed)
-      ...registered.where((device) => device.device?.address == address),
-  ]);
+  if (own == null) return null;
+  final target = listedAuxiliaryDevice(
+    registered,
+    listed,
+    splitMode: splitMode,
+    mainGpu: mainGpu,
+  );
+  if (target == null || own.device?.address == target.device?.address) {
+    return null;
+  }
+  return target;
 }
 
 /// The largest proportion sum [allocateTensorSplit] passes on unscaled.
