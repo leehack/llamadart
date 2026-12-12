@@ -3701,15 +3701,18 @@ void main() {
       });
 
       test('GigaChat V3 streams text and holds its single call', () async {
-        const call =
-            '<|message_sep|>\n\nfunction call<|role_sep|>\n'
-            '{"name":"weather","arguments":{"city":"Paris"}}';
+        const opening = '<|message_sep|>\n\nfunction call<|role_sep|>\n';
+        const payload = '{"name":"weather","arguments":{"city":"Paris"}}';
+        const call = '$opening$payload';
         const answer = 'Let me check. <think>Literal text.</think>';
         for (final output in [
           answer,
           call,
           '$answer$call',
           '$answer${call.substring(0, call.length - 1)}',
+          '$answer$opening{"name":"weather","arguments":{"city":"Paris"},"extra":true}',
+          '$answer$opening${payload.replaceFirst('weather', '')}',
+          '$answer$call$payload',
         ]) {
           await _expectStreamMatchesParse(
             ChatFormat.gigachatV3,
