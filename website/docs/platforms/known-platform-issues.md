@@ -15,9 +15,18 @@ feature. For which runtime supports which feature, see the
   tool formatting remain available. Automatic tool loops and strict structured
   output remain unsupported.
 - Native LiteRT-LM on iOS: the companion Swift package declares an iOS 16.4
-  app target. Verification of that floor is pending. The initial device run
-  covered iPhone 16 Pro with iOS 18.3.2 (CPU and GPU), and the iOS 26.4
-  simulator run covered CPU ([#2882](https://github.com/leehack/llamadart/issues/2882)).
+  app target. Verification of that floor is pending: no device on iOS 16.4 or
+  an iPad has run it, and the lab has none
+  ([#2882](https://github.com/leehack/llamadart/issues/2882)). At LiteRT-LM
+  `0.20.1-5`, Qwen3.5 0.8B int8 on CPU qualified (17 of 17 cases) on iPhone SE 3
+  with iOS 26.3.1. Earlier device runs
+  ([#2871](https://github.com/leehack/llamadart/issues/2871)) passed on the
+  CPU on iPhone 16 Pro (iOS 18.3.2), iPhone 17 Pro (iOS 26.5.1) and iPhone SE 3
+  (iOS 18.4), and Gemma 4 E2B passed on the CPU on the two Pro phones. The iOS
+  26.4 simulator run covered CPU. Gemma 4 E2B fails GPU engine creation on
+  iPhone 16 Pro and 17 Pro until the runtime carries the Metal buffer-limit
+  patch, and was not run on iPhone SE 3, whose 2,098 MB app limit is below
+  its 2.59 GB size.
 - iOS LiteRT-LM GPU: compiling all 12 signatures of Qwen3.5 0.8B int8
   exceeded the 3,376 MB per-app limit on iPhone 16 Pro and 17 Pro. With
   speculative decoding off in a text-only engine, llamadart keeps the smallest
@@ -27,7 +36,10 @@ feature. For which runtime supports which feature, see the
   for this configuration fell from 5,372 MiB to 1,861 MiB uncached, and was
   1,134 MiB with a warm cache. Text-only GPU runs at `65a8d19` passed
   all 17 functional cases on iPhone 16 Pro, 17 Pro, and SE (3rd generation)
-  without a Runner Jetsam kill.
+  without a Runner Jetsam kill; iPhone SE 3 with iOS 26.3.1 passed them again
+  at `0.20.1-5`. None of these GPU runs is qualified, because the
+  runtime has no placement evidence yet
+  ([#1019](https://github.com/leehack/llamadart/issues/1019)).
   The selection uses `litert_lm_engine_settings_set_selected_signatures` in
   litert-lm-native `v0.20.0+` (C API 1.1). When that export is missing,
   `ComputeDevice.gpu` throws `LlamaUnsupportedException` and automatic GPU

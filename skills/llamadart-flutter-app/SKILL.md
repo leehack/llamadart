@@ -166,8 +166,8 @@ or shipping runtimes the app does not use.
   LiteRT-LM companion to put the runtime in the app bundle; without it a
   sandboxed or distributed macOS app cannot load LiteRT-LM.
 - LiteRT-LM on iOS: 16.4 is the declared deployment floor, not a tested one.
-  On a device it has run only on an iPhone 16 Pro with iOS 18.3.2, so test
-  older iOS versions before supporting them.
+  On devices it has run only on iOS 18.3.2 to 26.5.1 (iPhone 16 Pro, 17 Pro
+  and SE 3), so test older iOS versions and iPads before supporting them.
 - App Store builds should use the companion for each runtime they ship: a
   companion's XCFramework carries the Apple privacy manifest, and hook-bundled
   dylibs do not. When llama.cpp or stable_diffusion runs on the hook path, or

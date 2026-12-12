@@ -71,9 +71,15 @@ provider.
 
 **Device qualification.** iOS 16.4 is the declared deployment floor, not a
 tested one: the Swift package requires an iOS 16.4 app target, but nothing has
-been run on iOS 16.4. On a device, model load and generation have run only on an
-iPhone 16 Pro with iOS 18.3.2. Device qualification is tracked in
-[llamadart#514](https://github.com/leehack/llamadart/issues/514).
+been run on iOS 16.4 or an iPad. On a device, Qwen3.5 0.8B int8 loads and
+generates on the CPU on iPhone 16 Pro (iOS 18.3.2), iPhone 17 Pro (iOS 26.5.1)
+and iPhone SE 3 (iOS 18.4 and 26.3.1), and Gemma 4 E2B does on the two Pro
+phones. Qwen3.5 passes its functional cases on the GPU on all of them, without
+placement evidence. Gemma 4 E2B fails GPU engine creation on iPhone 16 Pro and
+17 Pro, and was not run on iPhone SE 3 (2,098 MB app limit). Results and
+pins: [llamadart#2871](https://github.com/leehack/llamadart/issues/2871); open
+rows: [#2882](https://github.com/leehack/llamadart/issues/2882) and
+[#1019](https://github.com/leehack/llamadart/issues/1019).
 
 ## Apple privacy manifest
 
