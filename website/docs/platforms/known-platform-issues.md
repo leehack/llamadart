@@ -25,8 +25,12 @@ feature. For which runtime supports which feature, see the
   ([#2871](https://github.com/leehack/llamadart/issues/2871)). The iOS 26.4
   simulator run covered CPU. Gemma 4 E2B failed GPU engine creation on iPhone
   16 Pro and 17 Pro at `0.20.1-3` (Metal buffer limit); the `0.20.1-5` rotation
-  did not rerun it, and it waits for the runtime patch. It was not run on iPhone
-  SE 3, whose 2,098 MB app limit is below its 2.59 GB size.
+  did not rerun it. iPhone SE 3 had a 2,098 MB app limit, below the model's
+  2.59 GB size. LiteRT-LM `v0.20.2` includes the upstream Metal 31-buffer limit
+  patch. The owner reproduced the fix in a macOS source build using the native
+  Metal delegate. Packaged macOS builds use WebGPU on Metal. Gemma 4 E2B GPU
+  on physical iOS devices remains `NOT_RUN` at `v0.20.2`.
+  [Owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
 - iOS LiteRT-LM GPU: compiling all 12 signatures of Qwen3.5 0.8B int8
   exceeded the 3,376 MB per-app limit on iPhone 16 Pro and 17 Pro. With
   speculative decoding off in a text-only engine, llamadart keeps the smallest
@@ -193,7 +197,7 @@ feature. For which runtime supports which feature, see the
   [#1677](https://github.com/leehack/llamadart/issues/1677).
   `ModelParams(device: ComputeDevice.cpu)` skips the GPU attempt. Gemma 4
   E2B has separate GPU evidence; it does not qualify Qwen3.
-- LiteRT-LM native `v0.20.1-5` refuses GPU engine creation for the exact
+- LiteRT-LM native `v0.20.2` refuses GPU engine creation for the exact
   `Qwen3.5-0.8B_int8.litertlm` artifact on Pixel 9 Pro (Mali-G715). With
   `ComputeDevice.gpu`, first use throws `LlamaUnsupportedException` with
   `Android GPU safety restriction` and a CPU recommendation.

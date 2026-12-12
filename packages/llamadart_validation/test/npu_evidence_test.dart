@@ -697,6 +697,15 @@ void main() {
     expect(inspectPlacement(g5, placement, null)['verified'], isFalse);
   });
 
+  test('historical placement uses the kit lock embedded in the journal', () {
+    const id = 'npu-tensor-g6';
+    final (manifest, cases) = _placementFixture(id, archivedTag: '0.20.1-5');
+    expect(inspectPlacement(manifest, cases, null)['verified'], isTrue);
+
+    manifest['profile'] = _npuProfile(id);
+    expect(inspectPlacement(manifest, cases, null)['verified'], isFalse);
+  });
+
   test('MediaTek admission requires MT6989, Android API 31 and arm64', () {
     final profile = ValidationProfile.fromJson(
       _npuProfile('npu-mediatek-mt6989'),
@@ -766,11 +775,15 @@ Map<String, dynamic> _npuProfile(String id) =>
 (Map<String, dynamic>, List<Map<String, dynamic>>) _placementFixture(
   String id, {
   bool legacy = false,
+  String? archivedTag,
 }) {
   final data = legacy ? legacyNpuProfile(id) : _npuProfile(id);
   final target = data['npu_target'] as Map;
   final usesPlacement = !legacy;
-  final runtimeTag = usesPlacement ? '0.20.1-5' : '0.17.0-3';
+  final runtimeTag = usesPlacement ? archivedTag ?? '0.20.2' : '0.17.0-3';
+  if (archivedTag != null) {
+    (target['kit_lock'] as Map)['runtime_tag'] = archivedTag;
+  }
   final manifest = <String, dynamic>{
     'schema_version': 1,
     'profile': data,

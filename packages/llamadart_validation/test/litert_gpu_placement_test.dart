@@ -1226,6 +1226,19 @@ void main() {
         expect(placement['verified'], isTrue, reason: '${placement['reason']}');
         expect(placement['gpu_api'], 'OpenCL');
       });
+
+      test('v0.20.2 accepts the OpenCL log shape', () {
+        final of = {
+          ...clManifest(pixelJournal2),
+          'environment': {
+            ...clManifest(pixelJournal2)['environment'] as Map,
+            'litert_tag': '0.20.2',
+          },
+        };
+        final placement = inspectPlacement(of, clCases(pixelJournal2), pixel2);
+        expect(placement['verified'], isTrue, reason: '${placement['reason']}');
+        expect(placement['gpu_api'], 'OpenCL');
+      });
     });
   });
 }

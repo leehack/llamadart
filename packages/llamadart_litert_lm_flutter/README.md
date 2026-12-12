@@ -39,7 +39,7 @@ dependencies:
   llamadart_litert_lm_flutter: ^0.27.0
 ```
 
-The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.1-5`.
+The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.2`.
 The runtime loads dedicated ASR `.litertlm` containers such as Whisper tiny.
 
 ## Requirements and limits
@@ -78,8 +78,13 @@ Gemma 4 E2B qualified on the CPU at `0.20.1-3` on the two Pro phones. With the
 GPU requested, Qwen3.5 passed 17 of 17 functional cases on all four, with
 placement unverified (`accelerator_evidence_missing`). Gemma 4 E2B failed GPU
 engine creation on iPhone 16 Pro and 17 Pro at `0.20.1-3`; the `0.20.1-5`
-rotation did not rerun it (NOT_RUN), and it was not run on iPhone SE 3 (2,098 MB
-app limit). Results and pins:
+rotation did not rerun it (NOT_RUN). iPhone SE 3 had a 2,098 MB app limit.
+LiteRT-LM `v0.20.2` includes the upstream Metal 31-buffer limit patch. The
+owner reproduced the fix in a macOS source build using the native Metal
+delegate. Packaged macOS builds use WebGPU on Metal. Gemma 4 E2B GPU on
+physical iOS devices remains `NOT_RUN` at `v0.20.2`.
+See the [owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
+Results and pins:
 [llamadart#2871](https://github.com/leehack/llamadart/issues/2871); open rows:
 [#2882](https://github.com/leehack/llamadart/issues/2882) and
 [#1019](https://github.com/leehack/llamadart/issues/1019).
