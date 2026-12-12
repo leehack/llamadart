@@ -589,6 +589,56 @@ Future<({ValidationReport report, List<Map<String, dynamic>> events})> run(
 }
 
 void main() {
+  test(
+    'new journals record nullable device counters and still import v2',
+    () async {
+      final result = await run(FakeEngine()..isWeb = true);
+      final manifest = result.events.first;
+      expect(manifest['schema_version'], 3);
+      expect(
+        manifest['environment'],
+        containsPair('device_memory_bytes', null),
+      );
+      expect(manifest['environment'], containsPair('page_size_bytes', null));
+      expect(result.report.toJson()['schema_version'], 3);
+      expect(result.report.problems, isEmpty);
+      final cold = result.report.cases.singleWhere(
+        (c) => c['case_id'] == 'C03.raw',
+      );
+      expect(cold['metrics'], containsPair('cold_first_response_ms', 5));
+
+      final environment = manifest['environment'] as Map;
+      environment['page_size_bytes'] = -1;
+      final invalid = ValidationReport.parse(
+        result.events.map(jsonEncode).join('\n'),
+      );
+      expect(
+        invalid.problems,
+        contains('Invalid device evidence: page_size_bytes'),
+      );
+
+      manifest['schema_version'] = 2;
+      (manifest['environment'] as Map)
+        ..remove('device_memory_bytes')
+        ..remove('page_size_bytes');
+      final legacy = ValidationReport.parse(
+        result.events.map(jsonEncode).join('\n'),
+      );
+      expect(legacy.problems, isEmpty);
+      expect(legacy.toJson()['schema_version'], 2);
+      expect(legacy.cases, result.report.cases);
+    },
+  );
+
+  test('native run records the host memory and base page size', () async {
+    final report = (await run(FakeEngine())).report;
+    if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
+      final environment = report.manifest['environment'] as Map;
+      expect(environment['device_memory_bytes'], isPositive);
+      expect(environment['page_size_bytes'], isPositive);
+    }
+  });
+
   test('LiteRT profiles preserve automatic and explicit device selection', () {
     for (final device in ComputeDevice.values) {
       final selected = profile(backend: device.name);
@@ -1205,7 +1255,7 @@ void main() {
       final result = await run(engine, selected: selected);
       expect(result.report.qualified, true);
       final manifest = result.events.first;
-      expect(manifest['schema_version'], 2);
+      expect(manifest['schema_version'], 3);
       expect(manifest['catalog_hash'], jsonHash(selected.catalog));
       expect((manifest['catalog'] as Map)['fixtures'], selected.fixtures);
       expect(
@@ -1303,7 +1353,7 @@ void main() {
     expect(report.qualified, false);
     expect(
       report.problems,
-      contains('Catalog metadata requires result schema 2'),
+      contains('Catalog metadata requires result schema 2 or later'),
     );
     expect(
       report.toHtml(),

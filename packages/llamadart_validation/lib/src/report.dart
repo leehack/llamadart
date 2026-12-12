@@ -78,7 +78,8 @@ class ValidationReport {
     final manifests = events.where((e) => e['type'] == 'manifest').toList();
     if (manifests.length != 1) problems.add('Expected exactly one manifest');
     final manifest = manifests.isEmpty ? <String, dynamic>{} : manifests.first;
-    final legacy = manifest['schema_version'] == 1;
+    final schema = manifest['schema_version'];
+    final legacy = schema == 1;
     final declaredCatalog = manifest['catalog'];
     final catalogVersion = declaredCatalog is Map
         ? declaredCatalog['version']
@@ -89,8 +90,19 @@ class ValidationReport {
             catalogVersion <= validationCatalogVersion
         ? catalogVersion
         : null;
-    if (!const [1, 2].contains(manifest['schema_version'])) {
+    if (!const [1, 2, 3].contains(schema)) {
       problems.add('Unsupported result schema');
+    }
+    if (schema == 3) {
+      final environment = manifest['environment'];
+      for (final field in ['device_memory_bytes', 'page_size_bytes']) {
+        final value = environment is Map ? environment[field] : null;
+        if (environment is! Map ||
+            !environment.containsKey(field) ||
+            (value != null && (value is! int || value <= 0))) {
+          problems.add('Invalid device evidence: $field');
+        }
+      }
     }
     if (legacy &&
         (manifest.containsKey('catalog') ||
@@ -100,7 +112,7 @@ class ValidationReport {
                   event.containsKey('case_version') ||
                   event.containsKey('fixture_hash'),
             ))) {
-      problems.add('Catalog metadata requires result schema 2');
+      problems.add('Catalog metadata requires result schema 2 or later');
     }
     if (manifest['profile_hash'] != jsonHash(manifest['profile'])) {
       problems.add('Profile hash does not match the manifest');
@@ -583,7 +595,11 @@ class ValidationReport {
       assertionsPassed && acceleratorVerified && provenanceProblems.isEmpty;
 
   Map<String, dynamic> toJson() => {
-    'schema_version': manifest['schema_version'] == 2 ? 2 : 1,
+    'schema_version': switch (manifest['schema_version']) {
+      3 => 3,
+      2 => 2,
+      _ => 1,
+    },
     'manifest': manifest,
     'cases': cases,
     'summary': {
@@ -667,7 +683,7 @@ class ValidationReport {
         ? manifest['profile'] as Map
         : const {};
     final catalog =
-        manifest['schema_version'] == 2 && manifest['catalog'] is Map
+        manifest['schema_version'] != 1 && manifest['catalog'] is Map
         ? manifest['catalog'] as Map
         : const {};
     final catalogCases = catalog['cases'] is List
@@ -684,9 +700,14 @@ class ValidationReport {
               '<table><tr><th>Case</th><th>Reason</th></tr>'
               '${omitted.map((c) => '<tr><td>${_escape(c['id'])}</td><td>${_escape(c['omission_reason'])}</td></tr>').join()}</table></details>';
     final nativeReference = profile['execution_path'] == 'native_c_api';
-    String chart(String metric, String title) {
+    String chart(
+      String metric,
+      String title, [
+      List<Map<String, dynamic>>? records,
+    ]) {
+      final displayed = records ?? samples;
       final values =
-          samples
+          displayed
               .map((s) => (s['metrics'] as Map? ?? {})[metric])
               .whereType<num>()
               .where((n) => n.isFinite && n >= 0)
@@ -697,7 +718,7 @@ class ValidationReport {
           ? 'Unavailable'
           : 'n=${values.length}; median ${((values[(values.length - 1) ~/ 2] + values[values.length ~/ 2]) / 2).toStringAsFixed(2)}; '
                 'min ${values.first.toStringAsFixed(2)}; max ${values.last.toStringAsFixed(2)}';
-      return '<section><h2>${_escape(title)}</h2><p>$stats</p>${samples.map((s) {
+      return '<section><h2>${_escape(title)}</h2><p>$stats</p>${displayed.map((s) {
         final value = (s['metrics'] as Map? ?? {})[metric] as num?;
         return '<div class="sample">${_escape(s['case_id'])} · ${_escape(s['status'])}'
             '<div class="bar" style="width:${value != null && value.isFinite ? value / max * 100 : 0}%"></div>'
@@ -742,6 +763,8 @@ class ValidationReport {
         '${chart('native_decode_tps', 'Native decode tokens/second')}'
         '${chart('estimated_wall_tps', 'Estimated visible-output tokens/second')}'
         '${chart('ttfa_ms', 'Time to first visible answer (ms)')}'
+        '${chart('cold_first_response_ms', 'First generation after load, visible response (ms)', cases.where((c) => c['case_id'] == 'C03.raw').toList())}'
+        '${chart('first_thinking_ms', 'First visible thinking (ms)', cases.where((c) => (c['metrics'] as Map?)?['first_thinking_ms'] != null).toList())}'
         '${chart('native_ttft_ms', 'Native time to first token (ms)')}'
         '<p>Each series represents one exact model/configuration/build. Failed outputs remain visible. '
         'Retokenized output counts are estimates; stream chunks are not tokens.</p>'

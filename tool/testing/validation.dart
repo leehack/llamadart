@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'validation/aggregate.dart';
 import 'validation/bundle.dart';
 import 'validation/collect.dart';
 import 'validation/coverage_catalog.dart';
@@ -22,6 +23,7 @@ Future<void> main(List<String> arguments) async {
       stdout.writeln(
         'llamadart validation\n'
         '  coverage [--platform <id>] [--backend <id>] [--use-case chat|stt|tts|decision]\n'
+        '  aggregate --runs <directory-of-runs> --out <new-directory> [--platform <id>] [--backend <id>] [--use-case <id>]\n'
         '  voice --out <new-directory> [--chat-profile <primary-cpu-profile>] [--chat-model <file>]\n'
         '  speech --pack stt|tts|litert-asr --backend cpu|metal|vulkan|cuda --out <new-directory> [--model <file>] [--projector <file>]\n'
         '  build --target desktop|android|web|ios|ios-inputs --out <new-directory> [--profile <id>] [--internal-diagnostic-run-id <new-id>]\n'
@@ -44,6 +46,7 @@ Future<void> main(List<String> arguments) async {
     final options = _options(
       arguments.skip(1).toList(),
       coverage: command == 'coverage',
+      aggregate: command == 'aggregate',
       speech: command == 'speech',
       voice: command == 'voice',
     );
@@ -57,7 +60,7 @@ Future<void> main(List<String> arguments) async {
     final profile = options['profile'] ?? 'tiny-gguf-cpu';
     String required(String key) =>
         options[key] ?? (throw FormatException('--$key is required'));
-    if (command == 'coverage') {
+    if (command == 'coverage' || command == 'aggregate') {
       final rows = validationCoverage()
           .where(
             (row) =>
@@ -71,6 +74,15 @@ Future<void> main(List<String> arguments) async {
           .toList();
       if (rows.isEmpty) {
         throw FormatException('No coverage rows match the filters.');
+      }
+      if (command == 'aggregate') {
+        aggregateValidation(
+          repository: root,
+          runs: Directory(p.absolute(required('runs'))),
+          output: Directory(p.absolute(required('out'))),
+          plannedRows: rows,
+        );
+        return;
       }
       stdout.writeln(
         const JsonEncoder.withIndent('  ').convert({
@@ -344,11 +356,17 @@ Future<void> main(List<String> arguments) async {
 Map<String, String> _options(
   List<String> args, {
   bool coverage = false,
+  bool aggregate = false,
   bool speech = false,
   bool voice = false,
 }) {
-  final allowed = coverage
-      ? {'platform', 'backend', 'use-case'}
+  final allowed = coverage || aggregate
+      ? {
+          'platform',
+          'backend',
+          'use-case',
+          if (aggregate) ...['runs', 'out'],
+        }
       : speech
       ? {'pack', 'backend', 'out', 'model', 'projector', 'tokenizer', 'cache'}
       : voice

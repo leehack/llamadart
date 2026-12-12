@@ -1256,6 +1256,41 @@ void hiddenHelper() {}
       expect(validationSurfaces(fixture), contains('matrix:New capability'));
     });
 
+    test('new exported engine extensions require coverage mappings', () {
+      write('lib/llamadart.dart', '''
+export 'engine.dart';
+export 'reports.dart';
+export 'extensions.dart' show EngineCache, OtherExtension;
+''');
+      write('lib/extensions.dart', '''
+import 'engine.dart' as engine;
+extension EngineCache on engine.LlamaEngine {
+  void resetCache() {}
+  void _privateCacheMethod() {}
+}
+extension HiddenEngineExtension on engine.LlamaEngine {
+  void hiddenMethod() {}
+}
+extension OtherExtension on String {
+  void unrelatedMethod() {}
+}
+''');
+      final inventory = validationSurfaces(fixture);
+      expect(inventory, contains('api:LlamaEngine.resetCache'));
+      expect(
+        inventory.keys,
+        everyElement(isNot(contains('_privateCacheMethod'))),
+      );
+      expect(inventory.keys, everyElement(isNot(contains('hiddenMethod'))));
+      expect(inventory.keys, everyElement(isNot(contains('unrelatedMethod'))));
+      expect(
+        coverageErrors(root, registry(), inventory),
+        contains(
+          contains('Unmapped public surface: api:LlamaEngine.resetCache'),
+        ),
+      );
+    });
+
     test('runtime matrix discovery is identical with LF and CRLF', () {
       final matrix = File(
         p.join(fixture.path, 'website/docs/platforms/support-matrix.md'),

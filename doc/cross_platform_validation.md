@@ -339,7 +339,7 @@ in the runs below. The reference is
 decision E2E fixture, pinned by SHA256: a missing or altered copy makes every
 decision case ERROR. Chat cases are unselected with
 `decision_model_has_no_text_generation`. Decision catalogs require the current
-catalog version and journal schema 2; chat catalogs are unchanged.
+catalog version and journal schema 2 or later; chat catalogs are unchanged.
 
 GGUF accelerator proof for these profiles expects two model loads (`C01.load`,
 `D06.reload`) and six compute buffers: one per model load plus one encoder
@@ -2531,6 +2531,29 @@ This JSON is a planning inventory, not a qualification report. `NOT_RUN` means
 execution evidence is still required; `UNVERIFIED` identifies an artifact or
 compatibility gap; `UNSUPPORTED` identifies a current runtime/API boundary.
 Actual results remain in collected run reports. The catalog never emits PASS.
+
+Generate a local heatmap from retained run reports:
+
+```bash
+dart run tool/testing/validation.dart aggregate \
+  --runs .dart_tool/validation/runs --out .dart_tool/validation/coverage
+```
+
+The input is a directory containing one subdirectory per run. The command
+reads `report/results.json` and the lifecycle receipt from collected remote
+runs, or `results.json` from local and portable runs. It writes
+`coverage.json` and `coverage.html` to a new directory outside the inputs.
+The `coverage` platform, backend and use-case filters also apply to `aggregate`.
+
+Each cell shows the strongest saved verdict for the exact planned profile and
+platform. Expand it to see every matching run, including failures and named
+gaps. Remote qualification requires successful collection, assessment, provider
+result and verified cleanup. Rows without matching evidence retain their
+planning reason. An explicit issue-backed exemption is marked exempt.
+Unmatched reports are listed separately. Standalone speech and image reports
+currently have no matching text-journal profile binding. Reported qualification
+is historical and belongs to the recorded configuration, artifact and runtime.
+Aggregation runs offline and applies no performance thresholds.
 
 Gemma 4 E2B and Qwen3.5 0.8B are primary chat families. Gemma 4 Tensor G5 and
 Qualcomm SM8750 NPU rows require immutable artifacts and matched vendor kits

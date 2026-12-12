@@ -445,6 +445,8 @@ class _Capi {
           >(
             'litert_lm_benchmark_info_get_decode_tokens_per_sec_at',
           )(benchmark, 0);
+      final ttft = metric('benchmark_info_get_time_to_first_token', benchmark);
+      final hasTtft = ttft.isFinite && ttft > 0;
       final wall = watch.elapsedMicroseconds / 1000;
       return {
         'prompt': prompt,
@@ -460,9 +462,12 @@ class _Capi {
         'metrics': {
           'wall_ms': wall,
           'ttfa_ms': null,
-          'native_ttft_ms':
-              metric('benchmark_info_get_time_to_first_token', benchmark) *
-              1000,
+          'cold_first_response_ms': null,
+          'first_thinking_ms': null,
+          'native_ttft_ms': hasTtft ? ttft * 1000 : null,
+          'native_ttft_source': hasTtft
+              ? 'native C API per-conversation benchmark'
+              : null,
           'native_decode_tokens': tokens,
           'native_decode_tps': tps.isFinite && tps > 0 ? tps : null,
           'native_decode_ms': tps.isFinite && tps > 0

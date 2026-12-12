@@ -27,14 +27,19 @@ Map<String, String> validationSurfaces(Directory root) {
       surfaces[key] = path;
       continue;
     }
+    final extensionTarget = declaration is ExtensionDeclaration
+        ? declaration.onClause?.extendedType
+        : null;
+    final owner = extensionTarget is NamedType
+        ? extensionTarget.name.lexeme
+        : name;
     final isEngine =
-        name == 'LlamaEngine' ||
-        name == 'LlamaTextEmbedder' ||
-        name == 'LlamaReranker';
-    final isExtension = name == 'LlamaEngineCompletionExtension';
-    final isCapabilities = name.endsWith('Capabilities');
-    if (!isEngine && !isExtension && !isCapabilities) continue;
-    final owner = isExtension ? 'LlamaEngine' : name;
+        owner == 'LlamaEngine' ||
+        owner == 'LlamaTextEmbedder' ||
+        owner == 'LlamaReranker';
+    final isCapabilities =
+        declaration is ClassDeclaration && owner.endsWith('Capabilities');
+    if (!isEngine && !isCapabilities) continue;
     final kind = isCapabilities ? 'capability' : 'api';
     for (final member in _members(declaration)) {
       final names = switch (member) {

@@ -345,6 +345,19 @@ dispose/load/generate cycle to the quick CPU run. Core feature IDs are `text`,
 `unicode`, `thinking`, `history`, `tools`, `streaming`, `batching`, `lifecycle`, `guards`, `performance` and,
 from catalog 8, `structured_output`. Unimplemented selected cases stay NOT_RUN.
 
+Journal schema 3 adds nullable `device_memory_bytes` and `page_size_bytes` to
+the manifest environment. They report host-visible physical memory and the
+base page size. Browser runs and unavailable native counters record null.
+
+Text capture records `ttfa_ms` for the first visible text and
+`first_thinking_ms` for the first exposed reasoning delta. The harness marks
+the first generation after load (C03) as `cold_first_response_ms`. This is the
+generation call's latency. Model preparation, load and any preceding
+tokenization have separate timings. Native `native_ttft_ms` uses per-request
+backend generation usage where available. The direct LiteRT C reference uses
+its own benchmark counter. Browser and missing native timings stay null.
+Reports continue to import schemas 1 and 2 without backfilling measurements.
+
 Journal schema 2 includes the versioned case/feature catalog, resolved synthetic
 fixtures, explicit omissions and a catalog hash. Each terminal case carries its
 case version and fixture hash. Defaults live in `lib/src/case_catalog.dart` and

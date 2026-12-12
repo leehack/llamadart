@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "llamadart validation journal events v1 and v2",
+  "title": "llamadart validation journal events v1 through v3",
   "type": "object",
   "required": [
     "type"
@@ -35,7 +35,8 @@
     "schema_version": {
       "enum": [
         1,
-        2
+        2,
+        3
       ]
     },
     "case_version": {
@@ -51,6 +52,27 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "required": ["type", "schema_version"],
+        "properties": {
+          "type": {"const": "manifest"},
+          "schema_version": {"const": 3}
+        }
+      },
+      "then": {
+        "properties": {
+          "environment": {
+            "type": "object",
+            "required": ["device_memory_bytes", "page_size_bytes"],
+            "properties": {
+              "device_memory_bytes": {"type": ["integer", "null"], "minimum": 1},
+              "page_size_bytes": {"type": ["integer", "null"], "minimum": 1}
+            }
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {
