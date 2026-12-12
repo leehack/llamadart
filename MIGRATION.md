@@ -2,6 +2,19 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.27.x` -> `0.28.0`: Apple companions and native runtime updates
+
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.28.0` companions require `llamadart: '>=0.28.0 <0.29.0'`. The llama.cpp
+  companion pins `llamadart-native` `v1.1.1-4` and the LiteRT-LM companion pins
+  `litert-lm-native` `v0.20.2`. The Stable Diffusion companion retains
+  `stable-diffusion-native` `v0.4.0-5`.
+- Subclasses overriding `LlamaEngine.loadMultimodalProjector` or
+  `loadMultimodalProjectorSource` must accept the optional named
+  `imageMinTokens` and `imageMaxTokens` parameters.
+- Native state identities now include RoPE scaling and YaRN settings. A
+  `contextConfigDigest` saved by older versions no longer matches.
+
 ## `0.26.x` -> `0.27.0`: Apple companions and diffusion language models
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
