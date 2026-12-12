@@ -147,7 +147,7 @@ contents and applicability; sync validates the declared provenance shape.
 
 Schema-2 sync updates the runtime discovery table selected by the validated
 upstream compatibility tag. `v0.19.0` and `v0.19.1` use C API 1.0, while
-`v0.20.0` and `v0.20.1` use C API 1.1. These versions share the admitted
+`v0.20.0`, `v0.20.1` and `v0.20.2` use C API 1.1. These versions share the admitted
 C API 1 inventory lane. Earlier versions update the legacy table. Library,
 macOS framework and native SwiftPM inventories stay separate, so repinning
 cannot relax discovery of an explicit older runtime. Unknown newer
@@ -455,8 +455,8 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables public C API 1.0.x and 1.1.x dispatch.
-The hook and Apple companion source pin published native v0.20.1-5
-(owner `b8069033` / upstream `e88157cd`).
+The hook and Apple companion source pin published native v0.20.2
+(owner `8e479bcf` / upstream `5a1cfa11`).
 It reports C API 1.1.0, preserves stable status/out-parameter signatures and
 links LiteRT and the GPU accelerators into the runtime. Windows uses
 `webgpu_dawn.dll`. The runtime includes the optional turn-progress ABI 1 exports for
@@ -482,6 +482,14 @@ roots.
 The `v0.20.1-5` rebuild fixes Windows ML Drift file-mapping handle ownership
 and closes the handle when the view cannot be mapped
 ([litert-lm-native #166](https://github.com/leehack/litert-lm-native/pull/166)).
+The source-only `v0.20.2` release has 17 assets and declares
+`officialUpstreamAssets: false`. Upstream `5a1cfa11` retires the Windows
+`windows-engine-fd` carry and adds the ML Drift Metal 31-buffer limit patch
+([#5006](https://github.com/google-ai-edge/LiteRT-LM/pull/5006)). The owner
+reproduced the fix using the native Metal delegate in a macOS source build.
+Packaged macOS builds use WebGPU on Metal. C API 1.1.0 and LiteRT 2.4.1
+(`28e1e805`) are unchanged.
+See the [owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
 The earlier
 [v0.19.1-7](https://github.com/leehack/litert-lm-native/releases/tag/v0.19.1-7)
 kept C API 1.0.0, the `v0.19.0` exports and the in-process LiteRT marker
@@ -540,7 +548,7 @@ blocks unload and dispose. On Linux ext4, releasing a freshly written CPU
 XNNPACK weight cache flushes it to disk, about 4 s for Qwen3 0.6B's 600 MB
 cache on CI disks ([#1814](https://github.com/leehack/llamadart/issues/1814)).
 
-Public ABI-aware selection and the v0.20.1-5 source pin are enabled. Remaining
+Public ABI-aware selection and the v0.20.2 source pin are enabled. Remaining
 consumer, feature and platform gates are recorded in
 `doc/litert_lm_v1_adoption.md`. This transport contract alone does not qualify a
 model or device. The owner proxy's

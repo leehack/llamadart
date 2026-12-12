@@ -29,7 +29,7 @@
     "evidence": "placement_abi_1",
     "model_delivery": "app_private_stage",
     "kit_lock": {
-      "runtime_tag": "0.20.1-5",
+      "runtime_tag": "0.20.2",
       "dispatch_source": "com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.4.1",
       "dispatch_source_sha256": "bcdb085afef54baea3624fa6effc98c0535a06aad97e969f7e87b25303e8599d",
       "dispatch_source_bytes": 596163

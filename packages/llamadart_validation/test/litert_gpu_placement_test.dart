@@ -822,7 +822,8 @@ void main() {
       for (final tag in [
         '0.20.1',
         '0.20.1-6',
-        '0.20.2',
+        '0.20.2-1',
+        '0.20.3',
         '0.20.0',
         '0.20.1-',
         null,
@@ -1220,6 +1221,19 @@ void main() {
           'environment': {
             ...clManifest(pixelJournal2)['environment'] as Map,
             'litert_tag': '0.20.1-5',
+          },
+        };
+        final placement = inspectPlacement(of, clCases(pixelJournal2), pixel2);
+        expect(placement['verified'], isTrue, reason: '${placement['reason']}');
+        expect(placement['gpu_api'], 'OpenCL');
+      });
+
+      test('v0.20.2 accepts the OpenCL log shape', () {
+        final of = {
+          ...clManifest(pixelJournal2),
+          'environment': {
+            ...clManifest(pixelJournal2)['environment'] as Map,
+            'litert_tag': '0.20.2',
           },
         };
         final placement = inspectPlacement(of, clCases(pixelJournal2), pixel2);

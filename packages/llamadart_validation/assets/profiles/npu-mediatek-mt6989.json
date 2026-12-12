@@ -28,7 +28,7 @@
     "evidence": "placement_abi_1",
     "model_delivery": "app_private_stage",
     "kit_lock": {
-      "runtime_tag": "0.20.1-5",
+      "runtime_tag": "0.20.2",
       "dispatch_source": "com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.4.1",
       "dispatch_source_sha256": "9a9b1214b1cb5852a6f5cc9b019921eae3624af6715c289e01dc1fce12d674c3",
       "dispatch_source_bytes": 232942

@@ -574,7 +574,7 @@ public-only feature cases NOT_RUN.
 
 ## NPU input preparation
 
-The four Android NPU profiles use LiteRT-LM `0.20.1-5`, stock LiteRT 2.4.1
+The four Android NPU profiles use LiteRT-LM `0.20.2`, stock LiteRT 2.4.1
 vendor dispatch, `placement_abi_1` evidence and `app_private_stage` delivery.
 They require arm64-v8a and a locally supplied model that matches the profile's
 locked size and SHA-256. Obtain the model under its access terms. Keep model
@@ -665,6 +665,10 @@ failed on the DDP Pixel 10 because its graph version exceeded the driver
 limit. The llamadart public-API harness is `NOT_RUN` for G5, SM8650 and MT6989
 at this pin. MT6991 and MT6993 hardware execution is `NOT_RUN`.
 [Owner qualification](https://github.com/leehack/litert-lm-native/issues/137)
+
+LiteRT-LM `0.20.2` retains LiteRT 2.4.1 (`28e1e805`) and the same NPU carries.
+All four profile locks use `0.20.2`. Physical-device runs for all four profiles
+at `0.20.2` remain `NOT_RUN`.
 
 ### Legacy 0.17.0-x dispatch-probe receipts
 

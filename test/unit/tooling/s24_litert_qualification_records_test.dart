@@ -30,6 +30,7 @@ const pendingRuntimes = {
   'v0.20.1-3',
   'v0.20.1-4',
   'v0.20.1-5',
+  'v0.20.2',
 };
 
 Map<String, String> readRuntimeAliases() {

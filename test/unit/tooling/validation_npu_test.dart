@@ -567,7 +567,7 @@ void main() {
         expect(target['model_delivery'], appPrivateStage);
         expect(target.containsKey('firebase_model'), isFalse);
         expect(target['kit_lock'], {
-          'runtime_tag': '0.20.1-5',
+          'runtime_tag': '0.20.2',
           'dispatch_source':
               'com.google.ai.edge.litert:litert-npu-runtime-$artifact:2.4.1',
           'dispatch_source_sha256': archiveHash,
@@ -645,7 +645,7 @@ void main() {
           modelPath: model.path,
         );
         final report = await inspectPlacementKit();
-        expect(report['runtime_tag'], '0.20.1-5');
+        expect(report['runtime_tag'], '0.20.2');
         expect(
           report['inputs_verified'],
           isTrue,
@@ -797,7 +797,7 @@ void main() {
     test('preflight verifies the one-library kit and runtime pin', () async {
       final report = await inspectG6();
       expect(report['inputs_verified'], isTrue);
-      expect(report['runtime_tag'], '0.20.1-5');
+      expect(report['runtime_tag'], '0.20.2');
       expect(report['evidence'], 'placement_abi_1');
       expect(report['model_delivery'], 'app_private_stage');
       expect(report['libraries'], contains(dispatchName));
