@@ -1,0 +1,10 @@
+{
+  "litert-lm-native-runtime-android-arm64-v0.20.2.tar.gz": "b3e16d23347bc16cfcc97c2a139e28d2fcae9e5bb70767fc7d0815a8b8c769cf",
+  "litert-lm-native-runtime-android-x64-v0.20.2.tar.gz": "2a4b0902a19ecf2bfd62c854c29f3bb7c49089ccec778165aa8dfd415a8dabb7",
+  "litert-lm-native-runtime-ios-arm64-sim-v0.20.2.tar.gz": "b6b0554869fd8ce068af56239765f34115cb17e03a25636408af088e63bd1022",
+  "litert-lm-native-runtime-ios-arm64-v0.20.2.tar.gz": "83240dbd971c31012e84feca49c01c98241f54be95178ac76c863105b7c53c03",
+  "litert-lm-native-runtime-linux-arm64-v0.20.2.tar.gz": "d50499609723b4aba6243d221878a002190d2e41f710bc6d2d9d6bcd93ca5402",
+  "litert-lm-native-runtime-linux-x64-v0.20.2.tar.gz": "5f6bb8ed84b9680accf09a018b1103fd386efe72e581f74910e51585003122e7",
+  "litert-lm-native-runtime-macos-arm64-v0.20.2.tar.gz": "cd54985b97262abfc7fec1561097eb5f43f1dbb6b720522117c404aa0581049a",
+  "litert-lm-native-runtime-windows-x64-v0.20.2.tar.gz": "983d53956bfd0d4e222ddce5d1067056d31538e5f79c56eb30f5ffb534d055e4"
+}

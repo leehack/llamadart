@@ -274,18 +274,17 @@ digests.
 | Core default | Galaxy S24 qualification | S24 binding |
 | --- | --- | --- |
 | `v0.20.2` | NOT_RUN. A Galaxy S24 device run is pending. | `v0.20.2`, `libLiteRtLm.so` SHA-256 `7cc68c6a26d7f8b2e1d8d35ac5abe594c1989c8a658d5284d503ecfa330753f8` |
-| `v0.20.1-5` | NOT_RUN. Superseded as core default. A device run is pending. | `v0.20.1-5`, `libLiteRtLm.so` SHA-256 `b1faaa54f93bb6230aabf622870189fec1dee6c940b10342e36c4a3f3cd601ff` |
+| `v0.20.1-5` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-5`, `libLiteRtLm.so` SHA-256 `b1faaa54f93bb6230aabf622870189fec1dee6c940b10342e36c4a3f3cd601ff` |
 | `v0.20.1-4` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-4`, `libLiteRtLm.so` SHA-256 `ae7b31edc8efb0512f80262ca4c9d105e66366e68faa7c00db89e3839190e467` |
 | `v0.20.1-3` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-3`, `libLiteRtLm.so` SHA-256 `79a0500380e9f8539231f08e05ca8bf9dd3894d4b950327ad587acb8d85d180b` |
 | `v0.20.1-2` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-2`, `libLiteRtLm.so` SHA-256 `eefb4088009114b8fe9e2e665822e9074ec2457553800084b0f3fa66c2918410` |
 | `v0.20.1-1` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-1`, `libLiteRtLm.so` SHA-256 `ae97755acb2ba5690693c60cb999a560e51b64d1bc16e16e0a1f442c961560f6` |
 | `v0.20.1` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1`, `libLiteRtLm.so` SHA-256 `1ba578180cf6ead62387b55342d840d5b7e4c1c8855042aef3eaae56cb7d658d` |
 
-The December 4, 2026 maintainer decision advances the core default to
-`v0.20.1` followed, then its rebuilds through `v0.20.1-5` and the `v0.20.2`
-release. Admission lets a run
-start. The last qualified artifact stays `v0.20.0-2` until a passing run is
-recorded for an admitted artifact.
+The December 4, 2026 maintainer decision advanced the core default to
+`v0.20.1`. Its rebuilds through `v0.20.1-5` and the `v0.20.2` release followed.
+Admission lets a run start. The last qualified artifact stays `v0.20.0-2`
+until a passing run is recorded for an admitted artifact.
 
 Use the decoded `assets/profiles/chat-litert-cpu.json` as `profiles.cpu` and
 `assets/fixtures/s24/chat-litert-gpu-legacy.json` as `profiles.gpu` in

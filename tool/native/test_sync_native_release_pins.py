@@ -1897,6 +1897,16 @@ class LiteRtStableOfficialAssetsTest(unittest.TestCase):
             / "test/fixtures/native/litert_lm_v0_20_1_manifest.json"
         )
         manifest = json.loads(fixture.read_text(encoding="utf-8").replace("v0.20.1", tag))
+        upstream_tag, _, rebuild = tag.partition("-")
+        if rebuild:
+            manifest["release"].update(
+                kind="rebuild", rebuild=int(rebuild), githubPrerelease=True
+            )
+            manifest["upstream"].update(
+                tag=upstream_tag, compatibilityTag=upstream_tag
+            )
+            for artifact in manifest["artifacts"]:
+                artifact["upstreamTag"] = upstream_tag
         manifest["capabilities"]["officialUpstreamAssets"] = official_assets
         if not official_assets:
             manifest["artifacts"] = [
@@ -1916,7 +1926,7 @@ class LiteRtStableOfficialAssetsTest(unittest.TestCase):
             "tag_name": tag,
             "target_commitish": manifest["native"]["commit"],
             "draft": False,
-            "prerelease": False,
+            "prerelease": bool(rebuild),
             "assets": [
                 *({"name": name, "digest": f"sha256:{'a' * 64}"} for name in names),
                 *(
@@ -1949,6 +1959,14 @@ class LiteRtStableOfficialAssetsTest(unittest.TestCase):
 
     def test_v0202_rejects_official_asset_claim(self) -> None:
         manifest, release = self.release_fixture("v0.20.2", official_assets=True)
+        with self.assertRaisesRegex(ReleaseError, "must not claim official assets"):
+            self.validate(manifest, release)
+
+    def test_v0202_rebuild_uses_source_only_policy(self) -> None:
+        manifest, release = self.release_fixture("v0.20.2-1", official_assets=False)
+        self.assertEqual(self.validate(manifest, release), manifest)
+
+        manifest, release = self.release_fixture("v0.20.2-1", official_assets=True)
         with self.assertRaisesRegex(ReleaseError, "must not claim official assets"):
             self.validate(manifest, release)
 

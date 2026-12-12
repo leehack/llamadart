@@ -72,13 +72,15 @@ provider.
 **Device qualification.** iOS 16.4 is the declared deployment floor, not a
 tested one: the Swift package requires an iOS 16.4 app target, but nothing has
 been run on iOS 16.4 or an iPad. On a device, Qwen3.5 0.8B int8 qualified on
-the CPU at `0.20.1-3` on iPhone 16 Pro (iOS 18.3.2), iPhone 17 Pro (iOS 26.5.2)
-and iPhone SE 3 (iOS 18.4), and at `0.20.1-5` on iPhone SE 3 (iOS 26.3.1).
+the CPU at `0.20.1-3` on iPhone 16 Pro (iOS patch unrecorded), iPhone 17 Pro
+(iOS 26.5.2) and iPhone SE 3 (iOS 18.4), and at `0.20.1-5` on iPhone SE 3
+(iOS 26.3.1).
 Gemma 4 E2B qualified on the CPU at `0.20.1-3` on the two Pro phones. With the
 GPU requested, Qwen3.5 passed 17 of 17 functional cases on all four, with
 placement unverified (`accelerator_evidence_missing`). Gemma 4 E2B failed GPU
 engine creation on iPhone 16 Pro and 17 Pro at `0.20.1-3`; the `0.20.1-5`
-rotation did not rerun it (NOT_RUN). iPhone SE 3 had a 2,098 MB app limit.
+rotation did not rerun it (NOT_RUN). Gemma 4 E2B was not run on iPhone SE 3
+because its 2,098 MB app limit was below the model's 2.59 GB size.
 LiteRT-LM `v0.20.2` includes the upstream Metal 31-buffer limit patch. The
 owner reproduced the fix in a macOS source build using the native Metal
 delegate. Packaged macOS builds use WebGPU on Metal. Gemma 4 E2B GPU on
