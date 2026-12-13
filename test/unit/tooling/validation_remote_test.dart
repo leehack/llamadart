@@ -2252,7 +2252,45 @@ void main() {
         native,
         reason: 'stderr.log attached beside the journal, as XCTest exports it',
       );
+      const otherText = 'xctest-attachments-1/other.txt';
+      expect(
+        await collect(
+          firebase({
+            'xctest-attachments-1/manifest.json': manifest([
+              [(otherText, 'diagnostics.txt')],
+            ]),
+            otherText: stray,
+            'xctest-attachments-1/nested/empty.log': '',
+          }),
+        ),
+        native,
+      );
+      const limit = 8 * 1024 * 1024;
+      final maximumLog = '$native${'x' * (limit - native.length)}';
+      expect(
+        await collect(firebase({exportedLog: maximumLog})),
+        hasLength(limit),
+      );
       for (final (name, files) in [
+        (
+          'an oversized exported stderr.log',
+          firebase({exportedLog: '$maximumLog\n'}),
+        ),
+        (
+          'a second export containing an unlisted log',
+          firebase({
+            'xctest-attachments-1/manifest.json': manifest([[]]),
+            'xctest-attachments-1/other.log': stray,
+          }),
+        ),
+        (
+          'a second export containing an unlisted text file',
+          firebase({'xctest-attachments-1/other.txt': stray}),
+        ),
+        (
+          'a second export containing a nested log',
+          firebase({'xctest-attachments-1/nested/other.log': stray}),
+        ),
         (
           'native lines on the console too',
           firebase({'$device/xcodebuild_output.log': console}),
@@ -2362,7 +2400,7 @@ void main() {
           },
         ),
       ]) {
-        expect(await collect(files), isNull, reason: name);
+        expect(await collect(files) == null, isTrue, reason: name);
       }
       expect(
         await collect(
@@ -2372,8 +2410,8 @@ void main() {
             ]),
           }),
         ),
-        '',
-        reason: 'a file no manifest entry names is no log',
+        isNull,
+        reason: 'an unlisted log cannot qualify as the bound stderr',
       );
       expect(
         await collect(firebase(), target: 'ddp-ios'),

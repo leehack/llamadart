@@ -371,11 +371,30 @@ class FileValidationJournal {
 }
 
 /// Recomputes every report format from an existing run journal.
-ValidationReport writeReports(Directory directory, {String? nativeLog}) {
+ValidationReport writeReports(
+  Directory directory, {
+  String? nativeLog,
+  String? nativeLogPath,
+}) {
+  var unreadableNativeLog = false;
+  if (nativeLogPath != null) {
+    try {
+      nativeLog = File(nativeLogPath).readAsStringSync();
+    } on FileSystemException {
+      nativeLog = null;
+      unreadableNativeLog = true;
+    }
+  }
   final report = ValidationReport.parse(
     File(p.join(directory.path, 'events.jsonl')).readAsStringSync(),
     nativeLog: nativeLog,
   );
+  if (unreadableNativeLog) {
+    report.placement.addAll({
+      'verified': false,
+      'reason': 'native log could not be read as UTF-8',
+    });
+  }
   for (final entry in {
     'results.json': const JsonEncoder.withIndent('  ').convert(report.toJson()),
     'junit.xml': report.toJUnit(),

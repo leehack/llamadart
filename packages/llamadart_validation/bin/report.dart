@@ -12,7 +12,7 @@ void main(List<String> args) {
     exitCode =
         writeReports(
           Directory(args.first),
-          nativeLog: args.length == 3 ? File(args[2]).readAsStringSync() : null,
+          nativeLogPath: args.length == 3 ? args[2] : null,
         ).qualified
         ? 0
         : 1;
