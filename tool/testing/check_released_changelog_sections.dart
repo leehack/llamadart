@@ -19,6 +19,11 @@ const changelogCutover = 'tool/release/changelog_pr_cutover.json';
 const changelogSizeLimit = 256 * 1024;
 const _recoveryDirectory = 'tool/release/recoveries';
 const _ownerRepository = 'leehack/llamadart';
+const _appleCompanionPackages = {
+  'llamadart_llama_cpp_flutter',
+  'llamadart_litert_lm_flutter',
+  'llamadart_stable_diffusion_flutter',
+};
 
 final _unreleasedHeading = RegExp(
   r'^ {0,3}##[ \t]+Unreleased(?:[ \t]+#+)?[ \t]*$',
@@ -1084,11 +1089,7 @@ Map<String, String> _companionVersions(_Git git, String sha) {
     final parts = path.split('/');
     if (parts.length == 3 &&
         parts[2] == 'pubspec.yaml' &&
-        const {
-          'llamadart_llama_cpp_flutter',
-          'llamadart_litert_lm_flutter',
-          'llamadart_stable_diffusion_flutter',
-        }.contains(parts[1])) {
+        _appleCompanionPackages.contains(parts[1])) {
       names.add(parts[1]);
     }
     if (parts.length == 5 &&
@@ -1399,6 +1400,55 @@ List<String> _checkTrees(
     return [
       'Docs changelog must preserve the retained published sections exactly.',
     ];
+  }
+  return _checkPublishedCompanionSections(git, head);
+}
+
+List<String> _checkPublishedCompanionSections(_Git git, String candidate) {
+  for (final package in _appleCompanionPackages) {
+    final prefix = '$package-v';
+    final tags = LineSplitter.split(git.run(['tag', '--list', '$prefix*']));
+    if (tags.isEmpty) continue;
+
+    final path = 'packages/$package/CHANGELOG.md';
+    if (git.entry(candidate, path)?.mode != '100644') {
+      return ['$path must be a regular file to preserve published sections.'];
+    }
+    try {
+      final proposed = ChangelogHistory.parse(
+        git.blob(candidate, path),
+        allowUnreleased: true,
+      ).sections;
+      final published = <String>{};
+      for (final tag in tags) {
+        final version = tag.substring(prefix.length);
+        final reference = ChangelogHistory.parse(
+          git.blob('refs/tags/$tag', path),
+          allowUnreleased: true,
+        ).sections[version];
+        if (reference == null || !coreReleaseVersion.hasMatch(version)) {
+          return ['$tag:$path must contain its published section $version.'];
+        }
+        if (!proposed.containsKey(version)) {
+          return ['$path must preserve section $version from $tag.'];
+        }
+        if (proposed[version] != reference) {
+          return ['$path section $version must match $tag exactly.'];
+        }
+        published.add(version);
+      }
+      String? previous;
+      for (final version in proposed.keys.where(published.contains)) {
+        if (previous != null && !_versionIncreases(version, previous)) {
+          return ['$path must keep published sections in descending order.'];
+        }
+        previous = version;
+      }
+    } on FormatException catch (error) {
+      return ['$path: ${error.message}'];
+    } on StateError catch (error) {
+      return ['$path: ${error.message} Fetch the full companion tag history.'];
+    }
   }
   return [];
 }

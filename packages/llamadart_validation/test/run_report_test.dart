@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -77,6 +78,39 @@ void main() {
       throwsA(isA<FileSystemException>()),
     );
   });
+  for (final failure in ['unreadable', 'invalid UTF-8']) {
+    test(
+      'standalone reporter retains cases with an $failure capture',
+      () async {
+        final log = '${output.path}/capture';
+        if (failure == 'unreadable') {
+          Directory(log).createSync();
+        } else {
+          File(log).writeAsBytesSync([0xff]);
+        }
+        final run = await Process.run(Platform.resolvedExecutable, [
+          'bin/report.dart',
+          output.path,
+          '--native-log',
+          log,
+        ]);
+        expect(run.exitCode, 1, reason: '${run.stdout}\n${run.stderr}');
+        expect(run.stderr, isEmpty);
+        final report =
+            jsonDecode(File('${output.path}/results.json').readAsStringSync())
+                as Map;
+        expect(report['cases'], hasLength(15));
+        final summary = report['summary'] as Map;
+        expect(summary['PASS'], 15);
+        expect(summary['assertions_passed'], isTrue);
+        expect(summary['qualified'], isFalse);
+        expect(
+          summary['accelerator_evidence'],
+          containsPair('reason', 'native log could not be read as UTF-8'),
+        );
+      },
+    );
+  }
   test('empty or unrelated text does not manufacture GPU proof', () {
     final log = File('${output.path}/empty');
     for (final text in ['', 'GPU success']) {

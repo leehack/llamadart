@@ -338,22 +338,12 @@ String? boundConsoleNativeLog(String console, String journal) {
     (d) => p.basename(d.path).startsWith('xctest-attachments-'),
   )) {
     final manifest = File(p.join(exported.path, 'manifest.json'));
-    if (!manifest.existsSync()) {
-      // Without its manifest, a nonempty log cannot be ruled out as a stderr.log.
-      if (exported
-          .listSync(recursive: true)
-          .whereType<File>()
-          .any(
-            (f) =>
-                const {'.log', '.txt'}.contains(p.extension(f.path)) &&
-                f.lengthSync() > 0,
-          )) {
-        count++;
-      }
-      continue;
-    }
     try {
-      for (final test in jsonDecode(manifest.readAsStringSync()) as List) {
+      final listed = <String>{};
+      final tests = manifest.existsSync()
+          ? jsonDecode(manifest.readAsStringSync()) as List
+          : const [];
+      for (final test in tests) {
         final journals = <File>[];
         final logs = <File>[];
         for (final attachment in (test as Map)['attachments'] as List) {
@@ -366,6 +356,7 @@ String? boundConsoleNativeLog(String console, String journal) {
               p.basename('${attachment['exportedFileName']}'),
             ),
           );
+          listed.add(file.path);
           switch (match == null ? null : '${match[1]}${match[2]}') {
             case 'events.jsonl':
               journals.add(file);
@@ -378,10 +369,21 @@ String? boundConsoleNativeLog(String console, String journal) {
             journals.length == 1 &&
             _canonicalJournal(journals.single) == journal &&
             logs.single.existsSync() &&
-            logs.single.lengthSync() <= 8 * 1024 * 1024) {
+            logs.single.lengthSync() <= _nativeLogLimit) {
           bound.add(logs.single);
         }
       }
+      // A nonempty log the manifest omits cannot be ruled out as stderr.log.
+      count += exported
+          .listSync(recursive: true, followLinks: false)
+          .whereType<File>()
+          .where(
+            (file) =>
+                !listed.contains(file.path) &&
+                const {'.log', '.txt'}.contains(p.extension(file.path)) &&
+                file.lengthSync() > 0,
+          )
+          .length;
     } catch (_) {
       return (bound: null, count: count + 1);
     }

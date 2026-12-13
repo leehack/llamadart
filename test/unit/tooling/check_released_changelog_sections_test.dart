@@ -1031,6 +1031,53 @@ void main() {
     expect(await repo.check(repo.prep(), prep: true), isEmpty);
   });
 
+  group('published companion changelog sections', () {
+    const package = 'llamadart_llama_cpp_flutter';
+    const path = 'packages/$package/CHANGELOG.md';
+    const older = '## 1.2.2\n\n- Older companion.\n';
+    const recent = '## 1.2.3\n\n- Shipped companion.\n\n';
+    const newSection = '## 1.2.4\n\n- New companion.\n\n';
+
+    setUp(() {
+      final first = repo.commit({path: older});
+      repo.git(['tag', '$package-v1.2.2', first]);
+      final patch = repo.commit({path: '$recent$older'});
+      repo.git(['tag', '-a', '$package-v1.2.3', patch, '-m', 'Published']);
+      repo.git(['checkout', '-q', '--detach', repo.base]);
+    });
+
+    test(
+      'accepts exact sections from both tags, including an off-branch tag',
+      () async {
+        final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+        expect(await repo.check(candidate, prep: true), isEmpty);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), isEmpty);
+      },
+    );
+
+    for (final (name, history, error) in [
+      ('missing', older, 'must preserve section 1.2.3'),
+      (
+        'rewritten',
+        '${recent.replaceFirst('Shipped', 'Edited')}$older',
+        'must match $package-v1.2.3 exactly',
+      ),
+      (
+        'out of order',
+        '$older$recent',
+        'must keep published sections in descending order',
+      ),
+    ]) {
+      test('rejects a published section that is $name', () async {
+        final candidate = repo.prep(edits: {path: '$newSection$history'});
+        expect(await repo.check(candidate, prep: true), [contains(error)]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [
+          contains(error),
+        ]);
+      });
+    }
+  });
+
   test(
     'unusable tree and blob batches replay the original reads in order',
     () async {

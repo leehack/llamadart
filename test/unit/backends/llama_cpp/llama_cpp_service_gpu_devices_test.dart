@@ -1107,6 +1107,35 @@ void main() {
     group('auto backend diagnostics', () {
       final cuda = _fake('CUDA0', 'CUDA', 0x5000);
 
+      test('reports unmapped RPC and SYCL registries by name', () {
+        startWith([
+          cpu,
+          _fake('SYCL0', 'SYCL', 0x6000),
+          _fake('RPC0', 'RPC', 0x7000),
+        ]);
+        final handle = service.loadModel(model, diagnosticParams);
+        expect(service.getActiveBackendName(), 'RPC, SYCL');
+        expect(reportFor(handle, diagnosticParams).backendName, 'RPC, SYCL');
+      });
+
+      test('auto reports the GPU named by gpuDevices', () {
+        startWith([
+          cpu,
+          GgmlDeviceEntry(
+            name: vulkan.name,
+            registry: vulkan.registry,
+            type: blas.type,
+            device: vulkan.device,
+          ),
+          openCl,
+        ]);
+        final params = diagnosticParams.copyWith(gpuDevices: [0]);
+        final handle = service.loadModel(model, params);
+        expect(recorder.loadDevices.single, [openCl.device!.address]);
+        expect(service.getActiveBackendName(), 'OpenCL (GPUOpenCL)');
+        expect(reportFor(handle, params).backendName, 'OpenCL');
+      });
+
       for (final mode in [ModelSplitMode.layer, ModelSplitMode.none]) {
         test('unlisted auto beside an iGPU with ${mode.name} split', () {
           startWith([cpu, vulkan, openCl]);
