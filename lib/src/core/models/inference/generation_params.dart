@@ -839,19 +839,22 @@ class SpeculativeDecodingConfig {
 /// llama.cpp accepts values from zero through 2,147,483,647.
 ///
 /// [LlamaEngine.create] resolves omitted [startTag] and [endTag] from the
-/// rendered chat template. For a thinking-capable Qwen3-Coder XML prompt,
-/// an omitted end allows a generated `<tool_call>` to end the budget.
-/// Exhaustion still forces a line break and
-/// `</think>`. An explicit end, including `</think>`, selects a single
-/// delimiter. Multiple ends require llamadart-native `v1.0.0-4` or bridge
-/// assets `v0.1.87+` with a core reporting `thinkingBudgetMultiEnd`.
+/// rendered chat template, including the K2 Horizon reasoning effort.
+/// When [endTag] is omitted, Qwen3-Coder XML and Ling 3 can end counting
+/// at `<tool_call>`, and K2 Horizon at `<ifm|tool_calls>`. K2 Horizon and
+/// Ling 3 skip the tool opener when an eager grammar stays applied through
+/// the thought. Qwen3-Coder XML still forces a line break before
+/// `</think>` when the rendered template uses that prefix.
+/// An explicit end selects a single delimiter. Multiple ends require
+/// llamadart-native `v1.0.0-4` or bridge assets `v0.1.87+` with a core
+/// reporting `thinkingBudgetMultiEnd`.
 ///
 /// For raw generation, supply both tags explicitly or use
 /// `ChatTemplateEngine.resolveThinkingBudget` to select format defaults.
-/// A paused lazy grammar receives the generated XML opener once when it has
-/// a word, pattern, or full-pattern trigger with the exact value `<tool_call>`.
-/// With `ToolChoice.required`, `LlamaEngine.create` selects the eager XML
-/// tool grammar and `root` that can receive the opener.
+/// A paused lazy grammar receives the generated opener once when a word,
+/// pattern, or full-pattern trigger equals that opener. Eager replay is
+/// bound to the Qwen3-Coder XML or Ling 3 tool grammar and `root` selected
+/// by `LlamaEngine.create`.
 class ThinkingBudget {
   /// Creates a thinking-token budget.
   const ThinkingBudget({

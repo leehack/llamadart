@@ -115,15 +115,18 @@ sequenceDiagram
   included, as llama.cpp (`cd959bae9`) does. An implicit budget end on a
   thinking-capable XML render resolves to the ordered natural ends
   `\n</think>`, `</think>`, and `<tool_call>`. Exhaustion still forces
-  the caller's message followed by `\n</think>`. A generated tool opener
-  ends counting. A paused lazy grammar receives it once if a `word`,
-  `pattern`, or `patternFull` trigger is exactly `<tool_call>`. The planner
-  grants eager replay only to its XML tool grammar at `root`, which is eager
-  for `ToolChoice.auto` and `required`.
-  Generation checks the current grammar, start rule, mode and triggers for
-  eligibility. An explicit end tag, a
-  plain or forced-closed XML render, or native-message dispatch uses a
-  single end.
+  the caller's message followed by `\n</think>`. K2 Horizon uses the
+  rendered effort's tags, and Ling 3 uses `<think>` and `</think>`. For a
+  budget with no explicit end tag, the respective opener `<ifm|tool_calls>`
+  or `<tool_call>` ends counting unless an eager grammar stays applied
+  through the thought. Qwen3-Coder XML keeps its opener as an end under
+  either grammar mode. A paused lazy grammar receives the opener once when a
+  `word`, `pattern`, or `patternFull` trigger equals it. The planner grants
+  eager replay at `root` for its Qwen3-Coder XML tool grammar with
+  `ToolChoice.auto` or `required` and its Ling 3 tool grammar with
+  `ToolChoice.required`. Generation checks the current grammar, start rule,
+  mode and triggers for eligibility. An explicit end tag, a plain or
+  forced-closed XML render, or native-message dispatch uses a single end.
 - Under a thinking budget these required-call grammars wait through the
   thought and restart on the reply after its end tag: Qwen3-Coder XML, Ling 3,
   DeepSeek R1/V3.2/V4, Laguna, Kimi K3 and MiniMax M3.
@@ -319,7 +322,9 @@ JSON arguments never end, as for a finished reply cut off inside its first
 call, llamadart drops that call, and where it fails the reply with an error,
 as for a required call that does not parse, llamadart stays lenient. A Ling 3.0
 request refuses `ToolDefinition.fromJsonSchema` tools at render, and a response
-schema keeps the generic response-schema grammar.
+schema keeps the generic response-schema grammar. The default budget counts
+to either thought end and replays `<tool_call>` into a paused tool grammar.
+A response schema or a prompt-closed thought uses only `</think>`.
 
 Streamed content and reasoning start and end with the whitespace the final
 parse keeps, with or without tools, apart from the cases below. The parse
@@ -469,7 +474,10 @@ With thinking disabled, llamadart closes the prompt's thought using
 `ToolChoice.required` applies the grammar from the first token and requires
 a thought closer when the prompt opened a thought. The parser also accepts
 a section that directly ends a thought. A response schema constrains bare
-JSON after the thought.
+JSON after the thought. A default budget follows the tags for the prompt's
+`reasoning_effort` and counts to the section opening when grammar is paused
+or absent. An eager grammar that stays active through reasoning keeps only
+the effort-specific closer and, for the lower efforts, `</ifm|think>`.
 
 The parser returns calls only when the entire section is valid for the
 declared tools. An invalid section, a section without declared tools,

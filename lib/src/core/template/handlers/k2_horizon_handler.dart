@@ -142,19 +142,29 @@ class K2HorizonHandler extends DirectJinjaHandler
       parallel: metadata[internalParallelToolCallsMetadataKey] == 'true',
     );
     final lazy = hasTools && !required;
-    return LlamaChatTemplateResult(
-      prompt: prompt,
-      format: format.index,
-      grammar: section != null && required && thinkingForcedOpen
-          ? _afterThought(section, tag)
-          : section,
-      grammarLazy: lazy,
-      thinkingForcedOpen: thinkingForcedOpen,
-      additionalStops: additionalStops,
-      preservedTokens: _preserved(tag ?? _thinkTags.first),
-      grammarTriggers: lazy
-          ? const [GrammarTrigger(type: 0, value: _sectionStart)]
-          : const [],
+    final open = thinkingForcedOpen ? tag : _thinkTags.first;
+    return withThinkingBudgetTags(
+      LlamaChatTemplateResult(
+        prompt: prompt,
+        format: format.index,
+        grammar: section != null && required && thinkingForcedOpen
+            ? _afterThought(section, tag)
+            : section,
+        grammarLazy: lazy,
+        thinkingForcedOpen: thinkingForcedOpen,
+        additionalStops: additionalStops,
+        preservedTokens: _preserved(tag ?? _thinkTags.first),
+        grammarTriggers: lazy
+            ? const [GrammarTrigger(type: 0, value: _sectionStart)]
+            : const [],
+      ),
+      (
+        startTag: '<$open>',
+        endTag: '</$open>',
+        naturalEnds: thinkingForcedOpen
+            ? [..._closers(open), _sectionStart]
+            : const [],
+      ),
     );
   }
 

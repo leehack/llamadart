@@ -422,6 +422,32 @@ LlamaChatTemplateResult withCompactThought(
 bool compactThoughtOf(LlamaChatTemplateResult result) =>
     _compactThought[result] ?? false;
 
+/// The thinking-budget tags of one request, where they differ from the
+/// format's: the thought the prompt opened and the ends llama.cpp counts to.
+typedef ThinkingBudgetTags = ({
+  String startTag,
+  String endTag,
+  List<String> naturalEnds,
+});
+
+final Expando<ThinkingBudgetTags> _thinkingBudgetTags =
+    Expando<ThinkingBudgetTags>('llamadart.thinkingBudgetTags');
+
+/// Returns [result], marked with the [tags] a thinking budget takes for this
+/// request in place of the format's. Internal engine plumbing, not part of
+/// the public API.
+LlamaChatTemplateResult withThinkingBudgetTags(
+  LlamaChatTemplateResult result,
+  ThinkingBudgetTags? tags,
+) {
+  if (tags != null) _thinkingBudgetTags[result] = tags;
+  return result;
+}
+
+/// The tags [withThinkingBudgetTags] marked [result] with.
+ThinkingBudgetTags? thinkingBudgetTagsOf(LlamaChatTemplateResult result) =>
+    _thinkingBudgetTags[result];
+
 /// Returns [copy] with the thought, tool-call and response-framing marks
 /// of [source].
 LlamaChatTemplateResult withThoughtMarksOf(
@@ -429,21 +455,24 @@ LlamaChatTemplateResult withThoughtMarksOf(
   LlamaChatTemplateResult source,
 ) => withFramedJsonResponse(
   withLfm2AutoGrammarOf(
-    withCompactThought(
-      withBareFirstCall(
-        withSingleToolCall(
-          withThoughtClosedForThinkingOff(
-            withThinkingForcedClosed(
-              copy,
-              closed: thinkingForcedClosedOf(source),
+    withThinkingBudgetTags(
+      withCompactThought(
+        withBareFirstCall(
+          withSingleToolCall(
+            withThoughtClosedForThinkingOff(
+              withThinkingForcedClosed(
+                copy,
+                closed: thinkingForcedClosedOf(source),
+              ),
+              closed: thoughtClosedForThinkingOffOf(source),
             ),
-            closed: thoughtClosedForThinkingOffOf(source),
+            single: singleToolCallOf(source),
           ),
-          single: singleToolCallOf(source),
+          bare: bareFirstCallOf(source),
         ),
-        bare: bareFirstCallOf(source),
+        compact: compactThoughtOf(source),
       ),
-      compact: compactThoughtOf(source),
+      thinkingBudgetTagsOf(source),
     ),
     source,
   ),

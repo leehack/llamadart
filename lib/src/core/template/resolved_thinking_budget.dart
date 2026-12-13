@@ -1,7 +1,6 @@
 import '../models/inference/generation_params.dart';
-import 'xml_tool_call_format.dart';
 
-/// The grammar for which the planner can grant or deny XML opener replay.
+/// The grammar for which the planner can grant or deny tool opener replay.
 typedef ThinkingBudgetGrammarBinding = ({
   String grammar,
   String root,
@@ -19,6 +18,7 @@ final class ResolvedThinkingBudget extends ThinkingBudget {
     required super.forcedMessage,
     required this.originalForcedMessage,
     required List<String> naturalEndTags,
+    this.toolOpening,
     ThinkingBudgetGrammarBinding? grammarBinding,
   }) : naturalEndTags = List.unmodifiable(naturalEndTags),
        _grammarBinding = grammarBinding;
@@ -29,12 +29,15 @@ final class ResolvedThinkingBudget extends ThinkingBudget {
   /// Complete ordered list of natural delimiters.
   final List<String> naturalEndTags;
 
+  /// The natural end that opens the format's tool call, if it has one.
+  final String? toolOpening;
+
   final ThinkingBudgetGrammarBinding? _grammarBinding;
 
   /// Opener to replay into the attached grammar if that grammar is paused.
   int? replayEndIndexFor(GenerationParams params) {
-    const opener = XmlToolCallFormat.qwen3CoderScopeStart;
-    final index = naturalEndTags.indexOf(opener);
+    final opener = toolOpening;
+    final index = opener == null ? -1 : naturalEndTags.indexOf(opener);
     final grammar = params.grammar;
     if (index < 0 || grammar == null || grammar.trim().isEmpty) return null;
 
