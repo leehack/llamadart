@@ -103,6 +103,7 @@ final class ChatFormatTraits {
     this.forcedThoughtContentOpenings = const [],
     this.budgetThoughtClosePrefix = '',
     this.thinkingBudgetNaturalEnds = const [],
+    this.thinkingBudgetToolOpening,
     this.mayEmbedToolEnvelopeAfterContent = false,
     this.handlerOwnsPartialToolContent = false,
     this.retainsTextAroundToolCalls = false,
@@ -171,6 +172,11 @@ final class ChatFormatTraits {
 
   /// Ordered natural reasoning ends when the caller omits the end tag.
   final List<String> thinkingBudgetNaturalEnds;
+
+  /// The one of [thinkingBudgetNaturalEnds] that opens a tool call. A paused
+  /// tool grammar of the format receives it once, and a grammar that takes
+  /// the thought itself leaves it out of the ends.
+  final String? thinkingBudgetToolOpening;
 
   /// Whether a tool envelope may follow content, so a stream with tools
   /// parses from its first token instead of deciding from how output starts.
@@ -353,6 +359,8 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       retainsTextAroundToolCalls: true,
       endsThoughtAtToolCallOpening: true,
       streamsWithoutToolsThroughParser: true,
+      thinkingBudgetNaturalEnds: ['</ifm|think>', '<ifm|tool_calls>'],
+      thinkingBudgetToolOpening: '<ifm|tool_calls>',
     ),
   ),
   // Shares GLM-style argument tags but uses explicit assistant and
@@ -387,6 +395,8 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
       mayEmbedToolEnvelopeAfterContent: true,
       retainsTextAroundToolCalls: true,
       endsThoughtAtToolCallOpening: true,
+      thinkingBudgetNaturalEnds: ['</think>', '<tool_call>'],
+      thinkingBudgetToolOpening: '<tool_call>',
     ),
   ),
   ChatFormatRegistration(
@@ -524,6 +534,7 @@ chatFormatRegistrations = List.unmodifiable(<ChatFormatRegistration>[
         '</think>',
         XmlToolCallFormat.qwen3CoderScopeStart,
       ],
+      thinkingBudgetToolOpening: XmlToolCallFormat.qwen3CoderScopeStart,
     ),
   ),
   ChatFormatRegistration(

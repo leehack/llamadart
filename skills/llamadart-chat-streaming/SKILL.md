@@ -205,16 +205,18 @@ modalities and speculative strategies before offering them.
   reject values below `1.0`. Its thinking budget applies to `engine.create`
   on bundles with a thinking channel (Gemma 4), closes that channel with the
   bundle's own marker, and rejects `0`, `forcedMessage` and speculative
-  decoding. Min-P stays unsupported there. On thinking-capable Qwen3-Coder XML,
-  omission of `endTag` lets a generated `<tool_call>` end the budget.
-  A paused lazy grammar with a `word`, `pattern`, or `patternFull` trigger
-  exactly equal to `<tool_call>` receives the opener once. With a
-  format-resolved budget this also works in raw `engine.generate`. Use
-  `engine.create` with declared tools and `ToolChoice.auto` or `required` for
-  replay into the planner-selected eager XML tool grammar at `root`.
-  This requires llamadart-native `v1.0.0-4` or WebGPU assets `v0.1.87+` with `thinkingBudgetMultiEnd`. `supportsThinkingBudget` describes
-  basic support. An explicit `endTag`, including `</think>`, selects a
-  single delimiter.
+  decoding. Min-P stays unsupported there. With no `endTag`, K2 Horizon can
+  stop counting at `<ifm|tool_calls>` and Qwen3-Coder XML or Ling 3 at
+  `<tool_call>`. `engine.create` uses K2 Horizon's rendered effort tags.
+  It drops the opener as a budget end for K2 Horizon and Ling 3 when an eager
+  grammar stays applied through the thought. A paused lazy grammar receives
+  the opener once when a `word`, `pattern`, or `patternFull` trigger matches
+  it exactly, including in raw `engine.generate` with a format-resolved budget.
+  Eager replay is bound to the Qwen3-Coder XML or Ling 3 tool grammar at
+  `root` selected by `engine.create`. Multiple ends require llamadart-native
+  `v1.0.0-4` or WebGPU assets `v0.1.87+` with `thinkingBudgetMultiEnd`.
+  `supportsThinkingBudget` describes basic support. An explicit `endTag`
+  selects a single delimiter.
 - Check `samplerControls` for `SamplerControl.adaptiveP`. Use `adaptiveTarget` from 0 to 1 with
   positive `temp` and a truncation sampler such as `minP`. `adaptiveDecay` ranges from 0 to 0.99.
   Disable with `adaptiveTarget: -1` and `adaptiveDecay: 0.9` (both defaults). Adaptive-p excludes Mirostat.

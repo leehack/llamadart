@@ -1162,15 +1162,16 @@ class ChatTemplateEngine {
   /// the [thinkingTagsFor] value. With [ThinkingBudget.endTag] omitted, a
   /// format whose template closes a thought with a line break, such as
   /// Qwen3-Coder XML, appends that prefix to [ThinkingBudget.forcedMessage],
-  /// as llama.cpp does. An omitted end tag with the XML format also permits
-  /// natural closure at `<tool_call>`. With only a format index, this helper
-  /// selects the XML family's defaults even for plain Qwen3-Coder. A
-  /// caller-set end tag, including `</think>`, requests a single end.
+  /// as llama.cpp does. An omitted end tag also allows natural closure at
+  /// `<tool_call>` for Qwen3-Coder XML and Ling 3 or at `<ifm|tool_calls>`
+  /// for K2 Horizon. The format-only helper uses the XML family defaults
+  /// even for plain Qwen3-Coder, and K2 Horizon's high-effort tags.
+  /// A caller-set end tag selects a single end.
   ///
   /// In raw generation, the opener is replayed once into a paused lazy
-  /// grammar with a word, pattern, or full-pattern trigger whose value is
-  /// exactly `<tool_call>`. Eager replay requires the XML tool grammar and
-  /// `root` selected by `LlamaEngine.create` with `ToolChoice.required`.
+  /// grammar with a word, pattern, or full-pattern trigger whose value
+  /// equals that opener. Eager replay is bound to the Qwen3-Coder XML or
+  /// Ling 3 tool grammar and `root` selected by `LlamaEngine.create`.
   ///
   /// Multiple ends require llamadart-native `v1.0.0-4` or WebGPU bridge
   /// assets `v0.1.87+` with a core reporting `thinkingBudgetMultiEnd`.
@@ -1401,9 +1402,15 @@ ThinkingBudget resolveTemplateThinkingBudget(
   required bool rendersPrompt,
   bool allowMultiEnd = true,
   bool compactThought = false,
+  bool grammarClosesThought = false,
+  ThinkingBudgetTags? requestTags,
   ThinkingBudgetGrammarBinding? grammarBinding,
 }) {
-  final tags = ChatTemplateEngine.thinkingTagsFor(formatIndex);
+  final formatTags = ChatTemplateEngine.thinkingTagsFor(formatIndex);
+  final tags = (
+    startTag: requestTags?.startTag ?? formatTags.startTag,
+    endTag: requestTags?.endTag ?? formatTags.endTag,
+  );
   final traits = _traitsOf(formatIndex);
   final resolved = budget is ResolvedThinkingBudget ? budget : null;
   final usesDefaultEnd = budget.endTag == null || resolved != null;
@@ -1418,14 +1425,21 @@ ThinkingBudget resolveTemplateThinkingBudget(
       : '${originalForcedMessage ?? ''}$closePrefix';
   final startTag = budget.startTag ?? tags.startTag;
   final endTag = budget.endTag ?? tags.endTag;
+  final toolOpening = resolved?.toolOpening ?? traits.thinkingBudgetToolOpening;
   final naturalEnds = rendersPrompt && allowMultiEnd && usesDefaultEnd
-      ? resolved?.naturalEndTags ??
-            [
-              for (final end in traits.thinkingBudgetNaturalEnds)
-                if (!compactThought || !end.startsWith('\n')) end,
-            ]
+      ? [
+          for (final end
+              in resolved?.naturalEndTags ??
+                  requestTags?.naturalEnds ??
+                  [
+                    for (final end in traits.thinkingBudgetNaturalEnds)
+                      if (!compactThought || !end.startsWith('\n')) end,
+                  ])
+            if (!grammarClosesThought || end != toolOpening) end,
+        ]
       : const <String>[];
-  if (naturalEnds.isNotEmpty) {
+  final single = naturalEnds.length == 1 && naturalEnds.single == endTag;
+  if (naturalEnds.isNotEmpty && !single) {
     return ResolvedThinkingBudget(
       maxTokens: budget.maxTokens,
       startTag: startTag,
@@ -1433,6 +1447,7 @@ ThinkingBudget resolveTemplateThinkingBudget(
       forcedMessage: resolved?.forcedMessage ?? forcedMessage,
       originalForcedMessage: originalForcedMessage,
       naturalEndTags: naturalEnds,
+      toolOpening: toolOpening,
       grammarBinding: grammarBinding,
     );
   }
@@ -1443,6 +1458,10 @@ ThinkingBudget resolveTemplateThinkingBudget(
     forcedMessage: forcedMessage,
   );
 }
+
+/// The natural end of [formatIndex] that opens a tool call, if it has one.
+String? thinkingBudgetToolOpeningOf(int formatIndex) =>
+    _traitsOf(formatIndex).thinkingBudgetToolOpening;
 
 ChatFormatTraits _traitsOf(int formatIndex) =>
     formatIndex < ChatFormat.values.length

@@ -19,6 +19,7 @@ import '../template/resolved_thinking_budget.dart';
 import '../template/response_format.dart';
 import '../template/template_internal_metadata.dart';
 import '../template/thinking_utils.dart';
+import '../template/tool_call_grammar_utils.dart';
 
 /// Prepared generation inputs for a chat-completion request.
 ///
@@ -250,19 +251,25 @@ class ChatCompletionRequestPlanner {
             parallelToolCalls: parallelToolCalls,
           );
     final requestedThinkingBudget = params?.thinkingBudget;
-    final isXmlToolFormat =
-        templateResult.format == ChatFormat.qwen3CoderXml.index;
+    // Qwen3-Coder XML counts to its tool opener under every grammar.
+    final grammarClosesThought =
+        templateResult.format != ChatFormat.qwen3CoderXml.index &&
+        effectiveGrammar != null &&
+        !effectiveGrammarLazy &&
+        ToolCallGrammarUtils.keepsAppliedThroughThought(effectiveGrammar);
+    final ownsToolOpening =
+        thinkingBudgetToolOpeningOf(templateResult.format) != null;
     final grammarRoot = params?.grammarRoot ?? 'root';
     final grantsEagerReplay =
         !effectiveGrammarLazy &&
         hasTemplateGrammar &&
-        isXmlToolFormat &&
+        ownsToolOpening &&
         !strictResponseFormat &&
         grammarRoot == 'root' &&
         toolChoice != ToolChoice.none &&
         (tools?.isNotEmpty ?? false);
     final deniesLazyReplay =
-        effectiveGrammarLazy && (strictResponseFormat || !isXmlToolFormat);
+        effectiveGrammarLazy && (strictResponseFormat || !ownsToolOpening);
     final ThinkingBudgetGrammarBinding? grammarBinding =
         requestedThinkingBudget != null &&
             effectiveGrammar != null &&
@@ -284,6 +291,8 @@ class ChatCompletionRequestPlanner {
                 !thinkingForcedClosedOf(templateResult) &&
                 !thoughtClosedForThinkingOffOf(templateResult),
             compactThought: compactThoughtOf(templateResult),
+            grammarClosesThought: grammarClosesThought,
+            requestTags: thinkingBudgetTagsOf(templateResult),
             grammarBinding: grammarBinding,
           );
 

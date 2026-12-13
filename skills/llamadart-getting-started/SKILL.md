@@ -131,7 +131,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   every option it applies; gate features on these, never on the file
   extension or `getBackendName()` text. Native thinking-budget support requires
   the runtime's reasoning-budget export. `supportsThinkingBudget` describes
-  basic support. Template-derived XML end sequences need llamadart-native
+  basic support. Multiple end sequences for Qwen3-Coder XML, K2 Horizon and
+  Ling 3 need llamadart-native
   `v1.0.0-4` or WebGPU assets `v0.1.87+` with
   `thinkingBudgetMultiEnd`. Native `mtp` stays advertised for
   external drafts; in-file MTP needs an MTP head and `loadMtp: true`. Other

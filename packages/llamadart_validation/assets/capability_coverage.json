@@ -713,7 +713,7 @@
       ],
       "exemption": {
         "id": "xml-thinking-budget-natural-ends",
-        "reason": "The sampler pack's raw Stories15M budget uses explicit tags and cannot exercise XML template routing. test/integration/core/engine/qwen_xml_thinking_budget_ends_test.dart checks generated and prefilled tool openers with Qwen3.5 and original Qwen3-Coder GGUFs. Planner and WebGPU tests cover template scope, wire options and capability rejection. No versioned XML multi-end profile is bound.",
+        "reason": "The sampler pack's raw Stories15M budget uses explicit tags and cannot exercise XML template routing. test/integration/core/engine/qwen_xml_thinking_budget_ends_test.dart checks generated and prefilled tool openers with Qwen3.5 and original Qwen3-Coder GGUFs. Planner and WebGPU tests cover template scope, wire options and capability rejection. K2 Horizon and Ling 3 have no local model qualification for #3114. Their planner tests and upstream thinking_end_tags fixtures cover tag routing and opener replay. No versioned multi-end profile is bound.",
         "issue": "https://github.com/leehack/llamadart/issues/1949"
       }
     },

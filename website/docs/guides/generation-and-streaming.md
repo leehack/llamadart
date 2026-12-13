@@ -521,20 +521,23 @@ With no explicit end tag, thinking-capable Qwen3-Coder XML templates
 followed by `</think>`. A template whose generation prompt, with thinking off, ends in the
 closed thought `<think></think>` (Qwen4, LFM3, Nemotron 3 Nano) counts until
 `</think>` or `<tool_call>` and forces `</think>` with no line break, as
-llama.cpp does. A generated tool opener ends
-counting and generation continues inside the call. A stop sequence ends the
-completion. The chat path uses a single end when the XML template has no
+llama.cpp does. The chat path uses a single end when the XML template has no
 thought (plain Qwen3-Coder) or renders it closed. The format-only helper
-selects the XML family defaults. An explicit `endTag`, including
-`</think>`, selects a single end and leaves `forcedMessage` as supplied.
+selects the XML family defaults.
+
+K2 Horizon and Ling 3 can stop counting at an opening even when the request
+has no tools. A generated `<ifm|tool_calls>` (K2 Horizon) or `<tool_call>`
+(Ling 3 and Qwen3-Coder XML) ends counting and generation continues inside
+the call. A stop sequence ends the completion. An explicit `endTag` selects
+a single end and leaves `forcedMessage` as supplied.
 
 When a generated opener ends counting, a paused lazy grammar receives it once
-if a `word`, `pattern`, or `patternFull` trigger has the exact value
-`<tool_call>`. This also applies to raw generation with a format-resolved
-budget. For eager replay, use `engine.create` with `ToolChoice.auto` or
-`ToolChoice.required` and
-declared tools. Replay stays bound to the selected XML tool grammar and its
-`root` start rule when the generation parameters are forwarded.
+if a `word`, `pattern`, or `patternFull` trigger equals that opener. This
+also applies to raw generation with a format-resolved budget. Eager replay
+is available with declared tools in `engine.create` for Qwen3-Coder XML
+`ToolChoice.auto` or `required` and Ling 3 `ToolChoice.required`. Replay
+stays bound to the selected tool grammar and its `root` start rule when the
+generation parameters are forwarded.
 
 Multiple ends require llamadart-native `v1.0.0-4` or WebGPU assets
 `v0.1.87+` with a core reporting `thinkingBudgetMultiEnd`.
@@ -549,12 +552,18 @@ every other root waits until the thought ends. That includes a typical caller
 `grammar` and required-call grammars for Qwen3-Coder XML, Ling 3
 (`ling3-thought`), DeepSeek R1/V3.2/V4, Laguna, Kimi K3 and MiniMax M3.
 
-K2 Horizon's required-call and response-schema grammars use a `think-body`
-root when the prompt opens a thought. Its default budget tags are
-`<ifm|think>` and `</ifm|think>`. At `medium` or `low`, pass the effort's
-`startTag` and `endTag` explicitly. The budget keeps counting when
-`<ifm|tool_calls>` opens an unclosed thought, and the lazy grammar waits
-for the configured end tag.
+K2 Horizon budgets take the tags of the prompt-opened thought. The tag pairs
+use `ifm|think` at `high`, `ifm|think_fast` at `medium`, and
+`ifm|think_faster` at `low`.
+All three accept `</ifm|think>`; at the lower efforts, exhaustion forces the
+matching effort-specific closer. `ChatTemplateEngine.resolveThinkingBudget`
+takes only a format and selects the high-effort tags.
+
+K2 Horizon's required-call and response-schema grammars stay applied through
+the thought. The budget leaves the section opener out of its natural ends
+in these cases. At `high` this leaves one end, and at `medium` or `low`
+it leaves the two closers. Ling 3 keeps a single end with a response schema.
+Both formats use a single end when thinking is off.
 
 Native llama.cpp, WebGPU bridges that report `thinkingBudget` and native
 LiteRT-LM chat generation on bundles with a thinking channel support a budget

@@ -277,7 +277,7 @@ void main() {
       );
     });
 
-    test('a thinking budget ends at the handler end tag alone', () {
+    test('a format-default thinking budget also ends at the tool section', () {
       final budget = resolveTemplateThinkingBudget(
         ChatFormat.k2Horizon.index,
         const ThinkingBudget(maxTokens: 8),
@@ -285,7 +285,10 @@ void main() {
       );
       expect(budget.startTag, '<ifm|think>');
       expect(budget.endTag, _think);
-      expect(budget, isNot(isA<ResolvedThinkingBudget>()));
+      expect((budget as ResolvedThinkingBudget).naturalEndTags, [
+        _think,
+        _open,
+      ]);
     });
 
     test('every eager grammar after a prompt-opened thought keeps applied '

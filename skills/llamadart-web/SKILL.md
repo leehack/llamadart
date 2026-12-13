@@ -178,10 +178,13 @@ Future<void> printBrowserSetupReport() async {
     required calls with a forced-open thought. Ling 3 required calls and all
     lazy grammars pause until the thought ends. Older assets reject the
     kept-applied combination with `LlamaUnsupportedException`.
-  - K2 Horizon required-call and response grammars use `think-body` after a
-    prompt-opened thought. Budget tags default to `<ifm|think>` and
-    `</ifm|think>`. Supply the effort's `startTag` and `endTag` for `medium`
-    or `low`. A lazy tool grammar waits for the configured end tag.
+  - K2 Horizon budgets use the tags for the prompt's reasoning effort. A
+    default budget can end at `<ifm|tool_calls>` for K2 Horizon or
+    `<tool_call>` for Ling 3 and replay it into the paused tool grammar.
+    K2 Horizon required-call and response grammars stay active through the
+    thought and use only the closers. Ling 3 response schemas and explicit
+    `endTag` also use one end. Multiple ends require assets with
+    `thinkingBudgetMultiEnd`; older assets throw `LlamaUnsupportedException`.
   - `engine.supportsNextTokenScoring` and
     `engine.supportsStatePersistence`.
   - Runtime LoRA calls, and loads with `ModelParams.loras`, throw
