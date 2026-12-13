@@ -793,9 +793,10 @@ Inkling and throws `LlamaUnsupportedException`.
 
 Use legacy `ToolParam` definitions with GigaChat V3. A reply can contain
 one JSON tool call after optional text, including when
-`parallelToolCalls` is enabled. The parser checks the name and arguments
-against the declared tools. A call with an undeclared name or invalid
-arguments stays in the reply's `content`.
+`parallelToolCalls` is enabled. The call object must put `name` before
+`arguments`. The parser checks the name and arguments against the declared
+tools. A call that violates the field order or the declared tool schema stays
+in the reply's `content`.
 
 ### Muse Spark
 

@@ -84,6 +84,28 @@ void main() {
     expect(parsed.toolCalls, isEmpty);
   });
 
+  test('requires name before arguments, like the tool grammar', () {
+    const reversed =
+        '$_toolPrefix{"arguments":{"arg1":1},"name":"special_function"}';
+    const output = '$_answer$reversed';
+    for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+      final rendered = render(choice);
+      final grammar = GbnfRecognizer(rendered.grammar!);
+      expect(grammar.accepts(_call), isTrue);
+      expect(grammar.accepts(reversed), isFalse);
+      for (final isPartial in [false, true]) {
+        final parsed = ChatTemplateEngine.parseRendered(
+          rendered,
+          output,
+          tools: [tool],
+          isPartial: isPartial,
+        );
+        expect(parsed.toolCalls, isEmpty);
+        expect(parsed.content, isPartial ? _answer : output);
+      }
+    }
+  });
+
   for (final (reason, payload) in [
     ('an undeclared name', '{"name":"unknown","arguments":{"arg1":1}}'),
     ('a missing argument', '{"name":"special_function","arguments":{}}'),

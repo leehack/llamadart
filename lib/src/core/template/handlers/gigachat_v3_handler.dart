@@ -106,7 +106,9 @@ class GigachatV3Handler extends DirectJinjaHandler
     final content = output.substring(0, opening).trim();
     final payload = output.substring(opening + _toolCallPrefix.length).trim();
     final call = ToolCallParsingUtils.decodeJsonValue(payload);
-    if (call is Map<String, dynamic> && call.length == 2) {
+    if (call is Map<String, dynamic> &&
+        call.length == 2 &&
+        call.keys.first == 'name') {
       final name = call['name'];
       final arguments = call['arguments'];
       final schemas = toolSchemas(tools);

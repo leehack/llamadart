@@ -3712,6 +3712,7 @@ void main() {
           '$answer${call.substring(0, call.length - 1)}',
           '$answer$opening{"name":"weather","arguments":{"city":"Paris"},"extra":true}',
           '$answer$opening${payload.replaceFirst('weather', '')}',
+          '$answer$opening{"arguments":{"city":"Paris"},"name":"weather"}',
           '$answer$call$payload',
         ]) {
           await _expectStreamMatchesParse(
