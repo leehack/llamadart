@@ -209,14 +209,13 @@ modalities and speculative strategies before offering them.
   stop counting at `<ifm|tool_calls>` and Qwen3-Coder XML or Ling 3 at
   `<tool_call>`. `engine.create` uses K2 Horizon's rendered effort tags.
   It drops the opener as a budget end for K2 Horizon and Ling 3 when an eager
-  grammar stays applied through the thought. A paused lazy grammar receives
-  the opener once when a `word`, `pattern`, or `patternFull` trigger matches
-  it exactly, including in raw `engine.generate` with a format-resolved budget.
+  grammar stays applied through the thought. A paused lazy grammar receives the
+  opener once on an exact `word`, `pattern`, or `patternFull` trigger match,
+  including in raw `engine.generate` with a format-resolved budget.
   Eager replay is bound to the Qwen3-Coder XML or Ling 3 tool grammar at
   `root` selected by `engine.create`. Multiple ends require llamadart-native
   `v1.0.0-4` or WebGPU assets `v0.1.87+` with `thinkingBudgetMultiEnd`.
-  `supportsThinkingBudget` describes basic support. An explicit `endTag`
-  selects a single delimiter.
+  `supportsThinkingBudget` reports basic support. An explicit `endTag` uses one end.
 - Check `samplerControls` for `SamplerControl.adaptiveP`. Use `adaptiveTarget` from 0 to 1 with
   positive `temp` and a truncation sampler such as `minP`. `adaptiveDecay` ranges from 0 to 0.99.
   Disable with `adaptiveTarget: -1` and `adaptiveDecay: 0.9` (both defaults). Adaptive-p excludes Mirostat.
