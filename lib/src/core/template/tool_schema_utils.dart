@@ -65,11 +65,13 @@ Set<String> schemaRequired(Map<String, dynamic> schema) {
 }
 
 /// Whether a schema must preserve emitted text as a string.
-bool schemaResolvesToString(Map<String, dynamic> schema) =>
-    schema['type'] == 'string' ||
-    schema['type'] == null &&
-        schema['enum'] is List &&
-        (schema['enum'] as List).every((value) => value is String);
+bool schemaResolvesToString(Map<String, dynamic> schema) {
+  final type = schema['type'];
+  if (type != null) return type == 'string';
+  if (schema.containsKey('const')) return schema['const'] is String;
+  final values = schema['enum'];
+  return values is List && values.every((value) => value is String);
+}
 
 /// Decodes protocol text according to [schema] without guessing string types.
 ToolSchemaValueResult decodeToolSchemaText(

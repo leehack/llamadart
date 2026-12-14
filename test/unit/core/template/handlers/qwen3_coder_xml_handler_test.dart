@@ -742,9 +742,9 @@ void _requiredArgumentOrderTests() {
 }
 
 // llama.cpp (`cd959bae9`) takes a string-typed value, enum or not, as any text
-// in its grammar.
+// in its grammar; an enum is enforced here (#3168).
 void _enumGrammarTests() {
-  test('grammar takes a string enum value as any text', () {
+  test('grammar takes only the values of a string enum', () {
     final tools = [
       ToolDefinition(
         name: 'set_unit',
@@ -772,7 +772,7 @@ void _enumGrammarTests() {
         '<tool_call>\n<function=set_unit>\n'
         '<parameter=unit>\n$value\n</parameter>\n</function>\n</tool_call>';
     expect(grammar.accepts(call('celsius')), isTrue);
-    expect(grammar.accepts(call('kelvin')), isTrue);
+    expect(grammar.accepts(call('kelvin')), isFalse);
   });
 }
 

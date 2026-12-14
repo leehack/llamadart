@@ -251,7 +251,8 @@ class MuseAtemGrammarBuilder {
         final argumentRule = 'muse-tool-$toolIndex-arg-${propertyIndex++}';
         const close = '</atem:parameter>';
         final valueRule = schemaResolvesToString(entry.value)
-            ? addUntilRules(_rules, '$argumentRule-string', close)
+            ? stringChoicesRule(entry.value, end: close) ??
+                  addUntilRules(_rules, '$argumentRule-string', close)
             : _converter.visit(entry.value, '$argumentRule-value');
         final opening = '<atem:parameter name="${escapeAttribute(entry.key)}">';
         _rules.add(

@@ -542,8 +542,8 @@ With Qwen3-Coder XML templates (Qwen3-Coder, Qwen3.5, Qwen4, StepFun3.5-Flash,
 Nemotron 3 Nano, LFM3), a call counts, as in llama-server, only with a line break
 after each tag and around each value, and with its required arguments before
 its optional ones; a string value is kept as generated, up to the first
-`\n</parameter>\n`. The tool-call grammar enforces the same shape. As in
-llama-server, the grammar applies from the first token, with no lazy trigger,
+`\n</parameter>\n`. The tool-call grammar enforces the same shape and, unlike
+llama-server's, limits a string enum to its values. As in llama-server, the grammar applies from the first token, with no lazy trigger,
 for `ToolChoice.auto` and `required`: it accepts a thought and any text
 without `<tool_call>` before the calls, and `auto` also accepts a reply with
 no call. `ToolChoice.required` needs a call, so leave room in `maxTokens`: a
@@ -753,7 +753,8 @@ template set ([#1118](https://github.com/leehack/llamadart/issues/1118)).
 With Ling 3.0 (Bailing V3) templates, a call is `<tool_call>name` followed by
 `<arg_key>`/`<arg_value>` pairs, as in llama-server: a string argument is kept
 as generated, up to the first `</arg_value>`, any other must be JSON, and a
-Hermes JSON call stays content. A `<tool_call>` ends the thought, and the
+Hermes JSON call stays content. Unlike llama-server's, the grammar limits a
+string enum to its values. A `<tool_call>` ends the thought, and the
 `ToolChoice.required` grammar accepts a thought and any text before the calls,
 so leave room in `maxTokens`. Canonical JSON Schema tools are not qualified for
 this format.
@@ -817,7 +818,8 @@ Tool names containing `</name>` throw `LlamaUnsupportedException`.
 Use legacy `ToolParam` definitions. Set `reasoning_effort` in
 `chatTemplateKwargs` to `high` (default), `medium`, or `low`. Set
 `tool_call_format` to `xml` (default), `xml_typed`, or `json`. XML
-string values are returned as written, including values declared as enums.
+string values are returned as written. The grammar limits a string enum to its
+values, and a call with any other value stays in `content`.
 
 XML and typed XML refuse tool names containing a line break or starting
 with `{` after leading whitespace, and parameter names containing
